@@ -1,0 +1,33 @@
+// C interface to the Screens core. Requests and replies are JSON strings;
+// see crates/screens-ffi/src/commands.rs for the command set.
+#ifndef SCREENS_H
+#define SCREENS_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+typedef struct ScreensHandle ScreensHandle;
+
+typedef struct {
+    double offset_x;    // view points
+    double offset_y;
+    double zoom;        // 1.0 = 100%
+    double pixel_scale; // backing scale factor, 2.0 on Retina
+} ScreensViewTransform;
+
+// Opens a project folder. NULL on failure; *error then holds a message.
+ScreensHandle *screens_open(const char *path, char **error);
+void screens_close(ScreensHandle *handle);
+
+// Runs a JSON command, e.g. {"cmd":"screen","screen":"home"}. Free the reply.
+char *screens_call(ScreensHandle *handle, const char *request_json);
+void screens_string_free(char *s);
+
+// Draws a screen into a BGRA8 Metal texture. Pointers are id<MTLDevice>,
+// id<MTLCommandQueue> and id<MTLTexture>. pasteboard is 0xRRGGBBAA.
+bool screens_render_metal(ScreensHandle *handle, const char *screen_id,
+                          void *device, void *queue, void *texture,
+                          int32_t width, int32_t height,
+                          ScreensViewTransform view, uint32_t pasteboard);
+
+#endif

@@ -1,0 +1,14 @@
+[workspace]
+resolver = "2"
+members = ["crates/screens-core", "crates/screens-render", "crates/screens-cli", "crates/screens-ffi"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+thiserror = "2"
+anyhow = "1"

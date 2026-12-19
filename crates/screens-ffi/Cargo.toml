@@ -1,0 +1,20 @@
+[package]
+name = "screens-ffi"
+description = "C interface to the Screens core for native apps. Requests and replies are JSON, so the Mac app, other platform shells and the MCP server share one command set."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+screens-core = { path = "../screens-core" }
+screens-render = { path = "../screens-render" }
+serde_json.workspace = true
+
+[features]
+metal = ["screens-render/metal"]
+
+[dev-dependencies]
+tempfile = "3"

@@ -1,0 +1,263 @@
+use screens_core::a11y::accessibility_tree;
+use screens_core::model::{Role, Severity};
+use screens_core::project::to_canonical_json;
+use screens_core::resolve::resolve_screen;
+use screens_core::validate::{validate_project, validate_screen};
+use screens_core::{Diagnostic, Project};
+use serde_json::{Value, json};
+use std::path::{Path, PathBuf};
+
+const STARTER: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../examples/starter.screens"
+);
+
+fn copy_dir(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let dest = to.join(entry.file_name());
+        if entry.path().is_dir() {
+            copy_dir(&entry.path(), &dest);
+        } else {
+            std::fs::copy(entry.path(), dest).unwrap();
+        }
+    }
+}
+
+/// A copy of the starter project whose home screen is edited by `edit`.
+fn starter_with(edit: impl FnOnce(&mut Value)) -> (tempfile::TempDir, PathBuf) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("p.screens");
+    copy_dir(Path::new(STARTER), &root);
+    let home = root.join("screens/home.json");
+    let mut doc: Value = serde_json::from_str(&std::fs::read_to_string(&home).unwrap()).unwrap();
+    edit(&mut doc);
+    std::fs::write(&home, serde_json::to_string_pretty(&doc).unwrap()).unwrap();
+    (dir, root)
+}
+
+fn codes(diags: &[Diagnostic], severity: Severity) -> Vec<String> {
+    diags
+        .iter()
+        .filter(|d| d.severity == severity)
+        .map(|d| d.code.clone())
+        .collect()
+}
+
+/// Finds a node by id anywhere in a screen document.
+fn child<'a>(doc: &'a mut Value, id: &str) -> &'a mut Value {
+    fn find<'a>(v: &'a mut Value, id: &str) -> Option<&'a mut Value> {
+        for c in v.get_mut("children")?.as_array_mut()? {
+            if c["id"] == id {
+                return Some(c);
+            }
+            if let Some(found) = find(c, id) {
+                return Some(found);
+            }
+        }
+        None
+    }
+    find(doc, id).unwrap_or_else(|| panic!("no node {id}"))
+}
+
+#[test]
+fn starter_project_is_valid() {
+    let project = Project::open(STARTER).unwrap();
+    let diags = validate_project(&project);
+    assert!(codes(&diags, Severity::Error).is_empty(), "{diags:#?}");
+}
+
+#[test]
+fn starter_files_are_canonical() {
+    let project = Project::open(STARTER).unwrap();
+    for s in project.screens.values() {
+        let on_disk = std::fs::read_to_string(project.root.join(&s.path)).unwrap();
+        assert_eq!(
+            on_disk,
+            to_canonical_json(&s.doc),
+            "{} is not canonical",
+            s.path
+        );
+    }
+    for c in project.components.values() {
+        let on_disk = std::fs::read_to_string(project.root.join(&c.path)).unwrap();
+        assert_eq!(
+            on_disk,
+            to_canonical_json(&c.doc),
+            "{} is not canonical",
+            c.path
+        );
+    }
+}
+
+#[test]
+fn instances_expand_with_props_and_variants() {
+    let project = Project::open(STARTER).unwrap();
+    let (screen, diags) = resolve_screen(&project, "home").unwrap();
+    assert!(diags.is_empty(), "{diags:#?}");
+    let secondary = screen
+        .walk()
+        .into_iter()
+        .map(|(n, _)| n)
+        .find(|n| n.id == "create-account")
+        .unwrap();
+    assert_eq!(secondary.component.as_deref(), Some("button"));
+    assert_eq!(secondary.fill.unwrap().to_hex(), "#ffffff");
+    // Placed by the actions stack: below the 48pt primary button and an 8pt gap, full width.
+    assert_eq!(
+        (
+            secondary.rect.x,
+            secondary.rect.y,
+            secondary.rect.w,
+            secondary.rect.h
+        ),
+        (24.0, 764.0, 342.0, 48.0)
+    );
+    let label = &secondary.children[0];
+    assert_eq!(label.id, "create-account/label");
+    assert_eq!(label.text.as_ref().unwrap().content, "Create account");
+    assert_eq!(label.text.as_ref().unwrap().color.to_hex(), "#2457f5");
+    // Centered by the button's row layout: (48 - 16 * 1.25) / 2 = 14.
+    assert_eq!(label.rect.y, 764.0 + 14.0);
+}
+
+#[test]
+fn accessibility_tree_reads_in_order() {
+    let project = Project::open(STARTER).unwrap();
+    let (screen, _) = resolve_screen(&project, "home").unwrap();
+    let tree = accessibility_tree(&screen);
+    assert_eq!(tree[0].role, Role::Heading);
+    assert_eq!(tree[0].name, "Welcome back");
+    assert!(
+        tree.iter().all(|e| e.node != "logo"),
+        "decorative logo must be hidden"
+    );
+    let buttons: Vec<_> = tree
+        .iter()
+        .filter(|e| e.role == Role::Button)
+        .map(|e| e.name.as_str())
+        .collect();
+    assert_eq!(buttons, ["Sign in", "Create account"]);
+}
+
+#[test]
+fn low_contrast_text_is_an_error() {
+    let (_d, root) = starter_with(|doc| {
+        child(doc, "subtitle")["style"]["color"] = json!("{color.neutral.200}");
+    });
+    let diags = validate_screen(&Project::open(&root).unwrap(), "home");
+    assert!(
+        codes(&diags, Severity::Error).contains(&"a11y-contrast".into()),
+        "{diags:#?}"
+    );
+}
+
+#[test]
+fn contrast_accounts_for_the_shape_behind_text() {
+    // Light text is fine on the accent-colored button but fails on the white page.
+    let (_d, root) = starter_with(|doc| {
+        child(doc, "title")["style"]["color"] = json!("{color.text.onAccent}");
+    });
+    let diags = validate_screen(&Project::open(&root).unwrap(), "home");
+    let contrast: Vec<_> = diags.iter().filter(|d| d.code == "a11y-contrast").collect();
+    assert_eq!(contrast.len(), 1, "{diags:#?}");
+    assert_eq!(contrast[0].node.as_deref(), Some("title"));
+}
+
+#[test]
+fn images_need_a_label_or_hidden() {
+    let (_d, root) = starter_with(|doc| {
+        doc["children"].as_array_mut().unwrap().push(json!({
+            "id": "hero", "type": "image", "x": 0, "y": 400, "width": 390, "height": 200, "src": "assets/hero.png"
+        }));
+    });
+    let diags = validate_screen(&Project::open(&root).unwrap(), "home");
+    assert!(
+        codes(&diags, Severity::Error).contains(&"a11y-image-label".into()),
+        "{diags:#?}"
+    );
+}
+
+#[test]
+fn small_targets_are_flagged() {
+    let (_d, root) = starter_with(|doc| {
+        child(doc, "sign-in")["height"] = json!(20);
+    });
+    let diags = validate_screen(&Project::open(&root).unwrap(), "home");
+    assert!(
+        codes(&diags, Severity::Error).contains(&"a11y-target-size".into()),
+        "{diags:#?}"
+    );
+
+    let (_d, root) = starter_with(|doc| {
+        child(doc, "sign-in")["height"] = json!(36);
+    });
+    let diags = validate_screen(&Project::open(&root).unwrap(), "home");
+    assert!(
+        codes(&diags, Severity::Warning).contains(&"a11y-target-size".into()),
+        "{diags:#?}"
+    );
+}
+
+#[test]
+fn strict_tokens_reject_raw_values() {
+    let (_d, root) = starter_with(|doc| {
+        child(doc, "card")["fill"] = json!("#f5f6f8");
+    });
+    let diags = validate_screen(&Project::open(&root).unwrap(), "home");
+    assert!(
+        codes(&diags, Severity::Error).contains(&"raw-value".into()),
+        "{diags:#?}"
+    );
+}
+
+#[test]
+fn bad_references_are_reported() {
+    let (_d, root) = starter_with(|doc| {
+        child(doc, "card")["fill"] = json!("{color.nope}");
+        child(doc, "sign-in")["props"] = json!({ "label": "Go", "variant": "huge", "size": 3 });
+    });
+    let errors = codes(
+        &validate_screen(&Project::open(&root).unwrap(), "home"),
+        Severity::Error,
+    );
+    for code in ["token", "bad-prop", "unknown-prop"] {
+        assert!(
+            errors.contains(&code.to_string()),
+            "missing {code} in {errors:?}"
+        );
+    }
+}
+
+#[test]
+fn duplicate_ids_are_reported() {
+    let (_d, root) = starter_with(|doc| {
+        child(doc, "subtitle")["id"] = json!("title");
+    });
+    let errors = codes(
+        &validate_screen(&Project::open(&root).unwrap(), "home"),
+        Severity::Error,
+    );
+    assert!(errors.contains(&"duplicate-id".into()), "{errors:?}");
+}
+
+#[test]
+fn code_sources_are_checked_against_code_root() {
+    let (_d, root) = starter_with(|_| {});
+    let manifest = root.join("screens.json");
+    let mut m: Value = serde_json::from_str(&std::fs::read_to_string(&manifest).unwrap()).unwrap();
+    m["codeRoot"] = json!("app-code");
+    std::fs::write(&manifest, m.to_string()).unwrap();
+    std::fs::create_dir_all(root.join("app-code/app")).unwrap();
+    std::fs::write(
+        root.join("app-code/app/page.tsx"),
+        "export default function Page() {}",
+    )
+    .unwrap();
+    let diags = validate_project(&Project::open(&root).unwrap());
+    let missing: Vec<_> = diags.iter().filter(|d| d.code == "code-source").collect();
+    // The screen's page.tsx exists; the Button source does not.
+    assert_eq!(missing.len(), 1, "{diags:#?}");
+    assert_eq!(missing[0].file.as_deref(), Some("components/button.json"));
+}

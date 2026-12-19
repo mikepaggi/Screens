@@ -1,0 +1,93 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Manifest",
+  "description": "`screens.json` at the root of a project folder.",
+  "type": "object",
+  "properties": {
+    "format": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    },
+    "tokens": {
+      "description": "Token files relative to the project root. Defaults to every `tokens/*.tokens.json`.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "codeRoot": {
+      "description": "Folder of the app's source code, relative to this project, used to check\n`code.source` paths on components and screens. Usually \"..\".",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "rules": {
+      "$ref": "#/$defs/Rules",
+      "default": {
+        "strictTokens": false,
+        "contrastLevel": "AA",
+        "a11ySeverity": "error",
+        "minTouchTarget": 44.0,
+        "minFontSize": 12.0
+      }
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "name"
+  ],
+  "$defs": {
+    "Rules": {
+      "description": "Design-system and accessibility rules enforced on every validation.",
+      "type": "object",
+      "properties": {
+        "strictTokens": {
+          "description": "Raw colors and sizes (not token references) are errors instead of warnings.",
+          "type": "boolean",
+          "default": false
+        },
+        "contrastLevel": {
+          "description": "WCAG conformance level used for contrast: \"AA\" or \"AAA\".",
+          "$ref": "#/$defs/ContrastLevel",
+          "default": "AA"
+        },
+        "a11ySeverity": {
+          "description": "Severity of accessibility failures.",
+          "$ref": "#/$defs/Severity",
+          "default": "error"
+        },
+        "minTouchTarget": {
+          "description": "Recommended minimum size of interactive targets, in points (Apple HIG: 44).",
+          "type": "number",
+          "format": "double",
+          "default": 44.0
+        },
+        "minFontSize": {
+          "description": "Smallest text size allowed without a warning, in points.",
+          "type": "number",
+          "format": "double",
+          "default": 12.0
+        }
+      },
+      "additionalProperties": false
+    },
+    "ContrastLevel": {
+      "type": "string",
+      "enum": [
+        "AA",
+        "AAA"
+      ]
+    },
+    "Severity": {
+      "type": "string",
+      "enum": [
+        "warning",
+        "error"
+      ]
+    }
+  }
+}

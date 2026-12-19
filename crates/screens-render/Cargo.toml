@@ -1,0 +1,15 @@
+[package]
+name = "screens-render"
+description = "Renderers for Screens display lists: Skia raster for the CLI, Skia on Metal for the Mac canvas"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+screens-core = { path = "../screens-core" }
+skia-safe = { version = "0.159", features = ["textlayout"] }
+thiserror.workspace = true
+
+[features]
+# Skia on Metal for the Mac canvas (macOS only).
+metal = ["skia-safe/metal", "skia-safe/ganesh"]

@@ -1,0 +1,376 @@
+//! `screens`: the command-line interface to a Screens project. Every command
+//! that agents use takes `--json` for machine-readable output.
+
+use anyhow::{Context, Result, bail};
+use clap::{Parser, Subcommand, ValueEnum};
+use screens_core::a11y::{accessibility_tree, check_screen};
+use screens_core::diagnostic::{Diagnostic, has_errors};
+use screens_core::display::display_list;
+use screens_core::model::Severity;
+use screens_core::project::{MANIFEST_FILE, to_canonical_json};
+use screens_core::resolve::resolve_screen_with;
+use screens_core::validate::validate_project_with;
+use screens_core::{Project, SchemaKind, import, json_schema};
+use screens_render::{RenderOptions, Renderer, SkiaRasterRenderer};
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+mod template;
+
+#[derive(Parser)]
+#[command(name = "screens", version, about = "Work with Screens design projects")]
+struct Cli {
+    /// Project folder (the one containing screens.json).
+    #[arg(short = 'C', long, global = true, default_value = ".")]
+    project: PathBuf,
+    /// Print machine-readable JSON.
+    #[arg(long, global = true)]
+    json: bool,
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Create a new project with starter tokens, a component and a screen.
+    Init {
+        dir: PathBuf,
+        #[arg(long)]
+        name: Option<String>,
+    },
+    /// Check every file against the format, the design system and accessibility rules.
+    Validate,
+    /// Show what a screen reader announces on a screen, and its accessibility issues.
+    A11y { screen: String },
+    /// Render a screen to PNG.
+    Render {
+        screen: String,
+        #[arg(short, long)]
+        out: Option<PathBuf>,
+        #[arg(long, default_value_t = 2.0)]
+        scale: f32,
+    },
+    /// Print a screen fully resolved: absolute positions, token values, expanded components.
+    Inspect { screen: String },
+    /// List screens and components.
+    List,
+    /// Design tokens.
+    Tokens {
+        #[command(subcommand)]
+        command: TokensCommand,
+    },
+    /// Print the JSON Schema for a file kind.
+    Schema { kind: Kind },
+    /// Rewrite every screen and component file in canonical form.
+    Fmt {
+        /// Report files that would change and fail, without writing.
+        #[arg(long)]
+        check: bool,
+    },
+}
+
+#[derive(Subcommand)]
+enum TokensCommand {
+    /// Import a DTCG .tokens.json file (Figma, Tokens Studio, Style Dictionary) or CSS custom properties.
+    Import { file: PathBuf },
+    /// List every token with its type and resolved value.
+    List,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum Kind {
+    Manifest,
+    Screen,
+    Component,
+}
+
+fn main() -> ExitCode {
+    let cli = Cli::parse();
+    match run(&cli) {
+        Ok(code) => code,
+        Err(e) => {
+            if cli.json {
+                println!("{}", serde_json::json!({ "error": format!("{e:#}") }));
+            } else {
+                eprintln!("error: {e:#}");
+            }
+            ExitCode::from(2)
+        }
+    }
+}
+
+fn open(cli: &Cli) -> Result<Project> {
+    Project::open(&cli.project).with_context(|| format!("opening {}", cli.project.display()))
+}
+
+fn print_json(v: &impl serde::Serialize) {
+    println!("{}", serde_json::to_string_pretty(v).expect("serializable"));
+}
+
+fn report(cli: &Cli, diags: &[Diagnostic]) -> ExitCode {
+    let errors = diags
+        .iter()
+        .filter(|d| d.severity == Severity::Error)
+        .count();
+    let warnings = diags.len() - errors;
+    if cli.json {
+        print_json(
+            &serde_json::json!({ "ok": errors == 0, "errors": errors, "warnings": warnings, "diagnostics": diags }),
+        );
+    } else {
+        for d in diags {
+            println!("{d}");
+        }
+        println!("{errors} error(s), {warnings} warning(s)");
+    }
+    if has_errors(diags) {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    }
+}
+
+fn run(cli: &Cli) -> Result<ExitCode> {
+    match &cli.command {
+        Command::Init { dir, name } => {
+            let name = name.clone().unwrap_or_else(|| {
+                dir.file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("Untitled")
+                    .trim_end_matches(".screens")
+                    .to_owned()
+            });
+            template::write(dir, &name)?;
+            if cli.json {
+                print_json(&serde_json::json!({ "created": dir }));
+            } else {
+                println!(
+                    "Created {} — try `screens -C {} render home`",
+                    dir.display(),
+                    dir.display()
+                );
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Validate => {
+            let project = open(cli)?;
+            Ok(report(
+                cli,
+                &validate_project_with(&project, &SkiaRasterRenderer::new()),
+            ))
+        }
+        Command::A11y { screen } => {
+            let project = open(cli)?;
+            let (resolved, _) = resolve_screen_with(&project, screen, &SkiaRasterRenderer::new())
+                .with_context(|| format!("no screen `{screen}`"))?;
+            let tree = accessibility_tree(&resolved);
+            let diags = check_screen(&resolved, &project.manifest.rules);
+            if cli.json {
+                print_json(&serde_json::json!({ "readingOrder": tree, "diagnostics": diags }));
+                return Ok(if has_errors(&diags) {
+                    ExitCode::FAILURE
+                } else {
+                    ExitCode::SUCCESS
+                });
+            }
+            println!("Reading order for {}:", resolved.name);
+            for (i, e) in tree.iter().enumerate() {
+                let level = e.level.map(|l| format!(" {l}")).unwrap_or_default();
+                let role = format!("{:?}", e.role).to_lowercase();
+                println!(
+                    "{:>3}. [{role}{level}] {}",
+                    i + 1,
+                    if e.name.is_empty() {
+                        "(no name)"
+                    } else {
+                        &e.name
+                    }
+                );
+            }
+            println!();
+            Ok(report(cli, &diags))
+        }
+        Command::Render { screen, out, scale } => {
+            let project = open(cli)?;
+            let mut renderer = SkiaRasterRenderer::new();
+            let (resolved, diags) = resolve_screen_with(&project, screen, &renderer)
+                .with_context(|| format!("no screen `{screen}`"))?;
+            for d in &diags {
+                eprintln!("{d}");
+            }
+            let list = display_list(&resolved);
+            let opts = RenderOptions {
+                scale: *scale,
+                assets_root: project.root.clone(),
+            };
+            let png = renderer.render_png(&list, &opts)?;
+            let out = out
+                .clone()
+                .unwrap_or_else(|| PathBuf::from(format!("{screen}.png")));
+            std::fs::write(&out, png).with_context(|| format!("writing {}", out.display()))?;
+            if cli.json {
+                print_json(&serde_json::json!({ "written": out, "diagnostics": diags }));
+            } else {
+                println!("Wrote {}", out.display());
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Inspect { screen } => {
+            let project = open(cli)?;
+            let (resolved, diags) =
+                resolve_screen_with(&project, screen, &SkiaRasterRenderer::new())
+                    .with_context(|| format!("no screen `{screen}`"))?;
+            print_json(&serde_json::json!({ "screen": resolved, "diagnostics": diags }));
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::List => {
+            let project = open(cli)?;
+            let screens: Vec<_> = project
+                .screens
+                .values()
+                .map(|s| serde_json::json!({ "id": s.doc.id, "name": s.doc.name, "file": s.path, "code": s.doc.code }))
+                .collect();
+            let components: Vec<_> = project
+                .components
+                .values()
+                .map(|c| serde_json::json!({ "id": c.doc.id, "name": c.doc.name, "file": c.path, "props": c.doc.props, "code": c.doc.code }))
+                .collect();
+            if cli.json {
+                print_json(
+                    &serde_json::json!({ "name": project.manifest.name, "screens": screens, "components": components }),
+                );
+            } else {
+                println!("{}", project.manifest.name);
+                println!("Screens:");
+                for s in project.screens.values() {
+                    println!("  {:<20} {}  ({})", s.doc.id, s.doc.name, s.path);
+                }
+                println!("Components:");
+                for c in project.components.values() {
+                    let code: Vec<String> = c
+                        .doc
+                        .code
+                        .iter()
+                        .map(|(f, b)| format!("{f}: {}", b.name))
+                        .collect();
+                    let code = if code.is_empty() {
+                        String::new()
+                    } else {
+                        format!("  [{}]", code.join(", "))
+                    };
+                    println!("  {:<20} {}{code}", c.doc.id, c.doc.name);
+                }
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Tokens {
+            command: TokensCommand::Import { file },
+        } => {
+            if !cli.project.join(MANIFEST_FILE).is_file() {
+                bail!(
+                    "{} is not a Screens project (no {MANIFEST_FILE})",
+                    cli.project.display()
+                );
+            }
+            let r = import::import_tokens(file, &cli.project)?;
+            if cli.json {
+                print_json(
+                    &serde_json::json!({ "written": r.written, "tokens": r.tokens, "skipped": r.skipped }),
+                );
+            } else {
+                println!("Imported {} tokens into {}", r.tokens, r.written.display());
+                for s in &r.skipped {
+                    println!("  skipped {s}");
+                }
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Tokens {
+            command: TokensCommand::List,
+        } => {
+            let project = open(cli)?;
+            let mut rows = Vec::new();
+            for (path, token) in &project.tokens.tokens {
+                let kind = project
+                    .tokens
+                    .kind_of(path)
+                    .ok()
+                    .flatten()
+                    .unwrap_or_else(|| "?".into());
+                let value = match kind.as_str() {
+                    "color" => project
+                        .tokens
+                        .color(path)
+                        .map(|c| c.to_hex())
+                        .map_err(|e| e.to_string()),
+                    "dimension" => project
+                        .tokens
+                        .dimension(path)
+                        .map(|v| format!("{v}pt"))
+                        .map_err(|e| e.to_string()),
+                    _ => project
+                        .tokens
+                        .resolve(path)
+                        .map(|(_, v)| v.to_string())
+                        .map_err(|e| e.to_string()),
+                };
+                let value = value.unwrap_or_else(|e| format!("error: {e}"));
+                rows.push(serde_json::json!({ "path": path, "type": kind, "value": value, "description": token.description }));
+            }
+            if cli.json {
+                print_json(&rows);
+            } else {
+                for r in &rows {
+                    println!(
+                        "{:<36} {:<12} {}",
+                        r["path"].as_str().unwrap(),
+                        r["type"].as_str().unwrap(),
+                        r["value"].as_str().unwrap()
+                    );
+                }
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Schema { kind } => {
+            let kind = match kind {
+                Kind::Manifest => SchemaKind::Manifest,
+                Kind::Screen => SchemaKind::Screen,
+                Kind::Component => SchemaKind::Component,
+            };
+            print_json(&json_schema(kind));
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Fmt { check } => {
+            let project = open(cli)?;
+            let mut changed = Vec::new();
+            let mut fmt_file = |rel: &str, canonical: String| -> Result<()> {
+                let path = project.root.join(rel);
+                if std::fs::read_to_string(&path)? != canonical {
+                    changed.push(rel.to_owned());
+                    if !check {
+                        std::fs::write(&path, canonical)?;
+                    }
+                }
+                Ok(())
+            };
+            for s in project.screens.values() {
+                fmt_file(&s.path, to_canonical_json(&s.doc))?;
+            }
+            for c in project.components.values() {
+                fmt_file(&c.path, to_canonical_json(&c.doc))?;
+            }
+            if cli.json {
+                print_json(&serde_json::json!({ "changed": changed, "check": check }));
+            } else {
+                for c in &changed {
+                    println!("{} {c}", if *check { "would format" } else { "formatted" });
+                }
+            }
+            Ok(if *check && !changed.is_empty() {
+                ExitCode::FAILURE
+            } else {
+                ExitCode::SUCCESS
+            })
+        }
+    }
+}

@@ -1,0 +1,268 @@
+import AppKit
+import CScreens
+import Metal
+import QuartzCore
+import SwiftUI
+
+/// The design canvas: Skia draws the screen into a CAMetalLayer on the GPU;
+/// selection is a Core Animation overlay so it moves without a redraw.
+final class CanvasNSView: NSView {
+    var model: DocumentModel?
+
+    private let device = MTLCreateSystemDefaultDevice()!
+    private lazy var queue = device.makeCommandQueue()!
+    private let metalLayer = CAMetalLayer()
+    private let selectionLayer = CAShapeLayer()
+    private let hoverLayer = CAShapeLayer()
+
+    // View point = document point * zoom + offset.
+    private(set) var zoom: CGFloat = 1
+    private(set) var offset = CGPoint(x: 40, y: 40)
+
+    private var dragStart: CGPoint?
+    private var dragDelta = CGSize.zero
+    private var a11yElements: [NSAccessibilityElement] = []
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        metalLayer.device = device
+        metalLayer.pixelFormat = .bgra8Unorm
+        metalLayer.framebufferOnly = false
+        metalLayer.isOpaque = true
+        layer?.addSublayer(metalLayer)
+        for l in [hoverLayer, selectionLayer] {
+            l.fillColor = nil
+            l.strokeColor = NSColor.controlAccentColor.cgColor
+            layer?.addSublayer(l)
+        }
+        hoverLayer.lineDashPattern = [4, 3]
+        setAccessibilityRole(.layoutArea)
+        setAccessibilityLabel("Canvas")
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(displayOptionsChanged),
+            name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override var isFlipped: Bool { true }
+    override var acceptsFirstResponder: Bool { true }
+
+    override func layout() {
+        super.layout()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        metalLayer.frame = bounds
+        let scale = window?.backingScaleFactor ?? 2
+        metalLayer.contentsScale = scale
+        metalLayer.drawableSize = CGSize(width: bounds.width * scale, height: bounds.height * scale)
+        CATransaction.commit()
+        redraw()
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        redraw()
+    }
+
+    @objc private func displayOptionsChanged() { updateOverlay() }
+
+    // MARK: Drawing
+
+    func redraw() {
+        guard let model, let core = model.core, let screen = model.screenID,
+              bounds.width > 0, bounds.height > 0, let drawable = metalLayer.nextDrawable() else { return }
+        let view = ScreensViewTransform(
+            offset_x: offset.x, offset_y: offset.y, zoom: zoom,
+            pixel_scale: Double(window?.backingScaleFactor ?? 2))
+        let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let pasteboard: UInt32 = dark ? 0x1E1E_20FF : 0xE8E8_EAFF
+        if core.render(screen: screen, device: device, queue: queue, texture: drawable.texture, view: view, pasteboard: pasteboard) {
+            let buffer = queue.makeCommandBuffer()!
+            buffer.present(drawable)
+            buffer.commit()
+        }
+        updateOverlay()
+        rebuildAccessibility()
+    }
+
+    private func viewRect(_ r: CGRect) -> CGRect {
+        CGRect(x: r.minX * zoom + offset.x, y: r.minY * zoom + offset.y, width: r.width * zoom, height: r.height * zoom)
+    }
+
+    func docPoint(_ p: CGPoint) -> CGPoint {
+        CGPoint(x: (p.x - offset.x) / zoom, y: (p.y - offset.y) / zoom)
+    }
+
+    private func updateOverlay() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        let contrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+        selectionLayer.lineWidth = contrast ? 3 : 1.5
+        selectionLayer.strokeColor = (contrast ? NSColor.systemBlue : NSColor.controlAccentColor).cgColor
+        if let node = model?.selectedNode {
+            let r = viewRect(node.rect.cgRect).offsetBy(dx: dragDelta.width * zoom, dy: dragDelta.height * zoom)
+            selectionLayer.path = CGPath(rect: r.insetBy(dx: -1, dy: -1), transform: nil)
+        } else {
+            selectionLayer.path = nil
+        }
+        CATransaction.commit()
+    }
+
+    // MARK: View control
+
+    func fit() {
+        guard let screen = model?.reply?.screen, bounds.width > 0 else { return }
+        let margin: CGFloat = 48
+        zoom = min((bounds.width - margin * 2) / screen.width, (bounds.height - margin * 2) / screen.height, 2)
+        zoom = max(zoom, 0.05)
+        offset = CGPoint(x: (bounds.width - screen.width * zoom) / 2, y: (bounds.height - screen.height * zoom) / 2)
+        redraw()
+    }
+
+    func zoom(by factor: CGFloat, around p: CGPoint? = nil) {
+        let anchor = p ?? CGPoint(x: bounds.midX, y: bounds.midY)
+        let doc = docPoint(anchor)
+        zoom = min(max(zoom * factor, 0.05), 32)
+        offset = CGPoint(x: anchor.x - doc.x * zoom, y: anchor.y - doc.y * zoom)
+        redraw()
+    }
+
+    func setZoom(_ z: CGFloat) { zoom(by: z / zoom) }
+
+    // MARK: Mouse and trackpad
+
+    override func mouseDown(with event: NSEvent) {
+        window?.makeFirstResponder(self)
+        let p = convert(event.locationInWindow, from: nil)
+        model?.select(at: docPoint(p))
+        dragStart = model?.selection == nil ? nil : p
+        dragDelta = .zero
+        updateOverlay()
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let start = dragStart else { return }
+        let p = convert(event.locationInWindow, from: nil)
+        dragDelta = CGSize(width: ((p.x - start.x) / zoom).rounded(), height: ((p.y - start.y) / zoom).rounded())
+        updateOverlay()
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        defer { dragStart = nil; dragDelta = .zero; updateOverlay() }
+        guard dragStart != nil, dragDelta != .zero else { return }
+        model?.moveSelection(dx: dragDelta.width, dy: dragDelta.height)
+    }
+
+    override func scrollWheel(with event: NSEvent) {
+        if event.modifierFlags.contains(.command) || event.modifierFlags.contains(.control) {
+            zoom(by: 1 + event.scrollingDeltaY * 0.01, around: convert(event.locationInWindow, from: nil))
+        } else {
+            offset.x += event.scrollingDeltaX
+            offset.y += event.scrollingDeltaY
+            redraw()
+        }
+    }
+
+    override func magnify(with event: NSEvent) {
+        zoom(by: 1 + event.magnification, around: convert(event.locationInWindow, from: nil))
+    }
+
+    // MARK: Keyboard: everything a pointer does is reachable from the keyboard
+
+    override func keyDown(with event: NSEvent) {
+        let step: Double = event.modifierFlags.contains(.shift) ? 10 : 1
+        switch event.specialKey {
+        case .leftArrow?: model?.moveSelection(dx: -step, dy: 0)
+        case .rightArrow?: model?.moveSelection(dx: step, dy: 0)
+        case .upArrow?: model?.moveSelection(dx: 0, dy: -step)
+        case .downArrow?: model?.moveSelection(dx: 0, dy: step)
+        case .tab?: model?.selectNext()
+        case .backTab?: model?.selectNext(backwards: true)
+        default:
+            if event.keyCode == 53 { model?.selection = nil } // Escape
+            else { super.keyDown(with: event) }
+        }
+        updateOverlay()
+    }
+
+    // MARK: VoiceOver: each accessible layer is an element in reading order
+
+    private func rebuildAccessibility() {
+        guard let reply = model?.reply, let window else { a11yElements = []; return }
+        setAccessibilityLabel("Canvas, \(reply.screen.name)")
+        a11yElements = reply.readingOrder.compactMap { entry in
+            guard let node = reply.screen.node(entry.node) else { return nil }
+            let el = NSAccessibilityElement()
+            el.setAccessibilityParent(self)
+            let (role, subrole) = Self.accessibilityRole(entry.role)
+            el.setAccessibilityRole(role)
+            if let subrole { el.setAccessibilitySubrole(subrole) }
+            if entry.role == "heading", let level = entry.level {
+                el.setAccessibilityRoleDescription("heading level \(level)")
+            }
+            el.setAccessibilityLabel(entry.name.isEmpty ? "Unlabeled \(entry.role)" : entry.name)
+            if let hint = entry.hint { el.setAccessibilityHelp(hint) }
+            let inWindow = convert(viewRect(node.rect.cgRect), to: nil)
+            el.setAccessibilityFrame(window.convertToScreen(inWindow))
+            el.setAccessibilityIdentifier(entry.node)
+            return el
+        }
+    }
+
+    override func accessibilityChildren() -> [Any]? { a11yElements }
+
+    static func accessibilityRole(_ role: String) -> (NSAccessibility.Role, NSAccessibility.Subrole?) {
+        switch role {
+        case "button": return (.button, nil)
+        case "link": return (.link, nil)
+        case "heading": return (NSAccessibility.Role(rawValue: "AXHeading"), nil)
+        case "image": return (.image, nil)
+        case "textfield": return (.textField, nil)
+        case "checkbox": return (.checkBox, nil)
+        case "switch": return (.checkBox, .switch)
+        case "radio": return (.radioButton, nil)
+        case "slider": return (.slider, nil)
+        case "tab": return (.radioButton, NSAccessibility.Subrole(rawValue: "AXTabButton"))
+        case "list": return (.list, nil)
+        case "listitem": return (.group, nil)
+        case "text": return (.staticText, nil)
+        default: return (.group, nil)
+        }
+    }
+}
+
+/// SwiftUI wrapper.
+struct CanvasView: NSViewRepresentable {
+    @ObservedObject var model: DocumentModel
+    let canvasRef: CanvasRef
+
+    func makeNSView(context: Context) -> CanvasNSView {
+        let view = CanvasNSView(frame: .zero)
+        view.model = model
+        canvasRef.view = view
+        return view
+    }
+
+    func updateNSView(_ view: CanvasNSView, context: Context) {
+        view.model = model
+        if context.coordinator.fitRequest != model.fitRequest {
+            context.coordinator.fitRequest = model.fitRequest
+            DispatchQueue.main.async { view.fit() }
+        } else {
+            view.redraw()
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    final class Coordinator {
+        var fitRequest = -1
+    }
+}
+
+/// Lets menus and toolbar buttons reach the canvas.
+final class CanvasRef: ObservableObject {
+    weak var view: CanvasNSView?
+}

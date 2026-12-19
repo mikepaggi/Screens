@@ -1,0 +1,448 @@
+//! The on-disk document model. Field order here is the order keys are written,
+//! so saving a file twice never produces a diff.
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value as Json};
+use std::collections::BTreeMap;
+
+pub const FORMAT_VERSION: &str = "screens/0";
+
+/// Returns the token path inside a `{token.path}` reference, if `s` is one.
+pub fn token_ref(s: &str) -> Option<&str> {
+    let inner = s.strip_prefix('{')?.strip_suffix('}')?;
+    (!inner.is_empty() && !inner.contains(['{', '}'])).then_some(inner)
+}
+
+/// A color: either a `{token.path}` reference or a literal hex string.
+#[derive(Serialize, Deserialize, JsonSchema, Clone, Debug, PartialEq)]
+#[serde(transparent)]
+pub struct ColorValue(pub String);
+
+/// A number: either a literal or a `{token.path}` reference.
+#[derive(Serialize, Deserialize, JsonSchema, Clone, Debug, PartialEq)]
+#[serde(untagged)]
+pub enum NumValue {
+    Num(f64),
+    Ref(String),
+}
+
+impl From<f64> for NumValue {
+    fn from(v: f64) -> Self {
+        NumValue::Num(v)
+    }
+}
+
+/// `screens.json` at the root of a project folder.
+#[derive(Serialize, Deserialize, JsonSchema, Clone, Debug)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Manifest {
+    pub format: String,
+    pub name: String,
+    /// Token files relative to the project root. Defaults to every `tokens/*.tokens.json`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tokens: Vec<String>,
+    /// Folder of the app's source code, relative to this project, used to check
+    /// `code.source` paths on components and screens. Usually "..".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code_root: Option<String>,
+    #[serde(default)]
+    pub rules: Rules,
+}
+
+/// Design-system and accessibility rules enforced on every validation.
+#[derive(Serialize, Deserialize, JsonSchema, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase", default, deny_unknown_fields)]
+pub struct Rules {
+    /// Raw colors and sizes (not token references) are errors instead of warnings.
+    pub strict_tokens: bool,
+    /// WCAG conformance level used for contrast: "AA" or "AAA".
+    pub contrast_level: ContrastLevel,
+    /// Severity of accessibility failures.
+    pub a11y_severity: Severity,
+    /// Recommended minimum size of interactive targets, in points (Apple HIG: 44).
+    pub min_touch_target: f64,
+    /// Smallest text size allowed without a warning, in points.
+    pub min_font_size: f64,
+}
+
+impl Default for Rules {
+    fn default() -> Self {
+        Rules {
+            strict_tokens: false,
+            contrast_level: ContrastLevel::AA,
+            a11y_severity: Severity::Error,
+            min_touch_target: 44.0,
+            min_font_size: 12.0,
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, JsonSchema, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ContrastLevel {
+    AA,
+    AAA,
+}
+
+#[derive(
+    Serialize, Deserialize, JsonSchema, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord,
+)]
+#[serde(rename_all = "lowercase")]
+pub enum Severity {
+    Warning,
+    Error,
+}
+
+/// One file in `screens/`.
+#[derive(Serialize, Deserialize, JsonSchema, Clone, Debug)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Screen {
+    pub format: String,
+    pub id: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    pub width: f64,
+    pub height: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fill: Option<ColorValue>,
+    /// Where this screen lives in the app's code.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<ScreenCode>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub children: Vec<Node>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ScreenCode {
+    /// App route, e.g. "/settings/profile".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub route: Option<String>,
+    /// Source file relative to `codeRoot`, e.g. "app/settings/profile/page.tsx".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+}
+
+/// Links a component to its implementation in one framework, so agents can
+/// generate or check code against the design.
+#[derive(Serialize, Deserialize, JsonSchema, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CodeBinding {
+    /// Exported symbol, e.g. "Button".
+    pub name: String,
+    /// Module to import from, e.g. "@acme/ui" or "AcmeUI".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub import: Option<String>,
+    /// Source file relative to `codeRoot`, e.g. "packages/ui/src/button.tsx".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    /// Screens prop name to code prop name, where they differ.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub props: BTreeMap<String, String>,
+}
+
+/// `variants[prop][value][nodeId]` = fields to override on that node.
+pub type Variants = BTreeMap<String, BTreeMap<String, BTreeMap<String, Map<String, Json>>>>;
+
+/// One file in `components/`.
+#[derive(Serialize, Deserialize, JsonSchema, Clone, Debug)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Component {
+    pub format: String,
+    pub id: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub props: BTreeMap<String, PropDef>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub variants: Variants,
+    /// Implementations keyed by framework: "react", "swiftui", "vue", "compose", "web".
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub code: BTreeMap<String, CodeBinding>,
+    pub root: Node,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema, Clone, Debug)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PropDef {
+    #[serde(rename = "type")]
+    pub kind: PropType,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default: Option<Json>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub options: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum PropType {
+    String,
+    Number,
+    Boolean,
+    Enum,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum NodeType {
+    Frame,
+    Rect,
+    Ellipse,
+    Text,
+    Image,
+    Instance,
+}
+
+/// A layer. One flat struct for every type keeps files uniform and diffs small;
+/// validation checks which fields each type needs.
+#[derive(Serialize, Deserialize, JsonSchema, Clone, Debug)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Node {
+    pub id: String,
+    #[serde(rename = "type")]
+    pub kind: NodeType,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub x: Option<NumValue>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub y: Option<NumValue>,
+    /// Inside an auto layout frame, take this node out of the flow and place it
+    /// at `x`/`y` (CSS `position: absolute`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub absolute: Option<bool>,
+    /// A number, a token, `"hug"` (fit content) or `"fill"` (take remaining space
+    /// in an auto layout parent).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width: Option<NumValue>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub height: Option<NumValue>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fill: Option<ColorValue>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stroke: Option<ColorValue>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stroke_width: Option<NumValue>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub radius: Option<NumValue>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opacity: Option<f64>,
+    /// Frames clip their children to their bounds unless this is false.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clip: Option<bool>,
+    /// Auto layout for a frame's children (CSS flexbox, SwiftUI stacks).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layout: Option<Layout>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub style: Option<TextStyle>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub src: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub component: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub props: Option<Map<String, Json>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub a11y: Option<A11y>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub children: Vec<Node>,
+}
+
+impl Node {
+    pub fn new(id: impl Into<String>, kind: NodeType) -> Self {
+        Node {
+            id: id.into(),
+            kind,
+            name: None,
+            x: None,
+            y: None,
+            absolute: None,
+            width: None,
+            height: None,
+            fill: None,
+            stroke: None,
+            stroke_width: None,
+            radius: None,
+            opacity: None,
+            clip: None,
+            layout: None,
+            text: None,
+            style: None,
+            src: None,
+            component: None,
+            props: None,
+            a11y: None,
+            children: Vec::new(),
+        }
+    }
+}
+
+/// Width/height keyword: size to content.
+pub const HUG: &str = "hug";
+/// Width/height keyword: take the remaining space in an auto layout parent.
+pub const FILL: &str = "fill";
+
+/// Single-line flex layout. Maps to `display: flex` in CSS, `HStack`/`VStack`
+/// in SwiftUI and `Row`/`Column` in Compose.
+#[derive(Serialize, Deserialize, JsonSchema, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Layout {
+    pub direction: Direction,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gap: Option<NumValue>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub padding: Option<Padding>,
+    /// Cross-axis alignment (CSS `align-items`). Default `start`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub align: Option<Align>,
+    /// Main-axis distribution (CSS `justify-content`). Default `start`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub justify: Option<Justify>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Direction {
+    Row,
+    Column,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Align {
+    #[default]
+    Start,
+    Center,
+    End,
+    Stretch,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(rename_all = "kebab-case")]
+pub enum Justify {
+    #[default]
+    Start,
+    Center,
+    End,
+    SpaceBetween,
+}
+
+/// One value for all sides, or each side separately.
+#[derive(Serialize, Deserialize, JsonSchema, Clone, Debug, PartialEq)]
+#[serde(untagged)]
+pub enum Padding {
+    All(NumValue),
+    Sides(Sides),
+}
+
+#[derive(Serialize, Deserialize, JsonSchema, Clone, Debug, Default, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Sides {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub top: Option<NumValue>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub right: Option<NumValue>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bottom: Option<NumValue>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub left: Option<NumValue>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct TextStyle {
+    /// A DTCG typography token; the fields below override parts of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub typography: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub font_family: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub font_size: Option<NumValue>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub font_weight: Option<NumValue>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line_height: Option<NumValue>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<ColorValue>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub align: Option<TextAlign>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum TextAlign {
+    #[default]
+    Start,
+    Center,
+    End,
+}
+
+/// Accessibility semantics, mapped later to NSAccessibility, UIA and AT-SPI roles
+/// and to ARIA when exporting to web.
+#[derive(Serialize, Deserialize, JsonSchema, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct A11y {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<Role>,
+    /// The accessible name. Text nodes use their text when this is absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    /// Extra description read after the name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hint: Option<String>,
+    /// Decorative: hidden from assistive technology and exempt from checks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hidden: Option<bool>,
+    /// Heading level 1 to 6, for role "heading".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub level: Option<u8>,
+    /// Reading/focus order within the screen; lower comes first. Defaults to layer order.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub order: Option<i32>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Role {
+    Button,
+    Link,
+    Heading,
+    Image,
+    Text,
+    TextField,
+    Checkbox,
+    Switch,
+    Radio,
+    Slider,
+    Tab,
+    List,
+    ListItem,
+    Navigation,
+    Header,
+    Main,
+    Footer,
+    Group,
+    None,
+}
+
+impl Role {
+    /// Roles a user can activate or focus, which need a name and a usable target size.
+    pub fn is_interactive(self) -> bool {
+        matches!(
+            self,
+            Role::Button
+                | Role::Link
+                | Role::TextField
+                | Role::Checkbox
+                | Role::Switch
+                | Role::Radio
+                | Role::Slider
+                | Role::Tab
+        )
+    }
+}

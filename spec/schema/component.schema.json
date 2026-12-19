@@ -1,0 +1,638 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Component",
+  "description": "One file in `components/`.",
+  "type": "object",
+  "properties": {
+    "format": {
+      "type": "string"
+    },
+    "id": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    },
+    "description": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "props": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/PropDef"
+      }
+    },
+    "variants": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        }
+      }
+    },
+    "code": {
+      "description": "Implementations keyed by framework: \"react\", \"swiftui\", \"vue\", \"compose\", \"web\".",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/CodeBinding"
+      }
+    },
+    "root": {
+      "$ref": "#/$defs/Node"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "id",
+    "name",
+    "root"
+  ],
+  "$defs": {
+    "PropDef": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "$ref": "#/$defs/PropType"
+        },
+        "default": true,
+        "options": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "type"
+      ]
+    },
+    "PropType": {
+      "type": "string",
+      "enum": [
+        "string",
+        "number",
+        "boolean",
+        "enum"
+      ]
+    },
+    "CodeBinding": {
+      "description": "Links a component to its implementation in one framework, so agents can\ngenerate or check code against the design.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "Exported symbol, e.g. \"Button\".",
+          "type": "string"
+        },
+        "import": {
+          "description": "Module to import from, e.g. \"@acme/ui\" or \"AcmeUI\".",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source": {
+          "description": "Source file relative to `codeRoot`, e.g. \"packages/ui/src/button.tsx\".",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "props": {
+          "description": "Screens prop name to code prop name, where they differ.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name"
+      ]
+    },
+    "Node": {
+      "description": "A layer. One flat struct for every type keeps files uniform and diffs small;\nvalidation checks which fields each type needs.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "type": {
+          "$ref": "#/$defs/NodeType"
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "x": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NumValue"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "y": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NumValue"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "absolute": {
+          "description": "Inside an auto layout frame, take this node out of the flow and place it\nat `x`/`y` (CSS `position: absolute`).",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "width": {
+          "description": "A number, a token, `\"hug\"` (fit content) or `\"fill\"` (take remaining space\nin an auto layout parent).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NumValue"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "height": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NumValue"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "fill": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ColorValue"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "stroke": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ColorValue"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "strokeWidth": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NumValue"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "radius": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NumValue"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "opacity": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "clip": {
+          "description": "Frames clip their children to their bounds unless this is false.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "layout": {
+          "description": "Auto layout for a frame's children (CSS flexbox, SwiftUI stacks).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Layout"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "text": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "style": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TextStyle"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "src": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "component": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "props": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": true
+        },
+        "a11y": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/A11y"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "children": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Node"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "type"
+      ]
+    },
+    "NodeType": {
+      "type": "string",
+      "enum": [
+        "frame",
+        "rect",
+        "ellipse",
+        "text",
+        "image",
+        "instance"
+      ]
+    },
+    "NumValue": {
+      "description": "A number: either a literal or a `{token.path}` reference.",
+      "anyOf": [
+        {
+          "type": "number",
+          "format": "double"
+        },
+        {
+          "type": "string"
+        }
+      ]
+    },
+    "ColorValue": {
+      "description": "A color: either a `{token.path}` reference or a literal hex string.",
+      "type": "string"
+    },
+    "Layout": {
+      "description": "Single-line flex layout. Maps to `display: flex` in CSS, `HStack`/`VStack`\nin SwiftUI and `Row`/`Column` in Compose.",
+      "type": "object",
+      "properties": {
+        "direction": {
+          "$ref": "#/$defs/Direction"
+        },
+        "gap": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NumValue"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "padding": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Padding"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "align": {
+          "description": "Cross-axis alignment (CSS `align-items`). Default `start`.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Align"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "justify": {
+          "description": "Main-axis distribution (CSS `justify-content`). Default `start`.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Justify"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "direction"
+      ]
+    },
+    "Direction": {
+      "type": "string",
+      "enum": [
+        "row",
+        "column"
+      ]
+    },
+    "Padding": {
+      "description": "One value for all sides, or each side separately.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/NumValue"
+        },
+        {
+          "$ref": "#/$defs/Sides"
+        }
+      ]
+    },
+    "Sides": {
+      "type": "object",
+      "properties": {
+        "top": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NumValue"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "right": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NumValue"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "bottom": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NumValue"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "left": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NumValue"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "Align": {
+      "type": "string",
+      "enum": [
+        "start",
+        "center",
+        "end",
+        "stretch"
+      ]
+    },
+    "Justify": {
+      "type": "string",
+      "enum": [
+        "start",
+        "center",
+        "end",
+        "space-between"
+      ]
+    },
+    "TextStyle": {
+      "type": "object",
+      "properties": {
+        "typography": {
+          "description": "A DTCG typography token; the fields below override parts of it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "fontFamily": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "fontSize": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NumValue"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "fontWeight": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NumValue"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "lineHeight": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NumValue"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "color": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ColorValue"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "align": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TextAlign"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "TextAlign": {
+      "type": "string",
+      "enum": [
+        "start",
+        "center",
+        "end"
+      ]
+    },
+    "A11y": {
+      "description": "Accessibility semantics, mapped later to NSAccessibility, UIA and AT-SPI roles\nand to ARIA when exporting to web.",
+      "type": "object",
+      "properties": {
+        "role": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Role"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "label": {
+          "description": "The accessible name. Text nodes use their text when this is absent.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "hint": {
+          "description": "Extra description read after the name.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "hidden": {
+          "description": "Decorative: hidden from assistive technology and exempt from checks.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "level": {
+          "description": "Heading level 1 to 6, for role \"heading\".",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint8",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "order": {
+          "description": "Reading/focus order within the screen; lower comes first. Defaults to layer order.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int32"
+        }
+      },
+      "additionalProperties": false
+    },
+    "Role": {
+      "type": "string",
+      "enum": [
+        "button",
+        "link",
+        "heading",
+        "image",
+        "text",
+        "textfield",
+        "checkbox",
+        "switch",
+        "radio",
+        "slider",
+        "tab",
+        "list",
+        "listitem",
+        "navigation",
+        "header",
+        "main",
+        "footer",
+        "group",
+        "none"
+      ]
+    }
+  }
+}

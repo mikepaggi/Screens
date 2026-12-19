@@ -1,0 +1,142 @@
+{
+  "format": "screens/0",
+  "id": "home",
+  "name": "Home",
+  "description": "Signed-out landing screen.",
+  "width": 390.0,
+  "height": 844.0,
+  "fill": "{color.surface.default}",
+  "code": {
+    "route": "/",
+    "source": "app/page.tsx"
+  },
+  "children": [
+    {
+      "id": "logo",
+      "type": "ellipse",
+      "name": "Logo mark",
+      "x": 24.0,
+      "y": 72.0,
+      "width": 40.0,
+      "height": 40.0,
+      "fill": "{color.accent.default}",
+      "a11y": {
+        "hidden": true
+      }
+    },
+    {
+      "id": "content",
+      "type": "frame",
+      "name": "Content",
+      "x": 24.0,
+      "y": 136.0,
+      "width": 342.0,
+      "layout": {
+        "direction": "column",
+        "gap": "{space.md}"
+      },
+      "children": [
+        {
+          "id": "title",
+          "type": "text",
+          "width": "fill",
+          "text": "Welcome back",
+          "style": {
+            "typography": "{typography.title}",
+            "color": "{color.text.primary}"
+          },
+          "a11y": {
+            "role": "heading",
+            "level": 1
+          }
+        },
+        {
+          "id": "subtitle",
+          "type": "text",
+          "width": "fill",
+          "text": "Sign in to pick up where you left off.",
+          "style": {
+            "typography": "{typography.body}",
+            "color": "{color.text.secondary}"
+          }
+        },
+        {
+          "id": "card",
+          "type": "frame",
+          "name": "What's new",
+          "width": "fill",
+          "fill": "{color.surface.subtle}",
+          "radius": "{radius.md}",
+          "layout": {
+            "direction": "column",
+            "gap": "{space.sm}",
+            "padding": "{space.md}"
+          },
+          "a11y": {
+            "role": "group",
+            "label": "What's new"
+          },
+          "children": [
+            {
+              "id": "card-title",
+              "type": "text",
+              "width": "fill",
+              "text": "Shared libraries",
+              "style": {
+                "typography": "{typography.label}",
+                "color": "{color.text.primary}"
+              },
+              "a11y": {
+                "role": "heading",
+                "level": 2
+              }
+            },
+            {
+              "id": "card-body",
+              "type": "text",
+              "width": "fill",
+              "text": "Your team's design system now loads straight from the repo.",
+              "style": {
+                "typography": "{typography.body}",
+                "color": "{color.text.secondary}"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "actions",
+      "type": "frame",
+      "name": "Actions",
+      "x": 24.0,
+      "y": 708.0,
+      "width": 342.0,
+      "layout": {
+        "direction": "column",
+        "gap": "{space.sm}"
+      },
+      "children": [
+        {
+          "id": "sign-in",
+          "type": "instance",
+          "width": "fill",
+          "component": "button",
+          "props": {
+            "label": "Sign in"
+          }
+        },
+        {
+          "id": "create-account",
+          "type": "instance",
+          "width": "fill",
+          "component": "button",
+          "props": {
+            "label": "Create account",
+            "variant": "secondary"
+          }
+        }
+      ]
+    }
+  ]
+}

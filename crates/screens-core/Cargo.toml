@@ -1,0 +1,15 @@
+[package]
+name = "screens-core"
+description = "Core model, tokens, validation and accessibility checks for the Screens open design format"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+schemars = "1"
+
+[dev-dependencies]
+tempfile = "3"

@@ -1,0 +1,78 @@
+import AppKit
+import SwiftUI
+import UniformTypeIdentifiers
+
+@main
+struct ScreensApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
+    @StateObject private var model = DocumentModel()
+    @StateObject private var canvas = CanvasRef()
+
+    var body: some Scene {
+        WindowGroup("Screens") {
+            ContentView(model: model, canvas: canvas)
+                .frame(minWidth: 900, minHeight: 560)
+                .onAppear(perform: openInitialProject)
+        }
+        .commands {
+            CommandGroup(replacing: .newItem) {
+                Button("Open Project…") { openPanel() }.keyboardShortcut("o")
+            }
+            CommandGroup(after: .saveItem) {
+                Button("Export Screen as PNG…") { exportPanel() }
+                    .keyboardShortcut("e", modifiers: [.command, .shift])
+                    .disabled(model.screenID == nil)
+            }
+            CommandGroup(after: .toolbar) {
+                Button("Zoom In") { canvas.view?.zoom(by: 1.25) }.keyboardShortcut("=")
+                Button("Zoom Out") { canvas.view?.zoom(by: 0.8) }.keyboardShortcut("-")
+                Button("Actual Size") { canvas.view?.setZoom(1) }.keyboardShortcut("1")
+                Button("Zoom to Fit") { canvas.view?.fit() }.keyboardShortcut("0")
+            }
+            CommandMenu("Layer") {
+                Button("Select Next in Reading Order") { model.selectNext() }
+                Button("Select Previous in Reading Order") { model.selectNext(backwards: true) }
+                Button("Deselect") { model.selection = nil }
+            }
+        }
+    }
+
+    private func openInitialProject() {
+        guard model.core == nil else { return }
+        let args = CommandLine.arguments.dropFirst().filter { !$0.hasPrefix("-") }
+        if let path = args.first {
+            model.open(URL(fileURLWithPath: path).standardizedFileURL)
+        } else if let last = UserDefaults.standard.string(forKey: "lastProject"),
+                  FileManager.default.fileExists(atPath: last + "/screens.json") {
+            model.open(URL(fileURLWithPath: last))
+        } else {
+            DispatchQueue.main.async { openPanel() }
+        }
+    }
+
+    private func openPanel() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.message = "Choose a Screens project folder (it contains screens.json)"
+        panel.prompt = "Open"
+        if panel.runModal() == .OK, let url = panel.url { model.open(url) }
+    }
+
+    private func exportPanel() {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.png]
+        panel.nameFieldStringValue = "\(model.screenID ?? "screen").png"
+        if panel.runModal() == .OK, let url = panel.url { model.exportPNG(to: url) }
+    }
+}
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        // Run as a regular app with a Dock icon, even when launched from Terminal.
+        NSApp.setActivationPolicy(.regular)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+}

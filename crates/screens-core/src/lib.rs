@@ -1,0 +1,38 @@
+//! Screens core: the open, git-friendly screen design format.
+//!
+//! Shared by the Mac app, the `screens` CLI and the MCP server, so people and
+//! agents read, write and validate designs through the same code.
+
+pub mod a11y;
+pub mod color;
+pub mod diagnostic;
+pub mod display;
+pub mod edit;
+pub mod import;
+pub mod model;
+pub mod project;
+pub mod resolve;
+pub mod tokens;
+pub mod validate;
+
+pub use color::Color;
+pub use diagnostic::Diagnostic;
+pub use model::*;
+pub use project::Project;
+
+/// JSON Schemas for each file kind, for editors, agents and CI.
+pub fn json_schema(kind: SchemaKind) -> serde_json::Value {
+    let schema = match kind {
+        SchemaKind::Manifest => schemars::schema_for!(Manifest),
+        SchemaKind::Screen => schemars::schema_for!(Screen),
+        SchemaKind::Component => schemars::schema_for!(Component),
+    };
+    serde_json::to_value(schema).expect("schemas serialize")
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SchemaKind {
+    Manifest,
+    Screen,
+    Component,
+}

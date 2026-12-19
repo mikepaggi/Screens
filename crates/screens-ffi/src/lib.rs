@@ -1,0 +1,222 @@
+//! C interface for native shells (the Mac app today). See `include/screens.h`.
+//!
+//! Strings in and out are UTF-8 and NUL-terminated. Every string returned must
+//! be released with `screens_string_free`.
+
+mod commands;
+
+pub use commands::Session;
+
+use std::ffi::{CStr, CString, c_char};
+use std::path::Path;
+
+pub struct ScreensHandle {
+    session: Session,
+    #[cfg(all(target_os = "macos", feature = "metal"))]
+    metal: Option<screens_render::metal::MetalRenderer>,
+}
+
+fn into_c(s: String) -> *mut c_char {
+    CString::new(s)
+        .unwrap_or_else(|_| CString::new("{\"ok\":false,\"error\":\"NUL in reply\"}").unwrap())
+        .into_raw()
+}
+
+/// Opens a project folder. On failure returns NULL and, if `error` is not
+/// NULL, stores a message there to free with `screens_string_free`.
+///
+/// # Safety
+/// `path` must be a valid C string; `error` must be NULL or writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn screens_open(
+    path: *const c_char,
+    error: *mut *mut c_char,
+) -> *mut ScreensHandle {
+    let path = unsafe { CStr::from_ptr(path) }
+        .to_string_lossy()
+        .into_owned();
+    match Session::open(Path::new(&path)) {
+        Ok(session) => Box::into_raw(Box::new(ScreensHandle {
+            session,
+            #[cfg(all(target_os = "macos", feature = "metal"))]
+            metal: None,
+        })),
+        Err(e) => {
+            if !error.is_null() {
+                unsafe { *error = into_c(e) };
+            }
+            std::ptr::null_mut()
+        }
+    }
+}
+
+/// # Safety
+/// `handle` must come from `screens_open` and not be used afterwards.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn screens_close(handle: *mut ScreensHandle) {
+    if !handle.is_null() {
+        drop(unsafe { Box::from_raw(handle) });
+    }
+}
+
+/// Runs one JSON command and returns the JSON reply.
+///
+/// # Safety
+/// `handle` must be live; `request` must be a valid C string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn screens_call(
+    handle: *mut ScreensHandle,
+    request: *const c_char,
+) -> *mut c_char {
+    let handle = unsafe { &mut *handle };
+    let text = unsafe { CStr::from_ptr(request) }.to_string_lossy();
+    let reply = match serde_json::from_str(&text) {
+        Ok(req) => handle.session.handle(&req),
+        Err(e) => serde_json::json!({ "ok": false, "error": format!("bad request JSON: {e}") }),
+    };
+    into_c(reply.to_string())
+}
+
+/// # Safety
+/// `s` must come from this library, or be NULL.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn screens_string_free(s: *mut c_char) {
+    if !s.is_null() {
+        drop(unsafe { CString::from_raw(s) });
+    }
+}
+
+#[cfg(all(target_os = "macos", feature = "metal"))]
+pub use screens_render::metal::ViewTransform;
+
+/// Draws a screen into a Metal texture. Returns false if it could not draw.
+///
+/// # Safety
+/// `device`, `queue` and `texture` must be valid Metal objects; the texture
+/// must be BGRA8 and `width` x `height` pixels.
+#[cfg(all(target_os = "macos", feature = "metal"))]
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn screens_render_metal(
+    handle: *mut ScreensHandle,
+    screen: *const c_char,
+    device: *mut std::ffi::c_void,
+    queue: *mut std::ffi::c_void,
+    texture: *mut std::ffi::c_void,
+    width: i32,
+    height: i32,
+    view: ViewTransform,
+    pasteboard_rgba: u32,
+) -> bool {
+    let handle = unsafe { &mut *handle };
+    let screen = unsafe { CStr::from_ptr(screen) }
+        .to_string_lossy()
+        .into_owned();
+    if handle.metal.is_none() {
+        handle.metal = unsafe { screens_render::metal::MetalRenderer::new(device, queue) };
+    }
+    let Some(metal) = handle.metal.as_mut() else {
+        return false;
+    };
+    let Ok((resolved, _)) = handle.session.resolve(&screen) else {
+        return false;
+    };
+    let list = screens_core::display::display_list(&resolved);
+    let c = |shift: u32| ((pasteboard_rgba >> shift) & 0xff) as f32 / 255.0;
+    let pasteboard = screens_core::Color {
+        r: c(24),
+        g: c(16),
+        b: c(8),
+        a: c(0),
+    };
+    let root = handle.session.project.root.clone();
+    unsafe {
+        metal.draw(
+            &handle.session.fonts,
+            texture,
+            width,
+            height,
+            &list,
+            view,
+            pasteboard,
+            &root,
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn c_api_round_trip() {
+        let starter = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../examples/starter.screens"
+        );
+        let dir = tempfile::tempdir().unwrap();
+        for sub in ["", "tokens", "components", "screens"] {
+            let from = Path::new(starter).join(sub);
+            std::fs::create_dir_all(dir.path().join(sub)).unwrap();
+            for e in std::fs::read_dir(&from).unwrap().flatten() {
+                if e.path().is_file() {
+                    std::fs::copy(e.path(), dir.path().join(sub).join(e.file_name())).unwrap();
+                }
+            }
+        }
+        let call = |h: *mut ScreensHandle, req: serde_json::Value| -> serde_json::Value {
+            let req = CString::new(req.to_string()).unwrap();
+            unsafe {
+                let out = screens_call(h, req.as_ptr());
+                let v = serde_json::from_str(CStr::from_ptr(out).to_str().unwrap()).unwrap();
+                screens_string_free(out);
+                v
+            }
+        };
+        let path = CString::new(dir.path().to_str().unwrap()).unwrap();
+        let h = unsafe { screens_open(path.as_ptr(), std::ptr::null_mut()) };
+        assert!(!h.is_null());
+
+        let p = call(h, serde_json::json!({ "cmd": "project" }));
+        assert_eq!(p["screens"][0]["id"], "home");
+
+        let s = call(h, serde_json::json!({ "cmd": "screen", "screen": "home" }));
+        assert_eq!(s["ok"], true);
+        assert_eq!(s["readingOrder"][0]["name"], "Welcome back");
+
+        let hit = call(
+            h,
+            serde_json::json!({ "cmd": "hit", "screen": "home", "x": 100, "y": 730 }),
+        );
+        assert_eq!(hit["node"], "sign-in");
+
+        let mv = call(
+            h,
+            serde_json::json!({ "cmd": "move", "screen": "home", "node": "logo", "dx": 10, "dy": 0 }),
+        );
+        assert_eq!(mv["ok"], true, "{mv}");
+        let blocked = call(
+            h,
+            serde_json::json!({ "cmd": "move", "screen": "home", "node": "sign-in", "dx": 1, "dy": 0 }),
+        );
+        assert_eq!(blocked["ok"], false);
+
+        // An outside edit (an agent, git) is picked up.
+        let unchanged = call(h, serde_json::json!({ "cmd": "reload_if_changed" }));
+        assert_eq!(unchanged["changed"], false);
+        let file = dir.path().join("screens/home.json");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        let text = std::fs::read_to_string(&file)
+            .unwrap()
+            .replace("Welcome back", "Hello again");
+        std::fs::write(&file, text).unwrap();
+        let changed = call(h, serde_json::json!({ "cmd": "reload_if_changed" }));
+        assert_eq!(changed["changed"], true);
+        let s = call(h, serde_json::json!({ "cmd": "screen", "screen": "home" }));
+        assert_eq!(s["readingOrder"][0]["name"], "Hello again");
+
+        let bad = call(h, serde_json::json!({ "cmd": "nope" }));
+        assert_eq!(bad["ok"], false);
+        unsafe { screens_close(h) };
+    }
+}

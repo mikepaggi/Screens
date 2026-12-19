@@ -1,0 +1,951 @@
+//! Turns a screen into absolute geometry with every token, prop and component
+//! resolved. Validation, accessibility checks and renderers all work from this.
+
+use crate::color::Color;
+use crate::diagnostic::Diagnostic;
+use crate::model::*;
+use crate::project::Project;
+use serde::Serialize;
+use serde_json::{Map, Value as Json};
+
+const MAX_COMPONENT_DEPTH: usize = 16;
+
+#[derive(Serialize, Clone, Copy, Debug, PartialEq, Default)]
+pub struct Rect {
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+}
+
+impl Rect {
+    pub fn contains_point(&self, px: f64, py: f64) -> bool {
+        px >= self.x && px <= self.x + self.w && py >= self.y && py <= self.y + self.h
+    }
+
+    pub fn center(&self) -> (f64, f64) {
+        (self.x + self.w / 2.0, self.y + self.h / 2.0)
+    }
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ResolvedText {
+    pub content: String,
+    pub font_family: String,
+    pub font_size: f64,
+    pub font_weight: f64,
+    /// Multiplier of the font size.
+    pub line_height: f64,
+    pub color: Color,
+    pub align: TextAlign,
+    /// Text wraps at the node width when one is set.
+    pub wrap: bool,
+}
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct ResolvedNode {
+    /// Unique within the screen; nodes inside instances are `instanceId/nodeId`.
+    pub id: String,
+    pub kind: NodeType,
+    pub name: Option<String>,
+    pub rect: Rect,
+    pub radius: f64,
+    pub fill: Option<Color>,
+    pub stroke: Option<(Color, f64)>,
+    /// Opacity including all ancestors.
+    pub opacity: f32,
+    pub clip: bool,
+    pub text: Option<ResolvedText>,
+    pub src: Option<String>,
+    pub a11y: A11y,
+    /// Component id when this node is the root of an instance.
+    pub component: Option<String>,
+    pub children: Vec<ResolvedNode>,
+}
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct ResolvedScreen {
+    pub id: String,
+    pub name: String,
+    pub file: String,
+    pub width: f64,
+    pub height: f64,
+    pub background: Color,
+    pub children: Vec<ResolvedNode>,
+}
+
+impl ResolvedScreen {
+    /// Every node in paint order (parents before children, earlier siblings first).
+    pub fn walk(&self) -> Vec<(&ResolvedNode, usize)> {
+        fn go<'a>(n: &'a ResolvedNode, depth: usize, out: &mut Vec<(&'a ResolvedNode, usize)>) {
+            out.push((n, depth));
+            for c in &n.children {
+                go(c, depth + 1, out);
+            }
+        }
+        let mut out = Vec::new();
+        for n in &self.children {
+            go(n, 0, &mut out);
+        }
+        out
+    }
+}
+
+pub const DEFAULT_FONT_FAMILY: &str = "Inter";
+pub const DEFAULT_FONT_SIZE: f64 = 16.0;
+
+/// Measures text for layout. Renderers provide a real one so layout and pixels
+/// agree; [`EstimateMeasurer`] is a font-free fallback for tools and tests.
+pub trait TextMeasurer {
+    /// Size of `text` laid out with no width limit, or wrapped at `max_width`.
+    fn measure(&self, text: &ResolvedText, max_width: Option<f64>) -> (f64, f64);
+}
+
+/// Approximates glyphs as 0.55em wide. Deterministic, needs no fonts.
+pub struct EstimateMeasurer;
+
+impl TextMeasurer for EstimateMeasurer {
+    fn measure(&self, t: &ResolvedText, max_width: Option<f64>) -> (f64, f64) {
+        let char_w = t.font_size * 0.55;
+        let mut lines = 0.0;
+        let mut widest: f64 = 0.0;
+        for line in t.content.split('\n') {
+            let w = line.chars().count() as f64 * char_w;
+            match max_width {
+                Some(m) if m > 0.0 && w > m => {
+                    lines += (w / m).ceil();
+                    widest = widest.max(m);
+                }
+                _ => {
+                    lines += 1.0;
+                    widest = widest.max(w);
+                }
+            }
+        }
+        (widest, lines * t.font_size * t.line_height)
+    }
+}
+
+/// How a node is sized along one axis.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Dim {
+    Fixed(f64),
+    Hug,
+    Fill,
+}
+
+struct Ctx<'a> {
+    project: &'a Project,
+    measurer: &'a dyn TextMeasurer,
+    file: String,
+    diags: Vec<Diagnostic>,
+    /// Above zero while measuring, so repeated passes do not repeat diagnostics.
+    quiet: u32,
+}
+
+impl Ctx<'_> {
+    fn push(&mut self, d: Diagnostic, node: &str) {
+        if self.quiet == 0 {
+            self.diags.push(d.in_file(&self.file).at_node(node));
+        }
+    }
+
+    fn raw_value(&mut self, node: &str, field: &str, shown: &str) {
+        if self.project.manifest.rules.strict_tokens {
+            let d = Diagnostic::error(
+                "raw-value",
+                format!("`{field}` uses raw value {shown}; use a design token"),
+            );
+            self.push(d, node);
+        }
+    }
+
+    fn color(&mut self, v: &ColorValue, node: &str, field: &str) -> Color {
+        if let Some(path) = token_ref(&v.0) {
+            match self.project.tokens.color(path) {
+                Ok(c) => c,
+                Err(e) => {
+                    self.push(Diagnostic::error("token", format!("`{field}`: {e}")), node);
+                    Color::MISSING
+                }
+            }
+        } else if let Some(c) = Color::parse_hex(&v.0) {
+            self.raw_value(node, field, &v.0);
+            c
+        } else {
+            self.push(
+                Diagnostic::error(
+                    "bad-value",
+                    format!(
+                        "`{field}` must be a hex color or a {{token}}, found `{}`",
+                        v.0
+                    ),
+                ),
+                node,
+            );
+            Color::MISSING
+        }
+    }
+
+    /// `tokened` fields should use tokens and are flagged under `strictTokens`.
+    fn num(&mut self, v: &NumValue, node: &str, field: &str, tokened: bool) -> f64 {
+        match v {
+            NumValue::Num(n) => {
+                if tokened {
+                    self.raw_value(node, field, &n.to_string());
+                }
+                *n
+            }
+            NumValue::Ref(s) => match token_ref(s) {
+                Some(path) => {
+                    let r = if field.ends_with("fontWeight") || field.ends_with("lineHeight") {
+                        self.project.tokens.number(path)
+                    } else {
+                        self.project.tokens.dimension(path)
+                    };
+                    r.unwrap_or_else(|e| {
+                        self.push(Diagnostic::error("token", format!("`{field}`: {e}")), node);
+                        0.0
+                    })
+                }
+                None => {
+                    self.push(
+                        Diagnostic::error(
+                            "bad-value",
+                            format!("`{field}` must be a number or a {{token}}, found `{s}`"),
+                        ),
+                        node,
+                    );
+                    0.0
+                }
+            },
+        }
+    }
+
+    fn opt_num(
+        &mut self,
+        v: &Option<NumValue>,
+        node: &str,
+        field: &str,
+        tokened: bool,
+    ) -> Option<f64> {
+        v.as_ref().map(|v| self.num(v, node, field, tokened))
+    }
+
+    /// Width or height, accepting the `hug` and `fill` keywords.
+    fn dim(&mut self, v: &Option<NumValue>, n: &Node, field: &str) -> Dim {
+        match v {
+            Some(NumValue::Ref(s)) if s == HUG => Dim::Hug,
+            Some(NumValue::Ref(s)) if s == FILL => Dim::Fill,
+            Some(v) => Dim::Fixed(self.num(v, &n.id, field, false)),
+            // Text and frames size to their content unless told otherwise.
+            None if matches!(n.kind, NodeType::Text | NodeType::Frame) => Dim::Hug,
+            None => Dim::Fixed(0.0),
+        }
+    }
+
+    fn padding(&mut self, n: &Node, layout: &Layout) -> [f64; 4] {
+        match &layout.padding {
+            None => [0.0; 4],
+            Some(Padding::All(v)) => [self.num(v, &n.id, "layout.padding", true); 4],
+            Some(Padding::Sides(s)) => {
+                let mut side = |v: &Option<NumValue>, name: &str| {
+                    self.opt_num(v, &n.id, &format!("layout.padding.{name}"), true)
+                        .unwrap_or(0.0)
+                };
+                [
+                    side(&s.top, "top"),
+                    side(&s.right, "right"),
+                    side(&s.bottom, "bottom"),
+                    side(&s.left, "left"),
+                ]
+            }
+        }
+    }
+
+    fn gap(&mut self, n: &Node, layout: &Layout) -> f64 {
+        self.opt_num(&layout.gap, &n.id, "layout.gap", true)
+            .unwrap_or(0.0)
+    }
+}
+
+/// Resolves one screen with estimated text metrics. Use
+/// [`resolve_screen_with`] and a renderer's measurer when layout must match pixels.
+pub fn resolve_screen(
+    project: &Project,
+    screen_id: &str,
+) -> Option<(ResolvedScreen, Vec<Diagnostic>)> {
+    resolve_screen_with(project, screen_id, &EstimateMeasurer)
+}
+
+/// Resolves one screen. Problems are reported as diagnostics and replaced with
+/// visible fallbacks (magenta, zero) so the screen can still be drawn.
+pub fn resolve_screen_with(
+    project: &Project,
+    screen_id: &str,
+    measurer: &dyn TextMeasurer,
+) -> Option<(ResolvedScreen, Vec<Diagnostic>)> {
+    let loaded = project.screen(screen_id)?;
+    let screen = &loaded.doc;
+    let mut ctx = Ctx {
+        project,
+        measurer,
+        file: loaded.path.clone(),
+        diags: Vec::new(),
+        quiet: 0,
+    };
+    let background = screen
+        .fill
+        .as_ref()
+        .map(|f| ctx.color(f, &screen.id, "fill"))
+        .unwrap_or(Color::WHITE);
+    let expanded: Vec<Node> = screen
+        .children
+        .iter()
+        .map(|n| expand_tree(&mut ctx, n, 0))
+        .collect();
+    let children = expanded
+        .iter()
+        .map(|n| resolve_node(&mut ctx, n, 0.0, 0.0, 1.0, None))
+        .collect();
+    let resolved = ResolvedScreen {
+        id: screen.id.clone(),
+        name: screen.name.clone(),
+        file: loaded.path.clone(),
+        width: screen.width,
+        height: screen.height,
+        background,
+        children,
+    };
+    Some((resolved, ctx.diags))
+}
+
+/// Replaces every instance with its component's nodes. Instances that cannot be
+/// expanded stay as instances and are drawn as placeholders.
+fn expand_tree(ctx: &mut Ctx, node: &Node, depth: usize) -> Node {
+    if node.kind == NodeType::Instance {
+        return match expand_instance(ctx, node, &node.id, depth) {
+            Some(mut n) => {
+                n.component = node.component.clone();
+                n.children = n
+                    .children
+                    .iter()
+                    .map(|c| expand_tree(ctx, c, depth + 1))
+                    .collect();
+                n
+            }
+            None => node.clone(),
+        };
+    }
+    let mut n = node.clone();
+    n.children = node
+        .children
+        .iter()
+        .map(|c| expand_tree(ctx, c, depth))
+        .collect();
+    n
+}
+
+/// The size a node wants. `avail_w` limits hugging text and fill widths;
+/// `force_w` fixes the width (a parent layout decided it).
+fn intrinsic(ctx: &mut Ctx, n: &Node, avail_w: Option<f64>, force_w: Option<f64>) -> (f64, f64) {
+    ctx.quiet += 1;
+    let size = intrinsic_inner(ctx, n, avail_w, force_w);
+    ctx.quiet -= 1;
+    size
+}
+
+fn intrinsic_inner(
+    ctx: &mut Ctx,
+    n: &Node,
+    avail_w: Option<f64>,
+    force_w: Option<f64>,
+) -> (f64, f64) {
+    let wd = match force_w {
+        Some(w) => Dim::Fixed(w),
+        None => ctx.dim(&n.width, n, "width"),
+    };
+    let hd = ctx.dim(&n.height, n, "height");
+    match n.kind {
+        NodeType::Text => {
+            let t = resolve_text(ctx, n, &n.id);
+            let w = match wd {
+                Dim::Fixed(v) => v,
+                Dim::Hug => {
+                    let natural = ctx.measurer.measure(&t, None).0;
+                    avail_w.map_or(natural, |a| natural.min(a))
+                }
+                Dim::Fill => avail_w.unwrap_or_else(|| ctx.measurer.measure(&t, None).0),
+            };
+            let h = match hd {
+                Dim::Fixed(v) => v,
+                _ => ctx.measurer.measure(&t, Some(w)).1,
+            };
+            (w, h)
+        }
+        NodeType::Frame if n.layout.is_some() => {
+            let layout = n.layout.clone().unwrap();
+            let [pt, pr, pb, pl] = ctx.padding(n, &layout);
+            let gap = ctx.gap(n, &layout);
+            let inner_avail = match wd {
+                Dim::Fixed(v) => Some(v - pl - pr),
+                _ => avail_w.map(|a| a - pl - pr),
+            };
+            let row = layout.direction == Direction::Row;
+            let mut main: f64 = 0.0;
+            let mut cross: f64 = 0.0;
+            let mut count = 0;
+            for c in n.children.iter().filter(|c| c.absolute != Some(true)) {
+                let (cw, ch) = intrinsic(ctx, c, if row { None } else { inner_avail }, None);
+                let (m, x) = if row { (cw, ch) } else { (ch, cw) };
+                main += m;
+                cross = cross.max(x);
+                count += 1;
+            }
+            main += gap * (count.max(1) - 1) as f64;
+            let (content_w, content_h) = if row { (main, cross) } else { (cross, main) };
+            let w = match wd {
+                Dim::Fixed(v) => v,
+                Dim::Hug => content_w + pl + pr,
+                Dim::Fill => avail_w.unwrap_or(content_w + pl + pr),
+            };
+            let h = match hd {
+                Dim::Fixed(v) => v,
+                _ => content_h + pt + pb,
+            };
+            (w, h)
+        }
+        _ => {
+            // Without auto layout, content size is the bounding box of the children.
+            let needs_bounds = !matches!(wd, Dim::Fixed(_)) || !matches!(hd, Dim::Fixed(_));
+            let (mut bw, mut bh): (f64, f64) = (0.0, 0.0);
+            if needs_bounds {
+                for c in &n.children {
+                    let x = ctx.opt_num(&c.x, &c.id, "x", false).unwrap_or(0.0);
+                    let y = ctx.opt_num(&c.y, &c.id, "y", false).unwrap_or(0.0);
+                    let (cw, ch) = intrinsic(ctx, c, None, None);
+                    bw = bw.max(x + cw);
+                    bh = bh.max(y + ch);
+                }
+            }
+            let w = match wd {
+                Dim::Fixed(v) => v,
+                Dim::Fill => avail_w.unwrap_or(bw),
+                Dim::Hug => bw,
+            };
+            let h = match hd {
+                Dim::Fixed(v) => v,
+                _ => bh,
+            };
+            (w, h)
+        }
+    }
+}
+
+/// Positions a layout frame's children inside `rect`. Absolute children get `None`.
+fn place_children(ctx: &mut Ctx, n: &Node, layout: &Layout, rect: Rect) -> Vec<Option<Rect>> {
+    let [pt, pr, pb, pl] = ctx.padding(n, layout);
+    let gap = ctx.gap(n, layout);
+    let inner = Rect {
+        x: rect.x + pl,
+        y: rect.y + pt,
+        w: (rect.w - pl - pr).max(0.0),
+        h: (rect.h - pt - pb).max(0.0),
+    };
+    let row = layout.direction == Direction::Row;
+    let (inner_main, inner_cross) = if row {
+        (inner.w, inner.h)
+    } else {
+        (inner.h, inner.w)
+    };
+    let align = layout.align.unwrap_or_default();
+
+    struct Item {
+        index: usize,
+        main: Option<f64>,
+        cross: f64,
+    }
+    let mut items = Vec::new();
+    ctx.quiet += 1;
+    for (index, c) in n.children.iter().enumerate() {
+        if c.absolute == Some(true) {
+            continue;
+        }
+        let wd = ctx.dim(&c.width, c, "width");
+        let hd = ctx.dim(&c.height, c, "height");
+        let (main_dim, cross_dim) = if row { (wd, hd) } else { (hd, wd) };
+        let stretch = cross_dim == Dim::Fill
+            || (align == Align::Stretch && !matches!(cross_dim, Dim::Fixed(_)));
+        if row {
+            // Main axis is width; height may depend on it, so it is settled below.
+            let main = match main_dim {
+                Dim::Fixed(v) => Some(v),
+                Dim::Hug => Some(intrinsic(ctx, c, None, None).0),
+                Dim::Fill => None,
+            };
+            items.push(Item {
+                index,
+                main,
+                cross: if stretch { inner_cross } else { f64::NAN },
+            });
+        } else {
+            let cross = match cross_dim {
+                Dim::Fixed(v) => v,
+                _ if stretch => inner_cross,
+                _ => intrinsic(ctx, c, Some(inner_cross), None).0,
+            };
+            let main = match main_dim {
+                Dim::Fixed(v) => Some(v),
+                Dim::Hug => Some(intrinsic(ctx, c, Some(inner_cross), Some(cross)).1),
+                Dim::Fill => None,
+            };
+            items.push(Item { index, main, cross });
+        }
+    }
+
+    let count = items.len();
+    let gaps = gap * count.saturating_sub(1) as f64;
+    let fixed: f64 = items.iter().filter_map(|i| i.main).sum();
+    let fills = items.iter().filter(|i| i.main.is_none()).count();
+    let share = if fills > 0 {
+        ((inner_main - fixed - gaps) / fills as f64).max(0.0)
+    } else {
+        0.0
+    };
+    for item in &mut items {
+        let main = *item.main.get_or_insert(share);
+        if row && item.cross.is_nan() {
+            let c = &n.children[item.index];
+            item.cross = match ctx.dim(&c.height, c, "height") {
+                Dim::Fixed(v) => v,
+                _ => intrinsic(ctx, c, Some(main), Some(main)).1,
+            };
+        }
+    }
+    ctx.quiet -= 1;
+
+    let used: f64 = items.iter().map(|i| i.main.unwrap()).sum::<f64>() + gaps;
+    let free = if fills > 0 {
+        0.0
+    } else {
+        (inner_main - used).max(0.0)
+    };
+    let (mut pos, spacing) = match layout.justify.unwrap_or_default() {
+        Justify::Start => (0.0, gap),
+        Justify::Center => (free / 2.0, gap),
+        Justify::End => (free, gap),
+        Justify::SpaceBetween if count > 1 => (0.0, gap + free / (count - 1) as f64),
+        Justify::SpaceBetween => (0.0, gap),
+    };
+
+    let mut out = vec![None; n.children.len()];
+    for item in items {
+        let main = item.main.unwrap();
+        let cross_pos = match align {
+            Align::Start | Align::Stretch => 0.0,
+            Align::Center => (inner_cross - item.cross) / 2.0,
+            Align::End => inner_cross - item.cross,
+        };
+        out[item.index] = Some(if row {
+            Rect {
+                x: inner.x + pos,
+                y: inner.y + cross_pos,
+                w: main,
+                h: item.cross,
+            }
+        } else {
+            Rect {
+                x: inner.x + cross_pos,
+                y: inner.y + pos,
+                w: item.cross,
+                h: main,
+            }
+        });
+        pos += main + spacing;
+    }
+    out
+}
+
+fn resolve_node(
+    ctx: &mut Ctx,
+    node: &Node,
+    ox: f64,
+    oy: f64,
+    parent_opacity: f32,
+    placed: Option<Rect>,
+) -> ResolvedNode {
+    let id = node.id.clone();
+    if node.kind == NodeType::Instance {
+        // Only instances whose component could not be expanded reach here.
+        return placeholder(ctx, node, id, ox, oy);
+    }
+
+    // Resolve size values once outside measuring so their problems are reported.
+    ctx.dim(&node.width, node, "width");
+    ctx.dim(&node.height, node, "height");
+    let rect = match placed {
+        Some(r) => r,
+        None => {
+            let x = ox + ctx.opt_num(&node.x, &id, "x", false).unwrap_or(0.0);
+            let y = oy + ctx.opt_num(&node.y, &id, "y", false).unwrap_or(0.0);
+            let (w, h) = intrinsic(ctx, node, None, None);
+            Rect { x, y, w, h }
+        }
+    };
+
+    let opacity = parent_opacity * node.opacity.unwrap_or(1.0).clamp(0.0, 1.0) as f32;
+    let fill = node.fill.as_ref().map(|f| ctx.color(f, &id, "fill"));
+    let stroke = node.stroke.as_ref().map(|s| {
+        let c = ctx.color(s, &id, "stroke");
+        let w = ctx
+            .opt_num(&node.stroke_width, &id, "strokeWidth", true)
+            .unwrap_or(1.0);
+        (c, w)
+    });
+    let radius = ctx
+        .opt_num(&node.radius, &id, "radius", true)
+        .unwrap_or(0.0);
+    let text = (node.kind == NodeType::Text).then(|| {
+        let mut t = resolve_text(ctx, node, &id);
+        // Wrap only when the box is narrower than the text's natural width.
+        t.wrap = rect.w + 0.5 < ctx.measurer.measure(&t, None).0;
+        t
+    });
+
+    let mut a11y = node.a11y.clone().unwrap_or_default();
+    if a11y.role.is_none() && node.kind == NodeType::Image {
+        a11y.role = Some(Role::Image);
+    }
+
+    let placements = match (&node.layout, node.kind) {
+        (Some(layout), NodeType::Frame) => place_children(ctx, node, layout, rect),
+        _ => vec![None; node.children.len()],
+    };
+    let children = node
+        .children
+        .iter()
+        .zip(placements)
+        .map(|(c, p)| resolve_node(ctx, c, rect.x, rect.y, opacity, p))
+        .collect();
+
+    ResolvedNode {
+        id,
+        kind: node.kind,
+        name: node.name.clone(),
+        rect,
+        radius,
+        fill,
+        stroke,
+        opacity,
+        clip: node.kind == NodeType::Frame && node.clip.unwrap_or(true),
+        text,
+        src: node.src.clone(),
+        a11y,
+        component: node.component.clone(),
+        children,
+    }
+}
+
+fn resolve_text(ctx: &mut Ctx, node: &Node, id: &str) -> ResolvedText {
+    let style = node.style.clone().unwrap_or_default();
+    let typo = style
+        .typography
+        .as_deref()
+        .and_then(|t| match token_ref(t) {
+            Some(path) => match ctx.project.tokens.typography(path) {
+                Ok(t) => Some(t),
+                Err(e) => {
+                    ctx.push(
+                        Diagnostic::error("token", format!("`style.typography`: {e}")),
+                        id,
+                    );
+                    None
+                }
+            },
+            None => {
+                ctx.push(
+                    Diagnostic::error("bad-value", "`style.typography` must be a {token}"),
+                    id,
+                );
+                None
+            }
+        });
+    let typo = typo.unwrap_or_default();
+    let font_family = match &style.font_family {
+        Some(f) => match token_ref(f) {
+            Some(path) => ctx.project.tokens.font_family(path).unwrap_or_else(|e| {
+                ctx.push(
+                    Diagnostic::error("token", format!("`style.fontFamily`: {e}")),
+                    id,
+                );
+                DEFAULT_FONT_FAMILY.to_owned()
+            }),
+            None => f.clone(),
+        },
+        None => typo
+            .font_family
+            .clone()
+            .unwrap_or_else(|| DEFAULT_FONT_FAMILY.to_owned()),
+    };
+    let tokened = style.typography.is_none();
+    let font_size = ctx
+        .opt_num(&style.font_size, id, "style.fontSize", tokened)
+        .or(typo.font_size)
+        .unwrap_or(DEFAULT_FONT_SIZE);
+    let font_weight = ctx
+        .opt_num(&style.font_weight, id, "style.fontWeight", false)
+        .or(typo.font_weight)
+        .unwrap_or(400.0);
+    let line_height = ctx
+        .opt_num(&style.line_height, id, "style.lineHeight", false)
+        .or(typo.line_height)
+        .unwrap_or(1.25);
+    let color = style
+        .color
+        .as_ref()
+        .map(|c| ctx.color(c, id, "style.color"))
+        .unwrap_or(Color::BLACK);
+    ResolvedText {
+        content: node.text.clone().unwrap_or_default(),
+        font_family,
+        font_size,
+        font_weight,
+        line_height,
+        color,
+        align: style.align.unwrap_or_default(),
+        wrap: false,
+    }
+}
+
+fn placeholder(ctx: &mut Ctx, node: &Node, id: String, ox: f64, oy: f64) -> ResolvedNode {
+    let x = ox + ctx.opt_num(&node.x, &id, "x", false).unwrap_or(0.0);
+    let y = oy + ctx.opt_num(&node.y, &id, "y", false).unwrap_or(0.0);
+    let w = ctx
+        .opt_num(&node.width, &id, "width", false)
+        .unwrap_or(48.0);
+    let h = ctx
+        .opt_num(&node.height, &id, "height", false)
+        .unwrap_or(48.0);
+    ResolvedNode {
+        id,
+        kind: NodeType::Rect,
+        name: node.name.clone(),
+        rect: Rect { x, y, w, h },
+        radius: 0.0,
+        fill: None,
+        stroke: Some((Color::MISSING, 2.0)),
+        opacity: 1.0,
+        clip: false,
+        text: None,
+        src: None,
+        a11y: A11y {
+            hidden: Some(true),
+            ..Default::default()
+        },
+        component: node.component.clone(),
+        children: Vec::new(),
+    }
+}
+
+/// Builds the node tree an instance stands for: prop defaults, instance props,
+/// variant overrides, then `{props.name}` substitution.
+fn expand_instance(ctx: &mut Ctx, inst: &Node, id: &str, depth: usize) -> Option<Node> {
+    if depth >= MAX_COMPONENT_DEPTH {
+        ctx.push(
+            Diagnostic::error(
+                "component-depth",
+                "components are nested too deeply (is one using itself?)",
+            ),
+            id,
+        );
+        return None;
+    }
+    let Some(comp_id) = &inst.component else {
+        ctx.push(
+            Diagnostic::error("missing-field", "instance needs `component`"),
+            id,
+        );
+        return None;
+    };
+    let Some(comp) = ctx.project.components.get(comp_id) else {
+        ctx.push(
+            Diagnostic::error(
+                "unknown-component",
+                format!("component `{comp_id}` does not exist"),
+            ),
+            id,
+        );
+        return None;
+    };
+    let comp = comp.doc.clone();
+
+    let mut props = Map::new();
+    for (name, def) in &comp.props {
+        if let Some(d) = &def.default {
+            props.insert(name.clone(), d.clone());
+        }
+    }
+    for (name, value) in inst.props.clone().unwrap_or_default() {
+        match comp.props.get(&name) {
+            None => ctx.push(
+                Diagnostic::error("unknown-prop", format!("`{comp_id}` has no prop `{name}`")),
+                id,
+            ),
+            Some(def) => {
+                let ok = match def.kind {
+                    PropType::String => value.is_string(),
+                    PropType::Number => value.is_number(),
+                    PropType::Boolean => value.is_boolean(),
+                    PropType::Enum => value
+                        .as_str()
+                        .is_some_and(|v| def.options.iter().any(|o| o == v)),
+                };
+                if !ok {
+                    let expected = match def.kind {
+                        PropType::Enum => format!("one of {}", def.options.join(", ")),
+                        k => format!("a {k:?}").to_lowercase(),
+                    };
+                    ctx.push(
+                        Diagnostic::error(
+                            "bad-prop",
+                            format!("prop `{name}` must be {expected}, found {value}"),
+                        ),
+                        id,
+                    );
+                }
+            }
+        }
+        props.insert(name, value);
+    }
+    for (name, def) in &comp.props {
+        if !props.contains_key(name) {
+            ctx.push(
+                Diagnostic::error(
+                    "missing-prop",
+                    format!("`{comp_id}` needs prop `{name}` ({:?})", def.kind).to_lowercase(),
+                ),
+                id,
+            );
+        }
+    }
+
+    let mut root = serde_json::to_value(&comp.root).ok()?;
+    for (prop, by_value) in &comp.variants {
+        let Some(value) = props.get(prop).and_then(Json::as_str) else {
+            continue;
+        };
+        if let Some(patches) = by_value.get(value) {
+            for (node_id, fields) in patches {
+                if !patch_node(&mut root, node_id, fields) {
+                    ctx.push(
+                        Diagnostic::error(
+                            "variant",
+                            format!("variant `{prop}={value}` patches unknown node `{node_id}`"),
+                        ),
+                        id,
+                    );
+                }
+            }
+        }
+    }
+    substitute_props(&mut root, &props);
+
+    let mut node: Node = match serde_json::from_value(root) {
+        Ok(n) => n,
+        Err(e) => {
+            ctx.push(
+                Diagnostic::error(
+                    "component",
+                    format!("`{comp_id}` did not expand to a valid node: {e}"),
+                ),
+                id,
+            );
+            return None;
+        }
+    };
+    node.id = inst.id.clone();
+    node.x = inst.x.clone();
+    node.y = inst.y.clone();
+    if inst.width.is_some() {
+        node.width = inst.width.clone();
+    }
+    if inst.height.is_some() {
+        node.height = inst.height.clone();
+    }
+    if inst.opacity.is_some() {
+        node.opacity = inst.opacity;
+    }
+    if let Some(a) = &inst.a11y {
+        node.a11y = Some(a.clone());
+    }
+    if inst.name.is_some() {
+        node.name = inst.name.clone();
+    }
+    // Children of the component get the instance id as prefix.
+    let prefix = inst.id.clone();
+    for c in &mut node.children {
+        prefix_ids(c, &prefix);
+    }
+    Some(node)
+}
+
+fn prefix_ids(node: &mut Node, prefix: &str) {
+    node.id = format!("{prefix}/{}", node.id);
+    for c in &mut node.children {
+        prefix_ids(c, prefix);
+    }
+}
+
+fn patch_node(tree: &mut Json, node_id: &str, fields: &Map<String, Json>) -> bool {
+    let Json::Object(obj) = tree else {
+        return false;
+    };
+    if obj.get("id").and_then(Json::as_str) == Some(node_id) {
+        for (k, v) in fields {
+            match (obj.get_mut(k), v) {
+                // Nested objects such as `style` and `a11y` merge rather than replace.
+                (Some(Json::Object(existing)), Json::Object(patch)) => {
+                    for (pk, pv) in patch {
+                        existing.insert(pk.clone(), pv.clone());
+                    }
+                }
+                _ => {
+                    obj.insert(k.clone(), v.clone());
+                }
+            }
+        }
+        return true;
+    }
+    if let Some(Json::Array(children)) = obj.get_mut("children") {
+        return children.iter_mut().any(|c| patch_node(c, node_id, fields));
+    }
+    false
+}
+
+fn substitute_props(value: &mut Json, props: &Map<String, Json>) {
+    match value {
+        Json::String(s) => {
+            if let Some(name) = token_ref(s).and_then(|p| p.strip_prefix("props.")) {
+                if let Some(v) = props.get(name) {
+                    *value = v.clone();
+                }
+                return;
+            }
+            if s.contains("{props.") {
+                for (name, v) in props {
+                    let shown = match v {
+                        Json::String(t) => t.clone(),
+                        other => other.to_string(),
+                    };
+                    *s = s.replace(&format!("{{props.{name}}}"), &shown);
+                }
+            }
+        }
+        Json::Array(items) => items.iter_mut().for_each(|v| substitute_props(v, props)),
+        Json::Object(obj) => obj.values_mut().for_each(|v| substitute_props(v, props)),
+        _ => {}
+    }
+}
