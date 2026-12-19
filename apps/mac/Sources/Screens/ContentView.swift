@@ -94,14 +94,16 @@ struct BreakpointPicker: View {
                     Button("Remove \(current) and Its Changes", role: .destructive) { model.removeBreakpoint(current) }
                 }
             } label: {
-                Label("Breakpoints", systemImage: "rectangle.split.3x1")
+                Label("Breakpoints", systemImage: "slider.horizontal.3")
             }
             .menuIndicator(.hidden)
             .fixedSize()
             .help("Add or remove breakpoints from the design system")
 
             Toggle(isOn: $model.showAll) {
-                Label("Show All", systemImage: "square.split.3x1")
+                // Toolbars hide titles by default; this one needs its words.
+                Label("All", systemImage: "rectangle.split.3x1")
+                    .labelStyle(.titleAndIcon)
             }
             .toggleStyle(.button)
             .disabled(model.screenBreakpoints.isEmpty)
