@@ -158,7 +158,8 @@ final class CanvasNSView: NSView {
         window?.makeFirstResponder(self)
         let p = convert(event.locationInWindow, from: nil)
         model?.select(at: docPoint(p))
-        dragStart = model?.selection == nil ? nil : p
+        // Auto layout decides where its layers go, so they do not drag.
+        dragStart = model?.selection.map { model?.isPlacedByLayout($0) == false } == true ? p : nil
         dragDelta = .zero
         updateOverlay()
     }

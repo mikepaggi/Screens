@@ -41,6 +41,9 @@ final class Core {
         defer { screens_string_free(out) }
         let data = Data(String(cString: out).utf8)
         if let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any], obj["ok"] as? Bool == false {
+            if let reasons = obj["rejected"] as? [[String: Any]] {
+                throw CoreError.rejected(reasons.compactMap { $0["message"] as? String })
+            }
             throw CoreError.message(obj["error"] as? String ?? "Unknown error")
         }
         return data
@@ -57,8 +60,15 @@ final class Core {
 
 enum CoreError: LocalizedError {
     case message(String)
+    /// An edit that would break the design system or accessibility rules.
+    case rejected([String])
+
     var errorDescription: String? {
-        switch self { case .message(let m): return m }
+        switch self {
+        case .message(let m): return m
+        case .rejected(let reasons):
+            return reasons.map { $0.prefix(1).uppercased() + $0.dropFirst() + "." }.joined(separator: "\n\n")
+        }
     }
 }
 
@@ -76,6 +86,7 @@ struct ProjectInfo: Decodable {
         struct Prop: Decodable {
             let type: String
             let options: [String]?
+            let `default`: JSONValue?
             let description: String?
         }
         struct Binding: Decodable {
@@ -92,6 +103,68 @@ struct ProjectInfo: Decodable {
     let name: String
     let screens: [ScreenInfo]
     let components: [ComponentInfo]
+}
+
+/// Any JSON value, for reading a layer exactly as it is stored.
+enum JSONValue: Decodable, Equatable {
+    case null, bool(Bool), number(Double), string(String), array([JSONValue]), object([String: JSONValue])
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.singleValueContainer()
+        if c.decodeNil() { self = .null }
+        else if let v = try? c.decode(Bool.self) { self = .bool(v) }
+        else if let v = try? c.decode(Double.self) { self = .number(v) }
+        else if let v = try? c.decode(String.self) { self = .string(v) }
+        else if let v = try? c.decode([JSONValue].self) { self = .array(v) }
+        else { self = .object(try c.decode([String: JSONValue].self)) }
+    }
+
+    /// Looks up a dotted path, such as `layout.gap`.
+    subscript(path: String) -> JSONValue? {
+        var value = self
+        for key in path.split(separator: ".") {
+            guard case .object(let o) = value, let next = o[String(key)] else { return nil }
+            value = next
+        }
+        return value
+    }
+
+    var string: String? { if case .string(let s) = self { s } else { nil } }
+    var number: Double? { if case .number(let n) = self { n } else { nil } }
+    var bool: Bool? { if case .bool(let b) = self { b } else { nil } }
+    var array: [JSONValue]? { if case .array(let a) = self { a } else { nil } }
+}
+
+struct TokenInfo: Decodable, Identifiable, Hashable {
+    let path: String
+    let type: String?
+    /// Resolved hex for colors.
+    let hex: String?
+    /// Resolved points for dimensions.
+    let points: Double?
+
+    var id: String { path }
+    var reference: String { "{\(path)}" }
+    var group: String { path.split(separator: ".").dropLast().joined(separator: ".") }
+
+    private enum Keys: String, CodingKey { case path, type, value }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Keys.self)
+        path = try c.decode(String.self, forKey: .path)
+        type = try c.decodeIfPresent(String.self, forKey: .type)
+        let value = try c.decodeIfPresent(JSONValue.self, forKey: .value)
+        hex = value?.string
+        points = value?.number
+    }
+
+    /// What the token resolves to, for showing beside its name.
+    var detail: String? { hex ?? points.map { "\(formatted($0)) pt" } }
+}
+
+struct TokensReply: Decodable { let tokens: [TokenInfo] }
+
+func formatted(_ v: Double) -> String {
+    v == v.rounded() ? String(Int(v)) : String(format: "%.1f", v)
 }
 
 struct DocRect: Decodable, Equatable {
@@ -171,6 +244,8 @@ struct Diagnostic: Decodable, Identifiable {
 
 struct ScreenReply: Decodable {
     let screen: DocScreen
+    /// The screen as stored, with token references intact.
+    let document: JSONValue
     let readingOrder: [ReadingEntry]
     let diagnostics: [Diagnostic]
 }

@@ -1,83 +1,261 @@
 import SwiftUI
 
-/// Properties of the selection, the screen's checks, and what VoiceOver reads.
+/// Properties of the selection, its accessibility, and the screen's checks.
 struct Inspector: View {
     @ObservedObject var model: DocumentModel
 
     var body: some View {
         Form {
-            if let component = model.selectedComponent {
-                ComponentSection(component: component)
-            } else if let node = model.selectedNode {
-                NodeSection(model: model, node: node)
-            } else {
-                Section("Selection") {
-                    Text("Click a layer, or press Tab to move through layers in reading order.")
-                        .foregroundStyle(.secondary)
-                }
-            }
-            Section("Checks") {
-                if let diags = model.reply?.diagnostics, !diags.isEmpty {
-                    ForEach(diags) { d in
-                        Button {
-                            if let node = d.node { model.selection = node.components(separatedBy: "/").first }
-                        } label: {
-                            HStack(alignment: .firstTextBaseline) {
-                                Image(systemName: d.isError ? "xmark.octagon.fill" : "exclamationmark.triangle.fill")
-                                    .foregroundStyle(d.isError ? .red : .orange)
-                                    .accessibilityLabel(d.isError ? "Error" : "Warning")
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(d.message)
-                                    Text([d.code, d.node].compactMap { $0 }.joined(separator: " · "))
-                                        .font(.caption).foregroundStyle(.secondary)
-                                }
-                            }
-                        }
-                        .buttonStyle(.plain)
-                    }
-                } else {
-                    Label("No problems", systemImage: "checkmark.seal").foregroundStyle(.secondary)
-                }
-            }
-            Section("VoiceOver reading order") {
-                ForEach(Array((model.reply?.readingOrder ?? []).enumerated()), id: \.element.id) { i, e in
-                    HStack(alignment: .firstTextBaseline) {
-                        Text("\(i + 1).").monospacedDigit().foregroundStyle(.secondary)
-                        Text(e.name.isEmpty ? "(no name)" : e.name)
-                        Spacer()
-                        Text(e.level.map { "\(e.role) \($0)" } ?? e.role).font(.caption).foregroundStyle(.secondary)
-                    }
-                    .accessibilityElement(children: .combine)
-                }
+            switch model.inspectorTab {
+            case .design: design
+            case .accessibility: accessibility
+            case .checks: checks
             }
         }
         .formStyle(.grouped)
+        .safeAreaBar(edge: .top) {
+            Picker("Inspector", selection: $model.inspectorTab) {
+                ForEach(InspectorTab.allCases) { Text($0.rawValue).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .padding(.horizontal, 12)
+            .padding(.bottom, 8)
+        }
+    }
+
+    @ViewBuilder private var design: some View {
+        if let component = model.selectedComponent {
+            ComponentSection(component: component)
+        } else if let node = model.selectedNode, let source = model.sources[node.id] {
+            DesignSections(model: model, node: node, source: source).id(node.id)
+        } else if let screen = model.reply?.screen {
+            Section(screen.name) {
+                LabeledContent("Size", value: "\(formatted(screen.width)) × \(formatted(screen.height))")
+            }
+            hint
+        }
+    }
+
+    @ViewBuilder private var accessibility: some View {
+        if let node = model.selectedNode, model.sources[node.id] != nil {
+            AccessibilitySection(model: model, node: node).id(node.id)
+        } else {
+            hint
+        }
+        Section("VoiceOver reading order") {
+            ForEach(Array((model.reply?.readingOrder ?? []).enumerated()), id: \.element.id) { i, e in
+                HStack(alignment: .firstTextBaseline) {
+                    Text("\(i + 1).").monospacedDigit().foregroundStyle(.secondary)
+                    Text(e.name.isEmpty ? "(no name)" : e.name)
+                    Spacer()
+                    Text(e.level.map { "\(e.role) \($0)" } ?? e.role).font(.caption).foregroundStyle(.secondary)
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+    }
+
+    private var hint: some View {
+        Section {
+            Text("Click a layer, or press Tab on the canvas to move through layers in reading order.")
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private var checks: some View {
+        Section(model.reply?.screen.name ?? "Checks") {
+            if let diags = model.reply?.diagnostics, !diags.isEmpty {
+                ForEach(diags) { d in
+                    Button {
+                        if let node = d.node { model.selection = node.components(separatedBy: "/").first }
+                    } label: {
+                        HStack(alignment: .firstTextBaseline) {
+                            Image(systemName: d.isError ? "xmark.octagon.fill" : "exclamationmark.triangle.fill")
+                                .foregroundStyle(d.isError ? .red : .orange)
+                                .accessibilityLabel(d.isError ? "Error" : "Warning")
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(d.message)
+                                Text([d.code, d.node].compactMap { $0 }.joined(separator: " · "))
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    .buttonStyle(.plain)
+                }
+            } else {
+                Label("No problems", systemImage: "checkmark.seal").foregroundStyle(.secondary)
+            }
+        }
     }
 }
 
-private struct NodeSection: View {
+/// A text field that saves on Return and when it loses focus, and follows
+/// changes made elsewhere while it is not being edited.
+private struct CommitField: View {
+    let title: String
+    let value: String
+    var prompt: String?
+    let commit: (String) -> Void
+
+    @State private var draft = ""
+    @State private var saved = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        TextField(title, text: $draft, prompt: prompt.map { Text($0) })
+            .focused($focused)
+            .onAppear { draft = value; saved = value }
+            .onChange(of: value) { _, new in
+                if !focused || draft == saved { draft = new }
+                saved = new
+            }
+            .onSubmit(save)
+            .onChange(of: focused) { _, now in if !now { save() } }
+            .onDisappear(perform: save)
+    }
+
+    private func save() {
+        guard draft != saved else { return }
+        saved = draft
+        commit(draft)
+    }
+}
+
+private struct DesignSections: View {
     @ObservedObject var model: DocumentModel
     let node: DocNode
-    @State private var text = ""
-    @State private var label = ""
-    @State private var fill = ""
+    let source: JSONValue
+
+    private var component: ProjectInfo.ComponentInfo? {
+        node.component.flatMap { id in model.project?.components.first { $0.id == id } }
+    }
 
     var body: some View {
         Section(node.displayName) {
-            LabeledContent("Type", value: node.component.map { "Instance of \($0)" } ?? node.kind.capitalized)
-            LabeledContent("Position", value: "\(fmt(node.rect.x)), \(fmt(node.rect.y))")
-            LabeledContent("Size", value: "\(fmt(node.rect.w)) × \(fmt(node.rect.h))")
-            if node.text != nil && node.component == nil {
-                TextField("Text", text: $text)
-                    .onSubmit { model.set("text", text) }
+            LabeledContent("Type", value: component.map { "Instance of \($0.name)" } ?? node.kind.capitalized)
+            if node.kind == "text" {
+                CommitField(title: "Text", value: source["text"]?.string ?? "") { model.set("text", $0, on: node.id) }
             }
-            TextField("Fill token", text: $fill, prompt: Text("{color.surface.default}"))
-                .onSubmit { model.set("fill", fill.isEmpty ? nil : fill) }
         }
-        Section("Accessibility") {
+        if let component { props(component) }
+        Section("Position and size") {
+            if model.isPlacedByLayout(node.id) {
+                LabeledContent("Position", value: "Set by auto layout")
+            } else {
+                number("X", "x", shown: node.rect.x)
+                number("Y", "y", shown: node.rect.y)
+            }
+            size("Width", "width", shown: node.rect.w)
+            size("Height", "height", shown: node.rect.h)
+        }
+        if node.kind == "text" {
+            Section("Type") {
+                token("Style", "style.typography", type: "typography")
+                token("Color", "style.color", type: "color", preferred: ["text"])
+            }
+        } else if component == nil {
+            Section("Appearance") {
+                if node.kind != "image" { token("Fill", "fill", type: "color", preferred: ["surface", "accent"]) }
+                token("Stroke", "stroke", type: "color", preferred: ["border"])
+                if source["stroke"] != nil {
+                    token("Stroke width", "strokeWidth", type: "dimension", preferred: ["border", "stroke"])
+                }
+                if node.kind != "ellipse" { token("Corner radius", "radius", type: "dimension", preferred: ["radius"]) }
+            }
+        }
+        if source["layout"] != nil {
+            Section("Auto layout") {
+                Picker("Direction", selection: Binding(
+                    get: { source["layout.direction"]?.string ?? "column" },
+                    set: { model.set("layout.direction", $0, on: node.id) }
+                )) {
+                    Text("Row").tag("row")
+                    Text("Column").tag("column")
+                }
+                token("Gap", "layout.gap", type: "dimension", preferred: ["space", "spacing"])
+                token("Padding", "layout.padding", type: "dimension", preferred: ["space", "spacing"])
+            }
+        }
+    }
+
+    private func token(_ title: String, _ field: String, type: String, preferred: [String] = []) -> some View {
+        TokenPicker(title: title, type: type, preferred: preferred, current: source[field], tokens: model.tokens) {
+            model.set(field, $0, on: node.id)
+        }
+    }
+
+    private func number(_ title: String, _ field: String, shown: Double) -> some View {
+        CommitField(title: title, value: formatted(source[field]?.number ?? shown)) { text in
+            if let v = Double(text) { model.set(field, v, on: node.id) } else { NSSound.beep() }
+        }
+    }
+
+    /// A size is fixed, hugs its content, or fills its auto layout parent.
+    @ViewBuilder private func size(_ title: String, _ field: String, shown: Double) -> some View {
+        let raw = source[field]
+        let mode = raw?.string == "fill" ? "fill" : raw == nil || raw?.string == "hug" ? "hug" : "fixed"
+        LabeledContent(title) {
+            HStack(spacing: 8) {
+                if mode == "fixed" && raw?.string == nil {
+                    number("\(title) in points", field, shown: shown)
+                        .labelsHidden()
+                        .frame(width: 64)
+                } else {
+                    Text(formatted(shown)).monospacedDigit()
+                }
+                Picker("\(title) sizing", selection: Binding(get: { mode }, set: { new in
+                    model.set(field, new == "fixed" ? shown.rounded() as Any : new, on: node.id)
+                })) {
+                    Text("Fixed").tag("fixed")
+                    if mode == "hug" || source["layout"] != nil || node.kind == "text" || node.component != nil {
+                        Text("Hug").tag("hug")
+                    }
+                    if mode == "fill" || model.isPlacedByLayout(node.id) { Text("Fill").tag("fill") }
+                }
+                .labelsHidden()
+                .fixedSize()
+            }
+        }
+    }
+
+    private func props(_ component: ProjectInfo.ComponentInfo) -> some View {
+        Section("Props") {
+            ForEach((component.props ?? [:]).sorted { $0.key < $1.key }, id: \.key) { name, prop in
+                let value = source["props.\(name)"] ?? prop.default
+                switch prop.type {
+                case "enum":
+                    Picker(name.capitalized, selection: Binding(
+                        get: { value?.string ?? "" }, set: { model.set("props.\(name)", $0, on: node.id) }
+                    )) {
+                        ForEach(prop.options ?? [], id: \.self) { Text($0.capitalized).tag($0) }
+                    }
+                case "boolean":
+                    Toggle(name.capitalized, isOn: Binding(
+                        get: { value?.bool ?? false }, set: { model.set("props.\(name)", $0, on: node.id) }))
+                case "number":
+                    CommitField(title: name.capitalized, value: value?.number.map(formatted) ?? "") { text in
+                        if let v = Double(text) { model.set("props.\(name)", v, on: node.id) } else { NSSound.beep() }
+                    }
+                default:
+                    CommitField(title: name.capitalized, value: value?.string ?? "") {
+                        model.set("props.\(name)", $0, on: node.id)
+                    }
+                }
+            }
+        }
+    }
+}
+
+private struct AccessibilitySection: View {
+    @ObservedObject var model: DocumentModel
+    let node: DocNode
+
+    var body: some View {
+        Section(node.displayName) {
             Picker("Role", selection: Binding(
                 get: { node.a11y.role ?? "" },
-                set: { model.set("a11y.role", $0.isEmpty ? nil : $0) }
+                set: { model.set("a11y.role", $0.isEmpty ? nil : $0, on: node.id) }
             )) {
                 Text("Automatic").tag("")
                 ForEach(["button", "link", "heading", "image", "text", "textfield", "checkbox", "switch", "radio",
@@ -87,28 +265,17 @@ private struct NodeSection: View {
             if node.a11y.role == "heading" {
                 Stepper("Heading level \(node.a11y.level ?? 1)", value: Binding(
                     get: { node.a11y.level ?? 1 },
-                    set: { model.set("a11y.level", $0) }
+                    set: { model.set("a11y.level", $0, on: node.id) }
                 ), in: 1...6)
             }
-            TextField("Label", text: $label, prompt: Text("Read by VoiceOver"))
-                .onSubmit { model.set("a11y.label", label.isEmpty ? nil : label) }
+            CommitField(title: "Label", value: node.a11y.label ?? "", prompt: "Read by VoiceOver") {
+                model.set("a11y.label", $0.isEmpty ? nil : $0, on: node.id)
+            }
             Toggle("Decorative (hidden from VoiceOver)", isOn: Binding(
                 get: { node.a11y.hidden ?? false },
-                set: { model.set("a11y.hidden", $0 ? true : nil) }
+                set: { model.set("a11y.hidden", $0 ? true : nil, on: node.id) }
             ))
         }
-        .onAppear(perform: load)
-        .onChange(of: node.id) { load() }
-    }
-
-    private func load() {
-        text = node.text?.content ?? ""
-        label = node.a11y.label ?? ""
-        fill = ""
-    }
-
-    private func fmt(_ v: Double) -> String {
-        v == v.rounded() ? String(Int(v)) : String(format: "%.1f", v)
     }
 }
 

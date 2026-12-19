@@ -17,11 +17,14 @@ struct ContentView: View {
                     .ignoresSafeArea()
             }
             .overlay(alignment: .bottom) {
-                CanvasBar(model: model, canvas: canvas) { showInspector = true }
+                CanvasBar(model: model, canvas: canvas) {
+                    model.inspectorTab = .checks
+                    showInspector = true
+                }
             }
             .inspector(isPresented: $showInspector) {
                 Inspector(model: model)
-                    .inspectorColumnWidth(min: 260, ideal: 300, max: 420)
+                    .inspectorColumnWidth(min: 320, ideal: 320, max: 440)
             }
         }
         .navigationTitle(model.project?.name ?? "Screens")
@@ -34,89 +37,10 @@ struct ContentView: View {
                 .help(showInspector ? "Hide Inspector" : "Show Inspector")
             }
         }
-        .alert("Screens", isPresented: Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })) {
+        .alert(model.errorTitle, isPresented: Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })) {
             Button("OK") { model.errorMessage = nil }
         } message: {
             Text(model.errorMessage ?? "")
-        }
-    }
-}
-
-/// What a sidebar row stands for. One selection type keeps SwiftUI from
-/// mistaking a layer or component row for a screen.
-enum SidebarItem: Hashable {
-    case screen(String)
-    case layer(String)
-    case component(String)
-}
-
-struct Sidebar: View {
-    @ObservedObject var model: DocumentModel
-
-    private var selection: Binding<SidebarItem?> {
-        Binding(
-            get: {
-                if let c = model.componentID { return .component(c) }
-                if let l = model.selection { return .layer(l) }
-                return model.screenID.map(SidebarItem.screen)
-            },
-            set: { item in
-                switch item {
-                case .screen(let id)?:
-                    model.componentID = nil
-                    model.selection = nil
-                    model.screenID = id
-                case .layer(let id)?:
-                    model.componentID = nil
-                    model.selection = id
-                case .component(let id)?:
-                    model.selection = nil
-                    model.componentID = id
-                case nil:
-                    model.selection = nil
-                    model.componentID = nil
-                }
-            })
-    }
-
-    var body: some View {
-        List(selection: selection) {
-            Section("Screens") {
-                ForEach(model.project?.screens ?? []) { screen in
-                    Label(screen.name, systemImage: "iphone")
-                        .tag(SidebarItem.screen(screen.id))
-                        .accessibilityHint("\(Int(screen.width)) by \(Int(screen.height)) points")
-                }
-            }
-            if let reply = model.reply {
-                Section("Layers") {
-                    ForEach(reply.screen.flattened().filter { !$0.0.id.contains("/") }, id: \.0.id) { node, depth in
-                        Label(node.displayName, systemImage: icon(for: node))
-                            .padding(.leading, CGFloat(depth) * 12)
-                            .tag(SidebarItem.layer(node.id))
-                    }
-                }
-            }
-            if let components = model.project?.components, !components.isEmpty {
-                Section("Components") {
-                    ForEach(components) { c in
-                        Label(c.name, systemImage: "square.on.square")
-                            .tag(SidebarItem.component(c.id))
-                    }
-                }
-            }
-        }
-        .listStyle(.sidebar)
-    }
-
-    private func icon(for node: DocNode) -> String {
-        if node.component != nil { return "square.on.square" }
-        switch node.kind {
-        case "frame": return "rectangle.dashed"
-        case "text": return "textformat"
-        case "image": return "photo"
-        case "ellipse": return "circle"
-        default: return "rectangle"
         }
     }
 }

@@ -1,0 +1,166 @@
+import SwiftUI
+
+/// Tokens that share a path prefix, such as `color.surface`.
+struct TokenGroup: Identifiable {
+    let name: String
+    let tokens: [TokenInfo]
+    var id: String { name }
+
+    /// Groups in path order, with groups matching `preferred` first.
+    static func make(_ tokens: [TokenInfo], preferred: [String] = []) -> [TokenGroup] {
+        let groups = Dictionary(grouping: tokens, by: \.group)
+            .map { TokenGroup(name: $0.key, tokens: $0.value.sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }) }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        let first = groups.filter { g in preferred.contains { g.name.localizedCaseInsensitiveContains($0) } }
+        return first + groups.filter { g in !first.contains { $0.id == g.id } }
+    }
+}
+
+struct Swatch: View {
+    let hex: String
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: 4)
+            .fill(Color(hex: hex) ?? .clear)
+            .strokeBorder(.secondary.opacity(0.5), lineWidth: 1)
+            .frame(width: 16, height: 16)
+            .accessibilityHidden(true)
+    }
+}
+
+extension Color {
+    /// `#rrggbb` or `#rrggbbaa`, as the core writes them.
+    init?(hex: String) {
+        let digits = hex.dropFirst(hex.hasPrefix("#") ? 1 : 0)
+        guard [6, 8].contains(digits.count), var v = UInt32(digits, radix: 16) else { return nil }
+        if digits.count == 6 { v = v << 8 | 0xFF }
+        func part(_ shift: UInt32) -> Double { Double(v >> shift & 0xFF) / 255 }
+        self.init(.sRGB, red: part(24), green: part(16), blue: part(8), opacity: part(0))
+    }
+}
+
+struct TokenLabel: View {
+    let token: TokenInfo
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if let hex = token.hex { Swatch(hex: hex) }
+            Text(token.path.split(separator: ".").last.map(String.init) ?? token.path)
+            Spacer(minLength: 8)
+            if let detail = token.detail {
+                Text(detail).font(.caption).monospacedDigit().foregroundStyle(.secondary)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel([token.path, token.detail].compactMap { $0 }.joined(separator: ", "))
+    }
+}
+
+struct SearchField: View {
+    let prompt: String
+    @Binding var text: String
+
+    var body: some View {
+        TextField(prompt, text: $text, prompt: Text(prompt))
+            .labelsHidden()
+            .multilineTextAlignment(.leading)
+            .textFieldStyle(.roundedBorder)
+    }
+}
+
+/// Picks a design token for a field. Raw values can be seen but not typed, so
+/// staying on the design system is the easy path.
+struct TokenPicker: View {
+    let title: String
+    let type: String
+    /// Token groups to list first, such as `radius`.
+    var preferred: [String] = []
+    let current: JSONValue?
+    let tokens: [TokenInfo]
+    let choose: (String?) -> Void
+
+    @State private var open = false
+    @State private var query = ""
+
+    private var selected: TokenInfo? {
+        current?.string.flatMap { ref in tokens.first { $0.reference == ref } }
+    }
+
+    private var valueText: String {
+        if let selected { return selected.path }
+        if let s = current?.string { return s }
+        if let n = current?.number { return formatted(n) }
+        return current == nil ? "None" : "Mixed"
+    }
+
+    private var isRaw: Bool { current != nil && current?.string?.hasPrefix("{") != true }
+
+    var body: some View {
+        LabeledContent(title) {
+            Button { open = true } label: {
+                HStack(spacing: 6) {
+                    if let hex = selected?.hex { Swatch(hex: hex) }
+                    Text(valueText).lineLimit(1).truncationMode(.head)
+                    if isRaw {
+                        Image(systemName: "exclamationmark.triangle").help("Not a design token")
+                    }
+                    Image(systemName: "chevron.up.chevron.down").font(.caption2).foregroundStyle(.secondary)
+                }
+            }
+            .help(valueText)
+            .accessibilityLabel(title)
+            .accessibilityValue(isRaw ? "\(valueText), not a design token" : valueText)
+            .popover(isPresented: $open, arrowEdge: .leading) { list }
+        }
+    }
+
+    private var list: some View {
+        let matching = tokens.filter { $0.type == type && (query.isEmpty || $0.path.localizedCaseInsensitiveContains(query)) }
+        return VStack(spacing: 0) {
+            SearchField(prompt: "Filter tokens", text: $query).padding(12)
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 2) {
+                    if current != nil {
+                        row(selected: false) { pick(nil) } label: { Text("None") }
+                    }
+                    ForEach(TokenGroup.make(matching, preferred: preferred)) { group in
+                        Text(group.name).font(.caption).foregroundStyle(.secondary)
+                            .padding(.horizontal, 8).padding(.top, 8)
+                            .accessibilityAddTraits(.isHeader)
+                        ForEach(group.tokens) { token in
+                            row(selected: token == selected) { pick(token.reference) } label: { TokenLabel(token: token) }
+                        }
+                    }
+                    if matching.isEmpty {
+                        Text("No matching tokens").foregroundStyle(.secondary).padding(8)
+                    }
+                }
+                .padding(.horizontal, 8)
+                .padding(.bottom, 12)
+            }
+        }
+        .frame(width: 280, height: 340)
+        .onDisappear { query = "" }
+    }
+
+    private func row(selected: Bool, action: @escaping () -> Void, @ViewBuilder label: () -> some View) -> some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Image(systemName: "checkmark").font(.caption).opacity(selected ? 1 : 0).accessibilityHidden(true)
+                label()
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 4)
+            .padding(.vertical, 5)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.borderless)
+        .foregroundStyle(.primary)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func pick(_ reference: String?) {
+        open = false
+        choose(reference)
+    }
+}

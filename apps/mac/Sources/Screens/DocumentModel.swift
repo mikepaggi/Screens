@@ -2,6 +2,11 @@ import AppKit
 import Combine
 import Foundation
 
+enum InspectorTab: String, CaseIterable, Identifiable {
+    case design = "Design", accessibility = "Accessibility", checks = "Checks"
+    var id: Self { self }
+}
+
 /// State for one open project window.
 @MainActor
 final class DocumentModel: ObservableObject {
@@ -29,6 +34,12 @@ final class DocumentModel: ObservableObject {
         }
     }
     @Published var errorMessage: String?
+    private(set) var errorTitle = ""
+    @Published private(set) var tokens: [TokenInfo] = []
+    @Published var inspectorTab = InspectorTab.design
+    /// Layers as stored, by id, and the parent of each nested layer.
+    private(set) var sources: [String: JSONValue] = [:]
+    private(set) var parents: [String: String] = [:]
     /// Bumped whenever the canvas must redraw.
     @Published private(set) var revision = 0
     /// Set by the canvas when it should fit the screen in view.
@@ -48,13 +59,14 @@ final class DocumentModel: ObservableObject {
             let core = try Core(path: url)
             self.core = core
             project = try core.call(["cmd": "project"], as: ProjectInfo.self)
+            loadTokens()
             UserDefaults.standard.set(url.path, forKey: "lastProject")
             NSDocumentController.shared.noteNewRecentDocumentURL(url)
             screenID = project?.screens.first?.id
             reload(fit: true)
             startWatching()
         } catch {
-            errorMessage = error.localizedDescription
+            report(error, "Couldn’t open the project")
         }
     }
 
@@ -62,12 +74,35 @@ final class DocumentModel: ObservableObject {
         guard let core, let screenID else { reply = nil; return }
         do {
             reply = try core.call(["cmd": "screen", "screen": screenID], as: ScreenReply.self)
+            indexSources()
             if let sel = selection, reply?.screen.node(sel) == nil { selection = nil }
             revision += 1
             if fit { fitRequest += 1 }
         } catch {
-            errorMessage = error.localizedDescription
+            report(error, "Couldn’t open the project")
         }
+    }
+
+    private func loadTokens() {
+        tokens = (try? core?.call(["cmd": "tokens"], as: TokensReply.self))?.tokens ?? []
+    }
+
+    private func indexSources() {
+        sources = [:]
+        parents = [:]
+        func go(_ node: JSONValue, parent: String?) {
+            guard let id = node["id"]?.string else { return }
+            sources[id] = node
+            parents[id] = parent
+            node["children"]?.array?.forEach { go($0, parent: id) }
+        }
+        reply?.document["children"]?.array?.forEach { go($0, parent: nil) }
+    }
+
+    /// Whether auto layout decides where this layer goes.
+    func isPlacedByLayout(_ id: String) -> Bool {
+        guard let parent = parents[id] else { return false }
+        return sources[parent]?["layout"] != nil && sources[id]?["absolute"]?.bool != true
     }
 
     /// Agents, the CLI and git edit the same files; pick their changes up.
@@ -82,6 +117,7 @@ final class DocumentModel: ObservableObject {
         guard let core else { return }
         guard let r = try? core.call(["cmd": "reload_if_changed"], as: ChangedReply.self), r.changed else { return }
         project = try? core.call(["cmd": "project"], as: ProjectInfo.self)
+        loadTokens()
         if let id = screenID, project?.screens.contains(where: { $0.id == id }) != true {
             screenID = project?.screens.first?.id
         }
@@ -98,23 +134,30 @@ final class DocumentModel: ObservableObject {
     /// Moves the selection by whole points. Nodes placed by auto layout refuse.
     func moveSelection(dx: Double, dy: Double) {
         guard let core, let screenID, let selection, dx != 0 || dy != 0 else { return }
+        if isPlacedByLayout(selection) {
+            NSSound.beep()
+            announce("Placed by auto layout")
+            return
+        }
         do {
             try core.call(["cmd": "move", "screen": screenID, "node": selection, "dx": dx, "dy": dy])
             reload()
         } catch {
-            errorMessage = error.localizedDescription
+            report(error, "Change not applied")
             NSSound.beep()
         }
     }
 
-    /// Sets a field on the selection (`nil` removes it).
-    func set(_ field: String, _ value: Any?) {
-        guard let core, let screenID, let selection else { return }
+    /// Sets a field on a layer (`nil` removes it). The core refuses changes that
+    /// break the design system or accessibility rules.
+    func set(_ field: String, _ value: Any?, on node: String) {
+        // The layer can be gone when a field commits late.
+        guard let core, let screenID, sources[node] != nil else { return }
         do {
-            try core.call(["cmd": "set", "screen": screenID, "node": selection, "field": field, "value": value ?? NSNull()])
+            try core.call(["cmd": "set", "screen": screenID, "node": node, "field": field, "value": value ?? NSNull()])
             reload()
         } catch {
-            errorMessage = error.localizedDescription
+            report(error, "Change not applied")
         }
     }
 
@@ -137,8 +180,13 @@ final class DocumentModel: ObservableObject {
         do {
             try core.call(["cmd": "export_png", "screen": screenID, "path": url.path, "scale": 2.0])
         } catch {
-            errorMessage = error.localizedDescription
+            report(error, "Couldn’t export the screen")
         }
+    }
+
+    private func report(_ error: Error, _ title: String) {
+        errorTitle = title
+        errorMessage = error.localizedDescription
     }
 
     private func announceSelection() {
@@ -146,7 +194,10 @@ final class DocumentModel: ObservableObject {
         let entry = reply?.readingOrder.first { $0.node == node.id }
         let role = entry?.role ?? node.kind
         let name = entry?.name ?? node.displayName
-        let message = "Selected \(name), \(role)"
+        announce("Selected \(name), \(role)")
+    }
+
+    private func announce(_ message: String) {
         NSAccessibility.post(
             element: NSApp.mainWindow as Any,
             notification: .announcementRequested,
