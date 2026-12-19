@@ -277,6 +277,116 @@ pub fn remove_node(project: &mut Project, screen_id: &str, node_id: &str) -> Res
 }
 
 /// Creates or replaces a whole screen.
+/// The template every project has: one full-size auto layout column.
+pub const BLANK_TEMPLATE: &str = "blank";
+
+/// A screen to start from: a template's id, name, description and size.
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct TemplateInfo {
+    pub id: String,
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    pub width: f64,
+    pub height: f64,
+}
+
+/// The templates a new screen can start from: Blank, then the project's own
+/// `templates/*.json` (one named `blank` replaces the built-in).
+pub fn templates(project: &Project) -> Vec<TemplateInfo> {
+    let info = |s: &Screen| TemplateInfo {
+        id: s.id.clone(),
+        name: s.name.clone(),
+        description: s.description.clone(),
+        width: s.width,
+        height: s.height,
+    };
+    let mut out = Vec::new();
+    if !project.templates.contains_key(BLANK_TEMPLATE) {
+        out.push(info(&blank_screen(390.0, 844.0)));
+    }
+    out.extend(project.templates.values().map(|t| info(&t.doc)));
+    out
+}
+
+fn blank_screen(width: f64, height: f64) -> Screen {
+    serde_json::from_value(serde_json::json!({
+        "format": crate::model::FORMAT_VERSION,
+        "id": BLANK_TEMPLATE,
+        "name": "Blank",
+        "description": "One auto layout column that fills the screen.",
+        "width": width,
+        "height": height,
+        "children": [{
+            "id": "page", "type": "frame", "name": "Page",
+            "width": width, "height": height,
+            "layout": { "direction": "column" }
+        }]
+    }))
+    .expect("the blank template is a valid screen")
+}
+
+/// A new screen document from a template (default Blank), at a size. Layers
+/// the template sizes to its full width or height are resized to match, so
+/// a template's page frame always fills the new screen. Not written: pass it
+/// to [`write_screen`].
+pub fn screen_from_template(
+    project: &Project,
+    template: Option<&str>,
+    id: &str,
+    name: &str,
+    width: Option<f64>,
+    height: Option<f64>,
+) -> Result<Screen, EditError> {
+    if project.screens.contains_key(id) {
+        return Err(EditError::Invalid {
+            field: "id".into(),
+            reason: format!("a screen `{id}` already exists"),
+        });
+    }
+    let template_id = template.unwrap_or(BLANK_TEMPLATE);
+    let mut screen = match project.templates.get(template_id) {
+        Some(t) => t.doc.clone(),
+        None if template_id == BLANK_TEMPLATE => blank_screen(390.0, 844.0),
+        None => {
+            return Err(EditError::Invalid {
+                field: "template".into(),
+                reason: format!("no template `{template_id}`"),
+            });
+        }
+    };
+    let (w, h) = (
+        width.unwrap_or(screen.width),
+        height.unwrap_or(screen.height),
+    );
+    for (size, from, to) in [(true, screen.width, w), (false, screen.height, h)] {
+        if !to.is_finite() || to <= 0.0 {
+            return Err(EditError::Invalid {
+                field: if size { "width" } else { "height" }.into(),
+                reason: "must be a positive number".into(),
+            });
+        }
+        for n in &mut screen.children {
+            let v = if size { &mut n.width } else { &mut n.height };
+            if matches!(v, Some(crate::model::NumValue::Num(x)) if *x == from) {
+                *v = Some(crate::model::NumValue::Num(to));
+            }
+        }
+    }
+    screen.id = id.to_owned();
+    screen.name = name.to_owned();
+    screen.description = None;
+    screen.code = None;
+    screen.width = w;
+    screen.height = h;
+    // The new screen keeps no breakpoint frames sized for the template.
+    for bp in screen.breakpoints.values_mut() {
+        bp.width = None;
+        bp.height = None;
+    }
+    Ok(screen)
+}
+
 pub fn write_screen(project: &mut Project, screen: Screen) -> Result<(), EditError> {
     if screen.id.is_empty()
         || !screen

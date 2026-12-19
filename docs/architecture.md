@@ -102,6 +102,8 @@ commands are in
 | `board` | | Where each breakpoint's frame sits when all are shown side by side |
 | `render`, `export_png` | | A PNG as base64, or written to a path |
 | `set`, `move`, `add_node`, `remove_node`, `write_screen` | yes | Edits |
+| `templates` | | Templates for new screens |
+| `new_screen` | yes | A new screen from a template, at a size |
 | `add_breakpoint`, `remove_breakpoint` | yes | Breakpoints on a screen |
 | `set_canvas_background` | yes | Set or clear (`null`) the project's canvas color for `appearance` `light` or `dark` in `screens.json`; not an undo step |
 | `undo`, `redo` | yes | Step through this session's edits |

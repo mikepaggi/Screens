@@ -174,6 +174,27 @@ pub fn tools() -> Vec<Json> {
             false,
         ),
         tool(
+            "screens_templates",
+            "The templates a new screen can start from: Blank, plus the project's own `templates/*.json`, with each one's id, name, description and size.",
+            json!({}),
+            &[],
+            true,
+        ),
+        tool(
+            "screens_new_screen",
+            "Create a screen from a template (default `blank`, one auto layout column), at the template's size or the width and height given. Layers sized to the template's full width or height are resized to match.",
+            json!({
+                "id": { "type": "string", "description": "File name and id: letters, digits, `-` and `_`" },
+                "name": { "type": "string" },
+                "template": { "type": "string", "description": "Template id from screens_templates" },
+                "width": { "type": "number", "exclusiveMinimum": 0 },
+                "height": { "type": "number", "exclusiveMinimum": 0 },
+                "force": force
+            }),
+            &["id", "name"],
+            false,
+        ),
+        tool(
             "screens_write_screen",
             "Create a new screen or replace one, from a full screen document (format, id, name, width, height, fill, children).",
             json!({ "document": { "type": "object" }, "force": force }),
@@ -309,6 +330,8 @@ impl Server {
             "screens_group" => "group",
             "screens_add_auto_layout" => "add_auto_layout",
             "screens_ungroup" => "ungroup",
+            "screens_templates" => "templates",
+            "screens_new_screen" => "new_screen",
             "screens_write_screen" => "write_screen",
             "screens_add_breakpoint" => "add_breakpoint",
             "screens_remove_breakpoint" => "remove_breakpoint",

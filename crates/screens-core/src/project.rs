@@ -6,6 +6,7 @@
 //!   tokens/*.tokens.json    DTCG tokens
 //!   components/*.json       one component per file
 //!   screens/*.json          one screen per file
+//!   templates/*.json        screen documents that new screens start from
 //!   assets/                 images and fonts, referenced by relative path
 //! ```
 
@@ -43,6 +44,8 @@ pub struct Project {
     pub tokens: TokenSet,
     pub components: BTreeMap<String, Loaded<Component>>,
     pub screens: BTreeMap<String, Loaded<Screen>>,
+    /// Screen documents to start new screens from (`templates/*.json`).
+    pub templates: BTreeMap<String, Loaded<Screen>>,
     /// Problems found while reading files that did not stop the load.
     pub load_diagnostics: Vec<Diagnostic>,
     /// Edits stay in memory and are never written, for previews.
@@ -91,6 +94,8 @@ impl Project {
         let components =
             load_docs::<Component>(&root, "components", &mut diags, |c| (&c.id, &c.format))?;
         let screens = load_docs::<Screen>(&root, "screens", &mut diags, |s| (&s.id, &s.format))?;
+        let templates =
+            load_docs::<Screen>(&root, "templates", &mut diags, |s| (&s.id, &s.format))?;
 
         Ok(Project {
             root,
@@ -98,6 +103,7 @@ impl Project {
             tokens,
             components,
             screens,
+            templates,
             load_diagnostics: diags,
             detached: false,
         })

@@ -145,11 +145,20 @@ struct Sidebar: View {
     }
 
     @ViewBuilder private var layers: some View {
-        Section("Screens") {
+        Section {
             ForEach(model.project?.screens ?? []) { screen in
                 NeutralLabel(title: screen.name, symbol: "iphone")
                     .tag(SidebarItem.screen(screen.id))
                     .accessibilityHint("\(Int(screen.width)) by \(Int(screen.height)) points")
+            }
+        } header: {
+            HStack {
+                Text("Screens")
+                Spacer()
+                Button { model.creatingScreen = true } label: { Image(systemName: "plus") }
+                    .buttonStyle(.borderless)
+                    .help("New Screen (Cmd-N)")
+                    .accessibilityLabel("New screen")
             }
         }
         if let reply = model.reply {

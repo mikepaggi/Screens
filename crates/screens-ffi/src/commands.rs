@@ -461,6 +461,26 @@ impl Session {
                 reply["children"] = json!(children);
                 Ok(reply)
             }
+            // What new screens can start from.
+            "templates" => Ok(json!({ "templates": edit::templates(&self.project) })),
+            // Creates a screen from a template, as one undo step. `template`,
+            // `width` and `height` are optional.
+            "new_screen" => {
+                let (id, name) = (s("id")?, s("name")?);
+                let template = req.get("template").and_then(Json::as_str);
+                let doc = edit::screen_from_template(
+                    &self.project,
+                    template,
+                    id,
+                    name,
+                    num("width"),
+                    num("height"),
+                )
+                .map_err(|e| e.to_string())?;
+                self.guarded(id, force, |p| {
+                    edit::write_screen(p, doc).map_err(|e| e.to_string())
+                })
+            }
             "write_screen" => {
                 let doc: Screen =
                     serde_json::from_value(req.get("document").cloned().unwrap_or(Json::Null))

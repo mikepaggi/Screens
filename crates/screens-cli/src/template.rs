@@ -36,6 +36,14 @@ const FILES: &[(&str, &str)] = &[
         "screens/whats-new.json",
         include_str!("../../../examples/starter.screens/screens/whats-new.json"),
     ),
+    (
+        "templates/form.json",
+        include_str!("../../../examples/starter.screens/templates/form.json"),
+    ),
+    (
+        "templates/list.json",
+        include_str!("../../../examples/starter.screens/templates/list.json"),
+    ),
 ];
 
 pub fn write(dir: &Path, name: &str) -> Result<()> {
