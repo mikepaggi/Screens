@@ -12,6 +12,7 @@ crate-type = ["staticlib", "rlib"]
 screens-core = { path = "../screens-core" }
 screens-render = { path = "../screens-render" }
 serde_json.workspace = true
+base64 = "0.22"
 
 [features]
 metal = ["screens-render/metal"]

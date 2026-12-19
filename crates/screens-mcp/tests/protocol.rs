@@ -1,0 +1,163 @@
+use screens_mcp::Server;
+use serde_json::{Value as Json, json};
+use std::path::{Path, PathBuf};
+
+fn copy_dir(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let target = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_dir(&entry.path(), &target);
+        } else {
+            std::fs::copy(entry.path(), target).unwrap();
+        }
+    }
+}
+
+fn starter() -> (tempfile::TempDir, PathBuf) {
+    let tmp = tempfile::tempdir().unwrap();
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/starter.screens");
+    let dst = tmp.path().join("starter.screens");
+    copy_dir(&src, &dst);
+    (tmp, dst)
+}
+
+fn call(server: &mut Server, name: &str, args: Json) -> Json {
+    let reply = server
+        .handle(&json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": name, "arguments": args } }))
+        .unwrap();
+    reply["result"].clone()
+}
+
+#[test]
+fn legacy_handshake() {
+    let (_tmp, dir) = starter();
+    let mut s = Server::open(&dir).unwrap();
+    let r = s
+        .handle(&json!({ "jsonrpc": "2.0", "id": 0, "method": "initialize",
+            "params": { "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": { "name": "t", "version": "1" } } }))
+        .unwrap();
+    assert_eq!(r["result"]["protocolVersion"], "2025-06-18");
+    assert_eq!(r["result"]["serverInfo"]["name"], "screens");
+    assert!(r["result"]["capabilities"]["tools"].is_object());
+    // Unknown versions fall back to our newest legacy version.
+    let r = s
+        .handle(&json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": { "protocolVersion": "1999-01-01" } }))
+        .unwrap();
+    assert_eq!(r["result"]["protocolVersion"], "2025-11-25");
+    assert!(
+        s.handle(&json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }))
+            .is_none()
+    );
+}
+
+#[test]
+fn modern_discover_and_version_check() {
+    let (_tmp, dir) = starter();
+    let mut s = Server::open(&dir).unwrap();
+    let meta = json!({ "io.modelcontextprotocol/protocolVersion": "2026-07-28" });
+    let r = s
+        .handle(&json!({ "jsonrpc": "2.0", "id": 1, "method": "server/discover", "params": { "_meta": meta } }))
+        .unwrap();
+    assert_eq!(r["result"]["resultType"], "complete");
+    assert!(
+        r["result"]["supportedVersions"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("2026-07-28"))
+    );
+
+    let r = s
+        .handle(&json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list",
+            "params": { "_meta": { "io.modelcontextprotocol/protocolVersion": "2030-01-01" } } }))
+        .unwrap();
+    assert_eq!(r["error"]["code"], -32022);
+    assert_eq!(r["error"]["data"]["requested"], "2030-01-01");
+
+    let r = s
+        .handle(&json!({ "jsonrpc": "2.0", "id": 3, "method": "nope" }))
+        .unwrap();
+    assert_eq!(r["error"]["code"], -32601);
+}
+
+#[test]
+fn every_tool_has_a_schema() {
+    for t in screens_mcp::tools() {
+        assert!(t["name"].as_str().unwrap().starts_with("screens_"));
+        assert_eq!(t["inputSchema"]["type"], "object");
+        assert!(!t["description"].as_str().unwrap().is_empty());
+    }
+}
+
+#[test]
+fn read_tools() {
+    let (_tmp, dir) = starter();
+    let mut s = Server::open(&dir).unwrap();
+    let r = call(&mut s, "screens_project", json!({}));
+    assert_eq!(r["isError"], false);
+    let r = call(&mut s, "screens_get_screen", json!({ "screen": "home" }));
+    assert_eq!(r["structuredContent"]["document"]["id"], "home");
+    assert!(r["structuredContent"]["diagnostics"].is_array());
+    let r = call(&mut s, "screens_render", json!({ "screen": "home" }));
+    assert_eq!(r["content"][0]["type"], "image");
+    assert!(r["content"][0]["data"].as_str().unwrap().len() > 1000);
+    let r = call(&mut s, "screens_a11y", json!({ "screen": "home" }));
+    assert_eq!(r["isError"], false);
+    let r = call(&mut s, "screens_get_screen", json!({ "screen": "missing" }));
+    assert_eq!(r["isError"], true);
+}
+
+#[test]
+fn edits_are_saved_and_bad_edits_rolled_back() {
+    let (_tmp, dir) = starter();
+    let mut s = Server::open(&dir).unwrap();
+    let file = dir.join("screens/home.json");
+
+    let r = call(
+        &mut s,
+        "screens_set",
+        json!({ "screen": "home", "node": "title", "field": "text", "value": "Hello" }),
+    );
+    assert_eq!(r["isError"], false, "{r}");
+    assert!(
+        std::fs::read_to_string(&file)
+            .unwrap()
+            .contains("\"Hello\"")
+    );
+
+    // Raw colors break strictTokens: rejected and the file is untouched.
+    let before = std::fs::read_to_string(&file).unwrap();
+    let r = call(
+        &mut s,
+        "screens_set",
+        json!({ "screen": "home", "node": "title", "field": "style.color", "value": "#ff0000" }),
+    );
+    assert_eq!(r["isError"], true, "{r}");
+    assert!(
+        r["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("rejected")
+    );
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), before);
+
+    let r = call(
+        &mut s,
+        "screens_add_node",
+        json!({ "screen": "home", "parent": "actions",
+        "node": { "id": "help", "type": "instance", "component": "button", "width": "fill",
+                  "props": { "label": "Get help", "variant": "secondary" } } }),
+    );
+    assert_eq!(r["isError"], false, "{r}");
+    let r = call(
+        &mut s,
+        "screens_remove_node",
+        json!({ "screen": "home", "node": "help" }),
+    );
+    assert_eq!(r["isError"], false, "{r}");
+    assert!(!std::fs::read_to_string(&file).unwrap().contains("\"help\""));
+
+    let r = call(&mut s, "screens_nope", json!({}));
+    assert_eq!(r["isError"], true);
+}

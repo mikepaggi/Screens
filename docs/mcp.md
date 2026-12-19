@@ -1,0 +1,66 @@
+# Screens MCP server
+
+`screens mcp -C <project>` runs a [Model Context Protocol](https://modelcontextprotocol.io)
+server over stdio for one Screens project. It uses the same core and the same
+commands as the Mac app, so an agent's edit is checked exactly like a
+designer's, and an open canvas shows it within half a second.
+
+It speaks both protocol eras: the `initialize` handshake (2024-11-05 through
+2025-11-25) and the stateless 2026-07-28 protocol with `server/discover`.
+
+## Connect a client
+
+Install the CLI first: `cargo install --path crates/screens-cli` (puts `screens` on your PATH).
+
+**Claude Code**
+
+```sh
+claude mcp add screens -- screens mcp -C /path/to/project.screens
+```
+
+**Claude Desktop, Cursor, VS Code and other JSON-configured clients**
+
+```json
+{
+  "mcpServers": {
+    "screens": {
+      "command": "screens",
+      "args": ["mcp", "-C", "/path/to/project.screens"]
+    }
+  }
+}
+```
+
+Agents that cannot use MCP can call the same operations through the CLI with
+`--json` (`screens inspect`, `screens validate`, `screens a11y`, `screens render`).
+
+## Tools
+
+| Tool | Reads or writes | What it does |
+| --- | --- | --- |
+| `screens_project` | read | Screens, components (typed props, code bindings), rules. Start here. |
+| `screens_get_screen` | read | The stored JSON of a screen plus its current diagnostics. |
+| `screens_inspect_screen` | read | The screen resolved: absolute frames after auto layout, token values, expanded instances. |
+| `screens_get_component` | read | A component's full document. |
+| `screens_tokens` | read | Every token with its resolved value. |
+| `screens_validate` | read | Whole-project check: format, tokens, components, code links, accessibility. |
+| `screens_a11y` | read | What VoiceOver announces, in order, and accessibility problems. |
+| `screens_render` | read | The screen as a PNG image. |
+| `screens_set` | write | Set one node field (`text`, `fill`, `layout.gap`, `a11y.label`...). `null` removes it. |
+| `screens_move` | write | Move a node by dx/dy (not for nodes placed by auto layout). |
+| `screens_add_node` | write | Insert a node tree into a frame or the screen. |
+| `screens_remove_node` | write | Delete a node and its children. |
+| `screens_write_screen` | write | Create or replace a whole screen from its document. |
+
+## Enforcement
+
+Every write is validated before it is kept. If it adds an error (a raw color
+when `strictTokens` is on, contrast below the project's WCAG level, an image
+with no label, a button too small to tap...), the file is restored and the tool
+returns `isError: true` with the diagnostics, so the agent can fix and retry.
+Pass `force: true` to keep an edit anyway; agents are told to do that only
+when the person asks.
+
+Files are written in canonical form, so agent edits make small, readable git
+diffs. The server reloads the project before each call, so it sees changes made
+on the canvas, in git, or by another agent.

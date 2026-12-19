@@ -1,0 +1,339 @@
+//! Model Context Protocol server for a Screens project, over stdio.
+//!
+//! Tools map onto the same JSON command set the Mac app uses, so an agent's
+//! edit goes through the same validation as a designer's, and the open app
+//! shows it within half a second.
+//!
+//! Dual-era: answers the legacy `initialize` handshake (2025-11-25 and
+//! earlier) and modern per-request `_meta` (2026-07-28 with `server/discover`).
+
+use screens_ffi::Session;
+use serde_json::{Value as Json, json};
+use std::io::{BufRead, Write};
+use std::path::Path;
+
+pub const MODERN_VERSIONS: &[&str] = &["2026-07-28"];
+pub const LEGACY_VERSIONS: &[&str] = &["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
+
+const PROTOCOL_VERSION_KEY: &str = "io.modelcontextprotocol/protocolVersion";
+
+const INSTRUCTIONS: &str = "\
+Screens is a design tool whose files are plain JSON in a git repo. Use these tools to read and edit screens.
+Workflow: call screens_project first, then screens_get_screen for the editable document of a screen.
+Use design tokens (`{color.text.primary}`, `{space.md}`) for colors, spacing, radii and type, never raw values: \
+the project may reject raw values. Prefer auto layout frames (`layout`) with `width: \"fill\"` children over absolute \
+positions, and reuse components (`type: \"instance\"`) from screens_project instead of redrawing them.
+Every edit is validated; an edit that adds errors (including accessibility failures such as low contrast, missing \
+image labels or unnamed buttons) is rolled back and the errors are returned. Fix them and retry.
+Use screens_render to see your result, and screens_a11y to hear what VoiceOver would read.";
+
+pub struct Server {
+    session: Session,
+}
+
+fn tool(
+    name: &str,
+    description: &str,
+    properties: Json,
+    required: &[&str],
+    read_only: bool,
+) -> Json {
+    json!({
+        "name": name,
+        "description": description,
+        "inputSchema": { "type": "object", "properties": properties, "required": required, "additionalProperties": false },
+        "annotations": { "readOnlyHint": read_only, "destructiveHint": !read_only && name == "screens_remove_node", "idempotentHint": read_only },
+    })
+}
+
+pub fn tools() -> Vec<Json> {
+    let screen = json!({ "type": "string", "description": "Screen id, from screens_project" });
+    let node = json!({ "type": "string", "description": "Node id. Nodes inside component instances cannot be edited directly; edit the instance." });
+    let force = json!({ "type": "boolean", "description": "Keep the edit even if it adds validation errors. Avoid unless the user asked." });
+    vec![
+        tool(
+            "screens_project",
+            "Overview of the project: screens, components with their typed props and code bindings (React, SwiftUI...), and the rules enforced. Start here.",
+            json!({}),
+            &[],
+            true,
+        ),
+        tool(
+            "screens_get_screen",
+            "The editable JSON document of a screen, exactly as stored, plus its current diagnostics. Edit with the other tools, or send a full revised document to screens_write_screen.",
+            json!({ "screen": screen }),
+            &["screen"],
+            true,
+        ),
+        tool(
+            "screens_inspect_screen",
+            "A screen fully resolved: absolute positions and sizes after auto layout, token values, expanded component instances. Use it to check layout or to generate code.",
+            json!({ "screen": screen }),
+            &["screen"],
+            true,
+        ),
+        tool(
+            "screens_get_component",
+            "The full document of a component: props, variants, code bindings and node tree.",
+            json!({ "component": { "type": "string" } }),
+            &["component"],
+            true,
+        ),
+        tool(
+            "screens_tokens",
+            "Every design token with its type and resolved value. Use token references like `{color.text.primary}` in documents.",
+            json!({}),
+            &[],
+            true,
+        ),
+        tool(
+            "screens_validate",
+            "Check the whole project: format, tokens, components, code links and accessibility. Returns diagnostics with stable codes.",
+            json!({}),
+            &[],
+            true,
+        ),
+        tool(
+            "screens_a11y",
+            "What a screen reader announces on a screen, in reading order, plus accessibility problems (contrast, labels, target sizes, headings).",
+            json!({ "screen": screen }),
+            &["screen"],
+            true,
+        ),
+        tool(
+            "screens_render",
+            "Render a screen to a PNG image so you can see it.",
+            json!({ "screen": screen, "scale": { "type": "number", "description": "Pixel density, default 1", "minimum": 0.25, "maximum": 3 } }),
+            &["screen"],
+            true,
+        ),
+        tool(
+            "screens_set",
+            "Set one field of a node, e.g. `fill`, `text`, `width` (number, `hug` or `fill`), `layout.gap`, `style.color`, `a11y.label`. Dotted paths set nested fields; null removes the field.",
+            json!({ "screen": screen, "node": node, "field": { "type": "string" }, "value": { "description": "Any JSON value, or null to remove" }, "force": force }),
+            &["screen", "node", "field", "value"],
+            false,
+        ),
+        tool(
+            "screens_move",
+            "Move a node by a number of points. Fails for nodes placed by auto layout; reorder those or set `absolute: true`.",
+            json!({ "screen": screen, "node": node, "dx": { "type": "number" }, "dy": { "type": "number" }, "force": force }),
+            &["screen", "node", "dx", "dy"],
+            false,
+        ),
+        tool(
+            "screens_add_node",
+            "Insert a node (with any children) into a frame, or at the top level of the screen. See spec/format-v0.md for node fields.",
+            json!({
+                "screen": screen,
+                "node": { "type": "object", "description": "Node JSON, e.g. {\"id\":\"cta\",\"type\":\"instance\",\"component\":\"button\",\"width\":\"fill\",\"props\":{\"label\":\"Continue\"}}" },
+                "parent": { "type": "string", "description": "Frame id to insert into; omit for the screen's top level" },
+                "index": { "type": "integer", "minimum": 0, "description": "Position among siblings; omit to append" },
+                "force": force
+            }),
+            &["screen", "node"],
+            false,
+        ),
+        tool(
+            "screens_remove_node",
+            "Delete a node and everything inside it.",
+            json!({ "screen": screen, "node": node, "force": force }),
+            &["screen", "node"],
+            false,
+        ),
+        tool(
+            "screens_write_screen",
+            "Create a new screen or replace one, from a full screen document (format, id, name, width, height, fill, children).",
+            json!({ "document": { "type": "object" }, "force": force }),
+            &["document"],
+            false,
+        ),
+    ]
+}
+
+impl Server {
+    pub fn open(project: &Path) -> Result<Server, String> {
+        Ok(Server {
+            session: Session::open(project)?,
+        })
+    }
+
+    fn server_info() -> Json {
+        json!({ "name": "screens", "title": "Screens", "version": env!("CARGO_PKG_VERSION") })
+    }
+
+    /// Handles one JSON-RPC message. Returns the response, or `None` for notifications.
+    pub fn handle(&mut self, msg: &Json) -> Option<Json> {
+        let id = msg.get("id").cloned();
+        let method = msg.get("method").and_then(Json::as_str).unwrap_or_default();
+        let params = msg.get("params").cloned().unwrap_or(json!({}));
+        let id = id?; // notifications (initialized, cancelled...) need no reply
+
+        // Modern requests name their version on every call.
+        let requested = params
+            .get("_meta")
+            .and_then(|m| m.get(PROTOCOL_VERSION_KEY))
+            .and_then(Json::as_str);
+        if let Some(v) = requested
+            && !MODERN_VERSIONS.contains(&v)
+            && !LEGACY_VERSIONS.contains(&v)
+        {
+            let supported: Vec<&str> = MODERN_VERSIONS
+                .iter()
+                .chain(LEGACY_VERSIONS)
+                .copied()
+                .collect();
+            return Some(json!({ "jsonrpc": "2.0", "id": id, "error": {
+                "code": -32022, "message": "Unsupported protocol version",
+                "data": { "supported": supported, "requested": v } } }));
+        }
+
+        let result = match method {
+            "initialize" => {
+                let asked = params
+                    .get("protocolVersion")
+                    .and_then(Json::as_str)
+                    .unwrap_or(LEGACY_VERSIONS[0]);
+                let version = if LEGACY_VERSIONS.contains(&asked) {
+                    asked
+                } else {
+                    LEGACY_VERSIONS[0]
+                };
+                Ok(json!({
+                    "protocolVersion": version,
+                    "capabilities": { "tools": { "listChanged": false } },
+                    "serverInfo": Self::server_info(),
+                    "instructions": INSTRUCTIONS,
+                }))
+            }
+            "server/discover" => Ok(json!({
+                "supportedVersions": MODERN_VERSIONS.iter().chain(LEGACY_VERSIONS).collect::<Vec<_>>(),
+                "capabilities": { "tools": {} },
+                "instructions": INSTRUCTIONS,
+            })),
+            "ping" => Ok(json!({})),
+            "tools/list" => Ok(json!({ "tools": tools() })),
+            "tools/call" => Ok(self.call_tool(&params)),
+            other => Err((-32601, format!("Method not found: {other}"))),
+        };
+
+        Some(match result {
+            Ok(mut r) => {
+                if let Some(obj) = r.as_object_mut() {
+                    obj.insert("resultType".into(), json!("complete"));
+                    obj.insert(
+                        "_meta".into(),
+                        json!({ "io.modelcontextprotocol/serverInfo": Self::server_info() }),
+                    );
+                }
+                json!({ "jsonrpc": "2.0", "id": id, "result": r })
+            }
+            Err((code, message)) => {
+                json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message } })
+            }
+        })
+    }
+
+    fn call_tool(&mut self, params: &Json) -> Json {
+        let name = params
+            .get("name")
+            .and_then(Json::as_str)
+            .unwrap_or_default();
+        let mut args = params.get("arguments").cloned().unwrap_or(json!({}));
+        let cmd = match name {
+            "screens_project" => "project",
+            "screens_get_screen" => "document",
+            "screens_inspect_screen" => "screen",
+            "screens_get_component" => "component",
+            "screens_tokens" => "tokens",
+            "screens_validate" => "validate",
+            "screens_a11y" => "a11y",
+            "screens_render" => "render",
+            "screens_set" => "set",
+            "screens_move" => "move",
+            "screens_add_node" => "add_node",
+            "screens_remove_node" => "remove_node",
+            "screens_write_screen" => "write_screen",
+            other => return error_result(format!("Unknown tool `{other}`")),
+        };
+        let Some(obj) = args.as_object_mut() else {
+            return error_result("arguments must be an object".into());
+        };
+        obj.insert("cmd".into(), json!(cmd));
+        // Pick up edits made by people, git or other agents since the last call.
+        self.session.handle(&json!({ "cmd": "reload_if_changed" }));
+        let mut reply = self.session.handle(&args);
+
+        if reply.get("ok") != Some(&json!(true)) {
+            let msg = reply
+                .get("error")
+                .and_then(Json::as_str)
+                .unwrap_or("failed")
+                .to_owned();
+            return error_result(msg);
+        }
+        if cmd == "document" {
+            // Include the current problems so the agent sees them with the source.
+            let checks = self.session.handle(&json!({ "cmd": "validate" }));
+            let file = reply
+                .get("file")
+                .and_then(Json::as_str)
+                .unwrap_or_default()
+                .to_owned();
+            let diags: Vec<Json> = checks["diagnostics"]
+                .as_array()
+                .map(|a| {
+                    a.iter()
+                        .filter(|d| d["file"] == json!(file))
+                        .cloned()
+                        .collect()
+                })
+                .unwrap_or_default();
+            reply["diagnostics"] = json!(diags);
+        }
+        if cmd == "render" {
+            let data = reply["png"].as_str().unwrap_or_default().to_owned();
+            return json!({ "content": [{ "type": "image", "data": data, "mimeType": "image/png" }], "isError": false });
+        }
+        if let Some(o) = reply.as_object_mut() {
+            o.remove("ok");
+        }
+        json!({
+            "content": [{ "type": "text", "text": serde_json::to_string_pretty(&reply).unwrap() }],
+            "structuredContent": reply,
+            "isError": false,
+        })
+    }
+}
+
+fn error_result(message: String) -> Json {
+    json!({ "content": [{ "type": "text", "text": message }], "isError": true })
+}
+
+/// Serves newline-delimited JSON-RPC on stdin/stdout until stdin closes.
+pub fn run_stdio(project: &Path) -> Result<(), String> {
+    let mut server = Server::open(project)?;
+    let stdin = std::io::stdin();
+    let mut stdout = std::io::stdout().lock();
+    for line in stdin.lock().lines() {
+        let line = line.map_err(|e| e.to_string())?;
+        if line.trim().is_empty() {
+            continue;
+        }
+        let reply = match serde_json::from_str::<Json>(&line) {
+            Ok(Json::Array(batch)) => {
+                let replies: Vec<Json> = batch.iter().filter_map(|m| server.handle(m)).collect();
+                (!replies.is_empty()).then(|| Json::Array(replies))
+            }
+            Ok(msg) => server.handle(&msg),
+            Err(e) => Some(
+                json!({ "jsonrpc": "2.0", "id": null, "error": { "code": -32700, "message": format!("Parse error: {e}") } }),
+            ),
+        };
+        if let Some(reply) = reply {
+            writeln!(stdout, "{reply}").map_err(|e| e.to_string())?;
+            stdout.flush().map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(())
+}

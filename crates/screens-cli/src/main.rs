@@ -67,6 +67,9 @@ enum Command {
         #[arg(long)]
         check: bool,
     },
+    /// Serve the project to AI agents over MCP (stdio). Add it to Claude Code with
+    /// `claude mcp add screens -- screens mcp -C /path/to/project`.
+    Mcp,
 }
 
 #[derive(Subcommand)]
@@ -150,6 +153,10 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                     dir.display()
                 );
             }
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Mcp => {
+            screens_mcp::run_stdio(&cli.project).map_err(anyhow::Error::msg)?;
             Ok(ExitCode::SUCCESS)
         }
         Command::Validate => {
