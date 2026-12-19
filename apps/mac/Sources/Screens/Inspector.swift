@@ -124,15 +124,19 @@ private struct BreakpointSection: View {
 }
 
 /// A text field that saves on Return and when it loses focus, and follows
-/// changes made elsewhere while it is not being edited.
+/// changes made elsewhere while it is not being edited. With `preview`, the
+/// canvas shows each keystroke right away (`nil` ends the preview) and the
+/// final value is saved once, as one undo step. Escape puts the value back.
 private struct CommitField: View {
     let title: String
     let value: String
     var prompt: String?
+    var preview: ((String?) -> Void)?
     let commit: (String) -> Void
 
     @State private var draft = ""
     @State private var saved = ""
+    @State private var previewing = false
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -140,18 +144,45 @@ private struct CommitField: View {
             .focused($focused)
             .onAppear { draft = value; saved = value }
             .onChange(of: value) { _, new in
-                if !focused || draft == saved { draft = new }
+                // While a change is being typed, the value shown elsewhere
+                // follows the preview; keep the draft and what it replaces.
+                guard !focused || draft == saved else { return }
+                draft = new
                 saved = new
             }
+            .onChange(of: draft) { _, new in
+                guard focused, let preview else { return }
+                if new == saved {
+                    endPreview()
+                } else {
+                    previewing = true
+                    preview(new)
+                }
+            }
             .onSubmit(save)
+            .onExitCommand {
+                draft = saved
+                endPreview()
+            }
             .onChange(of: focused) { _, now in if !now { save() } }
             .onDisappear(perform: save)
     }
 
     private func save() {
-        guard draft != saved else { return }
+        guard draft != saved else {
+            endPreview()
+            return
+        }
         saved = draft
+        // The write replaces the preview.
+        previewing = false
         commit(draft)
+    }
+
+    private func endPreview() {
+        guard previewing else { return }
+        previewing = false
+        preview?(nil)
     }
 }
 
@@ -168,7 +199,9 @@ private struct DesignSections: View {
         Section(node.displayName) {
             LabeledContent("Type", value: component.map { "Instance of \($0.name)" } ?? node.kind.capitalized)
             if node.kind == "text" {
-                CommitField(title: "Text", value: source["text"]?.string ?? "") { model.set("text", $0, on: node.id) }
+                CommitField(title: "Text", value: source["text"]?.string ?? "", preview: preview("text")) {
+                    model.set("text", $0, on: node.id)
+                }
             }
         }
         if let component { props(component) }
@@ -213,14 +246,31 @@ private struct DesignSections: View {
     }
 
     private func token(_ title: String, _ field: String, type: String, preferred: [String] = []) -> some View {
-        TokenPicker(title: title, type: type, preferred: preferred, current: source[field], tokens: model.tokens) {
+        TokenPicker(title: title, type: type, preferred: preferred, current: source[field], tokens: model.tokens,
+                    preview: preview(field)) {
             model.set(field, $0, on: node.id)
         }
     }
 
     private func number(_ title: String, _ field: String, shown: Double) -> some View {
-        CommitField(title: title, value: formatted(source[field]?.number ?? shown)) { text in
+        CommitField(title: title, value: formatted(source[field]?.number ?? shown), preview: numberPreview(field)) { text in
             if let v = Double(text) { model.set(field, v, on: node.id) } else { NSSound.beep() }
+        }
+    }
+
+    /// Shows a field's draft on the canvas while it is typed.
+    private func preview(_ field: String) -> (String?) -> Void {
+        { [model, id = node.id] text in
+            if let text { model.preview(field, text, on: id) } else { model.endPreview() }
+        }
+    }
+
+    /// Like `preview`, for numbers: half-typed text such as `-` leaves the
+    /// last number shown.
+    private func numberPreview(_ field: String) -> (String?) -> Void {
+        { [model, id = node.id] text in
+            guard let text else { return model.endPreview() }
+            if let v = Double(text) { model.preview(field, v, on: id) }
         }
     }
 
@@ -267,11 +317,12 @@ private struct DesignSections: View {
                     Toggle(name.capitalized, isOn: Binding(
                         get: { value?.bool ?? false }, set: { model.set("props.\(name)", $0, on: node.id) }))
                 case "number":
-                    CommitField(title: name.capitalized, value: value?.number.map(formatted) ?? "") { text in
+                    CommitField(title: name.capitalized, value: value?.number.map(formatted) ?? "",
+                                preview: numberPreview("props.\(name)")) { text in
                         if let v = Double(text) { model.set("props.\(name)", v, on: node.id) } else { NSSound.beep() }
                     }
                 default:
-                    CommitField(title: name.capitalized, value: value?.string ?? "") {
+                    CommitField(title: name.capitalized, value: value?.string ?? "", preview: preview("props.\(name)")) {
                         model.set("props.\(name)", $0, on: node.id)
                     }
                 }
