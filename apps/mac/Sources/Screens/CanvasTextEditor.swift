@@ -1,7 +1,7 @@
 import AppKit
 
 /// Edits a text layer in place on the canvas: a native text view over the
-/// layer, so the cursor, selection, input methods and VoiceOver work as in
+/// layer (transparent, see `init`), so the cursor, selection, input methods and VoiceOver work as in
 /// any Mac text field. Each keystroke previews on the canvas (auto layout
 /// reflows around it); Return, Escape or clicking away saves it as one undo
 /// step. Option-Return adds a line break.
@@ -29,9 +29,18 @@ final class CanvasTextEditor: NSTextView, NSTextViewDelegate {
         isRichText = false
         allowsUndo = true
         isVerticallyResizable = false
-        drawsBackground = true
-        backgroundColor = .textBackgroundColor
-        textColor = .textColor
+        // Transparent, with invisible glyphs: the canvas already redraws the
+        // layer with each keystroke (in its real font, color and size), so
+        // the editor only adds the caret and the selection on top of it and
+        // never hides what is behind the text.
+        drawsBackground = false
+        backgroundColor = .clear
+        textColor = .clear
+        insertionPointColor = .controlAccentColor
+        selectedTextAttributes = [
+            .backgroundColor: NSColor.controlAccentColor.withAlphaComponent(0.3),
+            .foregroundColor: NSColor.clear,
+        ]
         textContainerInset = NSSize(width: 0, height: 0)
         focusRingType = .exterior
         wantsLayer = true
