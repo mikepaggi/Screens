@@ -326,8 +326,14 @@ impl Session {
                     .values()
                     .map(|c| json!({ "id": c.doc.id, "name": c.doc.name, "file": c.path, "props": c.doc.props, "code": c.doc.code }))
                     .collect();
+                // The project's canvas color, if it sets one, as the sRGB hex
+                // the canvas draws and as authored.
+                let canvas = p.manifest.canvas.background.as_deref().and_then(|css| {
+                    screens_core::Color::parse(css)
+                        .map(|c| json!({ "hex": c.to_hex(), "css": css }))
+                });
                 Ok(
-                    json!({ "name": p.manifest.name, "root": p.root, "breakpoints": system, "screens": screens, "components": components }),
+                    json!({ "name": p.manifest.name, "root": p.root, "breakpoints": system, "screens": screens, "components": components, "canvasBackground": canvas }),
                 )
             }
             // Everything the canvas needs to show one screen.
@@ -481,6 +487,25 @@ impl Session {
             "breakpoints" => {
                 let (system, diagnostics) = system_breakpoints(&self.project);
                 Ok(json!({ "breakpoints": system, "diagnostics": diagnostics }))
+            }
+            // Sets or clears (`color: null`) the project's canvas background.
+            // It is a project setting, written straight to `screens.json`,
+            // not a design edit, so it is not an undo step.
+            "set_canvas_background" => {
+                let color = match req.get("color") {
+                    None | Some(Json::Null) => None,
+                    Some(Json::String(css)) => {
+                        if screens_core::Color::parse(css).is_none() {
+                            return Err(format!("`{css}` is not a CSS color"));
+                        }
+                        Some(css.clone())
+                    }
+                    Some(_) => return Err("`color` must be a string or null".into()),
+                };
+                self.project.manifest.canvas.background = color;
+                self.project.save_manifest().map_err(|e| e.to_string())?;
+                self.fingerprint = fingerprint(&self.project.root);
+                Ok(json!({}))
             }
             "undo" => self.step_history(true),
             "redo" => self.step_history(false),

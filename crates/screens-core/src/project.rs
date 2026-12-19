@@ -116,6 +116,16 @@ impl Project {
         }
     }
 
+    /// Writes `screens.json` in canonical form. A detached project writes
+    /// nothing and returns the path it would have written.
+    pub fn save_manifest(&self) -> Result<PathBuf, ProjectError> {
+        let path = self.root.join(MANIFEST_FILE);
+        if !self.detached {
+            std::fs::write(&path, to_canonical_json(&self.manifest))?;
+        }
+        Ok(path)
+    }
+
     /// Writes a screen to `screens/<id>.json` in canonical form. A detached
     /// project writes nothing and returns the path it would have written.
     pub fn save_screen(&self, screen: &Screen) -> Result<PathBuf, ProjectError> {

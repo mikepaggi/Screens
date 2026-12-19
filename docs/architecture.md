@@ -94,7 +94,7 @@ commands are in
 
 | Command | Writes | Purpose |
 | --- | --- | --- |
-| `project` | | Name, breakpoints, screens, components |
+| `project` | | Name, breakpoints, screens, components, canvas background |
 | `screen` | | Everything the canvas needs for one screen: resolved tree, document, overrides, reading order, diagnostics |
 | `document`, `component`, `tokens`, `breakpoints` | | Stored documents and token values |
 | `validate`, `a11y` | | Diagnostics and reading order |
@@ -103,6 +103,7 @@ commands are in
 | `render`, `export_png` | | A PNG as base64, or written to a path |
 | `set`, `move`, `add_node`, `remove_node`, `write_screen` | yes | Edits |
 | `add_breakpoint`, `remove_breakpoint` | yes | Breakpoints on a screen |
+| `set_canvas_background` | yes | Set or clear (`null`) the project's canvas color in `screens.json`; not an undo step |
 | `undo`, `redo` | yes | Step through this session's edits |
 | `reload_if_changed` | | Reload if any project file changed on disk |
 

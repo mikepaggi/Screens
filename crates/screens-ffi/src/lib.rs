@@ -208,6 +208,45 @@ mod tests {
     }
 
     #[test]
+    fn canvas_background_is_a_project_setting() {
+        let dir = starter_copy();
+        let h = open(dir.path());
+        let project = |h| call(h, serde_json::json!({ "cmd": "project" }));
+        assert_eq!(project(h)["canvasBackground"], serde_json::Value::Null);
+
+        let r = call(
+            h,
+            serde_json::json!({ "cmd": "set_canvas_background", "color": "#336699" }),
+        );
+        assert_eq!(r["ok"], true, "{r}");
+        assert_eq!(project(h)["canvasBackground"]["hex"], "#336699");
+        let manifest = std::fs::read_to_string(dir.path().join("screens.json")).unwrap();
+        assert!(
+            manifest.contains("\"background\": \"#336699\""),
+            "{manifest}"
+        );
+        // Our own write is not mistaken for an outside change.
+        let changed = call(h, serde_json::json!({ "cmd": "reload_if_changed" }));
+        assert_eq!(changed["changed"], false);
+
+        let bad = call(
+            h,
+            serde_json::json!({ "cmd": "set_canvas_background", "color": "nope" }),
+        );
+        assert_eq!(bad["ok"], false);
+        assert_eq!(project(h)["canvasBackground"]["hex"], "#336699");
+
+        call(
+            h,
+            serde_json::json!({ "cmd": "set_canvas_background", "color": null }),
+        );
+        assert_eq!(project(h)["canvasBackground"], serde_json::Value::Null);
+        let manifest = std::fs::read_to_string(dir.path().join("screens.json")).unwrap();
+        assert!(!manifest.contains("canvas"), "{manifest}");
+        unsafe { screens_close(h) };
+    }
+
+    #[test]
     fn preview_shows_edits_without_writing() {
         let dir = starter_copy();
         let h = open(dir.path());

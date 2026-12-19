@@ -51,8 +51,28 @@ pub struct Manifest {
     /// tokens giving each one's minimum width. Default `"breakpoint"`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub breakpoints: Option<String>,
+    /// How the project looks in a design tool, apart from its screens.
+    #[serde(default, skip_serializing_if = "Canvas::is_default")]
+    pub canvas: Canvas,
     #[serde(default)]
     pub rules: Rules,
+}
+
+/// The area around the screens in a design tool. Each person's app settings
+/// give the default; a project sets these only to override it for everyone.
+#[derive(Serialize, Deserialize, JsonSchema, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase", default, deny_unknown_fields)]
+pub struct Canvas {
+    /// Background color behind the screens, as any CSS color, e.g. `"#f5f5f7"`.
+    /// Unset follows the app's setting, which changes with light and dark mode.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub background: Option<String>,
+}
+
+impl Canvas {
+    pub fn is_default(&self) -> bool {
+        *self == Canvas::default()
+    }
 }
 
 /// Design-system and accessibility rules enforced on every validation.

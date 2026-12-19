@@ -77,6 +77,9 @@ struct ScreensApp: App {
                 Button("Deselect") { model.selection = nil }
             }
         }
+        Settings {
+            SettingsView()
+        }
     }
 
     /// While a text field is being edited, undo belongs to its text.

@@ -34,6 +34,7 @@ struct Inspector: View {
             Section(screen.name) {
                 LabeledContent("Size", value: "\(formatted(screen.width)) × \(formatted(screen.height))")
             }
+            CanvasSection(model: model)
             hint
         }
     }
@@ -430,5 +431,50 @@ private struct ComponentSection: View {
                 .accessibilityElement(children: .combine)
             }
         }
+    }
+}
+
+/// The project's canvas color. Unset, each person's Settings decide; set, it
+/// is stored in `screens.json` and everyone sees the same canvas.
+private struct CanvasSection: View {
+    @ObservedObject var model: DocumentModel
+    @Environment(\.colorScheme) private var scheme
+
+    private var own: ProjectInfo.CanvasBackground? { model.project?.canvasBackground }
+
+    var body: some View {
+        Section {
+            LabeledContent("Background") {
+                HStack {
+                    if let own {
+                        Text(own.css).font(.caption).monospaced().foregroundStyle(.secondary)
+                    } else {
+                        Text("App setting").foregroundStyle(.secondary)
+                    }
+                    ColorPicker("Canvas background", selection: Binding(
+                        get: { Color(hex: shownHex) ?? .gray },
+                        set: { model.setCanvasBackground($0.hexString) }),
+                        supportsOpacity: false)
+                    .labelsHidden()
+                }
+            }
+            if own != nil {
+                Button("Use App Setting") { model.setCanvasBackground(nil) }
+                    .accessibilityHint("Each person's Settings choose the canvas color")
+            }
+        } header: {
+            Text("Canvas")
+        } footer: {
+            Text(own == nil
+                ? "Choosing a color saves it in this project for everyone. Your own default is in Settings."
+                : "Saved in this project for everyone, in light and dark appearance.")
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private var shownHex: String {
+        if let own { return own.hex }
+        let v = AppSettings.canvasBackground(dark: scheme == .dark)
+        return String(format: "#%08x", v)
     }
 }
