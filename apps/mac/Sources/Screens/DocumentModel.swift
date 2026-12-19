@@ -2,6 +2,20 @@ import AppKit
 import Combine
 import Foundation
 
+/// What a click on the canvas does.
+enum Tool: Hashable {
+    case select, frame, text, component(String)
+
+    var baseID: String {
+        switch self {
+        case .select: ""
+        case .frame: "frame"
+        case .text: "text"
+        case .component(let id): id
+        }
+    }
+}
+
 enum InspectorTab: String, CaseIterable, Identifiable {
     case design = "Design", accessibility = "Accessibility", checks = "Checks"
     var id: Self { self }
@@ -37,6 +51,7 @@ final class DocumentModel: ObservableObject {
     private(set) var errorTitle = ""
     @Published private(set) var tokens: [TokenInfo] = []
     @Published var inspectorTab = InspectorTab.design
+    @Published var tool = Tool.select
     /// Layers as stored, by id, and the parent of each nested layer.
     private(set) var sources: [String: JSONValue] = [:]
     private(set) var parents: [String: String] = [:]
@@ -158,6 +173,122 @@ final class DocumentModel: ObservableObject {
             reload()
         } catch {
             report(error, "Change not applied")
+        }
+    }
+
+    // MARK: Adding, deleting, undo
+
+    /// Places a new layer with the current tool. `rect` is in screen points; a
+    /// click has no size. Without a rect (from the keyboard) the layer goes
+    /// into the selected frame, or beside the selected layer.
+    func place(_ rect: CGRect? = nil) {
+        guard let core, let screenID, let reply, tool != .select else { return }
+        let anchor = rect?.origin ?? CGPoint(x: reply.screen.width / 2, y: reply.screen.height / 2)
+        let parent = rect == nil ? selectedFrame : reply.screen.frame(at: anchor)
+        let inLayout = parent.map { sources[$0.id]?["layout"] != nil } ?? false
+
+        var node: [String: Any] = ["id": newID(tool.baseID)]
+        if !inLayout {
+            // Positions are relative to the frame the layer lands in.
+            let origin = parent?.rect.cgRect.origin ?? .zero
+            node["x"] = max(0, (rect == nil ? 24 : anchor.x - origin.x).rounded())
+            node["y"] = max(0, (rect == nil ? 24 : anchor.y - origin.y).rounded())
+        }
+        let drawn = rect.map { $0.width >= 4 && $0.height >= 4 } ?? false
+        var variants: [[String: Any]] = []
+        switch tool {
+        case .select: return
+        case .frame:
+            node["type"] = "frame"
+            node["name"] = "Frame"
+            node["width"] = drawn ? rect!.width.rounded() : 160
+            node["height"] = drawn ? rect!.height.rounded() : 120
+            // A frame needs a fill to be seen; use a surface that differs from the page.
+            let page = tokens.first { $0.reference == reply.document["fill"]?.string }?.hex
+            node["fill"] = tokens.first { $0.type == "color" && $0.path.contains("surface") && $0.hex != page }?.reference
+            variants = [node]
+        case .text:
+            node["type"] = "text"
+            node["text"] = "Text"
+            if drawn { node["width"] = rect!.width.rounded() }
+            let typography = tokens.filter { $0.type == "typography" }
+            var style: [String: Any] = [:]
+            style["typography"] = (typography.first { $0.path.contains("body") } ?? typography.first)?.reference
+            // The core refuses unreadable text, so try each text color until one
+            // has enough contrast with what is behind it.
+            let colors = tokens.filter { $0.type == "color" && $0.path.contains("text") }
+                .sorted { $0.path.contains("primary") && !$1.path.contains("primary") }
+            variants = colors.map { color in
+                style["color"] = color.reference
+                return node.merging(["style": style]) { $1 }
+            }
+            if variants.isEmpty { variants = [node.merging(["style": style]) { $1 }] }
+        case .component(let id):
+            node["type"] = "instance"
+            node["component"] = id
+            variants = [node]
+        }
+
+        var request: [String: Any] = ["cmd": "add_node", "screen": screenID]
+        request["parent"] = parent?.id
+        if inLayout, rect != nil, let parent { request["index"] = insertionIndex(in: parent, at: anchor) }
+        var failure: Error?
+        for variant in variants {
+            request["node"] = variant
+            do {
+                try core.call(request)
+                tool = .select
+                reload()
+                selection = variant["id"] as? String
+                inspectorTab = .design
+                return
+            } catch { failure = failure ?? error }
+        }
+        if let failure { report(failure, "Couldn’t add the layer") }
+    }
+
+    private var selectedFrame: DocNode? {
+        guard let selection else { return nil }
+        let id = sources[selection]?["type"]?.string == "frame" ? selection : parents[selection]
+        return id.flatMap { reply?.screen.node($0) }
+    }
+
+    private func insertionIndex(in frame: DocNode, at p: CGPoint) -> Int {
+        let row = sources[frame.id]?["layout.direction"]?.string == "row"
+        return frame.children.filter { row ? $0.rect.cgRect.midX < p.x : $0.rect.cgRect.midY < p.y }.count
+    }
+
+    private func newID(_ base: String) -> String {
+        var id = base
+        var n = 2
+        while sources[id] != nil { id = "\(base)-\(n)"; n += 1 }
+        return id
+    }
+
+    func deleteSelection() {
+        guard let core, let screenID, let selection else { NSSound.beep(); return }
+        let name = selectedNode?.displayName ?? selection
+        do {
+            try core.call(["cmd": "remove_node", "screen": screenID, "node": selection])
+            reload()
+            announce("Deleted \(name)")
+        } catch {
+            report(error, "Couldn’t delete the layer")
+        }
+    }
+
+    func undo() { step("undo", "Undone") }
+    func redo() { step("redo", "Redone") }
+
+    private func step(_ command: String, _ done: String) {
+        guard let core else { return }
+        do {
+            try core.call(["cmd": command])
+            reload()
+            announce(done)
+        } catch {
+            NSSound.beep()
+            announce(error.localizedDescription)
         }
     }
 

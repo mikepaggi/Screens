@@ -220,6 +220,17 @@ struct DocScreen: Decodable {
         return out
     }
 
+    /// The innermost frame under a point that can take children.
+    func frame(at p: CGPoint) -> DocNode? {
+        func go(_ nodes: [DocNode]) -> DocNode? {
+            for n in nodes.reversed() where n.kind == "frame" && n.component == nil && n.rect.cgRect.contains(p) {
+                return go(n.children) ?? n
+            }
+            return nil
+        }
+        return go(children)
+    }
+
     func node(_ id: String) -> DocNode? { flattened().first { $0.0.id == id }?.0 }
 }
 

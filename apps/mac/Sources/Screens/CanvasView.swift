@@ -36,6 +36,8 @@ final class CanvasNSView: NSView {
 
     private var dragStart: CGPoint?
     private var dragDelta = CGSize.zero
+    /// Where a drag with a drawing tool began.
+    private var drawStart: CGPoint?
     private var a11yElements: [NSAccessibilityElement] = []
 
     override init(frame: NSRect) {
@@ -157,6 +159,10 @@ final class CanvasNSView: NSView {
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
         let p = convert(event.locationInWindow, from: nil)
+        if let model, model.tool != .select {
+            drawStart = p
+            return
+        }
         model?.select(at: docPoint(p))
         // Auto layout decides where its layers go, so they do not drag.
         dragStart = model?.selection.map { model?.isPlacedByLayout($0) == false } == true ? p : nil
@@ -165,13 +171,36 @@ final class CanvasNSView: NSView {
     }
 
     override func mouseDragged(with event: NSEvent) {
+        if let start = drawStart {
+            drawPreview(to: convert(event.locationInWindow, from: nil), from: start)
+            return
+        }
         guard let start = dragStart else { return }
         let p = convert(event.locationInWindow, from: nil)
         dragDelta = CGSize(width: ((p.x - start.x) / zoom).rounded(), height: ((p.y - start.y) / zoom).rounded())
         updateOverlay()
     }
 
+    private func drawPreview(to p: CGPoint, from start: CGPoint) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        hoverLayer.lineWidth = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast ? 3 : 1.5
+        hoverLayer.path = CGPath(rect: CGRect(origin: start, size: .zero).union(CGRect(origin: p, size: .zero)), transform: nil)
+        CATransaction.commit()
+    }
+
+    override func resetCursorRects() {
+        if let model, model.tool != .select { addCursorRect(bounds, cursor: .crosshair) }
+    }
+
     override func mouseUp(with event: NSEvent) {
+        if let start = drawStart {
+            drawStart = nil
+            hoverLayer.path = nil
+            let a = docPoint(start), b = docPoint(convert(event.locationInWindow, from: nil))
+            model?.place(CGRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(a.x - b.x), height: abs(a.y - b.y)))
+            return
+        }
         defer { dragStart = nil; dragDelta = .zero; updateOverlay() }
         guard dragStart != nil, dragDelta != .zero else { return }
         model?.moveSelection(dx: dragDelta.width, dy: dragDelta.height)
@@ -204,8 +233,22 @@ final class CanvasNSView: NSView {
         case .tab?: model?.selectNext()
         case .backTab?: model?.selectNext(backwards: true)
         default:
-            if event.keyCode == 53 { model?.selection = nil } // Escape
-            else { super.keyDown(with: event) }
+            switch event.keyCode {
+            case 53: // Escape leaves the tool first, then the selection
+                drawStart = nil
+                hoverLayer.path = nil
+                if let model, model.tool != .select { model.tool = .select } else { model?.selection = nil }
+            case 51, 117: model?.deleteSelection()
+            case 36 where model?.tool != .select, 76 where model?.tool != .select: model?.place()
+            default:
+                let plain = event.modifierFlags.isDisjoint(with: [.command, .option, .control])
+                switch plain ? event.charactersIgnoringModifiers?.lowercased() : nil {
+                case "v"?: model?.tool = .select
+                case "f"?: model?.tool = .frame
+                case "t"?: model?.tool = .text
+                default: super.keyDown(with: event)
+                }
+            }
         }
         updateOverlay()
     }
@@ -217,8 +260,12 @@ final class CanvasNSView: NSView {
         setAccessibilityLabel("Canvas, \(reply.screen.name)")
         a11yElements = reply.readingOrder.compactMap { entry in
             guard let node = reply.screen.node(entry.node) else { return nil }
-            let el = NSAccessibilityElement()
+            let el = LayerElement()
+            el.press = { [weak self] in
+                self?.model?.selection = entry.node.components(separatedBy: "/").first
+            }
             el.setAccessibilityParent(self)
+            el.setAccessibilityEnabled(true)
             let (role, subrole) = Self.accessibilityRole(entry.role)
             el.setAccessibilityRole(role)
             if let subrole { el.setAccessibilitySubrole(subrole) }
@@ -256,6 +303,16 @@ final class CanvasNSView: NSView {
     }
 }
 
+/// A layer as assistive technology sees it. Pressing it selects the layer.
+private final class LayerElement: NSAccessibilityElement {
+    var press: (() -> Void)?
+
+    override func accessibilityPerformPress() -> Bool {
+        press?()
+        return press != nil
+    }
+}
+
 /// SwiftUI wrapper.
 struct CanvasView: NSViewRepresentable {
     @ObservedObject var model: DocumentModel
@@ -275,6 +332,7 @@ struct CanvasView: NSViewRepresentable {
 
     func updateNSView(_ view: CanvasNSView, context: Context) {
         view.model = model
+        view.window?.invalidateCursorRects(for: view)
         view.obstructed = NSEdgeInsets(top: insets.top, left: insets.leading, bottom: insets.bottom, right: insets.trailing)
         if context.coordinator.fitRequest != model.fitRequest {
             context.coordinator.fitRequest = model.fitRequest
