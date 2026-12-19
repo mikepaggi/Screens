@@ -40,6 +40,17 @@ const PREVIEW_KEEPS: &[&str] = &[
     "reload_if_changed",
 ];
 
+/// The errors on one screen of `project`, which writes may not add.
+fn errors_in(project: &Project, screen: &str, fonts: &SkiaRasterRenderer) -> Vec<Diagnostic> {
+    if !project.screens.contains_key(screen) {
+        return Vec::new();
+    }
+    validate_screen_with(project, screen, fonts)
+        .into_iter()
+        .filter(|d| d.severity == Severity::Error)
+        .collect()
+}
+
 /// Space between frames when every breakpoint is shown at once, in points.
 pub const BOARD_GAP: f64 = 120.0;
 
@@ -156,13 +167,7 @@ impl Session {
     }
 
     fn errors_on(&self, screen: &str) -> Vec<Diagnostic> {
-        if !self.project.screens.contains_key(screen) {
-            return Vec::new();
-        }
-        validate_screen_with(&self.project, screen, &self.fonts)
-            .into_iter()
-            .filter(|d| d.severity == Severity::Error)
-            .collect()
+        errors_in(&self.project, screen, &self.fonts)
     }
 
     /// Runs an edit that writes `screen`, then checks it. If the edit adds
@@ -329,15 +334,28 @@ impl Session {
             "screen" => self.screen_reply(s("screen")?, bp),
             // Shows a `set` without writing it, and replies like `screen`.
             // Each preview replaces the last one; `set` writes the final
-            // value as one undo step, and `end_preview` drops it.
+            // value as one undo step, and `end_preview` drops it. `rejected`
+            // lists the errors the change would add, which make `set` refuse
+            // it, so apps can say so before the person commits.
             "preview" => {
                 let value = req.get("value").cloned().unwrap_or(Json::Null);
                 let (screen, node, field) = (s("screen")?, s("node")?, s("field")?);
                 let mut draft = self.project.detached();
                 edit::set_field_at(&mut draft, screen, node, field, value, bp)
                     .map_err(|e| e.to_string())?;
+                let before = self.errors_on(screen);
                 self.preview = Some(draft);
-                self.screen_reply(screen, bp)
+                let mut reply = self.screen_reply(screen, bp)?;
+                let rejected: Vec<Diagnostic> = if force {
+                    Vec::new()
+                } else {
+                    errors_in(self.shown(), screen, &self.fonts)
+                        .into_iter()
+                        .filter(|d| !before.contains(d))
+                        .collect()
+                };
+                reply["rejected"] = json!(rejected);
+                Ok(reply)
             }
             "end_preview" => Ok(json!({})),
             "validate" => {

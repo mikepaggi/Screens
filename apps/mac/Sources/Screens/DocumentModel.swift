@@ -84,12 +84,17 @@ final class DocumentModel: ObservableObject {
     @Published var selection: String? {
         didSet {
             if oldValue != selection {
+                refusal = nil
                 if selection != nil { componentID = nil }
                 announceSelection()
             }
         }
     }
     @Published var errorMessage: String?
+    /// Why the last change to a field was refused, or would be when the
+    /// draft being previewed is saved. The inspector shows it beside the
+    /// fields, since an alert can't show while a picker is closing.
+    @Published private(set) var refusal: Refusal?
     private(set) var errorTitle = ""
     @Published private(set) var tokens: [TokenInfo] = []
     @Published var inspectorTab = InspectorTab.design
@@ -303,16 +308,27 @@ final class DocumentModel: ObservableObject {
     }
 
     /// Sets a field on a layer (`nil` removes it). The core refuses changes that
-    /// break the design system or accessibility rules.
-    func set(_ field: String, _ value: Any?, on node: String) {
+    /// break the design system or accessibility rules; the inspector then
+    /// says why, and VoiceOver reads it. Returns whether the change was saved.
+    @discardableResult
+    func set(_ field: String, _ value: Any?, on node: String) -> Bool {
         // The layer can be gone when a field commits late.
         guard let core, sources[node] != nil,
-              let request = command("set", ["node": node, "field": field, "value": value ?? NSNull()]) else { return }
+              let request = command("set", ["node": node, "field": field, "value": value ?? NSNull()]) else { return false }
         do {
             try core.call(request)
+            refusal = nil
             reload()
+            return true
+        } catch CoreError.rejected(let reasons) {
+            refuse(field, on: node, reasons, pending: false)
+            // The canvas may still show a preview of the refused value.
+            reload()
+            return false
         } catch {
             report(error, "Change not applied")
+            reload()
+            return false
         }
     }
 
@@ -330,13 +346,28 @@ final class DocumentModel: ObservableObject {
             board = (try? core.call(["cmd": "board", "screen": request["screen"] as Any], as: BoardReply.self))?.frames ?? board
         }
         revision += 1
+        let reasons = (shown.rejected ?? []).map(\.message)
+        if !reasons.isEmpty {
+            refuse(field, on: node, reasons, pending: true)
+        } else if refusal?.pending == true {
+            refusal = nil
+        }
     }
 
     /// Drops a preview without saving it, and shows the saved design again.
     func endPreview() {
         guard let core else { return }
         _ = try? core.call(["cmd": "end_preview"])
+        if refusal?.pending == true { refusal = nil }
         reload()
+    }
+
+    private func refuse(_ field: String, on node: String, _ reasons: [String], pending: Bool) {
+        let new = Refusal(node: node, field: field, reasons: reasons, pending: pending)
+        guard new != refusal else { return }
+        refusal = new
+        if !pending { NSSound.beep() }
+        announce("\(new.title). \(reasons.joined(separator: " "))")
     }
 
     // MARK: Adding, deleting, undo
@@ -510,4 +541,15 @@ final class DocumentModel: ObservableObject {
             userInfo: [.announcement: message, .priority: NSAccessibilityPriorityLevel.high.rawValue]
         )
     }
+}
+
+/// A change to a field that the design system or accessibility rules refuse.
+struct Refusal: Equatable {
+    let node: String
+    let field: String
+    let reasons: [String]
+    /// True while the change is only previewed, before it is saved.
+    let pending: Bool
+
+    var title: String { pending ? "This change can’t be saved" : "Change not applied" }
 }

@@ -402,4 +402,140 @@ mod tests {
         assert_eq!(bad["ok"], false);
         unsafe { screens_close(h) };
     }
+
+    /// Every kind of field the inspector edits, typed or picked, in the
+    /// base design and at a breakpoint: the preview shows it, the save
+    /// writes it to the file, and the canvas shows the saved value (#28).
+    #[test]
+    fn inspector_edits_are_saved() {
+        let dir = starter_copy();
+        let h = open(dir.path());
+        // Node, field, value: raw numbers, sizing keywords, text, token
+        // references for color, dimension and typography, enums and props.
+        let edits = [
+            ("page", "x", serde_json::json!(30.0)),
+            ("page", "y", serde_json::json!(80.0)),
+            ("logo", "width", serde_json::json!(48.0)),
+            ("logo", "height", serde_json::json!(48.0)),
+            ("logo", "fill", serde_json::json!("{color.accent.pressed}")),
+            (
+                "logo",
+                "stroke",
+                serde_json::json!("{color.border.default}"),
+            ),
+            (
+                "logo",
+                "strokeWidth",
+                serde_json::json!("{border.width.default}"),
+            ),
+            ("card", "radius", serde_json::json!("{radius.sm}")),
+            ("card", "fill", serde_json::json!("{color.surface.default}")),
+            ("card", "layout.direction", serde_json::json!("row")),
+            ("card", "layout.gap", serde_json::json!("{space.lg}")),
+            ("card", "layout.padding", serde_json::json!("{space.lg}")),
+            ("content", "height", serde_json::json!(400.0)),
+            ("title", "text", serde_json::json!("Hello")),
+            (
+                "title",
+                "style.typography",
+                serde_json::json!("{typography.body}"),
+            ),
+            (
+                "title",
+                "style.color",
+                serde_json::json!("{color.text.secondary}"),
+            ),
+            ("subtitle", "width", serde_json::json!(200.0)),
+            ("sign-in", "props.label", serde_json::json!("Continue")),
+            ("sign-in", "props.variant", serde_json::json!("secondary")),
+        ];
+        fn find<'a>(n: &'a serde_json::Value, id: &str) -> Option<&'a serde_json::Value> {
+            if n["id"] == id {
+                return Some(n);
+            }
+            n["children"].as_array()?.iter().find_map(|c| find(c, id))
+        }
+        fn at<'a>(v: &'a serde_json::Value, path: &str) -> &'a serde_json::Value {
+            path.split('.').fold(v, |v, key| &v[key])
+        }
+        // The breakpoint first, so the base design edits that follow still
+        // differ from what it shows.
+        for bp in [Some("md"), None] {
+            for (node, field, value) in &edits {
+                let mut req = serde_json::json!({ "cmd": "screen", "screen": "home" });
+                if let Some(bp) = bp {
+                    req["breakpoint"] = bp.into();
+                }
+                let before = call(h, req.clone())["screen"].clone();
+                req["node"] = (*node).into();
+                req["field"] = (*field).into();
+                req["value"] = value.clone();
+
+                req["cmd"] = "preview".into();
+                let preview = call(h, req.clone());
+                assert_eq!(preview["ok"], true, "{bp:?} {node}.{field}: {preview}");
+                assert_eq!(
+                    preview["rejected"],
+                    serde_json::json!([]),
+                    "{bp:?} {node}.{field}"
+                );
+                let shown = find(&preview["document"], node).unwrap();
+                assert_eq!(at(shown, field), value, "{bp:?} {node}.{field} previewed");
+
+                req["cmd"] = "set".into();
+                let set = call(h, req.clone());
+                assert_eq!(set["ok"], true, "{bp:?} {node}.{field}: {set}");
+
+                req["cmd"] = "screen".into();
+                let screen = call(h, req);
+                let saved = find(&screen["document"], node).unwrap();
+                assert_eq!(at(saved, field), value, "{bp:?} {node}.{field} saved");
+                // Stroke width matches the default, so it draws the same.
+                if *field != "strokeWidth" {
+                    assert_ne!(screen["screen"], before, "{bp:?} {node}.{field} drawn");
+                }
+
+                // The file on disk has it, where the base design or the breakpoint keeps it.
+                let file: serde_json::Value = serde_json::from_slice(
+                    &std::fs::read(dir.path().join("screens/home.json")).unwrap(),
+                )
+                .unwrap();
+                let stored = match bp {
+                    None => at(find(&file, node).unwrap(), field),
+                    Some(bp) => at(&file["breakpoints"][bp]["overrides"][node], field),
+                };
+                assert_eq!(stored, value, "{bp:?} {node}.{field} in the file");
+            }
+        }
+        unsafe { screens_close(h) };
+    }
+
+    /// A change the design system refuses says so while it is previewed,
+    /// and saving it leaves the file alone.
+    #[test]
+    fn preview_reports_what_saving_would_refuse() {
+        let dir = starter_copy();
+        let h = open(dir.path());
+        let file = dir.path().join("screens/home.json");
+        let on_disk = std::fs::read(&file).unwrap();
+        let mut req = serde_json::json!({
+            "cmd": "preview", "screen": "home", "node": "card-title",
+            "field": "style.color", "value": "{color.text.onAccent}",
+        });
+        let preview = call(h, req.clone());
+        assert_eq!(preview["ok"], true, "{preview}");
+        assert_eq!(preview["rejected"][0]["code"], "a11y-contrast");
+
+        req["cmd"] = "set".into();
+        let set = call(h, req.clone());
+        assert_eq!(set["ok"], false);
+        assert_eq!(set["rejected"][0]["code"], "a11y-contrast");
+        assert_eq!(std::fs::read(&file).unwrap(), on_disk);
+
+        // Forced writes are not refused, so their previews are not flagged.
+        req["cmd"] = "preview".into();
+        req["force"] = true.into();
+        assert_eq!(call(h, req)["rejected"], serde_json::json!([]));
+        unsafe { screens_close(h) };
+    }
 }

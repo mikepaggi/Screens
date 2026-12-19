@@ -250,6 +250,18 @@ func formatted(_ v: Double) -> String {
     v == v.rounded() ? String(Int(v)) : String(format: "%.1f", v)
 }
 
+/// Reads a number typed in a field: spaces, a `px` or `pt` unit and a decimal
+/// comma are allowed, so `12,5 pt` reads as 12.5.
+func parseNumber(_ text: String) -> Double? {
+    var t = text.trimmingCharacters(in: .whitespaces).lowercased()
+    for unit in ["px", "pt"] where t.hasSuffix(unit) {
+        t = String(t.dropLast(unit.count)).trimmingCharacters(in: .whitespaces)
+    }
+    if !t.contains(".") { t = t.replacingOccurrences(of: ",", with: ".") }
+    guard let v = Double(t), v.isFinite else { return nil }
+    return v
+}
+
 struct DocRect: Decodable, Equatable {
     let x: Double, y: Double, w: Double, h: Double
     var cgRect: CGRect { CGRect(x: x, y: y, width: w, height: h) }
@@ -346,6 +358,8 @@ struct ScreenReply: Decodable {
     let overrides: [String: JSONValue]
     let readingOrder: [ReadingEntry]
     let diagnostics: [Diagnostic]
+    /// From a preview: the errors the change would add, so saving it would be refused.
+    let rejected: [Diagnostic]?
 }
 
 /// Where one layout of a screen sits when every breakpoint is shown at once.
