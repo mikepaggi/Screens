@@ -120,6 +120,7 @@ fn starter_uses_only_auto_layout() {
     let files = project
         .screens
         .values()
+        .chain(project.templates.values())
         .map(|s| &s.path)
         .chain(project.components.values().map(|c| &c.path));
     for path in files {
@@ -137,7 +138,7 @@ fn starter_uses_only_auto_layout() {
 #[test]
 fn starter_files_are_canonical() {
     let project = Project::open(STARTER).unwrap();
-    for s in project.screens.values() {
+    for s in project.screens.values().chain(project.templates.values()) {
         let on_disk = std::fs::read_to_string(project.root.join(&s.path)).unwrap();
         assert_eq!(
             on_disk,
@@ -507,4 +508,46 @@ fn comments_live_in_the_screen_and_never_change_it() {
     assert_eq!(comments[0].replies[0].text, "Shortened it");
     // Comments add no diagnostics while their layer exists.
     assert_eq!(validate_screen(&reopened, "home"), before);
+}
+
+#[test]
+fn new_screens_start_from_templates() {
+    use screens_core::edit::{screen_from_template, templates, write_screen};
+    let (_dir, root) = starter_with(|_| {});
+    let mut project = Project::open(&root).unwrap();
+    let ids: Vec<String> = templates(&project).into_iter().map(|t| t.id).collect();
+    assert_eq!(ids, ["blank", "form", "list"]);
+
+    // Every template makes a screen with no errors, at another size too.
+    for (i, id) in ids.iter().enumerate() {
+        let new_id = format!("new-{id}");
+        let screen = screen_from_template(
+            &project,
+            Some(id),
+            &new_id,
+            "New",
+            Some(820.0),
+            Some(1180.0),
+        )
+        .unwrap();
+        assert_eq!((screen.width, screen.height), (820.0, 1180.0));
+        // The page frame follows the new size.
+        let page = &screen.children[0];
+        assert_eq!(
+            serde_json::to_value(&page.width).unwrap(),
+            json!(820.0),
+            "{id}"
+        );
+        write_screen(&mut project, screen).unwrap();
+        let errors: Vec<_> = validate_screen(&project, &new_id)
+            .into_iter()
+            .filter(|d| d.severity == Severity::Error)
+            .collect();
+        assert!(errors.is_empty(), "template {id}: {errors:?}");
+        assert!(root.join(format!("screens/new-{id}.json")).is_file(), "{i}");
+    }
+
+    // An existing id or unknown template is refused.
+    assert!(screen_from_template(&project, None, "home", "Home", None, None).is_err());
+    assert!(screen_from_template(&project, Some("nope"), "x", "X", None, None).is_err());
 }

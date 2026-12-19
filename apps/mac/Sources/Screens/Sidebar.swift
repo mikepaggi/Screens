@@ -145,12 +145,14 @@ struct Sidebar: View {
     }
 
     @ViewBuilder private var layers: some View {
-        Section("Screens") {
+        Section {
             ForEach(model.project?.screens ?? []) { screen in
                 NeutralLabel(title: screen.name, symbol: "iphone")
                     .tag(SidebarItem.screen(screen.id))
                     .accessibilityHint("\(Int(screen.width)) by \(Int(screen.height)) points")
             }
+        } header: {
+            Text("Screens")
         }
         if let reply = model.reply {
             Section("Layers") {

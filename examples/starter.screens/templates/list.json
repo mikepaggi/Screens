@@ -1,0 +1,132 @@
+{
+  "format": "screens/0",
+  "id": "list",
+  "name": "List",
+  "description": "A titled list of rows, like a settings or index screen.",
+  "width": 390.0,
+  "height": 844.0,
+  "fill": "{color.surface.default}",
+  "children": [
+    {
+      "id": "page",
+      "type": "frame",
+      "name": "Page",
+      "width": 390.0,
+      "height": 844.0,
+      "layout": {
+        "direction": "column",
+        "gap": "{space.lg}",
+        "padding": {
+          "top": "{space.2xl}",
+          "right": "{space.lg}",
+          "bottom": "{space.xl}",
+          "left": "{space.lg}"
+        }
+      },
+      "children": [
+        {
+          "id": "nav",
+          "type": "instance",
+          "width": "fill",
+          "component": "nav-bar",
+          "props": {
+            "title": "Title"
+          }
+        },
+        {
+          "id": "section",
+          "type": "frame",
+          "name": "Section",
+          "width": "fill",
+          "layout": {
+            "direction": "column",
+            "gap": "{space.sm}"
+          },
+          "children": [
+            {
+              "id": "section-heading",
+              "type": "text",
+              "width": "fill",
+              "text": "Section",
+              "style": {
+                "typography": "{typography.label}",
+                "color": "{color.text.secondary}"
+              },
+              "a11y": {
+                "role": "heading",
+                "level": 2
+              }
+            },
+            {
+              "id": "rows",
+              "type": "frame",
+              "name": "Rows",
+              "width": "fill",
+              "fill": "{color.surface.subtle}",
+              "radius": "{radius.md}",
+              "layout": {
+                "direction": "column"
+              },
+              "a11y": {
+                "role": "list",
+                "label": "Section"
+              },
+              "children": [
+                {
+                  "id": "row-1",
+                  "type": "instance",
+                  "width": "fill",
+                  "component": "list-row",
+                  "props": {
+                    "label": "First item",
+                    "value": "Detail"
+                  }
+                },
+                {
+                  "id": "divider-1",
+                  "type": "rect",
+                  "width": "fill",
+                  "height": "{border.width.default}",
+                  "fill": "{color.border.default}",
+                  "a11y": {
+                    "hidden": true
+                  }
+                },
+                {
+                  "id": "row-2",
+                  "type": "instance",
+                  "width": "fill",
+                  "component": "list-row",
+                  "props": {
+                    "label": "Second item",
+                    "value": "Detail"
+                  }
+                },
+                {
+                  "id": "divider-2",
+                  "type": "rect",
+                  "width": "fill",
+                  "height": "{border.width.default}",
+                  "fill": "{color.border.default}",
+                  "a11y": {
+                    "hidden": true
+                  }
+                },
+                {
+                  "id": "row-3",
+                  "type": "instance",
+                  "width": "fill",
+                  "component": "list-row",
+                  "props": {
+                    "label": "Third item",
+                    "value": "Detail"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

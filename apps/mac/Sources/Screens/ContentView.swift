@@ -46,6 +46,14 @@ struct ContentView: View {
         .navigationTitle(model.project?.name ?? "Screens")
         .navigationSubtitle(subtitle)
         .toolbar {
+            // Leading, beside the sidebar button: the main way to start a screen.
+            ToolbarItem(placement: .navigation) {
+                Button { model.creatingScreen = true } label: {
+                    Label("New Screen", systemImage: "plus")
+                }
+                .help("New Screen (⌘N)")
+                .disabled(model.project == nil)
+            }
             ToolbarItem(placement: .primaryAction) {
                 if model.reply != nil {
                     ChecksButton(model: model) {
@@ -64,6 +72,7 @@ struct ContentView: View {
                 .help(showInspector ? "Hide Inspector" : "Show Inspector")
             }
         }
+        .sheet(isPresented: $model.creatingScreen) { NewScreenSheet(model: model) }
         .sheet(item: Binding(get: { model.componentizing.map(RenameTarget.init) }, set: { model.componentizing = $0?.id })) { target in
             CreateComponentSheet(model: model, id: target.id)
         }

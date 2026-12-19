@@ -286,6 +286,51 @@ mod tests {
     }
 
     #[test]
+    fn new_screen_from_a_template_is_one_undo_step() {
+        let dir = starter_copy();
+        // starter_copy only copies the folders it knows; add the templates.
+        let templates = Path::new(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../examples/starter.screens/templates"
+        ));
+        std::fs::create_dir_all(dir.path().join("templates")).unwrap();
+        for e in std::fs::read_dir(templates).unwrap().flatten() {
+            std::fs::copy(e.path(), dir.path().join("templates").join(e.file_name())).unwrap();
+        }
+        let h = open(dir.path());
+        let list = call(h, serde_json::json!({ "cmd": "templates" }));
+        let ids: Vec<&str> = list["templates"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["id"].as_str().unwrap())
+            .collect();
+        assert_eq!(ids, ["blank", "form", "list"]);
+
+        let r = call(
+            h,
+            serde_json::json!({ "cmd": "new_screen", "id": "checkout", "name": "Checkout", "template": "form" }),
+        );
+        assert_eq!(r["ok"], true, "{r}");
+        assert!(dir.path().join("screens/checkout.json").is_file());
+        let screen = call(
+            h,
+            serde_json::json!({ "cmd": "screen", "screen": "checkout" }),
+        );
+        assert_eq!(screen["ok"], true, "{screen}");
+
+        let again = call(
+            h,
+            serde_json::json!({ "cmd": "new_screen", "id": "checkout", "name": "Checkout" }),
+        );
+        assert_eq!(again["ok"], false);
+
+        call(h, serde_json::json!({ "cmd": "undo" }));
+        assert!(!dir.path().join("screens/checkout.json").exists());
+        unsafe { screens_close(h) };
+    }
+
+    #[test]
     fn parse_color_gives_the_srgb_hex() {
         let dir = starter_copy();
         let h = open(dir.path());

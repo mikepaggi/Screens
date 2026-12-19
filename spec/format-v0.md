@@ -25,6 +25,7 @@ my-app.screens/
   tokens/*.tokens.json    DTCG design tokens
   components/*.json       one component per file, named <id>.json
   screens/*.json          one screen per file, named <id>.json
+  templates/*.json        screen documents new screens start from, named <id>.json
   assets/                 images and fonts, referenced by relative path
 ```
 
@@ -284,6 +285,19 @@ they travel with it through git.
 | `replies` | The thread: answers, oldest first, each with `text`, `author`, `created` |
 
 A comment on a layer that no longer exists is a `comment-node` warning.
+
+## Templates: `templates/<id>.json`
+
+A template is a screen document (same fields as a screen) that new screens
+are copied from, so a team can keep its own starting points (list, form,
+settings…) in the repo. Templates are not screens: they are not validated or
+shown. Every project also has a built-in `blank` template, one auto layout
+column the size of the screen; a `templates/blank.json` replaces it.
+
+A new screen takes the template's layers, fill and breakpoints, with the new
+id, name and size. Top-level layers sized to the template's full width or
+height are resized to the new screen's, and breakpoint frame sizes reset to
+the design system's defaults. `code` and `description` are not copied.
 
 ## Components: `components/<id>.json`
 

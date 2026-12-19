@@ -24,6 +24,9 @@ struct ScreensApp: App {
         }
         .commands {
             CommandGroup(replacing: .newItem) {
+                Button("New Screen…") { model.creatingScreen = true }
+                    .keyboardShortcut("n")
+                    .disabled(model.core == nil)
                 Button("Open Project…") { openPanel() }.keyboardShortcut("o")
             }
             CommandGroup(replacing: .undoRedo) {

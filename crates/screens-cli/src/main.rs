@@ -568,7 +568,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 }
                 Ok(())
             };
-            for s in project.screens.values() {
+            for s in project.screens.values().chain(project.templates.values()) {
                 fmt_file(&s.path, to_canonical_json(&s.doc))?;
             }
             for c in project.components.values() {

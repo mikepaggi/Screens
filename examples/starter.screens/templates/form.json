@@ -1,0 +1,106 @@
+{
+  "format": "screens/0",
+  "id": "form",
+  "name": "Form",
+  "description": "A heading, supporting text and actions pinned to the bottom.",
+  "width": 390.0,
+  "height": 844.0,
+  "fill": "{color.surface.default}",
+  "children": [
+    {
+      "id": "page",
+      "type": "frame",
+      "name": "Page",
+      "width": 390.0,
+      "height": 844.0,
+      "layout": {
+        "direction": "column",
+        "padding": {
+          "top": "{space.2xl}",
+          "right": "{space.lg}",
+          "bottom": "{space.xl}",
+          "left": "{space.lg}"
+        },
+        "justify": "space-between"
+      },
+      "children": [
+        {
+          "id": "top",
+          "type": "frame",
+          "name": "Top",
+          "width": "fill",
+          "layout": {
+            "direction": "column",
+            "gap": "{space.lg}"
+          },
+          "children": [
+            {
+              "id": "nav",
+              "type": "instance",
+              "width": "fill",
+              "component": "nav-bar",
+              "props": {
+                "title": "Title"
+              }
+            },
+            {
+              "id": "heading",
+              "type": "text",
+              "width": "fill",
+              "text": "Heading",
+              "style": {
+                "typography": "{typography.title}",
+                "color": "{color.text.primary}"
+              },
+              "a11y": {
+                "role": "heading",
+                "level": 1
+              }
+            },
+            {
+              "id": "body",
+              "type": "text",
+              "width": "fill",
+              "text": "Explain what this screen is for in a sentence or two.",
+              "style": {
+                "typography": "{typography.body}",
+                "color": "{color.text.secondary}"
+              }
+            }
+          ]
+        },
+        {
+          "id": "actions",
+          "type": "frame",
+          "name": "Actions",
+          "width": "fill",
+          "layout": {
+            "direction": "column",
+            "gap": "{space.sm}"
+          },
+          "children": [
+            {
+              "id": "primary",
+              "type": "instance",
+              "width": "fill",
+              "component": "button",
+              "props": {
+                "label": "Continue"
+              }
+            },
+            {
+              "id": "secondary",
+              "type": "instance",
+              "width": "fill",
+              "component": "button",
+              "props": {
+                "label": "Not now",
+                "variant": "secondary"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

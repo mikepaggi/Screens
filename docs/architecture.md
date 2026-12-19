@@ -102,6 +102,8 @@ commands are in
 | `board` | | Where each breakpoint's frame sits when all are shown side by side |
 | `render`, `export_png` | | A PNG as base64, or written to a path |
 | `set`, `move`, `add_node`, `remove_node`, `write_screen` | yes | Edits |
+| `templates` | | Templates for new screens |
+| `new_screen` | yes | A new screen from a template, at a size |
 | `add_breakpoint`, `remove_breakpoint` | yes | Breakpoints on a screen |
 | `comments` | | Open (or all) comments across the project |
 | `add_comment`, `reply_comment`, `resolve_comment`, `remove_comment` | yes | Review comments and their threads on a screen |

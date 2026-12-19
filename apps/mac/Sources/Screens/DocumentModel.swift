@@ -131,6 +131,8 @@ final class DocumentModel: ObservableObject {
     @Published var threadRequest: String?
     /// The layer whose name is being edited, from Rename in a menu.
     @Published var renaming: String?
+    /// Shows the New Screen sheet.
+    @Published var creatingScreen = false
     /// The layer the Create Component sheet is for.
     @Published var componentizing: String?
     /// Layers as stored, by id, and the parent of each nested layer.
