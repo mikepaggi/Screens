@@ -416,9 +416,40 @@ final class CanvasNSView: NSView {
         CATransaction.commit()
     }
 
+    /// The pointer for the current tool. Cursor rects alone lose to the
+    /// SwiftUI views around the canvas, so a tracking area sets it as well.
+    private var toolCursor: NSCursor {
+        switch model?.tool {
+        case .comment?: Self.commentCursor
+        case .select?, nil: .arrow
+        default: .crosshair
+        }
+    }
+
     override func resetCursorRects() {
-        guard let model, model.tool != .select else { return }
-        addCursorRect(bounds, cursor: model.tool == .comment ? Self.commentCursor : .crosshair)
+        addCursorRect(bounds, cursor: toolCursor)
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.cursorUpdate, .mouseMoved, .activeInKeyWindow, .inVisibleRect],
+                                       owner: self, userInfo: nil))
+    }
+
+    override func cursorUpdate(with event: NSEvent) { toolCursor.set() }
+
+    override func mouseMoved(with event: NSEvent) {
+        super.mouseMoved(with: event)
+        toolCursor.set()
+    }
+
+    /// Shows the new tool's pointer at once, without waiting for it to move.
+    func refreshCursor() {
+        guard let window else { return }
+        window.invalidateCursorRects(for: self)
+        let p = convert(window.mouseLocationOutsideOfEventStream, from: nil)
+        if bounds.contains(p) { toolCursor.set() }
     }
 
     /// A speech bubble, pointing from its bottom-left corner.
@@ -435,13 +466,8 @@ final class CanvasNSView: NSView {
             drawStart = nil
             let end = convert(event.locationInWindow, from: nil)
             if hypot(end.x - start.x, end.y - start.y) < 4 {
-                // A click comments on the layer under it, or on that spot.
-                let p = localPoint(end)
-                if let id = model?.layer(at: p), let node = model?.reply?.screen.node(id) {
-                    beginComment(.layer(id, node.rect.cgRect))
-                } else {
-                    beginComment(.point(p))
-                }
+                // A click drops a pin right there.
+                beginComment(.point(localPoint(end)))
             } else if let draft = commentDraft {
                 beginComment(draft)
             }
@@ -753,7 +779,7 @@ struct CanvasView: NSViewRepresentable {
 
     func updateNSView(_ view: CanvasNSView, context: Context) {
         view.model = model
-        view.window?.invalidateCursorRects(for: view)
+        view.refreshCursor()
         view.obstructed = NSEdgeInsets(top: insets.top, left: insets.leading, bottom: insets.bottom, right: insets.trailing)
         if context.coordinator.fitRequest != model.fitRequest {
             context.coordinator.fitRequest = model.fitRequest

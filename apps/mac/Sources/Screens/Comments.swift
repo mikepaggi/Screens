@@ -188,7 +188,7 @@ struct CommentsSection: View {
                 .help("Copy the open comments as a request for any agent connected to Screens over MCP")
             }
         } footer: {
-            Text("To add one, choose Comment in the toolbar (C), then click a layer or drag over an area.")
+            Text("To add one, choose Comment in the toolbar (C), then click to drop a pin or drag over an area.")
                 .foregroundStyle(.secondary)
         }
         if !resolved.isEmpty {
