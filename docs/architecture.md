@@ -103,6 +103,7 @@ commands are in
 | `render`, `export_png` | | A PNG as base64, or written to a path |
 | `set`, `move`, `add_node`, `remove_node`, `write_screen` | yes | Edits |
 | `add_breakpoint`, `remove_breakpoint` | yes | Breakpoints on a screen |
+| `create_component` | yes | Turn a layer into a component and an instance, as one undo step over both files |
 | `set_canvas_background` | yes | Set or clear (`null`) the project's canvas color for `appearance` `light` or `dark` in `screens.json`; not an undo step |
 | `undo`, `redo` | yes | Step through this session's edits |
 | `reload_if_changed` | | Reload if any project file changed on disk |

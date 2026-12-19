@@ -4,7 +4,8 @@
 
 use crate::breakpoints::{self, BreakpointError, FIXED_FIELDS, system_breakpoints};
 use crate::model::{
-    Direction, FILL, HUG, Layout, Node, NodeType, NumValue, Screen, ScreenBreakpoint, token_ref,
+    Component, Direction, FILL, HUG, Layout, Node, NodeType, NumValue, Screen, ScreenBreakpoint,
+    token_ref,
 };
 use crate::project::{Project, ProjectError};
 use crate::resolve::{Rect, ResolvedNode, ResolvedScreen};
@@ -112,6 +113,190 @@ fn check_editable(id: &str) -> Result<(), EditError> {
         Err(EditError::InsideInstance(id.to_owned()))
     } else {
         Ok(())
+    }
+}
+
+/// Turns a layer into a new component, `components/<component_id>.json`,
+/// and puts an instance of it where the layer was. Where the layer sat
+/// (`x`, `y`, `absolute`) and how big it is stay on the instance; everything
+/// else moves into the component. Each text inside becomes a string prop,
+/// with its current text as the default, so instances can change it.
+pub fn create_component(
+    project: &mut Project,
+    screen_id: &str,
+    node_id: &str,
+    component_id: &str,
+    name: &str,
+) -> Result<(), EditError> {
+    check_editable(node_id)?;
+    if component_id.is_empty()
+        || !component_id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
+        return Err(EditError::Invalid {
+            field: "id".into(),
+            reason: "use letters, digits, `-` and `_`".into(),
+        });
+    }
+    if project.components.contains_key(component_id) {
+        return Err(EditError::Invalid {
+            field: "id".into(),
+            reason: format!("a component `{component_id}` already exists"),
+        });
+    }
+    let screen = &project
+        .screens
+        .get(screen_id)
+        .ok_or_else(|| EditError::NoScreen(screen_id.to_owned()))?
+        .doc;
+    let node =
+        find_ref(&screen.children, node_id).ok_or_else(|| EditError::NoNode(node_id.to_owned()))?;
+    if matches!(node.kind, NodeType::Instance) {
+        return Err(EditError::Invalid {
+            field: "node".into(),
+            reason: "this is already an instance of a component".into(),
+        });
+    }
+    // Breakpoint changes to layers inside would have nothing to apply to.
+    let mut inner = Vec::new();
+    collect_ids(&node.children, &mut inner);
+    if let Some(bp) = screen.breakpoints.iter().find_map(|(name, bp)| {
+        inner
+            .iter()
+            .any(|id| bp.overrides.contains_key(id))
+            .then_some(name)
+    }) {
+        return Err(EditError::Invalid {
+            field: "node".into(),
+            reason: format!(
+                "layers inside it change at the `{bp}` breakpoint; reset those changes first"
+            ),
+        });
+    }
+
+    let mut root = serde_json::to_value(node).expect("nodes serialize");
+    let obj = root.as_object_mut().expect("a node is an object");
+    let mut instance = serde_json::Map::new();
+    instance.insert("id".into(), Json::String(node_id.to_owned()));
+    instance.insert("type".into(), Json::String("instance".into()));
+    instance.insert("component".into(), Json::String(component_id.to_owned()));
+    for key in ["x", "y", "absolute", "width", "height"] {
+        if let Some(v) = obj.get(key) {
+            instance.insert(key.into(), v.clone());
+        }
+    }
+    for key in ["x", "y", "absolute"] {
+        obj.remove(key);
+    }
+    obj.insert("id".into(), Json::String(component_id.to_owned()));
+
+    // Text inside becomes props.
+    let mut props = serde_json::Map::new();
+    fn texts_to_props(v: &mut Json, props: &mut serde_json::Map<String, Json>) {
+        let Some(o) = v.as_object_mut() else { return };
+        if o.get("type").and_then(Json::as_str) == Some("text")
+            && let Some(Json::String(text)) = o.get("text").cloned()
+            && token_ref(&text).is_none()
+        {
+            let id = o.get("id").and_then(Json::as_str).unwrap_or("text");
+            let mut name = prop_name(id);
+            let base = name.clone();
+            let mut n = 2;
+            while props.contains_key(&name) {
+                name = format!("{base}{n}");
+                n += 1;
+            }
+            props.insert(
+                name.clone(),
+                serde_json::json!({ "type": "string", "default": text }),
+            );
+            o.insert("text".into(), Json::String(format!("{{props.{name}}}")));
+        }
+        if let Some(Json::Array(children)) = o.get_mut("children") {
+            for c in children {
+                texts_to_props(c, props);
+            }
+        }
+    }
+    texts_to_props(&mut root, &mut props);
+
+    let component: Component = serde_json::from_value(serde_json::json!({
+        "format": crate::model::FORMAT_VERSION,
+        "id": component_id,
+        "name": name,
+        "props": props,
+        "root": root,
+    }))
+    .map_err(|e| EditError::Invalid {
+        field: "component".into(),
+        reason: e.to_string(),
+    })?;
+    let instance: Node =
+        serde_json::from_value(Json::Object(instance)).map_err(|e| EditError::Invalid {
+            field: "instance".into(),
+            reason: e.to_string(),
+        })?;
+
+    let path = project.save_component(&component)?;
+    let rel = path
+        .strip_prefix(&project.root)
+        .unwrap_or(&path)
+        .to_string_lossy()
+        .replace('\\', "/");
+    project.components.insert(
+        component_id.to_owned(),
+        crate::project::Loaded {
+            path: rel,
+            doc: component,
+        },
+    );
+    with_screen(project, screen_id, |screen| {
+        let n = find(&mut screen.children, node_id)
+            .ok_or_else(|| EditError::NoNode(node_id.to_owned()))?;
+        *n = instance;
+        Ok(())
+    })
+}
+
+/// `sign-in-label` → `signInLabel`, for a prop named after a layer.
+fn prop_name(id: &str) -> String {
+    let mut out = String::new();
+    for (i, part) in id
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|p| !p.is_empty())
+        .enumerate()
+    {
+        let mut chars = part.chars();
+        if let Some(first) = chars.next() {
+            if i == 0 {
+                out.extend(first.to_lowercase());
+            } else {
+                out.extend(first.to_uppercase());
+            }
+            out.push_str(chars.as_str());
+        }
+    }
+    if out.is_empty() || out.starts_with(|c: char| c.is_ascii_digit()) {
+        out.insert_str(0, "text");
+    }
+    out
+}
+
+fn find_ref<'a>(nodes: &'a [Node], id: &str) -> Option<&'a Node> {
+    nodes.iter().find_map(|n| {
+        if n.id == id {
+            Some(n)
+        } else {
+            find_ref(&n.children, id)
+        }
+    })
+}
+
+fn collect_ids(nodes: &[Node], out: &mut Vec<String>) {
+    for n in nodes {
+        out.push(n.id.clone());
+        collect_ids(&n.children, out);
     }
 }
 

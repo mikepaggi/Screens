@@ -126,6 +126,20 @@ impl Project {
         Ok(path)
     }
 
+    /// Writes a component to `components/<id>.json` in canonical form. A
+    /// detached project writes nothing and returns the path it would have
+    /// written.
+    pub fn save_component(&self, component: &Component) -> Result<PathBuf, ProjectError> {
+        let dir = self.root.join("components");
+        let path = dir.join(format!("{}.json", component.id));
+        if self.detached {
+            return Ok(path);
+        }
+        std::fs::create_dir_all(&dir)?;
+        std::fs::write(&path, to_canonical_json(component))?;
+        Ok(path)
+    }
+
     /// Writes a screen to `screens/<id>.json` in canonical form. A detached
     /// project writes nothing and returns the path it would have written.
     pub fn save_screen(&self, screen: &Screen) -> Result<PathBuf, ProjectError> {
