@@ -111,6 +111,10 @@ struct TokenPicker: View {
     var chooseRaw: ((Any) -> Void)?
     /// Shows a raw value on the canvas; `nil` ends the preview.
     var previewRaw: ((Any?) -> Void)?
+    /// The project refuses raw values (`strictTokens`).
+    var strict = false
+    /// Turns `strictTokens` off so raw values can be saved.
+    var allowRaw: (() -> Void)?
     let choose: (String?) -> Void
 
     @State private var open = false
@@ -244,7 +248,16 @@ struct TokenPicker: View {
     @ViewBuilder private var rawEditor: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Raw value").font(.caption).foregroundStyle(.secondary).accessibilityAddTraits(.isHeader)
-            if type == "color" {
+            if strict && (type == "color" || type == "dimension") {
+                // Say why up front instead of refusing after the user types.
+                Text("This project only allows design tokens.")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let allowRaw {
+                    Button("Allow Raw Values in This Project") { allowRaw() }
+                        .help("Turns off strictTokens in screens.json. You can turn it back on in the inspector with nothing selected.")
+                }
+            } else if type == "color" {
                 HStack {
                     ColorPicker("\(title) color", selection: Binding(
                         get: { rawColor ?? selected?.hex.flatMap(Color.init(hex:)) ?? .gray },

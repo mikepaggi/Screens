@@ -104,6 +104,7 @@ commands are in
 | `set`, `move`, `add_node`, `remove_node`, `write_screen` | yes | Edits |
 | `add_breakpoint`, `remove_breakpoint` | yes | Breakpoints on a screen |
 | `set_canvas_background` | yes | Set or clear (`null`) the project's canvas color for `appearance` `light` or `dark` in `screens.json`; not an undo step |
+| `set_strict_tokens` | yes | Turn the `strictTokens` rule `on` or off in `screens.json`; not an undo step |
 | `undo`, `redo` | yes | Step through this session's edits |
 | `reload_if_changed` | | Reload if any project file changed on disk |
 

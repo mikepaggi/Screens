@@ -208,6 +208,43 @@ mod tests {
     }
 
     #[test]
+    fn strict_tokens_can_be_turned_off_to_allow_raw_values() {
+        let dir = starter_copy();
+        let h = open(dir.path());
+        let strict = |h| call(h, serde_json::json!({ "cmd": "project" }))["strictTokens"].clone();
+        let raw = |h| {
+            call(
+                h,
+                serde_json::json!({ "cmd": "set", "screen": "home", "node": "card-title", "field": "style.color", "value": "#123456" }),
+            )
+        };
+        assert_eq!(strict(h), true);
+        // The starter only allows tokens, so a raw color is refused.
+        let r = raw(h);
+        assert!(
+            r["error"].as_str().unwrap_or("").contains("raw value"),
+            "{r}"
+        );
+
+        let r = call(
+            h,
+            serde_json::json!({ "cmd": "set_strict_tokens", "on": false }),
+        );
+        assert_eq!(r["ok"], true, "{r}");
+        assert_eq!(strict(h), false);
+        assert!(
+            std::fs::read_to_string(dir.path().join("screens.json"))
+                .unwrap()
+                .contains("\"strictTokens\": false")
+        );
+        let r = raw(h);
+        assert_eq!(r["ok"], true, "{r}");
+        let changed = call(h, serde_json::json!({ "cmd": "reload_if_changed" }));
+        assert_eq!(changed["changed"], false);
+        unsafe { screens_close(h) };
+    }
+
+    #[test]
     fn canvas_background_is_a_project_setting() {
         let dir = starter_copy();
         let h = open(dir.path());
