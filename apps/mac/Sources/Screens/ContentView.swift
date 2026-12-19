@@ -46,6 +46,14 @@ struct ContentView: View {
         .navigationTitle(model.project?.name ?? "Screens")
         .navigationSubtitle(subtitle)
         .toolbar {
+            // Leading, beside the sidebar button: the main way to start a screen.
+            ToolbarItem(placement: .navigation) {
+                Button { model.creatingScreen = true } label: {
+                    Label("New Screen", systemImage: "plus")
+                }
+                .help("New Screen (⌘N)")
+                .disabled(model.project == nil)
+            }
             ToolbarItem(placement: .primaryAction) {
                 if model.reply != nil {
                     ChecksButton(model: model) {
