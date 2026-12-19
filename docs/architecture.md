@@ -1,0 +1,165 @@
+# Architecture
+
+Screens has one rule that shapes everything else: **people, agents and code all
+read and write designs through the same Rust core.** The Mac canvas, the
+`screens` CLI and the MCP server are thin front ends over it, so an edit is
+checked against the design system and accessibility rules the same way no
+matter who makes it.
+
+```
+ Mac app (Swift)        screens CLI          MCP clients (agents)
+   │  C ABI, JSON          │                      │  JSON-RPC over stdio
+   ▼                       │                      ▼
+ screens-ffi ◄─────────────┼──────────────── screens-mcp
+ (JSON command set,        │
+  undo, write guard)       │
+   │                       │
+   ├──────────► screens-render ◄─┘
+   │            (Skia: CPU raster, Metal)
+   ▼                       ▲
+ screens-core ─────────────┘
+ (format, tokens, layout, validation, accessibility)
+   │
+   ▼
+ project folder on disk: JSON files in git
+```
+
+The project folder is the only shared state. There is no server process or
+database: the app, the CLI and each MCP server open the folder, and each notices
+when the others (or git) change it.
+
+## Crates
+
+| Crate | Depends on | Role |
+| --- | --- | --- |
+| `screens-core` | — | The format and everything that understands it. No graphics or I/O beyond the project folder. |
+| `screens-render` | core | Turns a display list into pixels with Skia. |
+| `screens-ffi` | core, render | The JSON command set, edit guard and undo history, exposed as a C library for native shells. |
+| `screens-mcp` | ffi | MCP server that maps tools onto the ffi command set. |
+| `screens-cli` | core, render, mcp | The `screens` binary. `screens mcp` runs the MCP server. |
+
+### screens-core
+
+`crates/screens-core/src/`:
+
+| Module | What it does |
+| --- | --- |
+| `model` | The on-disk document types (manifest, screen, node, component). Field order is the order keys are written. |
+| `project` | Loads a project folder, saves files in canonical form. |
+| `tokens` | W3C DTCG tokens: groups, `$type` inheritance, `{alias}` references. |
+| `import` | Imports DTCG files (Figma variables, Tokens Studio, Style Dictionary) and CSS custom properties. |
+| `breakpoints` | Reads breakpoints from the design system's tokens and cascades a screen's per-breakpoint overrides onto its base design. |
+| `resolve` | Turns a screen into absolute geometry: runs auto layout, resolves tokens and props, expands component instances. Takes a `TextMeasurer` so text is measured with real fonts. |
+| `display` | Flattens a resolved screen into a `DisplayList` of draw operations. Every renderer draws from this. |
+| `edit` | Edits used by every front end: set a field, move, insert, remove, write a screen, add or remove a breakpoint. Edits write files but do not validate; the caller does. |
+| `validate` | Whole-project validation: structure, design-system rules, code links and accessibility. |
+| `a11y` | WCAG 2.2 checks and the accessibility tree a screen reader would see. |
+| `color` | sRGB colors, hex parsing and contrast math. |
+| `diagnostic` | The `Diagnostic` type: stable `code`, severity, file and node. |
+
+The pipeline for showing a screen is always the same:
+
+```
+screen JSON ──resolve──► ResolvedScreen ──display_list──► DisplayList ──Renderer──► pixels
+                              │
+                              ├──► validate / a11y checks
+                              └──► inspect output for agents
+```
+
+### screens-render
+
+The `Renderer` trait is the seam between the format and graphics.
+`SkiaRasterRenderer` draws on the CPU and is used by the CLI, the MCP server and
+the tests. With the `metal` feature on macOS, `MetalRenderer` draws the same
+display list straight into a Metal texture for the canvas. Another backend can
+be added by implementing the trait, without touching the core.
+
+The first build downloads a prebuilt Skia through the `skia-safe` crate.
+
+### screens-ffi
+
+The C interface is four functions, declared in
+[`include/screens.h`](../crates/screens-ffi/include/screens.h):
+
+- `screens_open(path, &error)` opens a project and returns a handle.
+- `screens_call(handle, request_json)` runs one JSON command and returns a JSON
+  reply. Free it with `screens_string_free`.
+- `screens_render_metal(...)` draws a screen into a Metal texture.
+- `screens_close(handle)` releases it.
+
+Strings are UTF-8 and NUL-terminated. Every request is `{"cmd": "...", ...}`
+and every reply is `{"ok": true, ...}` or `{"ok": false, "error": "..."}`. The
+commands are in
+[`src/commands.rs`](../crates/screens-ffi/src/commands.rs):
+
+| Command | Writes | Purpose |
+| --- | --- | --- |
+| `project` | | Name, breakpoints, screens, components |
+| `screen` | | Everything the canvas needs for one screen: resolved tree, document, overrides, reading order, diagnostics |
+| `document`, `component`, `tokens`, `breakpoints` | | Stored documents and token values |
+| `validate`, `a11y` | | Diagnostics and reading order |
+| `hit` | | The node at a point |
+| `board` | | Where each breakpoint's frame sits when all are shown side by side |
+| `render`, `export_png` | | A PNG as base64, or written to a path |
+| `set`, `move`, `add_node`, `remove_node`, `write_screen` | yes | Edits |
+| `add_breakpoint`, `remove_breakpoint` | yes | Breakpoints on a screen |
+| `undo`, `redo` | yes | Step through this session's edits |
+| `reload_if_changed` | | Reload if any project file changed on disk |
+
+Screen commands take an optional `breakpoint`. Edits at a breakpoint are stored
+as overrides that apply from that breakpoint up.
+
+**The write guard.** Every write runs through `Session::guarded`: it records the
+screen's errors, applies the edit, and validates again. If the edit added any
+errors, the file is restored and the command fails with the new diagnostics,
+unless the request has `force: true`. This is how the design system is
+enforced for the canvas and agents alike.
+
+**Undo.** Each session keeps its own undo stack of file snapshots. If the file
+has changed outside the session since (an agent, the CLI, git), undo leaves it
+alone rather than overwrite that work.
+
+### screens-mcp
+
+A JSON-RPC server over stdio. Each MCP tool calls one ffi command, so agents get
+the same guard and canonical writes as the app. The server reloads the project
+before each call. It speaks both the `initialize` handshake and the stateless
+2026-07-28 protocol. See [mcp.md](mcp.md).
+
+### screens-cli
+
+The `screens` command, built with `clap`. It calls the core and the raster
+renderer directly, and `screens-mcp` for `screens mcp`. See [cli.md](cli.md).
+
+## The Mac app
+
+`apps/mac` is a Swift package (SwiftUI with AppKit where needed) that links the
+Rust library as a static library through a system-library target
+(`Sources/CScreens`).
+
+| File | Role |
+| --- | --- |
+| `Core.swift` | Wraps the C interface: opens the project, sends commands, decodes replies |
+| `DocumentModel.swift` | App state: the open screen, selection, breakpoint, tools. Polls `reload_if_changed` every half second to show outside edits |
+| `CanvasView.swift` | The canvas: a `CAMetalLayer` drawn by `screens_render_metal`, plus pointer, keyboard and VoiceOver handling |
+| `ContentView.swift` | Window layout, toolbar, breakpoint picker and checks |
+| `Sidebar.swift` | Screens and layers |
+| `Inspector.swift` | Properties and checks for the selection |
+| `Tokens.swift` | Token swatches and labels used by the pickers |
+| `ScreensApp.swift` | App entry point, menus and commands |
+
+The app holds no design logic of its own. If a feature could also be useful to
+an agent or the CLI, it goes in Rust and the app calls it.
+
+## Adding something
+
+- **A new field or node type:** `model` (with field order), `resolve`, `display`
+  if it draws, `validate` and `a11y` if it can be wrong, the spec, and the JSON
+  Schemas.
+- **A new edit:** a function in `core::edit`, a command in `screens-ffi` that
+  goes through `guarded`, then an MCP tool and the app UI.
+- **A new check:** `validate` or `a11y`, with a new stable diagnostic code
+  listed in the spec.
+- **A new platform shell:** link `screens-ffi` and drive it with JSON commands,
+  as the Mac app does. A renderer for that platform's GPU API goes in
+  `screens-render` behind a feature.
