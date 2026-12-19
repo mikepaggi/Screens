@@ -44,6 +44,8 @@ final class CanvasNSView: NSView {
     /// The sibling index the dragged layer would land at, shown by `dropLayer`.
     private var reorderTarget: Int?
     private let dropLayer = CAShapeLayer()
+    /// The text layer being edited in place, if any.
+    private var textEditor: CanvasTextEditor?
     /// Where a drag with a drawing tool began.
     private var drawStart: CGPoint?
     private var a11yElements: [NSAccessibilityElement] = []
@@ -196,6 +198,7 @@ final class CanvasNSView: NSView {
             selectionLayer.path = nil
         }
         updateLabels()
+        positionTextEditor()
         CATransaction.commit()
     }
 
@@ -233,6 +236,7 @@ final class CanvasNSView: NSView {
     // MARK: Mouse and trackpad
 
     override func mouseDown(with event: NSEvent) {
+        textEditor?.finish()
         window?.makeFirstResponder(self)
         if event.modifierFlags.contains(.control), let menu = menu(for: event) {
             NSMenu.popUpContextMenu(menu, with: event, for: self)
@@ -249,6 +253,11 @@ final class CanvasNSView: NSView {
             return
         }
         model?.select(at: localPoint(p))
+        // Double-clicking a text layer edits its text in place.
+        if event.clickCount == 2, model?.selectedNode?.kind == "text" {
+            beginTextEditing()
+            return
+        }
         // Auto layout decides where its layers go, so dragging one reorders
         // it among its siblings; any other layer moves.
         let inLayout = model?.selection.map { model?.isPlacedByLayout($0) == true } == true
@@ -413,6 +422,46 @@ final class CanvasNSView: NSView {
         zoom(by: 1 + event.magnification, around: convert(event.locationInWindow, from: nil))
     }
 
+    // MARK: Editing text in place
+
+    /// Opens an editor over the selected text layer (double-click or Return).
+    func beginTextEditing() {
+        guard textEditor == nil, let model, let node = model.selectedNode, node.kind == "text",
+              let text = model.sources[node.id]?["text"]?.string else { return }
+        let id = node.id
+        let editor = CanvasTextEditor(nodeID: id, text: text, name: node.displayName,
+                                      style: node.text, zoom: zoom)
+        editor.onChange = { [weak model] draft in model?.preview("text", draft, on: id) }
+        editor.onFinish = { [weak self, weak model] final in
+            guard let self else { return }
+            self.textEditor?.removeFromSuperview()
+            self.textEditor = nil
+            if let final { model?.set("text", final, on: id) } else { model?.endPreview() }
+            self.window?.makeFirstResponder(self)
+            self.updateOverlay()
+        }
+        textEditor = editor
+        addSubview(editor)
+        positionTextEditor()
+        window?.makeFirstResponder(editor)
+        model.announce("Editing text. Return to save.")
+    }
+
+    /// Keeps the editor over its layer as the text reflows or the view moves.
+    private func positionTextEditor() {
+        guard let editor = textEditor, let node = model?.reply?.screen.node(editor.nodeID) else { return }
+        let r = viewRect(node.rect.cgRect)
+        let width = editor.wraps ? max(r.width, 40) : max(r.width, editor.neededWidth, 40)
+        // Extra width grows away from the text's alignment edge, as the layer does.
+        let x = switch editor.alignment {
+        case .center: r.midX - width / 2
+        case .right: r.maxX - width
+        default: r.minX
+        }
+        editor.frame = CGRect(x: x, y: r.minY, width: width, height: max(r.height, editor.font?.pointSize ?? 16))
+        if !editor.wraps { editor.textContainer?.size = NSSize(width: width, height: .greatestFiniteMagnitude) }
+    }
+
     // MARK: Keyboard: everything a pointer does is reachable from the keyboard
 
     override func keyDown(with event: NSEvent) {
@@ -430,6 +479,9 @@ final class CanvasNSView: NSView {
                 drawStart = nil
                 hoverLayer.path = nil
                 if let model, model.tool != .select { model.tool = .select } else { model?.selection = nil }
+            case 36 where model?.tool == .select && model?.selectedNode?.kind == "text",
+                 76 where model?.tool == .select && model?.selectedNode?.kind == "text":
+                beginTextEditing()
             case 51, 117: model?.deleteSelection()
             case 36 where model?.tool != .select, 76 where model?.tool != .select: model?.place()
             default:

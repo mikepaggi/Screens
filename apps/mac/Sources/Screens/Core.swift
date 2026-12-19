@@ -142,6 +142,8 @@ struct ProjectInfo: Decodable {
     let components: [ComponentInfo]
     /// The project's own canvas colors, when it sets them in `screens.json`.
     let canvas: Canvas
+    /// The `strictTokens` rule: raw colors and sizes are refused.
+    let strictTokens: Bool?
 
     struct Canvas: Decodable, Equatable {
         struct Swatch: Decodable, Equatable {
@@ -295,6 +297,13 @@ struct A11yInfo: Decodable {
 struct TextInfo: Decodable {
     let content: String
     let fontSize: Double
+    let fontFamily: String?
+    let fontWeight: Double?
+    let lineHeight: Double?
+    /// "start", "center" or "end".
+    let align: String?
+    /// True when the text wraps at the layer's width.
+    let wrap: Bool?
 }
 
 struct DocNode: Decodable {

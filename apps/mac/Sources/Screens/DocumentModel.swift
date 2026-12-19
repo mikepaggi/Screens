@@ -564,6 +564,27 @@ final class DocumentModel: ObservableObject {
         }
     }
 
+    /// A CSS color (hex, oklch(), color(display-p3 …)…) as the sRGB hex the
+    /// canvas draws, or nil when it isn't a color.
+    func cssHex(_ css: String) -> String? {
+        (try? core?.call(["cmd": "parse_color", "css": css]))?["hex"] as? String
+    }
+
+    /// Whether the project only allows design tokens (`strictTokens`).
+    var strictTokens: Bool { project?.strictTokens ?? false }
+
+    /// Turns the `strictTokens` rule on or off in screens.json.
+    func setStrictTokens(_ on: Bool) {
+        guard let core else { return }
+        do {
+            try core.call(["cmd": "set_strict_tokens", "on": on])
+            refreshProject()
+            announce(on ? "Only design tokens allowed" : "Raw values allowed")
+        } catch {
+            report(error, "Couldn’t change the token rule")
+        }
+    }
+
     /// The canvas color to draw for an appearance, as `0xRRGGBBAA`.
     func canvasBackground(dark: Bool) -> UInt32 {
         project?.canvas.color(dark: dark).flatMap { AppSettings.rgba(hex: $0.hex) }
