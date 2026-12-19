@@ -56,6 +56,7 @@ Agents that cannot use MCP can call the same operations through the CLI with
 | `screens_ungroup` | `screen`, `node`, `force`? | Replace a frame with its children, keeping where they are drawn. |
 | `screens_templates` | | The templates a new screen can start from: Blank plus the project's `templates/*.json`. |
 | `screens_new_screen` | `id`, `name`, `template`?, `width`?, `height`?, `force`? | Create a screen from a template at a size. |
+| `screens_create_component` | `screen`, `node`, `id`, `name`, `force`? | Turn a layer into a new component and put an instance in its place; texts become props. |
 | `screens_write_screen` | `document`, `force`? | Create or replace a whole screen from its document. |
 | `screens_add_breakpoint` | `screen`, `name`, `width`?, `height`?, `force`? | Add one of the design system's breakpoints to a screen, or change its frame size. |
 | `screens_remove_breakpoint` | `screen`, `name`, `force`? | Remove a breakpoint and its overrides from a screen. |

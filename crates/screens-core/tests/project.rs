@@ -417,6 +417,36 @@ fn canvas_background_round_trips_and_is_checked() {
 }
 
 #[test]
+fn create_component_moves_a_layer_into_a_component() {
+    use screens_core::edit::create_component;
+    let (_dir, root) = starter_with(|_| {});
+    let mut project = Project::open(&root).unwrap();
+
+    // Layers inside `page` change at breakpoints, so it can't move yet.
+    let err = create_component(&mut project, "home", "page", "page-shell", "Page shell")
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("breakpoint"), "{err}");
+    // Instances and taken ids are refused.
+    assert!(create_component(&mut project, "home", "sign-in", "x", "X").is_err());
+    assert!(create_component(&mut project, "home", "card", "button", "X").is_err());
+
+    create_component(&mut project, "home", "card", "news-card", "News card").unwrap();
+    let reopened = Project::open(&root).unwrap();
+    let c = &reopened.components["news-card"].doc;
+    assert_eq!(c.root.id, "news-card");
+    // `card-title` and `card-body` became props, named in camel case.
+    let mut props: Vec<&String> = c.props.keys().collect();
+    props.sort();
+    assert_eq!(props, ["cardBody", "cardTitle"]);
+    let errors: Vec<_> = validate_project(&reopened)
+        .into_iter()
+        .filter(|d| d.severity == Severity::Error)
+        .collect();
+    assert!(errors.is_empty(), "{errors:?}");
+}
+
+#[test]
 fn new_screens_start_from_templates() {
     use screens_core::edit::{screen_from_template, templates, write_screen};
     let (_dir, root) = starter_with(|_| {});

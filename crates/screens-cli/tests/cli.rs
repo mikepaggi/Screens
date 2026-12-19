@@ -90,3 +90,50 @@ fn schema_is_json() {
     let schema: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(schema["title"], "Screen");
 }
+
+#[test]
+fn bench_times_each_stage_and_checks_budgets() {
+    let out = screens()
+        .args([
+            "--json",
+            "bench",
+            "--screens",
+            "1",
+            "--layers",
+            "8",
+            "--iterations",
+            "1",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    for stage in ["load_ms", "layout_ms", "validate_ms", "render_ms"] {
+        assert!(v["results"][stage].as_f64().unwrap() >= 0.0, "{stage}");
+    }
+
+    // A budget nothing can meet fails the run and names the stage.
+    let dir = tempfile::tempdir().unwrap();
+    let budget = dir.path().join("budget.json");
+    std::fs::write(&budget, r#"{ "render_ms": 0 }"#).unwrap();
+    let out = screens()
+        .args([
+            "bench",
+            "--screens",
+            "1",
+            "--layers",
+            "8",
+            "--iterations",
+            "1",
+            "--budget",
+        ])
+        .arg(&budget)
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("render_ms"));
+}

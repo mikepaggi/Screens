@@ -16,10 +16,23 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 /// One saved change to a screen file. `None` means the file did not exist.
+/// One undo step: every file it wrote, as they were before and after.
 struct Change {
+    files: Vec<FileChange>,
+}
+
+struct FileChange {
     path: PathBuf,
     before: Option<Vec<u8>>,
     after: Option<Vec<u8>>,
+}
+
+fn restore(path: &Path, bytes: &Option<Vec<u8>>) -> std::io::Result<()> {
+    match bytes {
+        Some(b) => std::fs::write(path, b),
+        None if path.exists() => std::fs::remove_file(path),
+        None => Ok(()),
+    }
 }
 
 const MAX_UNDO: usize = 200;
@@ -180,6 +193,18 @@ impl Session {
         force: bool,
         edit: impl FnOnce(&mut Project) -> Result<(), String>,
     ) -> Result<Json, String> {
+        self.guarded_files(screen, &[], force, edit)
+    }
+
+    /// Like `guarded`, for an edit that also writes `other` files (such as a
+    /// new component); they are restored and undone together with the screen.
+    fn guarded_files(
+        &mut self,
+        screen: &str,
+        other: &[PathBuf],
+        force: bool,
+        edit: impl FnOnce(&mut Project) -> Result<(), String>,
+    ) -> Result<Json, String> {
         let before = self.errors_on(screen);
         let path = self
             .project
@@ -192,14 +217,21 @@ impl Session {
                     .join("screens")
                     .join(format!("{screen}.json"))
             });
-        let snapshot = std::fs::read(&path).ok();
-        edit(&mut self.project)?;
+        let paths: Vec<PathBuf> = std::iter::once(path).chain(other.iter().cloned()).collect();
+        let snapshots: Vec<Option<Vec<u8>>> = paths.iter().map(|p| std::fs::read(p).ok()).collect();
+        if let Err(e) = edit(&mut self.project) {
+            // A failed edit may have written some files; put them back.
+            for (p, s) in paths.iter().zip(&snapshots) {
+                restore(p, s).map_err(|e| e.to_string())?;
+            }
+            self.reload()?;
+            return Err(e);
+        }
         let after = self.errors_on(screen);
         let added: Vec<Diagnostic> = after.into_iter().filter(|d| !before.contains(d)).collect();
         if !added.is_empty() && !force {
-            match snapshot {
-                Some(bytes) => std::fs::write(&path, bytes).map_err(|e| e.to_string())?,
-                None => std::fs::remove_file(&path).map_err(|e| e.to_string())?,
+            for (p, s) in paths.iter().zip(&snapshots) {
+                restore(p, s).map_err(|e| e.to_string())?;
             }
             self.reload()?;
             let list: Vec<String> = added.iter().map(|d| d.to_string()).collect();
@@ -211,14 +243,21 @@ impl Session {
             self.rejected = added;
             return Err(message);
         }
-        let saved = std::fs::read(&path).ok();
-        if saved != snapshot {
+        let files: Vec<FileChange> = paths
+            .into_iter()
+            .zip(snapshots)
+            .filter_map(|(path, before)| {
+                let after = std::fs::read(&path).ok();
+                (after != before).then_some(FileChange {
+                    path,
+                    before,
+                    after,
+                })
+            })
+            .collect();
+        if !files.is_empty() {
             self.redo.clear();
-            self.undo.push(Change {
-                path,
-                before: snapshot,
-                after: saved,
-            });
+            self.undo.push(Change { files });
             if self.undo.len() > MAX_UNDO {
                 self.undo.remove(0);
             }
@@ -236,22 +275,28 @@ impl Session {
         let Some(change) = stack.pop() else {
             return Err(format!("nothing to {}", if back { "undo" } else { "redo" }));
         };
-        let (expected, target) = if back {
-            (&change.after, &change.before)
-        } else {
-            (&change.before, &change.after)
-        };
-        if std::fs::read(&change.path).ok() != *expected {
-            // Older steps on this file no longer apply either.
-            self.undo.retain(|c| c.path != change.path);
-            self.redo.retain(|c| c.path != change.path);
+        fn pick(f: &FileChange, back: bool) -> (&Option<Vec<u8>>, &Option<Vec<u8>>) {
+            if back {
+                (&f.after, &f.before)
+            } else {
+                (&f.before, &f.after)
+            }
+        }
+        if change
+            .files
+            .iter()
+            .any(|f| std::fs::read(&f.path).ok() != *pick(f, back).0)
+        {
+            // Older steps on these files no longer apply either.
+            let touched: Vec<PathBuf> = change.files.iter().map(|f| f.path.clone()).collect();
+            let keep = |c: &Change| !c.files.iter().any(|f| touched.contains(&f.path));
+            self.undo.retain(keep);
+            self.redo.retain(keep);
             return Err("this screen was changed outside the app, so earlier edits can no longer be undone or redone".into());
         }
-        match target {
-            Some(bytes) => std::fs::write(&change.path, bytes),
-            None => std::fs::remove_file(&change.path),
+        for f in &change.files {
+            restore(&f.path, pick(f, back).1).map_err(|e| e.to_string())?;
         }
-        .map_err(|e| e.to_string())?;
         if back {
             self.redo.push(change);
         } else {
@@ -460,6 +505,22 @@ impl Session {
                 })?;
                 reply["children"] = json!(children);
                 Ok(reply)
+            }
+            // Turns a layer into a new component and puts an instance in its
+            // place: one undo step over both files.
+            "create_component" => {
+                let (screen, node, id, name) = (s("screen")?, s("node")?, s("id")?, s("name")?);
+                let file = self
+                    .project
+                    .root
+                    .join("components")
+                    .join(format!("{id}.json"));
+                if file.exists() {
+                    return Err(format!("components/{id}.json already exists"));
+                }
+                self.guarded_files(screen, &[file], force, |p| {
+                    edit::create_component(p, screen, node, id, name).map_err(|e| e.to_string())
+                })
             }
             // What new screens can start from.
             "templates" => Ok(json!({ "templates": edit::templates(&self.project) })),

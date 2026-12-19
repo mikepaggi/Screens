@@ -1,4 +1,5 @@
 import AppKit
+import os
 import CScreens
 import Metal
 import QuartzCore
@@ -115,9 +116,15 @@ final class CanvasNSView: NSView {
 
     // MARK: Drawing
 
+    /// Frame times show in Instruments (Points of Interest / os_signpost,
+    /// subsystem "app.screens", category "Canvas") as "Draw" intervals.
+    private static let signposter = OSSignposter(subsystem: "app.screens", category: "Canvas")
+
     func redraw() {
         guard let model, let core = model.core, let screen = model.screenID,
               bounds.width > 0, bounds.height > 0, let drawable = metalLayer.nextDrawable() else { return }
+        let signpost = Self.signposter.beginInterval("Draw", id: Self.signposter.makeSignpostID())
+        defer { Self.signposter.endInterval("Draw", signpost) }
         let view = ScreensViewTransform(
             offset_x: offset.x, offset_y: offset.y, zoom: zoom,
             pixel_scale: Double(window?.backingScaleFactor ?? 2))

@@ -174,6 +174,19 @@ pub fn tools() -> Vec<Json> {
             false,
         ),
         tool(
+            "screens_create_component",
+            "Turn a layer into a new component (components/<id>.json) and put an instance of it in its place. Position and size stay on the instance; each text inside becomes a string prop defaulting to its current text.",
+            json!({
+                "screen": screen,
+                "node": { "type": "string", "description": "The layer to turn into a component" },
+                "id": { "type": "string", "description": "Component id and file name: letters, digits, `-` and `_`" },
+                "name": { "type": "string" },
+                "force": force
+            }),
+            &["screen", "node", "id", "name"],
+            false,
+        ),
+        tool(
             "screens_templates",
             "The templates a new screen can start from: Blank, plus the project's own `templates/*.json`, with each one's id, name, description and size.",
             json!({}),
@@ -332,6 +345,7 @@ impl Server {
             "screens_ungroup" => "ungroup",
             "screens_templates" => "templates",
             "screens_new_screen" => "new_screen",
+            "screens_create_component" => "create_component",
             "screens_write_screen" => "write_screen",
             "screens_add_breakpoint" => "add_breakpoint",
             "screens_remove_breakpoint" => "remove_breakpoint",

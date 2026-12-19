@@ -208,6 +208,52 @@ mod tests {
     }
 
     #[test]
+    fn create_component_is_one_undo_step() {
+        let dir = starter_copy();
+        let h = open(dir.path());
+        let file = dir.path().join("components/whats-new-card.json");
+        let r = call(
+            h,
+            serde_json::json!({ "cmd": "create_component", "screen": "home", "node": "card", "id": "whats-new-card", "name": "What's new card" }),
+        );
+        assert_eq!(r["ok"], true, "{r}");
+        let component: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        // Texts became props with their old text as the default.
+        let props = component["props"].as_object().unwrap();
+        assert!(!props.is_empty(), "{component}");
+        let doc = call(
+            h,
+            serde_json::json!({ "cmd": "document", "screen": "home" }),
+        );
+        let text = doc["document"].to_string();
+        assert!(text.contains("\"component\":\"whats-new-card\""), "{text}");
+        // It still draws: the instance resolves.
+        let screen = call(h, serde_json::json!({ "cmd": "screen", "screen": "home" }));
+        assert_eq!(screen["ok"], true, "{screen}");
+
+        let again = call(
+            h,
+            serde_json::json!({ "cmd": "create_component", "screen": "home", "node": "page", "id": "whats-new-card", "name": "X" }),
+        );
+        assert_eq!(again["ok"], false);
+
+        // One undo removes the component and restores the layer.
+        let u = call(h, serde_json::json!({ "cmd": "undo" }));
+        assert_eq!(u["ok"], true, "{u}");
+        assert!(!file.exists());
+        let doc = call(
+            h,
+            serde_json::json!({ "cmd": "document", "screen": "home" }),
+        );
+        assert!(!doc["document"].to_string().contains("whats-new-card"));
+        // And redo brings both back.
+        call(h, serde_json::json!({ "cmd": "redo" }));
+        assert!(file.exists());
+        unsafe { screens_close(h) };
+    }
+
+    #[test]
     fn new_screen_from_a_template_is_one_undo_step() {
         let dir = starter_copy();
         // starter_copy only copies the folders it knows; add the templates.
