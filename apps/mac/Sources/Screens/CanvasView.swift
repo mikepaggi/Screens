@@ -19,6 +19,13 @@ final class CanvasNSView: NSView {
     private let labelsLayer = CALayer()
     /// A pin for each open comment, at its layer's top-right corner or its point.
     private let commentsLayer = CAShapeLayer()
+    /// Dashed outlines: areas that open comments are about, and the area or
+    /// layer a new comment is being written for.
+    private let commentAreasLayer = CAShapeLayer()
+    private let commentDraftLayer = CAShapeLayer()
+    /// The box for writing a new comment, and what it is for.
+    private var commentPopover: NSPopover?
+    private var commentDraft: CommentTarget?
 
     // View point = document point * zoom + offset.
     private(set) var zoom: CGFloat = 1
@@ -77,6 +84,10 @@ final class CanvasNSView: NSView {
         dropLayer.lineCap = .round
         layer?.addSublayer(dropLayer)
         layer?.addSublayer(labelsLayer)
+        for l in [commentAreasLayer, commentDraftLayer] {
+            l.lineDashPattern = [6, 4]
+            layer?.addSublayer(l)
+        }
         commentsLayer.lineWidth = 1.5
         layer?.addSublayer(commentsLayer)
         setAccessibilityRole(.layoutArea)
@@ -176,12 +187,22 @@ final class CanvasNSView: NSView {
     }
 
     private func updateCommentPins() {
-        guard let model, let screen = model.reply?.screen else { commentsLayer.path = nil; return }
+        guard let model, let screen = model.reply?.screen else {
+            commentsLayer.path = nil
+            commentAreasLayer.path = nil
+            commentDraftLayer.path = nil
+            return
+        }
         let path = CGMutablePath()
+        let areas = CGMutablePath()
         for c in model.comments where !c.resolved {
             let p: CGPoint
             if let id = c.node, let node = screen.node(id) {
                 let r = viewRect(node.rect.cgRect)
+                p = CGPoint(x: r.maxX, y: r.minY)
+            } else if let x = c.x, let y = c.y, let w = c.w, let h = c.h {
+                let r = viewRect(CGRect(x: x, y: y, width: w, height: h))
+                areas.addRect(r)
                 p = CGPoint(x: r.maxX, y: r.minY)
             } else if let x = c.x, let y = c.y {
                 p = viewRect(CGRect(x: x, y: y, width: 0, height: 0)).origin
@@ -191,9 +212,24 @@ final class CanvasNSView: NSView {
             path.addEllipse(in: CGRect(x: p.x - 6, y: p.y - 6, width: 12, height: 12))
         }
         commentsLayer.path = path
+        commentAreasLayer.path = areas
+        commentDraftLayer.path = commentDraft.map { draft in
+            let r = viewRect(draft.rect)
+            // A point shows as a small dashed ring where the pin will go.
+            return r.width < 1 && r.height < 1
+                ? CGPath(ellipseIn: r.insetBy(dx: -8, dy: -8), transform: nil)
+                : CGPath(rect: r, transform: nil)
+        }
+        let wide = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+        commentAreasLayer.lineWidth = wide ? 2.5 : 1.5
+        commentDraftLayer.lineWidth = wide ? 3 : 2
         effectiveAppearance.performAsCurrentDrawingAppearance {
             commentsLayer.fillColor = NSColor.systemYellow.cgColor
             commentsLayer.strokeColor = NSColor.black.withAlphaComponent(0.6).cgColor
+            commentAreasLayer.fillColor = nil
+            commentAreasLayer.strokeColor = NSColor.systemYellow.cgColor
+            commentDraftLayer.fillColor = NSColor.systemYellow.withAlphaComponent(0.12).cgColor
+            commentDraftLayer.strokeColor = NSColor.systemYellow.cgColor
         }
     }
 
@@ -366,6 +402,13 @@ final class CanvasNSView: NSView {
     }
 
     private func drawPreview(to p: CGPoint, from start: CGPoint) {
+        if model?.tool == .comment {
+            // Comment areas are dashed, in the comment color.
+            let a = localPoint(start), b = localPoint(p)
+            commentDraft = .area(CGRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(a.x - b.x), height: abs(a.y - b.y)))
+            updateOverlay()
+            return
+        }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         hoverLayer.lineWidth = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast ? 3 : 1.5
@@ -374,10 +417,36 @@ final class CanvasNSView: NSView {
     }
 
     override func resetCursorRects() {
-        if let model, model.tool != .select { addCursorRect(bounds, cursor: .crosshair) }
+        guard let model, model.tool != .select else { return }
+        addCursorRect(bounds, cursor: model.tool == .comment ? Self.commentCursor : .crosshair)
     }
 
+    /// A speech bubble, pointing from its bottom-left corner.
+    static let commentCursor: NSCursor = {
+        let config = NSImage.SymbolConfiguration(pointSize: 18, weight: .regular)
+            .applying(.init(paletteColors: [.black, .white]))
+        guard let symbol = NSImage(systemSymbolName: "text.bubble.fill", accessibilityDescription: "Comment")?
+            .withSymbolConfiguration(config) else { return .crosshair }
+        return NSCursor(image: symbol, hotSpot: NSPoint(x: 1, y: symbol.size.height - 1))
+    }()
+
     override func mouseUp(with event: NSEvent) {
+        if let start = drawStart, model?.tool == .comment {
+            drawStart = nil
+            let end = convert(event.locationInWindow, from: nil)
+            if hypot(end.x - start.x, end.y - start.y) < 4 {
+                // A click comments on the layer under it, or on that spot.
+                let p = localPoint(end)
+                if let id = model?.layer(at: p), let node = model?.reply?.screen.node(id) {
+                    beginComment(.layer(id, node.rect.cgRect))
+                } else {
+                    beginComment(.point(p))
+                }
+            } else if let draft = commentDraft {
+                beginComment(draft)
+            }
+            return
+        }
         if let start = drawStart {
             drawStart = nil
             hoverLayer.path = nil
@@ -456,6 +525,37 @@ final class CanvasNSView: NSView {
         zoom(by: 1 + event.magnification, around: convert(event.locationInWindow, from: nil))
     }
 
+    // MARK: Comments
+
+    /// Opens the box for a new comment beside what it is about.
+    func beginComment(_ target: CommentTarget) {
+        guard let model else { return }
+        commentPopover?.close()
+        commentDraft = target
+        let place: String
+        switch target {
+        case .layer(let id, _): place = "On \(model.reply?.screen.node(id)?.displayName ?? id)"
+        case .point: place = "On the screen"
+        case .area(let r): place = "On an area, \(formatted(r.width.rounded())) × \(formatted(r.height.rounded())) pt"
+        }
+        let popover = NSPopover()
+        popover.behavior = .transient
+        popover.delegate = self
+        popover.contentViewController = NSHostingController(rootView: CommentComposer(place: place) { [weak self] text in
+            guard let self else { return }
+            if let text, let draft = self.commentDraft {
+                model.addComment(text, at: draft)
+                model.tool = .select
+            }
+            self.commentPopover?.close()
+        })
+        commentPopover = popover
+        updateOverlay()
+        let anchor = viewRect(target.rect).insetBy(dx: -2, dy: -2)
+        popover.show(relativeTo: anchor, of: self, preferredEdge: .maxX)
+        model.announce("\(place). Write a comment.")
+    }
+
     // MARK: Editing text in place
 
     /// Opens an editor over the selected text layer (double-click or Return).
@@ -517,6 +617,13 @@ final class CanvasNSView: NSView {
                  76 where model?.tool == .select && model?.selectedNode?.kind == "text":
                 beginTextEditing()
             case 51, 117: model?.deleteSelection()
+            case 36 where model?.tool == .comment, 76 where model?.tool == .comment:
+                // From the keyboard, comment on the selected layer or the screen.
+                if let model, let node = model.selectedNode {
+                    beginComment(.layer(node.id, node.rect.cgRect))
+                } else if let screen = model?.reply?.screen {
+                    beginComment(.point(CGPoint(x: screen.width / 2, y: screen.height / 2)))
+                }
             case 36 where model?.tool != .select, 76 where model?.tool != .select: model?.place()
             default:
                 let plain = event.modifierFlags.isDisjoint(with: [.command, .option, .control])
@@ -524,6 +631,7 @@ final class CanvasNSView: NSView {
                 case "v"?: model?.tool = .select
                 case "f"?: model?.tool = .frame
                 case "t"?: model?.tool = .text
+                case "c"?: model?.tool = .comment
                 default: super.keyDown(with: event)
                 }
             }
@@ -666,4 +774,14 @@ struct CanvasView: NSViewRepresentable {
 final class CanvasRef: ObservableObject {
     weak var view: CanvasNSView?
     @Published var zoom: CGFloat = 1
+}
+
+extension CanvasNSView: NSPopoverDelegate {
+    /// However the comment box closes, the draft outline goes with it.
+    func popoverDidClose(_ notification: Notification) {
+        guard (notification.object as? NSPopover) === commentPopover else { return }
+        commentPopover = nil
+        commentDraft = nil
+        updateOverlay()
+    }
 }

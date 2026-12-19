@@ -180,6 +180,11 @@ pub struct Comment {
     pub x: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub y: Option<f64>,
+    /// With `x`, `y`: the size of the area it is about, in screen points.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub w: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub h: Option<f64>,
     pub text: String,
     /// Who wrote it: a person's name or an agent's.
     #[serde(default, skip_serializing_if = "Option::is_none")]

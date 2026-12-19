@@ -457,6 +457,8 @@ fn comments_live_in_the_screen_and_never_change_it() {
         node: node.map(str::to_owned),
         x: None,
         y: None,
+        w: None,
+        h: None,
         text: text.into(),
         author: Some("Mike".into()),
         created: None,
@@ -472,6 +474,18 @@ fn comments_live_in_the_screen_and_never_change_it() {
     assert_eq!((a.as_str(), b.as_str()), ("c1", "c2"));
     assert!(add_comment(&mut project, "home", comment(Some("nope"), "x")).is_err());
     assert!(add_comment(&mut project, "home", comment(None, "  ")).is_err());
+    // An area needs a point and both sizes.
+    let area = |w: Option<f64>, h: Option<f64>| Comment {
+        x: Some(16.0),
+        y: Some(560.0),
+        w,
+        h,
+        ..comment(None, "More room here")
+    };
+    assert!(add_comment(&mut project, "home", area(Some(100.0), None)).is_err());
+    assert!(add_comment(&mut project, "home", area(Some(-1.0), Some(5.0))).is_err());
+    let c = add_comment(&mut project, "home", area(Some(343.0), Some(120.0))).unwrap();
+    remove_comment(&mut project, "home", &c).unwrap();
     resolve_comment(&mut project, "home", "c1", true).unwrap();
     remove_comment(&mut project, "home", "c2").unwrap();
 

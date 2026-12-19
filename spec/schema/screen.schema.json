@@ -674,6 +674,21 @@
           ],
           "format": "double"
         },
+        "w": {
+          "description": "With `x`, `y`: the size of the area it is about, in screen points.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "h": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
         "text": {
           "type": "string"
         },

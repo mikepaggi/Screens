@@ -531,6 +531,8 @@ impl Session {
                     node: req.get("node").and_then(Json::as_str).map(str::to_owned),
                     x: num("x"),
                     y: num("y"),
+                    w: num("w"),
+                    h: num("h"),
                     text: text.to_owned(),
                     author: req.get("author").and_then(Json::as_str).map(str::to_owned),
                     created: req.get("created").and_then(Json::as_str).map(str::to_owned),

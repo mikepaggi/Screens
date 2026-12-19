@@ -195,13 +195,15 @@ pub fn tools() -> Vec<Json> {
         ),
         tool(
             "screens_add_comment",
-            "Leave a comment on a screen, on a layer (`node`) or at a point (`x`, `y`), e.g. to explain a change or ask a question.",
+            "Leave a comment on a screen, on a layer (`node`), at a point (`x`, `y`) or on an area (`x`, `y`, `w`, `h`), e.g. to explain a change or ask a question.",
             json!({
                 "screen": screen,
                 "text": { "type": "string" },
                 "node": { "type": "string" },
                 "x": { "type": "number" },
                 "y": { "type": "number" },
+                "w": { "type": "number", "description": "Area width, with x, y and h" },
+                "h": { "type": "number", "description": "Area height" },
                 "author": { "type": "string", "description": "Who is writing, e.g. the agent's name" }
             }),
             &["screen", "text"],

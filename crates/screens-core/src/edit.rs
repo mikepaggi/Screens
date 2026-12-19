@@ -318,6 +318,18 @@ pub fn add_comment(
         {
             return Err(EditError::NoNode(node.clone()));
         }
+        if comment.w.is_some() != comment.h.is_some()
+            || comment.w.is_some() && (comment.x.is_none() || comment.y.is_none())
+            || [comment.w, comment.h]
+                .iter()
+                .flatten()
+                .any(|v| !v.is_finite() || *v < 0.0)
+        {
+            return Err(EditError::Invalid {
+                field: "w".into(),
+                reason: "an area needs x, y, w and h, with w and h zero or more".into(),
+            });
+        }
         let mut n = screen.comments.len() + 1;
         while screen.comments.iter().any(|c| c.id == format!("c{n}")) {
             n += 1;
