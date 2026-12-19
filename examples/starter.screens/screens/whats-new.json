@@ -1,0 +1,125 @@
+{
+  "format": "screens/0",
+  "id": "whats-new",
+  "name": "What's new",
+  "description": "Detail for the What's new card on Home.",
+  "width": 390.0,
+  "height": 844.0,
+  "fill": "{color.surface.default}",
+  "code": {
+    "route": "/whats-new",
+    "source": "app/whats-new/page.tsx"
+  },
+  "children": [
+    {
+      "id": "page",
+      "type": "frame",
+      "name": "Page",
+      "width": 390.0,
+      "height": 844.0,
+      "layout": {
+        "direction": "column",
+        "padding": {
+          "top": "{space.2xl}",
+          "right": "{space.lg}",
+          "bottom": "{space.xl}",
+          "left": "{space.lg}"
+        },
+        "justify": "space-between"
+      },
+      "children": [
+        {
+          "id": "top",
+          "type": "frame",
+          "name": "Top",
+          "width": "fill",
+          "layout": {
+            "direction": "column",
+            "gap": "{space.lg}"
+          },
+          "children": [
+            {
+              "id": "nav",
+              "type": "instance",
+              "width": "fill",
+              "component": "nav-bar",
+              "props": {
+                "title": "What's new"
+              }
+            },
+            {
+              "id": "hero",
+              "type": "frame",
+              "name": "Hero",
+              "width": "fill",
+              "height": 160.0,
+              "fill": "{color.accent.default}",
+              "radius": "{radius.md}",
+              "a11y": {
+                "hidden": true
+              }
+            },
+            {
+              "id": "article",
+              "type": "frame",
+              "name": "Article",
+              "width": "fill",
+              "layout": {
+                "direction": "column",
+                "gap": "{space.sm}"
+              },
+              "a11y": {
+                "role": "main"
+              },
+              "children": [
+                {
+                  "id": "article-title",
+                  "type": "text",
+                  "width": "fill",
+                  "text": "Shared libraries",
+                  "style": {
+                    "typography": "{typography.label}",
+                    "color": "{color.text.primary}"
+                  },
+                  "a11y": {
+                    "role": "heading",
+                    "level": 2
+                  }
+                },
+                {
+                  "id": "article-body",
+                  "type": "text",
+                  "width": "fill",
+                  "text": "Your team's design system now loads straight from the repo. Tokens and components update the moment someone pushes a change, so every screen stays in step with the code.",
+                  "style": {
+                    "typography": "{typography.body}",
+                    "color": "{color.text.secondary}"
+                  }
+                },
+                {
+                  "id": "article-date",
+                  "type": "text",
+                  "width": "fill",
+                  "text": "Updated December 2026",
+                  "style": {
+                    "typography": "{typography.caption}",
+                    "color": "{color.text.secondary}"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "open-library",
+          "type": "instance",
+          "width": "fill",
+          "component": "button",
+          "props": {
+            "label": "Open library"
+          }
+        }
+      ]
+    }
+  ]
+}
