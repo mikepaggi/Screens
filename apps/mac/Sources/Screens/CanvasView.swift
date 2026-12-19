@@ -18,6 +18,21 @@ final class CanvasNSView: NSView {
     // View point = document point * zoom + offset.
     private(set) var zoom: CGFloat = 1
     private(set) var offset = CGPoint(x: 40, y: 40)
+    var onZoomChange: ((CGFloat) -> Void)?
+
+    /// Space covered by the glass sidebar, toolbar and inspector.
+    var obstructed = NSEdgeInsetsZero {
+        didSet { if !NSEdgeInsetsEqual(oldValue, obstructed), fitted { fit() } }
+    }
+    /// True until the person pans or zooms, so the screen stays fitted while
+    /// the window or its panels change size.
+    private var fitted = false
+
+    private var clearRect: CGRect {
+        CGRect(x: obstructed.left, y: obstructed.top,
+               width: max(bounds.width - obstructed.left - obstructed.right, 1),
+               height: max(bounds.height - obstructed.top - obstructed.bottom, 1))
+    }
 
     private var dragStart: CGPoint?
     private var dragDelta = CGSize.zero
@@ -58,7 +73,7 @@ final class CanvasNSView: NSView {
         metalLayer.contentsScale = scale
         metalLayer.drawableSize = CGSize(width: bounds.width * scale, height: bounds.height * scale)
         CATransaction.commit()
-        redraw()
+        if fitted { fit() } else { redraw() }
     }
 
     override func viewDidChangeEffectiveAppearance() {
@@ -114,18 +129,24 @@ final class CanvasNSView: NSView {
 
     func fit() {
         guard let screen = model?.reply?.screen, bounds.width > 0 else { return }
-        let margin: CGFloat = 48
-        zoom = min((bounds.width - margin * 2) / screen.width, (bounds.height - margin * 2) / screen.height, 2)
-        zoom = max(zoom, 0.05)
-        offset = CGPoint(x: (bounds.width - screen.width * zoom) / 2, y: (bounds.height - screen.height * zoom) / 2)
+        // Leave room at the bottom for the floating controls.
+        var area = clearRect.insetBy(dx: 40, dy: 0)
+        area.origin.y += 24
+        area.size.height -= 24 + 72
+        zoom = max(min(area.width / screen.width, area.height / screen.height, 2), 0.05)
+        offset = CGPoint(x: area.midX - screen.width * zoom / 2, y: area.midY - screen.height * zoom / 2)
+        fitted = true
+        onZoomChange?(zoom)
         redraw()
     }
 
     func zoom(by factor: CGFloat, around p: CGPoint? = nil) {
-        let anchor = p ?? CGPoint(x: bounds.midX, y: bounds.midY)
+        let anchor = p ?? CGPoint(x: clearRect.midX, y: clearRect.midY)
         let doc = docPoint(anchor)
         zoom = min(max(zoom * factor, 0.05), 32)
         offset = CGPoint(x: anchor.x - doc.x * zoom, y: anchor.y - doc.y * zoom)
+        fitted = false
+        onZoomChange?(zoom)
         redraw()
     }
 
@@ -161,6 +182,7 @@ final class CanvasNSView: NSView {
         } else {
             offset.x += event.scrollingDeltaX
             offset.y += event.scrollingDeltaY
+            fitted = false
             redraw()
         }
     }
@@ -237,16 +259,22 @@ final class CanvasNSView: NSView {
 struct CanvasView: NSViewRepresentable {
     @ObservedObject var model: DocumentModel
     let canvasRef: CanvasRef
+    let insets: EdgeInsets
 
     func makeNSView(context: Context) -> CanvasNSView {
         let view = CanvasNSView(frame: .zero)
         view.model = model
         canvasRef.view = view
+        // Layout can trigger this during a SwiftUI update, so publish afterwards.
+        view.onZoomChange = { [weak canvasRef] zoom in
+            DispatchQueue.main.async { if canvasRef?.zoom != zoom { canvasRef?.zoom = zoom } }
+        }
         return view
     }
 
     func updateNSView(_ view: CanvasNSView, context: Context) {
         view.model = model
+        view.obstructed = NSEdgeInsets(top: insets.top, left: insets.leading, bottom: insets.bottom, right: insets.trailing)
         if context.coordinator.fitRequest != model.fitRequest {
             context.coordinator.fitRequest = model.fitRequest
             DispatchQueue.main.async { view.fit() }
@@ -262,7 +290,8 @@ struct CanvasView: NSViewRepresentable {
     }
 }
 
-/// Lets menus and toolbar buttons reach the canvas.
+/// Lets menus and the floating controls reach the canvas.
 final class CanvasRef: ObservableObject {
     weak var view: CanvasNSView?
+    @Published var zoom: CGFloat = 1
 }

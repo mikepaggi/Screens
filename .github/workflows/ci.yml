@@ -43,7 +43,7 @@ jobs:
 
   mac:
     name: Mac app (macOS)
-    runs-on: macos-latest
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
       - name: Install toolchain from rust-toolchain.toml
