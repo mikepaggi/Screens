@@ -6,7 +6,15 @@ import UniformTypeIdentifiers
 struct ScreensApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
     @StateObject private var model = DocumentModel()
-    @StateObject private var canvas = CanvasRef()
+    // Not observed here: only the zoom control follows the canvas.
+    @State private var canvas = CanvasRef()
+    @AppStorage("showInspector") private var showInspector = true
+
+    init() {
+        // `Screens path/to/project`: we read the path ourselves. Left alone, AppKit
+        // treats it as a document to open and SwiftUI then skips the first window.
+        UserDefaults.standard.register(defaults: ["NSTreatUnknownArgumentsAsOpen": "NO"])
+    }
 
     var body: some Scene {
         WindowGroup("Screens") {
@@ -24,6 +32,9 @@ struct ScreensApp: App {
                     .disabled(model.screenID == nil)
             }
             CommandGroup(after: .toolbar) {
+                Button(showInspector ? "Hide Inspector" : "Show Inspector") { showInspector.toggle() }
+                    .keyboardShortcut("i", modifiers: [.command, .option])
+                Divider()
                 Button("Zoom In") { canvas.view?.zoom(by: 1.25) }.keyboardShortcut("=")
                 Button("Zoom Out") { canvas.view?.zoom(by: 0.8) }.keyboardShortcut("-")
                 Button("Actual Size") { canvas.view?.setZoom(1) }.keyboardShortcut("1")

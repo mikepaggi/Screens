@@ -46,7 +46,8 @@ Add `--json` to any command for machine-readable output.
 
 ## Mac app
 
-Needs macOS 14+ and Xcode (or the Command Line Tools with Swift 5.9+).
+Needs macOS 26 or newer and Xcode 26 or newer. The interface uses Liquid Glass,
+and follows Reduce Transparency, Increase Contrast and Reduce Motion.
 
 ```sh
 apps/mac/build.sh run                       # opens the starter project
@@ -55,7 +56,8 @@ apps/mac/build.sh run path/to/my.screens
 
 - Click to select, drag to move, scroll to pan, pinch or Cmd-scroll to zoom.
 - Keyboard: Tab / Shift-Tab move through layers in reading order, arrows
-  nudge by 1pt (Shift: 10pt), Escape deselects, Cmd-0 fits the screen.
+  nudge by 1pt (Shift: 10pt), Escape deselects, Cmd-0 fits the screen,
+  Option-Cmd-I shows or hides the inspector.
 - VoiceOver reads the canvas layers in the screen's reading order with their
   roles and names. Increase Contrast thickens the selection outline.
 - Edits from agents, the CLI or git show up within half a second.

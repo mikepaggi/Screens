@@ -18,6 +18,8 @@ pub struct Session {
     pub project: Project,
     pub fonts: SkiaRasterRenderer,
     fingerprint: u64,
+    /// Why the last edit was refused, for apps to show in their own words.
+    rejected: Vec<Diagnostic>,
 }
 
 impl Session {
@@ -28,6 +30,7 @@ impl Session {
             project,
             fonts: SkiaRasterRenderer::new(),
             fingerprint,
+            rejected: Vec::new(),
         })
     }
 
@@ -82,11 +85,13 @@ impl Session {
             }
             self.reload()?;
             let list: Vec<String> = added.iter().map(|d| d.to_string()).collect();
-            return Err(format!(
+            let message = format!(
                 "edit rejected: it would add {} error(s). Fix them, or pass force: true to keep them.\n{}",
                 added.len(),
                 list.join("\n")
-            ));
+            );
+            self.rejected = added;
+            return Err(message);
         }
         self.fingerprint = fingerprint(&self.project.root);
         let diagnostics = validate_screen_with(&self.project, screen, &self.fonts);
@@ -100,6 +105,7 @@ impl Session {
     }
 
     pub fn handle(&mut self, request: &Json) -> Json {
+        self.rejected.clear();
         match self.dispatch(request) {
             Ok(mut reply) => {
                 if let Some(obj) = reply.as_object_mut() {
@@ -107,7 +113,8 @@ impl Session {
                 }
                 reply
             }
-            Err(error) => json!({ "ok": false, "error": error }),
+            Err(error) if self.rejected.is_empty() => json!({ "ok": false, "error": error }),
+            Err(error) => json!({ "ok": false, "error": error, "rejected": self.rejected }),
         }
     }
 

@@ -202,6 +202,14 @@ mod tests {
         assert_eq!(blocked["ok"], false);
 
         // An outside edit (an agent, git) is picked up.
+        // White text on a near-white card fails contrast; the reasons come back as data.
+        let refused = call(
+            h,
+            serde_json::json!({ "cmd": "set", "screen": "home", "node": "card-title", "field": "style.color", "value": "{color.text.onAccent}" }),
+        );
+        assert_eq!(refused["ok"], false);
+        assert_eq!(refused["rejected"][0]["code"], "a11y-contrast");
+
         let unchanged = call(h, serde_json::json!({ "cmd": "reload_if_changed" }));
         assert_eq!(unchanged["changed"], false);
         let file = dir.path().join("screens/home.json");
