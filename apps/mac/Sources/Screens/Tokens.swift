@@ -94,8 +94,9 @@ struct SearchField: View {
     }
 }
 
-/// Picks a design token for a field. Raw values can be seen but not typed, so
-/// staying on the design system is the easy path.
+/// Picks a design token for a field, or a raw value. With a design system,
+/// tokens come first and raw values sit below them (and the checks flag them
+/// under strict tokens); without one, the raw value editor leads.
 struct TokenPicker: View {
     let title: String
     let type: String
@@ -106,12 +107,27 @@ struct TokenPicker: View {
     /// Shows a token on the canvas while the pointer is over it in the list;
     /// `nil` ends the preview. Choosing still saves, as one undo step.
     var preview: ((String?) -> Void)?
+    /// Saves a raw value: a CSS color string or a number of points.
+    var chooseRaw: ((Any) -> Void)?
+    /// Shows a raw value on the canvas; `nil` ends the preview.
+    var previewRaw: ((Any?) -> Void)?
+    /// Reads any CSS color, not just hex, for the swatch and color well.
+    var cssColor: ((String) -> Color?)?
+    /// The project refuses raw values (`strictTokens`).
+    var strict = false
+    /// Turns `strictTokens` off so raw values can be saved.
+    var allowRaw: (() -> Void)?
     let choose: (String?) -> Void
 
     @State private var open = false
     @State private var query = ""
     @AppStorage("colorFormat") private var format: ColorFormat = .authored
     @State private var previewing = false
+    /// A raw value being typed is showing on the canvas; it stays when the
+    /// pointer leaves the list, and ends if the picker closes unsaved.
+    @State private var typing = false
+    /// The color being typed, shown in the color well before it is saved.
+    @State private var liveColor: Color?
 
     private var selected: TokenInfo? {
         current?.string.flatMap { ref in tokens.first { $0.reference == ref } }
@@ -125,15 +141,25 @@ struct TokenPicker: View {
     }
 
     private var isRaw: Bool { current != nil && current?.string?.hasPrefix("{") != true }
+    /// Whether the design system has tokens for this field at all.
+    private var hasTokens: Bool { tokens.contains { $0.type == type } }
+    private var rawColor: Color? {
+        guard isRaw, type == "color", let s = current?.string else { return nil }
+        return Color(hex: s) ?? cssColor?(s)
+    }
 
     var body: some View {
         LabeledContent(title) {
             Button { open = true } label: {
                 HStack(spacing: 6) {
                     if let selected, selected.hex != nil { Swatch(token: selected) }
-                    Text(valueText).lineLimit(1).truncationMode(.head)
+                    if let rawColor { RawSwatch(color: rawColor) }
+                    Text(isRaw && current?.number != nil ? "\(valueText) pt" : valueText)
+                        .lineLimit(1).truncationMode(.head)
+                        // Raw values read as code; token names as names.
+                        .font(isRaw ? .body.monospaced() : .body)
                     if selected?.isWideGamut == true { GamutWarning() }
-                    if isRaw {
+                    if isRaw && hasTokens {
                         Image(systemName: "exclamationmark.triangle").help("Not a design token")
                     }
                     Image(systemName: "chevron.up.chevron.down").font(.caption2).foregroundStyle(.secondary)
@@ -141,7 +167,7 @@ struct TokenPicker: View {
             }
             .help(valueText)
             .accessibilityLabel(title)
-            .accessibilityValue(isRaw ? "\(valueText), not a design token"
+            .accessibilityValue(isRaw ? "\(valueText), raw value"
                 : selected?.isWideGamut == true ? "\(valueText), outside sRGB" : valueText)
             .popover(isPresented: $open, arrowEdge: .leading) { list }
         }
@@ -163,6 +189,10 @@ struct TokenPicker: View {
                 }
             }
             .padding(12)
+            if !hasTokens, chooseRaw != nil {
+                rawEditor.padding(.horizontal, 12).padding(.bottom, 8)
+                Divider()
+            }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
                     if current != nil {
@@ -179,17 +209,28 @@ struct TokenPicker: View {
                         }
                     }
                     if matching.isEmpty {
-                        Text("No matching tokens").foregroundStyle(.secondary).padding(8)
+                        Text(hasTokens ? "No matching tokens" : "No \(type) tokens in this project")
+                            .foregroundStyle(.secondary).padding(8)
                     }
                 }
                 .padding(.horizontal, 8)
                 .padding(.bottom, 12)
+            }
+            if hasTokens, chooseRaw != nil {
+                Divider()
+                rawEditor.padding(12)
             }
         }
         .frame(width: 320, height: 340)
         .onHover { inside in if !inside { endPreview() } }
         .onDisappear {
             query = ""
+            liveColor = nil
+            if typing {
+                typing = false
+                previewing = false
+                previewRaw?(nil)
+            }
             endPreview()
         }
     }
@@ -216,6 +257,98 @@ struct TokenPicker: View {
         }
     }
 
+    /// A raw value: a color well and CSS text for colors, points for sizes.
+    @ViewBuilder private var rawEditor: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Raw value").font(.caption).foregroundStyle(.secondary).accessibilityAddTraits(.isHeader)
+            if strict && (type == "color" || type == "dimension") {
+                // Say why up front instead of refusing after the user types.
+                Text("This project only allows design tokens.")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let allowRaw {
+                    Button("Allow Raw Values in This Project") { allowRaw() }
+                        .help("Turns off strictTokens in screens.json. You can turn it back on in the inspector with nothing selected.")
+                }
+            } else if type == "color" {
+                HStack {
+                    ColorPicker("\(title) color", selection: Binding(
+                        get: { liveColor ?? rawColor ?? selected?.hex.flatMap(Color.init(hex:)) ?? .gray },
+                        set: { pickedColor($0) }))
+                    .labelsHidden()
+                    RawField(title: "\(title) CSS color", prompt: "#3366ff or oklch(…)",
+                             initial: isRaw ? current?.string ?? "" : "",
+                             edited: { typed(Self.looksComplete($0) ? $0 : nil) }) { text in
+                        guard !text.isEmpty else { return false }
+                        commitRaw(text)
+                        return true
+                    }
+                }
+            } else if type == "dimension" {
+                RawField(title: "\(title) in points", prompt: "Points",
+                         initial: isRaw ? current?.number.map(formatted) ?? "" : "",
+                         edited: { typed(parseNumber($0)) }) { text in
+                    guard let v = parseNumber(text) else { NSSound.beep(); return false }
+                    commitRaw(v)
+                    return true
+                }
+            } else {
+                Text("Pick a \(type) token; raw \(type) values aren't supported yet.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    /// The color well changes continuously: show each color, and save once
+    /// it has rested, so a drag is one undo step.
+    @State private var pendingColor: Task<Void, Never>?
+    private func pickedColor(_ color: Color) {
+        guard let hex = color.hexString else { return }
+        liveColor = color
+        previewRaw?(hex)
+        pendingColor?.cancel()
+        pendingColor = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(400))
+            guard !Task.isCancelled else { return }
+            chooseRaw?(hex)
+        }
+    }
+
+    private func commitRaw(_ value: Any) {
+        pendingColor?.cancel()
+        open = false
+        previewing = false
+        typing = false
+        liveColor = nil
+        chooseRaw?(value)
+    }
+
+    /// Shows a raw value on the selected layer while it is typed; nil (an
+    /// empty or unfinished value) shows the saved design again.
+    private func typed(_ value: Any?) {
+        if let value {
+            typing = true
+            if type == "color", let css = value as? String {
+                liveColor = Color(hex: css) ?? cssColor?(css)
+            }
+            previewRaw?(value)
+        } else if typing {
+            typing = false
+            liveColor = nil
+            previewRaw?(nil)
+        }
+    }
+
+    /// A CSS color worth previewing: a full hex, or a function or name that
+    /// has been closed off. Half-typed values would flash as errors.
+    static func looksComplete(_ text: String) -> Bool {
+        let t = text.trimmingCharacters(in: .whitespaces)
+        if t.hasPrefix("#") {
+            return [4, 5, 7, 9].contains(t.count) && t.dropFirst().allSatisfy(\.isHexDigit)
+        }
+        return t.hasSuffix(")") && t.contains("(")
+    }
+
     private func pick(_ reference: String?) {
         open = false
         // The write replaces the preview.
@@ -224,8 +357,47 @@ struct TokenPicker: View {
     }
 
     private func endPreview() {
-        guard previewing else { return }
+        guard previewing, !typing else { return }
         previewing = false
         preview?(nil)
+    }
+}
+
+/// A raw color in a field's value, drawn like a token swatch but square-cornered.
+struct RawSwatch: View {
+    let color: Color
+
+    var body: some View {
+        Rectangle()
+            .fill(color)
+            .strokeBorder(.secondary.opacity(0.5), lineWidth: 1)
+            .frame(width: 16, height: 16)
+            .accessibilityHidden(true)
+    }
+}
+
+/// A text field that saves on Return.
+private struct RawField: View {
+    let title: String
+    let prompt: String
+    let initial: String
+    /// Called with the text as it changes, for a live preview.
+    var edited: ((String) -> Void)?
+    /// Saves the text; false when it was not saved.
+    let commit: (String) -> Bool
+    @State private var text = ""
+
+    var body: some View {
+        TextField(title, text: $text, prompt: Text(prompt))
+            .labelsHidden()
+            .textFieldStyle(.roundedBorder)
+            .font(.body.monospaced())
+            .accessibilityLabel(title)
+            .onAppear { text = initial }
+            .onChange(of: text) { _, new in
+                guard new != initial else { return }
+                edited?(new.trimmingCharacters(in: .whitespaces))
+            }
+            .onSubmit { _ = commit(text.trimmingCharacters(in: .whitespaces)) }
     }
 }

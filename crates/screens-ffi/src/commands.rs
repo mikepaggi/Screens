@@ -341,7 +341,7 @@ impl Session {
                     "darkIsOwn": bg.background_dark.is_some(),
                 });
                 Ok(
-                    json!({ "name": p.manifest.name, "root": p.root, "breakpoints": system, "screens": screens, "components": components, "canvas": canvas }),
+                    json!({ "name": p.manifest.name, "root": p.root, "breakpoints": system, "screens": screens, "components": components, "canvas": canvas, "strictTokens": p.manifest.rules.strict_tokens }),
                 )
             }
             // Everything the canvas needs to show one screen.
@@ -576,6 +576,24 @@ impl Session {
                 } else {
                     canvas.background = color;
                 }
+                self.project.save_manifest().map_err(|e| e.to_string())?;
+                self.fingerprint = fingerprint(&self.project.root);
+                Ok(json!({}))
+            }
+            // A CSS color as the sRGB hex the canvas draws, for swatches.
+            "parse_color" => {
+                let css = s("css")?;
+                let color = screens_core::Color::parse(css)
+                    .ok_or_else(|| format!("`{css}` is not a CSS color"))?;
+                Ok(json!({ "hex": color.to_hex() }))
+            }
+            // Turns the `strictTokens` rule on or off in screens.json.
+            "set_strict_tokens" => {
+                let on = req
+                    .get("on")
+                    .and_then(Json::as_bool)
+                    .ok_or("`on` must be true or false")?;
+                self.project.manifest.rules.strict_tokens = on;
                 self.project.save_manifest().map_err(|e| e.to_string())?;
                 self.fingerprint = fingerprint(&self.project.root);
                 Ok(json!({}))

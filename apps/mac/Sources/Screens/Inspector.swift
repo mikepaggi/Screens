@@ -272,7 +272,14 @@ private struct DesignSections: View {
 
     private func token(_ title: String, _ field: String, type: String, preferred: [String] = []) -> some View {
         TokenPicker(title: title, type: type, preferred: preferred, current: source[field], tokens: model.tokens,
-                    preview: preview(field)) {
+                    preview: preview(field),
+                    chooseRaw: { [model, id = node.id] value in _ = model.set(field, value, on: id) },
+                    previewRaw: { [model, id = node.id] value in
+                        if let value { model.preview(field, value, on: id) } else { model.endPreview() }
+                    },
+                    cssColor: { [model] in model.cssHex($0).flatMap(Color.init(hex:)) },
+                    strict: model.strictTokens,
+                    allowRaw: { [model] in model.setStrictTokens(false) }) {
             model.set(field, $0, on: node.id)
         }
     }
@@ -441,6 +448,19 @@ private struct CanvasSection: View {
     private var isSet: Bool { canvas?.light != nil || canvas?.darkIsOwn == true }
 
     var body: some View {
+        Section {
+            Toggle("Only allow design tokens", isOn: Binding(
+                get: { model.strictTokens },
+                set: { model.setStrictTokens($0) }))
+                .help("strictTokens in screens.json: raw colors and sizes are refused")
+        } header: {
+            Text("Design System")
+        } footer: {
+            Text(model.strictTokens
+                ? "Colors and sizes must come from tokens."
+                : "Raw colors and sizes are allowed and marked as not from a token.")
+                .foregroundStyle(.secondary)
+        }
         Section {
             row("Light", dark: false)
             row("Dark", dark: true)

@@ -106,6 +106,8 @@ commands are in
 | `comments` | | Open (or all) comments across the project |
 | `add_comment`, `resolve_comment`, `remove_comment` | yes | Review comments on a screen |
 | `set_canvas_background` | yes | Set or clear (`null`) the project's canvas color for `appearance` `light` or `dark` in `screens.json`; not an undo step |
+| `set_strict_tokens` | yes | Turn the `strictTokens` rule `on` or off in `screens.json`; not an undo step |
+| `parse_color` | no | A CSS color (`css`) as the sRGB `hex` the canvas draws |
 | `undo`, `redo` | yes | Step through this session's edits |
 | `reload_if_changed` | | Reload if any project file changed on disk |
 

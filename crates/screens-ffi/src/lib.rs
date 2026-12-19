@@ -209,6 +209,11 @@ mod tests {
 
     #[test]
     fn comments_are_listed_resolved_and_undone() {
+        unsafe { screens_close(h) };
+    }
+
+    #[test]
+    fn parse_color_gives_the_srgb_hex() {
         let dir = starter_copy();
         let h = open(dir.path());
         let r = call(
@@ -236,6 +241,55 @@ mod tests {
         assert_eq!(open_(h), 1);
         call(h, serde_json::json!({ "cmd": "undo" }));
         assert_eq!(open_(h), 0);
+        unsafe { screens_close(h) };
+    }
+
+    #[test]
+            serde_json::json!({ "cmd": "parse_color", "css": "rgb(255 0 0)" }),
+        );
+        assert_eq!(r["hex"], "#ff0000", "{r}");
+        let r = call(
+            h,
+            serde_json::json!({ "cmd": "parse_color", "css": "oklch(0.6" }),
+        );
+        assert!(r["error"].is_string(), "{r}");
+        unsafe { screens_close(h) };
+    }
+
+    #[test]
+    fn strict_tokens_can_be_turned_off_to_allow_raw_values() {
+        let dir = starter_copy();
+        let h = open(dir.path());
+        let strict = |h| call(h, serde_json::json!({ "cmd": "project" }))["strictTokens"].clone();
+        let raw = |h| {
+            call(
+                h,
+                serde_json::json!({ "cmd": "set", "screen": "home", "node": "card-title", "field": "style.color", "value": "#123456" }),
+            )
+        };
+        assert_eq!(strict(h), true);
+        // The starter only allows tokens, so a raw color is refused.
+        let r = raw(h);
+        assert!(
+            r["error"].as_str().unwrap_or("").contains("raw value"),
+            "{r}"
+        );
+
+        let r = call(
+            h,
+            serde_json::json!({ "cmd": "set_strict_tokens", "on": false }),
+        );
+        assert_eq!(r["ok"], true, "{r}");
+        assert_eq!(strict(h), false);
+        assert!(
+            std::fs::read_to_string(dir.path().join("screens.json"))
+                .unwrap()
+                .contains("\"strictTokens\": false")
+        );
+        let r = raw(h);
+        assert_eq!(r["ok"], true, "{r}");
+        let changed = call(h, serde_json::json!({ "cmd": "reload_if_changed" }));
+        assert_eq!(changed["changed"], false);
         unsafe { screens_close(h) };
     }
 

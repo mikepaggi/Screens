@@ -25,11 +25,13 @@ enum AppSettings {
 }
 
 extension Color {
-    /// `#rrggbb`, in sRGB, for storing a picked color.
+    /// `#rrggbb` (or `#rrggbbaa` when not opaque), in sRGB, for storing a
+    /// picked color.
     var hexString: String? {
         guard let c = NSColor(self).usingColorSpace(.sRGB) else { return nil }
         let part = { (v: CGFloat) in Int((min(max(v, 0), 1) * 255).rounded()) }
-        return String(format: "#%02x%02x%02x", part(c.redComponent), part(c.greenComponent), part(c.blueComponent))
+        let rgb = String(format: "#%02x%02x%02x", part(c.redComponent), part(c.greenComponent), part(c.blueComponent))
+        return c.alphaComponent < 1 ? rgb + String(format: "%02x", part(c.alphaComponent)) : rgb
     }
 }
 
