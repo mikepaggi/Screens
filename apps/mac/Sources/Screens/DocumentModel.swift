@@ -48,10 +48,35 @@ final class DocumentModel: ObservableObject {
                 return
             }
             if oldValue != breakpoint {
-                reload(fit: true)
+                // With every breakpoint shown, the view stays put and the
+                // highlighted frame changes.
+                reload(fit: !showAll)
                 announce(breakpointTitle)
             }
         }
+    }
+    /// Shows the base design and every breakpoint side by side. Edits go to
+    /// the highlighted one, which a click on any frame picks.
+    @Published var showAll = false {
+        didSet {
+            if oldValue != showAll {
+                reload(fit: true)
+                announce(showAll ? "Showing all breakpoints" : "Showing \(breakpointTitle)")
+            }
+        }
+    }
+    /// The frames shown when `showAll` is on, in document points.
+    @Published private(set) var board: [BoardFrame] = []
+
+    /// Where the frame being edited sits on the canvas.
+    var activeOrigin: CGPoint {
+        guard showAll, let f = board.first(where: { $0.breakpoint == breakpoint }) else { return .zero }
+        return CGPoint(x: f.x, y: f.y)
+    }
+
+    /// The frame under a canvas point when every breakpoint is shown.
+    func boardFrame(at p: CGPoint) -> BoardFrame? {
+        board.first { $0.rect.contains(p) }
     }
     /// A component shown in the inspector (components are not drawn on the canvas yet).
     @Published var componentID: String?
@@ -117,6 +142,7 @@ final class DocumentModel: ObservableObject {
         do {
             try core.call(["cmd": "remove_breakpoint", "screen": screenID, "name": name])
             refreshProject()
+            if screenBreakpoints.isEmpty { showAll = false }
             if breakpoint == name { breakpoint = nil } else { reload() }
             announce("Removed breakpoint \(name)")
         } catch {
@@ -190,9 +216,10 @@ final class DocumentModel: ObservableObject {
     }
 
     func reload(fit: Bool = false) {
-        guard let core, let request = command("screen") else { reply = nil; return }
+        guard let core, let request = command("screen") else { reply = nil; board = []; return }
         do {
             reply = try core.call(request, as: ScreenReply.self)
+            board = showAll ? (try core.call(["cmd": "board", "screen": request["screen"] as Any], as: BoardReply.self)).frames : []
             indexSources()
             if let sel = selection, reply?.screen.node(sel) == nil { selection = nil }
             revision += 1

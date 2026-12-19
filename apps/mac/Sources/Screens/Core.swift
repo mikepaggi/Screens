@@ -291,5 +291,21 @@ struct ScreenReply: Decodable {
     let diagnostics: [Diagnostic]
 }
 
+/// Where one layout of a screen sits when every breakpoint is shown at once.
+struct BoardFrame: Decodable, Identifiable {
+    /// nil for the base design.
+    let breakpoint: String?
+    let minWidth: Double?
+    let x: Double, y: Double, width: Double, height: Double
+    var id: String { breakpoint ?? "" }
+    var rect: CGRect { CGRect(x: x, y: y, width: width, height: height) }
+    var title: String {
+        guard let breakpoint else { return "Base · \(formatted(width))" }
+        return "\(breakpoint) · \(formatted(minWidth ?? width))+"
+    }
+}
+
+struct BoardReply: Decodable { let frames: [BoardFrame] }
+
 struct HitReply: Decodable { let node: String? }
 struct ChangedReply: Decodable { let changed: Bool }

@@ -44,6 +44,9 @@ struct ScreensApp: App {
                 Button("Actual Size") { canvas.view?.setZoom(1) }.keyboardShortcut("1")
                 Button("Zoom to Fit") { canvas.view?.fit() }.keyboardShortcut("0")
                 Divider()
+                Toggle("Show All Breakpoints", isOn: $model.showAll)
+                    .keyboardShortcut("b", modifiers: [.command, .option])
+                    .disabled(model.screenBreakpoints.isEmpty)
                 Button("Narrower Breakpoint") { model.stepBreakpoint(wider: false) }
                     .keyboardShortcut("[", modifiers: [.command, .control])
                     .disabled(model.breakpoint == nil)

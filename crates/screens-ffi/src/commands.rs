@@ -24,6 +24,23 @@ struct Change {
 
 const MAX_UNDO: usize = 200;
 
+/// Space between frames when every breakpoint is shown at once, in points.
+pub const BOARD_GAP: f64 = 120.0;
+
+/// Where one layout of a screen sits when all are shown side by side.
+#[derive(serde::Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct BoardFrame {
+    /// `None` for the base design.
+    pub breakpoint: Option<String>,
+    /// Where the breakpoint starts, from the design system.
+    pub min_width: Option<f64>,
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
 pub struct Session {
     pub project: Project,
     pub fonts: SkiaRasterRenderer,
@@ -55,6 +72,40 @@ impl Session {
         breakpoint: Option<&str>,
     ) -> Result<(ResolvedScreen, Vec<screens_core::Diagnostic>), String> {
         resolve_screen_at(&self.project, screen, breakpoint, &self.fonts).map_err(|e| e.to_string())
+    }
+
+    /// Every layout of a screen side by side, base design first, then its
+    /// breakpoints narrowest first, top-aligned with a gap between them.
+    pub fn board(&self, screen: &str) -> Result<Vec<(BoardFrame, ResolvedScreen)>, String> {
+        let doc = &self
+            .project
+            .screen(screen)
+            .ok_or_else(|| format!("screen `{screen}` does not exist"))?
+            .doc;
+        let (system, _) = system_breakpoints(&self.project);
+        let mut names: Vec<(Option<&str>, Option<f64>)> = vec![(None, None)];
+        names.extend(
+            system
+                .iter()
+                .filter(|b| doc.breakpoints.contains_key(&b.name))
+                .map(|b| (Some(b.name.as_str()), Some(b.min_width))),
+        );
+        let mut x = 0.0;
+        let mut out = Vec::new();
+        for (name, min_width) in names {
+            let (resolved, _) = self.resolve(screen, name)?;
+            let frame = BoardFrame {
+                breakpoint: name.map(str::to_owned),
+                min_width,
+                x,
+                y: 0.0,
+                width: resolved.width,
+                height: resolved.height,
+            };
+            x += resolved.width + BOARD_GAP;
+            out.push((frame, resolved));
+        }
+        Ok(out)
     }
 
     fn errors_on(&self, screen: &str) -> Vec<Diagnostic> {
@@ -308,6 +359,15 @@ impl Session {
                 self.guarded(screen, force, |p| {
                     edit::remove_breakpoint(p, screen, name).map_err(|e| e.to_string())
                 })
+            }
+            // Where each layout of a screen sits when all are shown at once.
+            "board" => {
+                let frames: Vec<BoardFrame> = self
+                    .board(s("screen")?)?
+                    .into_iter()
+                    .map(|(f, _)| f)
+                    .collect();
+                Ok(json!({ "frames": frames }))
             }
             "breakpoints" => {
                 let (system, diagnostics) = system_breakpoints(&self.project);

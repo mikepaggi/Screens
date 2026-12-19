@@ -24,7 +24,8 @@ char *screens_call(ScreensHandle *handle, const char *request_json);
 void screens_string_free(char *s);
 
 // Draws a screen into a BGRA8 Metal texture, at a breakpoint unless
-// breakpoint is NULL. Pointers are id<MTLDevice>, id<MTLCommandQueue> and
+// breakpoint is NULL. "*" draws every layout side by side, placed as the
+// "board" command reports. Pointers are id<MTLDevice>, id<MTLCommandQueue> and
 // id<MTLTexture>. pasteboard is 0xRRGGBBAA.
 bool screens_render_metal(ScreensHandle *handle, const char *screen_id,
                           const char *breakpoint, void *device, void *queue, void *texture,

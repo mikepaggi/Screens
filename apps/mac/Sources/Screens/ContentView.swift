@@ -99,6 +99,14 @@ struct BreakpointPicker: View {
             .menuIndicator(.hidden)
             .fixedSize()
             .help("Add or remove breakpoints from the design system")
+
+            Toggle(isOn: $model.showAll) {
+                Label("Show All", systemImage: "square.split.3x1")
+            }
+            .toggleStyle(.button)
+            .disabled(model.screenBreakpoints.isEmpty)
+            .help("Show the base design and every breakpoint side by side (Option-Cmd-B)")
+            .accessibilityLabel("Show all breakpoints")
         }
     }
 

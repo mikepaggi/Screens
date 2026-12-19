@@ -64,6 +64,8 @@ apps/mac/build.sh run path/to/my.screens
   design and the breakpoints from the design system's tokens, and adds or
   removes them. Edits at a breakpoint apply from that width up; Delete there
   hides the layer instead. Control-Cmd-[ and ] step narrower and wider.
+  Show All (Option-Cmd-B) lays the base design and every breakpoint side by
+  side; click a frame to edit it.
 - Click to select, drag to move, scroll to pan, pinch or Cmd-scroll to zoom.
 - Keyboard: Tab / Shift-Tab move through layers in reading order, arrows
   nudge by 1pt (Shift: 10pt), Escape deselects, Cmd-0 fits the screen,
