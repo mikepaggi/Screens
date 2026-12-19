@@ -273,3 +273,28 @@ fn custom_token_group() {
     assert!(bps.is_empty());
     assert_eq!(diags.len(), 3, "colors are not dimensions: {diags:?}");
 }
+
+#[test]
+fn systems_without_breakpoints_get_defaults() {
+    let (_d, mut p) = project(screen(json!({})));
+    p.tokens
+        .tokens
+        .retain(|path, _| !path.starts_with("breakpoint."));
+    let (bps, diags) = system_breakpoints(&p);
+    assert!(diags.is_empty());
+    let names: Vec<(&str, f64, bool)> = bps
+        .iter()
+        .map(|b| (b.name.as_str(), b.min_width, b.default))
+        .collect();
+    assert_eq!(
+        names,
+        [
+            ("sm", 640.0, true),
+            ("md", 768.0, true),
+            ("lg", 1024.0, true),
+            ("xl", 1280.0, true)
+        ]
+    );
+    edit::add_breakpoint(&mut p, "s", "xl", None, None).unwrap();
+    assert_eq!(at(&p, Some("xl")).width, 1280.0);
+}

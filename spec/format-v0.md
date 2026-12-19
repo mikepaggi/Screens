@@ -179,6 +179,11 @@ import` converts), Style Dictionary and most token sets already use.
 }
 ```
 
+When the design system has no breakpoint tokens, the defaults apply: Tailwind's
+`sm` 640, `md` 768, `lg` 1024 and `xl` 1280. Adding any token to the group
+replaces them, so a screen using a default the system does not define
+reports `unknown-breakpoint`.
+
 Set `breakpoints` in `screens.json` when the group has another name. Only
 direct children of the group are breakpoints. `screens breakpoints` lists them
 and the screens that use each.

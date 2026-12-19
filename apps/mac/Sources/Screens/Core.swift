@@ -87,7 +87,19 @@ struct BreakpointInfo: Decodable, Identifiable, Hashable {
     let token: String
     let minWidth: Double
     let description: String?
+    /// True for the built-in set used when the design system defines no breakpoints.
+    let isDefault: Bool
     var id: String { name }
+
+    private enum Keys: String, CodingKey { case name, token, minWidth, description, isDefault = "default" }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Keys.self)
+        name = try c.decode(String.self, forKey: .name)
+        token = try c.decode(String.self, forKey: .token)
+        minWidth = try c.decode(Double.self, forKey: .minWidth)
+        description = try c.decodeIfPresent(String.self, forKey: .description)
+        isDefault = try c.decodeIfPresent(Bool.self, forKey: .isDefault) ?? false
+    }
 }
 
 struct ProjectInfo: Decodable {

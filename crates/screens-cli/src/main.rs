@@ -271,21 +271,22 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                         .filter(|s| s.doc.breakpoints.contains_key(&b.name))
                         .map(|s| s.doc.id.as_str())
                         .collect();
-                    serde_json::json!({ "name": b.name, "token": b.token, "minWidth": b.min_width, "description": b.description, "screens": screens })
+                    serde_json::json!({ "name": b.name, "token": b.token, "minWidth": b.min_width, "description": b.description, "default": b.default, "screens": screens })
                 })
                 .collect();
             if cli.json {
                 print_json(&serde_json::json!({ "breakpoints": rows, "diagnostics": diags }));
-            } else if rows.is_empty() {
-                let group = project
-                    .manifest
-                    .breakpoints
-                    .as_deref()
-                    .unwrap_or(screens_core::breakpoints::DEFAULT_GROUP);
-                println!(
-                    "No breakpoints. Add `{group}.<name>` dimension tokens (e.g. `{group}.md` = 768px) to the design system."
-                );
             } else {
+                if system.iter().any(|b| b.default) {
+                    let group = project
+                        .manifest
+                        .breakpoints
+                        .as_deref()
+                        .unwrap_or(screens_core::breakpoints::DEFAULT_GROUP);
+                    println!(
+                        "The design system has no breakpoints, so these defaults apply. Add `{group}.<name>` dimension tokens to set your own."
+                    );
+                }
                 for r in &rows {
                     let screens: Vec<&str> = r["screens"]
                         .as_array()

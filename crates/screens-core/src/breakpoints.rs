@@ -17,6 +17,11 @@ use serde_json::{Map, Value as Json};
 /// Token group used when `screens.json` does not name one.
 pub const DEFAULT_GROUP: &str = "breakpoint";
 
+/// Used when the design system defines no breakpoints: Tailwind's defaults,
+/// the most common set in code today, so designs still map onto real CSS.
+pub const DEFAULT_BREAKPOINTS: [(&str, f64); 4] =
+    [("sm", 640.0), ("md", 768.0), ("lg", 1024.0), ("xl", 1280.0)];
+
 /// Override keys that would change what a node is rather than how it looks.
 pub const FIXED_FIELDS: [&str; 3] = ["id", "type", "children"];
 
@@ -32,9 +37,13 @@ pub struct Breakpoint {
     pub min_width: f64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
+    /// True for the built-in set used when the design system defines none.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub default: bool,
 }
 
 /// The project's breakpoints, narrowest first, plus problems with their tokens.
+/// A design system with no breakpoint tokens gets [`DEFAULT_BREAKPOINTS`].
 pub fn system_breakpoints(project: &Project) -> (Vec<Breakpoint>, Vec<Diagnostic>) {
     let group = project
         .manifest
@@ -62,6 +71,7 @@ pub fn system_breakpoints(project: &Project) -> (Vec<Breakpoint>, Vec<Diagnostic
                 token: path.clone(),
                 min_width,
                 description: token.description.clone(),
+                default: false,
             }),
             Ok(_) => diags.push(Diagnostic::error(
                 "breakpoint-token",
@@ -72,6 +82,20 @@ pub fn system_breakpoints(project: &Project) -> (Vec<Breakpoint>, Vec<Diagnostic
                 format!("breakpoint token `{path}`: {e}"),
             )),
         }
+    }
+    if out.is_empty() && diags.is_empty() {
+        out = DEFAULT_BREAKPOINTS
+            .iter()
+            .map(|(name, min_width)| Breakpoint {
+                name: (*name).to_owned(),
+                token: format!("{group}.{name}"),
+                min_width: *min_width,
+                description: Some(format!(
+                    "Default; add a `{group}.{name}` dimension token to set it in the design system"
+                )),
+                default: true,
+            })
+            .collect();
     }
     out.sort_by(|a, b| a.min_width.total_cmp(&b.min_width));
     (out, diags)

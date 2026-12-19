@@ -83,6 +83,9 @@ struct BreakpointPicker: View {
             .accessibilityValue(model.breakpointTitle)
 
             Menu {
+                if model.systemBreakpoints.contains(where: \.isDefault) {
+                    Text("Default breakpoints: the design system defines none")
+                }
                 if model.addableBreakpoints.isEmpty {
                     Text("This screen uses every breakpoint in the design system")
                 }
