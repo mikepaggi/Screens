@@ -116,6 +116,22 @@ would change and exits `1` without writing.
 
 JSON: `{"changed": [...], "check": true|false}`.
 
+### `bench [--screens <n>] [--layers <n>] [--iterations <n>] [--budget <file>]`
+
+Generates a large project in a temporary folder (the starter plus `--screens`
+screens of about `--layers` auto layout layers each, default 20 × 200) and
+reports the median time to load it, lay out every screen, validate it and
+render every screen. Ignores `-C`. Build with `--release` for real numbers.
+
+With `--budget`, a JSON file of per-stage limits in milliseconds
+(`load_ms`, `layout_ms`, `validate_ms`, `render_ms`), it exits with 1 when a
+stage is over. CI runs it against [`bench/budgets.json`](../bench/budgets.json)
+and puts the table in the job summary; raise a budget only on purpose.
+
+In the Mac app, each canvas frame is an os_signpost interval named "Draw"
+(subsystem `app.screens`, category `Canvas`): record with Instruments' Points
+of Interest or os_signpost instrument to see frame times.
+
 ### `mcp`
 
 Serves the project to agents over the Model Context Protocol on stdio. See
