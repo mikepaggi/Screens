@@ -64,6 +64,9 @@ struct ContentView: View {
                 .help(showInspector ? "Hide Inspector" : "Show Inspector")
             }
         }
+        .sheet(item: Binding(get: { model.componentizing.map(RenameTarget.init) }, set: { model.componentizing = $0?.id })) { target in
+            CreateComponentSheet(model: model, id: target.id)
+        }
         .sheet(item: Binding(get: { model.renaming.map(RenameTarget.init) }, set: { model.renaming = $0?.id })) { target in
             RenameSheet(model: model, id: target.id)
         }

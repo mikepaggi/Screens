@@ -128,6 +128,8 @@ final class DocumentModel: ObservableObject {
     @Published var tool = Tool.select
     /// The layer whose name is being edited, from Rename in a menu.
     @Published var renaming: String?
+    /// The layer the Create Component sheet is for.
+    @Published var componentizing: String?
     /// Layers as stored, by id, and the parent of each nested layer.
     private(set) var sources: [String: JSONValue] = [:]
     private(set) var parents: [String: String] = [:]
@@ -224,7 +226,7 @@ final class DocumentModel: ObservableObject {
         return request
     }
 
-    private func refreshProject() {
+    func refreshProject() {
         project = try? core?.call(["cmd": "project"], as: ProjectInfo.self)
     }
     var selectedComponent: ProjectInfo.ComponentInfo? {
