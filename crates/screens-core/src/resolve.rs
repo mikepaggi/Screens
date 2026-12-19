@@ -1,6 +1,7 @@
 //! Turns a screen into absolute geometry with every token, prop and component
 //! resolved. Validation, accessibility checks and renderers all work from this.
 
+use crate::breakpoints::{BreakpointError, screen_at};
 use crate::color::Color;
 use crate::diagnostic::Diagnostic;
 use crate::model::*;
@@ -71,6 +72,9 @@ pub struct ResolvedScreen {
     pub id: String,
     pub name: String,
     pub file: String,
+    /// The breakpoint shown, or `None` for the base design.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub breakpoint: Option<String>,
     pub width: f64,
     pub height: f64,
     pub background: Color,
@@ -281,15 +285,27 @@ pub fn resolve_screen(
     resolve_screen_with(project, screen_id, &EstimateMeasurer)
 }
 
-/// Resolves one screen. Problems are reported as diagnostics and replaced with
-/// visible fallbacks (magenta, zero) so the screen can still be drawn.
+/// Resolves one screen's base design. Problems are reported as diagnostics
+/// and replaced with visible fallbacks (magenta, zero) so the screen can still
+/// be drawn.
 pub fn resolve_screen_with(
     project: &Project,
     screen_id: &str,
     measurer: &dyn TextMeasurer,
 ) -> Option<(ResolvedScreen, Vec<Diagnostic>)> {
-    let loaded = project.screen(screen_id)?;
-    let screen = &loaded.doc;
+    resolve_screen_at(project, screen_id, None, measurer).ok()
+}
+
+/// Resolves a screen at one of its breakpoints, or its base design for `None`.
+pub fn resolve_screen_at(
+    project: &Project,
+    screen_id: &str,
+    breakpoint: Option<&str>,
+    measurer: &dyn TextMeasurer,
+) -> Result<(ResolvedScreen, Vec<Diagnostic>), BreakpointError> {
+    let (at, bp_diags) = screen_at(project, screen_id, breakpoint)?;
+    let loaded = &project.screens[screen_id];
+    let screen = &at.screen;
     let mut ctx = Ctx {
         project,
         measurer,
@@ -305,7 +321,7 @@ pub fn resolve_screen_with(
     let expanded: Vec<Node> = screen
         .children
         .iter()
-        .map(|n| expand_tree(&mut ctx, n, 0))
+        .filter_map(|n| expand_tree(&mut ctx, n, 0))
         .collect();
     let children = expanded
         .iter()
@@ -315,38 +331,51 @@ pub fn resolve_screen_with(
         id: screen.id.clone(),
         name: screen.name.clone(),
         file: loaded.path.clone(),
+        breakpoint: breakpoint.map(str::to_owned),
         width: screen.width,
         height: screen.height,
         background,
         children,
     };
-    Some((resolved, ctx.diags))
+    let mut diags = bp_diags;
+    diags.extend(ctx.diags);
+    if let Some(name) = breakpoint {
+        for d in &mut diags {
+            d.breakpoint.get_or_insert_with(|| name.to_owned());
+        }
+    }
+    Ok((resolved, diags))
 }
 
-/// Replaces every instance with its component's nodes. Instances that cannot be
-/// expanded stay as instances and are drawn as placeholders.
-fn expand_tree(ctx: &mut Ctx, node: &Node, depth: usize) -> Node {
+/// Replaces every instance with its component's nodes and drops nodes with
+/// `visible: false`. Instances that cannot be expanded stay as instances and
+/// are drawn as placeholders.
+fn expand_tree(ctx: &mut Ctx, node: &Node, depth: usize) -> Option<Node> {
+    if node.visible == Some(false) {
+        return None;
+    }
     if node.kind == NodeType::Instance {
         return match expand_instance(ctx, node, &node.id, depth) {
+            Some(n) if n.visible == Some(false) => None,
             Some(mut n) => {
                 n.component = node.component.clone();
                 n.children = n
                     .children
                     .iter()
-                    .map(|c| expand_tree(ctx, c, depth + 1))
+                    .filter_map(|c| expand_tree(ctx, c, depth + 1))
                     .collect();
-                n
+                Some(n)
             }
-            None => node.clone(),
+            None => Some(node.clone()),
         };
     }
     let mut n = node.clone();
     n.children = node
         .children
         .iter()
-        .map(|c| expand_tree(ctx, c, depth))
+        .filter_map(|c| expand_tree(ctx, c, depth))
         .collect();
-    n
+    Some(n)
 }
 
 /// The size a node wants. `avail_w` limits hugging text and fill widths;
@@ -877,6 +906,9 @@ fn expand_instance(ctx: &mut Ctx, inst: &Node, id: &str, depth: usize) -> Option
     }
     if inst.opacity.is_some() {
         node.opacity = inst.opacity;
+    }
+    if inst.visible.is_some() {
+        node.visible = inst.visible;
     }
     if let Some(a) = &inst.a11y {
         node.a11y = Some(a.clone());

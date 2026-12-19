@@ -162,4 +162,13 @@ mod tests {
         assert_eq!(set.dimension("space.md").unwrap(), 16.0);
         assert_eq!(skipped.len(), 1, "{skipped:?}");
     }
+
+    #[test]
+    fn tailwind_breakpoints_become_breakpoint_tokens() {
+        let (doc, _) = css_to_dtcg("@theme { --breakpoint-md: 48rem; --breakpoint-lg: 1024px; }");
+        let mut set = TokenSet::default();
+        set.add_document(&doc, Path::new("tw.css")).unwrap();
+        assert_eq!(set.dimension("breakpoint.md").unwrap(), 768.0);
+        assert_eq!(set.dimension("breakpoint.lg").unwrap(), 1024.0);
+    }
 }

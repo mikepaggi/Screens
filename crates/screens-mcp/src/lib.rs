@@ -25,7 +25,8 @@ the project may reject raw values. Prefer auto layout frames (`layout`) with `wi
 positions, and reuse components (`type: \"instance\"`) from screens_project instead of redrawing them.
 Every edit is validated; an edit that adds errors (including accessibility failures such as low contrast, missing \
 image labels or unnamed buttons) is rolled back and the errors are returned. Fix them and retry.
-Use screens_render to see your result, and screens_a11y to hear what VoiceOver would read.";
+Use screens_render to see your result, and screens_a11y to hear what VoiceOver would read.
+Breakpoints come from the design system (screens_project lists them). A screen's base design is its narrowest layout; pass `breakpoint` to the read and edit tools to work on a wider one. Edits at a breakpoint are stored as overrides that apply from that breakpoint up (mobile-first, like CSS min-width), so change only what differs there, such as `layout.direction`, sizes, or `visible` to show and hide layers.";
 
 pub struct Server {
     session: Session,
@@ -42,7 +43,7 @@ fn tool(
         "name": name,
         "description": description,
         "inputSchema": { "type": "object", "properties": properties, "required": required, "additionalProperties": false },
-        "annotations": { "readOnlyHint": read_only, "destructiveHint": !read_only && name == "screens_remove_node", "idempotentHint": read_only },
+        "annotations": { "readOnlyHint": read_only, "destructiveHint": !read_only && matches!(name, "screens_remove_node" | "screens_remove_breakpoint"), "idempotentHint": read_only },
     })
 }
 
@@ -50,25 +51,27 @@ pub fn tools() -> Vec<Json> {
     let screen = json!({ "type": "string", "description": "Screen id, from screens_project" });
     let node = json!({ "type": "string", "description": "Node id. Nodes inside component instances cannot be edited directly; edit the instance." });
     let force = json!({ "type": "boolean", "description": "Keep the edit even if it adds validation errors. Avoid unless the user asked." });
+    let bp = json!({ "type": "string", "description": "Breakpoint name from screens_project (e.g. `md`). Omit for the base design." });
+    let bp_edit = json!({ "type": "string", "description": "Breakpoint name from screens_project. The change applies from this breakpoint up and leaves narrower layouts alone; the breakpoint is added to the screen if needed. Omit to edit the base design, which every breakpoint inherits." });
     vec![
         tool(
             "screens_project",
-            "Overview of the project: screens, components with their typed props and code bindings (React, SwiftUI...), and the rules enforced. Start here.",
+            "Overview of the project: the design system's breakpoints, screens and the breakpoints each one uses, components with their typed props and code bindings (React, SwiftUI...). Start here.",
             json!({}),
             &[],
             true,
         ),
         tool(
             "screens_get_screen",
-            "The editable JSON document of a screen, exactly as stored, plus its current diagnostics. Edit with the other tools, or send a full revised document to screens_write_screen.",
+            "The editable JSON document of a screen, exactly as stored (base design plus `breakpoints` overrides), plus its current diagnostics. Edit with the other tools, or send a full revised document to screens_write_screen.",
             json!({ "screen": screen }),
             &["screen"],
             true,
         ),
         tool(
             "screens_inspect_screen",
-            "A screen fully resolved: absolute positions and sizes after auto layout, token values, expanded component instances. Use it to check layout or to generate code.",
-            json!({ "screen": screen }),
+            "A screen fully resolved, at its base design or a breakpoint: absolute positions and sizes after auto layout, token values, expanded component instances, and the document with that breakpoint's overrides applied. Use it to check layout or to generate code.",
+            json!({ "screen": screen, "breakpoint": bp }),
             &["screen"],
             true,
         ),
@@ -96,28 +99,28 @@ pub fn tools() -> Vec<Json> {
         tool(
             "screens_a11y",
             "What a screen reader announces on a screen, in reading order, plus accessibility problems (contrast, labels, target sizes, headings).",
-            json!({ "screen": screen }),
+            json!({ "screen": screen, "breakpoint": bp }),
             &["screen"],
             true,
         ),
         tool(
             "screens_render",
             "Render a screen to a PNG image so you can see it.",
-            json!({ "screen": screen, "scale": { "type": "number", "description": "Pixel density, default 1", "minimum": 0.25, "maximum": 3 } }),
+            json!({ "screen": screen, "breakpoint": bp, "scale": { "type": "number", "description": "Pixel density, default 1", "minimum": 0.25, "maximum": 3 } }),
             &["screen"],
             true,
         ),
         tool(
             "screens_set",
-            "Set one field of a node, e.g. `fill`, `text`, `width` (number, `hug` or `fill`), `layout.gap`, `style.color`, `a11y.label`. Dotted paths set nested fields; null removes the field.",
-            json!({ "screen": screen, "node": node, "field": { "type": "string" }, "value": { "description": "Any JSON value, or null to remove" }, "force": force }),
+            "Set one field of a node, e.g. `fill`, `text`, `width` (number, `hug` or `fill`), `layout.gap`, `style.color`, `a11y.label`. Dotted paths set nested fields; null removes the field (at a breakpoint, null removes the override so the field is inherited again).",
+            json!({ "screen": screen, "node": node, "field": { "type": "string" }, "value": { "description": "Any JSON value, or null to remove" }, "breakpoint": bp_edit, "force": force }),
             &["screen", "node", "field", "value"],
             false,
         ),
         tool(
             "screens_move",
             "Move a node by a number of points. Fails for nodes placed by auto layout; reorder those or set `absolute: true`.",
-            json!({ "screen": screen, "node": node, "dx": { "type": "number" }, "dy": { "type": "number" }, "force": force }),
+            json!({ "screen": screen, "node": node, "dx": { "type": "number" }, "dy": { "type": "number" }, "breakpoint": bp_edit, "force": force }),
             &["screen", "node", "dx", "dy"],
             false,
         ),
@@ -129,6 +132,7 @@ pub fn tools() -> Vec<Json> {
                 "node": { "type": "object", "description": "Node JSON, e.g. {\"id\":\"cta\",\"type\":\"instance\",\"component\":\"button\",\"width\":\"fill\",\"props\":{\"label\":\"Continue\"}}" },
                 "parent": { "type": "string", "description": "Frame id to insert into; omit for the screen's top level" },
                 "index": { "type": "integer", "minimum": 0, "description": "Position among siblings; omit to append" },
+                "breakpoint": { "type": "string", "description": "Show the node only from this breakpoint up (it is added hidden to the base design). Omit to add it everywhere." },
                 "force": force
             }),
             &["screen", "node"],
@@ -136,8 +140,8 @@ pub fn tools() -> Vec<Json> {
         ),
         tool(
             "screens_remove_node",
-            "Delete a node and everything inside it.",
-            json!({ "screen": screen, "node": node, "force": force }),
+            "Delete a node and everything inside it. With `breakpoint`, hide it from that breakpoint up instead (`visible: false`).",
+            json!({ "screen": screen, "node": node, "breakpoint": { "type": "string", "description": "Hide instead of delete, from this breakpoint up" }, "force": force }),
             &["screen", "node"],
             false,
         ),
@@ -146,6 +150,26 @@ pub fn tools() -> Vec<Json> {
             "Create a new screen or replace one, from a full screen document (format, id, name, width, height, fill, children).",
             json!({ "document": { "type": "object" }, "force": force }),
             &["document"],
+            false,
+        ),
+        tool(
+            "screens_add_breakpoint",
+            "Add one of the design system's breakpoints to a screen, or change its frame size. The frame defaults to the breakpoint's minimum width and the base design's height.",
+            json!({
+                "screen": screen,
+                "name": { "type": "string", "description": "Breakpoint name from screens_project" },
+                "width": { "type": "number", "exclusiveMinimum": 0 },
+                "height": { "type": "number", "exclusiveMinimum": 0 },
+                "force": force
+            }),
+            &["screen", "name"],
+            false,
+        ),
+        tool(
+            "screens_remove_breakpoint",
+            "Remove a breakpoint and all of its overrides from a screen.",
+            json!({ "screen": screen, "name": { "type": "string" }, "force": force }),
+            &["screen", "name"],
             false,
         ),
     ]
@@ -254,6 +278,8 @@ impl Server {
             "screens_add_node" => "add_node",
             "screens_remove_node" => "remove_node",
             "screens_write_screen" => "write_screen",
+            "screens_add_breakpoint" => "add_breakpoint",
+            "screens_remove_breakpoint" => "remove_breakpoint",
             other => return error_result(format!("Unknown tool `{other}`")),
         };
         let Some(obj) = args.as_object_mut() else {

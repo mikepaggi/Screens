@@ -14,6 +14,9 @@ pub struct Diagnostic {
     pub file: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub node: Option<String>,
+    /// The screen breakpoint the problem shows up at, when it is not the base design.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub breakpoint: Option<String>,
 }
 
 impl Diagnostic {
@@ -24,6 +27,7 @@ impl Diagnostic {
             message: message.into(),
             file: None,
             node: None,
+            breakpoint: None,
         }
     }
 
@@ -50,6 +54,11 @@ impl Diagnostic {
         self.node = Some(node.into());
         self
     }
+
+    pub fn at_breakpoint(mut self, breakpoint: impl Into<String>) -> Self {
+        self.breakpoint = Some(breakpoint.into());
+        self
+    }
 }
 
 impl fmt::Display for Diagnostic {
@@ -64,6 +73,9 @@ impl fmt::Display for Diagnostic {
         }
         if let Some(node) = &self.node {
             write!(f, " #{node}")?;
+        }
+        if let Some(bp) = &self.breakpoint {
+            write!(f, " @{bp}")?;
         }
         write!(f, ": {}", self.message)
     }

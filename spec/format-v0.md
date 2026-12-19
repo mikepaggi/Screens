@@ -1,6 +1,6 @@
 # Screens format v0
 
-Status: draft, December 2026 (v0.1 adds auto layout). Format id: `screens/0`.
+Status: draft, December 2026 (v0.1 adds auto layout, v0.2 breakpoints). Format id: `screens/0`.
 
 A Screens project is a folder of JSON files that people, agents and code all
 read the same way. It is designed to sit inside an app's repository, next to the
@@ -41,6 +41,7 @@ JSON Schemas: [`schema/manifest.schema.json`](schema/manifest.schema.json),
 | `name` | string | Project name |
 | `tokens` | string[] | Token files to load, in order. Default: every `tokens/*.tokens.json` |
 | `codeRoot` | string | App source folder relative to the project, e.g. `".."`. Used to check `code.source` paths |
+| `breakpoints` | string | Token group that holds the design system's breakpoints (default `"breakpoint"`) |
 | `rules.strictTokens` | bool | Raw colors and sizes are errors (default `false`) |
 | `rules.contrastLevel` | `"AA"` \| `"AAA"` | WCAG contrast level (default `"AA"`) |
 | `rules.a11ySeverity` | `"error"` \| `"warning"` | Severity of accessibility failures (default `"error"`) |
@@ -112,6 +113,7 @@ Every node is one flat object. `type` decides which fields apply.
 | `width`, `height` | all; required for rect, ellipse, image | Points, a token, `"hug"` or `"fill"` (see Auto layout). Text and frames default to `"hug"` |
 | `fill`, `stroke`, `strokeWidth`, `radius` | frame, rect, ellipse, image | Paint. Strokes are drawn inside the bounds |
 | `opacity` | all | 0 to 1, multiplied down the tree |
+| `visible` | all | `false` leaves the node out entirely: not drawn, not laid out, not read by assistive technology (CSS `display: none`). Mostly set per breakpoint. For decorative layers that should still be drawn, use `a11y.hidden` |
 | `clip` | frame | Clip children (default `true`) |
 | `layout` | frame | Auto layout for the children (below) |
 | `children` | frame | Child nodes, painted in order |
@@ -161,6 +163,65 @@ Rules:
 - `fill` outside an auto layout parent is a warning and acts as `hug`.
 - Layout uses the same text measurement as the renderer, so the canvas, the
   CLI and agents agree on every position. `screens inspect` shows the results.
+
+## Breakpoints
+
+Breakpoints belong to the design system, so they live in its tokens: a group
+of `dimension` tokens, each giving the minimum width where a breakpoint starts.
+This is the shape Tailwind (`--breakpoint-md: 48rem`, which `screens tokens
+import` converts), Style Dictionary and most token sets already use.
+
+```json
+"breakpoint": {
+  "$type": "dimension",
+  "md": { "$value": { "value": 768, "unit": "px" }, "$description": "Tablets" },
+  "lg": { "$value": { "value": 1024, "unit": "px" }, "$description": "Desktops" }
+}
+```
+
+Set `breakpoints` in `screens.json` when the group has another name. Only
+direct children of the group are breakpoints. `screens breakpoints` lists them
+and the screens that use each.
+
+A screen's base design is its narrowest layout. `breakpoints` on a screen
+adds any of the system's breakpoints, each with a frame size and the node
+fields that change there:
+
+```json
+"breakpoints": {
+  "md": {
+    "height": 1024,
+    "overrides": {
+      "actions": { "x": 144, "width": 480, "layout": { "direction": "row" } },
+      "promo": { "visible": true }
+    }
+  },
+  "lg": { "width": 1280, "height": 800, "overrides": { "actions": { "x": 120 } } }
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `width` | Frame width to design at. Default: the breakpoint's minimum width |
+| `height` | Frame height. Default: the base design's height |
+| `overrides` | Node id to the fields that change. Nested objects (`layout`, `style`, `props`, `a11y`) merge; `null` removes a field |
+
+Rules:
+
+- **Mobile-first.** A breakpoint shows the base design with the overrides of
+  every breakpoint the screen uses whose minimum width is at or below the
+  frame width, narrowest first. This is how CSS `min-width` media queries,
+  Tailwind's `md:` prefixes and SwiftUI size classes are usually written, so
+  the design reads like the code that implements it.
+- The node tree is shared. Show or hide layers per breakpoint with `visible`;
+  `id`, `type` and `children` cannot change.
+- Every breakpoint is validated like the base design: tokens, components,
+  contrast, target sizes, headings. Problems found only at a breakpoint carry
+  its name (`"breakpoint": "lg"`, `@lg` in text output).
+- Editing tools take a breakpoint. An edit there is stored as an override;
+  setting a field to `null` at a breakpoint removes the override. Adding a
+  node at a breakpoint adds it to the base design hidden and shows it from
+  that breakpoint up; deleting one there hides it.
 
 ## Components: `components/<id>.json`
 
@@ -236,6 +297,12 @@ code see the same semantics.
 ## Diagnostics
 
 Every problem has a stable `code`, a `severity`, the `file` and the `node`.
+Breakpoint codes: `unknown-breakpoint` (not in the design system),
+`breakpoint-node` (override for a node that does not exist), `breakpoint-field`
+(`id`, `type` or `children` overridden), `breakpoint-token` (a breakpoint token
+that is not a dimension), and the warnings `breakpoint-width` (frame narrower
+than where the breakpoint starts) and `breakpoint-base` (base design as wide
+as a breakpoint it uses).
 Other codes: `layout`, `parse`, `format-version`, `file-name`, `duplicate-id`, `bad-id`,
 `missing-field`, `children`, `bad-value`, `bad-field`, `token`, `token-file`,
 `raw-value`, `unknown-component`, `unknown-prop`, `missing-prop`, `bad-prop`,

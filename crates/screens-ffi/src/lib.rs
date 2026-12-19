@@ -89,17 +89,20 @@ pub unsafe extern "C" fn screens_string_free(s: *mut c_char) {
 #[cfg(all(target_os = "macos", feature = "metal"))]
 pub use screens_render::metal::ViewTransform;
 
-/// Draws a screen into a Metal texture. Returns false if it could not draw.
+/// Draws a screen, at a breakpoint when `breakpoint` is not NULL, into a Metal
+/// texture. Returns false if it could not draw.
 ///
 /// # Safety
 /// `device`, `queue` and `texture` must be valid Metal objects; the texture
-/// must be BGRA8 and `width` x `height` pixels.
+/// must be BGRA8 and `width` x `height` pixels. `breakpoint` is NULL or a
+/// NUL-terminated string.
 #[cfg(all(target_os = "macos", feature = "metal"))]
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn screens_render_metal(
     handle: *mut ScreensHandle,
     screen: *const c_char,
+    breakpoint: *const c_char,
     device: *mut std::ffi::c_void,
     queue: *mut std::ffi::c_void,
     texture: *mut std::ffi::c_void,
@@ -112,13 +115,18 @@ pub unsafe extern "C" fn screens_render_metal(
     let screen = unsafe { CStr::from_ptr(screen) }
         .to_string_lossy()
         .into_owned();
+    let breakpoint = (!breakpoint.is_null()).then(|| {
+        unsafe { CStr::from_ptr(breakpoint) }
+            .to_string_lossy()
+            .into_owned()
+    });
     if handle.metal.is_none() {
         handle.metal = unsafe { screens_render::metal::MetalRenderer::new(device, queue) };
     }
     let Some(metal) = handle.metal.as_mut() else {
         return false;
     };
-    let Ok((resolved, _)) = handle.session.resolve(&screen) else {
+    let Ok((resolved, _)) = handle.session.resolve(&screen, breakpoint.as_deref()) else {
         return false;
     };
     let list = screens_core::display::display_list(&resolved);

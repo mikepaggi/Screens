@@ -5,6 +5,11 @@ struct ContentView: View {
     let canvas: CanvasRef
     @AppStorage("showInspector") private var showInspector = true
 
+    private var subtitle: String {
+        guard let name = model.reply?.screen.name else { return "" }
+        return model.breakpoint.map { "\(name) at \($0)" } ?? name
+    }
+
     var body: some View {
         NavigationSplitView {
             Sidebar(model: model)
@@ -25,8 +30,11 @@ struct ContentView: View {
             }
         }
         .navigationTitle(model.project?.name ?? "Screens")
-        .navigationSubtitle(model.reply?.screen.name ?? "")
+        .navigationSubtitle(subtitle)
         .toolbar {
+            ToolbarItem(placement: .principal) {
+                if model.reply != nil, !model.systemBreakpoints.isEmpty { BreakpointPicker(model: model) }
+            }
             ToolbarItem(placement: .primaryAction) {
                 if model.reply != nil {
                     ChecksButton(model: model) {
@@ -50,6 +58,55 @@ struct ContentView: View {
         } message: {
             Text(model.errorMessage ?? "")
         }
+    }
+}
+
+/// Switches the canvas between a screen's base design and its breakpoints,
+/// which come from the design system's tokens.
+struct BreakpointPicker: View {
+    @ObservedObject var model: DocumentModel
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Picker("Breakpoint", selection: $model.breakpoint) {
+                Text("Base").tag(String?.none)
+                    .help("Base design, \(formatted(model.currentScreen?.width ?? 0)) points wide. Every breakpoint starts from it.")
+                ForEach(model.screenBreakpoints, id: \.name) { bp in
+                    Text(bp.name).tag(Optional(bp.name))
+                        .help(help(for: bp))
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .fixedSize()
+            .accessibilityLabel("Breakpoint")
+            .accessibilityValue(model.breakpointTitle)
+
+            Menu {
+                if model.addableBreakpoints.isEmpty {
+                    Text("This screen uses every breakpoint in the design system")
+                }
+                ForEach(model.addableBreakpoints) { bp in
+                    Button("Add \(bp.name) (\(formatted(bp.minWidth)) pt and wider)") { model.addBreakpoint(bp.name) }
+                }
+                if let current = model.breakpoint {
+                    Divider()
+                    Button("Remove \(current) and Its Changes", role: .destructive) { model.removeBreakpoint(current) }
+                }
+            } label: {
+                Label("Breakpoints", systemImage: "rectangle.split.3x1")
+            }
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help("Add or remove breakpoints from the design system")
+        }
+    }
+
+    private func help(for bp: ProjectInfo.ScreenInfo.Breakpoint) -> String {
+        let system = model.systemBreakpoints.first { $0.name == bp.name }
+        var parts = ["\(bp.name): \(formatted(system?.minWidth ?? bp.width)) points and wider, shown at \(formatted(bp.width)) × \(formatted(bp.height))"]
+        if let d = system?.description { parts.append(d) }
+        return parts.joined(separator: ". ")
     }
 }
 

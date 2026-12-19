@@ -25,6 +25,7 @@ struct Inspector: View {
     }
 
     @ViewBuilder private var design: some View {
+        if model.breakpoint != nil, model.selectedComponent == nil { BreakpointSection(model: model) }
         if let component = model.selectedComponent {
             ComponentSection(component: component)
         } else if let node = model.selectedNode, let source = model.sources[node.id] {
@@ -76,7 +77,7 @@ struct Inspector: View {
                                 .accessibilityLabel(d.isError ? "Error" : "Warning")
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(d.message)
-                                Text([d.code, d.node].compactMap { $0 }.joined(separator: " · "))
+                                Text([d.code, d.node, d.breakpoint.map { "at \($0)" }].compactMap { $0 }.joined(separator: " · "))
                                     .font(.caption).foregroundStyle(.secondary)
                             }
                         }
@@ -85,6 +86,38 @@ struct Inspector: View {
                 }
             } else {
                 Label("No problems", systemImage: "checkmark.seal").foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+/// What editing at a breakpoint means, what it changes on the selection, and
+/// the layers it hides (which the canvas cannot show).
+private struct BreakpointSection: View {
+    @ObservedObject var model: DocumentModel
+
+    private var minWidth: Double {
+        model.systemBreakpoints.first { $0.name == model.breakpoint }?.minWidth ?? 0
+    }
+
+    var body: some View {
+        Section("Breakpoint \(model.breakpoint ?? "")") {
+            Label("Changes here apply from \(formatted(minWidth)) points wide and up, and leave narrower layouts alone.",
+                  systemImage: "rectangle.split.3x1")
+                .foregroundStyle(.secondary)
+            if let node = model.selection, let fields = model.reply?.overrides[node]?.object, !fields.isEmpty {
+                LabeledContent("Changed here", value: fields.keys.sorted().joined(separator: ", "))
+                Button("Reset Layer to Narrower Layout") { model.resetOverrides(on: node) }
+                    .help("Remove this breakpoint’s changes to the layer")
+            }
+            ForEach(model.hiddenHere, id: \.self) { id in
+                LabeledContent {
+                    Button("Show") { model.set("visible", nil, on: id) }
+                        .accessibilityLabel("Show \(id)")
+                } label: {
+                    Label(id, systemImage: "eye.slash")
+                }
+                .help("Hidden at this breakpoint and wider")
             }
         }
     }

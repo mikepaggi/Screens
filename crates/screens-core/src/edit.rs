@@ -2,7 +2,8 @@
 //! changes the document, writes it back in canonical form and leaves
 //! validation to the caller, so people and agents go through the same path.
 
-use crate::model::{Node, NumValue, Screen, token_ref};
+use crate::breakpoints::{self, BreakpointError, FIXED_FIELDS, system_breakpoints};
+use crate::model::{Node, NumValue, Screen, ScreenBreakpoint, token_ref};
 use crate::project::{Project, ProjectError};
 use crate::resolve::{ResolvedNode, ResolvedScreen};
 use serde_json::Value as Json;
@@ -25,6 +26,8 @@ pub enum EditError {
     },
     #[error("invalid value for `{field}`: {reason}")]
     Invalid { field: String, reason: String },
+    #[error(transparent)]
+    Breakpoint(#[from] BreakpointError),
     #[error(transparent)]
     Save(#[from] ProjectError),
 }
@@ -298,6 +301,267 @@ pub fn write_screen(project: &mut Project, screen: Screen) -> Result<(), EditErr
         },
     );
     Ok(())
+}
+
+// MARK: Breakpoints
+
+/// Adds one of the design system's breakpoints to a screen, or changes the
+/// frame size of one it has. `None` keeps the default size.
+pub fn add_breakpoint(
+    project: &mut Project,
+    screen_id: &str,
+    name: &str,
+    width: Option<f64>,
+    height: Option<f64>,
+) -> Result<(), EditError> {
+    require_in_system(project, name)?;
+    for (field, v) in [("width", width), ("height", height)] {
+        if v.is_some_and(|v| v <= 0.0) {
+            return Err(EditError::Invalid {
+                field: field.into(),
+                reason: "must be positive".into(),
+            });
+        }
+    }
+    with_screen(project, screen_id, |screen| {
+        let entry = screen.breakpoints.entry(name.to_owned()).or_default();
+        if width.is_some() {
+            entry.width = width;
+        }
+        if height.is_some() {
+            entry.height = height;
+        }
+        Ok(())
+    })
+}
+
+/// Removes a breakpoint and all its overrides from a screen.
+pub fn remove_breakpoint(
+    project: &mut Project,
+    screen_id: &str,
+    name: &str,
+) -> Result<(), EditError> {
+    with_screen(project, screen_id, |screen| {
+        screen.breakpoints.remove(name).map(|_| ()).ok_or_else(|| {
+            BreakpointError::NotOnScreen {
+                screen: screen_id.to_owned(),
+                breakpoint: name.to_owned(),
+            }
+            .into()
+        })
+    })
+}
+
+fn require_in_system(project: &Project, name: &str) -> Result<(), EditError> {
+    let (system, _) = system_breakpoints(project);
+    if system.iter().any(|b| b.name == name) {
+        Ok(())
+    } else {
+        Err(BreakpointError::NotInSystem(name.to_owned()).into())
+    }
+}
+
+/// Sets a field at a breakpoint (or on the base design for `None`). At a
+/// breakpoint the value is stored as an override that applies from that
+/// breakpoint up; `null` removes the override so the field is inherited again.
+/// Using a breakpoint the screen does not have yet adds it.
+pub fn set_field_at(
+    project: &mut Project,
+    screen_id: &str,
+    node_id: &str,
+    field: &str,
+    value: Json,
+    breakpoint: Option<&str>,
+) -> Result<(), EditError> {
+    let Some(bp) = breakpoint else {
+        return set_field(project, screen_id, node_id, field, value);
+    };
+    check_editable(node_id)?;
+    let root = field.split('.').next().unwrap_or(field);
+    if FIXED_FIELDS.contains(&root) {
+        return Err(EditError::Invalid {
+            field: field.into(),
+            reason: "cannot change at a breakpoint".into(),
+        });
+    }
+    if let Json::String(s) = &value
+        && s.starts_with('{')
+        && token_ref(s).is_none()
+    {
+        return Err(EditError::Invalid {
+            field: field.into(),
+            reason: format!("`{s}` is not a {{token}} reference"),
+        });
+    }
+    require_in_system(project, bp)?;
+    with_screen(project, screen_id, |screen| {
+        let base = find(&mut screen.children, node_id)
+            .ok_or_else(|| EditError::NoNode(node_id.to_owned()))?
+            .clone();
+        let entry = screen.breakpoints.entry(bp.to_owned()).or_default();
+        let fields = entry.overrides.entry(node_id.to_owned()).or_default();
+        set_path(fields, field, value)?;
+        prune(entry, node_id);
+        // The node must still be valid with the override applied.
+        let mut json = serde_json::to_value(&base).expect("nodes serialize");
+        if let (Some(obj), Some(fields)) = (json.as_object_mut(), entry.overrides.get(node_id)) {
+            breakpoints::merge(obj, fields);
+        }
+        serde_json::from_value::<Node>(json).map_err(|e| EditError::Invalid {
+            field: field.into(),
+            reason: e.to_string(),
+        })?;
+        Ok(())
+    })
+}
+
+/// Sets `a.b.c` inside an override map; `null` removes it.
+fn set_path(
+    fields: &mut serde_json::Map<String, Json>,
+    field: &str,
+    value: Json,
+) -> Result<(), EditError> {
+    let mut parts = field.split('.').peekable();
+    let mut target = fields;
+    while let Some(part) = parts.next() {
+        if parts.peek().is_none() {
+            if value.is_null() {
+                target.remove(part);
+            } else {
+                target.insert(part.to_owned(), value);
+            }
+            return Ok(());
+        }
+        let entry = target
+            .entry(part.to_owned())
+            .or_insert_with(|| Json::Object(Default::default()));
+        if !entry.is_object() {
+            // A whole-value override (e.g. `padding: 8`) becomes per-field.
+            *entry = Json::Object(Default::default());
+        }
+        target = entry.as_object_mut().unwrap();
+    }
+    Ok(())
+}
+
+/// Drops empty objects left behind by removed overrides.
+fn prune(entry: &mut ScreenBreakpoint, node_id: &str) {
+    fn empty_out(obj: &mut serde_json::Map<String, Json>) {
+        obj.retain(|_, v| {
+            if let Json::Object(inner) = v {
+                empty_out(inner);
+                !inner.is_empty()
+            } else {
+                true
+            }
+        });
+    }
+    if let Some(fields) = entry.overrides.get_mut(node_id) {
+        empty_out(fields);
+        if fields.is_empty() {
+            entry.overrides.remove(node_id);
+        }
+    }
+}
+
+/// Moves a node at a breakpoint by storing its new position as an override.
+pub fn move_node_at(
+    project: &mut Project,
+    screen_id: &str,
+    node_id: &str,
+    dx: f64,
+    dy: f64,
+    breakpoint: Option<&str>,
+) -> Result<(), EditError> {
+    let Some(bp) = breakpoint else {
+        return move_node(project, screen_id, node_id, dx, dy);
+    };
+    check_editable(node_id)?;
+    require_in_system(project, bp)?;
+    // Where the node is at this breakpoint, even if the screen does not use it yet.
+    let mut probe = project.clone();
+    probe
+        .screens
+        .get_mut(screen_id)
+        .ok_or_else(|| EditError::NoScreen(screen_id.to_owned()))?
+        .doc
+        .breakpoints
+        .entry(bp.to_owned())
+        .or_default();
+    let (at, _) = breakpoints::screen_at(&probe, screen_id, Some(bp))?;
+    let mut children = at.screen.children;
+    match placed_by_layout(&children, node_id, false) {
+        None => return Err(EditError::NoNode(node_id.to_owned())),
+        Some(true) => return Err(EditError::InLayout(node_id.to_owned())),
+        Some(false) => {}
+    }
+    let node = find(&mut children, node_id).unwrap();
+    for (field, current, delta) in [("x", &node.x, dx), ("y", &node.y, dy)] {
+        if delta == 0.0 {
+            continue;
+        }
+        let current = match current {
+            None => 0.0,
+            Some(NumValue::Num(v)) => *v,
+            Some(NumValue::Ref(r)) => {
+                return Err(EditError::NotNumeric {
+                    node: node_id.to_owned(),
+                    field: field.into(),
+                    value: r.clone(),
+                });
+            }
+        };
+        let value = Json::from((current + delta).round());
+        set_field_at(project, screen_id, node_id, field, value, Some(bp))?;
+    }
+    Ok(())
+}
+
+/// Inserts a node. At a breakpoint, the node is added to the base design
+/// hidden, and shown from that breakpoint up.
+pub fn insert_node_at(
+    project: &mut Project,
+    screen_id: &str,
+    parent: Option<&str>,
+    index: Option<usize>,
+    mut node: Node,
+    breakpoint: Option<&str>,
+) -> Result<(), EditError> {
+    let Some(bp) = breakpoint else {
+        return insert_node(project, screen_id, parent, index, node);
+    };
+    require_in_system(project, bp)?;
+    let id = node.id.clone();
+    node.visible = Some(false);
+    insert_node(project, screen_id, parent, index, node)?;
+    set_field_at(
+        project,
+        screen_id,
+        &id,
+        "visible",
+        Json::Bool(true),
+        Some(bp),
+    )
+}
+
+/// Removes a node, or at a breakpoint hides it from that breakpoint up.
+pub fn remove_node_at(
+    project: &mut Project,
+    screen_id: &str,
+    node_id: &str,
+    breakpoint: Option<&str>,
+) -> Result<(), EditError> {
+    match breakpoint {
+        None => remove_node(project, screen_id, node_id),
+        Some(bp) => set_field_at(
+            project,
+            screen_id,
+            node_id,
+            "visible",
+            Json::Bool(false),
+            Some(bp),
+        ),
+    }
 }
 
 #[cfg(test)]

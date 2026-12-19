@@ -260,6 +260,9 @@ pub fn check_screen(screen: &ResolvedScreen, rules: &Rules) -> Vec<Diagnostic> {
         last = level;
     }
 
+    for d in &mut diags {
+        d.breakpoint.clone_from(&screen.breakpoint);
+    }
     diags.sort_by_key(|d| std::cmp::Reverse(d.severity));
     diags
 }

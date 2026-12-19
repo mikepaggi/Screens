@@ -24,6 +24,13 @@
         "null"
       ]
     },
+    "breakpoints": {
+      "description": "Token group that holds the design system's breakpoints, as `dimension`\ntokens giving each one's minimum width. Default `\"breakpoint\"`.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "rules": {
       "$ref": "#/$defs/Rules",
       "default": {

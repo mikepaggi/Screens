@@ -3,10 +3,11 @@
 //! agent goes through.
 
 use crate::a11y;
+use crate::breakpoints;
 use crate::diagnostic::Diagnostic;
 use crate::model::*;
 use crate::project::Project;
-use crate::resolve::{EstimateMeasurer, TextMeasurer, resolve_screen_with};
+use crate::resolve::{EstimateMeasurer, TextMeasurer, resolve_screen_at, resolve_screen_with};
 use std::collections::HashSet;
 
 /// Validates with estimated text metrics. Pass a renderer's measurer to
@@ -60,7 +61,45 @@ pub fn validate_screen_with(
         diags.extend(resolve_diags);
         diags.extend(a11y::check_screen(&resolved, &project.manifest.rules));
     }
+    diags.extend(breakpoints::check_screen(project, screen, file));
+
+    // Each breakpoint is a layout of its own: check it the same way, and
+    // report only what the base design does not already show.
+    let rules = &project.manifest.rules;
+    let base: Vec<Diagnostic> = diags.clone();
+    for name in screen.breakpoints.keys() {
+        let Ok((resolved, resolve_diags)) =
+            resolve_screen_at(project, screen_id, Some(name), measurer)
+        else {
+            continue; // not in the design system; reported above
+        };
+        let mut found = Vec::new();
+        if let Ok((at, _)) = breakpoints::screen_at(project, screen_id, Some(name)) {
+            let mut ids = HashSet::new();
+            for n in &at.screen.children {
+                check_node(n, false, file, &mut ids, &mut found);
+            }
+        }
+        found.extend(resolve_diags);
+        found.extend(a11y::check_screen(&resolved, rules));
+        for mut d in found {
+            if base.iter().any(|b| same_problem(b, &d)) {
+                continue;
+            }
+            d.breakpoint.get_or_insert_with(|| name.clone());
+            diags.push(d);
+        }
+    }
     dedupe(diags)
+}
+
+/// The same problem, wherever it was found.
+fn same_problem(a: &Diagnostic, b: &Diagnostic) -> bool {
+    a.severity == b.severity
+        && a.code == b.code
+        && a.message == b.message
+        && a.file == b.file
+        && a.node == b.node
 }
 
 pub fn validate_component(project: &Project, id: &str) -> Vec<Diagnostic> {

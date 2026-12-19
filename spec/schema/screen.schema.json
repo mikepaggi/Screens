@@ -53,6 +53,13 @@
       "items": {
         "$ref": "#/$defs/Node"
       }
+    },
+    "breakpoints": {
+      "description": "How the screen changes at the design system's breakpoints, keyed by\nbreakpoint name. The base design above is the narrowest layout; each\nbreakpoint layers its overrides on top, mobile-first like CSS\n`min-width` media queries.",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/ScreenBreakpoint"
+      }
     }
   },
   "additionalProperties": false,
@@ -198,6 +205,13 @@
             "null"
           ],
           "format": "double"
+        },
+        "visible": {
+          "description": "`false` leaves the node out entirely: not drawn, not laid out, not read\nby assistive technology (CSS `display: none`). Usually set per breakpoint.",
+          "type": [
+            "boolean",
+            "null"
+          ]
         },
         "clip": {
           "description": "Frames clip their children to their bounds unless this is false.",
@@ -591,6 +605,37 @@
         "group",
         "none"
       ]
+    },
+    "ScreenBreakpoint": {
+      "description": "One breakpoint of a screen.",
+      "type": "object",
+      "properties": {
+        "width": {
+          "description": "Frame width to design at. Defaults to the breakpoint's minimum width.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "height": {
+          "description": "Frame height. Defaults to the base screen's height.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "overrides": {
+          "description": "Node fields that change from this breakpoint up. Nested objects such as\n`layout`, `style`, `props` and `a11y` merge; `null` removes a field.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        }
+      },
+      "additionalProperties": false
     }
   }
 }

@@ -253,5 +253,23 @@
         "lineHeight": 1.4
       }
     }
+  },
+  "breakpoint": {
+    "$type": "dimension",
+    "$description": "Minimum widths where layouts change, mobile-first (CSS min-width).",
+    "md": {
+      "$value": {
+        "value": 768,
+        "unit": "px"
+      },
+      "$description": "Tablets and narrow windows"
+    },
+    "lg": {
+      "$value": {
+        "value": 1024,
+        "unit": "px"
+      },
+      "$description": "Laptops and desktops"
+    }
   }
 }
