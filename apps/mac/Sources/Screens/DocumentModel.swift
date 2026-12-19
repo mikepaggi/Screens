@@ -240,6 +240,20 @@ final class DocumentModel: ObservableObject {
     var errors: Int { reply?.diagnostics.filter(\.isError).count ?? 0 }
     var warnings: Int { (reply?.diagnostics.count ?? 0) - errors }
 
+    /// "All checks pass", or e.g. "2 errors, 1 warning".
+    var checksSummary: String {
+        var parts: [String] = []
+        if errors > 0 { parts.append("\(errors) error\(errors == 1 ? "" : "s")") }
+        if warnings > 0 { parts.append("\(warnings) warning\(warnings == 1 ? "" : "s")") }
+        return parts.isEmpty ? "All checks pass" : parts.joined(separator: ", ")
+    }
+
+    /// The Checks tab's label: its count when anything needs a look.
+    var checksTabTitle: String {
+        let count = errors + warnings
+        return count == 0 ? InspectorTab.checks.rawValue : "\(InspectorTab.checks.rawValue) · \(count)"
+    }
+
     func open(_ url: URL) {
         do {
             let core = try Core(path: url)

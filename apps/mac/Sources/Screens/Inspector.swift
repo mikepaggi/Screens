@@ -15,7 +15,10 @@ struct Inspector: View {
         }
         .formStyle(.grouped)
         .safeAreaBar(edge: .top) {
-            NeutralTabs(label: "Inspector", tabs: InspectorTab.allCases, title: \.rawValue, selection: $model.inspectorTab)
+            NeutralTabs(label: "Inspector", tabs: InspectorTab.allCases,
+                        title: { $0 == .checks ? model.checksTabTitle : $0.rawValue },
+                        help: { $0 == .checks ? "Checks: \(model.checksSummary)" : nil },
+                        selection: $model.inspectorTab)
             .padding(.horizontal, 12)
             .padding(.bottom, 8)
         }

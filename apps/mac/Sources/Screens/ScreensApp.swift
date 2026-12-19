@@ -41,6 +41,12 @@ struct ScreensApp: App {
             CommandGroup(after: .toolbar) {
                 Button(showInspector ? "Hide Inspector" : "Show Inspector") { showInspector.toggle() }
                     .keyboardShortcut("i", modifiers: [.command, .option])
+                Button("Show Checks") {
+                    showInspector = true
+                    model.inspectorTab = .checks
+                }
+                .keyboardShortcut("c", modifiers: [.command, .option])
+                .disabled(model.reply == nil)
                 Divider()
                 Button("Zoom In") { canvas.view?.zoom(by: 1.25) }.keyboardShortcut("=")
                 Button("Zoom Out") { canvas.view?.zoom(by: 0.8) }.keyboardShortcut("-")
