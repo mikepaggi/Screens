@@ -1,0 +1,148 @@
+import AppKit
+
+/// Edits a text layer in place on the canvas: a native text view over the
+/// layer (transparent, see `init`), so the cursor, selection, input methods and VoiceOver work as in
+/// any Mac text field. Each keystroke previews on the canvas (auto layout
+/// reflows around it); Return, Escape or clicking away saves it as one undo
+/// step. Option-Return adds a line break.
+final class CanvasTextEditor: NSTextView, NSTextViewDelegate {
+    let nodeID: String
+    private let original: String
+    /// Called once with the final text, or nil when nothing changed.
+    var onFinish: ((String?) -> Void)?
+    var onChange: ((String) -> Void)?
+    private var finished = false
+
+    /// True when the layer wraps at its width; otherwise the editor grows
+    /// sideways instead of wrapping, so no character hides on a second line.
+    let wraps: Bool
+
+    init(nodeID: String, text: String, name: String, style: TextInfo?, zoom: CGFloat) {
+        self.nodeID = nodeID
+        original = text
+        wraps = style?.wrap ?? false
+        let storage = NSTextStorage()
+        let layout = NSLayoutManager()
+        storage.addLayoutManager(layout)
+        let container = NSTextContainer(size: NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude))
+        container.widthTracksTextView = wraps
+        container.lineFragmentPadding = 0
+        layout.addTextContainer(container)
+        super.init(frame: .zero, textContainer: container)
+        string = text
+        isRichText = false
+        isHorizontallyResizable = !wraps
+        // Match the canvas's font, size, weight, line height and alignment so
+        // the caret and selection land on the glyphs the canvas draws.
+        let size = CGFloat(style?.fontSize ?? 16) * zoom
+        let editorFont = Self.font(family: style?.fontFamily, weight: style?.fontWeight, size: size)
+        font = editorFont
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.alignment = switch style?.align ?? "start" {
+        case "center": .center
+        case "end": .right
+        default: .left
+        }
+        if let lineHeight = style?.lineHeight {
+            paragraph.minimumLineHeight = size * CGFloat(lineHeight)
+            paragraph.maximumLineHeight = size * CGFloat(lineHeight)
+        }
+        defaultParagraphStyle = paragraph
+        textStorage?.addAttribute(.paragraphStyle, value: paragraph, range: NSRange(location: 0, length: (text as NSString).length))
+        typingAttributes[.paragraphStyle] = paragraph
+        alignment = paragraph.alignment
+        allowsUndo = true
+        isVerticallyResizable = false
+        // Transparent, with invisible glyphs: the canvas already redraws the
+        // layer with each keystroke (in its real font, color and size), so
+        // the editor only adds the caret and the selection on top of it and
+        // never hides what is behind the text.
+        drawsBackground = false
+        backgroundColor = .clear
+        textColor = .clear
+        insertionPointColor = .controlAccentColor
+        selectedTextAttributes = [
+            .backgroundColor: NSColor.controlAccentColor.withAlphaComponent(0.3),
+            .foregroundColor: NSColor.clear,
+        ]
+        textContainerInset = NSSize(width: 0, height: 0)
+        focusRingType = .exterior
+        wantsLayer = true
+        layer?.borderWidth = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast ? 2 : 1
+        layer?.borderColor = NSColor.controlAccentColor.cgColor
+        delegate = self
+        setAccessibilityLabel("Text of \(name)")
+        selectAll(nil)
+    }
+
+    /// The installed family when there is one, else the system font, at the
+    /// CSS weight (100–900) the layer uses.
+    static func font(family: String?, weight: Double?, size: CGFloat) -> NSFont {
+        let cssWeight = weight ?? 400
+        let nsWeight: NSFont.Weight = switch cssWeight {
+        case ..<150: .ultraLight
+        case ..<250: .thin
+        case ..<350: .light
+        case ..<450: .regular
+        case ..<550: .medium
+        case ..<650: .semibold
+        case ..<750: .bold
+        case ..<850: .heavy
+        default: .black
+        }
+        if let family, NSFontManager.shared.availableFontFamilies.contains(family) {
+            let descriptor = NSFontDescriptor(fontAttributes: [
+                .family: family,
+                .traits: [NSFontDescriptor.TraitKey.weight: nsWeight],
+            ])
+            if let font = NSFont(descriptor: descriptor, size: size) { return font }
+        }
+        return .systemFont(ofSize: size, weight: nsWeight)
+    }
+
+    /// Width the text needs on one line, plus room for the caret.
+    var neededWidth: CGFloat {
+        let attributes: [NSAttributedString.Key: Any] = [.font: font ?? NSFont.systemFont(ofSize: 16)]
+        let widest = string.components(separatedBy: "\n")
+            .map { ($0 as NSString).size(withAttributes: attributes).width }
+            .max() ?? 0
+        return ceil(widest) + 2
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    override init(frame frameRect: NSRect, textContainer container: NSTextContainer?) {
+        nodeID = ""
+        original = ""
+        wraps = true
+        super.init(frame: frameRect, textContainer: container)
+    }
+
+    func textDidChange(_ notification: Notification) { onChange?(string) }
+
+    func textView(_ textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        switch selector {
+        case #selector(insertNewline(_:)), #selector(cancelOperation(_:)):
+            finish()
+            return true
+        case #selector(insertNewlineIgnoringFieldEditor(_:)):
+            insertText("\n", replacementRange: selectedRange())
+            return true
+        default:
+            return false
+        }
+    }
+
+    override func resignFirstResponder() -> Bool {
+        let ok = super.resignFirstResponder()
+        if ok { DispatchQueue.main.async { [weak self] in self?.finish() } }
+        return ok
+    }
+
+    /// Ends editing once, whichever way it ends.
+    func finish() {
+        guard !finished else { return }
+        finished = true
+        onFinish?(string == original ? nil : string)
+    }
+}
