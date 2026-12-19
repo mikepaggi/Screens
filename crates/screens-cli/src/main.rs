@@ -16,6 +16,7 @@ use screens_render::{RenderOptions, Renderer, SkiaRasterRenderer};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+mod bench;
 mod template;
 
 #[derive(Parser)]
@@ -68,13 +69,30 @@ enum Command {
     },
     /// List the design system's breakpoints and the screens that use each.
     Breakpoints,
-    /// List screens and components.
-    List,
     /// Review comments left on screens, open ones unless --all.
     Comments {
         /// Include resolved comments.
         #[arg(long)]
         all: bool,
+    },
+    /// List screens and components.
+    List,
+    /// Time loading, layout, validation and rendering on a large generated
+    /// project (ignores -C). Use a release build for real numbers.
+    Bench {
+        /// Generated screens, on top of the starter's.
+        #[arg(long, default_value_t = 20)]
+        screens: usize,
+        /// Layers per generated screen.
+        #[arg(long, default_value_t = 200)]
+        layers: usize,
+        /// Runs per stage; the median is reported.
+        #[arg(long, default_value_t = 5)]
+        iterations: usize,
+        /// JSON file of per-stage budgets in ms (`load_ms`, `layout_ms`,
+        /// `validate_ms`, `render_ms`); exits with failure when one is exceeded.
+        #[arg(long)]
+        budget: Option<PathBuf>,
     },
     /// Design tokens.
     Tokens {
@@ -316,6 +334,49 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 eprintln!("{d}");
             }
             Ok(ExitCode::SUCCESS)
+        }
+        Command::Bench {
+            screens,
+            layers,
+            iterations,
+            budget,
+        } => {
+            let dir = std::env::temp_dir().join(format!("screens-bench-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir)?;
+            let results = bench::generate(&dir, *screens, *layers)
+                .and_then(|_| bench::run(&dir, *screens, *layers, *iterations));
+            let _ = std::fs::remove_dir_all(&dir);
+            let results = results?;
+            let over = match budget {
+                Some(path) => {
+                    let budgets: serde_json::Value = serde_json::from_str(
+                        &std::fs::read_to_string(path)
+                            .with_context(|| format!("reading {}", path.display()))?,
+                    )?;
+                    bench::over_budget(&results, &budgets)
+                }
+                None => Vec::new(),
+            };
+            if cli.json {
+                print_json(&serde_json::json!({ "results": results, "overBudget": over }));
+            } else {
+                println!(
+                    "{} generated screens x {} layers (+ starter), median of {}:",
+                    results.screens, results.layers_per_screen, results.iterations
+                );
+                for (name, ms) in results.stages() {
+                    println!("  {:<12} {ms:>9.1} ms", name.trim_end_matches("_ms"));
+                }
+                for o in &over {
+                    eprintln!("{o}");
+                }
+            }
+            Ok(if over.is_empty() {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::FAILURE
+            })
         }
         Command::Comments { all } => {
             let project = open(cli)?;

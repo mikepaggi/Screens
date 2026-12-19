@@ -7,14 +7,14 @@ import SwiftUI
 /// keyboard navigation work in them as in any Mac app.
 enum LayerAction: CaseIterable {
     case cut, copy, paste, duplicate, delete
-    case group, ungroup, addAutoLayout
+    case group, ungroup, addAutoLayout, createComponent
     case bringToFront, bringForward, sendBackward, sendToBack
     case rename
 
     /// Menu sections, separated by dividers.
     static let sections: [[LayerAction]] = [
         [.cut, .copy, .paste, .duplicate, .delete],
-        [.group, .ungroup, .addAutoLayout],
+        [.group, .ungroup, .addAutoLayout, .createComponent],
         [.bringToFront, .bringForward, .sendBackward, .sendToBack],
         [.rename],
     ]
@@ -29,6 +29,7 @@ enum LayerAction: CaseIterable {
         case .group: "Group"
         case .ungroup: "Ungroup"
         case .addAutoLayout: "Add Auto Layout"
+        case .createComponent: "Create Component…"
         case .bringToFront: "Bring to Front"
         case .bringForward: "Bring Forward"
         case .sendBackward: "Send Backward"
@@ -48,6 +49,7 @@ enum LayerAction: CaseIterable {
         case .group: ("g", .command)
         case .ungroup: ("g", [.command, .shift])
         case .addAutoLayout: ("a", [.command, .option])
+        case .createComponent: ("k", [.command, .option])
         case .bringToFront: ("]", [.command, .option])
         case .bringForward: ("]", .command)
         case .sendBackward: ("[", .command)
@@ -78,6 +80,7 @@ enum LayerAction: CaseIterable {
         switch self {
         case .ungroup: return model.isGroup(id)
         case .addAutoLayout: return !(model.isFrame(id) && model.sources[id]?["layout"] != nil)
+        case .createComponent: return model.sources[id]?["type"]?.string != "instance"
         case .bringToFront, .bringForward: return position.map { $0.index < $0.count - 1 } ?? false
         case .sendBackward, .sendToBack: return position.map { $0.index > 0 } ?? false
         default: return true
@@ -97,6 +100,7 @@ enum LayerAction: CaseIterable {
         case .group: model.group(id)
         case .ungroup: model.ungroup(id)
         case .addAutoLayout: model.addAutoLayout(id)
+        case .createComponent: model.componentizing = id
         case .bringToFront: model.reorder(id, to: (position?.count ?? 1) - 1, "Brought to front")
         case .bringForward: model.reorder(id, to: (position?.index ?? 0) + 1, "Brought forward")
         case .sendBackward: model.reorder(id, to: max((position?.index ?? 0) - 1, 0), "Sent backward")
