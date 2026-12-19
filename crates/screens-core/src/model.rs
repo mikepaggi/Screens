@@ -51,8 +51,46 @@ pub struct Manifest {
     /// tokens giving each one's minimum width. Default `"breakpoint"`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub breakpoints: Option<String>,
+    /// How the project looks in a design tool, apart from its screens.
+    #[serde(default, skip_serializing_if = "Canvas::is_default")]
+    pub canvas: Canvas,
     #[serde(default)]
     pub rules: Rules,
+}
+
+/// The area around the screens in a design tool. Each person's app settings
+/// give the default; a project sets these only to override it for everyone.
+#[derive(Serialize, Deserialize, JsonSchema, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase", default, deny_unknown_fields)]
+pub struct Canvas {
+    /// Background color behind the screens in light appearance, as any CSS
+    /// color, e.g. `"#f5f5f7"`. Also used in dark appearance unless
+    /// `backgroundDark` is set. Unset follows each person's app setting.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub background: Option<String>,
+    /// Background color in dark appearance. Unset uses `background`, or the
+    /// app's setting when that is unset too.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub background_dark: Option<String>,
+}
+
+impl Canvas {
+    /// The color set for an appearance, falling back from dark to light.
+    pub fn background_for(&self, dark: bool) -> Option<&str> {
+        if dark {
+            self.background_dark
+                .as_deref()
+                .or(self.background.as_deref())
+        } else {
+            self.background.as_deref()
+        }
+    }
+}
+
+impl Canvas {
+    pub fn is_default(&self) -> bool {
+        *self == Canvas::default()
+    }
 }
 
 /// Design-system and accessibility rules enforced on every validation.

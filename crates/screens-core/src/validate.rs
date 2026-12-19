@@ -18,11 +18,35 @@ pub fn validate_project(project: &Project) -> Vec<Diagnostic> {
 
 pub fn validate_project_with(project: &Project, measurer: &dyn TextMeasurer) -> Vec<Diagnostic> {
     let mut diags = project.load_diagnostics.clone();
+    diags.extend(validate_manifest(project));
     for id in project.components.keys() {
         diags.extend(validate_component(project, id));
     }
     for id in project.screens.keys() {
         diags.extend(validate_screen_with(project, id, measurer));
+    }
+    diags
+}
+
+/// Checks `screens.json` fields that its schema can't, such as colors.
+pub fn validate_manifest(project: &Project) -> Vec<Diagnostic> {
+    let mut diags = Vec::new();
+    let canvas = &project.manifest.canvas;
+    for (field, value) in [
+        ("background", &canvas.background),
+        ("backgroundDark", &canvas.background_dark),
+    ] {
+        if let Some(bg) = value
+            && crate::color::Color::parse(bg).is_none()
+        {
+            diags.push(
+                Diagnostic::error(
+                    "bad-value",
+                    format!("canvas.{field} `{bg}` is not a CSS color"),
+                )
+                .in_file(crate::project::MANIFEST_FILE),
+            );
+        }
     }
     diags
 }

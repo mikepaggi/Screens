@@ -68,6 +68,10 @@ final class CanvasNSView: NSView {
         NotificationCenter.default.addObserver(
             self, selector: #selector(displayOptionsChanged),
             name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
+        // The canvas color in Settings.
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(settingsChanged),
+            name: UserDefaults.didChangeNotification, object: nil)
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -94,6 +98,10 @@ final class CanvasNSView: NSView {
 
     @objc private func displayOptionsChanged() { updateOverlay() }
 
+    @objc private func settingsChanged() {
+        DispatchQueue.main.async { [weak self] in self?.redraw() }
+    }
+
     // MARK: Drawing
 
     func redraw() {
@@ -103,7 +111,7 @@ final class CanvasNSView: NSView {
             offset_x: offset.x, offset_y: offset.y, zoom: zoom,
             pixel_scale: Double(window?.backingScaleFactor ?? 2))
         let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        let pasteboard: UInt32 = dark ? 0x1E1E_20FF : 0xE8E8_EAFF
+        let pasteboard = model.canvasBackground(dark: dark)
         if core.render(screen: screen, breakpoint: model.showAll ? "*" : model.breakpoint, device: device, queue: queue, texture: drawable.texture, view: view, pasteboard: pasteboard) {
             let buffer = queue.makeCommandBuffer()!
             buffer.commit()

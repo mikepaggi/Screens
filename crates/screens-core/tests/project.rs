@@ -368,3 +368,49 @@ fn code_sources_are_not_checked_without_code_root() {
     let diags = validate_project(&Project::open(STARTER).unwrap());
     assert!(diags.iter().all(|d| d.code != "code-source"), "{diags:#?}");
 }
+
+#[test]
+fn canvas_background_round_trips_and_is_checked() {
+    let (_dir, root) = starter_with(|_| {});
+    let before = std::fs::read_to_string(root.join("screens.json")).unwrap();
+    let mut project = Project::open(&root).unwrap();
+    assert_eq!(project.manifest.canvas.background, None);
+    // Saving an untouched manifest changes nothing, and no `canvas` key appears.
+    project.save_manifest().unwrap();
+    assert_eq!(
+        std::fs::read_to_string(root.join("screens.json")).unwrap(),
+        before
+    );
+
+    project.manifest.canvas.background = Some("oklch(0.95 0.01 280)".into());
+    project.save_manifest().unwrap();
+    let reopened = Project::open(&root).unwrap();
+    assert_eq!(
+        reopened.manifest.canvas.background.as_deref(),
+        Some("oklch(0.95 0.01 280)")
+    );
+    assert!(
+        validate_project(&reopened)
+            .iter()
+            .all(|d| d.code != "bad-value")
+    );
+
+    // Dark falls back to light until it has its own color.
+    assert_eq!(
+        reopened.manifest.canvas.background_for(true),
+        Some("oklch(0.95 0.01 280)")
+    );
+    project.manifest.canvas.background_dark = Some("#1c1c1e".into());
+    assert_eq!(
+        project.manifest.canvas.background_for(true),
+        Some("#1c1c1e")
+    );
+
+    project.manifest.canvas.background_dark = Some("not a color".into());
+    project.save_manifest().unwrap();
+    let bad = validate_project(&Project::open(&root).unwrap());
+    let d = bad.iter().find(|d| d.code == "bad-value").expect("flagged");
+    assert!(d.message.contains("backgroundDark"), "{}", d.message);
+    assert_eq!(d.severity, Severity::Error);
+    assert_eq!(d.file.as_deref(), Some("screens.json"));
+}

@@ -31,6 +31,10 @@
         "null"
       ]
     },
+    "canvas": {
+      "description": "How the project looks in a design tool, apart from its screens.",
+      "$ref": "#/$defs/Canvas"
+    },
     "rules": {
       "$ref": "#/$defs/Rules",
       "default": {
@@ -48,6 +52,27 @@
     "name"
   ],
   "$defs": {
+    "Canvas": {
+      "description": "The area around the screens in a design tool. Each person's app settings\ngive the default; a project sets these only to override it for everyone.",
+      "type": "object",
+      "properties": {
+        "background": {
+          "description": "Background color behind the screens in light appearance, as any CSS\ncolor, e.g. `\"#f5f5f7\"`. Also used in dark appearance unless\n`backgroundDark` is set. Unset follows each person's app setting.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "backgroundDark": {
+          "description": "Background color in dark appearance. Unset uses `background`, or the\napp's setting when that is unset too.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
     "Rules": {
       "description": "Design-system and accessibility rules enforced on every validation.",
       "type": "object",

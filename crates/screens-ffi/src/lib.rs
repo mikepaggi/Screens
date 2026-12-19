@@ -208,6 +208,53 @@ mod tests {
     }
 
     #[test]
+    fn canvas_background_is_a_project_setting() {
+        let dir = starter_copy();
+        let h = open(dir.path());
+        let canvas = |h| call(h, serde_json::json!({ "cmd": "project" }))["canvas"].clone();
+        let set = |h, color: serde_json::Value, appearance: &str| {
+            call(
+                h,
+                serde_json::json!({ "cmd": "set_canvas_background", "color": color, "appearance": appearance }),
+            )
+        };
+        let manifest = || std::fs::read_to_string(dir.path().join("screens.json")).unwrap();
+        assert_eq!(canvas(h)["light"], serde_json::Value::Null);
+        assert_eq!(canvas(h)["dark"], serde_json::Value::Null);
+
+        // Light alone is used in dark appearance too.
+        let r = set(h, "#336699".into(), "light");
+        assert_eq!(r["ok"], true, "{r}");
+        assert_eq!(canvas(h)["light"]["hex"], "#336699");
+        assert_eq!(canvas(h)["dark"]["hex"], "#336699");
+        assert_eq!(canvas(h)["darkIsOwn"], false);
+        assert!(manifest().contains("\"background\": \"#336699\""));
+        // Our own write is not mistaken for an outside change.
+        let changed = call(h, serde_json::json!({ "cmd": "reload_if_changed" }));
+        assert_eq!(changed["changed"], false);
+
+        // Dark gets its own color.
+        set(h, "#112233".into(), "dark");
+        assert_eq!(canvas(h)["light"]["hex"], "#336699");
+        assert_eq!(canvas(h)["dark"]["hex"], "#112233");
+        assert_eq!(canvas(h)["darkIsOwn"], true);
+        assert!(manifest().contains("\"backgroundDark\": \"#112233\""));
+
+        let bad = set(h, "nope".into(), "dark");
+        assert_eq!(bad["ok"], false);
+        assert_eq!(set(h, "#000".into(), "dusk")["ok"], false);
+        assert_eq!(canvas(h)["dark"]["hex"], "#112233");
+
+        // Clearing dark falls back to light; clearing both removes `canvas`.
+        set(h, serde_json::Value::Null, "dark");
+        assert_eq!(canvas(h)["dark"]["hex"], "#336699");
+        set(h, serde_json::Value::Null, "light");
+        assert_eq!(canvas(h)["light"], serde_json::Value::Null);
+        assert!(!manifest().contains("canvas"), "{}", manifest());
+        unsafe { screens_close(h) };
+    }
+
+    #[test]
     fn preview_shows_edits_without_writing() {
         let dir = starter_copy();
         let h = open(dir.path());

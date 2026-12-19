@@ -30,6 +30,7 @@ struct Inspector: View {
             Section(screen.name) {
                 LabeledContent("Size", value: "\(formatted(screen.width)) × \(formatted(screen.height))")
             }
+            CanvasSection(model: model)
             hint
         }
     }
@@ -424,6 +425,61 @@ private struct ComponentSection: View {
                     if let source = binding.source { Text(source).font(.caption).foregroundStyle(.secondary) }
                 }
                 .accessibilityElement(children: .combine)
+            }
+        }
+    }
+}
+
+/// The project's canvas colors, for light and dark appearance. Unset, each
+/// person's Settings decide; set, they are stored in `screens.json` and
+/// everyone sees the same canvas.
+private struct CanvasSection: View {
+    @ObservedObject var model: DocumentModel
+
+    private var canvas: ProjectInfo.Canvas? { model.project?.canvas }
+    private var isSet: Bool { canvas?.light != nil || canvas?.darkIsOwn == true }
+
+    var body: some View {
+        Section {
+            row("Light", dark: false)
+            row("Dark", dark: true)
+        } header: {
+            Text("Canvas")
+        } footer: {
+            Text(isSet
+                ? "Saved in this project for everyone. Dark uses the light color unless it has its own."
+                : "Choosing a color saves it in this project for everyone. Your own defaults are in Settings.")
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    /// The color for one appearance, where it comes from, and a way to clear it.
+    private func row(_ title: String, dark: Bool) -> some View {
+        let own = dark ? (canvas?.darkIsOwn == true ? canvas?.dark : nil) : canvas?.light
+        let shown = canvas?.color(dark: dark)?.hex
+            ?? String(format: "#%08x", AppSettings.canvasBackground(dark: dark))
+        let source = own?.css ?? (dark && canvas?.light != nil ? "Same as light" : "App setting")
+        return LabeledContent(title) {
+            HStack {
+                Text(source)
+                    .font(own == nil ? .body : .caption.monospaced())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                ColorPicker("\(title) canvas background", selection: Binding(
+                    get: { Color(hex: shown) ?? .gray },
+                    set: { model.setCanvasBackground($0.hexString, dark: dark) }),
+                    supportsOpacity: false)
+                .labelsHidden()
+                if own != nil {
+                    Button {
+                        model.setCanvasBackground(nil, dark: dark)
+                    } label: {
+                        Image(systemName: "arrow.uturn.backward")
+                    }
+                    .buttonStyle(.borderless)
+                    .help(dark ? "Use the light color" : "Use the app setting")
+                    .accessibilityLabel(dark ? "Use the light color for dark" : "Use the app setting for light")
+                }
             }
         }
     }
