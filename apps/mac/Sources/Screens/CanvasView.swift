@@ -47,6 +47,9 @@ final class CanvasNSView: NSView {
         metalLayer.pixelFormat = .bgra8Unorm
         metalLayer.framebufferOnly = false
         metalLayer.isOpaque = true
+        // Frames land in the same Core Animation commit as the overlay. Presented
+        // on their own, the last frame could be dropped and leave an old one up.
+        metalLayer.presentsWithTransaction = true
         layer?.addSublayer(metalLayer)
         for l in [hoverLayer, selectionLayer] {
             l.fillColor = nil
@@ -97,8 +100,9 @@ final class CanvasNSView: NSView {
         let pasteboard: UInt32 = dark ? 0x1E1E_20FF : 0xE8E8_EAFF
         if core.render(screen: screen, device: device, queue: queue, texture: drawable.texture, view: view, pasteboard: pasteboard) {
             let buffer = queue.makeCommandBuffer()!
-            buffer.present(drawable)
             buffer.commit()
+            buffer.waitUntilScheduled()
+            drawable.present()
         }
         updateOverlay()
         rebuildAccessibility()
