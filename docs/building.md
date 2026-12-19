@@ -1,0 +1,87 @@
+# Building and testing
+
+The Rust workspace builds on macOS, Linux and Windows. The Mac app needs macOS.
+
+## Everyone: Rust
+
+- [rustup](https://rustup.rs). The repository pins Rust 1.93.1 with `rustfmt`
+  and `clippy` in `rust-toolchain.toml`; rustup installs it on the first
+  `cargo` command. The minimum is 1.89.
+- Network access on the first build: `skia-safe` downloads a prebuilt Skia
+  binary for your platform. If there is no prebuilt binary for your target it
+  builds Skia from source, which needs Python 3, Ninja and a C++ toolchain, and
+  takes a long time.
+
+```sh
+cargo build                 # debug build of every crate
+cargo build --release       # target/release/screens
+cargo test --workspace      # all tests
+```
+
+Before opening a pull request, run what CI runs:
+
+```sh
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+cargo run -q -p screens-cli -- -C examples/starter.screens validate
+cargo run -q -p screens-cli -- -C examples/starter.screens fmt --check
+```
+
+Run one crate's tests with `cargo test -p screens-core`, or one test with
+`cargo test -p screens-core <name>`.
+
+## macOS
+
+- macOS 26 or newer and Xcode 26 or newer, for the app. The Rust crates alone
+  build on older macOS with the Xcode command line tools.
+
+Build and run the app:
+
+```sh
+apps/mac/build.sh                       # builds the Rust library with Metal, then the app
+apps/mac/build.sh run                   # and opens examples/starter.screens
+apps/mac/build.sh run path/to/my.screens
+```
+
+`build.sh` runs `cargo build --release -p screens-ffi --features metal`, then
+`swift build -c release` in `apps/mac`. The app links
+`target/release/libscreens_ffi.a`, so rebuild the Rust side after changing it.
+
+Test the Metal renderer as the macOS CI job does:
+
+```sh
+cargo test --workspace --features screens-ffi/metal
+```
+
+Check accessibility by hand when you change the app: VoiceOver (Cmd-F5), full
+keyboard navigation, and in System Settings > Accessibility > Display, Reduce
+Transparency, Increase Contrast and Reduce Motion, in light and dark
+appearance.
+
+## Linux
+
+Skia needs fontconfig and FreeType headers. On Debian or Ubuntu:
+
+```sh
+sudo apt-get install -y libfontconfig1-dev libfreetype6-dev
+```
+
+On Fedora: `sudo dnf install fontconfig-devel freetype-devel`.
+
+Everything except the Mac app and the Metal renderer builds and is tested on
+Linux in CI. There is no Linux app yet.
+
+## Windows
+
+The Rust crates are expected to build with the MSVC toolchain (install
+"Desktop development with C++" from the Visual Studio Build Tools), but
+Windows is not tested in CI yet. Reports and fixes are welcome. There is no
+Windows app yet.
+
+## Troubleshooting
+
+- **Skia download fails:** check the network, or set `SKIA_BINARIES_URL` as
+  described in the [skia-safe docs](https://github.com/rust-skia/rust-skia#prebuilt-binaries).
+- **`swift build` can't find `screens_ffi`:** run `apps/mac/build.sh` rather
+  than `swift build` on its own, so the Rust library is built first.

@@ -36,23 +36,28 @@ Agents that cannot use MCP can call the same operations through the CLI with
 
 ## Tools
 
-| Tool | Reads or writes | What it does |
+| Tool | Parameters | What it does |
 | --- | --- | --- |
-| `screens_project` | read | Breakpoints, screens (and the breakpoints each uses), components (typed props, code bindings). Start here. |
-| `screens_get_screen` | read | The stored JSON of a screen plus its current diagnostics. |
-| `screens_inspect_screen` | read | The screen resolved: absolute frames after auto layout, token values, expanded instances. |
-| `screens_get_component` | read | A component's full document. |
-| `screens_tokens` | read | Every token with its resolved value. |
-| `screens_validate` | read | Whole-project check: format, tokens, components, code links, accessibility. |
-| `screens_a11y` | read | What VoiceOver announces, in order, and accessibility problems. |
-| `screens_render` | read | The screen as a PNG image. |
-| `screens_set` | write | Set one node field (`text`, `fill`, `layout.gap`, `a11y.label`...). `null` removes it. |
-| `screens_move` | write | Move a node by dx/dy (not for nodes placed by auto layout). |
-| `screens_add_node` | write | Insert a node tree into a frame or the screen. |
-| `screens_remove_node` | write | Delete a node and its children. |
-| `screens_write_screen` | write | Create or replace a whole screen from its document. |
-| `screens_add_breakpoint` | write | Add one of the design system's breakpoints to a screen, or change its frame size. |
-| `screens_remove_breakpoint` | write | Remove a breakpoint and its overrides from a screen. |
+| `screens_project` | none | Breakpoints, screens (and the breakpoints each uses), components (typed props, code bindings). Start here. |
+| `screens_get_screen` | `screen` | The stored JSON of a screen plus its current diagnostics. |
+| `screens_inspect_screen` | `screen`, `breakpoint`? | The screen resolved: absolute frames after auto layout, token values, expanded instances. |
+| `screens_get_component` | `component` | A component's full document. |
+| `screens_tokens` | none | Every token with its resolved value. |
+| `screens_validate` | none | Whole-project check: format, tokens, components, code links, accessibility. |
+| `screens_a11y` | `screen`, `breakpoint`? | What VoiceOver announces, in order, and accessibility problems. |
+| `screens_render` | `screen`, `breakpoint`?, `scale`? (0.25 to 3, default 1) | The screen as a PNG image. |
+| `screens_set` | `screen`, `node`, `field`, `value`, `breakpoint`?, `force`? | Set one node field (`text`, `fill`, `layout.gap`, `a11y.label`...). `null` removes it. |
+| `screens_move` | `screen`, `node`, `dx`, `dy`, `breakpoint`?, `force`? | Move a node by dx/dy (not for nodes placed by auto layout). |
+| `screens_add_node` | `screen`, `node`, `parent`?, `index`?, `breakpoint`?, `force`? | Insert a node tree into a frame or the screen. |
+| `screens_remove_node` | `screen`, `node`, `breakpoint`?, `force`? | Delete a node and its children. |
+| `screens_write_screen` | `document`, `force`? | Create or replace a whole screen from its document. |
+| `screens_add_breakpoint` | `screen`, `name`, `width`?, `height`?, `force`? | Add one of the design system's breakpoints to a screen, or change its frame size. |
+| `screens_remove_breakpoint` | `screen`, `name`, `force`? | Remove a breakpoint and its overrides from a screen. |
+
+Parameters marked `?` are optional. The read tools (the first eight) are
+marked `readOnlyHint`; `screens_remove_node` and `screens_remove_breakpoint`
+are marked `destructiveHint`. The full input schemas come from `tools/list`, or
+from `tools()` in [`crates/screens-mcp/src/lib.rs`](../crates/screens-mcp/src/lib.rs).
 
 `screens_inspect_screen`, `screens_a11y`, `screens_render`, `screens_set`,
 `screens_move`, `screens_add_node` and `screens_remove_node` take an optional
@@ -72,3 +77,13 @@ when the person asks.
 Files are written in canonical form, so agent edits make small, readable git
 diffs. The server reloads the project before each call, so it sees changes made
 on the canvas, in git, or by another agent.
+
+## Adding a tool
+
+1. Add or reuse a command in [`crates/screens-ffi/src/commands.rs`](../crates/screens-ffi/src/commands.rs).
+   Writes must go through `guarded` so they are validated and can be undone.
+2. Describe the tool in `tools()` in `crates/screens-mcp/src/lib.rs`, with an
+   input schema and a description written for an agent, and map its name to
+   the command in `call_tool`.
+3. Add a test in `crates/screens-mcp/tests/protocol.rs` and a row to the table
+   above.
