@@ -209,11 +209,6 @@ mod tests {
 
     #[test]
     fn comments_are_listed_resolved_and_undone() {
-        unsafe { screens_close(h) };
-    }
-
-    #[test]
-    fn parse_color_gives_the_srgb_hex() {
         let dir = starter_copy();
         let h = open(dir.path());
         let r = call(
@@ -245,6 +240,11 @@ mod tests {
     }
 
     #[test]
+    fn parse_color_gives_the_srgb_hex() {
+        let dir = starter_copy();
+        let h = open(dir.path());
+        let r = call(
+            h,
             serde_json::json!({ "cmd": "parse_color", "css": "rgb(255 0 0)" }),
         );
         assert_eq!(r["hex"], "#ff0000", "{r}");
