@@ -10,6 +10,7 @@ struct Inspector: View {
             case .design: design
             case .accessibility: accessibility
             case .checks: checks
+            case .comments: CommentsSection(model: model)
             }
         }
         .formStyle(.grouped)

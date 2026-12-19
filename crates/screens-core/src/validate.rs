@@ -81,6 +81,21 @@ pub fn validate_screen_with(
     for n in &screen.children {
         check_node(n, false, file, &mut ids, &mut diags);
     }
+    // A comment on a layer that has since been deleted still shows, but
+    // pinned to the screen.
+    for c in &screen.comments {
+        if let Some(node) = &c.node
+            && !ids.contains(node.as_str())
+        {
+            diags.push(
+                Diagnostic::warning(
+                    "comment-node",
+                    format!("comment `{}` is on `{node}`, which no longer exists", c.id),
+                )
+                .in_file(file),
+            );
+        }
+    }
     if let Some((resolved, resolve_diags)) = resolve_screen_with(project, screen_id, measurer) {
         diags.extend(resolve_diags);
         diags.extend(a11y::check_screen(&resolved, &project.manifest.rules));

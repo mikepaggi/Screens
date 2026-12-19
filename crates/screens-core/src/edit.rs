@@ -115,6 +115,77 @@ fn check_editable(id: &str) -> Result<(), EditError> {
     }
 }
 
+/// Adds a comment to a screen, on a layer or at a point, and returns its id.
+pub fn add_comment(
+    project: &mut Project,
+    screen_id: &str,
+    comment: crate::model::Comment,
+) -> Result<String, EditError> {
+    if comment.text.trim().is_empty() {
+        return Err(EditError::Invalid {
+            field: "text".into(),
+            reason: "a comment needs text".into(),
+        });
+    }
+    with_screen(project, screen_id, |screen| {
+        if let Some(node) = &comment.node
+            && find(&mut screen.children, node).is_none()
+        {
+            return Err(EditError::NoNode(node.clone()));
+        }
+        let mut n = screen.comments.len() + 1;
+        while screen.comments.iter().any(|c| c.id == format!("c{n}")) {
+            n += 1;
+        }
+        let id = format!("c{n}");
+        screen.comments.push(crate::model::Comment {
+            id: id.clone(),
+            ..comment
+        });
+        Ok(id)
+    })
+}
+
+/// Marks a comment resolved (or open again).
+pub fn resolve_comment(
+    project: &mut Project,
+    screen_id: &str,
+    comment_id: &str,
+    resolved: bool,
+) -> Result<(), EditError> {
+    with_screen(project, screen_id, |screen| {
+        let c = screen
+            .comments
+            .iter_mut()
+            .find(|c| c.id == comment_id)
+            .ok_or_else(|| EditError::Invalid {
+                field: "comment".into(),
+                reason: format!("no comment `{comment_id}`"),
+            })?;
+        c.resolved = resolved;
+        Ok(())
+    })
+}
+
+/// Deletes a comment.
+pub fn remove_comment(
+    project: &mut Project,
+    screen_id: &str,
+    comment_id: &str,
+) -> Result<(), EditError> {
+    with_screen(project, screen_id, |screen| {
+        let before = screen.comments.len();
+        screen.comments.retain(|c| c.id != comment_id);
+        if screen.comments.len() == before {
+            return Err(EditError::Invalid {
+                field: "comment".into(),
+                reason: format!("no comment `{comment_id}`"),
+            });
+        }
+        Ok(())
+    })
+}
+
 /// Moves a node by a delta in points and saves the screen.
 pub fn move_node(
     project: &mut Project,

@@ -259,6 +259,28 @@ Rules:
   node at a breakpoint adds it to the base design hidden and shows it from
   that breakpoint up; deleting one there hides it.
 
+## Comments
+
+A screen's `comments` are review notes for people and agents. They never
+change how the screen looks or validates, and they sit in the screen file so
+they travel with it through git.
+
+```json
+"comments": [
+  { "id": "c1", "node": "title", "text": "Shorter title?", "author": "Mike", "created": "2026-12-19T15:40:00Z" },
+  { "id": "c2", "x": 120, "y": 640, "text": "More room above the buttons", "resolved": true }
+]
+```
+
+| Field | Meaning |
+| --- | --- |
+| `id` | Unique within the screen |
+| `node` | The layer it is about; otherwise `x`, `y` pin it to a point in screen points |
+| `text`, `author`, `created` | The note, who wrote it, and when (RFC 3339) |
+| `resolved` | Done; kept for history (default `false`) |
+
+A comment on a layer that no longer exists is a `comment-node` warning.
+
 ## Components: `components/<id>.json`
 
 ```json
@@ -342,7 +364,8 @@ as a breakpoint it uses).
 Other codes: `layout`, `parse`, `format-version`, `file-name`, `duplicate-id`, `bad-id`,
 `missing-field`, `children`, `bad-value`, `bad-field`, `token`, `token-file`,
 `raw-value`, `unknown-component`, `unknown-prop`, `missing-prop`, `bad-prop`,
-`variant`, `component`, `component-depth`, `code-binding`, `code-source`.
+`variant`, `component`, `component-depth`, `code-binding`, `code-source`,
+`comment-node`.
 
 ## Planned for v0.x
 

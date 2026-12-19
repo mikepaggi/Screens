@@ -461,6 +461,60 @@ impl Session {
                 reply["children"] = json!(children);
                 Ok(reply)
             }
+            // Comments are part of the screen document, so they share its
+            // undo history. `node` or `x`/`y` pin it; `author` is optional.
+            "add_comment" => {
+                let (screen, text) = (s("screen")?, s("text")?);
+                let comment = screens_core::model::Comment {
+                    id: String::new(),
+                    node: req.get("node").and_then(Json::as_str).map(str::to_owned),
+                    x: num("x"),
+                    y: num("y"),
+                    text: text.to_owned(),
+                    author: req.get("author").and_then(Json::as_str).map(str::to_owned),
+                    created: req.get("created").and_then(Json::as_str).map(str::to_owned),
+                    resolved: false,
+                };
+                let mut id = String::new();
+                let mut reply = self.guarded(screen, true, |p| {
+                    id = edit::add_comment(p, screen, comment).map_err(|e| e.to_string())?;
+                    Ok(())
+                })?;
+                reply["comment"] = json!(id);
+                Ok(reply)
+            }
+            "resolve_comment" => {
+                let (screen, id) = (s("screen")?, s("comment")?);
+                let resolved = req.get("resolved").and_then(Json::as_bool).unwrap_or(true);
+                self.guarded(screen, true, |p| {
+                    edit::resolve_comment(p, screen, id, resolved).map_err(|e| e.to_string())
+                })
+            }
+            "remove_comment" => {
+                let (screen, id) = (s("screen")?, s("comment")?);
+                self.guarded(screen, true, |p| {
+                    edit::remove_comment(p, screen, id).map_err(|e| e.to_string())
+                })
+            }
+            // Comments across the project, open ones only unless `all`.
+            "comments" => {
+                let all = req.get("all").and_then(Json::as_bool).unwrap_or(false);
+                let only = req.get("screen").and_then(Json::as_str);
+                let list: Vec<Json> = self
+                    .project
+                    .screens
+                    .values()
+                    .filter(|s| only.is_none_or(|id| id == s.doc.id))
+                    .flat_map(|s| {
+                        s.doc
+                            .comments
+                            .iter()
+                            .filter(move |c| all || !c.resolved)
+                            .map(move |c| json!({ "screen": s.doc.id, "comment": c }))
+                    })
+                    .collect();
+                Ok(json!({ "comments": list }))
+            }
             "write_screen" => {
                 let doc: Screen =
                     serde_json::from_value(req.get("document").cloned().unwrap_or(Json::Null))

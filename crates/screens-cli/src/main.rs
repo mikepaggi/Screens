@@ -70,6 +70,12 @@ enum Command {
     Breakpoints,
     /// List screens and components.
     List,
+    /// Review comments left on screens, open ones unless --all.
+    Comments {
+        /// Include resolved comments.
+        #[arg(long)]
+        all: bool,
+    },
     /// Design tokens.
     Tokens {
         #[command(subcommand)]
@@ -308,6 +314,40 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             }
             for d in &diags {
                 eprintln!("{d}");
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Comments { all } => {
+            let project = open(cli)?;
+            let rows: Vec<_> = project
+                .screens
+                .values()
+                .flat_map(|s| s.doc.comments.iter().map(move |c| (s, c)))
+                .filter(|(_, c)| *all || !c.resolved)
+                .collect();
+            if cli.json {
+                let list: Vec<_> = rows
+                    .iter()
+                    .map(|(s, c)| serde_json::json!({ "screen": s.doc.id, "comment": c }))
+                    .collect();
+                print_json(&serde_json::json!({ "comments": list }));
+            } else if rows.is_empty() {
+                println!("No {}comments", if *all { "" } else { "open " });
+            } else {
+                for (s, c) in rows {
+                    let at = c
+                        .node
+                        .as_deref()
+                        .map(|n| format!(" on {n}"))
+                        .unwrap_or_default();
+                    let done = if c.resolved { " (resolved)" } else { "" };
+                    let by = c
+                        .author
+                        .as_deref()
+                        .map(|a| format!(" by {a}"))
+                        .unwrap_or_default();
+                    println!("{}/{}{at}{by}{done}: {}", s.doc.id, c.id, c.text);
+                }
             }
             Ok(ExitCode::SUCCESS)
         }

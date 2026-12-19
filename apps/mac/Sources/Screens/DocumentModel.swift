@@ -17,7 +17,7 @@ enum Tool: Hashable {
 }
 
 enum InspectorTab: String, CaseIterable, Identifiable {
-    case design = "Design", accessibility = "Accessibility", checks = "Checks"
+    case design = "Design", accessibility = "Accessibility", checks = "Checks", comments = "Comments"
     var id: Self { self }
 }
 

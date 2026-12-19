@@ -16,6 +16,8 @@ final class CanvasNSView: NSView {
     private let hoverLayer = CAShapeLayer()
     /// Names above each frame when every breakpoint is shown.
     private let labelsLayer = CALayer()
+    /// A pin for each open comment, at its layer's top-right corner or its point.
+    private let commentsLayer = CAShapeLayer()
 
     // View point = document point * zoom + offset.
     private(set) var zoom: CGFloat = 1
@@ -72,6 +74,8 @@ final class CanvasNSView: NSView {
         dropLayer.lineCap = .round
         layer?.addSublayer(dropLayer)
         layer?.addSublayer(labelsLayer)
+        commentsLayer.lineWidth = 1.5
+        layer?.addSublayer(commentsLayer)
         setAccessibilityRole(.layoutArea)
         setAccessibilityLabel("Canvas")
         NotificationCenter.default.addObserver(
@@ -162,6 +166,28 @@ final class CanvasNSView: NSView {
         return true
     }
 
+    private func updateCommentPins() {
+        guard let model, let screen = model.reply?.screen else { commentsLayer.path = nil; return }
+        let path = CGMutablePath()
+        for c in model.comments where !c.resolved {
+            let p: CGPoint
+            if let id = c.node, let node = screen.node(id) {
+                let r = viewRect(node.rect.cgRect)
+                p = CGPoint(x: r.maxX, y: r.minY)
+            } else if let x = c.x, let y = c.y {
+                p = viewRect(CGRect(x: x, y: y, width: 0, height: 0)).origin
+            } else {
+                continue
+            }
+            path.addEllipse(in: CGRect(x: p.x - 6, y: p.y - 6, width: 12, height: 12))
+        }
+        commentsLayer.path = path
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            commentsLayer.fillColor = NSColor.systemYellow.cgColor
+            commentsLayer.strokeColor = NSColor.black.withAlphaComponent(0.6).cgColor
+        }
+    }
+
     private func updateLabels() {
         let frames = model?.showAll == true ? model?.board ?? [] : []
         let contrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
@@ -196,6 +222,7 @@ final class CanvasNSView: NSView {
             selectionLayer.path = nil
         }
         updateLabels()
+        updateCommentPins()
         CATransaction.commit()
     }
 

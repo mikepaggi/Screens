@@ -414,3 +414,41 @@ fn canvas_background_round_trips_and_is_checked() {
     assert_eq!(d.severity, Severity::Error);
     assert_eq!(d.file.as_deref(), Some("screens.json"));
 }
+
+#[test]
+fn comments_live_in_the_screen_and_never_change_it() {
+    use screens_core::edit::{add_comment, remove_comment, resolve_comment};
+    use screens_core::model::Comment;
+    let (_dir, root) = starter_with(|_| {});
+    let mut project = Project::open(&root).unwrap();
+    let before = validate_screen(&project, "home");
+    let comment = |node: Option<&str>, text: &str| Comment {
+        id: String::new(),
+        node: node.map(str::to_owned),
+        x: None,
+        y: None,
+        text: text.into(),
+        author: Some("Mike".into()),
+        created: None,
+        resolved: false,
+    };
+    let a = add_comment(
+        &mut project,
+        "home",
+        comment(Some("title"), "Shorter title?"),
+    )
+    .unwrap();
+    let b = add_comment(&mut project, "home", comment(None, "Try a darker card")).unwrap();
+    assert_eq!((a.as_str(), b.as_str()), ("c1", "c2"));
+    assert!(add_comment(&mut project, "home", comment(Some("nope"), "x")).is_err());
+    assert!(add_comment(&mut project, "home", comment(None, "  ")).is_err());
+    resolve_comment(&mut project, "home", "c1", true).unwrap();
+    remove_comment(&mut project, "home", "c2").unwrap();
+
+    let reopened = Project::open(&root).unwrap();
+    let comments = &reopened.screens["home"].doc.comments;
+    assert_eq!(comments.len(), 1);
+    assert!(comments[0].resolved);
+    // Comments add no diagnostics while their layer exists.
+    assert_eq!(validate_screen(&reopened, "home"), before);
+}
