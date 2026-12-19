@@ -42,7 +42,8 @@ JSON Schemas: [`schema/manifest.schema.json`](schema/manifest.schema.json),
 | `tokens` | string[] | Token files to load, in order. Default: every `tokens/*.tokens.json` |
 | `codeRoot` | string | App source folder relative to the project, e.g. `".."`. Used to check `code.source` paths; without it they are not checked |
 | `breakpoints` | string | Token group that holds the design system's breakpoints (default `"breakpoint"`) |
-| `canvas.background` | string | Color behind the screens in a design tool, as any CSS color. Unset follows each person's app setting (which follows light and dark mode); set it to give everyone the same canvas |
+| `canvas.background` | string | Color behind the screens in a design tool in light appearance, as any CSS color, and in dark appearance too unless `backgroundDark` is set. Unset follows each person's app setting; set it to give everyone the same canvas |
+| `canvas.backgroundDark` | string | Canvas color in dark appearance. Unset uses `background` |
 | `rules.strictTokens` | bool | Raw colors and sizes are errors (default `false`) |
 | `rules.contrastLevel` | `"AA"` \| `"AAA"` | WCAG contrast level (default `"AA"`) |
 | `rules.a11ySeverity` | `"error"` \| `"warning"` | Severity of accessibility failures (default `"error"`) |

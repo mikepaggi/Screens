@@ -521,12 +521,14 @@ final class DocumentModel: ObservableObject {
         }
     }
 
-    /// Sets the project's canvas color for everyone, or clears it (`nil`) so
-    /// each person's Settings decide.
-    func setCanvasBackground(_ hex: String?) {
+    /// Sets the project's canvas color for everyone in one appearance, or
+    /// clears it (`nil`): dark then uses the light color, and light uses each
+    /// person's Settings.
+    func setCanvasBackground(_ hex: String?, dark: Bool) {
         guard let core else { return }
         do {
-            try core.call(["cmd": "set_canvas_background", "color": hex.map { $0 as Any } ?? NSNull()])
+            try core.call(["cmd": "set_canvas_background", "appearance": dark ? "dark" : "light",
+                           "color": hex.map { $0 as Any } ?? NSNull()])
             refreshProject()
         } catch {
             report(error, "Couldn’t change the canvas color")
@@ -535,7 +537,7 @@ final class DocumentModel: ObservableObject {
 
     /// The canvas color to draw for an appearance, as `0xRRGGBBAA`.
     func canvasBackground(dark: Bool) -> UInt32 {
-        project?.canvasBackground.flatMap { AppSettings.rgba(hex: $0.hex) }
+        project?.canvas.color(dark: dark).flatMap { AppSettings.rgba(hex: $0.hex) }
             ?? AppSettings.canvasBackground(dark: dark)
     }
 

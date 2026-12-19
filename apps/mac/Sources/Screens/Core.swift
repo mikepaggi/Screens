@@ -140,14 +140,22 @@ struct ProjectInfo: Decodable {
     let breakpoints: [BreakpointInfo]
     let screens: [ScreenInfo]
     let components: [ComponentInfo]
-    /// The project's own canvas color, when it sets one in `screens.json`.
-    let canvasBackground: CanvasBackground?
+    /// The project's own canvas colors, when it sets them in `screens.json`.
+    let canvas: Canvas
 
-    struct CanvasBackground: Decodable, Equatable {
-        /// The sRGB color the canvas draws.
-        let hex: String
-        /// As written in the file.
-        let css: String
+    struct Canvas: Decodable, Equatable {
+        struct Swatch: Decodable, Equatable {
+            /// The sRGB color the canvas draws.
+            let hex: String
+            /// As written in the file.
+            let css: String
+        }
+        let light: Swatch?
+        /// Falls back to `light` unless `darkIsOwn`.
+        let dark: Swatch?
+        let darkIsOwn: Bool
+
+        func color(dark: Bool) -> Swatch? { dark ? self.dark : light }
     }
 }
 

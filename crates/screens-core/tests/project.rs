@@ -395,10 +395,22 @@ fn canvas_background_round_trips_and_is_checked() {
             .all(|d| d.code != "bad-value")
     );
 
-    project.manifest.canvas.background = Some("not a color".into());
+    // Dark falls back to light until it has its own color.
+    assert_eq!(
+        reopened.manifest.canvas.background_for(true),
+        Some("oklch(0.95 0.01 280)")
+    );
+    project.manifest.canvas.background_dark = Some("#1c1c1e".into());
+    assert_eq!(
+        project.manifest.canvas.background_for(true),
+        Some("#1c1c1e")
+    );
+
+    project.manifest.canvas.background_dark = Some("not a color".into());
     project.save_manifest().unwrap();
     let bad = validate_project(&Project::open(&root).unwrap());
     let d = bad.iter().find(|d| d.code == "bad-value").expect("flagged");
+    assert!(d.message.contains("backgroundDark"), "{}", d.message);
     assert_eq!(d.severity, Severity::Error);
     assert_eq!(d.file.as_deref(), Some("screens.json"));
 }

@@ -326,14 +326,22 @@ impl Session {
                     .values()
                     .map(|c| json!({ "id": c.doc.id, "name": c.doc.name, "file": c.path, "props": c.doc.props, "code": c.doc.code }))
                     .collect();
-                // The project's canvas color, if it sets one, as the sRGB hex
-                // the canvas draws and as authored.
-                let canvas = p.manifest.canvas.background.as_deref().and_then(|css| {
-                    screens_core::Color::parse(css)
-                        .map(|c| json!({ "hex": c.to_hex(), "css": css }))
+                // The project's canvas colors, as the sRGB hex the canvas
+                // draws and as authored. Dark falls back to light.
+                let color = |css: Option<&str>| {
+                    css.and_then(|css| {
+                        screens_core::Color::parse(css)
+                            .map(|c| json!({ "hex": c.to_hex(), "css": css }))
+                    })
+                };
+                let bg = &p.manifest.canvas;
+                let canvas = json!({
+                    "light": color(bg.background_for(false)),
+                    "dark": color(bg.background_for(true)),
+                    "darkIsOwn": bg.background_dark.is_some(),
                 });
                 Ok(
-                    json!({ "name": p.manifest.name, "root": p.root, "breakpoints": system, "screens": screens, "components": components, "canvasBackground": canvas }),
+                    json!({ "name": p.manifest.name, "root": p.root, "breakpoints": system, "screens": screens, "components": components, "canvas": canvas }),
                 )
             }
             // Everything the canvas needs to show one screen.
@@ -488,10 +496,16 @@ impl Session {
                 let (system, diagnostics) = system_breakpoints(&self.project);
                 Ok(json!({ "breakpoints": system, "diagnostics": diagnostics }))
             }
-            // Sets or clears (`color: null`) the project's canvas background.
-            // It is a project setting, written straight to `screens.json`,
-            // not a design edit, so it is not an undo step.
+            // Sets or clears (`color: null`) the project's canvas background
+            // for `appearance` "light" (the default) or "dark". It is a
+            // project setting, written straight to `screens.json`, not a
+            // design edit, so it is not an undo step.
             "set_canvas_background" => {
+                let dark = match req.get("appearance").and_then(Json::as_str) {
+                    None | Some("light") => false,
+                    Some("dark") => true,
+                    Some(other) => return Err(format!("unknown appearance `{other}`")),
+                };
                 let color = match req.get("color") {
                     None | Some(Json::Null) => None,
                     Some(Json::String(css)) => {
@@ -502,7 +516,12 @@ impl Session {
                     }
                     Some(_) => return Err("`color` must be a string or null".into()),
                 };
-                self.project.manifest.canvas.background = color;
+                let canvas = &mut self.project.manifest.canvas;
+                if dark {
+                    canvas.background_dark = color;
+                } else {
+                    canvas.background = color;
+                }
                 self.project.save_manifest().map_err(|e| e.to_string())?;
                 self.fingerprint = fingerprint(&self.project.root);
                 Ok(json!({}))

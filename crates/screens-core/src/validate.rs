@@ -31,16 +31,22 @@ pub fn validate_project_with(project: &Project, measurer: &dyn TextMeasurer) -> 
 /// Checks `screens.json` fields that its schema can't, such as colors.
 pub fn validate_manifest(project: &Project) -> Vec<Diagnostic> {
     let mut diags = Vec::new();
-    if let Some(bg) = &project.manifest.canvas.background
-        && crate::color::Color::parse(bg).is_none()
-    {
-        diags.push(
-            Diagnostic::error(
-                "bad-value",
-                format!("canvas.background `{bg}` is not a CSS color"),
-            )
-            .in_file(crate::project::MANIFEST_FILE),
-        );
+    let canvas = &project.manifest.canvas;
+    for (field, value) in [
+        ("background", &canvas.background),
+        ("backgroundDark", &canvas.background_dark),
+    ] {
+        if let Some(bg) = value
+            && crate::color::Color::parse(bg).is_none()
+        {
+            diags.push(
+                Diagnostic::error(
+                    "bad-value",
+                    format!("canvas.{field} `{bg}` is not a CSS color"),
+                )
+                .in_file(crate::project::MANIFEST_FILE),
+            );
+        }
     }
     diags
 }
