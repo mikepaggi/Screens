@@ -126,13 +126,16 @@ private struct BreakpointSection: View {
 /// A text field that saves on Return and when it loses focus, and follows
 /// changes made elsewhere while it is not being edited. With `preview`, the
 /// canvas shows each keystroke right away (`nil` ends the preview) and the
-/// final value is saved once, as one undo step. Escape puts the value back.
+/// final value is saved once, as one undo step. Escape puts the value back,
+/// and so does a save that is refused, so the field never shows a value the
+/// layer doesn't have.
 private struct CommitField: View {
     let title: String
     let value: String
     var prompt: String?
     var preview: ((String?) -> Void)?
-    let commit: (String) -> Void
+    /// Saves the text; false when it was not saved.
+    let commit: (String) -> Bool
 
     @State private var draft = ""
     @State private var saved = ""
@@ -176,13 +179,36 @@ private struct CommitField: View {
         saved = draft
         // The write replaces the preview.
         previewing = false
-        commit(draft)
+        if !commit(draft) {
+            draft = value
+            saved = value
+        }
     }
 
     private func endPreview() {
         guard previewing else { return }
         previewing = false
         preview?(nil)
+    }
+}
+
+/// Why a change to the selection was refused, or would be if saved, with
+/// the design system or accessibility rule it breaks.
+private struct RefusalSection: View {
+    let refusal: Refusal
+
+    var body: some View {
+        Section {
+            Label {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(refusal.title).font(.headline)
+                    ForEach(refusal.reasons, id: \.self) { Text($0).foregroundStyle(.secondary) }
+                }
+            } icon: {
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+            }
+            .accessibilityElement(children: .combine)
+        }
     }
 }
 
@@ -204,6 +230,7 @@ private struct DesignSections: View {
                 }
             }
         }
+        if let refusal = model.refusal, refusal.node == node.id { RefusalSection(refusal: refusal) }
         if let component { props(component) }
         Section("Position and size") {
             if model.isPlacedByLayout(node.id) {
@@ -253,8 +280,8 @@ private struct DesignSections: View {
     }
 
     private func number(_ title: String, _ field: String, shown: Double) -> some View {
-        CommitField(title: title, value: formatted(source[field]?.number ?? shown), preview: numberPreview(field)) { text in
-            if let v = Double(text) { model.set(field, v, on: node.id) } else { NSSound.beep() }
+        CommitField(title: title, value: formatted(source[field]?.number ?? shown), preview: numberPreview(field)) {
+            setNumber(field, $0)
         }
     }
 
@@ -270,8 +297,18 @@ private struct DesignSections: View {
     private func numberPreview(_ field: String) -> (String?) -> Void {
         { [model, id = node.id] text in
             guard let text else { return model.endPreview() }
-            if let v = Double(text) { model.preview(field, v, on: id) }
+            if let v = parseNumber(text) { model.preview(field, v, on: id) }
         }
+    }
+
+    /// Saves typed text as a number, or says it isn't one.
+    private func setNumber(_ field: String, _ text: String) -> Bool {
+        guard let v = parseNumber(text) else {
+            NSSound.beep()
+            model.announce("\(text) is not a number")
+            return false
+        }
+        return model.set(field, v, on: node.id)
     }
 
     /// A size is fixed, hugs its content, or fills its auto layout parent.
@@ -318,8 +355,8 @@ private struct DesignSections: View {
                         get: { value?.bool ?? false }, set: { model.set("props.\(name)", $0, on: node.id) }))
                 case "number":
                     CommitField(title: name.capitalized, value: value?.number.map(formatted) ?? "",
-                                preview: numberPreview("props.\(name)")) { text in
-                        if let v = Double(text) { model.set("props.\(name)", v, on: node.id) } else { NSSound.beep() }
+                                preview: numberPreview("props.\(name)")) {
+                        setNumber("props.\(name)", $0)
                     }
                 default:
                     CommitField(title: name.capitalized, value: value?.string ?? "", preview: preview("props.\(name)")) {
@@ -360,6 +397,7 @@ private struct AccessibilitySection: View {
                 set: { model.set("a11y.hidden", $0 ? true : nil, on: node.id) }
             ))
         }
+        if let refusal = model.refusal, refusal.node == node.id { RefusalSection(refusal: refusal) }
     }
 }
 
