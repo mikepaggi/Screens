@@ -30,7 +30,7 @@ Warnings never change the exit code.
 
 ### `init <dir> [--name <name>]`
 
-Creates a project with starter tokens, a button component and a home screen.
+Creates a project with starter tokens, three components (button, navigation bar, list row) and three screens (home, settings, what's new), all built with auto layout.
 The name defaults to the folder name without `.screens`.
 
 ```sh

@@ -2,6 +2,8 @@
 //! (glyphs 0.55em wide, so 16pt text is 8.8pt per character and 20pt per line).
 
 use screens_core::Project;
+use screens_core::edit;
+use screens_core::model::{Direction, NumValue};
 use screens_core::resolve::{Rect, ResolvedNode, resolve_screen};
 use screens_core::validate::validate_screen;
 use serde_json::{Value, json};
@@ -146,4 +148,121 @@ fn layout_misuse_is_reported() {
     assert!(found("layout", "a"), "{diags:#?}");
     assert!(found("bad-value", "b"), "{diags:#?}");
     assert!(found("layout", "c"), "{diags:#?}");
+}
+
+/// A row with an icon and fill-width text, above a 10pt bar, in a 300pt column.
+fn card(label: &str) -> Value {
+    json!([{
+        "id": "col", "type": "frame", "width": 300,
+        "layout": { "direction": "column" },
+        "children": [
+            { "id": "row", "type": "frame", "width": "fill",
+              "layout": { "direction": "row", "gap": 8 },
+              "children": [
+                { "id": "icon", "type": "rect", "width": 24, "height": 24 },
+                { "id": "t", "type": "text", "text": label, "width": "fill" }
+              ] },
+            { "id": "below", "type": "rect", "width": 50, "height": 10 }
+        ]
+    }])
+}
+
+#[test]
+fn text_wrapping_in_a_nested_row_pushes_siblings_down() {
+    // 40 characters = 352pt, wrapped at 300 - 24 - 8 = 268pt is 2 lines.
+    let (_d, p) = project_with(card("abcdefghijklmnopqrstuvwxyzabcdefghijklmn"));
+    let r_ = rects(&p);
+    assert_eq!(r_["t"], r(32.0, 0.0, 268.0, 40.0));
+    assert_eq!(r_["row"], r(0.0, 0.0, 300.0, 40.0));
+    assert_eq!(r_["below"], r(0.0, 40.0, 50.0, 10.0));
+    assert_eq!(r_["col"].h, 50.0);
+}
+
+#[test]
+fn edits_reflow_siblings_and_parents() {
+    let (_d, mut p) = project_with(card("Short"));
+    assert_eq!(rects(&p)["below"].y, 24.0);
+
+    // Longer text wraps, so the row, the bar below it and the column move.
+    let long = "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghij";
+    edit::set_field(&mut p, "s", "t", "text", json!(long)).unwrap();
+    let r_ = rects(&p);
+    assert_eq!(r_["t"].h, 60.0);
+    assert_eq!(r_["below"].y, 60.0);
+    assert_eq!(r_["col"].h, 70.0);
+
+    // A taller icon grows the row.
+    edit::set_field(&mut p, "s", "icon", "height", json!(80)).unwrap();
+    assert_eq!(rects(&p)["below"].y, 80.0);
+
+    // Added and removed layers move the ones after them.
+    let extra = json!({ "id": "extra", "type": "rect", "width": 10, "height": 30 });
+    edit::insert_node(
+        &mut p,
+        "s",
+        Some("col"),
+        Some(0),
+        serde_json::from_value(extra).unwrap(),
+    )
+    .unwrap();
+    let r_ = rects(&p);
+    assert_eq!(r_["row"].y, 30.0);
+    assert_eq!(r_["below"].y, 110.0);
+    assert_eq!(r_["col"].h, 120.0);
+    edit::remove_node(&mut p, "s", "row").unwrap();
+    let r_ = rects(&p);
+    assert_eq!(r_["below"].y, 30.0);
+    assert_eq!(r_["col"].h, 40.0);
+}
+
+#[test]
+fn hugging_rows_and_columns_measure_what_they_place() {
+    // A column in a row, filling the row's width, holding wrapping text:
+    // the row is as tall as the wrapped text, not one line.
+    let (_d, p) = project_with(json!([{
+        "id": "row", "type": "frame", "width": 200,
+        "layout": { "direction": "row", "padding": 10 },
+        "children": [{
+            "id": "col", "type": "frame", "width": "fill",
+            "layout": { "direction": "column" },
+            "children": [ { "id": "t", "type": "text", "width": "fill", "text": "abcdefghijklmnopqrstuvwxyzabcd" } ]
+        }]
+    }]));
+    let r_ = rects(&p);
+    // 264pt of text wrapped at 180pt is 2 lines.
+    assert_eq!(r_["t"], r(10.0, 10.0, 180.0, 40.0));
+    assert_eq!(r_["row"].h, 60.0);
+}
+
+#[test]
+fn adding_auto_layout_makes_a_frame_hug_its_layers() {
+    let (_d, mut p) = project_with(json!([
+        { "id": "box", "type": "frame", "width": 160, "height": 120,
+          "children": [
+            { "id": "a", "type": "rect", "x": 4, "y": 4, "width": 40, "height": 20 },
+            { "id": "b", "type": "rect", "x": 4, "y": 40, "width": 60, "height": 20 }
+          ] },
+        { "id": "empty", "type": "frame", "y": 300, "width": 160, "height": 120 },
+        { "id": "wide", "type": "frame", "y": 500, "width": "fill", "height": 100,
+          "children": [ { "id": "c", "type": "rect", "width": 10, "height": 10 } ] }
+    ]));
+    edit::add_auto_layout_at(&mut p, "s", "box", Direction::Column, None).unwrap();
+    edit::add_auto_layout_at(&mut p, "s", "empty", Direction::Row, None).unwrap();
+    let r_ = rects(&p);
+    assert_eq!(r_["box"], r(0.0, 0.0, 60.0, 40.0));
+    assert_eq!(r_["b"], r(0.0, 20.0, 60.0, 20.0));
+    // An empty frame keeps its size rather than collapsing.
+    assert_eq!(r_["empty"], r(0.0, 300.0, 160.0, 120.0));
+
+    // It keeps growing with its content.
+    edit::set_field(&mut p, "s", "a", "height", json!(50)).unwrap();
+    assert_eq!(rects(&p)["box"].h, 70.0);
+
+    // Fill sizes stay; only fixed ones hug.
+    edit::add_auto_layout_at(&mut p, "s", "wide", Direction::Row, None).unwrap();
+    let doc = &p.screens["s"].doc.children[2];
+    assert_eq!(doc.width, Some(NumValue::Ref("fill".into())));
+    assert_eq!(doc.height, None);
+
+    assert!(edit::add_auto_layout_at(&mut p, "s", "a", Direction::Row, None).is_err());
 }

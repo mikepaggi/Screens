@@ -17,8 +17,24 @@ const FILES: &[(&str, &str)] = &[
         include_str!("../../../examples/starter.screens/components/button.json"),
     ),
     (
+        "components/list-row.json",
+        include_str!("../../../examples/starter.screens/components/list-row.json"),
+    ),
+    (
+        "components/nav-bar.json",
+        include_str!("../../../examples/starter.screens/components/nav-bar.json"),
+    ),
+    (
         "screens/home.json",
         include_str!("../../../examples/starter.screens/screens/home.json"),
+    ),
+    (
+        "screens/settings.json",
+        include_str!("../../../examples/starter.screens/screens/settings.json"),
+    ),
+    (
+        "screens/whats-new.json",
+        include_str!("../../../examples/starter.screens/screens/whats-new.json"),
     ),
 ];
 

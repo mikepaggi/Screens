@@ -149,6 +149,19 @@
         "value": 32,
         "unit": "px"
       }
+    },
+    "2xl": {
+      "$value": {
+        "value": 48,
+        "unit": "px"
+      }
+    },
+    "3xl": {
+      "$value": {
+        "value": 64,
+        "unit": "px"
+      },
+      "$description": "Top of a screen"
     }
   },
   "radius": {

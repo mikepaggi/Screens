@@ -419,31 +419,42 @@ fn intrinsic_inner(
             let layout = n.layout.clone().unwrap();
             let [pt, pr, pb, pl] = ctx.padding(n, &layout);
             let gap = ctx.gap(n, &layout);
-            let inner_avail = match wd {
-                Dim::Fixed(v) => Some(v - pl - pr),
-                _ => avail_w.map(|a| a - pl - pr),
-            };
             let row = layout.direction == Direction::Row;
-            let mut main: f64 = 0.0;
-            let mut cross: f64 = 0.0;
-            let mut count = 0;
-            for c in n.children.iter().filter(|c| c.absolute != Some(true)) {
-                let (cw, ch) = intrinsic(ctx, c, if row { None } else { inner_avail }, None);
-                let (m, x) = if row { (cw, ch) } else { (ch, cw) };
-                main += m;
-                cross = cross.max(x);
-                count += 1;
-            }
-            main += gap * (count.max(1) - 1) as f64;
-            let (content_w, content_h) = if row { (main, cross) } else { (cross, main) };
-            let w = match wd {
-                Dim::Fixed(v) => v,
-                Dim::Hug => content_w + pl + pr,
-                Dim::Fill => avail_w.unwrap_or(content_w + pl + pr),
+            let flow: Vec<&Node> = n
+                .children
+                .iter()
+                .filter(|c| c.absolute != Some(true))
+                .collect();
+            let gaps = gap * flow.len().saturating_sub(1) as f64;
+            let w = match (wd, avail_w) {
+                (Dim::Fixed(v), _) | (Dim::Fill, Some(v)) => v,
+                _ => {
+                    // Hugging: the content's natural width.
+                    let inner_avail = avail_w.map(|a| a - pl - pr);
+                    let widths = flow
+                        .iter()
+                        .map(|c| intrinsic(ctx, c, if row { None } else { inner_avail }, None).0);
+                    let content = if row {
+                        widths.sum::<f64>() + gaps
+                    } else {
+                        widths.fold(0.0, f64::max)
+                    };
+                    content + pl + pr
+                }
             };
             let h = match hd {
                 Dim::Fixed(v) => v,
-                _ => content_h + pt + pb,
+                _ => {
+                    // Heights depend on the widths the layout hands out, so
+                    // size the children the way placing them will.
+                    let items = size_children(ctx, n, &layout, (w - pl - pr).max(0.0), None);
+                    let content = if row {
+                        items.iter().map(|i| i.cross).fold(0.0, f64::max)
+                    } else {
+                        items.iter().map(|i| i.main).sum::<f64>() + gaps
+                    };
+                    content + pt + pb
+                }
             };
             (w, h)
         }
@@ -474,6 +485,102 @@ fn intrinsic_inner(
     }
 }
 
+/// A flow child of a layout frame, sized along the layout's main and cross axes.
+struct Item {
+    index: usize,
+    main: f64,
+    cross: f64,
+    fill: bool,
+}
+
+/// Sizes a layout frame's flow children for a content box `inner_w` wide and
+/// `inner_h` tall. `inner_h` is `None` while the frame's height hugs its
+/// content: fill and stretch children then take their own height. Measuring
+/// and placing both use this, so a frame is always as big as what it holds.
+fn size_children(
+    ctx: &mut Ctx,
+    n: &Node,
+    layout: &Layout,
+    inner_w: f64,
+    inner_h: Option<f64>,
+) -> Vec<Item> {
+    let gap = ctx.gap(n, layout);
+    let row = layout.direction == Direction::Row;
+    let align = layout.align.unwrap_or_default();
+    let mut items = Vec::new();
+    ctx.quiet += 1;
+    for (index, c) in n.children.iter().enumerate() {
+        if c.absolute == Some(true) {
+            continue;
+        }
+        let wd = ctx.dim(&c.width, c, "width");
+        let hd = ctx.dim(&c.height, c, "height");
+        let (main_dim, cross_dim) = if row { (wd, hd) } else { (hd, wd) };
+        let stretch = cross_dim == Dim::Fill
+            || (align == Align::Stretch && !matches!(cross_dim, Dim::Fixed(_)));
+        if row {
+            // Main axis is width; height may depend on it, so it is settled below.
+            let main = match main_dim {
+                Dim::Fixed(v) => v,
+                Dim::Hug => intrinsic(ctx, c, None, None).0,
+                Dim::Fill => f64::NAN,
+            };
+            let cross = match inner_h {
+                Some(h) if stretch => h,
+                _ => f64::NAN,
+            };
+            items.push(Item {
+                index,
+                main,
+                cross,
+                fill: main_dim == Dim::Fill,
+            });
+        } else {
+            let cross = match cross_dim {
+                Dim::Fixed(v) => v,
+                _ if stretch => inner_w,
+                _ => intrinsic(ctx, c, Some(inner_w), None).0,
+            };
+            let fill = main_dim == Dim::Fill && inner_h.is_some();
+            let main = match main_dim {
+                Dim::Fixed(v) => v,
+                _ if fill => f64::NAN,
+                // Hugging, or filling a column that hugs: its own height.
+                _ => intrinsic(ctx, c, Some(inner_w), Some(cross)).1,
+            };
+            items.push(Item {
+                index,
+                main,
+                cross,
+                fill,
+            });
+        }
+    }
+
+    let inner_main = if row { Some(inner_w) } else { inner_h };
+    let gaps = gap * items.len().saturating_sub(1) as f64;
+    let fixed: f64 = items.iter().filter(|i| !i.fill).map(|i| i.main).sum();
+    let fills = items.iter().filter(|i| i.fill).count();
+    let share = match inner_main {
+        Some(m) if fills > 0 => ((m - fixed - gaps) / fills as f64).max(0.0),
+        _ => 0.0,
+    };
+    for item in &mut items {
+        if item.fill {
+            item.main = share;
+        }
+        if item.cross.is_nan() {
+            let c = &n.children[item.index];
+            item.cross = match ctx.dim(&c.height, c, "height") {
+                Dim::Fixed(v) => v,
+                _ => intrinsic(ctx, c, Some(item.main), Some(item.main)).1,
+            };
+        }
+    }
+    ctx.quiet -= 1;
+    items
+}
+
 /// Positions a layout frame's children inside `rect`. Absolute children get `None`.
 fn place_children(ctx: &mut Ctx, n: &Node, layout: &Layout, rect: Rect) -> Vec<Option<Rect>> {
     let [pt, pr, pb, pl] = ctx.padding(n, layout);
@@ -491,72 +598,12 @@ fn place_children(ctx: &mut Ctx, n: &Node, layout: &Layout, rect: Rect) -> Vec<O
         (inner.h, inner.w)
     };
     let align = layout.align.unwrap_or_default();
-
-    struct Item {
-        index: usize,
-        main: Option<f64>,
-        cross: f64,
-    }
-    let mut items = Vec::new();
-    ctx.quiet += 1;
-    for (index, c) in n.children.iter().enumerate() {
-        if c.absolute == Some(true) {
-            continue;
-        }
-        let wd = ctx.dim(&c.width, c, "width");
-        let hd = ctx.dim(&c.height, c, "height");
-        let (main_dim, cross_dim) = if row { (wd, hd) } else { (hd, wd) };
-        let stretch = cross_dim == Dim::Fill
-            || (align == Align::Stretch && !matches!(cross_dim, Dim::Fixed(_)));
-        if row {
-            // Main axis is width; height may depend on it, so it is settled below.
-            let main = match main_dim {
-                Dim::Fixed(v) => Some(v),
-                Dim::Hug => Some(intrinsic(ctx, c, None, None).0),
-                Dim::Fill => None,
-            };
-            items.push(Item {
-                index,
-                main,
-                cross: if stretch { inner_cross } else { f64::NAN },
-            });
-        } else {
-            let cross = match cross_dim {
-                Dim::Fixed(v) => v,
-                _ if stretch => inner_cross,
-                _ => intrinsic(ctx, c, Some(inner_cross), None).0,
-            };
-            let main = match main_dim {
-                Dim::Fixed(v) => Some(v),
-                Dim::Hug => Some(intrinsic(ctx, c, Some(inner_cross), Some(cross)).1),
-                Dim::Fill => None,
-            };
-            items.push(Item { index, main, cross });
-        }
-    }
-
+    let items = size_children(ctx, n, layout, inner.w, Some(inner.h));
     let count = items.len();
     let gaps = gap * count.saturating_sub(1) as f64;
-    let fixed: f64 = items.iter().filter_map(|i| i.main).sum();
-    let fills = items.iter().filter(|i| i.main.is_none()).count();
-    let share = if fills > 0 {
-        ((inner_main - fixed - gaps) / fills as f64).max(0.0)
-    } else {
-        0.0
-    };
-    for item in &mut items {
-        let main = *item.main.get_or_insert(share);
-        if row && item.cross.is_nan() {
-            let c = &n.children[item.index];
-            item.cross = match ctx.dim(&c.height, c, "height") {
-                Dim::Fixed(v) => v,
-                _ => intrinsic(ctx, c, Some(main), Some(main)).1,
-            };
-        }
-    }
-    ctx.quiet -= 1;
+    let fills = items.iter().filter(|i| i.fill).count();
 
-    let used: f64 = items.iter().map(|i| i.main.unwrap()).sum::<f64>() + gaps;
+    let used: f64 = items.iter().map(|i| i.main).sum::<f64>() + gaps;
     let free = if fills > 0 {
         0.0
     } else {
@@ -572,7 +619,7 @@ fn place_children(ctx: &mut Ctx, n: &Node, layout: &Layout, rect: Rect) -> Vec<O
 
     let mut out = vec![None; n.children.len()];
     for item in items {
-        let main = item.main.unwrap();
+        let main = item.main;
         let cross_pos = match align {
             Align::Start | Align::Stretch => 0.0,
             Align::Center => (inner_cross - item.cross) / 2.0,

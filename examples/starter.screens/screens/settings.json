@@ -1,0 +1,231 @@
+{
+  "format": "screens/0",
+  "id": "settings",
+  "name": "Settings",
+  "description": "Account and app preferences, reached from Home.",
+  "width": 390.0,
+  "height": 844.0,
+  "fill": "{color.surface.default}",
+  "code": {
+    "route": "/settings",
+    "source": "app/settings/page.tsx"
+  },
+  "children": [
+    {
+      "id": "page",
+      "type": "frame",
+      "name": "Page",
+      "width": 390.0,
+      "height": 844.0,
+      "layout": {
+        "direction": "column",
+        "padding": {
+          "top": "{space.2xl}",
+          "right": "{space.lg}",
+          "bottom": "{space.xl}",
+          "left": "{space.lg}"
+        },
+        "justify": "space-between"
+      },
+      "children": [
+        {
+          "id": "top",
+          "type": "frame",
+          "name": "Top",
+          "width": "fill",
+          "layout": {
+            "direction": "column",
+            "gap": "{space.lg}"
+          },
+          "children": [
+            {
+              "id": "nav",
+              "type": "instance",
+              "width": "fill",
+              "component": "nav-bar",
+              "props": {
+                "title": "Settings"
+              }
+            },
+            {
+              "id": "account-section",
+              "type": "frame",
+              "name": "Account",
+              "width": "fill",
+              "layout": {
+                "direction": "column",
+                "gap": "{space.sm}"
+              },
+              "children": [
+                {
+                  "id": "account-heading",
+                  "type": "text",
+                  "width": "fill",
+                  "text": "Account",
+                  "style": {
+                    "typography": "{typography.label}",
+                    "color": "{color.text.secondary}"
+                  },
+                  "a11y": {
+                    "role": "heading",
+                    "level": 2
+                  }
+                },
+                {
+                  "id": "account",
+                  "type": "frame",
+                  "name": "Account",
+                  "width": "fill",
+                  "fill": "{color.surface.subtle}",
+                  "radius": "{radius.md}",
+                  "layout": {
+                    "direction": "column"
+                  },
+                  "a11y": {
+                    "role": "list",
+                    "label": "Account"
+                  },
+                  "children": [
+                    {
+                      "id": "name",
+                      "type": "instance",
+                      "width": "fill",
+                      "component": "list-row",
+                      "props": {
+                        "label": "Name",
+                        "value": "Alex Kim"
+                      }
+                    },
+                    {
+                      "id": "divider-account-1",
+                      "type": "rect",
+                      "width": "fill",
+                      "height": "{border.width.default}",
+                      "fill": "{color.border.default}",
+                      "a11y": {
+                        "hidden": true
+                      }
+                    },
+                    {
+                      "id": "plan",
+                      "type": "instance",
+                      "width": "fill",
+                      "component": "list-row",
+                      "props": {
+                        "label": "Plan",
+                        "value": "Team"
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "app-section",
+              "type": "frame",
+              "name": "App",
+              "width": "fill",
+              "layout": {
+                "direction": "column",
+                "gap": "{space.sm}"
+              },
+              "children": [
+                {
+                  "id": "app-heading",
+                  "type": "text",
+                  "width": "fill",
+                  "text": "App",
+                  "style": {
+                    "typography": "{typography.label}",
+                    "color": "{color.text.secondary}"
+                  },
+                  "a11y": {
+                    "role": "heading",
+                    "level": 2
+                  }
+                },
+                {
+                  "id": "app",
+                  "type": "frame",
+                  "name": "App",
+                  "width": "fill",
+                  "fill": "{color.surface.subtle}",
+                  "radius": "{radius.md}",
+                  "layout": {
+                    "direction": "column"
+                  },
+                  "a11y": {
+                    "role": "list",
+                    "label": "App"
+                  },
+                  "children": [
+                    {
+                      "id": "notifications",
+                      "type": "instance",
+                      "width": "fill",
+                      "component": "list-row",
+                      "props": {
+                        "label": "Notifications",
+                        "value": "On"
+                      }
+                    },
+                    {
+                      "id": "divider-app-1",
+                      "type": "rect",
+                      "width": "fill",
+                      "height": "{border.width.default}",
+                      "fill": "{color.border.default}",
+                      "a11y": {
+                        "hidden": true
+                      }
+                    },
+                    {
+                      "id": "appearance",
+                      "type": "instance",
+                      "width": "fill",
+                      "component": "list-row",
+                      "props": {
+                        "label": "Appearance",
+                        "value": "System"
+                      }
+                    },
+                    {
+                      "id": "divider-app-2",
+                      "type": "rect",
+                      "width": "fill",
+                      "height": "{border.width.default}",
+                      "fill": "{color.border.default}",
+                      "a11y": {
+                        "hidden": true
+                      }
+                    },
+                    {
+                      "id": "text-size",
+                      "type": "instance",
+                      "width": "fill",
+                      "component": "list-row",
+                      "props": {
+                        "label": "Text size",
+                        "value": "Default"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "sign-out",
+          "type": "instance",
+          "width": "fill",
+          "component": "button",
+          "props": {
+            "label": "Sign out",
+            "variant": "secondary"
+          }
+        }
+      ]
+    }
+  ]
+}

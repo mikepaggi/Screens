@@ -3,7 +3,9 @@
 //! validation to the caller, so people and agents go through the same path.
 
 use crate::breakpoints::{self, BreakpointError, FIXED_FIELDS, system_breakpoints};
-use crate::model::{Node, NumValue, Screen, ScreenBreakpoint, token_ref};
+use crate::model::{
+    Direction, FILL, HUG, Layout, Node, NodeType, NumValue, Screen, ScreenBreakpoint, token_ref,
+};
 use crate::project::{Project, ProjectError};
 use crate::resolve::{Rect, ResolvedNode, ResolvedScreen};
 use serde_json::Value as Json;
@@ -624,6 +626,63 @@ pub fn reorder_node(
         siblings.insert(to, node);
         Ok(())
     })
+}
+
+/// Turns a frame into an auto layout stack. A frame that holds layers also
+/// switches fixed widths and heights to hug, as design tools do, so it grows
+/// and shrinks with its content; `fill` sizes stay. An empty frame keeps its
+/// size so it does not collapse.
+pub fn add_auto_layout_at(
+    project: &mut Project,
+    screen_id: &str,
+    node_id: &str,
+    direction: Direction,
+    breakpoint: Option<&str>,
+) -> Result<(), EditError> {
+    check_editable(node_id)?;
+    let (at, _) = breakpoints::screen_at(project, screen_id, breakpoint)?;
+    let mut nodes = at.screen.children;
+    let node = find(&mut nodes, node_id).ok_or_else(|| EditError::NoNode(node_id.to_owned()))?;
+    if node.kind != NodeType::Frame {
+        return Err(EditError::Invalid {
+            field: "layout".into(),
+            reason: format!("`{node_id}` is not a frame; group it first"),
+        });
+    }
+    if node.layout.is_some() {
+        return Ok(());
+    }
+    let holds_layers = node.children.iter().any(|c| c.absolute != Some(true));
+    let fixed = |v: &Option<NumValue>| match v {
+        Some(NumValue::Ref(s)) => s != HUG && s != FILL,
+        Some(NumValue::Num(_)) => true,
+        None => false,
+    };
+    let to_hug: Vec<&str> = [("width", &node.width), ("height", &node.height)]
+        .into_iter()
+        .filter(|(_, v)| holds_layers && fixed(v))
+        .map(|(f, _)| f)
+        .collect();
+    let layout = serde_json::to_value(Layout {
+        direction,
+        gap: None,
+        padding: None,
+        align: None,
+        justify: None,
+    })
+    .expect("layouts serialize");
+    set_field_at(project, screen_id, node_id, "layout", layout, breakpoint)?;
+    for field in to_hug {
+        // Frames hug by default, so the base design drops the size; a
+        // breakpoint says so to override the narrower layout's size.
+        let value = if breakpoint.is_some() {
+            Json::from(HUG)
+        } else {
+            Json::Null
+        };
+        set_field_at(project, screen_id, node_id, field, value, breakpoint)?;
+    }
+    Ok(())
 }
 
 /// Wraps sibling nodes in a new frame without auto layout that hugs them, in

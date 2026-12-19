@@ -122,7 +122,9 @@ with agents, so changes to it need extra care.
 - Keep existing files loading. If a change can't be backward compatible, say
   so in the pull request.
 - Update `examples/starter.screens` if it should show the new feature, and keep
-  it valid and canonical.
+  it valid, canonical and free of warnings. Examples use auto layout only (no
+  `x`, `y` or `absolute`); a test in `crates/screens-core/tests/project.rs`
+  checks this.
 
 ## Accessibility
 
