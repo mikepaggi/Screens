@@ -60,6 +60,14 @@ apps/mac/build.sh run path/to/my.screens
   canvas to place a layer, or press Return to place it without a pointer.
   New layers start with tokens from the design system.
 - Delete removes the selection; Cmd-Z and Shift-Cmd-Z undo and redo.
+- Right-click (or Control-click) a layer on the canvas or in the layers panel
+  for quick actions: cut, copy, paste, duplicate (Cmd-D), delete, group
+  (Cmd-G), ungroup (Shift-Cmd-G), add auto layout (Option-Cmd-A), bring
+  forward and send backward (Cmd-] and Cmd-[, with Option to the front or
+  back) and rename (Cmd-R). The same actions are in the Layer menu. Copied
+  layers are JSON on the clipboard, so they paste into an agent chat and an
+  agent's JSON pastes back as layers. With VoiceOver, VO-Shift-M opens a
+  layer's menu.
 - Breakpoints: the picker in the toolbar switches between a screen's base
   design and the breakpoints from the design system's tokens, and adds or
   removes them. Edits at a breakpoint apply from that width up; Delete there

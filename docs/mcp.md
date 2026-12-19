@@ -50,6 +50,9 @@ Agents that cannot use MCP can call the same operations through the CLI with
 | `screens_move` | `screen`, `node`, `dx`, `dy`, `breakpoint`?, `force`? | Move a node by dx/dy (not for nodes placed by auto layout). |
 | `screens_add_node` | `screen`, `node`, `parent`?, `index`?, `breakpoint`?, `force`? | Insert a node tree into a frame or the screen. |
 | `screens_remove_node` | `screen`, `node`, `breakpoint`?, `force`? | Delete a node and its children. |
+| `screens_reorder_node` | `screen`, `node`, `index`, `force`? | Move a node among its siblings (draw order, auto layout order, reading order). |
+| `screens_group` | `screen`, `nodes`, `id`, `force`? | Wrap sibling nodes in a new frame that hugs them. |
+| `screens_ungroup` | `screen`, `node`, `force`? | Replace a frame with its children, keeping where they are drawn. |
 | `screens_write_screen` | `document`, `force`? | Create or replace a whole screen from its document. |
 | `screens_add_breakpoint` | `screen`, `name`, `width`?, `height`?, `force`? | Add one of the design system's breakpoints to a screen, or change its frame size. |
 | `screens_remove_breakpoint` | `screen`, `name`, `force`? | Remove a breakpoint and its overrides from a screen. |

@@ -385,6 +385,39 @@ impl Session {
                     edit::remove_node_at(p, screen, node, bp).map_err(|e| e.to_string())
                 })
             }
+            // Structure is shared by the base design and every breakpoint.
+            "reorder_node" => {
+                let (screen, node) = (s("screen")?, s("node")?);
+                let index = req
+                    .get("index")
+                    .and_then(Json::as_u64)
+                    .ok_or("missing `index`")? as usize;
+                self.guarded(screen, force, |p| {
+                    edit::reorder_node(p, screen, node, index).map_err(|e| e.to_string())
+                })
+            }
+            "group" => {
+                let (screen, id) = (s("screen")?, s("id")?);
+                let nodes: Vec<String> =
+                    serde_json::from_value(req.get("nodes").cloned().unwrap_or(Json::Null))
+                        .map_err(|_| "`nodes` must be a list of node ids".to_owned())?;
+                let (resolved, _) = self.resolve(screen, None)?;
+                self.guarded(screen, force, |p| {
+                    edit::group_nodes(p, screen, &resolved, &nodes, id).map_err(|e| e.to_string())
+                })
+            }
+            "ungroup" => {
+                let (screen, node) = (s("screen")?, s("node")?);
+                let (resolved, _) = self.resolve(screen, None)?;
+                let mut children = Vec::new();
+                let mut reply = self.guarded(screen, force, |p| {
+                    children = edit::ungroup_node(p, screen, &resolved, node)
+                        .map_err(|e| e.to_string())?;
+                    Ok(())
+                })?;
+                reply["children"] = json!(children);
+                Ok(reply)
+            }
             "write_screen" => {
                 let doc: Screen =
                     serde_json::from_value(req.get("document").cloned().unwrap_or(Json::Null))

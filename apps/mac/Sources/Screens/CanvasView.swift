@@ -212,6 +212,10 @@ final class CanvasNSView: NSView {
 
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
+        if event.modifierFlags.contains(.control), let menu = menu(for: event) {
+            NSMenu.popUpContextMenu(menu, with: event, for: self)
+            return
+        }
         let p = convert(event.locationInWindow, from: nil)
         guard activateFrame(at: p) else {
             model?.selection = nil
@@ -263,6 +267,44 @@ final class CanvasNSView: NSView {
         defer { dragStart = nil; dragDelta = .zero; updateOverlay() }
         guard dragStart != nil, dragDelta != .zero else { return }
         model?.moveSelection(dx: dragDelta.width, dy: dragDelta.height)
+    }
+
+    /// A right-click picks the layer under the pointer, then offers its actions.
+    override func menu(for event: NSEvent) -> NSMenu? {
+        guard let model, model.reply != nil else { return nil }
+        window?.makeFirstResponder(self)
+        let p = convert(event.locationInWindow, from: nil)
+        if activateFrame(at: p) { model.select(at: localPoint(p)) } else { model.selection = nil }
+        updateOverlay()
+        return LayerAction.menu(for: model.selection, model: model)
+    }
+
+    /// Shows the selected layer's menu beside it, for VoiceOver (VO-Shift-M)
+    /// and the keyboard.
+    func showMenu(for id: String?) {
+        guard let model else { return }
+        if let id { model.selection = id }
+        let menu = LayerAction.menu(for: model.selection, model: model)
+        let at = model.selectedNode.map { viewRect($0.rect.cgRect) }
+            ?? CGRect(x: clearRect.midX, y: clearRect.midY, width: 0, height: 0)
+        menu.popUp(positioning: nil, at: CGPoint(x: at.minX, y: at.maxY), in: self)
+    }
+
+    override func accessibilityPerformShowMenu() -> Bool {
+        showMenu(for: nil)
+        return true
+    }
+
+    // MARK: Edit menu: Cut, Copy, Paste and Delete act on the selected layer
+
+    @objc func copy(_ sender: Any?) { perform(.copy) }
+    @objc func cut(_ sender: Any?) { perform(.cut) }
+    @objc func paste(_ sender: Any?) { perform(.paste) }
+    @objc func delete(_ sender: Any?) { perform(.delete) }
+
+    private func perform(_ action: LayerAction) {
+        guard let model else { return }
+        action.perform(model, on: model.selection)
     }
 
     override func scrollWheel(with event: NSEvent) {
@@ -334,9 +376,9 @@ final class CanvasNSView: NSView {
         a11yElements = frames + reply.readingOrder.compactMap { entry -> NSAccessibilityElement? in
             guard let node = reply.screen.node(entry.node) else { return nil }
             let el = LayerElement()
-            el.press = { [weak self] in
-                self?.model?.selection = entry.node.components(separatedBy: "/").first
-            }
+            let id = entry.node.components(separatedBy: "/").first
+            el.press = { [weak self] in self?.model?.selection = id }
+            el.showMenu = { [weak self] in self?.showMenu(for: id) }
             el.setAccessibilityParent(self)
             el.setAccessibilityEnabled(true)
             let (role, subrole) = Self.accessibilityRole(entry.role)
@@ -376,13 +418,34 @@ final class CanvasNSView: NSView {
     }
 }
 
-/// A layer as assistive technology sees it. Pressing it selects the layer.
+/// A layer as assistive technology sees it. Pressing it selects the layer;
+/// VO-Shift-M opens its context menu.
 private final class LayerElement: NSAccessibilityElement {
     var press: (() -> Void)?
+    var showMenu: (() -> Void)?
 
     override func accessibilityPerformPress() -> Bool {
         press?()
         return press != nil
+    }
+
+    override func accessibilityPerformShowMenu() -> Bool {
+        showMenu?()
+        return showMenu != nil
+    }
+}
+
+extension CanvasNSView: NSMenuItemValidation {
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        guard let model else { return false }
+        let action: LayerAction? = switch item.action {
+        case #selector(copy(_:)): .copy
+        case #selector(cut(_:)): .cut
+        case #selector(paste(_:)): .paste
+        case #selector(delete(_:)): .delete
+        default: nil
+        }
+        return action?.isEnabled(model, on: model.selection) ?? true
     }
 }
 

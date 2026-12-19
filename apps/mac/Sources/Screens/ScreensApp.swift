@@ -69,6 +69,8 @@ struct ScreensApp: App {
                 Divider()
                 Button(model.breakpoint.map { "Hide at \($0) and Wider" } ?? "Delete") { model.deleteSelection() }
                     .disabled(model.selection == nil)
+                // Cut, Copy and Paste are in the Edit menu.
+                LayerActionItems(model: model, id: model.selection, includeEditMenu: false)
                 Divider()
                 Button("Select Next in Reading Order") { model.selectNext() }
                 Button("Select Previous in Reading Order") { model.selectNext(backwards: true) }

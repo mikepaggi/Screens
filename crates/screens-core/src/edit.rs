@@ -5,7 +5,7 @@
 use crate::breakpoints::{self, BreakpointError, FIXED_FIELDS, system_breakpoints};
 use crate::model::{Node, NumValue, Screen, ScreenBreakpoint, token_ref};
 use crate::project::{Project, ProjectError};
-use crate::resolve::{ResolvedNode, ResolvedScreen};
+use crate::resolve::{Rect, ResolvedNode, ResolvedScreen};
 use serde_json::Value as Json;
 
 #[derive(Debug, thiserror::Error)]
@@ -564,6 +564,186 @@ pub fn remove_node_at(
     }
 }
 
+// MARK: Structure: order, groups
+
+/// Where a node sits: its parent frame (`None` at the top level) and its
+/// index among its siblings.
+fn locate(nodes: &[Node], id: &str, parent: Option<&str>) -> Option<(Option<String>, usize)> {
+    for (i, n) in nodes.iter().enumerate() {
+        if n.id == id {
+            return Some((parent.map(str::to_owned), i));
+        }
+        if let Some(found) = locate(&n.children, id, Some(&n.id)) {
+            return Some(found);
+        }
+    }
+    None
+}
+
+fn siblings_mut<'a>(screen: &'a mut Screen, parent: Option<&str>) -> &'a mut Vec<Node> {
+    match parent {
+        None => &mut screen.children,
+        Some(p) => {
+            &mut find(&mut screen.children, p)
+                .expect("parent was located")
+                .children
+        }
+    }
+}
+
+fn resolved_rect(screen: &ResolvedScreen, id: &str) -> Option<Rect> {
+    fn go(nodes: &[ResolvedNode], id: &str) -> Option<Rect> {
+        nodes.iter().find_map(|n| {
+            if n.id == id {
+                Some(n.rect)
+            } else {
+                go(&n.children, id)
+            }
+        })
+    }
+    go(&screen.children, id)
+}
+
+/// Moves a node to `index` among its siblings. Later siblings paint over
+/// earlier ones and come later in auto layout and reading order, so this is
+/// both "bring forward / send backward" and reordering. The order is shared
+/// by the base design and every breakpoint.
+pub fn reorder_node(
+    project: &mut Project,
+    screen_id: &str,
+    node_id: &str,
+    index: usize,
+) -> Result<(), EditError> {
+    check_editable(node_id)?;
+    with_screen(project, screen_id, |screen| {
+        let (parent, at) = locate(&screen.children, node_id, None)
+            .ok_or_else(|| EditError::NoNode(node_id.to_owned()))?;
+        let siblings = siblings_mut(screen, parent.as_deref());
+        let node = siblings.remove(at);
+        let to = index.min(siblings.len());
+        siblings.insert(to, node);
+        Ok(())
+    })
+}
+
+/// Wraps sibling nodes in a new frame without auto layout that hugs them, in
+/// place of the first of them. `resolved` is the screen's base design, which
+/// gives where each node is drawn so nothing moves on the canvas.
+pub fn group_nodes(
+    project: &mut Project,
+    screen_id: &str,
+    resolved: &ResolvedScreen,
+    node_ids: &[String],
+    group_id: &str,
+) -> Result<(), EditError> {
+    if node_ids.is_empty() {
+        return Err(EditError::Invalid {
+            field: "nodes".into(),
+            reason: "name at least one node to group".into(),
+        });
+    }
+    node_ids.iter().try_for_each(|id| check_editable(id))?;
+    with_screen(project, screen_id, |screen| {
+        if locate(&screen.children, group_id, None).is_some() {
+            return Err(EditError::Invalid {
+                field: "id".into(),
+                reason: format!("`{group_id}` is already used on this screen"),
+            });
+        }
+        let mut parent: Option<Option<String>> = None;
+        let mut indices = Vec::new();
+        for id in node_ids {
+            let (p, i) = locate(&screen.children, id, None)
+                .ok_or_else(|| EditError::NoNode(id.to_owned()))?;
+            if parent.as_ref().is_some_and(|q| *q != p) {
+                return Err(EditError::Invalid {
+                    field: "nodes".into(),
+                    reason: "only layers in the same frame can be grouped".into(),
+                });
+            }
+            parent = Some(p);
+            if !indices.contains(&i) {
+                indices.push(i);
+            }
+        }
+        let parent = parent.flatten();
+        let rect = |id: &str| resolved_rect(resolved, id).unwrap_or_default();
+        let origin = parent.as_deref().map(rect).unwrap_or_default();
+        let parent_layout = parent
+            .as_deref()
+            .is_some_and(|p| find(&mut screen.children, p).is_some_and(|n| n.layout.is_some()));
+
+        indices.sort_unstable();
+        let siblings = siblings_mut(screen, parent.as_deref());
+        let mut members: Vec<Node> = indices.iter().rev().map(|&i| siblings.remove(i)).collect();
+        members.reverse();
+        let rects: Vec<Rect> = members.iter().map(|n| rect(&n.id)).collect();
+        let min_x = rects.iter().map(|r| r.x).fold(f64::INFINITY, f64::min);
+        let min_y = rects.iter().map(|r| r.y).fold(f64::INFINITY, f64::min);
+        for (n, r) in members.iter_mut().zip(&rects) {
+            n.x = Some(NumValue::Num((r.x - min_x).round()));
+            n.y = Some(NumValue::Num((r.y - min_y).round()));
+            n.absolute = None;
+        }
+        let mut group: Node = serde_json::from_value(serde_json::json!({
+            "id": group_id, "type": "frame", "name": "Group",
+        }))
+        .expect("a frame with an id is a node");
+        if !parent_layout {
+            group.x = Some(NumValue::Num((min_x - origin.x).round()));
+            group.y = Some(NumValue::Num((min_y - origin.y).round()));
+        }
+        group.children = members;
+        siblings.insert(indices[0], group);
+        Ok(())
+    })
+}
+
+/// Replaces a frame with its children, which keep where they are drawn.
+/// Returns the ids of the children, in order.
+pub fn ungroup_node(
+    project: &mut Project,
+    screen_id: &str,
+    resolved: &ResolvedScreen,
+    node_id: &str,
+) -> Result<Vec<String>, EditError> {
+    check_editable(node_id)?;
+    with_screen(project, screen_id, |screen| {
+        let (parent, at) = locate(&screen.children, node_id, None)
+            .ok_or_else(|| EditError::NoNode(node_id.to_owned()))?;
+        let rect = |id: &str| resolved_rect(resolved, id).unwrap_or_default();
+        let origin = parent.as_deref().map(rect).unwrap_or_default();
+        let parent_layout = parent
+            .as_deref()
+            .is_some_and(|p| find(&mut screen.children, p).is_some_and(|n| n.layout.is_some()));
+        let siblings = siblings_mut(screen, parent.as_deref());
+        if siblings[at].kind != crate::model::NodeType::Frame {
+            return Err(EditError::Invalid {
+                field: "node".into(),
+                reason: format!("`{node_id}` is not a frame"),
+            });
+        }
+        let mut frame = siblings.remove(at);
+        let mut children = std::mem::take(&mut frame.children);
+        for c in &mut children {
+            if parent_layout {
+                c.x = None;
+                c.y = None;
+                c.absolute = None;
+            } else {
+                let r = rect(&c.id);
+                c.x = Some(NumValue::Num((r.x - origin.x).round()));
+                c.y = Some(NumValue::Num((r.y - origin.y).round()));
+            }
+        }
+        let ids = children.iter().map(|c| c.id.clone()).collect();
+        for (i, c) in children.into_iter().enumerate() {
+            siblings.insert(at + i, c);
+        }
+        Ok(ids)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -655,5 +835,86 @@ mod tests {
         screen.id = "copy".into();
         write_screen(&mut p, screen).unwrap();
         assert!(Project::open(&p.root).unwrap().screens.contains_key("copy"));
+    }
+
+    #[test]
+    fn reorder_moves_among_siblings() {
+        let (_d, mut p) = project();
+        reorder_node(&mut p, "s", "box", 9).unwrap();
+        let ids: Vec<_> = p.screens["s"]
+            .doc
+            .children
+            .iter()
+            .map(|n| n.id.clone())
+            .collect();
+        assert_eq!(ids, ["stack", "box"]);
+        reorder_node(&mut p, "s", "box", 0).unwrap();
+        assert_eq!(p.screens["s"].doc.children[0].id, "box");
+        assert!(reorder_node(&mut p, "s", "nope", 0).is_err());
+    }
+
+    #[test]
+    fn group_and_ungroup_keep_positions() {
+        let (_d, mut p) = project();
+        let (before, _) = resolve_screen(&p, "s").unwrap();
+        let ids = ["box".to_owned(), "stack".to_owned()];
+        group_nodes(&mut p, "s", &before, &ids, "g").unwrap();
+        let doc = &p.screens["s"].doc;
+        assert_eq!(doc.children.len(), 1);
+        let g = &doc.children[0];
+        assert_eq!((g.id.as_str(), g.children.len()), ("g", 2));
+        assert_eq!(
+            (g.x.clone(), g.y.clone()),
+            (Some(NumValue::Num(10.0)), Some(NumValue::Num(0.0)))
+        );
+        let (grouped, _) = resolve_screen(&p, "s").unwrap();
+        for id in ["box", "stack", "a"] {
+            assert_eq!(
+                resolved_rect(&grouped, id),
+                resolved_rect(&before, id),
+                "{id}"
+            );
+        }
+        assert!(
+            group_nodes(&mut p, "s", &grouped, &["box".to_owned()], "g").is_err(),
+            "id in use"
+        );
+        assert!(
+            group_nodes(
+                &mut p,
+                "s",
+                &grouped,
+                &["box".to_owned(), "a".to_owned()],
+                "h"
+            )
+            .is_err(),
+            "different parents"
+        );
+
+        let out = ungroup_node(&mut p, "s", &grouped, "g").unwrap();
+        assert_eq!(out, ["box", "stack"]);
+        let (after, _) = resolve_screen(&p, "s").unwrap();
+        for id in ["box", "stack", "a"] {
+            assert_eq!(
+                resolved_rect(&after, id),
+                resolved_rect(&before, id),
+                "{id}"
+            );
+        }
+        assert!(
+            ungroup_node(&mut p, "s", &after, "box").is_err(),
+            "not a frame"
+        );
+    }
+
+    #[test]
+    fn group_inside_auto_layout_is_placed_by_it() {
+        let (_d, mut p) = project();
+        let (before, _) = resolve_screen(&p, "s").unwrap();
+        group_nodes(&mut p, "s", &before, &["a".to_owned()], "g").unwrap();
+        let g = &p.screens["s"].doc.children[1].children[0];
+        assert_eq!((g.id.as_str(), g.x.clone()), ("g", None));
+        let (after, _) = resolve_screen(&p, "s").unwrap();
+        assert_eq!(resolved_rect(&after, "a"), resolved_rect(&before, "a"));
     }
 }
