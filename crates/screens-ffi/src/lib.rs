@@ -413,8 +413,8 @@ mod tests {
         // Node, field, value: raw numbers, sizing keywords, text, token
         // references for color, dimension and typography, enums and props.
         let edits = [
-            ("logo", "x", serde_json::json!(30.0)),
-            ("logo", "y", serde_json::json!(80.0)),
+            ("page", "x", serde_json::json!(30.0)),
+            ("page", "y", serde_json::json!(80.0)),
             ("logo", "width", serde_json::json!(48.0)),
             ("logo", "height", serde_json::json!(48.0)),
             ("logo", "fill", serde_json::json!("{color.accent.pressed}")),
