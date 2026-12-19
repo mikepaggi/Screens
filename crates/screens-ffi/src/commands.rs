@@ -396,6 +396,17 @@ impl Session {
                     edit::reorder_node(p, screen, node, index).map_err(|e| e.to_string())
                 })
             }
+            "add_auto_layout" => {
+                let (screen, node) = (s("screen")?, s("node")?);
+                let direction = serde_json::from_value(
+                    req.get("direction").cloned().unwrap_or(json!("column")),
+                )
+                .map_err(|_| "`direction` must be `row` or `column`".to_owned())?;
+                self.guarded(screen, force, |p| {
+                    edit::add_auto_layout_at(p, screen, node, direction, bp)
+                        .map_err(|e| e.to_string())
+                })
+            }
             "group" => {
                 let (screen, id) = (s("screen")?, s("id")?);
                 let nodes: Vec<String> =

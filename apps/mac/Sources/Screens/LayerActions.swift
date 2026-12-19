@@ -326,15 +326,23 @@ extension DocumentModel {
         announce(done)
     }
 
-    /// Turns a frame into an auto layout stack. Any other layer is grouped
-    /// first. The direction follows how the children are spread out.
+    /// Turns a frame into an auto layout stack that hugs its layers, so it
+    /// grows and shrinks as they change. Any other layer is grouped first.
+    /// The direction follows how the children are spread out.
     func addAutoLayout(_ id: String) {
         let target = isFrame(id) ? id : group(id)
-        guard let target, sources[target]?["layout"] == nil else { return }
+        guard let core, let target, sources[target]?["layout"] == nil else { return }
         let kids = reply?.screen.node(target)?.children.map(\.rect.cgRect) ?? []
         let spread = { (values: [CGFloat]) in (values.max() ?? 0) - (values.min() ?? 0) }
         let row = spread(kids.map(\.midX)) > spread(kids.map(\.midY))
-        set("layout", ["direction": row ? "row" : "column"], on: target)
+        guard let request = command("add_auto_layout", ["node": target, "direction": row ? "row" : "column"])
+        else { return }
+        do {
+            try core.call(request)
+            reload()
+        } catch {
+            report(error, "Couldn’t add auto layout")
+        }
         selection = target
         if sources[target]?["layout"] != nil { announce("Added auto layout") }
     }

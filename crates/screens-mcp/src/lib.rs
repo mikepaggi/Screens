@@ -154,9 +154,16 @@ pub fn tools() -> Vec<Json> {
         ),
         tool(
             "screens_group",
-            "Wrap sibling nodes in a new frame (without auto layout) that hugs them, keeping where each is drawn. Set `layout` on the new frame to make it an auto layout stack.",
+            "Wrap sibling nodes in a new frame (without auto layout) that hugs them, keeping where each is drawn. Use screens_add_auto_layout on the new frame to make it an auto layout stack.",
             json!({ "screen": screen, "nodes": { "type": "array", "items": { "type": "string" }, "minItems": 1, "description": "Ids of nodes in the same frame" }, "id": { "type": "string", "description": "Id for the new frame, unique on the screen" }, "force": force }),
             &["screen", "nodes", "id"],
+            false,
+        ),
+        tool(
+            "screens_add_auto_layout",
+            "Make a frame an auto layout stack. A frame that holds layers switches fixed widths and heights to `hug`, so it grows and shrinks with its content; `fill` sizes stay, and an empty frame keeps its size. Tune it afterwards with screens_set (`layout.gap`, `layout.padding`, `layout.align`, `layout.justify`).",
+            json!({ "screen": screen, "node": node, "direction": { "type": "string", "enum": ["row", "column"], "description": "Default `column`" }, "breakpoint": bp_edit, "force": force }),
+            &["screen", "node"],
             false,
         ),
         tool(
@@ -300,6 +307,7 @@ impl Server {
             "screens_remove_node" => "remove_node",
             "screens_reorder_node" => "reorder_node",
             "screens_group" => "group",
+            "screens_add_auto_layout" => "add_auto_layout",
             "screens_ungroup" => "ungroup",
             "screens_write_screen" => "write_screen",
             "screens_add_breakpoint" => "add_breakpoint",
