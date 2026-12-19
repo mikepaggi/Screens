@@ -1,0 +1,12 @@
+# Screens docs
+
+- [Building and testing](building.md): setup on macOS, Linux and Windows.
+- [Architecture](architecture.md): how the core, renderer, C interface, MCP
+  server, CLI and Mac app fit together.
+- [File format](../spec/format-v0.md): the specification for every file in a
+  project, with [JSON Schemas](../spec/schema/).
+- [CLI reference](cli.md): every `screens` command.
+- [MCP reference](mcp.md): connecting agents and each tool.
+- [Design references](design/): screenshots of the Mac app kept next to the code.
+
+To contribute, start with [CONTRIBUTING.md](../CONTRIBUTING.md).

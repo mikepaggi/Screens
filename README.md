@@ -102,6 +102,12 @@ accessibility rules are rolled back with the reasons. See
 cargo test
 ```
 
+## Contributing
+
+Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md), the
+[architecture overview](docs/architecture.md) and the [docs index](docs/README.md).
+Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
+
 ## License
 
 Licensed under either of [Apache License 2.0](LICENSE-APACHE) or

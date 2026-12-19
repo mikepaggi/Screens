@@ -316,6 +316,29 @@ final class DocumentModel: ObservableObject {
         }
     }
 
+    /// Shows a change on the canvas before it is saved, while a field is
+    /// still being typed in. Each call replaces the last; `set` saves the
+    /// final value as one undo step. Values the core cannot show yet (a half
+    /// typed number) leave the last preview up. Layers keep their saved
+    /// values in `sources`, so the inspector does not follow its own drafts.
+    func preview(_ field: String, _ value: Any?, on node: String) {
+        guard let core, sources[node] != nil,
+              let request = command("preview", ["node": node, "field": field, "value": value ?? NSNull()]),
+              let shown = try? core.call(request, as: ScreenReply.self) else { return }
+        reply = shown
+        if showAll {
+            board = (try? core.call(["cmd": "board", "screen": request["screen"] as Any], as: BoardReply.self))?.frames ?? board
+        }
+        revision += 1
+    }
+
+    /// Drops a preview without saving it, and shows the saved design again.
+    func endPreview() {
+        guard let core else { return }
+        _ = try? core.call(["cmd": "end_preview"])
+        reload()
+    }
+
     // MARK: Adding, deleting, undo
 
     /// Places a new layer with the current tool. `rect` is in screen points; a
