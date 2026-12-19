@@ -1,9 +1,11 @@
 //! The JSON command set. Each request is `{"cmd": "...", ...}`; each reply is
 //! `{"ok": true, ...}` or `{"ok": false, "error": "..."}`.
 
+use screens_core::Diagnostic;
 use screens_core::a11y::{accessibility_tree, check_screen};
 use screens_core::display::display_list;
 use screens_core::edit;
+use screens_core::model::{Node, Screen, Severity};
 use screens_core::project::Project;
 use screens_core::resolve::{ResolvedScreen, resolve_screen_with};
 use screens_core::validate::{validate_project_with, validate_screen_with};
@@ -37,6 +39,60 @@ impl Session {
             .ok_or_else(|| format!("screen `{screen}` does not exist"))
     }
 
+    fn errors_on(&self, screen: &str) -> Vec<Diagnostic> {
+        if !self.project.screens.contains_key(screen) {
+            return Vec::new();
+        }
+        validate_screen_with(&self.project, screen, &self.fonts)
+            .into_iter()
+            .filter(|d| d.severity == Severity::Error)
+            .collect()
+    }
+
+    /// Runs an edit that writes `screen`, then checks it. If the edit adds
+    /// errors (a raw color under strict tokens, failing contrast, a missing
+    /// token...), the file is restored and the new errors are returned, so the
+    /// design system is enforced on every write from people and agents alike.
+    fn guarded(
+        &mut self,
+        screen: &str,
+        force: bool,
+        edit: impl FnOnce(&mut Project) -> Result<(), String>,
+    ) -> Result<Json, String> {
+        let before = self.errors_on(screen);
+        let path = self
+            .project
+            .screens
+            .get(screen)
+            .map(|l| self.project.root.join(&l.path))
+            .unwrap_or_else(|| {
+                self.project
+                    .root
+                    .join("screens")
+                    .join(format!("{screen}.json"))
+            });
+        let snapshot = std::fs::read(&path).ok();
+        edit(&mut self.project)?;
+        let after = self.errors_on(screen);
+        let added: Vec<Diagnostic> = after.into_iter().filter(|d| !before.contains(d)).collect();
+        if !added.is_empty() && !force {
+            match snapshot {
+                Some(bytes) => std::fs::write(&path, bytes).map_err(|e| e.to_string())?,
+                None => std::fs::remove_file(&path).map_err(|e| e.to_string())?,
+            }
+            self.reload()?;
+            let list: Vec<String> = added.iter().map(|d| d.to_string()).collect();
+            return Err(format!(
+                "edit rejected: it would add {} error(s). Fix them, or pass force: true to keep them.\n{}",
+                added.len(),
+                list.join("\n")
+            ));
+        }
+        self.fingerprint = fingerprint(&self.project.root);
+        let diagnostics = validate_screen_with(&self.project, screen, &self.fonts);
+        Ok(json!({ "diagnostics": diagnostics }))
+    }
+
     fn reload(&mut self) -> Result<(), String> {
         self.project = Project::open(&self.project.root).map_err(|e| e.to_string())?;
         self.fingerprint = fingerprint(&self.project.root);
@@ -67,6 +123,8 @@ impl Session {
                 .ok_or_else(|| format!("missing number `{key}`"))
         };
         let cmd = s("cmd")?;
+        // Writes that add validation errors are rolled back unless `force` is set.
+        let force = req.get("force").and_then(Json::as_bool).unwrap_or(false);
         match cmd {
             "project" => {
                 let p = &self.project;
@@ -112,29 +170,62 @@ impl Session {
                 Ok(json!({ "node": edit::hit_test(&resolved, n("x")?, n("y")?) }))
             }
             "move" => {
-                edit::move_node(
-                    &mut self.project,
-                    s("screen")?,
-                    s("node")?,
-                    n("dx")?,
-                    n("dy")?,
-                )
-                .map_err(|e| e.to_string())?;
-                self.fingerprint = fingerprint(&self.project.root);
-                Ok(json!({}))
+                let (screen, node, dx, dy) = (s("screen")?, s("node")?, n("dx")?, n("dy")?);
+                self.guarded(screen, force, |p| {
+                    edit::move_node(p, screen, node, dx, dy).map_err(|e| e.to_string())
+                })
             }
             "set" => {
                 let value = req.get("value").cloned().unwrap_or(Json::Null);
-                edit::set_field(
-                    &mut self.project,
-                    s("screen")?,
-                    s("node")?,
-                    s("field")?,
-                    value,
-                )
-                .map_err(|e| e.to_string())?;
-                self.fingerprint = fingerprint(&self.project.root);
-                Ok(json!({}))
+                let (screen, node, field) = (s("screen")?, s("node")?, s("field")?);
+                self.guarded(screen, force, |p| {
+                    edit::set_field(p, screen, node, field, value).map_err(|e| e.to_string())
+                })
+            }
+            "add_node" => {
+                let screen = s("screen")?;
+                let node: Node =
+                    serde_json::from_value(req.get("node").cloned().unwrap_or(Json::Null))
+                        .map_err(|e| format!("invalid node: {e}"))?;
+                let parent = req.get("parent").and_then(Json::as_str);
+                let index = req.get("index").and_then(Json::as_u64).map(|i| i as usize);
+                self.guarded(screen, force, |p| {
+                    edit::insert_node(p, screen, parent, index, node).map_err(|e| e.to_string())
+                })
+            }
+            "remove_node" => {
+                let (screen, node) = (s("screen")?, s("node")?);
+                self.guarded(screen, force, |p| {
+                    edit::remove_node(p, screen, node).map_err(|e| e.to_string())
+                })
+            }
+            "write_screen" => {
+                let doc: Screen =
+                    serde_json::from_value(req.get("document").cloned().unwrap_or(Json::Null))
+                        .map_err(|e| format!("invalid screen document: {e}"))?;
+                let id = doc.id.clone();
+                self.guarded(&id, force, |p| {
+                    edit::write_screen(p, doc).map_err(|e| e.to_string())
+                })
+            }
+            // The editable source of a screen, exactly as stored.
+            "document" => {
+                let id = s("screen")?;
+                let loaded = self
+                    .project
+                    .screens
+                    .get(id)
+                    .ok_or_else(|| format!("screen `{id}` does not exist"))?;
+                Ok(json!({ "file": loaded.path, "document": loaded.doc }))
+            }
+            "component" => {
+                let id = s("component")?;
+                let loaded = self
+                    .project
+                    .components
+                    .get(id)
+                    .ok_or_else(|| format!("component `{id}` does not exist"))?;
+                Ok(json!({ "file": loaded.path, "document": loaded.doc }))
             }
             "tokens" => {
                 let t = &self.project.tokens;
@@ -161,6 +252,21 @@ impl Session {
                     self.reload()?;
                 }
                 Ok(json!({ "changed": changed }))
+            }
+            // A PNG for agents to look at, returned as base64.
+            "render" => {
+                let id = s("screen")?;
+                let (resolved, _) = self.resolve(id)?;
+                let opts = RenderOptions {
+                    scale: n("scale").unwrap_or(1.0) as f32,
+                    assets_root: self.project.root.clone(),
+                };
+                let png = self
+                    .fonts
+                    .render_png(&display_list(&resolved), &opts)
+                    .map_err(|e| e.to_string())?;
+                use base64::Engine;
+                Ok(json!({ "png": base64::engine::general_purpose::STANDARD.encode(png) }))
             }
             "export_png" => {
                 let id = s("screen")?;

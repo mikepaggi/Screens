@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/screens-core", "crates/screens-render", "crates/screens-cli", "crates/screens-ffi"]
+members = ["crates/screens-core", "crates/screens-render", "crates/screens-cli", "crates/screens-ffi", "crates/screens-mcp"]
 
 [workspace.package]
 version = "0.1.0"

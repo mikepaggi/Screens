@@ -12,6 +12,7 @@ path = "src/main.rs"
 [dependencies]
 screens-core = { path = "../screens-core" }
 screens-render = { path = "../screens-render" }
+screens-mcp = { path = "../screens-mcp" }
 clap = { version = "4", features = ["derive"] }
 serde.workspace = true
 serde_json.workspace = true

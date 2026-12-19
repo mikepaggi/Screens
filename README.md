@@ -5,8 +5,8 @@ format. People design on the canvas; agents work through a CLI and an MCP
 server; both go through the same Rust core, which enforces the design system
 and accessibility rules.
 
-This repository holds format v0.1, the core library, the CLI and the first
-Mac canvas. The MCP server comes next.
+This repository holds format v0.1, the core library, the CLI, the first Mac
+canvas and the MCP server.
 
 ## Layout
 
@@ -18,6 +18,7 @@ Mac canvas. The MCP server comes next.
 | `crates/screens-render` | Renderer interface and the Skia raster backend |
 | `crates/screens-cli` | The `screens` command |
 | `crates/screens-ffi` | C interface for native apps: JSON commands plus Metal rendering |
+| `crates/screens-mcp` | MCP server for agents (`screens mcp`) |
 | `apps/mac` | The Mac app (SwiftUI + AppKit, canvas drawn by Skia on Metal) |
 | `examples/starter.screens` | Starter project used by `screens init` and the tests |
 
@@ -58,6 +59,20 @@ apps/mac/build.sh run path/to/my.screens
 - VoiceOver reads the canvas layers in the screen's reading order with their
   roles and names. Increase Contrast thickens the selection outline.
 - Edits from agents, the CLI or git show up within half a second.
+
+## Agents (MCP)
+
+`screens mcp` serves a project to any MCP client over stdio. With Claude Code:
+
+```sh
+cargo install --path crates/screens-cli
+claude mcp add screens -- screens mcp -C /path/to/project.screens
+```
+
+Agents can read screens, tokens and components, render a screen to see it,
+check accessibility, and edit. Edits that would break the design system or
+accessibility rules are rolled back with the reasons. See
+[docs/mcp.md](docs/mcp.md) for the tool list and other clients.
 
 ## Tests
 

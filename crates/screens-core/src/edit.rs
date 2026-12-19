@@ -206,6 +206,100 @@ pub fn set_field(
     })
 }
 
+/// Inserts a node into a frame (or at the top level when `parent` is `None`)
+/// at `index`, or at the end. Ids must be unique on the screen.
+pub fn insert_node(
+    project: &mut Project,
+    screen_id: &str,
+    parent: Option<&str>,
+    index: Option<usize>,
+    node: Node,
+) -> Result<(), EditError> {
+    if let Some(p) = parent {
+        check_editable(p)?;
+    }
+    with_screen(project, screen_id, |screen| {
+        fn has_id(nodes: &[Node], id: &str) -> bool {
+            nodes.iter().any(|n| n.id == id || has_id(&n.children, id))
+        }
+        fn check_ids(n: &Node, screen: &[Node]) -> Result<(), EditError> {
+            if has_id(screen, &n.id) {
+                return Err(EditError::Invalid {
+                    field: "id".into(),
+                    reason: format!("`{}` is already used on this screen", n.id),
+                });
+            }
+            n.children.iter().try_for_each(|c| check_ids(c, screen))
+        }
+        check_ids(&node, &screen.children)?;
+        let siblings = match parent {
+            None => &mut screen.children,
+            Some(p) => {
+                let parent =
+                    find(&mut screen.children, p).ok_or_else(|| EditError::NoNode(p.to_owned()))?;
+                if parent.kind != crate::model::NodeType::Frame {
+                    return Err(EditError::Invalid {
+                        field: "parent".into(),
+                        reason: format!("`{p}` is not a frame"),
+                    });
+                }
+                &mut parent.children
+            }
+        };
+        let at = index.unwrap_or(siblings.len()).min(siblings.len());
+        siblings.insert(at, node);
+        Ok(())
+    })
+}
+
+/// Removes a node and everything inside it.
+pub fn remove_node(project: &mut Project, screen_id: &str, node_id: &str) -> Result<(), EditError> {
+    check_editable(node_id)?;
+    with_screen(project, screen_id, |screen| {
+        fn remove(nodes: &mut Vec<Node>, id: &str) -> bool {
+            if let Some(i) = nodes.iter().position(|n| n.id == id) {
+                nodes.remove(i);
+                return true;
+            }
+            nodes.iter_mut().any(|n| remove(&mut n.children, id))
+        }
+        if remove(&mut screen.children, node_id) {
+            Ok(())
+        } else {
+            Err(EditError::NoNode(node_id.to_owned()))
+        }
+    })
+}
+
+/// Creates or replaces a whole screen.
+pub fn write_screen(project: &mut Project, screen: Screen) -> Result<(), EditError> {
+    if screen.id.is_empty()
+        || !screen
+            .id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
+        return Err(EditError::Invalid {
+            field: "id".into(),
+            reason: "use letters, digits, `-` and `_`".into(),
+        });
+    }
+    let path = project.save_screen(&screen)?;
+    let rel = path
+        .strip_prefix(&project.root)
+        .unwrap_or(&path)
+        .to_string_lossy()
+        .replace('\\', "/");
+    project.screens.insert(
+        screen.id.clone(),
+        crate::project::Loaded {
+            path: rel,
+            doc: screen,
+        },
+    );
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -275,5 +369,27 @@ mod tests {
         assert!(set_field(&mut p, "s", "box", "fill", json!("{oops")).is_err());
         set_field(&mut p, "s", "box", "fill", Json::Null).unwrap();
         assert!(p.screens["s"].doc.children[0].fill.is_none());
+    }
+
+    #[test]
+    fn insert_remove_and_write() {
+        let (_d, mut p) = project();
+        let node: Node = serde_json::from_value(
+            json!({ "id": "b", "type": "rect", "width": 100, "height": 20 }),
+        )
+        .unwrap();
+        insert_node(&mut p, "s", Some("stack"), Some(0), node.clone()).unwrap();
+        assert_eq!(p.screens["s"].doc.children[1].children[0].id, "b");
+        assert!(
+            insert_node(&mut p, "s", None, None, node).is_err(),
+            "duplicate id"
+        );
+        remove_node(&mut p, "s", "stack").unwrap();
+        assert_eq!(p.screens["s"].doc.children.len(), 1);
+
+        let mut screen = p.screens["s"].doc.clone();
+        screen.id = "copy".into();
+        write_screen(&mut p, screen).unwrap();
+        assert!(Project::open(&p.root).unwrap().screens.contains_key("copy"));
     }
 }

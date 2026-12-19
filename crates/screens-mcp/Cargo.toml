@@ -1,0 +1,13 @@
+[package]
+name = "screens-mcp"
+description = "MCP server for Screens projects: lets any agent read, check, render and edit designs through the same core the app uses"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+screens-ffi = { path = "../screens-ffi" }
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile = "3"
