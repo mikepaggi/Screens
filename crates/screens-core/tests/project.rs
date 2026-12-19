@@ -69,6 +69,20 @@ fn starter_project_is_valid() {
 }
 
 #[test]
+fn every_starter_screen_shows_the_system_breakpoints() {
+    let project = Project::open(STARTER).unwrap();
+    let (system, _) = screens_core::breakpoints::system_breakpoints(&project);
+    let names: Vec<_> = system.iter().map(|b| b.name.as_str()).collect();
+    assert!(!names.is_empty());
+    for (id, screen) in &project.screens {
+        let used: Vec<_> = screen.doc.breakpoints.keys().map(String::as_str).collect();
+        let mut want = names.clone();
+        want.sort();
+        assert_eq!(used, want, "screen {id} should use every breakpoint");
+    }
+}
+
+#[test]
 fn starter_project_has_no_warnings() {
     let project = Project::open(STARTER).unwrap();
     assert!(

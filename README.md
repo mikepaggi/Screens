@@ -68,7 +68,7 @@ apps/mac/build.sh run path/to/my.screens
   layers are JSON on the clipboard, so they paste into an agent chat and an
   agent's JSON pastes back as layers. With VoiceOver, VO-Shift-M opens a
   layer's menu.
-- Breakpoints: the picker in the toolbar switches between a screen's base
+- Breakpoints: the bar floating over the top of the canvas switches between a screen's base
   design and the breakpoints from the design system's tokens, and adds or
   removes them. Edits at a breakpoint apply from that width up; Delete there
   hides the layer instead. Control-Cmd-[ and ] step narrower and wider.
