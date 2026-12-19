@@ -17,10 +17,7 @@ struct ContentView: View {
                     .ignoresSafeArea()
             }
             .overlay(alignment: .bottom) {
-                CanvasBar(model: model, canvas: canvas) {
-                    model.inspectorTab = .checks
-                    showInspector = true
-                }
+                if model.reply != nil { ToolBar(model: model, canvas: canvas).padding(.bottom, 16) }
             }
             .inspector(isPresented: $showInspector) {
                 Inspector(model: model)
@@ -30,6 +27,17 @@ struct ContentView: View {
         .navigationTitle(model.project?.name ?? "Screens")
         .navigationSubtitle(model.reply?.screen.name ?? "")
         .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                if model.reply != nil {
+                    ChecksButton(model: model) {
+                        model.inspectorTab = .checks
+                        showInspector = true
+                    }
+                }
+            }
+            ToolbarSpacer(.fixed, placement: .primaryAction)
+            ToolbarItem(placement: .primaryAction) { ZoomControl(canvas: canvas) }
+            ToolbarSpacer(.fixed, placement: .primaryAction)
             ToolbarItem(placement: .primaryAction) {
                 Button { showInspector.toggle() } label: {
                     Label(showInspector ? "Hide Inspector" : "Show Inspector", systemImage: "sidebar.trailing")
@@ -45,29 +53,19 @@ struct ContentView: View {
     }
 }
 
-/// Floating glass controls over the canvas: design system checks and zoom.
-/// System glass turns opaque by itself under Reduce Transparency.
-struct CanvasBar: View {
+/// Design system and accessibility results for the open screen.
+struct ChecksButton: View {
     @ObservedObject var model: DocumentModel
-    let canvas: CanvasRef
-    let showChecks: () -> Void
+    let action: () -> Void
 
     var body: some View {
-        GlassEffectContainer(spacing: 8) {
-            HStack(spacing: 8) {
-                if model.reply != nil {
-                    Button(action: showChecks) {
-                        Label(summary, systemImage: symbol).symbolRenderingMode(.multicolor)
-                    }
-                    .buttonStyle(.glass)
-                    .help("Show checks in the inspector")
-                    .accessibilityHint("Shows checks in the inspector")
-                }
-                ZoomControl(canvas: canvas)
-            }
-            .controlSize(.large)
+        Button(action: action) {
+            Label(summary, systemImage: symbol)
+                .labelStyle(.titleAndIcon)
+                .symbolRenderingMode(.multicolor)
         }
-        .padding(.bottom, 16)
+        .help("Show checks in the inspector")
+        .accessibilityHint("Shows checks in the inspector")
     }
 
     private var symbol: String {
@@ -80,6 +78,70 @@ struct CanvasBar: View {
         if model.errors > 0 { parts.append("\(model.errors) error\(model.errors == 1 ? "" : "s")") }
         if model.warnings > 0 { parts.append("\(model.warnings) warning\(model.warnings == 1 ? "" : "s")") }
         return parts.isEmpty ? "All checks pass" : parts.joined(separator: ", ")
+    }
+}
+
+/// Canvas tools, each with an icon and a label, on glass over the canvas.
+/// System glass turns opaque by itself under Reduce Transparency.
+struct ToolBar: View {
+    @ObservedObject var model: DocumentModel
+    let canvas: CanvasRef
+
+    var body: some View {
+        HStack(spacing: 2) {
+            tool(.select, "Select", "cursorarrow", key: "V")
+            tool(.frame, "Frame", "rectangle.dashed", key: "F")
+            tool(.text, "Text", "textformat", key: "T")
+            Menu {
+                ForEach(model.project?.components ?? []) { c in
+                    Button(c.name, systemImage: "square.on.square") { choose(.component(c.id)) }
+                }
+            } label: {
+                face(componentName ?? "Component", "square.on.square", active: componentName != nil)
+            }
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .disabled(model.project?.components.isEmpty != false)
+            .help("Place a component")
+            .accessibilityLabel("Component")
+            .accessibilityValue(componentName ?? "")
+        }
+        .buttonStyle(.plain)
+        .padding(4)
+        .glassEffect(.regular.interactive(), in: .capsule)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Tools")
+    }
+
+    private var componentName: String? {
+        guard case .component(let id) = model.tool else { return nil }
+        return model.project?.components.first { $0.id == id }?.name
+    }
+
+    private func tool(_ tool: Tool, _ name: String, _ symbol: String, key: String) -> some View {
+        let active = model.tool == tool
+        return Button { choose(tool) } label: { face(name, symbol, active: active) }
+            .help("\(name) (\(key))")
+            .accessibilityLabel(name)
+            .accessibilityAddTraits(active ? .isSelected : [])
+    }
+
+    private func face(_ name: String, _ symbol: String, active: Bool) -> some View {
+        Label(name, systemImage: symbol)
+            .labelStyle(.titleAndIcon)
+            .lineLimit(1)
+            .fixedSize()
+            .padding(.horizontal, 10)
+            .frame(height: 28)
+            .foregroundStyle(active ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+            .background(active ? AnyShapeStyle(.tint) : AnyShapeStyle(.clear), in: .capsule)
+            .contentShape(.capsule)
+    }
+
+    /// Hands the keyboard to the canvas so Return places the layer.
+    private func choose(_ tool: Tool) {
+        model.tool = tool
+        if let view = canvas.view { view.window?.makeFirstResponder(view) }
     }
 }
 
@@ -114,8 +176,6 @@ struct ZoomControl: View {
         }
         .labelStyle(.iconOnly)
         .buttonStyle(.plain)
-        .padding(.horizontal, 6)
-        .padding(.vertical, 2)
-        .glassEffect(.regular.interactive(), in: .capsule)
+        .padding(.horizontal, 4)
     }
 }

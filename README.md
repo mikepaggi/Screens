@@ -54,6 +54,10 @@ apps/mac/build.sh run                       # opens the starter project
 apps/mac/build.sh run path/to/my.screens
 ```
 
+- Tools: Select (V), Frame (F), Text (T) and Component. Click or drag on the
+  canvas to place a layer, or press Return to place it without a pointer.
+  New layers start with tokens from the design system.
+- Delete removes the selection; Cmd-Z and Shift-Cmd-Z undo and redo.
 - Click to select, drag to move, scroll to pan, pinch or Cmd-scroll to zoom.
 - Keyboard: Tab / Shift-Tab move through layers in reading order, arrows
   nudge by 1pt (Shift: 10pt), Escape deselects, Cmd-0 fits the screen,

@@ -66,6 +66,9 @@ struct Sidebar: View {
             .padding(.horizontal, 12)
             .padding(.bottom, 8)
         }
+        .onKeyPress(.leftArrow) { fold(true) }
+        .onKeyPress(.rightArrow) { fold(false) }
+        .onDeleteCommand { model.deleteSelection() }
         .onChange(of: model.selection) { _, id in reveal(id) }
     }
 
@@ -78,6 +81,27 @@ struct Sidebar: View {
         }
     }
 
+    /// Visible layers with their depth. The list is flat because SwiftUI's
+    /// outline rows linger after a group loses its last child.
+    private func rows(_ screen: DocScreen) -> [(node: DocNode, depth: Int)] {
+        var out: [(node: DocNode, depth: Int)] = []
+        func go(_ nodes: [DocNode], _ depth: Int) {
+            for n in nodes {
+                out.append((n, depth))
+                if !collapsed.contains(n.id) { go(n.listedChildren, depth + 1) }
+            }
+        }
+        go(screen.children, 0)
+        return out
+    }
+
+    /// Left and right arrows close and open the selected group.
+    private func fold(_ close: Bool) -> KeyPress.Result {
+        guard let node = model.selectedNode, !node.listedChildren.isEmpty else { return .ignored }
+        if close { collapsed.insert(node.id) } else { collapsed.remove(node.id) }
+        return .handled
+    }
+
     @ViewBuilder private var layers: some View {
         Section("Screens") {
             ForEach(model.project?.screens ?? []) { screen in
@@ -88,7 +112,10 @@ struct Sidebar: View {
         }
         if let reply = model.reply {
             Section("Layers") {
-                ForEach(reply.screen.children, id: \.id) { LayerRow(node: $0, collapsed: $collapsed) }
+                ForEach(rows(reply.screen), id: \.node.id) { row in
+                    LayerRow(node: row.node, depth: row.depth, collapsed: $collapsed)
+                        .tag(SidebarItem.layer(row.node.id))
+                }
             }
         }
     }
@@ -124,32 +151,46 @@ struct Sidebar: View {
 
 private struct LayerRow: View {
     let node: DocNode
+    let depth: Int
     @Binding var collapsed: Set<String>
 
-    /// Layers inside an instance belong to its component, so they are not listed.
-    private var children: [DocNode] { node.component == nil ? node.children : [] }
+    private var isGroup: Bool { !node.listedChildren.isEmpty }
+    private var isOpen: Bool { !collapsed.contains(node.id) }
 
     var body: some View {
-        if children.isEmpty {
-            label.tag(SidebarItem.layer(node.id))
-        } else {
-            DisclosureGroup(isExpanded: Binding(
-                get: { !collapsed.contains(node.id) },
-                set: { if $0 { collapsed.remove(node.id) } else { collapsed.insert(node.id) } }
-            )) {
-                ForEach(children, id: \.id) { LayerRow(node: $0, collapsed: $collapsed) }
-            } label: { label }
-            .tag(SidebarItem.layer(node.id))
+        HStack(spacing: 4) {
+            Button(action: toggle) {
+                Image(systemName: "chevron.right")
+                    .font(.caption2.bold())
+                    .rotationEffect(.degrees(isOpen ? 90 : 0))
+                    .frame(width: 14, height: 20)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.secondary)
+            .opacity(isGroup ? 1 : 0)
+            .disabled(!isGroup)
+            Label(node.displayName, systemImage: node.symbol).lineLimit(1)
+        }
+        .padding(.leading, CGFloat(depth) * 14)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(node.displayName)
+        .accessibilityValue(["Level \(depth + 1)", isGroup ? (isOpen ? "expanded" : "collapsed") : nil]
+            .compactMap { $0 }.joined(separator: ", "))
+        .accessibilityActions {
+            if isGroup { Button(isOpen ? "Collapse" : "Expand", action: toggle) }
         }
     }
 
-    private var label: some View {
-        Label(node.displayName, systemImage: node.symbol)
-            .lineLimit(1)
+    private func toggle() {
+        if isOpen { collapsed.insert(node.id) } else { collapsed.remove(node.id) }
     }
 }
 
 extension DocNode {
+    /// Layers inside an instance belong to its component, so they are not listed.
+    var listedChildren: [DocNode] { component == nil ? children : [] }
+
     var symbol: String {
         if component != nil { return "square.on.square" }
         switch kind {

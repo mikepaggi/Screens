@@ -201,7 +201,6 @@ mod tests {
         );
         assert_eq!(blocked["ok"], false);
 
-        // An outside edit (an agent, git) is picked up.
         // White text on a near-white card fails contrast; the reasons come back as data.
         let refused = call(
             h,
@@ -210,6 +209,20 @@ mod tests {
         assert_eq!(refused["ok"], false);
         assert_eq!(refused["rejected"][0]["code"], "a11y-contrast");
 
+        // Undo and redo step through this session's edits.
+        let logo_x = |h| {
+            call(h, serde_json::json!({ "cmd": "screen", "screen": "home" }))["screen"]["children"]
+                [0]["rect"]["x"]
+                .clone()
+        };
+        assert_eq!(logo_x(h), 34.0);
+        assert_eq!(call(h, serde_json::json!({ "cmd": "undo" }))["ok"], true);
+        assert_eq!(logo_x(h), 24.0);
+        assert_eq!(call(h, serde_json::json!({ "cmd": "undo" }))["ok"], false);
+        assert_eq!(call(h, serde_json::json!({ "cmd": "redo" }))["ok"], true);
+        assert_eq!(logo_x(h), 34.0);
+
+        // An outside edit (an agent, git) is picked up, and undo will not overwrite it.
         let unchanged = call(h, serde_json::json!({ "cmd": "reload_if_changed" }));
         assert_eq!(unchanged["changed"], false);
         let file = dir.path().join("screens/home.json");
@@ -222,6 +235,12 @@ mod tests {
         assert_eq!(changed["changed"], true);
         let s = call(h, serde_json::json!({ "cmd": "screen", "screen": "home" }));
         assert_eq!(s["readingOrder"][0]["name"], "Hello again");
+        assert_eq!(call(h, serde_json::json!({ "cmd": "undo" }))["ok"], false);
+        assert!(
+            std::fs::read_to_string(&file)
+                .unwrap()
+                .contains("Hello again")
+        );
 
         let bad = call(h, serde_json::json!({ "cmd": "nope" }));
         assert_eq!(bad["ok"], false);

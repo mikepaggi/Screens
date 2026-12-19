@@ -14,12 +14,23 @@ use serde_json::{Value as Json, json};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+/// One saved change to a screen file. `None` means the file did not exist.
+struct Change {
+    path: PathBuf,
+    before: Option<Vec<u8>>,
+    after: Option<Vec<u8>>,
+}
+
+const MAX_UNDO: usize = 200;
+
 pub struct Session {
     pub project: Project,
     pub fonts: SkiaRasterRenderer,
     fingerprint: u64,
     /// Why the last edit was refused, for apps to show in their own words.
     rejected: Vec<Diagnostic>,
+    undo: Vec<Change>,
+    redo: Vec<Change>,
 }
 
 impl Session {
@@ -31,6 +42,8 @@ impl Session {
             fonts: SkiaRasterRenderer::new(),
             fingerprint,
             rejected: Vec::new(),
+            undo: Vec::new(),
+            redo: Vec::new(),
         })
     }
 
@@ -93,9 +106,54 @@ impl Session {
             self.rejected = added;
             return Err(message);
         }
+        let saved = std::fs::read(&path).ok();
+        if saved != snapshot {
+            self.redo.clear();
+            self.undo.push(Change {
+                path,
+                before: snapshot,
+                after: saved,
+            });
+            if self.undo.len() > MAX_UNDO {
+                self.undo.remove(0);
+            }
+        }
         self.fingerprint = fingerprint(&self.project.root);
         let diagnostics = validate_screen_with(&self.project, screen, &self.fonts);
         Ok(json!({ "diagnostics": diagnostics }))
+    }
+
+    /// Undoes or redoes this session's last edit. If an agent, the CLI or git
+    /// has changed the file since, the edit is left alone rather than
+    /// overwriting their work.
+    fn step_history(&mut self, back: bool) -> Result<Json, String> {
+        let stack = if back { &mut self.undo } else { &mut self.redo };
+        let Some(change) = stack.pop() else {
+            return Err(format!("nothing to {}", if back { "undo" } else { "redo" }));
+        };
+        let (expected, target) = if back {
+            (&change.after, &change.before)
+        } else {
+            (&change.before, &change.after)
+        };
+        if std::fs::read(&change.path).ok() != *expected {
+            // Older steps on this file no longer apply either.
+            self.undo.retain(|c| c.path != change.path);
+            self.redo.retain(|c| c.path != change.path);
+            return Err("this screen was changed outside the app, so earlier edits can no longer be undone or redone".into());
+        }
+        match target {
+            Some(bytes) => std::fs::write(&change.path, bytes),
+            None => std::fs::remove_file(&change.path),
+        }
+        .map_err(|e| e.to_string())?;
+        if back {
+            self.redo.push(change);
+        } else {
+            self.undo.push(change);
+        }
+        self.reload()?;
+        Ok(json!({}))
     }
 
     fn reload(&mut self) -> Result<(), String> {
@@ -215,6 +273,8 @@ impl Session {
                     edit::write_screen(p, doc).map_err(|e| e.to_string())
                 })
             }
+            "undo" => self.step_history(true),
+            "redo" => self.step_history(false),
             // The editable source of a screen, exactly as stored.
             "document" => {
                 let id = s("screen")?;

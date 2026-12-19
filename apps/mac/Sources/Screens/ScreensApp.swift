@@ -19,12 +19,16 @@ struct ScreensApp: App {
     var body: some Scene {
         WindowGroup("Screens") {
             ContentView(model: model, canvas: canvas)
-                .frame(minWidth: 900, minHeight: 560)
+                .frame(minWidth: 1000, minHeight: 600)
                 .onAppear(perform: openInitialProject)
         }
         .commands {
             CommandGroup(replacing: .newItem) {
                 Button("Open Project…") { openPanel() }.keyboardShortcut("o")
+            }
+            CommandGroup(replacing: .undoRedo) {
+                Button("Undo") { history(redo: false) { model.undo() } }.keyboardShortcut("z")
+                Button("Redo") { history(redo: true) { model.redo() } }.keyboardShortcut("z", modifiers: [.command, .shift])
             }
             CommandGroup(after: .saveItem) {
                 Button("Export Screen as PNG…") { exportPanel() }
@@ -41,10 +45,34 @@ struct ScreensApp: App {
                 Button("Zoom to Fit") { canvas.view?.fit() }.keyboardShortcut("0")
             }
             CommandMenu("Layer") {
+                Button("Select Tool") { model.tool = .select }
+                Button("Frame Tool") { model.tool = .frame }
+                Button("Text Tool") { model.tool = .text }
+                Menu("Component Tool") {
+                    ForEach(model.project?.components ?? []) { c in
+                        Button(c.name) { model.tool = .component(c.id) }
+                    }
+                }
+                Button("Place Layer") { model.place() }
+                    .keyboardShortcut(.return)
+                    .disabled(model.tool == .select)
+                Divider()
+                Button("Delete") { model.deleteSelection() }.disabled(model.selection == nil)
+                Divider()
                 Button("Select Next in Reading Order") { model.selectNext() }
                 Button("Select Previous in Reading Order") { model.selectNext(backwards: true) }
                 Button("Deselect") { model.selection = nil }
             }
+        }
+    }
+
+    /// While a text field is being edited, undo belongs to its text.
+    private func history(redo: Bool, _ document: () -> Void) {
+        if let text = NSApp.keyWindow?.firstResponder as? NSTextView, let manager = text.undoManager,
+           redo ? manager.canRedo : manager.canUndo {
+            if redo { manager.redo() } else { manager.undo() }
+        } else {
+            document()
         }
     }
 
