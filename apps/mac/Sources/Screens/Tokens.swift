@@ -121,6 +121,9 @@ struct TokenPicker: View {
     @State private var query = ""
     @AppStorage("colorFormat") private var format: ColorFormat = .authored
     @State private var previewing = false
+    /// A raw value being typed is showing on the canvas; it stays when the
+    /// pointer leaves the list, and ends if the picker closes unsaved.
+    @State private var typing = false
 
     private var selected: TokenInfo? {
         current?.string.flatMap { ref in tokens.first { $0.reference == ref } }
@@ -218,6 +221,11 @@ struct TokenPicker: View {
         .onHover { inside in if !inside { endPreview() } }
         .onDisappear {
             query = ""
+            if typing {
+                typing = false
+                previewing = false
+                previewRaw?(nil)
+            }
             endPreview()
         }
     }
@@ -264,7 +272,8 @@ struct TokenPicker: View {
                         set: { pickedColor($0) }))
                     .labelsHidden()
                     RawField(title: "\(title) CSS color", prompt: "#3366ff or oklch(…)",
-                             initial: isRaw ? current?.string ?? "" : "") { text in
+                             initial: isRaw ? current?.string ?? "" : "",
+                             edited: { typed(Self.looksComplete($0) ? $0 : nil) }) { text in
                         guard !text.isEmpty else { return false }
                         commitRaw(text)
                         return true
@@ -272,7 +281,8 @@ struct TokenPicker: View {
                 }
             } else if type == "dimension" {
                 RawField(title: "\(title) in points", prompt: "Points",
-                         initial: isRaw ? current?.number.map(formatted) ?? "" : "") { text in
+                         initial: isRaw ? current?.number.map(formatted) ?? "" : "",
+                         edited: { typed(parseNumber($0)) }) { text in
                     guard let v = parseNumber(text) else { NSSound.beep(); return false }
                     commitRaw(v)
                     return true
@@ -302,7 +312,30 @@ struct TokenPicker: View {
         pendingColor?.cancel()
         open = false
         previewing = false
+        typing = false
         chooseRaw?(value)
+    }
+
+    /// Shows a raw value on the selected layer while it is typed; nil (an
+    /// empty or unfinished value) shows the saved design again.
+    private func typed(_ value: Any?) {
+        if let value {
+            typing = true
+            previewRaw?(value)
+        } else if typing {
+            typing = false
+            previewRaw?(nil)
+        }
+    }
+
+    /// A CSS color worth previewing: a full hex, or a function or name that
+    /// has been closed off. Half-typed values would flash as errors.
+    static func looksComplete(_ text: String) -> Bool {
+        let t = text.trimmingCharacters(in: .whitespaces)
+        if t.hasPrefix("#") {
+            return [4, 5, 7, 9].contains(t.count) && t.dropFirst().allSatisfy(\.isHexDigit)
+        }
+        return t.hasSuffix(")") && t.contains("(")
     }
 
     private func pick(_ reference: String?) {
@@ -313,7 +346,7 @@ struct TokenPicker: View {
     }
 
     private func endPreview() {
-        guard previewing else { return }
+        guard previewing, !typing else { return }
         previewing = false
         preview?(nil)
     }
@@ -337,6 +370,8 @@ private struct RawField: View {
     let title: String
     let prompt: String
     let initial: String
+    /// Called with the text as it changes, for a live preview.
+    var edited: ((String) -> Void)?
     /// Saves the text; false when it was not saved.
     let commit: (String) -> Bool
     @State private var text = ""
@@ -348,6 +383,10 @@ private struct RawField: View {
             .font(.body.monospaced())
             .accessibilityLabel(title)
             .onAppear { text = initial }
+            .onChange(of: text) { _, new in
+                guard new != initial else { return }
+                edited?(new.trimmingCharacters(in: .whitespaces))
+            }
             .onSubmit { _ = commit(text.trimmingCharacters(in: .whitespaces)) }
     }
 }
