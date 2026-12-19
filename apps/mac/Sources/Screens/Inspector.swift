@@ -271,7 +271,11 @@ private struct DesignSections: View {
 
     private func token(_ title: String, _ field: String, type: String, preferred: [String] = []) -> some View {
         TokenPicker(title: title, type: type, preferred: preferred, current: source[field], tokens: model.tokens,
-                    preview: preview(field)) {
+                    preview: preview(field),
+                    chooseRaw: { [model, id = node.id] value in _ = model.set(field, value, on: id) },
+                    previewRaw: { [model, id = node.id] value in
+                        if let value { model.preview(field, value, on: id) } else { model.endPreview() }
+                    }) {
             model.set(field, $0, on: node.id)
         }
     }
