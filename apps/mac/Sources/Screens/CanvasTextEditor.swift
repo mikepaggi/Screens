@@ -13,20 +13,44 @@ final class CanvasTextEditor: NSTextView, NSTextViewDelegate {
     var onChange: ((String) -> Void)?
     private var finished = false
 
-    init(nodeID: String, text: String, name: String, fontSize: CGFloat) {
+    /// True when the layer wraps at its width; otherwise the editor grows
+    /// sideways instead of wrapping, so no character hides on a second line.
+    let wraps: Bool
+
+    init(nodeID: String, text: String, name: String, style: TextInfo?, zoom: CGFloat) {
         self.nodeID = nodeID
         original = text
+        wraps = style?.wrap ?? false
         let storage = NSTextStorage()
         let layout = NSLayoutManager()
         storage.addLayoutManager(layout)
         let container = NSTextContainer(size: NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude))
-        container.widthTracksTextView = true
+        container.widthTracksTextView = wraps
         container.lineFragmentPadding = 0
         layout.addTextContainer(container)
         super.init(frame: .zero, textContainer: container)
         string = text
-        font = .systemFont(ofSize: fontSize)
         isRichText = false
+        isHorizontallyResizable = !wraps
+        // Match the canvas's font, size, weight, line height and alignment so
+        // the caret and selection land on the glyphs the canvas draws.
+        let size = CGFloat(style?.fontSize ?? 16) * zoom
+        let editorFont = Self.font(family: style?.fontFamily, weight: style?.fontWeight, size: size)
+        font = editorFont
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.alignment = switch style?.align ?? "start" {
+        case "center": .center
+        case "end": .right
+        default: .left
+        }
+        if let lineHeight = style?.lineHeight {
+            paragraph.minimumLineHeight = size * CGFloat(lineHeight)
+            paragraph.maximumLineHeight = size * CGFloat(lineHeight)
+        }
+        defaultParagraphStyle = paragraph
+        textStorage?.addAttribute(.paragraphStyle, value: paragraph, range: NSRange(location: 0, length: (text as NSString).length))
+        typingAttributes[.paragraphStyle] = paragraph
+        alignment = paragraph.alignment
         allowsUndo = true
         isVerticallyResizable = false
         // Transparent, with invisible glyphs: the canvas already redraws the
@@ -51,11 +75,46 @@ final class CanvasTextEditor: NSTextView, NSTextViewDelegate {
         selectAll(nil)
     }
 
+    /// The installed family when there is one, else the system font, at the
+    /// CSS weight (100–900) the layer uses.
+    static func font(family: String?, weight: Double?, size: CGFloat) -> NSFont {
+        let cssWeight = weight ?? 400
+        let nsWeight: NSFont.Weight = switch cssWeight {
+        case ..<150: .ultraLight
+        case ..<250: .thin
+        case ..<350: .light
+        case ..<450: .regular
+        case ..<550: .medium
+        case ..<650: .semibold
+        case ..<750: .bold
+        case ..<850: .heavy
+        default: .black
+        }
+        if let family, NSFontManager.shared.availableFontFamilies.contains(family) {
+            let descriptor = NSFontDescriptor(fontAttributes: [
+                .family: family,
+                .traits: [NSFontDescriptor.TraitKey.weight: nsWeight],
+            ])
+            if let font = NSFont(descriptor: descriptor, size: size) { return font }
+        }
+        return .systemFont(ofSize: size, weight: nsWeight)
+    }
+
+    /// Width the text needs on one line, plus room for the caret.
+    var neededWidth: CGFloat {
+        let attributes: [NSAttributedString.Key: Any] = [.font: font ?? NSFont.systemFont(ofSize: 16)]
+        let widest = string.components(separatedBy: "\n")
+            .map { ($0 as NSString).size(withAttributes: attributes).width }
+            .max() ?? 0
+        return ceil(widest) + 2
+    }
+
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
     override init(frame frameRect: NSRect, textContainer container: NSTextContainer?) {
         nodeID = ""
         original = ""
+        wraps = true
         super.init(frame: frameRect, textContainer: container)
     }
 

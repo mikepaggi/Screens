@@ -430,7 +430,7 @@ final class CanvasNSView: NSView {
               let text = model.sources[node.id]?["text"]?.string else { return }
         let id = node.id
         let editor = CanvasTextEditor(nodeID: id, text: text, name: node.displayName,
-                                      fontSize: CGFloat(node.text?.fontSize ?? 16) * zoom)
+                                      style: node.text, zoom: zoom)
         editor.onChange = { [weak model] draft in model?.preview("text", draft, on: id) }
         editor.onFinish = { [weak self, weak model] final in
             guard let self else { return }
@@ -451,7 +451,15 @@ final class CanvasNSView: NSView {
     private func positionTextEditor() {
         guard let editor = textEditor, let node = model?.reply?.screen.node(editor.nodeID) else { return }
         let r = viewRect(node.rect.cgRect)
-        editor.frame = CGRect(x: r.minX, y: r.minY, width: max(r.width, 40), height: max(r.height, editor.font?.pointSize ?? 16))
+        let width = editor.wraps ? max(r.width, 40) : max(r.width, editor.neededWidth, 40)
+        // Extra width grows away from the text's alignment edge, as the layer does.
+        let x = switch editor.alignment {
+        case .center: r.midX - width / 2
+        case .right: r.maxX - width
+        default: r.minX
+        }
+        editor.frame = CGRect(x: x, y: r.minY, width: width, height: max(r.height, editor.font?.pointSize ?? 16))
+        if !editor.wraps { editor.textContainer?.size = NSSize(width: width, height: .greatestFiniteMagnitude) }
     }
 
     // MARK: Keyboard: everything a pointer does is reachable from the keyboard
