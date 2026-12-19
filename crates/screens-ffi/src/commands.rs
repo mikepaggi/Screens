@@ -522,6 +522,74 @@ impl Session {
                     edit::create_component(p, screen, node, id, name).map_err(|e| e.to_string())
                 })
             }
+            // Comments are part of the screen document, so they share its
+            // undo history. `node` or `x`/`y` pin it; `author` is optional.
+            "add_comment" => {
+                let (screen, text) = (s("screen")?, s("text")?);
+                let comment = screens_core::model::Comment {
+                    id: String::new(),
+                    node: req.get("node").and_then(Json::as_str).map(str::to_owned),
+                    x: num("x"),
+                    y: num("y"),
+                    w: num("w"),
+                    h: num("h"),
+                    text: text.to_owned(),
+                    author: req.get("author").and_then(Json::as_str).map(str::to_owned),
+                    created: req.get("created").and_then(Json::as_str).map(str::to_owned),
+                    resolved: false,
+                    replies: Vec::new(),
+                };
+                let mut id = String::new();
+                let mut reply = self.guarded(screen, true, |p| {
+                    id = edit::add_comment(p, screen, comment).map_err(|e| e.to_string())?;
+                    Ok(())
+                })?;
+                reply["comment"] = json!(id);
+                Ok(reply)
+            }
+            "resolve_comment" => {
+                let (screen, id) = (s("screen")?, s("comment")?);
+                let resolved = req.get("resolved").and_then(Json::as_bool).unwrap_or(true);
+                self.guarded(screen, true, |p| {
+                    edit::resolve_comment(p, screen, id, resolved).map_err(|e| e.to_string())
+                })
+            }
+            "reply_comment" => {
+                let (screen, id, text) = (s("screen")?, s("comment")?, s("text")?);
+                let reply = screens_core::model::Reply {
+                    text: text.to_owned(),
+                    author: req.get("author").and_then(Json::as_str).map(str::to_owned),
+                    created: req.get("created").and_then(Json::as_str).map(str::to_owned),
+                };
+                self.guarded(screen, true, |p| {
+                    edit::reply_comment(p, screen, id, reply).map_err(|e| e.to_string())
+                })
+            }
+            "remove_comment" => {
+                let (screen, id) = (s("screen")?, s("comment")?);
+                self.guarded(screen, true, |p| {
+                    edit::remove_comment(p, screen, id).map_err(|e| e.to_string())
+                })
+            }
+            // Comments across the project, open ones only unless `all`.
+            "comments" => {
+                let all = req.get("all").and_then(Json::as_bool).unwrap_or(false);
+                let only = req.get("screen").and_then(Json::as_str);
+                let list: Vec<Json> = self
+                    .project
+                    .screens
+                    .values()
+                    .filter(|s| only.is_none_or(|id| id == s.doc.id))
+                    .flat_map(|s| {
+                        s.doc
+                            .comments
+                            .iter()
+                            .filter(move |c| all || !c.resolved)
+                            .map(move |c| json!({ "screen": s.doc.id, "comment": c }))
+                    })
+                    .collect();
+                Ok(json!({ "comments": list }))
+            }
             // What new screens can start from.
             "templates" => Ok(json!({ "templates": edit::templates(&self.project) })),
             // Creates a screen from a template, as one undo step. `template`,

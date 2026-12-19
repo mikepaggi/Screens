@@ -254,6 +254,38 @@ mod tests {
     }
 
     #[test]
+    fn comments_are_listed_resolved_and_undone() {
+        let dir = starter_copy();
+        let h = open(dir.path());
+        let r = call(
+            h,
+            serde_json::json!({ "cmd": "add_comment", "screen": "home", "node": "title", "text": "Shorter title?" }),
+        );
+        assert_eq!(r["ok"], true, "{r}");
+        assert_eq!(r["comment"], "c1");
+        let open_ = |h| {
+            call(h, serde_json::json!({ "cmd": "comments" }))["comments"]
+                .as_array()
+                .unwrap()
+                .len()
+        };
+        assert_eq!(open_(h), 1);
+        call(
+            h,
+            serde_json::json!({ "cmd": "resolve_comment", "screen": "home", "comment": "c1" }),
+        );
+        assert_eq!(open_(h), 0);
+        let all = call(h, serde_json::json!({ "cmd": "comments", "all": true }));
+        assert_eq!(all["comments"][0]["comment"]["resolved"], true);
+        // Each comment change is an undo step.
+        call(h, serde_json::json!({ "cmd": "undo" }));
+        assert_eq!(open_(h), 1);
+        call(h, serde_json::json!({ "cmd": "undo" }));
+        assert_eq!(open_(h), 0);
+        unsafe { screens_close(h) };
+    }
+
+    #[test]
     fn new_screen_from_a_template_is_one_undo_step() {
         let dir = starter_copy();
         // starter_copy only copies the folders it knows; add the templates.

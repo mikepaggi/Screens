@@ -160,6 +160,55 @@ pub struct Screen {
     /// `min-width` media queries.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub breakpoints: BTreeMap<String, ScreenBreakpoint>,
+    /// Review notes pinned to the screen or one of its layers, for people
+    /// and agents to act on. They never change how the screen looks.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub comments: Vec<Comment>,
+}
+
+/// A note on a screen, pinned to a layer (`node`) or a point (`x`, `y`).
+#[derive(Serialize, Deserialize, JsonSchema, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Comment {
+    /// Unique within the screen, e.g. `"c1"`.
+    pub id: String,
+    /// The layer it is about, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub node: Option<String>,
+    /// Where it is pinned, in screen points, when not on a layer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub x: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub y: Option<f64>,
+    /// With `x`, `y`: the size of the area it is about, in screen points.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub w: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub h: Option<f64>,
+    pub text: String,
+    /// Who wrote it: a person's name or an agent's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub author: Option<String>,
+    /// When it was written, as an RFC 3339 time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created: Option<String>,
+    /// Done: kept for history, hidden from the open list.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub resolved: bool,
+    /// Answers in the comment's thread, oldest first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub replies: Vec<Reply>,
+}
+
+/// An answer in a comment's thread.
+#[derive(Serialize, Deserialize, JsonSchema, Clone, Debug, PartialEq)]
+pub struct Reply {
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub author: Option<String>,
+    /// RFC 3339.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created: Option<String>,
 }
 
 /// `overrides[nodeId]` = fields to change on that node at this breakpoint and wider.

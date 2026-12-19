@@ -69,6 +69,12 @@ enum Command {
     },
     /// List the design system's breakpoints and the screens that use each.
     Breakpoints,
+    /// Review comments left on screens, open ones unless --all.
+    Comments {
+        /// Include resolved comments.
+        #[arg(long)]
+        all: bool,
+    },
     /// List screens and components.
     List,
     /// Time loading, layout, validation and rendering on a large generated
@@ -371,6 +377,44 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             } else {
                 ExitCode::FAILURE
             })
+        }
+        Command::Comments { all } => {
+            let project = open(cli)?;
+            let rows: Vec<_> = project
+                .screens
+                .values()
+                .flat_map(|s| s.doc.comments.iter().map(move |c| (s, c)))
+                .filter(|(_, c)| *all || !c.resolved)
+                .collect();
+            if cli.json {
+                let list: Vec<_> = rows
+                    .iter()
+                    .map(|(s, c)| serde_json::json!({ "screen": s.doc.id, "comment": c }))
+                    .collect();
+                print_json(&serde_json::json!({ "comments": list }));
+            } else if rows.is_empty() {
+                println!("No {}comments", if *all { "" } else { "open " });
+            } else {
+                for (s, c) in rows {
+                    let at = c
+                        .node
+                        .as_deref()
+                        .map(|n| format!(" on {n}"))
+                        .unwrap_or_default();
+                    let done = if c.resolved { " (resolved)" } else { "" };
+                    let by = c
+                        .author
+                        .as_deref()
+                        .map(|a| format!(" by {a}"))
+                        .unwrap_or_default();
+                    println!("{}/{}{at}{by}{done}: {}", s.doc.id, c.id, c.text);
+                    for r in &c.replies {
+                        let by = r.author.as_deref().unwrap_or("someone");
+                        println!("    {by}: {}", r.text);
+                    }
+                }
+            }
+            Ok(ExitCode::SUCCESS)
         }
         Command::List => {
             let project = open(cli)?;

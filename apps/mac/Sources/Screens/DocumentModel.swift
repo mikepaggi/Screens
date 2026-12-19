@@ -4,7 +4,7 @@ import Foundation
 
 /// What a click on the canvas does.
 enum Tool: Hashable {
-    case select, frame, text, component(String)
+    case select, frame, text, component(String), comment
 
     var baseID: String {
         switch self {
@@ -12,12 +12,13 @@ enum Tool: Hashable {
         case .frame: "frame"
         case .text: "text"
         case .component(let id): id
+        case .comment: "comment"
         }
     }
 }
 
 enum InspectorTab: String, CaseIterable, Identifiable {
-    case design = "Design", accessibility = "Accessibility", checks = "Checks"
+    case design = "Design", accessibility = "Accessibility", checks = "Checks", comments = "Comments"
     var id: Self { self }
 }
 
@@ -126,6 +127,8 @@ final class DocumentModel: ObservableObject {
     @Published private(set) var tokens: [TokenInfo] = []
     @Published var inspectorTab = InspectorTab.design
     @Published var tool = Tool.select
+    /// A comment whose thread should open over its pin on the canvas.
+    @Published var threadRequest: String?
     /// The layer whose name is being edited, from Rename in a menu.
     @Published var renaming: String?
     /// Shows the New Screen sheet.
@@ -316,8 +319,13 @@ final class DocumentModel: ObservableObject {
     // MARK: Editing
 
     func select(at point: CGPoint) {
-        guard let core, let request = command("hit", ["x": point.x, "y": point.y]) else { return }
-        selection = (try? core.call(request, as: HitReply.self))?.node
+        selection = layer(at: point)
+    }
+
+    /// The topmost layer at a point in screen points, without selecting it.
+    func layer(at point: CGPoint) -> String? {
+        guard let core, let request = command("hit", ["x": point.x, "y": point.y]) else { return nil }
+        return (try? core.call(request, as: HitReply.self))?.node
     }
 
     /// Moves the selection by whole points. Nodes placed by auto layout refuse.
@@ -422,7 +430,7 @@ final class DocumentModel: ObservableObject {
         let drawn = rect.map { $0.width >= 4 && $0.height >= 4 } ?? false
         var variants: [[String: Any]] = []
         switch tool {
-        case .select: return
+        case .select, .comment: return
         case .frame:
             node["type"] = "frame"
             node["name"] = "Frame"

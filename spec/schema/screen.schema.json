@@ -60,6 +60,13 @@
       "additionalProperties": {
         "$ref": "#/$defs/ScreenBreakpoint"
       }
+    },
+    "comments": {
+      "description": "Review notes pinned to the screen or one of its layers, for people\nand agents to act on. They never change how the screen looks.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Comment"
+      }
     }
   },
   "additionalProperties": false,
@@ -636,6 +643,111 @@
         }
       },
       "additionalProperties": false
+    },
+    "Comment": {
+      "description": "A note on a screen, pinned to a layer (`node`) or a point (`x`, `y`).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "Unique within the screen, e.g. `\"c1\"`.",
+          "type": "string"
+        },
+        "node": {
+          "description": "The layer it is about, if any.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "x": {
+          "description": "Where it is pinned, in screen points, when not on a layer.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "y": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "w": {
+          "description": "With `x`, `y`: the size of the area it is about, in screen points.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "h": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "text": {
+          "type": "string"
+        },
+        "author": {
+          "description": "Who wrote it: a person's name or an agent's.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "created": {
+          "description": "When it was written, as an RFC 3339 time.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "resolved": {
+          "description": "Done: kept for history, hidden from the open list.",
+          "type": "boolean"
+        },
+        "replies": {
+          "description": "Answers in the comment's thread, oldest first.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Reply"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "text"
+      ]
+    },
+    "Reply": {
+      "description": "An answer in a comment's thread.",
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "author": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "created": {
+          "description": "RFC 3339.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "text"
+      ]
     }
   }
 }

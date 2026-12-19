@@ -105,6 +105,8 @@ commands are in
 | `templates` | | Templates for new screens |
 | `new_screen` | yes | A new screen from a template, at a size |
 | `add_breakpoint`, `remove_breakpoint` | yes | Breakpoints on a screen |
+| `comments` | | Open (or all) comments across the project |
+| `add_comment`, `reply_comment`, `resolve_comment`, `remove_comment` | yes | Review comments and their threads on a screen |
 | `create_component` | yes | Turn a layer into a component and an instance, as one undo step over both files |
 | `set_canvas_background` | yes | Set or clear (`null`) the project's canvas color for `appearance` `light` or `dark` in `screens.json`; not an undo step |
 | `set_strict_tokens` | yes | Turn the `strictTokens` rule `on` or off in `screens.json`; not an undo step |

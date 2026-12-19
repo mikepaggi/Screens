@@ -224,6 +224,8 @@ struct ToolBar: View {
             .help("Place a component")
             .accessibilityLabel("Component")
             .accessibilityValue(componentName ?? "")
+            Divider().frame(height: 18).padding(.horizontal, 2)
+            tool(.comment, "Comment", "text.bubble", key: "C")
         }
         .buttonStyle(.plain)
         .padding(4)
