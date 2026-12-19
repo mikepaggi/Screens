@@ -276,6 +276,7 @@ private struct DesignSections: View {
                     previewRaw: { [model, id = node.id] value in
                         if let value { model.preview(field, value, on: id) } else { model.endPreview() }
                     },
+                    cssColor: { [model] in model.cssHex($0).flatMap(Color.init(hex:)) },
                     strict: model.strictTokens,
                     allowRaw: { [model] in model.setStrictTokens(false) }) {
             model.set(field, $0, on: node.id)

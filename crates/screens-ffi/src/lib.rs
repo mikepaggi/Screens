@@ -208,6 +208,17 @@ mod tests {
     }
 
     #[test]
+    fn parse_color_gives_the_srgb_hex() {
+        let dir = starter_copy();
+        let h = open(dir.path());
+        let r = call(h, serde_json::json!({ "cmd": "parse_color", "css": "rgb(255 0 0)" }));
+        assert_eq!(r["hex"], "#ff0000", "{r}");
+        let r = call(h, serde_json::json!({ "cmd": "parse_color", "css": "oklch(0.6" }));
+        assert!(r["error"].is_string(), "{r}");
+        unsafe { screens_close(h) };
+    }
+
+    #[test]
     fn strict_tokens_can_be_turned_off_to_allow_raw_values() {
         let dir = starter_copy();
         let h = open(dir.path());

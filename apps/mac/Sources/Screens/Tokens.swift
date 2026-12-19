@@ -111,6 +111,8 @@ struct TokenPicker: View {
     var chooseRaw: ((Any) -> Void)?
     /// Shows a raw value on the canvas; `nil` ends the preview.
     var previewRaw: ((Any?) -> Void)?
+    /// Reads any CSS color, not just hex, for the swatch and color well.
+    var cssColor: ((String) -> Color?)?
     /// The project refuses raw values (`strictTokens`).
     var strict = false
     /// Turns `strictTokens` off so raw values can be saved.
@@ -124,6 +126,8 @@ struct TokenPicker: View {
     /// A raw value being typed is showing on the canvas; it stays when the
     /// pointer leaves the list, and ends if the picker closes unsaved.
     @State private var typing = false
+    /// The color being typed, shown in the color well before it is saved.
+    @State private var liveColor: Color?
 
     private var selected: TokenInfo? {
         current?.string.flatMap { ref in tokens.first { $0.reference == ref } }
@@ -141,7 +145,7 @@ struct TokenPicker: View {
     private var hasTokens: Bool { tokens.contains { $0.type == type } }
     private var rawColor: Color? {
         guard isRaw, type == "color", let s = current?.string else { return nil }
-        return Color(hex: s)
+        return Color(hex: s) ?? cssColor?(s)
     }
 
     var body: some View {
@@ -221,6 +225,7 @@ struct TokenPicker: View {
         .onHover { inside in if !inside { endPreview() } }
         .onDisappear {
             query = ""
+            liveColor = nil
             if typing {
                 typing = false
                 previewing = false
@@ -268,7 +273,7 @@ struct TokenPicker: View {
             } else if type == "color" {
                 HStack {
                     ColorPicker("\(title) color", selection: Binding(
-                        get: { rawColor ?? selected?.hex.flatMap(Color.init(hex:)) ?? .gray },
+                        get: { liveColor ?? rawColor ?? selected?.hex.flatMap(Color.init(hex:)) ?? .gray },
                         set: { pickedColor($0) }))
                     .labelsHidden()
                     RawField(title: "\(title) CSS color", prompt: "#3366ff or oklch(…)",
@@ -299,6 +304,7 @@ struct TokenPicker: View {
     @State private var pendingColor: Task<Void, Never>?
     private func pickedColor(_ color: Color) {
         guard let hex = color.hexString else { return }
+        liveColor = color
         previewRaw?(hex)
         pendingColor?.cancel()
         pendingColor = Task { @MainActor in
@@ -313,6 +319,7 @@ struct TokenPicker: View {
         open = false
         previewing = false
         typing = false
+        liveColor = nil
         chooseRaw?(value)
     }
 
@@ -321,9 +328,13 @@ struct TokenPicker: View {
     private func typed(_ value: Any?) {
         if let value {
             typing = true
+            if type == "color", let css = value as? String {
+                liveColor = Color(hex: css) ?? cssColor?(css)
+            }
             previewRaw?(value)
         } else if typing {
             typing = false
+            liveColor = nil
             previewRaw?(nil)
         }
     }

@@ -562,6 +562,12 @@ final class DocumentModel: ObservableObject {
         }
     }
 
+    /// A CSS color (hex, oklch(), color(display-p3 …)…) as the sRGB hex the
+    /// canvas draws, or nil when it isn't a color.
+    func cssHex(_ css: String) -> String? {
+        (try? core?.call(["cmd": "parse_color", "css": css]))?["hex"] as? String
+    }
+
     /// Whether the project only allows design tokens (`strictTokens`).
     var strictTokens: Bool { project?.strictTokens ?? false }
 

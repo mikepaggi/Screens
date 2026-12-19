@@ -526,6 +526,13 @@ impl Session {
                 self.fingerprint = fingerprint(&self.project.root);
                 Ok(json!({}))
             }
+            // A CSS color as the sRGB hex the canvas draws, for swatches.
+            "parse_color" => {
+                let css = s("css")?;
+                let color = screens_core::Color::parse(css)
+                    .ok_or_else(|| format!("`{css}` is not a CSS color"))?;
+                Ok(json!({ "hex": color.to_hex() }))
+            }
             // Turns the `strictTokens` rule on or off in screens.json.
             "set_strict_tokens" => {
                 let on = req
