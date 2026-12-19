@@ -121,5 +121,59 @@
         }
       ]
     }
-  ]
+  ],
+  "breakpoints": {
+    "lg": {
+      "width": 1280.0,
+      "height": 800.0,
+      "overrides": {
+        "hero": {
+          "height": 240
+        },
+        "open-library": {
+          "width": 560
+        },
+        "page": {
+          "width": 1280,
+          "height": 800,
+          "layout": {
+            "align": "center",
+            "padding": {
+              "top": "{space.3xl}",
+              "right": "{space.lg}",
+              "bottom": "{space.3xl}",
+              "left": "{space.lg}"
+            }
+          }
+        },
+        "top": {
+          "width": 560
+        }
+      }
+    },
+    "md": {
+      "height": 1024.0,
+      "overrides": {
+        "open-library": {
+          "width": 480
+        },
+        "page": {
+          "width": 768,
+          "height": 1024,
+          "layout": {
+            "align": "center",
+            "padding": {
+              "top": "{space.3xl}",
+              "right": "{space.lg}",
+              "bottom": "{space.3xl}",
+              "left": "{space.lg}"
+            }
+          }
+        },
+        "top": {
+          "width": 480
+        }
+      }
+    }
+  }
 }

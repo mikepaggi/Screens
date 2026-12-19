@@ -10,6 +10,17 @@ struct ContentView: View {
         return model.breakpoint.map { "\(name) at \($0)" } ?? name
     }
 
+    /// The breakpoint bar floats over the top of the canvas rather than sitting
+    /// in the window toolbar, where macOS squeezed it and cut off segments.
+    private var showsBreakpoints: Bool { model.reply != nil && !model.systemBreakpoints.isEmpty }
+
+    /// Keeps a fitted screen clear of the breakpoint bar.
+    private func canvasInsets(_ safe: EdgeInsets) -> EdgeInsets {
+        var insets = safe
+        if showsBreakpoints { insets.top += 52 }
+        return insets
+    }
+
     var body: some View {
         NavigationSplitView {
             Sidebar(model: model)
@@ -18,8 +29,11 @@ struct ContentView: View {
             // The canvas runs edge to edge, under the glass sidebar, toolbar and
             // inspector. The safe area tells it which part is unobstructed.
             GeometryReader { geo in
-                CanvasView(model: model, canvasRef: canvas, insets: geo.safeAreaInsets)
+                CanvasView(model: model, canvasRef: canvas, insets: canvasInsets(geo.safeAreaInsets))
                     .ignoresSafeArea()
+            }
+            .overlay(alignment: .top) {
+                if showsBreakpoints { BreakpointBar(model: model).padding(.top, 12) }
             }
             .overlay(alignment: .bottom) {
                 if model.reply != nil { ToolBar(model: model, canvas: canvas).padding(.bottom, 16) }
@@ -32,9 +46,6 @@ struct ContentView: View {
         .navigationTitle(model.project?.name ?? "Screens")
         .navigationSubtitle(subtitle)
         .toolbar {
-            ToolbarItem(placement: .principal) {
-                if model.reply != nil, !model.systemBreakpoints.isEmpty { BreakpointPicker(model: model) }
-            }
             ToolbarItem(placement: .primaryAction) {
                 if model.reply != nil {
                     ChecksButton(model: model) {
@@ -65,25 +76,21 @@ struct ContentView: View {
 }
 
 /// Switches the canvas between a screen's base design and its breakpoints,
-/// which come from the design system's tokens.
-struct BreakpointPicker: View {
+/// which come from the design system's tokens. A glass bar over the top of the
+/// canvas, styled like the tool bar at the bottom, so every breakpoint the
+/// screen uses always has room to show.
+struct BreakpointBar: View {
     @ObservedObject var model: DocumentModel
 
     var body: some View {
-        HStack(spacing: 6) {
-            Picker("Breakpoint", selection: $model.breakpoint) {
-                Text("Base").tag(String?.none)
-                    .help("Base design, \(formatted(model.currentScreen?.width ?? 0)) points wide. Every breakpoint starts from it.")
-                ForEach(model.screenBreakpoints, id: \.name) { bp in
-                    Text(bp.name).tag(Optional(bp.name))
-                        .help(help(for: bp))
-                }
+        HStack(spacing: 2) {
+            segment(nil, "Base",
+                    help: "Base design, \(formatted(model.currentScreen?.width ?? 0)) points wide. Every breakpoint starts from it.")
+            ForEach(model.screenBreakpoints, id: \.name) { bp in
+                segment(bp.name, bp.name, help: help(for: bp))
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .fixedSize()
-            .accessibilityLabel("Breakpoint")
-            .accessibilityValue(model.breakpointTitle)
+
+            Divider().frame(height: 18).padding(.horizontal, 4)
 
             Menu {
                 if model.systemBreakpoints.contains(where: \.isDefault) {
@@ -100,22 +107,38 @@ struct BreakpointPicker: View {
                     Button("Remove \(current) and Its Changes", role: .destructive) { model.removeBreakpoint(current) }
                 }
             } label: {
-                Label("Breakpoints", systemImage: "slider.horizontal.3")
+                toolFace("Edit", "slider.horizontal.3", active: false, iconOnly: true)
             }
             .menuIndicator(.hidden)
             .fixedSize()
             .help("Add or remove breakpoints from the design system")
+            .accessibilityLabel("Edit breakpoints")
 
-            Toggle(isOn: $model.showAll) {
-                // Toolbars hide titles by default; this one needs its words.
-                Label("All", systemImage: "rectangle.split.3x1")
-                    .labelStyle(.titleAndIcon)
+            Button { model.showAll.toggle() } label: {
+                toolFace("All", "rectangle.split.3x1", active: model.showAll)
             }
-            .toggleStyle(.button)
             .disabled(model.screenBreakpoints.isEmpty)
             .help("Show the base design and every breakpoint side by side (Option-Cmd-B)")
             .accessibilityLabel("Show all breakpoints")
+            .accessibilityAddTraits(model.showAll ? .isSelected : [])
         }
+        .buttonStyle(.plain)
+        .padding(4)
+        .fixedSize()
+        .glassEffect(.regular.interactive(), in: .capsule)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Breakpoints")
+        .accessibilityValue(model.breakpointTitle)
+    }
+
+    private func segment(_ name: String?, _ title: String, help: String) -> some View {
+        let active = model.breakpoint == name
+        return Button { model.breakpoint = name } label: { toolFace(title, nil, active: active) }
+            .help(help)
+            .accessibilityLabel(name.map { bp in
+                model.systemBreakpoints.first { $0.name == bp }.map { "\(bp), \(formatted($0.minWidth)) points and wider" } ?? bp
+            } ?? "Base design")
+            .accessibilityAddTraits(active ? .isSelected : [])
     }
 
     private func help(for bp: ProjectInfo.ScreenInfo.Breakpoint) -> String {
@@ -170,7 +193,7 @@ struct ToolBar: View {
                     Button(c.name, systemImage: "square.on.square") { choose(.component(c.id)) }
                 }
             } label: {
-                face(componentName ?? "Component", "square.on.square", active: componentName != nil)
+                toolFace(componentName ?? "Component", "square.on.square", active: componentName != nil)
             }
             .menuIndicator(.hidden)
             .fixedSize()
@@ -193,22 +216,10 @@ struct ToolBar: View {
 
     private func tool(_ tool: Tool, _ name: String, _ symbol: String, key: String) -> some View {
         let active = model.tool == tool
-        return Button { choose(tool) } label: { face(name, symbol, active: active) }
+        return Button { choose(tool) } label: { toolFace(name, symbol, active: active) }
             .help("\(name) (\(key))")
             .accessibilityLabel(name)
             .accessibilityAddTraits(active ? .isSelected : [])
-    }
-
-    private func face(_ name: String, _ symbol: String, active: Bool) -> some View {
-        Label(name, systemImage: symbol)
-            .labelStyle(.titleAndIcon)
-            .lineLimit(1)
-            .fixedSize()
-            .padding(.horizontal, 10)
-            .frame(height: 28)
-            .foregroundStyle(active ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
-            .background(active ? AnyShapeStyle(.tint) : AnyShapeStyle(.clear), in: .capsule)
-            .contentShape(.capsule)
     }
 
     /// Hands the keyboard to the canvas so Return places the layer.
@@ -288,4 +299,26 @@ private struct RenameSheet: View {
         model.rename(id, to: name)
         dismiss()
     }
+}
+
+/// One button face in the floating glass bars over the canvas: a capsule
+/// filled with the accent color when active.
+func toolFace(_ name: String, _ symbol: String?, active: Bool, iconOnly: Bool = false) -> some View {
+    Group {
+        if let symbol, iconOnly {
+            Image(systemName: symbol).accessibilityLabel(name)
+        } else if let symbol {
+            Label(name, systemImage: symbol).labelStyle(.titleAndIcon)
+        } else {
+            Text(name)
+        }
+    }
+    .lineLimit(1)
+    .fixedSize()
+    .padding(.horizontal, 10)
+    .frame(minWidth: 28)
+    .frame(height: 28)
+    .foregroundStyle(active ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+    .background(active ? AnyShapeStyle(.tint) : AnyShapeStyle(.clear), in: .capsule)
+    .contentShape(.capsule)
 }
