@@ -46,6 +46,10 @@ pub struct Manifest {
     /// `code.source` paths on components and screens. Usually "..".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub code_root: Option<String>,
+    /// Token group that holds the design system's breakpoints, as `dimension`
+    /// tokens giving each one's minimum width. Default `"breakpoint"`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub breakpoints: Option<String>,
     #[serde(default)]
     pub rules: Rules,
 }
@@ -111,6 +115,31 @@ pub struct Screen {
     pub code: Option<ScreenCode>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub children: Vec<Node>,
+    /// How the screen changes at the design system's breakpoints, keyed by
+    /// breakpoint name. The base design above is the narrowest layout; each
+    /// breakpoint layers its overrides on top, mobile-first like CSS
+    /// `min-width` media queries.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub breakpoints: BTreeMap<String, ScreenBreakpoint>,
+}
+
+/// `overrides[nodeId]` = fields to change on that node at this breakpoint and wider.
+pub type NodeOverrides = BTreeMap<String, Map<String, Json>>;
+
+/// One breakpoint of a screen.
+#[derive(Serialize, Deserialize, JsonSchema, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ScreenBreakpoint {
+    /// Frame width to design at. Defaults to the breakpoint's minimum width.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width: Option<f64>,
+    /// Frame height. Defaults to the base screen's height.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub height: Option<f64>,
+    /// Node fields that change from this breakpoint up. Nested objects such as
+    /// `layout`, `style`, `props` and `a11y` merge; `null` removes a field.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub overrides: NodeOverrides,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema, Clone, Debug, Default, PartialEq)]
@@ -231,6 +260,10 @@ pub struct Node {
     pub radius: Option<NumValue>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub opacity: Option<f64>,
+    /// `false` leaves the node out entirely: not drawn, not laid out, not read
+    /// by assistive technology (CSS `display: none`). Usually set per breakpoint.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub visible: Option<bool>,
     /// Frames clip their children to their bounds unless this is false.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clip: Option<bool>,
@@ -269,6 +302,7 @@ impl Node {
             stroke_width: None,
             radius: None,
             opacity: None,
+            visible: None,
             clip: None,
             layout: None,
             text: None,

@@ -237,6 +237,13 @@
           ],
           "format": "double"
         },
+        "visible": {
+          "description": "`false` leaves the node out entirely: not drawn, not laid out, not read\nby assistive technology (CSS `display: none`). Usually set per breakpoint.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "clip": {
           "description": "Frames clip their children to their bounds unless this is false.",
           "type": [

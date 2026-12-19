@@ -49,12 +49,19 @@ final class Core {
         return data
     }
 
-    func render(screen: String, device: MTLDevice, queue: MTLCommandQueue, texture: MTLTexture,
+    /// Draws a screen, at a breakpoint when one is given.
+    func render(screen: String, breakpoint: String?, device: MTLDevice, queue: MTLCommandQueue, texture: MTLTexture,
                 view: ScreensViewTransform, pasteboard: UInt32) -> Bool {
         let d = Unmanaged.passUnretained(device as AnyObject).toOpaque()
         let q = Unmanaged.passUnretained(queue as AnyObject).toOpaque()
         let t = Unmanaged.passUnretained(texture as AnyObject).toOpaque()
-        return screens_render_metal(handle, screen, d, q, t, Int32(texture.width), Int32(texture.height), view, pasteboard)
+        let (w, h) = (Int32(texture.width), Int32(texture.height))
+        guard let breakpoint else {
+            return screens_render_metal(handle, screen, nil, d, q, t, w, h, view, pasteboard)
+        }
+        return breakpoint.withCString { bp in
+            screens_render_metal(handle, screen, bp, d, q, t, w, h, view, pasteboard)
+        }
     }
 }
 
@@ -74,13 +81,41 @@ enum CoreError: LocalizedError {
 
 // MARK: - Replies
 
+/// One of the design system's breakpoints.
+struct BreakpointInfo: Decodable, Identifiable, Hashable {
+    let name: String
+    let token: String
+    let minWidth: Double
+    let description: String?
+    /// True for the built-in set used when the design system defines no breakpoints.
+    let isDefault: Bool
+    var id: String { name }
+
+    private enum Keys: String, CodingKey { case name, token, minWidth, description, isDefault = "default" }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Keys.self)
+        name = try c.decode(String.self, forKey: .name)
+        token = try c.decode(String.self, forKey: .token)
+        minWidth = try c.decode(Double.self, forKey: .minWidth)
+        description = try c.decodeIfPresent(String.self, forKey: .description)
+        isDefault = try c.decodeIfPresent(Bool.self, forKey: .isDefault) ?? false
+    }
+}
+
 struct ProjectInfo: Decodable {
     struct ScreenInfo: Decodable, Identifiable, Hashable {
+        /// A breakpoint this screen uses, with its frame size.
+        struct Breakpoint: Decodable, Hashable {
+            let name: String
+            let width: Double
+            let height: Double
+        }
         let id: String
         let name: String
         let file: String
         let width: Double
         let height: Double
+        let breakpoints: [Breakpoint]
     }
     struct ComponentInfo: Decodable, Identifiable {
         struct Prop: Decodable {
@@ -101,6 +136,8 @@ struct ProjectInfo: Decodable {
         let code: [String: Binding]?
     }
     let name: String
+    /// The design system's breakpoints, narrowest first.
+    let breakpoints: [BreakpointInfo]
     let screens: [ScreenInfo]
     let components: [ComponentInfo]
 }
@@ -132,6 +169,7 @@ enum JSONValue: Decodable, Equatable {
     var string: String? { if case .string(let s) = self { s } else { nil } }
     var number: Double? { if case .number(let n) = self { n } else { nil } }
     var bool: Bool? { if case .bool(let b) = self { b } else { nil } }
+    var object: [String: JSONValue]? { if case .object(let o) = self { o } else { nil } }
     var array: [JSONValue]? { if case .array(let a) = self { a } else { nil } }
 }
 
@@ -249,17 +287,37 @@ struct Diagnostic: Decodable, Identifiable {
     let message: String
     let file: String?
     let node: String?
-    var id: String { "\(code)|\(node ?? "")|\(message)" }
+    /// Set when the problem only shows up at one of the screen's breakpoints.
+    let breakpoint: String?
+    var id: String { "\(code)|\(node ?? "")|\(breakpoint ?? "")|\(message)" }
     var isError: Bool { severity == "error" }
 }
 
 struct ScreenReply: Decodable {
     let screen: DocScreen
-    /// The screen as stored, with token references intact.
+    /// The screen with token references intact, as it is at the breakpoint shown.
     let document: JSONValue
+    /// Node id to the fields the breakpoint shown changes. Empty for the base design.
+    let overrides: [String: JSONValue]
     let readingOrder: [ReadingEntry]
     let diagnostics: [Diagnostic]
 }
+
+/// Where one layout of a screen sits when every breakpoint is shown at once.
+struct BoardFrame: Decodable, Identifiable {
+    /// nil for the base design.
+    let breakpoint: String?
+    let minWidth: Double?
+    let x: Double, y: Double, width: Double, height: Double
+    var id: String { breakpoint ?? "" }
+    var rect: CGRect { CGRect(x: x, y: y, width: width, height: height) }
+    var title: String {
+        guard let breakpoint else { return "Base · \(formatted(width))" }
+        return "\(breakpoint) · \(formatted(minWidth ?? width))+"
+    }
+}
+
+struct BoardReply: Decodable { let frames: [BoardFrame] }
 
 struct HitReply: Decodable { let node: String? }
 struct ChangedReply: Decodable { let changed: Bool }

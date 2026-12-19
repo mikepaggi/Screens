@@ -3,11 +3,12 @@
 
 use screens_core::Diagnostic;
 use screens_core::a11y::{accessibility_tree, check_screen};
+use screens_core::breakpoints::{screen_at, system_breakpoints};
 use screens_core::display::display_list;
 use screens_core::edit;
 use screens_core::model::{Node, Screen, Severity};
 use screens_core::project::Project;
-use screens_core::resolve::{ResolvedScreen, resolve_screen_with};
+use screens_core::resolve::{ResolvedScreen, resolve_screen_at};
 use screens_core::validate::{validate_project_with, validate_screen_with};
 use screens_render::{RenderOptions, Renderer, SkiaRasterRenderer};
 use serde_json::{Value as Json, json};
@@ -22,6 +23,23 @@ struct Change {
 }
 
 const MAX_UNDO: usize = 200;
+
+/// Space between frames when every breakpoint is shown at once, in points.
+pub const BOARD_GAP: f64 = 120.0;
+
+/// Where one layout of a screen sits when all are shown side by side.
+#[derive(serde::Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct BoardFrame {
+    /// `None` for the base design.
+    pub breakpoint: Option<String>,
+    /// Where the breakpoint starts, from the design system.
+    pub min_width: Option<f64>,
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
 
 pub struct Session {
     pub project: Project,
@@ -47,12 +65,47 @@ impl Session {
         })
     }
 
+    /// A screen resolved at a breakpoint, or its base design for `None`.
     pub fn resolve(
         &self,
         screen: &str,
+        breakpoint: Option<&str>,
     ) -> Result<(ResolvedScreen, Vec<screens_core::Diagnostic>), String> {
-        resolve_screen_with(&self.project, screen, &self.fonts)
-            .ok_or_else(|| format!("screen `{screen}` does not exist"))
+        resolve_screen_at(&self.project, screen, breakpoint, &self.fonts).map_err(|e| e.to_string())
+    }
+
+    /// Every layout of a screen side by side, base design first, then its
+    /// breakpoints narrowest first, top-aligned with a gap between them.
+    pub fn board(&self, screen: &str) -> Result<Vec<(BoardFrame, ResolvedScreen)>, String> {
+        let doc = &self
+            .project
+            .screen(screen)
+            .ok_or_else(|| format!("screen `{screen}` does not exist"))?
+            .doc;
+        let (system, _) = system_breakpoints(&self.project);
+        let mut names: Vec<(Option<&str>, Option<f64>)> = vec![(None, None)];
+        names.extend(
+            system
+                .iter()
+                .filter(|b| doc.breakpoints.contains_key(&b.name))
+                .map(|b| (Some(b.name.as_str()), Some(b.min_width))),
+        );
+        let mut x = 0.0;
+        let mut out = Vec::new();
+        for (name, min_width) in names {
+            let (resolved, _) = self.resolve(screen, name)?;
+            let frame = BoardFrame {
+                breakpoint: name.map(str::to_owned),
+                min_width,
+                x,
+                y: 0.0,
+                width: resolved.width,
+                height: resolved.height,
+            };
+            x += resolved.width + BOARD_GAP;
+            out.push((frame, resolved));
+        }
+        Ok(out)
     }
 
     fn errors_on(&self, screen: &str) -> Vec<Diagnostic> {
@@ -188,15 +241,27 @@ impl Session {
                 .ok_or_else(|| format!("missing number `{key}`"))
         };
         let cmd = s("cmd")?;
+        // Optional on every screen command: work on this breakpoint of the screen.
+        let bp = req.get("breakpoint").and_then(Json::as_str);
+        let num = |key: &str| req.get(key).and_then(Json::as_f64);
         // Writes that add validation errors are rolled back unless `force` is set.
         let force = req.get("force").and_then(Json::as_bool).unwrap_or(false);
         match cmd {
             "project" => {
                 let p = &self.project;
+                let (system, _) = system_breakpoints(p);
                 let screens: Vec<Json> = p
                     .screens
                     .values()
-                    .map(|s| json!({ "id": s.doc.id, "name": s.doc.name, "file": s.path, "width": s.doc.width, "height": s.doc.height }))
+                    .map(|s| {
+                        // The screen's breakpoints in the system's order, with frame sizes.
+                        let bps: Vec<Json> = system
+                            .iter()
+                            .filter_map(|b| s.doc.breakpoints.get(&b.name).map(|e| (b, e)))
+                            .map(|(b, e)| json!({ "name": b.name, "width": e.width.unwrap_or(b.min_width), "height": e.height.unwrap_or(s.doc.height) }))
+                            .collect();
+                        json!({ "id": s.doc.id, "name": s.doc.name, "file": s.path, "width": s.doc.width, "height": s.doc.height, "breakpoints": bps })
+                    })
                     .collect();
                 let components: Vec<Json> = p
                     .components
@@ -204,18 +269,26 @@ impl Session {
                     .map(|c| json!({ "id": c.doc.id, "name": c.doc.name, "file": c.path, "props": c.doc.props, "code": c.doc.code }))
                     .collect();
                 Ok(
-                    json!({ "name": p.manifest.name, "root": p.root, "screens": screens, "components": components }),
+                    json!({ "name": p.manifest.name, "root": p.root, "breakpoints": system, "screens": screens, "components": components }),
                 )
             }
             // Everything the canvas needs to show one screen.
             "screen" => {
                 let id = s("screen")?;
-                let (resolved, _) = self.resolve(id)?;
-                let raw = &self.project.screens[id].doc;
+                let (resolved, _) = self.resolve(id, bp)?;
+                // At a breakpoint, the document shows every field as it is
+                // there, so inspectors show the values a person sees.
+                let (at, _) = screen_at(&self.project, id, bp).map_err(|e| e.to_string())?;
+                let overrides = bp
+                    .and_then(|b| at.screen.breakpoints.get(b))
+                    .map(|e| json!(e.overrides))
+                    .unwrap_or(json!({}));
                 let diagnostics = validate_screen_with(&self.project, id, &self.fonts);
                 Ok(json!({
                     "screen": resolved,
-                    "document": raw,
+                    "document": at.screen,
+                    "breakpoint": at.breakpoint,
+                    "overrides": overrides,
                     "readingOrder": accessibility_tree(&resolved),
                     "diagnostics": diagnostics,
                 }))
@@ -224,27 +297,27 @@ impl Session {
                 Ok(json!({ "diagnostics": validate_project_with(&self.project, &self.fonts) }))
             }
             "a11y" => {
-                let (resolved, _) = self.resolve(s("screen")?)?;
+                let (resolved, _) = self.resolve(s("screen")?, bp)?;
                 Ok(json!({
                     "readingOrder": accessibility_tree(&resolved),
                     "diagnostics": check_screen(&resolved, &self.project.manifest.rules),
                 }))
             }
             "hit" => {
-                let (resolved, _) = self.resolve(s("screen")?)?;
+                let (resolved, _) = self.resolve(s("screen")?, bp)?;
                 Ok(json!({ "node": edit::hit_test(&resolved, n("x")?, n("y")?) }))
             }
             "move" => {
                 let (screen, node, dx, dy) = (s("screen")?, s("node")?, n("dx")?, n("dy")?);
                 self.guarded(screen, force, |p| {
-                    edit::move_node(p, screen, node, dx, dy).map_err(|e| e.to_string())
+                    edit::move_node_at(p, screen, node, dx, dy, bp).map_err(|e| e.to_string())
                 })
             }
             "set" => {
                 let value = req.get("value").cloned().unwrap_or(Json::Null);
                 let (screen, node, field) = (s("screen")?, s("node")?, s("field")?);
                 self.guarded(screen, force, |p| {
-                    edit::set_field(p, screen, node, field, value).map_err(|e| e.to_string())
+                    edit::set_field_at(p, screen, node, field, value, bp).map_err(|e| e.to_string())
                 })
             }
             "add_node" => {
@@ -255,13 +328,14 @@ impl Session {
                 let parent = req.get("parent").and_then(Json::as_str);
                 let index = req.get("index").and_then(Json::as_u64).map(|i| i as usize);
                 self.guarded(screen, force, |p| {
-                    edit::insert_node(p, screen, parent, index, node).map_err(|e| e.to_string())
+                    edit::insert_node_at(p, screen, parent, index, node, bp)
+                        .map_err(|e| e.to_string())
                 })
             }
             "remove_node" => {
                 let (screen, node) = (s("screen")?, s("node")?);
                 self.guarded(screen, force, |p| {
-                    edit::remove_node(p, screen, node).map_err(|e| e.to_string())
+                    edit::remove_node_at(p, screen, node, bp).map_err(|e| e.to_string())
                 })
             }
             "write_screen" => {
@@ -272,6 +346,32 @@ impl Session {
                 self.guarded(&id, force, |p| {
                     edit::write_screen(p, doc).map_err(|e| e.to_string())
                 })
+            }
+            "add_breakpoint" => {
+                let (screen, name) = (s("screen")?, s("name")?);
+                let (width, height) = (num("width"), num("height"));
+                self.guarded(screen, force, |p| {
+                    edit::add_breakpoint(p, screen, name, width, height).map_err(|e| e.to_string())
+                })
+            }
+            "remove_breakpoint" => {
+                let (screen, name) = (s("screen")?, s("name")?);
+                self.guarded(screen, force, |p| {
+                    edit::remove_breakpoint(p, screen, name).map_err(|e| e.to_string())
+                })
+            }
+            // Where each layout of a screen sits when all are shown at once.
+            "board" => {
+                let frames: Vec<BoardFrame> = self
+                    .board(s("screen")?)?
+                    .into_iter()
+                    .map(|(f, _)| f)
+                    .collect();
+                Ok(json!({ "frames": frames }))
+            }
+            "breakpoints" => {
+                let (system, diagnostics) = system_breakpoints(&self.project);
+                Ok(json!({ "breakpoints": system, "diagnostics": diagnostics }))
             }
             "undo" => self.step_history(true),
             "redo" => self.step_history(false),
@@ -323,7 +423,7 @@ impl Session {
             // A PNG for agents to look at, returned as base64.
             "render" => {
                 let id = s("screen")?;
-                let (resolved, _) = self.resolve(id)?;
+                let (resolved, _) = self.resolve(id, bp)?;
                 let opts = RenderOptions {
                     scale: n("scale").unwrap_or(1.0) as f32,
                     assets_root: self.project.root.clone(),
@@ -337,7 +437,7 @@ impl Session {
             }
             "export_png" => {
                 let id = s("screen")?;
-                let (resolved, _) = self.resolve(id)?;
+                let (resolved, _) = self.resolve(id, bp)?;
                 let list = display_list(&resolved);
                 let opts = RenderOptions {
                     scale: n("scale").unwrap_or(2.0) as f32,

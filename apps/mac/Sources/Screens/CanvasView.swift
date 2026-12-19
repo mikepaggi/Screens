@@ -14,6 +14,8 @@ final class CanvasNSView: NSView {
     private let metalLayer = CAMetalLayer()
     private let selectionLayer = CAShapeLayer()
     private let hoverLayer = CAShapeLayer()
+    /// Names above each frame when every breakpoint is shown.
+    private let labelsLayer = CALayer()
 
     // View point = document point * zoom + offset.
     private(set) var zoom: CGFloat = 1
@@ -57,6 +59,7 @@ final class CanvasNSView: NSView {
             layer?.addSublayer(l)
         }
         hoverLayer.lineDashPattern = [4, 3]
+        layer?.addSublayer(labelsLayer)
         setAccessibilityRole(.layoutArea)
         setAccessibilityLabel("Canvas")
         NotificationCenter.default.addObserver(
@@ -98,7 +101,7 @@ final class CanvasNSView: NSView {
             pixel_scale: Double(window?.backingScaleFactor ?? 2))
         let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         let pasteboard: UInt32 = dark ? 0x1E1E_20FF : 0xE8E8_EAFF
-        if core.render(screen: screen, device: device, queue: queue, texture: drawable.texture, view: view, pasteboard: pasteboard) {
+        if core.render(screen: screen, breakpoint: model.showAll ? "*" : model.breakpoint, device: device, queue: queue, texture: drawable.texture, view: view, pasteboard: pasteboard) {
             let buffer = queue.makeCommandBuffer()!
             buffer.commit()
             buffer.waitUntilScheduled()
@@ -108,12 +111,54 @@ final class CanvasNSView: NSView {
         rebuildAccessibility()
     }
 
+    /// A rect in the frame being edited, in view points.
     private func viewRect(_ r: CGRect) -> CGRect {
+        let o = model?.activeOrigin ?? .zero
+        return boardRect(r.offsetBy(dx: o.x, dy: o.y))
+    }
+
+    /// A rect in canvas points (all frames), in view points.
+    private func boardRect(_ r: CGRect) -> CGRect {
         CGRect(x: r.minX * zoom + offset.x, y: r.minY * zoom + offset.y, width: r.width * zoom, height: r.height * zoom)
     }
 
+    /// A view point in canvas points, where every frame sits.
     func docPoint(_ p: CGPoint) -> CGPoint {
         CGPoint(x: (p.x - offset.x) / zoom, y: (p.y - offset.y) / zoom)
+    }
+
+    /// A view point in the coordinates of the frame being edited.
+    func localPoint(_ p: CGPoint) -> CGPoint {
+        let d = docPoint(p), o = model?.activeOrigin ?? .zero
+        return CGPoint(x: d.x - o.x, y: d.y - o.y)
+    }
+
+    /// With every breakpoint shown, a click picks the frame to edit. Returns
+    /// false when the click missed every frame.
+    private func activateFrame(at p: CGPoint) -> Bool {
+        guard let model, model.showAll else { return true }
+        guard let frame = model.boardFrame(at: docPoint(p)) else { return false }
+        if frame.breakpoint != model.breakpoint { model.breakpoint = frame.breakpoint }
+        return true
+    }
+
+    private func updateLabels() {
+        let frames = model?.showAll == true ? model?.board ?? [] : []
+        let contrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+        let scale = window?.backingScaleFactor ?? 2
+        labelsLayer.sublayers = frames.map { f in
+            let active = f.breakpoint == model?.breakpoint
+            let text = CATextLayer()
+            text.string = f.title
+            text.font = NSFont.systemFont(ofSize: 12, weight: active ? .semibold : .regular)
+            text.fontSize = 12
+            text.contentsScale = scale
+            let color: NSColor = active ? .controlAccentColor : (contrast ? .labelColor : .secondaryLabelColor)
+            text.foregroundColor = color.cgColor
+            let r = boardRect(f.rect)
+            text.frame = CGRect(x: r.minX, y: r.minY - 22, width: max(r.width, 120), height: 18)
+            return text
+        }
     }
 
     private func updateOverlay() {
@@ -128,19 +173,24 @@ final class CanvasNSView: NSView {
         } else {
             selectionLayer.path = nil
         }
+        updateLabels()
         CATransaction.commit()
     }
 
     // MARK: View control
 
     func fit() {
-        guard let screen = model?.reply?.screen, bounds.width > 0 else { return }
-        // Leave room at the bottom for the floating controls.
+        guard let model, let screen = model.reply?.screen, bounds.width > 0 else { return }
+        // Everything shown: one screen, or every frame side by side.
+        let content = model.showAll && !model.board.isEmpty
+            ? model.board.map(\.rect).reduce(CGRect.null) { $0.union($1) }
+            : CGRect(x: 0, y: 0, width: screen.width, height: screen.height)
+        // Leave room at the bottom for the floating controls, and above the frames for their names.
         var area = clearRect.insetBy(dx: 40, dy: 0)
-        area.origin.y += 24
-        area.size.height -= 24 + 72
-        zoom = max(min(area.width / screen.width, area.height / screen.height, 2), 0.05)
-        offset = CGPoint(x: area.midX - screen.width * zoom / 2, y: area.midY - screen.height * zoom / 2)
+        area.origin.y += model.showAll ? 48 : 24
+        area.size.height -= (model.showAll ? 48 : 24) + 72
+        zoom = max(min(area.width / content.width, area.height / content.height, 2), 0.05)
+        offset = CGPoint(x: area.midX - content.midX * zoom, y: area.midY - content.midY * zoom)
         fitted = true
         onZoomChange?(zoom)
         redraw()
@@ -163,11 +213,16 @@ final class CanvasNSView: NSView {
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
         let p = convert(event.locationInWindow, from: nil)
+        guard activateFrame(at: p) else {
+            model?.selection = nil
+            updateOverlay()
+            return
+        }
         if let model, model.tool != .select {
             drawStart = p
             return
         }
-        model?.select(at: docPoint(p))
+        model?.select(at: localPoint(p))
         // Auto layout decides where its layers go, so they do not drag.
         dragStart = model?.selection.map { model?.isPlacedByLayout($0) == false } == true ? p : nil
         dragDelta = .zero
@@ -201,7 +256,7 @@ final class CanvasNSView: NSView {
         if let start = drawStart {
             drawStart = nil
             hoverLayer.path = nil
-            let a = docPoint(start), b = docPoint(convert(event.locationInWindow, from: nil))
+            let a = localPoint(start), b = localPoint(convert(event.locationInWindow, from: nil))
             model?.place(CGRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(a.x - b.x), height: abs(a.y - b.y)))
             return
         }
@@ -260,9 +315,23 @@ final class CanvasNSView: NSView {
     // MARK: VoiceOver: each accessible layer is an element in reading order
 
     private func rebuildAccessibility() {
-        guard let reply = model?.reply, let window else { a11yElements = []; return }
-        setAccessibilityLabel("Canvas, \(reply.screen.name)")
-        a11yElements = reply.readingOrder.compactMap { entry in
+        guard let model, let reply = model.reply, let window else { a11yElements = []; return }
+        setAccessibilityLabel(model.showAll
+            ? "Canvas, \(reply.screen.name), all breakpoints, editing \(model.breakpointTitle)"
+            : "Canvas, \(reply.screen.name)")
+        // With every breakpoint shown, each frame is an element that picks it for editing.
+        let frames: [NSAccessibilityElement] = (model.showAll ? model.board : []).map { f in
+            let el = LayerElement()
+            el.press = { [weak model] in model?.breakpoint = f.breakpoint }
+            el.setAccessibilityParent(self)
+            el.setAccessibilityEnabled(true)
+            el.setAccessibilityRole(.button)
+            el.setAccessibilityLabel(f.breakpoint.map { "Breakpoint \($0), \(formatted(f.minWidth ?? f.width)) points and wider" } ?? "Base design")
+            el.setAccessibilityValue(f.breakpoint == model.breakpoint ? "editing" : nil)
+            el.setAccessibilityFrame(window.convertToScreen(convert(boardRect(f.rect), to: nil)))
+            return el
+        }
+        a11yElements = frames + reply.readingOrder.compactMap { entry -> NSAccessibilityElement? in
             guard let node = reply.screen.node(entry.node) else { return nil }
             let el = LayerElement()
             el.press = { [weak self] in

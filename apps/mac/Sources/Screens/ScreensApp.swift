@@ -43,6 +43,16 @@ struct ScreensApp: App {
                 Button("Zoom Out") { canvas.view?.zoom(by: 0.8) }.keyboardShortcut("-")
                 Button("Actual Size") { canvas.view?.setZoom(1) }.keyboardShortcut("1")
                 Button("Zoom to Fit") { canvas.view?.fit() }.keyboardShortcut("0")
+                Divider()
+                Toggle("Show All Breakpoints", isOn: $model.showAll)
+                    .keyboardShortcut("b", modifiers: [.command, .option])
+                    .disabled(model.screenBreakpoints.isEmpty)
+                Button("Narrower Breakpoint") { model.stepBreakpoint(wider: false) }
+                    .keyboardShortcut("[", modifiers: [.command, .control])
+                    .disabled(model.breakpoint == nil)
+                Button("Wider Breakpoint") { model.stepBreakpoint(wider: true) }
+                    .keyboardShortcut("]", modifiers: [.command, .control])
+                    .disabled(model.breakpoint == model.screenBreakpoints.last?.name)
             }
             CommandMenu("Layer") {
                 Button("Select Tool") { model.tool = .select }
@@ -57,7 +67,8 @@ struct ScreensApp: App {
                     .keyboardShortcut(.return)
                     .disabled(model.tool == .select)
                 Divider()
-                Button("Delete") { model.deleteSelection() }.disabled(model.selection == nil)
+                Button(model.breakpoint.map { "Hide at \($0) and Wider" } ?? "Delete") { model.deleteSelection() }
+                    .disabled(model.selection == nil)
                 Divider()
                 Button("Select Next in Reading Order") { model.selectNext() }
                 Button("Select Previous in Reading Order") { model.selectNext(backwards: true) }
@@ -101,7 +112,8 @@ struct ScreensApp: App {
     private func exportPanel() {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.png]
-        panel.nameFieldStringValue = "\(model.screenID ?? "screen").png"
+        let suffix = model.breakpoint.map { "@\($0)" } ?? ""
+        panel.nameFieldStringValue = "\(model.screenID ?? "screen")\(suffix).png"
         if panel.runModal() == .OK, let url = panel.url { model.exportPNG(to: url) }
     }
 }

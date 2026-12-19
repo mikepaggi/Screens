@@ -138,5 +138,49 @@
         }
       ]
     }
-  ]
+  ],
+  "breakpoints": {
+    "lg": {
+      "width": 1280.0,
+      "height": 800.0,
+      "overrides": {
+        "actions": {
+          "x": 120,
+          "y": 382,
+          "width": 560
+        },
+        "content": {
+          "x": 120,
+          "y": 176,
+          "width": 560
+        },
+        "logo": {
+          "x": 120,
+          "y": 96
+        }
+      }
+    },
+    "md": {
+      "height": 1024.0,
+      "overrides": {
+        "actions": {
+          "x": 144,
+          "y": 880,
+          "width": 480,
+          "layout": {
+            "direction": "row"
+          }
+        },
+        "content": {
+          "x": 144,
+          "y": 200,
+          "width": 480
+        },
+        "logo": {
+          "x": 144,
+          "y": 120
+        }
+      }
+    }
+  }
 }

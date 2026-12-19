@@ -34,7 +34,8 @@ impl MetalRenderer {
         Some(MetalRenderer { context })
     }
 
-    /// Draws the pasteboard, the screen's shadow and the screen into `texture`.
+    /// Draws the pasteboard, then each screen with its shadow at its offset in
+    /// document points, into `texture`.
     ///
     /// # Safety
     /// `texture` must be a valid `id<MTLTexture>` in BGRA8 format of the given size.
@@ -45,7 +46,7 @@ impl MetalRenderer {
         texture: *mut c_void,
         width: i32,
         height: i32,
-        list: &DisplayList,
+        frames: &[(DisplayList, (f64, f64))],
         view: ViewTransform,
         pasteboard: Color,
         assets_root: &Path,
@@ -69,8 +70,7 @@ impl MetalRenderer {
         canvas.translate((view.offset_x as f32, view.offset_y as f32));
         canvas.scale((view.zoom as f32, view.zoom as f32));
 
-        // A soft shadow lifts the screen off the pasteboard.
-        let bounds = Rect::from_wh(list.width as f32, list.height as f32);
+        // A soft shadow lifts each screen off the pasteboard.
         let mut shadow = Paint::new(
             c4(Color {
                 r: 0.0,
@@ -86,12 +86,17 @@ impl MetalRenderer {
             8.0 / view.zoom as f32,
             false,
         ));
-        canvas.draw_rrect(
-            RRect::new_rect_xy(bounds.with_offset((0.0, 4.0 / view.zoom as f32)), 2.0, 2.0),
-            &shadow,
-        );
-
-        fonts.paint_screen(canvas, list, assets_root);
+        for (list, (x, y)) in frames {
+            canvas.save();
+            canvas.translate((*x as f32, *y as f32));
+            let bounds = Rect::from_wh(list.width as f32, list.height as f32);
+            canvas.draw_rrect(
+                RRect::new_rect_xy(bounds.with_offset((0.0, 4.0 / view.zoom as f32)), 2.0, 2.0),
+                &shadow,
+            );
+            fonts.paint_screen(canvas, list, assets_root);
+            canvas.restore();
+        }
         canvas.restore();
         drop(surface);
         self.context.flush_and_submit().is_ok()

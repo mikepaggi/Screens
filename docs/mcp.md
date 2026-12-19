@@ -38,7 +38,7 @@ Agents that cannot use MCP can call the same operations through the CLI with
 
 | Tool | Reads or writes | What it does |
 | --- | --- | --- |
-| `screens_project` | read | Screens, components (typed props, code bindings), rules. Start here. |
+| `screens_project` | read | Breakpoints, screens (and the breakpoints each uses), components (typed props, code bindings). Start here. |
 | `screens_get_screen` | read | The stored JSON of a screen plus its current diagnostics. |
 | `screens_inspect_screen` | read | The screen resolved: absolute frames after auto layout, token values, expanded instances. |
 | `screens_get_component` | read | A component's full document. |
@@ -51,6 +51,14 @@ Agents that cannot use MCP can call the same operations through the CLI with
 | `screens_add_node` | write | Insert a node tree into a frame or the screen. |
 | `screens_remove_node` | write | Delete a node and its children. |
 | `screens_write_screen` | write | Create or replace a whole screen from its document. |
+| `screens_add_breakpoint` | write | Add one of the design system's breakpoints to a screen, or change its frame size. |
+| `screens_remove_breakpoint` | write | Remove a breakpoint and its overrides from a screen. |
+
+`screens_inspect_screen`, `screens_a11y`, `screens_render`, `screens_set`,
+`screens_move`, `screens_add_node` and `screens_remove_node` take an optional
+`breakpoint`. Edits there are stored as overrides that apply from that
+breakpoint up; adding a node at a breakpoint shows it only from there, and
+removing one hides it. See [Breakpoints](../spec/format-v0.md#breakpoints).
 
 ## Enforcement
 

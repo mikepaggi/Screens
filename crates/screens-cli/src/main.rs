@@ -4,11 +4,12 @@
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand, ValueEnum};
 use screens_core::a11y::{accessibility_tree, check_screen};
+use screens_core::breakpoints::system_breakpoints;
 use screens_core::diagnostic::{Diagnostic, has_errors};
 use screens_core::display::display_list;
 use screens_core::model::Severity;
 use screens_core::project::{MANIFEST_FILE, to_canonical_json};
-use screens_core::resolve::resolve_screen_with;
+use screens_core::resolve::resolve_screen_at;
 use screens_core::validate::validate_project_with;
 use screens_core::{Project, SchemaKind, import, json_schema};
 use screens_render::{RenderOptions, Renderer, SkiaRasterRenderer};
@@ -41,17 +42,32 @@ enum Command {
     /// Check every file against the format, the design system and accessibility rules.
     Validate,
     /// Show what a screen reader announces on a screen, and its accessibility issues.
-    A11y { screen: String },
+    A11y {
+        screen: String,
+        /// Breakpoint to check instead of the base design.
+        #[arg(short, long)]
+        breakpoint: Option<String>,
+    },
     /// Render a screen to PNG.
     Render {
         screen: String,
+        /// Breakpoint to render instead of the base design.
+        #[arg(short, long)]
+        breakpoint: Option<String>,
         #[arg(short, long)]
         out: Option<PathBuf>,
         #[arg(long, default_value_t = 2.0)]
         scale: f32,
     },
     /// Print a screen fully resolved: absolute positions, token values, expanded components.
-    Inspect { screen: String },
+    Inspect {
+        screen: String,
+        /// Breakpoint to resolve instead of the base design.
+        #[arg(short, long)]
+        breakpoint: Option<String>,
+    },
+    /// List the design system's breakpoints and the screens that use each.
+    Breakpoints,
     /// List screens and components.
     List,
     /// Design tokens.
@@ -166,10 +182,14 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 &validate_project_with(&project, &SkiaRasterRenderer::new()),
             ))
         }
-        Command::A11y { screen } => {
+        Command::A11y { screen, breakpoint } => {
             let project = open(cli)?;
-            let (resolved, _) = resolve_screen_with(&project, screen, &SkiaRasterRenderer::new())
-                .with_context(|| format!("no screen `{screen}`"))?;
+            let (resolved, _) = resolve_screen_at(
+                &project,
+                screen,
+                breakpoint.as_deref(),
+                &SkiaRasterRenderer::new(),
+            )?;
             let tree = accessibility_tree(&resolved);
             let diags = check_screen(&resolved, &project.manifest.rules);
             if cli.json {
@@ -197,11 +217,16 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             println!();
             Ok(report(cli, &diags))
         }
-        Command::Render { screen, out, scale } => {
+        Command::Render {
+            screen,
+            breakpoint,
+            out,
+            scale,
+        } => {
             let project = open(cli)?;
             let mut renderer = SkiaRasterRenderer::new();
-            let (resolved, diags) = resolve_screen_with(&project, screen, &renderer)
-                .with_context(|| format!("no screen `{screen}`"))?;
+            let (resolved, diags) =
+                resolve_screen_at(&project, screen, breakpoint.as_deref(), &renderer)?;
             for d in &diags {
                 eprintln!("{d}");
             }
@@ -211,9 +236,10 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 assets_root: project.root.clone(),
             };
             let png = renderer.render_png(&list, &opts)?;
-            let out = out
-                .clone()
-                .unwrap_or_else(|| PathBuf::from(format!("{screen}.png")));
+            let out = out.clone().unwrap_or_else(|| match breakpoint {
+                Some(bp) => PathBuf::from(format!("{screen}@{bp}.png")),
+                None => PathBuf::from(format!("{screen}.png")),
+            });
             std::fs::write(&out, png).with_context(|| format!("writing {}", out.display()))?;
             if cli.json {
                 print_json(&serde_json::json!({ "written": out, "diagnostics": diags }));
@@ -222,12 +248,67 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             }
             Ok(ExitCode::SUCCESS)
         }
-        Command::Inspect { screen } => {
+        Command::Inspect { screen, breakpoint } => {
             let project = open(cli)?;
-            let (resolved, diags) =
-                resolve_screen_with(&project, screen, &SkiaRasterRenderer::new())
-                    .with_context(|| format!("no screen `{screen}`"))?;
+            let (resolved, diags) = resolve_screen_at(
+                &project,
+                screen,
+                breakpoint.as_deref(),
+                &SkiaRasterRenderer::new(),
+            )?;
             print_json(&serde_json::json!({ "screen": resolved, "diagnostics": diags }));
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Breakpoints => {
+            let project = open(cli)?;
+            let (system, diags) = system_breakpoints(&project);
+            let rows: Vec<_> = system
+                .iter()
+                .map(|b| {
+                    let screens: Vec<&str> = project
+                        .screens
+                        .values()
+                        .filter(|s| s.doc.breakpoints.contains_key(&b.name))
+                        .map(|s| s.doc.id.as_str())
+                        .collect();
+                    serde_json::json!({ "name": b.name, "token": b.token, "minWidth": b.min_width, "description": b.description, "default": b.default, "screens": screens })
+                })
+                .collect();
+            if cli.json {
+                print_json(&serde_json::json!({ "breakpoints": rows, "diagnostics": diags }));
+            } else {
+                if system.iter().any(|b| b.default) {
+                    let group = project
+                        .manifest
+                        .breakpoints
+                        .as_deref()
+                        .unwrap_or(screens_core::breakpoints::DEFAULT_GROUP);
+                    println!(
+                        "The design system has no breakpoints, so these defaults apply. Add `{group}.<name>` dimension tokens to set your own."
+                    );
+                }
+                for r in &rows {
+                    let screens: Vec<&str> = r["screens"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .filter_map(|v| v.as_str())
+                        .collect();
+                    println!(
+                        "{:<10} {:>6}pt and wider   {}",
+                        r["name"].as_str().unwrap(),
+                        r["minWidth"].as_f64().unwrap_or(0.0),
+                        if screens.is_empty() {
+                            "(no screens)".to_owned()
+                        } else {
+                            screens.join(", ")
+                        }
+                    );
+                }
+            }
+            for d in &diags {
+                eprintln!("{d}");
+            }
             Ok(ExitCode::SUCCESS)
         }
         Command::List => {

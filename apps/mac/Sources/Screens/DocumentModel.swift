@@ -33,8 +33,50 @@ final class DocumentModel: ObservableObject {
                 screenID = oldValue
                 return
             }
-            if oldValue != screenID { selection = nil; reload(fit: true) }
+            if oldValue != screenID {
+                selection = nil
+                // Each screen opens on its base design.
+                if breakpoint != nil { breakpoint = nil } else { reload(fit: true) }
+            }
         }
+    }
+    /// The breakpoint shown and edited on the canvas, or nil for the base design.
+    @Published var breakpoint: String? {
+        didSet {
+            if let bp = breakpoint, !screenBreakpoints.contains(where: { $0.name == bp }) {
+                breakpoint = oldValue
+                return
+            }
+            if oldValue != breakpoint {
+                // With every breakpoint shown, the view stays put and the
+                // highlighted frame changes.
+                reload(fit: !showAll)
+                announce(breakpointTitle)
+            }
+        }
+    }
+    /// Shows the base design and every breakpoint side by side. Edits go to
+    /// the highlighted one, which a click on any frame picks.
+    @Published var showAll = false {
+        didSet {
+            if oldValue != showAll {
+                reload(fit: true)
+                announce(showAll ? "Showing all breakpoints" : "Showing \(breakpointTitle)")
+            }
+        }
+    }
+    /// The frames shown when `showAll` is on, in document points.
+    @Published private(set) var board: [BoardFrame] = []
+
+    /// Where the frame being edited sits on the canvas.
+    var activeOrigin: CGPoint {
+        guard showAll, let f = board.first(where: { $0.breakpoint == breakpoint }) else { return .zero }
+        return CGPoint(x: f.x, y: f.y)
+    }
+
+    /// The frame under a canvas point when every breakpoint is shown.
+    func boardFrame(at p: CGPoint) -> BoardFrame? {
+        board.first { $0.rect.contains(p) }
     }
     /// A component shown in the inspector (components are not drawn on the canvas yet).
     @Published var componentID: String?
@@ -63,6 +105,94 @@ final class DocumentModel: ObservableObject {
     private var timer: Timer?
 
     var selectedNode: DocNode? { selection.flatMap { reply?.screen.node($0) } }
+
+    // MARK: Breakpoints
+
+    /// The design system's breakpoints.
+    var systemBreakpoints: [BreakpointInfo] { project?.breakpoints ?? [] }
+    var currentScreen: ProjectInfo.ScreenInfo? { project?.screens.first { $0.id == screenID } }
+    /// The breakpoints the open screen uses, narrowest first.
+    var screenBreakpoints: [ProjectInfo.ScreenInfo.Breakpoint] { currentScreen?.breakpoints ?? [] }
+    /// System breakpoints the open screen does not use yet.
+    var addableBreakpoints: [BreakpointInfo] {
+        systemBreakpoints.filter { bp in !screenBreakpoints.contains { $0.name == bp.name } }
+    }
+    var breakpointTitle: String {
+        guard let bp = breakpoint, let info = systemBreakpoints.first(where: { $0.name == bp }) else {
+            return "Base design"
+        }
+        return "\(bp), \(formatted(info.minWidth)) points and wider"
+    }
+
+    /// Adds one of the system's breakpoints to the open screen and shows it.
+    func addBreakpoint(_ name: String) {
+        guard let core, let screenID else { return }
+        do {
+            try core.call(["cmd": "add_breakpoint", "screen": screenID, "name": name])
+            refreshProject()
+            breakpoint = name
+        } catch {
+            report(error, "Couldn’t add the breakpoint")
+        }
+    }
+
+    /// Removes a breakpoint and its overrides from the open screen.
+    func removeBreakpoint(_ name: String) {
+        guard let core, let screenID else { return }
+        do {
+            try core.call(["cmd": "remove_breakpoint", "screen": screenID, "name": name])
+            refreshProject()
+            if screenBreakpoints.isEmpty { showAll = false }
+            if breakpoint == name { breakpoint = nil } else { reload() }
+            announce("Removed breakpoint \(name)")
+        } catch {
+            report(error, "Couldn’t remove the breakpoint")
+        }
+    }
+
+    /// Steps to the next wider (or narrower) breakpoint.
+    func stepBreakpoint(wider: Bool) {
+        let names: [String?] = [nil] + screenBreakpoints.map(\.name)
+        guard let i = names.firstIndex(of: breakpoint) else { return }
+        let j = i + (wider ? 1 : -1)
+        if names.indices.contains(j) { breakpoint = names[j] } else { NSSound.beep() }
+    }
+
+    /// Clears what the breakpoint shown changes on a layer, so it follows
+    /// narrower layouts again.
+    func resetOverrides(on node: String) {
+        guard let core, let screenID, let breakpoint, let fields = reply?.overrides[node]?.object else { return }
+        do {
+            for field in fields.keys.sorted() {
+                try core.call(["cmd": "set", "screen": screenID, "node": node, "field": field,
+                               "value": NSNull(), "breakpoint": breakpoint])
+            }
+            reload()
+            announce("Reset at \(breakpoint)")
+        } catch {
+            report(error, "Couldn’t reset the layer")
+            reload()
+        }
+    }
+
+    /// Layers hidden by the breakpoint shown, which the canvas cannot show.
+    var hiddenHere: [String] {
+        (reply?.overrides ?? [:]).filter { $0.value["visible"]?.bool == false }.keys.sorted()
+    }
+
+    /// A command for the open screen, at the breakpoint shown.
+    private func command(_ cmd: String, _ fields: [String: Any] = [:]) -> [String: Any]? {
+        guard let screenID else { return nil }
+        var request = fields
+        request["cmd"] = cmd
+        request["screen"] = screenID
+        if let breakpoint { request["breakpoint"] = breakpoint }
+        return request
+    }
+
+    private func refreshProject() {
+        project = try? core?.call(["cmd": "project"], as: ProjectInfo.self)
+    }
     var selectedComponent: ProjectInfo.ComponentInfo? {
         componentID.flatMap { id in project?.components.first { $0.id == id } }
     }
@@ -86,9 +216,10 @@ final class DocumentModel: ObservableObject {
     }
 
     func reload(fit: Bool = false) {
-        guard let core, let screenID else { reply = nil; return }
+        guard let core, let request = command("screen") else { reply = nil; board = []; return }
         do {
-            reply = try core.call(["cmd": "screen", "screen": screenID], as: ScreenReply.self)
+            reply = try core.call(request, as: ScreenReply.self)
+            board = showAll ? (try core.call(["cmd": "board", "screen": request["screen"] as Any], as: BoardReply.self)).frames : []
             indexSources()
             if let sel = selection, reply?.screen.node(sel) == nil { selection = nil }
             revision += 1
@@ -136,26 +267,32 @@ final class DocumentModel: ObservableObject {
         if let id = screenID, project?.screens.contains(where: { $0.id == id }) != true {
             screenID = project?.screens.first?.id
         }
+        // The breakpoint may have been removed, or taken out of the design system.
+        if let bp = breakpoint, !screenBreakpoints.contains(where: { $0.name == bp }) {
+            breakpoint = nil
+            return
+        }
         reload()
     }
 
     // MARK: Editing
 
     func select(at point: CGPoint) {
-        guard let core, let screenID else { return }
-        selection = (try? core.call(["cmd": "hit", "screen": screenID, "x": point.x, "y": point.y], as: HitReply.self))?.node
+        guard let core, let request = command("hit", ["x": point.x, "y": point.y]) else { return }
+        selection = (try? core.call(request, as: HitReply.self))?.node
     }
 
     /// Moves the selection by whole points. Nodes placed by auto layout refuse.
     func moveSelection(dx: Double, dy: Double) {
-        guard let core, let screenID, let selection, dx != 0 || dy != 0 else { return }
+        guard let core, let selection, dx != 0 || dy != 0,
+              let request = command("move", ["node": selection, "dx": dx, "dy": dy]) else { return }
         if isPlacedByLayout(selection) {
             NSSound.beep()
             announce("Placed by auto layout")
             return
         }
         do {
-            try core.call(["cmd": "move", "screen": screenID, "node": selection, "dx": dx, "dy": dy])
+            try core.call(request)
             reload()
         } catch {
             report(error, "Change not applied")
@@ -167,9 +304,10 @@ final class DocumentModel: ObservableObject {
     /// break the design system or accessibility rules.
     func set(_ field: String, _ value: Any?, on node: String) {
         // The layer can be gone when a field commits late.
-        guard let core, let screenID, sources[node] != nil else { return }
+        guard let core, sources[node] != nil,
+              let request = command("set", ["node": node, "field": field, "value": value ?? NSNull()]) else { return }
         do {
-            try core.call(["cmd": "set", "screen": screenID, "node": node, "field": field, "value": value ?? NSNull()])
+            try core.call(request)
             reload()
         } catch {
             report(error, "Change not applied")
@@ -182,7 +320,7 @@ final class DocumentModel: ObservableObject {
     /// click has no size. Without a rect (from the keyboard) the layer goes
     /// into the selected frame, or beside the selected layer.
     func place(_ rect: CGRect? = nil) {
-        guard let core, let screenID, let reply, tool != .select else { return }
+        guard let core, let reply, tool != .select, var request = command("add_node") else { return }
         let anchor = rect?.origin ?? CGPoint(x: reply.screen.width / 2, y: reply.screen.height / 2)
         let parent = rect == nil ? selectedFrame : reply.screen.frame(at: anchor)
         let inLayout = parent.map { sources[$0.id]?["layout"] != nil } ?? false
@@ -229,7 +367,6 @@ final class DocumentModel: ObservableObject {
             variants = [node]
         }
 
-        var request: [String: Any] = ["cmd": "add_node", "screen": screenID]
         request["parent"] = parent?.id
         if inLayout, rect != nil, let parent { request["index"] = insertionIndex(in: parent, at: anchor) }
         var failure: Error?
@@ -241,6 +378,7 @@ final class DocumentModel: ObservableObject {
                 reload()
                 selection = variant["id"] as? String
                 inspectorTab = .design
+                if let breakpoint { announce("Added at \(breakpoint) and wider") }
                 return
             } catch { failure = failure ?? error }
         }
@@ -266,12 +404,16 @@ final class DocumentModel: ObservableObject {
     }
 
     func deleteSelection() {
-        guard let core, let screenID, let selection else { NSSound.beep(); return }
+        guard let core, let selection, let request = command("remove_node", ["node": selection]) else {
+            NSSound.beep()
+            return
+        }
         let name = selectedNode?.displayName ?? selection
         do {
-            try core.call(["cmd": "remove_node", "screen": screenID, "node": selection])
+            try core.call(request)
             reload()
-            announce("Deleted \(name)")
+            // At a breakpoint the layer is hidden from there up, not deleted.
+            announce(breakpoint.map { "Hid \(name) at \($0) and wider" } ?? "Deleted \(name)")
         } catch {
             report(error, "Couldn’t delete the layer")
         }
@@ -307,9 +449,9 @@ final class DocumentModel: ObservableObject {
     }
 
     func exportPNG(to url: URL) {
-        guard let core, let screenID else { return }
+        guard let core, let request = command("export_png", ["path": url.path, "scale": 2.0]) else { return }
         do {
-            try core.call(["cmd": "export_png", "screen": screenID, "path": url.path, "scale": 2.0])
+            try core.call(request)
         } catch {
             report(error, "Couldn’t export the screen")
         }

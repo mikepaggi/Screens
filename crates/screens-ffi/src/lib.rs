@@ -89,17 +89,23 @@ pub unsafe extern "C" fn screens_string_free(s: *mut c_char) {
 #[cfg(all(target_os = "macos", feature = "metal"))]
 pub use screens_render::metal::ViewTransform;
 
-/// Draws a screen into a Metal texture. Returns false if it could not draw.
+/// Breakpoint name that asks [`screens_render_metal`] for every layout at once.
+pub const ALL_BREAKPOINTS: &str = "*";
+
+/// Draws a screen, at a breakpoint when `breakpoint` is not NULL, into a Metal
+/// texture. Returns false if it could not draw.
 ///
 /// # Safety
 /// `device`, `queue` and `texture` must be valid Metal objects; the texture
-/// must be BGRA8 and `width` x `height` pixels.
+/// must be BGRA8 and `width` x `height` pixels. `breakpoint` is NULL or a
+/// NUL-terminated string.
 #[cfg(all(target_os = "macos", feature = "metal"))]
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn screens_render_metal(
     handle: *mut ScreensHandle,
     screen: *const c_char,
+    breakpoint: *const c_char,
     device: *mut std::ffi::c_void,
     queue: *mut std::ffi::c_void,
     texture: *mut std::ffi::c_void,
@@ -112,16 +118,33 @@ pub unsafe extern "C" fn screens_render_metal(
     let screen = unsafe { CStr::from_ptr(screen) }
         .to_string_lossy()
         .into_owned();
+    let breakpoint = (!breakpoint.is_null()).then(|| {
+        unsafe { CStr::from_ptr(breakpoint) }
+            .to_string_lossy()
+            .into_owned()
+    });
     if handle.metal.is_none() {
         handle.metal = unsafe { screens_render::metal::MetalRenderer::new(device, queue) };
     }
     let Some(metal) = handle.metal.as_mut() else {
         return false;
     };
-    let Ok((resolved, _)) = handle.session.resolve(&screen) else {
-        return false;
-    };
-    let list = screens_core::display::display_list(&resolved);
+    // "*" draws every layout of the screen side by side.
+    let frames: Vec<(screens_core::display::DisplayList, (f64, f64))> =
+        if breakpoint.as_deref() == Some(ALL_BREAKPOINTS) {
+            let Ok(board) = handle.session.board(&screen) else {
+                return false;
+            };
+            board
+                .iter()
+                .map(|(f, r)| (screens_core::display::display_list(r), (f.x, f.y)))
+                .collect()
+        } else {
+            let Ok((resolved, _)) = handle.session.resolve(&screen, breakpoint.as_deref()) else {
+                return false;
+            };
+            vec![(screens_core::display::display_list(&resolved), (0.0, 0.0))]
+        };
     let c = |shift: u32| ((pasteboard_rgba >> shift) & 0xff) as f32 / 255.0;
     let pasteboard = screens_core::Color {
         r: c(24),
@@ -136,7 +159,7 @@ pub unsafe extern "C" fn screens_render_metal(
             texture,
             width,
             height,
-            &list,
+            &frames,
             view,
             pasteboard,
             &root,
@@ -183,6 +206,15 @@ mod tests {
         let s = call(h, serde_json::json!({ "cmd": "screen", "screen": "home" }));
         assert_eq!(s["ok"], true);
         assert_eq!(s["readingOrder"][0]["name"], "Welcome back");
+
+        // All layouts side by side: base, then md and lg, with a gap between.
+        let board = call(h, serde_json::json!({ "cmd": "board", "screen": "home" }));
+        let frames = board["frames"].as_array().unwrap();
+        let names: Vec<_> = frames.iter().map(|f| f["breakpoint"].clone()).collect();
+        assert_eq!(names, [serde_json::json!(null), "md".into(), "lg".into()]);
+        assert_eq!(frames[1]["x"], 390.0 + commands::BOARD_GAP);
+        assert_eq!(frames[2]["x"], 390.0 + 768.0 + 2.0 * commands::BOARD_GAP);
+        assert_eq!(frames[2]["minWidth"], 1024.0);
 
         let hit = call(
             h,

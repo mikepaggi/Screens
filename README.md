@@ -5,7 +5,7 @@ format. People design on the canvas; agents work through a CLI and an MCP
 server; both go through the same Rust core, which enforces the design system
 and accessibility rules.
 
-This repository holds format v0.1, the core library, the CLI, the first Mac
+This repository holds format v0.2, the core library, the CLI, the first Mac
 canvas and the MCP server.
 
 ## Layout
@@ -36,6 +36,8 @@ screens -C demo.screens validate          # format, tokens, accessibility
 screens -C demo.screens a11y home         # what VoiceOver would read
 screens -C demo.screens render home       # writes home.png at 2x
 screens -C demo.screens inspect home      # fully resolved JSON for agents
+screens -C demo.screens breakpoints       # the design system's breakpoints
+screens -C demo.screens render home -b lg # a screen at a breakpoint
 screens -C demo.screens tokens import ~/Downloads/figma-variables.tokens.json
 screens -C demo.screens tokens import brand.css
 screens -C demo.screens fmt --check       # canonical formatting, for CI
@@ -58,6 +60,12 @@ apps/mac/build.sh run path/to/my.screens
   canvas to place a layer, or press Return to place it without a pointer.
   New layers start with tokens from the design system.
 - Delete removes the selection; Cmd-Z and Shift-Cmd-Z undo and redo.
+- Breakpoints: the picker in the toolbar switches between a screen's base
+  design and the breakpoints from the design system's tokens, and adds or
+  removes them. Edits at a breakpoint apply from that width up; Delete there
+  hides the layer instead. Control-Cmd-[ and ] step narrower and wider.
+  Show All (Option-Cmd-B) lays the base design and every breakpoint side by
+  side; click a frame to edit it.
 - Click to select, drag to move, scroll to pan, pinch or Cmd-scroll to zoom.
 - Keyboard: Tab / Shift-Tab move through layers in reading order, arrows
   nudge by 1pt (Shift: 10pt), Escape deselects, Cmd-0 fits the screen,

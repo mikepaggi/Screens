@@ -161,3 +161,61 @@ fn edits_are_saved_and_bad_edits_rolled_back() {
     let r = call(&mut s, "screens_nope", json!({}));
     assert_eq!(r["isError"], true);
 }
+
+#[test]
+fn breakpoint_tools() {
+    let (_tmp, dir) = starter();
+    let mut s = Server::open(&dir).unwrap();
+    let r = call(&mut s, "screens_project", json!({}));
+    let names: Vec<&str> = r["structuredContent"]["breakpoints"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|b| b["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["md", "lg"]);
+    assert_eq!(
+        r["structuredContent"]["screens"][0]["breakpoints"][0]["name"],
+        "md"
+    );
+
+    let r = call(
+        &mut s,
+        "screens_inspect_screen",
+        json!({ "screen": "home", "breakpoint": "md" }),
+    );
+    assert_eq!(r["structuredContent"]["screen"]["width"], 768.0);
+    assert_eq!(r["structuredContent"]["breakpoint"]["name"], "md");
+
+    // An unreadable color at one breakpoint is refused like any other edit.
+    let r = call(
+        &mut s,
+        "screens_set",
+        json!({ "screen": "home", "node": "title", "field": "style.color", "value": "{color.surface.subtle}", "breakpoint": "lg" }),
+    );
+    assert_eq!(r["isError"], true, "{r}");
+    let r = call(
+        &mut s,
+        "screens_set",
+        json!({ "screen": "home", "node": "title", "field": "text", "value": "Welcome back to Screens", "breakpoint": "lg" }),
+    );
+    assert_eq!(r["isError"], false, "{r}");
+    let r = call(
+        &mut s,
+        "screens_render",
+        json!({ "screen": "home", "breakpoint": "lg" }),
+    );
+    assert_eq!(r["content"][0]["type"], "image");
+    let r = call(
+        &mut s,
+        "screens_remove_breakpoint",
+        json!({ "screen": "home", "name": "lg" }),
+    );
+    assert_eq!(r["isError"], false);
+    let r = call(
+        &mut s,
+        "screens_add_breakpoint",
+        json!({ "screen": "home", "name": "xl" }),
+    );
+    assert_eq!(r["isError"], true);
+}
