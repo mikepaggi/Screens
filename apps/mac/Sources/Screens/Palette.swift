@@ -1,0 +1,89 @@
+import AppKit
+import SwiftUI
+
+/// The app's few deliberate colors.
+///
+/// The system accent color is kept to a short list of places so that a person's
+/// accent choice never makes the interface look like it is all one kind of thing:
+///
+/// - the selection outline on the canvas
+/// - the active tool in the tool bar over the canvas
+/// - the active breakpoint's title when all breakpoints are shown
+/// - focus rings and default buttons, which AppKit draws
+///
+/// Everything else, such as layer icons and tabs, uses neutral label colors.
+/// Components use a fixed purple, as in other design tools.
+enum Palette {
+    /// Purple for components and their instances. Each variant keeps at least
+    /// 4:1 contrast against the sidebar and canvas backgrounds of its appearance
+    /// (3:1 is the WCAG minimum for icons), and the Increase Contrast variants
+    /// keep 5.8:1 or more.
+    static let component = NSColor(name: "componentPurple") { appearance in
+        switch appearance.bestMatch(from: [.aqua, .darkAqua, .accessibilityHighContrastAqua, .accessibilityHighContrastDarkAqua]) {
+        case .darkAqua?: return NSColor(srgbRed: 0xA8 / 255, green: 0x79 / 255, blue: 0xFF / 255, alpha: 1)
+        case .accessibilityHighContrastAqua?: return NSColor(srgbRed: 0x6A / 255, green: 0x1F / 255, blue: 0xD0 / 255, alpha: 1)
+        case .accessibilityHighContrastDarkAqua?: return NSColor(srgbRed: 0xC4 / 255, green: 0xA3 / 255, blue: 0xFF / 255, alpha: 1)
+        default: return NSColor(srgbRed: 0x8A / 255, green: 0x38 / 255, blue: 0xF5 / 255, alpha: 1)
+        }
+    }
+}
+
+extension Color {
+    static var component: Color { Color(nsColor: Palette.component) }
+}
+
+/// A row label whose icon keeps a fixed color instead of following the
+/// system accent, as sidebar lists otherwise tint their icons.
+struct NeutralLabel: View {
+    let title: String
+    let symbol: String
+    var isComponent = false
+
+    var body: some View {
+        Label {
+            Text(title)
+        } icon: {
+            Image(systemName: symbol)
+                .foregroundStyle(isComponent ? AnyShapeStyle(Color.component) : AnyShapeStyle(.secondary))
+        }
+    }
+}
+
+/// Tabs at the top of the sidebar and inspector. A native segmented control,
+/// so it keeps its keyboard and VoiceOver behavior, but the selected segment is
+/// a neutral fill instead of the accent color.
+struct NeutralTabs<Tab: Hashable & Identifiable>: NSViewRepresentable {
+    let label: String
+    let tabs: [Tab]
+    let title: (Tab) -> String
+    @Binding var selection: Tab
+
+    func makeNSView(context: Context) -> NSSegmentedControl {
+        let control = NSSegmentedControl(
+            labels: tabs.map(title), trackingMode: .selectOne,
+            target: context.coordinator, action: #selector(SegmentTarget.changed(_:)))
+        control.segmentDistribution = .fillEqually
+        // A neutral fill; Increase Contrast still adds AppKit's segment borders.
+        control.selectedSegmentBezelColor = .quaternaryLabelColor
+        control.setAccessibilityLabel(label)
+        control.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        return control
+    }
+
+    func updateNSView(_ control: NSSegmentedControl, context: Context) {
+        context.coordinator.onSelect = { i in
+            if tabs.indices.contains(i) { selection = tabs[i] }
+        }
+        if let i = tabs.firstIndex(of: selection), control.selectedSegment != i {
+            control.selectedSegment = i
+        }
+    }
+
+    func makeCoordinator() -> SegmentTarget { SegmentTarget() }
+}
+
+/// Receives a segmented control's action and passes on the chosen index.
+final class SegmentTarget: NSObject {
+    var onSelect: (Int) -> Void = { _ in }
+    @objc func changed(_ sender: NSSegmentedControl) { onSelect(sender.selectedSegment) }
+}

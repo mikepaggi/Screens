@@ -4,3 +4,18 @@ Screenshots kept next to the code as visual references for the Mac app.
 
 - `screens-liquid-glass-foundation.png`: the Liquid Glass foundation of the Mac app (macOS 26), with the screens and layers sidebar, canvas, and inspector showing checks and the VoiceOver reading order.
 - `screens-v0-home-preview.png`: the starter project's home screen as rendered by the v0 CLI renderer.
+
+## Color in the app's own interface
+
+The system accent color appears only on the canvas selection outline, the active tool, the active breakpoint's title in Show All, and the focus rings and default buttons AppKit draws. Layer icons use neutral label colors and the sidebar and inspector tabs use a neutral selected fill, so a purple accent never makes everything look like a component.
+
+Components and their instances use a fixed purple (`Palette.component` in `apps/mac/Sources/Screens/Palette.swift`) in the layers panel, the library, and the canvas selection outline. Contrast against the sidebar and canvas backgrounds:
+
+| Appearance | Color | Lowest contrast |
+| --- | --- | --- |
+| Light | `#8A38F5` | 4.0:1 |
+| Dark | `#A879FF` | 4.2:1 |
+| Light, Increase Contrast | `#6A1FD0` | 5.9:1 |
+| Dark, Increase Contrast | `#C4A3FF` | 6.1:1 |
+
+WCAG asks for 3:1 for icons and outlines.

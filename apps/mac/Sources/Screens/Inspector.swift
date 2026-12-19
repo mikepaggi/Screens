@@ -14,11 +14,7 @@ struct Inspector: View {
         }
         .formStyle(.grouped)
         .safeAreaBar(edge: .top) {
-            Picker("Inspector", selection: $model.inspectorTab) {
-                ForEach(InspectorTab.allCases) { Text($0.rawValue).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
+            NeutralTabs(label: "Inspector", tabs: InspectorTab.allCases, title: \.rawValue, selection: $model.inspectorTab)
             .padding(.horizontal, 12)
             .padding(.bottom, 8)
         }

@@ -169,8 +169,10 @@ final class CanvasNSView: NSView {
         CATransaction.setDisableActions(true)
         let contrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
         selectionLayer.lineWidth = contrast ? 3 : 1.5
-        selectionLayer.strokeColor = (contrast ? NSColor.systemBlue : NSColor.controlAccentColor).cgColor
         if let node = model?.selectedNode {
+            // Component instances are outlined in the component purple, as in the layers panel.
+            let color: NSColor = node.component != nil ? Palette.component : (contrast ? .systemBlue : .controlAccentColor)
+            effectiveAppearance.performAsCurrentDrawingAppearance { selectionLayer.strokeColor = color.cgColor }
             let r = viewRect(node.rect.cgRect).offsetBy(dx: dragDelta.width * zoom, dy: dragDelta.height * zoom)
             selectionLayer.path = CGPath(rect: r.insetBy(dx: -1, dy: -1), transform: nil)
         } else {

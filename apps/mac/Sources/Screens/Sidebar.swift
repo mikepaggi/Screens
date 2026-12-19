@@ -57,11 +57,7 @@ struct Sidebar: View {
         .listStyle(.sidebar)
         .safeAreaBar(edge: .top) {
             VStack(spacing: 8) {
-                Picker("Sidebar", selection: $tab) {
-                    ForEach(Tab.allCases) { Text($0.rawValue).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
+                NeutralTabs(label: "Sidebar", tabs: Tab.allCases, title: \.rawValue, selection: $tab)
                 if tab == .library { SearchField(prompt: "Filter library", text: $query) }
             }
             .padding(.horizontal, 12)
@@ -118,7 +114,7 @@ struct Sidebar: View {
     @ViewBuilder private var layers: some View {
         Section("Screens") {
             ForEach(model.project?.screens ?? []) { screen in
-                Label(screen.name, systemImage: "iphone")
+                NeutralLabel(title: screen.name, symbol: "iphone")
                     .tag(SidebarItem.screen(screen.id))
                     .accessibilityHint("\(Int(screen.width)) by \(Int(screen.height)) points")
             }
@@ -139,7 +135,7 @@ struct Sidebar: View {
         if !components.isEmpty {
             Section("Components") {
                 ForEach(components) { c in
-                    Label(c.name, systemImage: "square.on.square").tag(SidebarItem.component(c.id))
+                    NeutralLabel(title: c.name, symbol: "square.on.square", isComponent: true).tag(SidebarItem.component(c.id))
                 }
             }
         }
@@ -184,7 +180,8 @@ private struct LayerRow: View {
             .foregroundStyle(.secondary)
             .opacity(isGroup ? 1 : 0)
             .disabled(!isGroup)
-            Label(node.displayName, systemImage: node.symbol).lineLimit(1)
+            NeutralLabel(title: node.displayName, symbol: node.symbol, isComponent: node.component != nil)
+                .lineLimit(1)
         }
         .padding(.leading, CGFloat(depth) * 14)
         .accessibilityElement(children: .ignore)
