@@ -213,7 +213,7 @@ mod tests {
         let h = open(dir.path());
         let file = dir.path().join("screens/home.json");
         let on_disk = std::fs::read(&file).unwrap();
-        let logo_x = |h| {
+        let page_x = |h| {
             call(h, serde_json::json!({ "cmd": "screen", "screen": "home" }))["screen"]["children"]
                 [0]["rect"]["x"]
                 .clone()
@@ -221,7 +221,7 @@ mod tests {
         let preview = |h, x: f64| {
             call(
                 h,
-                serde_json::json!({ "cmd": "preview", "screen": "home", "node": "logo", "field": "x", "value": x }),
+                serde_json::json!({ "cmd": "preview", "screen": "home", "node": "page", "field": "x", "value": x }),
             )
         };
 
@@ -230,7 +230,7 @@ mod tests {
         let p = preview(h, 30.0);
         assert_eq!(p["ok"], true, "{p}");
         assert_eq!(p["screen"]["children"][0]["rect"]["x"], 30.0);
-        assert_eq!(logo_x(h), 30.0);
+        assert_eq!(page_x(h), 30.0);
         // Hit testing follows what is drawn.
         let hit = call(
             h,
@@ -247,19 +247,19 @@ mod tests {
             call(h, serde_json::json!({ "cmd": "reload_if_changed" }))["changed"],
             false
         );
-        assert_eq!(logo_x(h), 30.0);
+        assert_eq!(page_x(h), 30.0);
 
         // A bad value is refused and the last good preview stays.
         let bad = call(
             h,
-            serde_json::json!({ "cmd": "preview", "screen": "home", "node": "logo", "field": "x", "value": true }),
+            serde_json::json!({ "cmd": "preview", "screen": "home", "node": "page", "field": "x", "value": true }),
         );
         assert_eq!(bad["ok"], false);
-        assert_eq!(logo_x(h), 30.0);
+        assert_eq!(page_x(h), 30.0);
 
         // Ending the preview shows the file again.
         call(h, serde_json::json!({ "cmd": "end_preview" }));
-        assert_eq!(logo_x(h), 24.0);
+        assert_eq!(page_x(h), 0.0);
 
         // Committing after many previews is one undo step back to the start.
         for x in [4.0, 40.0, 41.0] {
@@ -267,19 +267,19 @@ mod tests {
         }
         let set = call(
             h,
-            serde_json::json!({ "cmd": "set", "screen": "home", "node": "logo", "field": "x", "value": 41.0 }),
+            serde_json::json!({ "cmd": "set", "screen": "home", "node": "page", "field": "x", "value": 41.0 }),
         );
         assert_eq!(set["ok"], true, "{set}");
-        assert_eq!(logo_x(h), 41.0);
+        assert_eq!(page_x(h), 41.0);
         assert_eq!(call(h, serde_json::json!({ "cmd": "undo" }))["ok"], true);
-        assert_eq!(logo_x(h), 24.0);
+        assert_eq!(page_x(h), 0.0);
         assert_eq!(std::fs::read(&file).unwrap(), on_disk);
         assert_eq!(call(h, serde_json::json!({ "cmd": "undo" }))["ok"], false);
 
         // Any write drops a preview, even one to another field.
         preview(h, 60.0);
         call(h, serde_json::json!({ "cmd": "redo" }));
-        assert_eq!(logo_x(h), 41.0);
+        assert_eq!(page_x(h), 41.0);
         unsafe { screens_close(h) };
     }
 
@@ -312,7 +312,7 @@ mod tests {
 
         let mv = call(
             h,
-            serde_json::json!({ "cmd": "move", "screen": "home", "node": "logo", "dx": 10, "dy": 0 }),
+            serde_json::json!({ "cmd": "move", "screen": "home", "node": "page", "dx": 10, "dy": 0 }),
         );
         assert_eq!(mv["ok"], true, "{mv}");
         let blocked = call(
@@ -330,17 +330,17 @@ mod tests {
         assert_eq!(refused["rejected"][0]["code"], "a11y-contrast");
 
         // Undo and redo step through this session's edits.
-        let logo_x = |h| {
+        let page_x = |h| {
             call(h, serde_json::json!({ "cmd": "screen", "screen": "home" }))["screen"]["children"]
                 [0]["rect"]["x"]
                 .clone()
         };
-        assert_eq!(logo_x(h), 34.0);
+        assert_eq!(page_x(h), 10.0);
         assert_eq!(call(h, serde_json::json!({ "cmd": "undo" }))["ok"], true);
-        assert_eq!(logo_x(h), 24.0);
+        assert_eq!(page_x(h), 0.0);
         assert_eq!(call(h, serde_json::json!({ "cmd": "undo" }))["ok"], false);
         assert_eq!(call(h, serde_json::json!({ "cmd": "redo" }))["ok"], true);
-        assert_eq!(logo_x(h), 34.0);
+        assert_eq!(page_x(h), 10.0);
 
         // An outside edit (an agent, git) is picked up, and undo will not overwrite it.
         let unchanged = call(h, serde_json::json!({ "cmd": "reload_if_changed" }));

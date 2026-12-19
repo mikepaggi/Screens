@@ -194,14 +194,9 @@ fn check_code_source(
     framework: Option<&str>,
     diags: &mut Vec<Diagnostic>,
 ) {
+    // Without a `codeRoot` the project is not linked to an app checkout, so the
+    // paths are documentation only and there is nothing to check them against.
     let Some(code_root) = &project.manifest.code_root else {
-        diags.push(
-            Diagnostic::warning(
-                "code-source",
-                format!("`{src}` cannot be checked: set `codeRoot` in screens.json"),
-            )
-            .in_file(file),
-        );
         return;
     };
     if !project.root.join(code_root).join(src).is_file() {

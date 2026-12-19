@@ -69,6 +69,58 @@ fn starter_project_is_valid() {
 }
 
 #[test]
+fn starter_project_has_no_warnings() {
+    let project = Project::open(STARTER).unwrap();
+    assert!(
+        project.screens.len() > 1,
+        "the starter shows several screens"
+    );
+    let diags = validate_project(&project);
+    assert!(diags.is_empty(), "{diags:#?}");
+}
+
+/// Examples use auto layout throughout, so they show how designs should be
+/// built: no `x`/`y` and no `absolute`, in the base design or any breakpoint.
+#[test]
+fn starter_uses_only_auto_layout() {
+    fn check(v: &Value, path: &str, found: &mut Vec<String>) {
+        match v {
+            Value::Object(map) => {
+                for (k, child) in map {
+                    if matches!(k.as_str(), "x" | "y" | "absolute") {
+                        found.push(format!("{path}.{k}"));
+                    }
+                    check(child, &format!("{path}.{k}"), found);
+                }
+            }
+            Value::Array(items) => {
+                for (i, child) in items.iter().enumerate() {
+                    check(child, &format!("{path}[{i}]"), found);
+                }
+            }
+            _ => {}
+        }
+    }
+    let project = Project::open(STARTER).unwrap();
+    let mut found = Vec::new();
+    let files = project
+        .screens
+        .values()
+        .map(|s| &s.path)
+        .chain(project.components.values().map(|c| &c.path));
+    for path in files {
+        let doc: Value =
+            serde_json::from_str(&std::fs::read_to_string(project.root.join(path)).unwrap())
+                .unwrap();
+        check(&doc, path, &mut found);
+    }
+    assert!(
+        found.is_empty(),
+        "absolute positions in examples: {found:?}"
+    );
+}
+
+#[test]
 fn starter_files_are_canonical() {
     let project = Project::open(STARTER).unwrap();
     for s in project.screens.values() {
@@ -278,8 +330,27 @@ fn code_sources_are_checked_against_code_root() {
     )
     .unwrap();
     let diags = validate_project(&Project::open(&root).unwrap());
-    let missing: Vec<_> = diags.iter().filter(|d| d.code == "code-source").collect();
-    // The screen's page.tsx exists; the Button source does not.
-    assert_eq!(missing.len(), 1, "{diags:#?}");
-    assert_eq!(missing[0].file.as_deref(), Some("components/button.json"));
+    let missing: Vec<_> = diags
+        .iter()
+        .filter(|d| d.code == "code-source")
+        .filter_map(|d| d.file.as_deref())
+        .collect();
+    // Home's page.tsx exists; the other screens and the component sources do not.
+    assert_eq!(
+        missing,
+        [
+            "components/button.json",
+            "components/list-row.json",
+            "components/nav-bar.json",
+            "screens/settings.json",
+            "screens/whats-new.json",
+        ],
+        "{diags:#?}"
+    );
+}
+
+#[test]
+fn code_sources_are_not_checked_without_code_root() {
+    let diags = validate_project(&Project::open(STARTER).unwrap());
+    assert!(diags.iter().all(|d| d.code != "code-source"), "{diags:#?}");
 }

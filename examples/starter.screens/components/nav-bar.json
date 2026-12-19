@@ -1,0 +1,99 @@
+{
+  "format": "screens/0",
+  "id": "nav-bar",
+  "name": "Navigation bar",
+  "description": "Top of a pushed screen: an optional Back button above the screen's title.",
+  "props": {
+    "leading": {
+      "type": "enum",
+      "default": "back",
+      "options": [
+        "back",
+        "none"
+      ],
+      "description": "Show a Back button"
+    },
+    "title": {
+      "type": "string",
+      "default": "Title",
+      "description": "Screen title, read as the page's main heading"
+    }
+  },
+  "variants": {
+    "leading": {
+      "none": {
+        "back": {
+          "visible": false
+        }
+      }
+    }
+  },
+  "code": {
+    "react": {
+      "name": "NavBar",
+      "import": "@acme/ui",
+      "source": "packages/ui/src/NavBar.tsx"
+    },
+    "swiftui": {
+      "name": "AcmeNavBar",
+      "import": "AcmeUI"
+    }
+  },
+  "root": {
+    "id": "nav-bar",
+    "type": "frame",
+    "width": "fill",
+    "layout": {
+      "direction": "column",
+      "gap": "{space.sm}"
+    },
+    "a11y": {
+      "role": "header"
+    },
+    "children": [
+      {
+        "id": "back",
+        "type": "frame",
+        "name": "Back",
+        "width": "hug",
+        "height": 44.0,
+        "layout": {
+          "direction": "row",
+          "padding": {
+            "right": "{space.md}"
+          },
+          "align": "center"
+        },
+        "a11y": {
+          "role": "button",
+          "label": "Back"
+        },
+        "children": [
+          {
+            "id": "back-label",
+            "type": "text",
+            "text": "Back",
+            "style": {
+              "typography": "{typography.label}",
+              "color": "{color.accent.default}"
+            }
+          }
+        ]
+      },
+      {
+        "id": "title",
+        "type": "text",
+        "width": "fill",
+        "text": "{props.title}",
+        "style": {
+          "typography": "{typography.title}",
+          "color": "{color.text.primary}"
+        },
+        "a11y": {
+          "role": "heading",
+          "level": 1
+        }
+      }
+    ]
+  }
+}

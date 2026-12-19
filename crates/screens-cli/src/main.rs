@@ -33,7 +33,7 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Create a new project with starter tokens, a component and a screen.
+    /// Create a new project with starter tokens, components and screens.
     Init {
         dir: PathBuf,
         #[arg(long)]
