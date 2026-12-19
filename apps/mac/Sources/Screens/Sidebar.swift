@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// What a sidebar row stands for. One selection type keeps SwiftUI from
 /// mistaking a layer or component row for a screen.
@@ -69,7 +70,19 @@ struct Sidebar: View {
         .onKeyPress(.leftArrow) { fold(true) }
         .onKeyPress(.rightArrow) { fold(false) }
         .onDeleteCommand { model.deleteSelection() }
+        // The Edit menu's Cut, Copy and Paste act on the selected layer.
+        .onCopyCommand { clipboardItems() }
+        .onCutCommand {
+            defer { if let id = model.selection { model.delete(id) } }
+            return clipboardItems()
+        }
+        .onPasteCommand(of: [.plainText]) { _ in model.paste(near: model.selection) }
         .onChange(of: model.selection) { _, id in reveal(id) }
+    }
+
+    private func clipboardItems() -> [NSItemProvider] {
+        guard let id = model.selection, let json = model.layerJSON(id) else { return [] }
+        return [NSItemProvider(object: json as NSString)]
     }
 
     /// Opens the groups around a layer picked on the canvas.
@@ -115,6 +128,7 @@ struct Sidebar: View {
                 ForEach(rows(reply.screen), id: \.node.id) { row in
                     LayerRow(node: row.node, depth: row.depth, collapsed: $collapsed)
                         .tag(SidebarItem.layer(row.node.id))
+                        .contextMenu { LayerActionItems(model: model, id: row.node.id) }
                 }
             }
         }

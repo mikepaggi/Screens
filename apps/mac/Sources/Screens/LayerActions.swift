@@ -1,0 +1,369 @@
+import AppKit
+import SwiftUI
+
+/// Quick actions on a layer. The canvas and layers panel context menus and the
+/// Layer menu are built from this one list, so every action has the same name
+/// and shortcut wherever it appears. The menus are native, so VoiceOver and
+/// keyboard navigation work in them as in any Mac app.
+enum LayerAction: CaseIterable {
+    case cut, copy, paste, duplicate, delete
+    case group, ungroup, addAutoLayout
+    case bringToFront, bringForward, sendBackward, sendToBack
+    case rename
+
+    /// Menu sections, separated by dividers.
+    static let sections: [[LayerAction]] = [
+        [.cut, .copy, .paste, .duplicate, .delete],
+        [.group, .ungroup, .addAutoLayout],
+        [.bringToFront, .bringForward, .sendBackward, .sendToBack],
+        [.rename],
+    ]
+
+    @MainActor func title(_ model: DocumentModel) -> String {
+        switch self {
+        case .cut: "Cut"
+        case .copy: "Copy"
+        case .paste: "Paste"
+        case .duplicate: "Duplicate"
+        case .delete: model.breakpoint.map { "Hide at \($0) and Wider" } ?? "Delete"
+        case .group: "Group"
+        case .ungroup: "Ungroup"
+        case .addAutoLayout: "Add Auto Layout"
+        case .bringToFront: "Bring to Front"
+        case .bringForward: "Bring Forward"
+        case .sendBackward: "Send Backward"
+        case .sendToBack: "Send to Back"
+        case .rename: "Rename…"
+        }
+    }
+
+    /// The shortcut, as an AppKit key equivalent.
+    var key: (key: String, modifiers: NSEvent.ModifierFlags) {
+        switch self {
+        case .cut: ("x", .command)
+        case .copy: ("c", .command)
+        case .paste: ("v", .command)
+        case .duplicate: ("d", .command)
+        case .delete: ("\u{8}", [])
+        case .group: ("g", .command)
+        case .ungroup: ("g", [.command, .shift])
+        case .addAutoLayout: ("a", [.command, .option])
+        case .bringToFront: ("]", [.command, .option])
+        case .bringForward: ("]", .command)
+        case .sendBackward: ("[", .command)
+        case .sendToBack: ("[", [.command, .option])
+        case .rename: ("r", .command)
+        }
+    }
+
+    /// The same shortcut for SwiftUI menus.
+    var shortcut: KeyboardShortcut {
+        let (key, flags) = self.key
+        var modifiers: EventModifiers = []
+        if flags.contains(.command) { modifiers.insert(.command) }
+        if flags.contains(.shift) { modifiers.insert(.shift) }
+        if flags.contains(.option) { modifiers.insert(.option) }
+        let equivalent = self == .delete ? KeyEquivalent.delete : KeyEquivalent(Character(key))
+        return KeyboardShortcut(equivalent, modifiers: modifiers)
+    }
+
+    /// Cut, copy, paste and delete come from the Edit menu, which sends them to
+    /// whatever has focus, so text fields keep their own.
+    var inEditMenu: Bool { [.cut, .copy, .paste, .delete].contains(self) }
+
+    @MainActor func isEnabled(_ model: DocumentModel, on id: String?) -> Bool {
+        if self == .paste { return model.reply != nil && model.pastedLayers() != nil }
+        guard let id, model.sources[id] != nil else { return false }
+        let position = model.position(of: id)
+        switch self {
+        case .ungroup: return model.isGroup(id)
+        case .addAutoLayout: return !(model.isFrame(id) && model.sources[id]?["layout"] != nil)
+        case .bringToFront, .bringForward: return position.map { $0.index < $0.count - 1 } ?? false
+        case .sendBackward, .sendToBack: return position.map { $0.index > 0 } ?? false
+        default: return true
+        }
+    }
+
+    @MainActor func perform(_ model: DocumentModel, on id: String?) {
+        if self == .paste { model.paste(near: id); return }
+        guard let id, isEnabled(model, on: id) else { NSSound.beep(); return }
+        let position = model.position(of: id)
+        switch self {
+        case .cut: model.copyLayer(id); model.delete(id)
+        case .copy: model.copyLayer(id)
+        case .paste: break
+        case .duplicate: model.duplicate(id)
+        case .delete: model.delete(id)
+        case .group: model.group(id)
+        case .ungroup: model.ungroup(id)
+        case .addAutoLayout: model.addAutoLayout(id)
+        case .bringToFront: model.reorder(id, to: (position?.count ?? 1) - 1, "Brought to front")
+        case .bringForward: model.reorder(id, to: (position?.index ?? 0) + 1, "Brought forward")
+        case .sendBackward: model.reorder(id, to: max((position?.index ?? 0) - 1, 0), "Sent backward")
+        case .sendToBack: model.reorder(id, to: 0, "Sent to back")
+        case .rename: model.renaming = id
+        }
+    }
+
+    /// The context menu for a layer, or for empty canvas when `id` is nil.
+    @MainActor static func menu(for id: String?, model: DocumentModel) -> NSMenu {
+        let menu = NSMenu(title: "Layer")
+        menu.autoenablesItems = false
+        let shown = id == nil ? [[LayerAction.paste]] : sections
+        for (i, section) in shown.enumerated() {
+            if i > 0 { menu.addItem(.separator()) }
+            for action in section {
+                let item = ActionMenuItem(title: action.title(model)) { action.perform(model, on: id) }
+                item.keyEquivalent = action.key.key
+                item.keyEquivalentModifierMask = action.key.modifiers
+                item.isEnabled = action.isEnabled(model, on: id)
+                menu.addItem(item)
+            }
+        }
+        return menu
+    }
+}
+
+/// The same actions as SwiftUI menu items, for the layers panel and the
+/// Layer menu. `edit` leaves out what the Edit menu already has.
+struct LayerActionItems: View {
+    @ObservedObject var model: DocumentModel
+    let id: String?
+    var includeEditMenu = true
+
+    var body: some View {
+        ForEach(Array(LayerAction.sections.enumerated()), id: \.offset) { i, section in
+            if i > 0 { Divider() }
+            ForEach(section.filter { includeEditMenu || !$0.inEditMenu }, id: \.self) { action in
+                Button(action.title(model)) { action.perform(model, on: id) }
+                    .keyboardShortcut(action.shortcut)
+                    .disabled(!action.isEnabled(model, on: id))
+            }
+        }
+    }
+}
+
+/// A menu item that runs a closure.
+final class ActionMenuItem: NSMenuItem {
+    private let handler: () -> Void
+
+    init(title: String, handler: @escaping () -> Void) {
+        self.handler = handler
+        super.init(title: title, action: #selector(fire), keyEquivalent: "")
+        target = self
+    }
+
+    required init(coder: NSCoder) { fatalError() }
+
+    @objc private func fire() { handler() }
+}
+
+// MARK: The edits behind the actions
+
+extension DocumentModel {
+    /// Where a layer sits among its siblings. `parent` is nil at the top level.
+    func position(of id: String) -> (parent: String?, index: Int, count: Int)? {
+        let parent = parents[id]
+        let container: JSONValue? = if let parent { sources[parent] } else { reply?.document }
+        let siblings = container?["children"]?.array ?? []
+        guard let i = siblings.firstIndex(where: { $0["id"]?.string == id }) else { return nil }
+        return (parent, i, siblings.count)
+    }
+
+    func isFrame(_ id: String) -> Bool { sources[id]?["type"]?.string == "frame" }
+
+    /// A frame that holds layers of its own.
+    func isGroup(_ id: String) -> Bool {
+        isFrame(id) && !(sources[id]?["children"]?.array ?? []).isEmpty
+    }
+
+    private func layerName(_ id: String) -> String { reply?.screen.node(id)?.displayName ?? id }
+
+    /// Puts a layer on the clipboard as its JSON, so it can also be pasted into
+    /// a file or an agent chat, and JSON from an agent can be pasted back.
+    func copyLayer(_ id: String) {
+        guard let json = layerJSON(id) else { return }
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(json, forType: .string)
+        announce("Copied \(layerName(id))")
+    }
+
+    /// A layer as it is stored, with everything inside it.
+    func layerJSON(_ id: String) -> String? {
+        guard let node = sources[id],
+              let data = try? JSONSerialization.data(withJSONObject: node.any, options: [.prettyPrinted, .sortedKeys])
+        else { return nil }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    /// Layers on the clipboard: one layer's JSON, or a list of them.
+    func pastedLayers() -> [JSONValue]? {
+        guard let text = NSPasteboard.general.string(forType: .string),
+              let first = text.first(where: { !$0.isWhitespace }), first == "{" || first == "[",
+              let value = try? JSONDecoder().decode(JSONValue.self, from: Data(text.utf8))
+        else { return nil }
+        let nodes = value.array ?? [value]
+        let valid = !nodes.isEmpty && nodes.allSatisfy { $0["id"]?.string != nil && $0["type"]?.string != nil }
+        return valid ? nodes : nil
+    }
+
+    /// Pastes into the selected frame, or beside the selected layer.
+    func paste(near id: String?) {
+        guard let nodes = pastedLayers() else { NSSound.beep(); return }
+        if let id, isFrame(id) {
+            insert(nodes, parent: id, index: nil, done: "Pasted")
+        } else if let id, let at = position(of: id) {
+            insert(nodes, parent: at.parent, index: at.index + 1, done: "Pasted")
+        } else {
+            insert(nodes, parent: nil, index: nil, done: "Pasted")
+        }
+    }
+
+    /// Places a copy just after the layer, nudged when it is not in auto layout.
+    func duplicate(_ id: String) {
+        guard let node = sources[id], let at = position(of: id) else { return }
+        insert([node], parent: at.parent, index: at.index + 1, done: "Duplicated")
+    }
+
+    /// Adds layers with fresh ids. Free-placed layers move 16 points so the copy
+    /// does not hide the original; in auto layout the layout places them.
+    private func insert(_ nodes: [JSONValue], parent: String?, index: Int?, done: String) {
+        guard let core else { return }
+        let inLayout = parent.map { sources[$0]?["layout"] != nil } ?? false
+        var taken = Set(sources.keys)
+        var added: [String] = []
+        do {
+            for (offset, value) in nodes.enumerated() {
+                guard var node = value.any as? [String: Any] else { continue }
+                node = Self.withFreshIDs(node, taken: &taken)
+                if inLayout, node["absolute"] as? Bool != true {
+                    node["x"] = nil
+                    node["y"] = nil
+                } else {
+                    // Token positions stay as they are.
+                    for key in ["x", "y"] where !(node[key] is String) {
+                        node[key] = ((node[key] as? Double) ?? 0) + 16
+                    }
+                }
+                var fields: [String: Any] = ["node": node]
+                if let parent { fields["parent"] = parent }
+                if let index { fields["index"] = index + offset }
+                guard let request = command("add_node", fields) else { return }
+                try core.call(request)
+                added.append(node["id"] as? String ?? "")
+            }
+        } catch {
+            report(error, "Couldn’t paste the layer")
+        }
+        reload()
+        if let last = added.last {
+            selection = last
+            announce("\(done) \(layerName(last))")
+        }
+    }
+
+    /// Gives a layer and everything inside it ids not used on the screen.
+    private static func withFreshIDs(_ node: [String: Any], taken: inout Set<String>) -> [String: Any] {
+        var node = node
+        let base = (node["id"] as? String ?? "layer")
+            .replacingOccurrences(of: #"-\d+$"#, with: "", options: .regularExpression)
+        var id = base
+        var n = 2
+        while taken.contains(id) { id = "\(base)-\(n)"; n += 1 }
+        taken.insert(id)
+        node["id"] = id
+        if let children = node["children"] as? [[String: Any]] {
+            var fresh: [[String: Any]] = []
+            for child in children { fresh.append(withFreshIDs(child, taken: &taken)) }
+            node["children"] = fresh
+        }
+        return node
+    }
+
+    /// Structure (order, groups) is shared by the base design and every
+    /// breakpoint, so these commands take no breakpoint.
+    @discardableResult
+    private func structural(_ fields: [String: Any], failure: String) -> [String: Any]? {
+        guard let core, let screenID else { return nil }
+        var request = fields
+        request["screen"] = screenID
+        do {
+            let reply = try core.call(request)
+            reload()
+            return reply
+        } catch {
+            report(error, failure)
+            return nil
+        }
+    }
+
+    /// Wraps the layer in a new frame that hugs it. Returns the frame's id.
+    @discardableResult
+    func group(_ id: String) -> String? {
+        let name = layerName(id)
+        let group = newID("group")
+        guard structural(["cmd": "group", "nodes": [id], "id": group], failure: "Couldn’t group the layer") != nil
+        else { return nil }
+        selection = group
+        announce("Grouped \(name)")
+        return group
+    }
+
+    func ungroup(_ id: String) {
+        let name = layerName(id)
+        guard let reply = structural(["cmd": "ungroup", "node": id], failure: "Couldn’t ungroup the layer") else {
+            return
+        }
+        selection = (reply["children"] as? [String])?.first
+        announce("Ungrouped \(name)")
+    }
+
+    func reorder(_ id: String, to index: Int, _ done: String) {
+        guard structural(["cmd": "reorder_node", "node": id, "index": max(index, 0)],
+                         failure: "Couldn’t move the layer") != nil else { return }
+        selection = id
+        announce(done)
+    }
+
+    /// Turns a frame into an auto layout stack. Any other layer is grouped
+    /// first. The direction follows how the children are spread out.
+    func addAutoLayout(_ id: String) {
+        let target = isFrame(id) ? id : group(id)
+        guard let target, sources[target]?["layout"] == nil else { return }
+        let kids = reply?.screen.node(target)?.children.map(\.rect.cgRect) ?? []
+        let spread = { (values: [CGFloat]) in (values.max() ?? 0) - (values.min() ?? 0) }
+        let row = spread(kids.map(\.midX)) > spread(kids.map(\.midY))
+        set("layout", ["direction": row ? "row" : "column"], on: target)
+        selection = target
+        if sources[target]?["layout"] != nil { announce("Added auto layout") }
+    }
+
+    /// Names are the same at every breakpoint. An empty name clears it.
+    func rename(_ id: String, to name: String) {
+        guard let core, let screenID else { return }
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        do {
+            try core.call(["cmd": "set", "screen": screenID, "node": id, "field": "name",
+                           "value": trimmed.isEmpty ? NSNull() : trimmed])
+            reload()
+            announce("Renamed to \(layerName(id))")
+        } catch {
+            report(error, "Couldn’t rename the layer")
+        }
+    }
+}
+
+extension JSONValue {
+    /// The value as Foundation objects, for sending back to the core.
+    var any: Any {
+        switch self {
+        case .null: NSNull()
+        case .bool(let b): b
+        case .number(let n): n
+        case .string(let s): s
+        case .array(let a): a.map(\.any)
+        case .object(let o): o.mapValues(\.any)
+        }
+    }
+}

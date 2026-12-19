@@ -53,6 +53,9 @@ struct ContentView: View {
                 .help(showInspector ? "Hide Inspector" : "Show Inspector")
             }
         }
+        .sheet(item: Binding(get: { model.renaming.map(RenameTarget.init) }, set: { model.renaming = $0?.id })) { target in
+            RenameSheet(model: model, id: target.id)
+        }
         .alert(model.errorTitle, isPresented: Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })) {
             Button("OK") { model.errorMessage = nil }
         } message: {
@@ -247,5 +250,42 @@ struct ZoomControl: View {
         .labelStyle(.iconOnly)
         .buttonStyle(.plain)
         .padding(.horizontal, 4)
+    }
+}
+
+private struct RenameTarget: Identifiable { let id: String }
+
+/// Renames a layer from a menu. Return saves, Escape cancels.
+private struct RenameSheet: View {
+    @ObservedObject var model: DocumentModel
+    let id: String
+    @State private var name = ""
+    @FocusState private var focused: Bool
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        Form {
+            Section("Rename Layer") {
+                TextField("Name", text: $name, prompt: Text(model.reply?.screen.node(id)?.displayName ?? id))
+                    .focused($focused)
+                    .onSubmit(save)
+                    .accessibilityHint("Leave empty to use the layer’s content as its name")
+            }
+        }
+        .formStyle(.grouped)
+        .frame(width: 320)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+            ToolbarItem(placement: .confirmationAction) { Button("Rename", action: save) }
+        }
+        .onAppear {
+            name = model.sources[id]?["name"]?.string ?? ""
+            focused = true
+        }
+    }
+
+    private func save() {
+        model.rename(id, to: name)
+        dismiss()
     }
 }

@@ -158,6 +158,31 @@ fn edits_are_saved_and_bad_edits_rolled_back() {
     assert_eq!(r["isError"], false, "{r}");
     assert!(!std::fs::read_to_string(&file).unwrap().contains("\"help\""));
 
+    let r = call(
+        &mut s,
+        "screens_group",
+        json!({ "screen": "home", "nodes": ["title"], "id": "title-group" }),
+    );
+    assert_eq!(r["isError"], false, "{r}");
+    let r = call(
+        &mut s,
+        "screens_reorder_node",
+        json!({ "screen": "home", "node": "title-group", "index": 0 }),
+    );
+    assert_eq!(r["isError"], false, "{r}");
+    let r = call(
+        &mut s,
+        "screens_ungroup",
+        json!({ "screen": "home", "node": "title-group" }),
+    );
+    assert_eq!(r["isError"], false, "{r}");
+    assert_eq!(r["structuredContent"]["children"], json!(["title"]));
+    assert!(
+        !std::fs::read_to_string(&file)
+            .unwrap()
+            .contains("title-group")
+    );
+
     let r = call(&mut s, "screens_nope", json!({}));
     assert_eq!(r["isError"], true);
 }

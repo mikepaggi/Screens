@@ -94,6 +94,8 @@ final class DocumentModel: ObservableObject {
     @Published private(set) var tokens: [TokenInfo] = []
     @Published var inspectorTab = InspectorTab.design
     @Published var tool = Tool.select
+    /// The layer whose name is being edited, from Rename in a menu.
+    @Published var renaming: String?
     /// Layers as stored, by id, and the parent of each nested layer.
     private(set) var sources: [String: JSONValue] = [:]
     private(set) var parents: [String: String] = [:]
@@ -181,7 +183,7 @@ final class DocumentModel: ObservableObject {
     }
 
     /// A command for the open screen, at the breakpoint shown.
-    private func command(_ cmd: String, _ fields: [String: Any] = [:]) -> [String: Any]? {
+    func command(_ cmd: String, _ fields: [String: Any] = [:]) -> [String: Any]? {
         guard let screenID else { return nil }
         var request = fields
         request["cmd"] = cmd
@@ -396,7 +398,7 @@ final class DocumentModel: ObservableObject {
         return frame.children.filter { row ? $0.rect.cgRect.midX < p.x : $0.rect.cgRect.midY < p.y }.count
     }
 
-    private func newID(_ base: String) -> String {
+    func newID(_ base: String) -> String {
         var id = base
         var n = 2
         while sources[id] != nil { id = "\(base)-\(n)"; n += 1 }
@@ -404,11 +406,19 @@ final class DocumentModel: ObservableObject {
     }
 
     func deleteSelection() {
-        guard let core, let selection, let request = command("remove_node", ["node": selection]) else {
+        guard let selection else {
             NSSound.beep()
             return
         }
-        let name = selectedNode?.displayName ?? selection
+        delete(selection)
+    }
+
+    func delete(_ id: String) {
+        guard let core, let request = command("remove_node", ["node": id]) else {
+            NSSound.beep()
+            return
+        }
+        let name = reply?.screen.node(id)?.displayName ?? id
         do {
             try core.call(request)
             reload()
@@ -457,7 +467,7 @@ final class DocumentModel: ObservableObject {
         }
     }
 
-    private func report(_ error: Error, _ title: String) {
+    func report(_ error: Error, _ title: String) {
         errorTitle = title
         errorMessage = error.localizedDescription
     }
@@ -470,7 +480,7 @@ final class DocumentModel: ObservableObject {
         announce("Selected \(name), \(role)")
     }
 
-    private func announce(_ message: String) {
+    func announce(_ message: String) {
         NSAccessibility.post(
             element: NSApp.mainWindow as Any,
             notification: .announcementRequested,
