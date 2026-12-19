@@ -211,9 +211,15 @@ mod tests {
     fn parse_color_gives_the_srgb_hex() {
         let dir = starter_copy();
         let h = open(dir.path());
-        let r = call(h, serde_json::json!({ "cmd": "parse_color", "css": "rgb(255 0 0)" }));
+        let r = call(
+            h,
+            serde_json::json!({ "cmd": "parse_color", "css": "rgb(255 0 0)" }),
+        );
         assert_eq!(r["hex"], "#ff0000", "{r}");
-        let r = call(h, serde_json::json!({ "cmd": "parse_color", "css": "oklch(0.6" }));
+        let r = call(
+            h,
+            serde_json::json!({ "cmd": "parse_color", "css": "oklch(0.6" }),
+        );
         assert!(r["error"].is_string(), "{r}");
         unsafe { screens_close(h) };
     }
