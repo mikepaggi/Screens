@@ -82,7 +82,8 @@ apps/mac/build.sh run path/to/my.screens
 - Click to select, drag to move, scroll to pan, pinch or Cmd-scroll to zoom.
 - Keyboard: Tab / Shift-Tab move through layers in reading order, arrows
   nudge by 1pt (Shift: 10pt), Escape deselects, Cmd-0 fits the screen,
-  Option-Cmd-I shows or hides the inspector.
+  Option-Cmd-I shows or hides the inspector, and Option-Cmd-C opens its
+  Checks tab, whose label shows how many errors and warnings there are.
 - VoiceOver reads the canvas layers in the screen's reading order with their
   roles and names. Increase Contrast thickens the selection outline.
 - Edits from agents, the CLI or git show up within half a second.

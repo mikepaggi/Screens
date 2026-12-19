@@ -56,6 +56,8 @@ struct NeutralTabs<Tab: Hashable & Identifiable>: NSViewRepresentable {
     let label: String
     let tabs: [Tab]
     let title: (Tab) -> String
+    /// A tooltip per tab, which VoiceOver also reads, such as a full summary.
+    var help: (Tab) -> String? = { _ in nil }
     @Binding var selection: Tab
 
     func makeNSView(context: Context) -> NSSegmentedControl {
@@ -73,6 +75,12 @@ struct NeutralTabs<Tab: Hashable & Identifiable>: NSViewRepresentable {
     func updateNSView(_ control: NSSegmentedControl, context: Context) {
         context.coordinator.onSelect = { i in
             if tabs.indices.contains(i) { selection = tabs[i] }
+        }
+        // Titles can change, such as a count on a tab.
+        for (i, tab) in tabs.enumerated() {
+            let label = title(tab)
+            if control.label(forSegment: i) != label { control.setLabel(label, forSegment: i) }
+            control.setToolTip(help(tab), forSegment: i)
         }
         if let i = tabs.firstIndex(of: selection), control.selectedSegment != i {
             control.selectedSegment = i

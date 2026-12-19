@@ -43,6 +43,10 @@ struct ContentView: View {
                     .inspectorColumnWidth(min: 320, ideal: 320, max: 440)
             }
         }
+        // The check status lives on the Checks tab now, so say when it changes.
+        .onChange(of: model.checksSummary) { old, new in
+            if model.reply != nil, old != new { model.announce("Checks: \(new)") }
+        }
         .navigationTitle(model.project?.name ?? "Screens")
         .navigationSubtitle(subtitle)
         .toolbar {
@@ -54,15 +58,6 @@ struct ContentView: View {
                 .help("New Screen (⌘N)")
                 .disabled(model.project == nil)
             }
-            ToolbarItem(placement: .primaryAction) {
-                if model.reply != nil {
-                    ChecksButton(model: model) {
-                        model.inspectorTab = .checks
-                        showInspector = true
-                    }
-                }
-            }
-            ToolbarSpacer(.fixed, placement: .primaryAction)
             ToolbarItem(placement: .primaryAction) { ZoomControl(canvas: canvas) }
             ToolbarSpacer(.fixed, placement: .primaryAction)
             ToolbarItem(placement: .primaryAction) {
@@ -177,34 +172,6 @@ struct BreakpointBar: View {
         var parts = ["\(bp.name): \(formatted(system?.minWidth ?? bp.width)) points and wider, shown at \(formatted(bp.width)) × \(formatted(bp.height))"]
         if let d = system?.description { parts.append(d) }
         return parts.joined(separator: ". ")
-    }
-}
-
-/// Design system and accessibility results for the open screen.
-struct ChecksButton: View {
-    @ObservedObject var model: DocumentModel
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Label(summary, systemImage: symbol)
-                .labelStyle(.titleAndIcon)
-                .symbolRenderingMode(.multicolor)
-        }
-        .help("Show checks in the inspector")
-        .accessibilityHint("Shows checks in the inspector")
-    }
-
-    private var symbol: String {
-        if model.errors > 0 { return "xmark.octagon.fill" }
-        return model.warnings > 0 ? "exclamationmark.triangle.fill" : "checkmark.seal.fill"
-    }
-
-    private var summary: String {
-        var parts: [String] = []
-        if model.errors > 0 { parts.append("\(model.errors) error\(model.errors == 1 ? "" : "s")") }
-        if model.warnings > 0 { parts.append("\(model.warnings) warning\(model.warnings == 1 ? "" : "s")") }
-        return parts.isEmpty ? "All checks pass" : parts.joined(separator: ", ")
     }
 }
 
