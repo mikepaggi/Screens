@@ -104,6 +104,39 @@ struct Sidebar: View {
         return out
     }
 
+    /// Drag reordering in the layers list. A layer moves among its siblings
+    /// only, which is also its auto layout and reading order; drops into
+    /// another group are ignored. From the keyboard, Bring Forward and Send
+    /// Backward (Cmd-] and Cmd-[) do the same.
+    private func move(_ from: IndexSet, _ to: Int, in visible: [(node: DocNode, depth: Int)]) {
+        guard from.count == 1, let i = from.first, let index = Sidebar.siblingIndex(
+            moving: i, to: to, depths: visible.map(\.depth),
+            parents: visible.map { model.parents[$0.node.id] })
+        else { return }
+        let id = visible[i].node.id
+        guard model.position(of: id)?.index != index else { return }
+        model.reorder(id, to: index, "Moved \(visible[i].node.displayName)")
+    }
+
+    /// Where a row dropped before flat row `to` lands among its siblings, or
+    /// nil when that spot is outside its parent or inside a sibling's
+    /// children. `depths` and `parents` describe the visible rows in order.
+    static func siblingIndex(moving i: Int, to: Int, depths: [Int], parents: [String?]) -> Int? {
+        let depth = depths[i], parent = parents[i]
+        // The parent's rows span start..<end; the drop must fall in that span.
+        var start = 0, end = depths.count
+        if depth > 0 {
+            guard let p = (0..<i).last(where: { depths[$0] == depth - 1 }) else { return nil }
+            start = p + 1
+            end = ((p + 1)..<depths.count).first { depths[$0] < depth } ?? depths.count
+        }
+        guard (start...end).contains(to) else { return nil }
+        // Dropping right before a row deeper than this one would put it
+        // between a sibling and that sibling's own layers.
+        if to < end, depths[to] != depth { return nil }
+        return (start..<to).filter { $0 != i && depths[$0] == depth && parents[$0] == parent }.count
+    }
+
     /// Left and right arrows close and open the selected group.
     private func fold(_ close: Bool) -> KeyPress.Result {
         guard let node = model.selectedNode, !node.listedChildren.isEmpty else { return .ignored }
@@ -121,11 +154,13 @@ struct Sidebar: View {
         }
         if let reply = model.reply {
             Section("Layers") {
-                ForEach(rows(reply.screen), id: \.node.id) { row in
+                let visible = rows(reply.screen)
+                ForEach(visible, id: \.node.id) { row in
                     LayerRow(node: row.node, depth: row.depth, collapsed: $collapsed)
                         .tag(SidebarItem.layer(row.node.id))
                         .contextMenu { LayerActionItems(model: model, id: row.node.id) }
                 }
+                .onMove { from, to in move(from, to, in: visible) }
             }
         }
     }
