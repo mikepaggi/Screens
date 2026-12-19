@@ -171,8 +171,8 @@ pub unsafe extern "C" fn screens_render_metal(
 mod tests {
     use super::*;
 
-    #[test]
-    fn c_api_round_trip() {
+    /// A copy of the starter project in a temporary folder.
+    fn starter_copy() -> tempfile::TempDir {
         let starter = concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../../examples/starter.screens"
@@ -187,18 +187,106 @@ mod tests {
                 }
             }
         }
-        let call = |h: *mut ScreensHandle, req: serde_json::Value| -> serde_json::Value {
-            let req = CString::new(req.to_string()).unwrap();
-            unsafe {
-                let out = screens_call(h, req.as_ptr());
-                let v = serde_json::from_str(CStr::from_ptr(out).to_str().unwrap()).unwrap();
-                screens_string_free(out);
-                v
-            }
-        };
-        let path = CString::new(dir.path().to_str().unwrap()).unwrap();
+        dir
+    }
+
+    fn call(h: *mut ScreensHandle, req: serde_json::Value) -> serde_json::Value {
+        let req = CString::new(req.to_string()).unwrap();
+        unsafe {
+            let out = screens_call(h, req.as_ptr());
+            let v = serde_json::from_str(CStr::from_ptr(out).to_str().unwrap()).unwrap();
+            screens_string_free(out);
+            v
+        }
+    }
+
+    fn open(dir: &Path) -> *mut ScreensHandle {
+        let path = CString::new(dir.to_str().unwrap()).unwrap();
         let h = unsafe { screens_open(path.as_ptr(), std::ptr::null_mut()) };
         assert!(!h.is_null());
+        h
+    }
+
+    #[test]
+    fn preview_shows_edits_without_writing() {
+        let dir = starter_copy();
+        let h = open(dir.path());
+        let file = dir.path().join("screens/home.json");
+        let on_disk = std::fs::read(&file).unwrap();
+        let logo_x = |h| {
+            call(h, serde_json::json!({ "cmd": "screen", "screen": "home" }))["screen"]["children"]
+                [0]["rect"]["x"]
+                .clone()
+        };
+        let preview = |h, x: f64| {
+            call(
+                h,
+                serde_json::json!({ "cmd": "preview", "screen": "home", "node": "logo", "field": "x", "value": x }),
+            )
+        };
+
+        // Each keystroke replaces the last preview; the reply is the screen as shown.
+        assert_eq!(preview(h, 3.0)["screen"]["children"][0]["rect"]["x"], 3.0);
+        let p = preview(h, 30.0);
+        assert_eq!(p["ok"], true, "{p}");
+        assert_eq!(p["screen"]["children"][0]["rect"]["x"], 30.0);
+        assert_eq!(logo_x(h), 30.0);
+        // Hit testing follows what is drawn.
+        let hit = call(
+            h,
+            serde_json::json!({ "cmd": "hit", "screen": "home", "x": 100, "y": 730 }),
+        );
+        assert_eq!(hit["node"], "sign-in");
+        assert_eq!(
+            std::fs::read(&file).unwrap(),
+            on_disk,
+            "previews never write"
+        );
+        // Polling for outside changes leaves the preview alone.
+        assert_eq!(
+            call(h, serde_json::json!({ "cmd": "reload_if_changed" }))["changed"],
+            false
+        );
+        assert_eq!(logo_x(h), 30.0);
+
+        // A bad value is refused and the last good preview stays.
+        let bad = call(
+            h,
+            serde_json::json!({ "cmd": "preview", "screen": "home", "node": "logo", "field": "x", "value": true }),
+        );
+        assert_eq!(bad["ok"], false);
+        assert_eq!(logo_x(h), 30.0);
+
+        // Ending the preview shows the file again.
+        call(h, serde_json::json!({ "cmd": "end_preview" }));
+        assert_eq!(logo_x(h), 24.0);
+
+        // Committing after many previews is one undo step back to the start.
+        for x in [4.0, 40.0, 41.0] {
+            preview(h, x);
+        }
+        let set = call(
+            h,
+            serde_json::json!({ "cmd": "set", "screen": "home", "node": "logo", "field": "x", "value": 41.0 }),
+        );
+        assert_eq!(set["ok"], true, "{set}");
+        assert_eq!(logo_x(h), 41.0);
+        assert_eq!(call(h, serde_json::json!({ "cmd": "undo" }))["ok"], true);
+        assert_eq!(logo_x(h), 24.0);
+        assert_eq!(std::fs::read(&file).unwrap(), on_disk);
+        assert_eq!(call(h, serde_json::json!({ "cmd": "undo" }))["ok"], false);
+
+        // Any write drops a preview, even one to another field.
+        preview(h, 60.0);
+        call(h, serde_json::json!({ "cmd": "redo" }));
+        assert_eq!(logo_x(h), 41.0);
+        unsafe { screens_close(h) };
+    }
+
+    #[test]
+    fn c_api_round_trip() {
+        let dir = starter_copy();
+        let h = open(dir.path());
 
         let p = call(h, serde_json::json!({ "cmd": "project" }));
         assert_eq!(p["screens"][0]["id"], "home");
