@@ -38,6 +38,12 @@ final class CanvasNSView: NSView {
 
     private var dragStart: CGPoint?
     private var dragDelta = CGSize.zero
+    /// Where a drag began on a layer that auto layout places. Such a drag
+    /// reorders the layer among its siblings instead of moving it.
+    private var reorderStart: CGPoint?
+    /// The sibling index the dragged layer would land at, shown by `dropLayer`.
+    private var reorderTarget: Int?
+    private let dropLayer = CAShapeLayer()
     /// Where a drag with a drawing tool began.
     private var drawStart: CGPoint?
     private var a11yElements: [NSAccessibilityElement] = []
@@ -62,6 +68,9 @@ final class CanvasNSView: NSView {
             layer?.addSublayer(l)
         }
         hoverLayer.lineDashPattern = [4, 3]
+        dropLayer.fillColor = nil
+        dropLayer.lineCap = .round
+        layer?.addSublayer(dropLayer)
         layer?.addSublayer(labelsLayer)
         setAccessibilityRole(.layoutArea)
         setAccessibilityLabel("Canvas")
@@ -240,8 +249,12 @@ final class CanvasNSView: NSView {
             return
         }
         model?.select(at: localPoint(p))
-        // Auto layout decides where its layers go, so they do not drag.
-        dragStart = model?.selection.map { model?.isPlacedByLayout($0) == false } == true ? p : nil
+        // Auto layout decides where its layers go, so dragging one reorders
+        // it among its siblings; any other layer moves.
+        let inLayout = model?.selection.map { model?.isPlacedByLayout($0) == true } == true
+        dragStart = inLayout || model?.selection == nil ? nil : p
+        reorderStart = inLayout ? p : nil
+        reorderTarget = nil
         dragDelta = .zero
         updateOverlay()
     }
@@ -251,10 +264,62 @@ final class CanvasNSView: NSView {
             drawPreview(to: convert(event.locationInWindow, from: nil), from: start)
             return
         }
-        guard let start = dragStart else { return }
         let p = convert(event.locationInWindow, from: nil)
+        if let start = reorderStart {
+            // A few points of slack so a click never reorders.
+            guard reorderTarget != nil || hypot(p.x - start.x, p.y - start.y) > 4,
+                  let id = model?.selection, let slot = reorderSlot(for: id, at: localPoint(p)) else { return }
+            reorderTarget = slot.index
+            dragDelta = CGSize(width: (p.x - start.x) / zoom, height: (p.y - start.y) / zoom)
+            showDropLine(slot.line)
+            updateOverlay()
+            return
+        }
+        guard let start = dragStart else { return }
         dragDelta = CGSize(width: ((p.x - start.x) / zoom).rounded(), height: ((p.y - start.y) / zoom).rounded())
         updateOverlay()
+    }
+
+    /// Where a layer placed by auto layout would land if dropped at `p` (in
+    /// the edited frame's coordinates): its index among the other siblings,
+    /// and a line in the gap it would take.
+    private func reorderSlot(for id: String, at p: CGPoint) -> (index: Int, line: CGRect)? {
+        guard let model, let parent = model.parents[id],
+              let siblings = model.reply?.screen.node(parent)?.children else { return nil }
+        let row = model.sources[parent]?["layout.direction"]?.string == "row"
+        let others = siblings.filter { $0.id != id }
+        let placed = others.enumerated().filter { model.isPlacedByLayout($0.element.id) }
+        guard let last = placed.last else { return nil }
+        let pos = row ? p.x : p.y
+        if let next = placed.first(where: { pos < (row ? $0.element.rect.cgRect.midX : $0.element.rect.cgRect.midY) }) {
+            let r = next.element.rect.cgRect
+            let line = row ? CGRect(x: r.minX - 2, y: r.minY, width: 0, height: r.height)
+                           : CGRect(x: r.minX, y: r.minY - 2, width: r.width, height: 0)
+            return (next.offset, line)
+        }
+        let r = last.element.rect.cgRect
+        let line = row ? CGRect(x: r.maxX + 2, y: r.minY, width: 0, height: r.height)
+                       : CGRect(x: r.minX, y: r.maxY + 2, width: r.width, height: 0)
+        return (last.offset + 1, line)
+    }
+
+    private func showDropLine(_ line: CGRect?) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        if let line {
+            let v = viewRect(line)
+            let path = CGMutablePath()
+            path.move(to: CGPoint(x: v.minX, y: v.minY))
+            path.addLine(to: CGPoint(x: v.maxX, y: v.maxY))
+            dropLayer.path = path
+            dropLayer.lineWidth = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast ? 4 : 2.5
+            effectiveAppearance.performAsCurrentDrawingAppearance {
+                dropLayer.strokeColor = NSColor.controlAccentColor.cgColor
+            }
+        } else {
+            dropLayer.path = nil
+        }
+        CATransaction.commit()
     }
 
     private func drawPreview(to p: CGPoint, from start: CGPoint) {
@@ -275,6 +340,19 @@ final class CanvasNSView: NSView {
             hoverLayer.path = nil
             let a = localPoint(start), b = localPoint(convert(event.locationInWindow, from: nil))
             model?.place(CGRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(a.x - b.x), height: abs(a.y - b.y)))
+            return
+        }
+        if reorderStart != nil {
+            let target = reorderTarget
+            reorderStart = nil
+            reorderTarget = nil
+            dragDelta = .zero
+            showDropLine(nil)
+            updateOverlay()
+            if let model, let id = model.selection, let target, model.position(of: id)?.index != target {
+                let name = model.selectedNode?.displayName ?? "layer"
+                model.reorder(id, to: target, "Moved \(name)")
+            }
             return
         }
         defer { dragStart = nil; dragDelta = .zero; updateOverlay() }
