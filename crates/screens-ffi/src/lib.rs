@@ -284,6 +284,42 @@ mod tests {
     }
 
     #[test]
+    fn adding_auto_layout_is_one_undo_step() {
+        let dir = starter_copy();
+        let h = open(dir.path());
+        let node = serde_json::json!({
+            "id": "box", "type": "frame", "x": 0, "y": 0, "width": 160, "height": 120,
+            "children": [ { "id": "dot", "type": "rect", "x": 8, "y": 8, "width": 20, "height": 30 } ]
+        });
+        let add = call(
+            h,
+            serde_json::json!({ "cmd": "add_node", "screen": "home", "node": node }),
+        );
+        assert_eq!(add["ok"], true, "{add}");
+        let size = |h| {
+            let r = call(h, serde_json::json!({ "cmd": "screen", "screen": "home" }));
+            let n = r["screen"]["children"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|n| n["id"] == "box")
+                .unwrap()
+                .clone();
+            (n["rect"]["w"].clone(), n["rect"]["h"].clone())
+        };
+        assert_eq!(size(h), (160.0.into(), 120.0.into()));
+        let r = call(
+            h,
+            serde_json::json!({ "cmd": "add_auto_layout", "screen": "home", "node": "box", "direction": "row" }),
+        );
+        assert_eq!(r["ok"], true, "{r}");
+        assert_eq!(size(h), (20.0.into(), 30.0.into()));
+        assert_eq!(call(h, serde_json::json!({ "cmd": "undo" }))["ok"], true);
+        assert_eq!(size(h), (160.0.into(), 120.0.into()));
+        unsafe { screens_close(h) };
+    }
+
+    #[test]
     fn c_api_round_trip() {
         let dir = starter_copy();
         let h = open(dir.path());

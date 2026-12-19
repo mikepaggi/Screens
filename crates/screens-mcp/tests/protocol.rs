@@ -164,6 +164,19 @@ fn edits_are_saved_and_bad_edits_rolled_back() {
         json!({ "screen": "home", "nodes": ["title"], "id": "title-group" }),
     );
     assert_eq!(r["isError"], false, "{r}");
+    // Only frames take auto layout.
+    let r = call(
+        &mut s,
+        "screens_add_auto_layout",
+        json!({ "screen": "home", "node": "title" }),
+    );
+    assert_eq!(r["isError"], true, "{r}");
+    let r = call(
+        &mut s,
+        "screens_add_auto_layout",
+        json!({ "screen": "home", "node": "title-group", "direction": "row" }),
+    );
+    assert_eq!(r["isError"], false, "{r}");
     let r = call(
         &mut s,
         "screens_reorder_node",
