@@ -47,6 +47,9 @@ final class CanvasNSView: NSView {
         wantsLayer = true
         metalLayer.device = device
         metalLayer.pixelFormat = .bgra8Unorm
+        // The renderer draws in Display P3, so OKLCH and P3 colors outside sRGB
+        // show as authored on wide-gamut displays.
+        metalLayer.colorspace = CGColorSpace(name: CGColorSpace.displayP3)
         metalLayer.framebufferOnly = false
         metalLayer.isOpaque = true
         // Frames land in the same Core Animation commit as the overlay. Presented

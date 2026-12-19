@@ -3,6 +3,7 @@
 //! number and typography types.
 
 use crate::color::Color;
+use crate::colorspace::{ColorSpace, SpaceColor};
 use crate::model::token_ref;
 use serde_json::{Map, Value as Json};
 use std::collections::BTreeMap;
@@ -171,9 +172,14 @@ impl TokenSet {
     }
 
     pub fn color(&self, path: &str) -> Result<Color, TokenError> {
+        self.space_color(path).map(|c| c.to_color())
+    }
+
+    /// The color in the space it was authored in, such as OKLCH.
+    pub fn space_color(&self, path: &str) -> Result<SpaceColor, TokenError> {
         self.expect_kind(path, "color")?;
         let (_, value) = self.resolve(path)?;
-        parse_color_value(value).map_err(|reason| TokenError::Invalid {
+        parse_space_color(value).map_err(|reason| TokenError::Invalid {
             path: path.to_owned(),
             reason,
         })
@@ -260,42 +266,63 @@ impl TokenSet {
     }
 }
 
-/// DTCG 2025.10 colors are objects (`colorSpace`, `components`, `alpha`, `hex`).
-/// Hex strings, common in older exports, are accepted too.
+/// DTCG 2025.10 colors are objects (`colorSpace`, `components`, `alpha`,
+/// `hex`) in any of the module's 14 color spaces. CSS color strings (hex,
+/// `oklch(…)`, `color(display-p3 …)`…), common in older exports, are accepted too.
 pub fn parse_color_value(value: &Json) -> Result<Color, String> {
+    parse_space_color(value).map(|c| c.to_color())
+}
+
+/// Like [`parse_color_value`], but keeps the space the color was written in.
+pub fn parse_space_color(value: &Json) -> Result<SpaceColor, String> {
     match value {
-        Json::String(s) => Color::parse_hex(s).ok_or_else(|| format!("`{s}` is not a hex color")),
+        Json::String(s) => {
+            SpaceColor::parse_css(s).ok_or_else(|| format!("`{s}` is not a CSS color"))
+        }
         Json::Object(obj) => {
-            let alpha = obj.get("alpha").and_then(Json::as_f64).unwrap_or(1.0) as f32;
-            let space = obj
+            let alpha = match obj.get("alpha") {
+                None => 1.0,
+                Some(a) => a
+                    .as_f64()
+                    .filter(|a| (0.0..=1.0).contains(a))
+                    .ok_or("`alpha` must be a number from 0 to 1")?,
+            };
+            let space_id = obj
                 .get("colorSpace")
                 .and_then(Json::as_str)
                 .unwrap_or("srgb");
-            let comps: Option<Vec<f32>> = obj
+            let Some(space) = ColorSpace::from_id(space_id) else {
+                // An unknown space can still be shown through its sRGB `hex` fallback.
+                if let Some(hex) = obj.get("hex").and_then(Json::as_str) {
+                    let c = Color::parse_hex(hex)
+                        .ok_or_else(|| format!("`{hex}` is not a hex color"))?;
+                    return Ok(SpaceColor::from_color(
+                        Color {
+                            a: alpha as f32,
+                            ..c
+                        },
+                        ColorSpace::Srgb,
+                    ));
+                }
+                return Err(format!("unknown color space `{space_id}`"));
+            };
+            let comps = obj
                 .get("components")
                 .and_then(Json::as_array)
-                .map(|a| a.iter().map(|c| c.as_f64().unwrap_or(0.0) as f32).collect());
-            if space == "srgb"
-                && let Some(c) = comps.filter(|c| c.len() == 3)
-            {
-                return Ok(Color {
-                    r: c[0],
-                    g: c[1],
-                    b: c[2],
-                    a: alpha,
-                });
+                .filter(|a| a.len() == 3)
+                .ok_or("`components` must be a list of 3 numbers")?;
+            let mut components = [0.0; 3];
+            for (slot, c) in components.iter_mut().zip(comps) {
+                *slot = match c {
+                    Json::Number(n) => n.as_f64().unwrap_or(0.0),
+                    // DTCG `none`: the component is missing; it renders as 0.
+                    Json::String(s) if s == "none" => 0.0,
+                    other => return Err(format!("`{other}` is not a color component")),
+                };
             }
-            // Other color spaces fall back to the sRGB `hex` the spec allows alongside them.
-            if let Some(hex) = obj.get("hex").and_then(Json::as_str) {
-                let c =
-                    Color::parse_hex(hex).ok_or_else(|| format!("`{hex}` is not a hex color"))?;
-                return Ok(Color { a: alpha, ..c });
-            }
-            Err(format!(
-                "color space `{space}` needs a `hex` fallback in format v0"
-            ))
+            Ok(SpaceColor::new(space, components, alpha))
         }
-        _ => Err("expected a color object or hex string".into()),
+        _ => Err("expected a color object or CSS color string".into()),
     }
 }
 
@@ -398,6 +425,29 @@ mod tests {
             Err(TokenError::WrongType { .. })
         ));
         assert!(matches!(s.color("color.nope"), Err(TokenError::Missing(_))));
+    }
+
+    #[test]
+    fn colors_in_any_dtcg_space() {
+        let s = set(json!({ "color": { "$type": "color",
+            "oklch": { "$value": { "colorSpace": "oklch", "components": [0.62796, 0.25768, 29.2339] } },
+            "p3": { "$value": { "colorSpace": "display-p3", "components": [1, 0, 0], "alpha": 0.5 } },
+            "grey": { "$value": { "colorSpace": "hsl", "components": ["none", 0, 50] } },
+            "css": { "$value": "oklch(0.7 0.1 200)" },
+            "future": { "$value": { "colorSpace": "cmyk", "components": [0, 1, 1], "hex": "#ff0000" } },
+            "bad": { "$value": { "colorSpace": "cmyk", "components": [0, 1, 1] } },
+            "short": { "$value": { "colorSpace": "oklch", "components": [0.5, 0.1] } }
+        } }));
+        assert_eq!(s.color("color.oklch").unwrap().to_hex(), "#ff0000");
+        let p3 = s.space_color("color.p3").unwrap();
+        assert_eq!(p3.space, ColorSpace::DisplayP3);
+        assert!(!p3.in_gamut(ColorSpace::Srgb));
+        assert_eq!(s.color("color.p3").unwrap().a, 0.5);
+        assert_eq!(s.color("color.grey").unwrap().to_hex(), "#808080");
+        assert_eq!(s.space_color("color.css").unwrap().space, ColorSpace::Oklch);
+        assert_eq!(s.color("color.future").unwrap().to_hex(), "#ff0000");
+        assert!(s.color("color.bad").is_err());
+        assert!(s.color("color.short").is_err());
     }
 
     #[test]

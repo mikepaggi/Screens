@@ -72,7 +72,7 @@
   ],
   "$defs": {
     "ColorValue": {
-      "description": "A color: either a `{token.path}` reference or a literal hex string.",
+      "description": "A color: either a `{token.path}` reference or a literal CSS color, such as\n`#3a7bd5`, `oklch(0.62 0.19 260)` or `color(display-p3 1 0.2 0.1)`.",
       "type": "string"
     },
     "ScreenCode": {

@@ -14,7 +14,8 @@ pub fn token_ref(s: &str) -> Option<&str> {
     (!inner.is_empty() && !inner.contains(['{', '}'])).then_some(inner)
 }
 
-/// A color: either a `{token.path}` reference or a literal hex string.
+/// A color: either a `{token.path}` reference or a literal CSS color, such as
+/// `#3a7bd5`, `oklch(0.62 0.19 260)` or `color(display-p3 1 0.2 0.1)`.
 #[derive(Serialize, Deserialize, JsonSchema, Clone, Debug, PartialEq)]
 #[serde(transparent)]
 pub struct ColorValue(pub String);

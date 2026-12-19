@@ -68,7 +68,7 @@ impl SkiaRasterRenderer {
         SkiaRasterRenderer { fonts }
     }
 
-    fn paragraph(&self, text: &ResolvedText) -> textlayout::Paragraph {
+    fn paragraph(&self, text: &ResolvedText, wide: bool) -> textlayout::Paragraph {
         let mut pstyle = ParagraphStyle::new();
         pstyle.set_text_align(match text.align {
             TextAlign::Start => textlayout::TextAlign::Left,
@@ -76,7 +76,7 @@ impl SkiaRasterRenderer {
             TextAlign::End => textlayout::TextAlign::Right,
         });
         let mut style = textlayout::TextStyle::new();
-        style.set_foreground_paint(&paint(text.color));
+        style.set_foreground_paint(&paint(ink(text.color, wide)));
         style.set_font_size(text.font_size as f32);
         style.set_font_families(&[text.font_family.as_str()]);
         let weight = Weight::from(text.font_weight.round() as i32);
@@ -92,6 +92,10 @@ impl SkiaRasterRenderer {
     /// Paints one screen at the canvas's current transform: its background,
     /// then its contents clipped to its bounds. The raster and Metal paths both
     /// use this, so the canvas and exported PNGs match.
+    ///
+    /// On a wide-gamut canvas (such as the Display P3 Metal surface) colors
+    /// are drawn as authored; on an sRGB one, colors outside sRGB are
+    /// gamut-mapped the way browsers do instead of being clipped.
     pub fn paint_screen(
         &self,
         canvas: &skia_safe::Canvas,
@@ -101,16 +105,26 @@ impl SkiaRasterRenderer {
         let bounds = skia_safe::Rect::from_wh(list.width as f32, list.height as f32);
         canvas.save();
         canvas.clip_rect(bounds, ClipOp::Intersect, true);
-        canvas.draw_rect(bounds, &paint(list.background));
+        let wide = canvas
+            .image_info()
+            .color_space()
+            .is_some_and(|cs| !cs.is_srgb());
+        canvas.draw_rect(bounds, &paint(ink(list.background, wide)));
         let opts = RenderOptions {
             scale: 1.0,
             assets_root: assets_root.to_path_buf(),
         };
-        self.draw_ops(canvas, list, &opts);
+        self.draw_ops(canvas, list, &opts, wide);
         canvas.restore();
     }
 
-    fn draw_ops(&self, canvas: &skia_safe::Canvas, list: &DisplayList, opts: &RenderOptions) {
+    fn draw_ops(
+        &self,
+        canvas: &skia_safe::Canvas,
+        list: &DisplayList,
+        opts: &RenderOptions,
+        wide: bool,
+    ) {
         for op in &list.ops {
             match op {
                 DrawOp::Shape {
@@ -122,12 +136,12 @@ impl SkiaRasterRenderer {
                     ..
                 } => {
                     if let Some(fill) = fill {
-                        let paint = paint(*fill);
+                        let paint = paint(ink(*fill, wide));
                         shape(canvas, sk_rect(rect), *radius, *ellipse, &paint);
                     }
                     if let Some((color, width)) = stroke {
                         // Strokes sit inside the shape's bounds, as in most design tools.
-                        let mut p = paint(*color);
+                        let mut p = paint(ink(*color, wide));
                         p.set_style(PaintStyle::Stroke);
                         p.set_stroke_width(*width as f32);
                         let half = *width as f32 / 2.0;
@@ -136,7 +150,7 @@ impl SkiaRasterRenderer {
                     }
                 }
                 DrawOp::Text { rect, text, .. } => {
-                    let mut para = self.paragraph(text);
+                    let mut para = self.paragraph(text, wide);
                     if text.wrap {
                         para.layout(rect.w as f32);
                     } else {
@@ -222,7 +236,7 @@ impl Renderer for SkiaRasterRenderer {
 /// layout and pixels agree.
 impl TextMeasurer for SkiaRasterRenderer {
     fn measure(&self, text: &ResolvedText, max_width: Option<f64>) -> (f64, f64) {
-        let mut para = self.paragraph(text);
+        let mut para = self.paragraph(text, false);
         match max_width {
             None => {
                 para.layout(f32::INFINITY);
@@ -245,6 +259,15 @@ impl TextMeasurer for SkiaRasterRenderer {
 #[cfg(all(target_os = "macos", feature = "metal"))]
 pub mod metal;
 
+/// The color to draw on a canvas: as authored when the canvas is wide-gamut,
+/// otherwise mapped into sRGB.
+fn ink(c: Color, wide: bool) -> Color {
+    if wide { c } else { c.to_srgb_gamut() }
+}
+
+/// Extended sRGB, as the core stores colors. Skia reads a `Color4f` with no
+/// color space as sRGB and converts it to the surface's space unclamped, so
+/// Display P3 colors reach a P3 surface intact.
 pub(crate) fn c4(c: Color) -> Color4f {
     Color4f::new(c.r, c.g, c.b, c.a)
 }
@@ -266,5 +289,52 @@ fn shape(canvas: &skia_safe::Canvas, r: skia_safe::Rect, radius: f64, ellipse: b
         canvas.draw_rrect(RRect::new_rect_xy(r, radius as f32, radius as f32), p);
     } else {
         canvas.draw_rect(r, p);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use skia_safe::{AlphaType, ColorSpace, ColorType, ImageInfo, named_gamut, named_transfer_fn};
+
+    /// A 4x4 screen filled with `color`, painted on a surface in `space`;
+    /// returns the top-left pixel as RGBA8.
+    fn pixel(color: &str, space: Option<ColorSpace>) -> [u8; 4] {
+        let list = DisplayList {
+            width: 4.0,
+            height: 4.0,
+            background: Color::parse(color).unwrap(),
+            ops: vec![],
+        };
+        let info = ImageInfo::new((4, 4), ColorType::RGBA8888, AlphaType::Premul, space);
+        let mut surface = surfaces::raster(&info, None, None).unwrap();
+        SkiaRasterRenderer::new().paint_screen(surface.canvas(), &list, std::path::Path::new("."));
+        let mut px = [0u8; 64];
+        assert!(surface.read_pixels(&info, &mut px, 16, (0, 0)));
+        [px[0], px[1], px[2], px[3]]
+    }
+
+    #[test]
+    fn wide_gamut_colors_reach_a_p3_surface_intact() {
+        let p3 = ColorSpace::new_rgb(&named_transfer_fn::SRGB, &named_gamut::DISPLAY_P3);
+        assert_eq!(
+            pixel("color(display-p3 1 0 0)", p3.clone()),
+            [255, 0, 0, 255]
+        );
+        // sRGB colors are converted into P3 rather than reinterpreted.
+        let [r, g, b, _] = pixel("#ff0000", p3);
+        assert!(r < 245 && g > 40 && b > 20, "{r} {g} {b}");
+    }
+
+    #[test]
+    fn srgb_surfaces_get_gamut_mapped_colors() {
+        let want = Color::parse("color(display-p3 1 0 0)").unwrap().to_hex();
+        let [r, g, b, a] = pixel("color(display-p3 1 0 0)", None);
+        assert_eq!(format!("#{r:02x}{g:02x}{b:02x}"), want);
+        assert_eq!(a, 255);
+        assert_eq!(
+            pixel("oklch(0.62796 0.25768 29.2339)", None),
+            [255, 0, 0, 255]
+        );
     }
 }

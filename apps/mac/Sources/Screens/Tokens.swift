@@ -17,11 +17,19 @@ struct TokenGroup: Identifiable {
 }
 
 struct Swatch: View {
-    let hex: String
+    let token: TokenInfo
+
+    /// Display P3 when the core gives it, so wide-gamut colors show as authored.
+    private var fill: Color {
+        if let p3 = token.color?.displayP3, p3.count == 4 {
+            return Color(.displayP3, red: p3[0], green: p3[1], blue: p3[2], opacity: p3[3])
+        }
+        return token.hex.flatMap(Color.init(hex:)) ?? .clear
+    }
 
     var body: some View {
         RoundedRectangle(cornerRadius: 4)
-            .fill(Color(hex: hex) ?? .clear)
+            .fill(fill)
             .strokeBorder(.secondary.opacity(0.5), lineWidth: 1)
             .frame(width: 16, height: 16)
             .accessibilityHidden(true)
@@ -39,20 +47,38 @@ extension Color {
     }
 }
 
+/// Marks a color that is wider than sRGB, so it looks different (gamut-mapped)
+/// on sRGB displays and in sRGB exports.
+struct GamutWarning: View {
+    var body: some View {
+        Image(systemName: "exclamationmark.triangle.fill")
+            .font(.caption2)
+            .foregroundStyle(.orange)
+            .help("Outside sRGB: sRGB displays and exports show the closest sRGB color")
+            .accessibilityLabel("Outside sRGB")
+    }
+}
+
 struct TokenLabel: View {
     let token: TokenInfo
+    @AppStorage("colorFormat") private var format: ColorFormat = .authored
+
+    private var detail: String? { token.detail(in: format) }
 
     var body: some View {
         HStack(spacing: 8) {
-            if let hex = token.hex { Swatch(hex: hex) }
+            if token.hex != nil { Swatch(token: token) }
             Text(token.path.split(separator: ".").last.map(String.init) ?? token.path)
             Spacer(minLength: 8)
-            if let detail = token.detail {
+            if token.isWideGamut { GamutWarning() }
+            if let detail {
                 Text(detail).font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                    .lineLimit(1).truncationMode(.middle)
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel([token.path, token.detail].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityLabel(
+            [token.path, detail, token.isWideGamut ? "outside sRGB" : nil].compactMap { $0 }.joined(separator: ", "))
     }
 }
 
@@ -84,6 +110,7 @@ struct TokenPicker: View {
 
     @State private var open = false
     @State private var query = ""
+    @AppStorage("colorFormat") private var format: ColorFormat = .authored
     @State private var previewing = false
 
     private var selected: TokenInfo? {
@@ -103,8 +130,9 @@ struct TokenPicker: View {
         LabeledContent(title) {
             Button { open = true } label: {
                 HStack(spacing: 6) {
-                    if let hex = selected?.hex { Swatch(hex: hex) }
+                    if let selected, selected.hex != nil { Swatch(token: selected) }
                     Text(valueText).lineLimit(1).truncationMode(.head)
+                    if selected?.isWideGamut == true { GamutWarning() }
                     if isRaw {
                         Image(systemName: "exclamationmark.triangle").help("Not a design token")
                     }
@@ -113,7 +141,8 @@ struct TokenPicker: View {
             }
             .help(valueText)
             .accessibilityLabel(title)
-            .accessibilityValue(isRaw ? "\(valueText), not a design token" : valueText)
+            .accessibilityValue(isRaw ? "\(valueText), not a design token"
+                : selected?.isWideGamut == true ? "\(valueText), outside sRGB" : valueText)
             .popover(isPresented: $open, arrowEdge: .leading) { list }
         }
     }
@@ -121,7 +150,19 @@ struct TokenPicker: View {
     private var list: some View {
         let matching = tokens.filter { $0.type == type && (query.isEmpty || $0.path.localizedCaseInsensitiveContains(query)) }
         return VStack(spacing: 0) {
-            SearchField(prompt: "Filter tokens", text: $query).padding(12)
+            HStack(spacing: 8) {
+                SearchField(prompt: "Filter tokens", text: $query)
+                if type == "color" {
+                    Picker("Color Format", selection: $format) {
+                        ForEach(ColorFormat.allCases) { Text($0.label).tag($0) }
+                    }
+                    .labelsHidden()
+                    .fixedSize()
+                    .help("Color format")
+                    .accessibilityLabel("Color format")
+                }
+            }
+            .padding(12)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
                     if current != nil {
@@ -145,7 +186,7 @@ struct TokenPicker: View {
                 .padding(.bottom, 12)
             }
         }
-        .frame(width: 280, height: 340)
+        .frame(width: 320, height: 340)
         .onHover { inside in if !inside { endPreview() } }
         .onDisappear {
             query = ""

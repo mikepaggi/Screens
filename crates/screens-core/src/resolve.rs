@@ -176,7 +176,7 @@ impl Ctx<'_> {
                     Color::MISSING
                 }
             }
-        } else if let Some(c) = Color::parse_hex(&v.0) {
+        } else if let Some(c) = Color::parse(&v.0) {
             self.raw_value(node, field, &v.0);
             c
         } else {
@@ -184,7 +184,7 @@ impl Ctx<'_> {
                 Diagnostic::error(
                     "bad-value",
                     format!(
-                        "`{field}` must be a hex color or a {{token}}, found `{}`",
+                        "`{field}` must be a CSS color (hex, oklch(), color(display-p3 …)…) or a {{token}}, found `{}`",
                         v.0
                     ),
                 ),

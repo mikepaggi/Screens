@@ -11,7 +11,7 @@ use screens_core::model::Severity;
 use screens_core::project::{MANIFEST_FILE, to_canonical_json};
 use screens_core::resolve::resolve_screen_at;
 use screens_core::validate::validate_project_with;
-use screens_core::{Project, SchemaKind, import, json_schema};
+use screens_core::{ColorSpace, Project, SchemaKind, import, json_schema};
 use screens_render::{RenderOptions, Renderer, SkiaRasterRenderer};
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -379,6 +379,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             let project = open(cli)?;
             let mut rows = Vec::new();
             for (path, token) in &project.tokens.tokens {
+                let mut row = serde_json::json!({ "path": path, "description": token.description });
                 let kind = project
                     .tokens
                     .kind_of(path)
@@ -388,8 +389,23 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 let value = match kind.as_str() {
                     "color" => project
                         .tokens
-                        .color(path)
-                        .map(|c| c.to_hex())
+                        .space_color(path)
+                        .map(|c| {
+                            // Hex stays the value for scripts; wider colors add their own form.
+                            let hex = c.to_color().to_hex();
+                            let in_srgb = c.in_gamut(ColorSpace::Srgb);
+                            row["inSrgb"] = in_srgb.into();
+                            let mut shown = hex.clone();
+                            if c.space != ColorSpace::Srgb {
+                                row["css"] = c.to_css().into();
+                                shown = format!("{hex}  {}", c.to_css());
+                            }
+                            if !in_srgb {
+                                shown.push_str("  (outside sRGB)");
+                            }
+                            row["shown"] = shown.into();
+                            hex
+                        })
                         .map_err(|e| e.to_string()),
                     "dimension" => project
                         .tokens
@@ -403,17 +419,23 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                         .map_err(|e| e.to_string()),
                 };
                 let value = value.unwrap_or_else(|e| format!("error: {e}"));
-                rows.push(serde_json::json!({ "path": path, "type": kind, "value": value, "description": token.description }));
+                row["type"] = kind.into();
+                row["value"] = value.into();
+                rows.push(row);
             }
+            let shown: Vec<_> = rows
+                .iter_mut()
+                .map(|r| r.as_object_mut().unwrap().remove("shown"))
+                .collect();
             if cli.json {
                 print_json(&rows);
             } else {
-                for r in &rows {
+                for (r, shown) in rows.iter().zip(&shown) {
                     println!(
                         "{:<36} {:<12} {}",
                         r["path"].as_str().unwrap(),
                         r["type"].as_str().unwrap(),
-                        r["value"].as_str().unwrap()
+                        shown.as_ref().unwrap_or(&r["value"]).as_str().unwrap()
                     );
                 }
             }
