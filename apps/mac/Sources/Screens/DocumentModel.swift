@@ -51,7 +51,34 @@ final class DocumentModel: ObservableObject {
                 // With every breakpoint shown, the view stays put and the
                 // highlighted frame changes.
                 reload(fit: !showAll)
-                announce(breakpointTitle)
+                if !switchingQuietly { announce(breakpointTitle) }
+            }
+        }
+    }
+    /// Set while one bar choice changes both `breakpoint` and `showAll`, so
+    /// VoiceOver hears the change once.
+    private var switchingQuietly = false
+
+    /// The breakpoint bar's single choice: every breakpoint side by side, or
+    /// exactly one (nil for the base design). In All, `breakpoint` still picks
+    /// which frame takes edits, marked on the board, not in the bar.
+    enum CanvasBreakpoint: Hashable {
+        case all
+        case one(String?)
+    }
+
+    var canvasBreakpoint: CanvasBreakpoint {
+        get { showAll ? .all : .one(breakpoint) }
+        set {
+            switch newValue {
+            case .all:
+                showAll = true
+            case .one(let name):
+                guard showAll else { breakpoint = name; return }
+                switchingQuietly = true
+                breakpoint = name
+                switchingQuietly = false
+                showAll = false
             }
         }
     }
