@@ -364,6 +364,33 @@ pub fn resolve_comment(
     })
 }
 
+/// Adds a reply to a comment's thread.
+pub fn reply_comment(
+    project: &mut Project,
+    screen_id: &str,
+    comment_id: &str,
+    reply: crate::model::Reply,
+) -> Result<(), EditError> {
+    if reply.text.trim().is_empty() {
+        return Err(EditError::Invalid {
+            field: "text".into(),
+            reason: "a reply needs text".into(),
+        });
+    }
+    with_screen(project, screen_id, |screen| {
+        let c = screen
+            .comments
+            .iter_mut()
+            .find(|c| c.id == comment_id)
+            .ok_or_else(|| EditError::Invalid {
+                field: "comment".into(),
+                reason: format!("no comment `{comment_id}`"),
+            })?;
+        c.replies.push(reply);
+        Ok(())
+    })
+}
+
 /// Deletes a comment.
 pub fn remove_comment(
     project: &mut Project,

@@ -26,6 +26,9 @@ final class CanvasNSView: NSView {
     /// The box for writing a new comment, and what it is for.
     private var commentPopover: NSPopover?
     private var commentDraft: CommentTarget?
+    /// Where each open comment's pin is, in view points, for clicks.
+    private var pins: [(id: String, center: CGPoint)] = []
+    private var threadPopover: NSPopover?
 
     // View point = document point * zoom + offset.
     private(set) var zoom: CGFloat = 1
@@ -195,6 +198,7 @@ final class CanvasNSView: NSView {
         }
         let path = CGMutablePath()
         let areas = CGMutablePath()
+        pins = []
         for c in model.comments where !c.resolved {
             let p: CGPoint
             if let id = c.node, let node = screen.node(id) {
@@ -210,6 +214,7 @@ final class CanvasNSView: NSView {
                 continue
             }
             path.addEllipse(in: CGRect(x: p.x - 6, y: p.y - 6, width: 12, height: 12))
+            pins.append((c.id, p))
         }
         commentsLayer.path = path
         commentAreasLayer.path = areas
@@ -313,6 +318,11 @@ final class CanvasNSView: NSView {
             return
         }
         let p = convert(event.locationInWindow, from: nil)
+        // A pin opens its thread, whatever the tool.
+        if let pin = pins.last(where: { hypot($0.center.x - p.x, $0.center.y - p.y) <= 9 }) {
+            openThread(pin.id)
+            return
+        }
         guard activateFrame(at: p) else {
             model?.selection = nil
             updateOverlay()
@@ -452,13 +462,29 @@ final class CanvasNSView: NSView {
         if bounds.contains(p) { toolCursor.set() }
     }
 
-    /// A speech bubble, pointing from its bottom-left corner.
+    /// A black speech bubble with a white outline, so it shows on light and
+    /// dark surfaces alike, pointing from its bottom-left corner.
     static let commentCursor: NSCursor = {
-        let config = NSImage.SymbolConfiguration(pointSize: 18, weight: .regular)
-            .applying(.init(paletteColors: [.black, .white]))
-        guard let symbol = NSImage(systemSymbolName: "text.bubble.fill", accessibilityDescription: "Comment")?
-            .withSymbolConfiguration(config) else { return .crosshair }
-        return NSCursor(image: symbol, hotSpot: NSPoint(x: 1, y: symbol.size.height - 1))
+        func symbol(_ color: NSColor) -> NSImage? {
+            NSImage(systemSymbolName: "bubble.left.fill", accessibilityDescription: "Comment")?
+                .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 18, weight: .regular)
+                    .applying(.init(paletteColors: [color])))
+        }
+        guard let body = symbol(.black), let outline = symbol(.white) else { return .crosshair }
+        let stroke: CGFloat = 1.5, pad: CGFloat = 2
+        let size = NSSize(width: body.size.width + pad * 2, height: body.size.height + pad * 2)
+        let image = NSImage(size: size, flipped: false) { _ in
+            let origin = CGPoint(x: pad, y: pad)
+            // The outline: the bubble in white, nudged all the way around.
+            for i in 0..<16 {
+                let a = CGFloat(i) / 16 * 2 * .pi
+                outline.draw(at: CGPoint(x: origin.x + cos(a) * stroke, y: origin.y + sin(a) * stroke),
+                             from: .zero, operation: .sourceOver, fraction: 1)
+            }
+            body.draw(at: origin, from: .zero, operation: .sourceOver, fraction: 1)
+            return true
+        }
+        return NSCursor(image: image, hotSpot: NSPoint(x: pad + 1, y: size.height - pad - 1))
     }()
 
     override func mouseUp(with event: NSEvent) {
@@ -580,6 +606,27 @@ final class CanvasNSView: NSView {
         let anchor = viewRect(target.rect).insetBy(dx: -2, dy: -2)
         popover.show(relativeTo: anchor, of: self, preferredEdge: .maxX)
         model.announce("\(place). Write a comment.")
+    }
+
+    /// Opens a comment's thread in a popover over its pin.
+    func openThread(_ id: String) {
+        guard let model else { return }
+        threadPopover?.close()
+        guard let pin = pins.first(where: { $0.id == id }) else {
+            // Resolved comments have no pin; the Comments tab shows them.
+            model.inspectorTab = .comments
+            return
+        }
+        let popover = NSPopover()
+        popover.behavior = .transient
+        popover.delegate = self
+        popover.contentViewController = NSHostingController(rootView: CommentThread(model: model, id: id) { [weak self] in
+            self?.threadPopover?.close()
+        })
+        threadPopover = popover
+        if let node = model.comments.first(where: { $0.id == id })?.node { model.selection = node }
+        popover.show(relativeTo: CGRect(x: pin.center.x - 7, y: pin.center.y - 7, width: 14, height: 14),
+                     of: self, preferredEdge: .maxX)
     }
 
     // MARK: Editing text in place
@@ -780,6 +827,12 @@ struct CanvasView: NSViewRepresentable {
     func updateNSView(_ view: CanvasNSView, context: Context) {
         view.model = model
         view.refreshCursor()
+        if let id = model.threadRequest {
+            DispatchQueue.main.async {
+                model.threadRequest = nil
+                view.openThread(id)
+            }
+        }
         view.obstructed = NSEdgeInsets(top: insets.top, left: insets.leading, bottom: insets.bottom, right: insets.trailing)
         if context.coordinator.fitRequest != model.fitRequest {
             context.coordinator.fitRequest = model.fitRequest
@@ -805,6 +858,7 @@ final class CanvasRef: ObservableObject {
 extension CanvasNSView: NSPopoverDelegate {
     /// However the comment box closes, the draft outline goes with it.
     func popoverDidClose(_ notification: Notification) {
+        if (notification.object as? NSPopover) === threadPopover { threadPopover = nil }
         guard (notification.object as? NSPopover) === commentPopover else { return }
         commentPopover = nil
         commentDraft = nil

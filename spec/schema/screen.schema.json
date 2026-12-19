@@ -709,11 +709,43 @@
         "resolved": {
           "description": "Done: kept for history, hidden from the open list.",
           "type": "boolean"
+        },
+        "replies": {
+          "description": "Answers in the comment's thread, oldest first.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Reply"
+          }
         }
       },
       "additionalProperties": false,
       "required": [
         "id",
+        "text"
+      ]
+    },
+    "Reply": {
+      "description": "An answer in a comment's thread.",
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "author": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "created": {
+          "description": "RFC 3339.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
         "text"
       ]
     }

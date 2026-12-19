@@ -537,6 +537,7 @@ impl Session {
                     author: req.get("author").and_then(Json::as_str).map(str::to_owned),
                     created: req.get("created").and_then(Json::as_str).map(str::to_owned),
                     resolved: false,
+                    replies: Vec::new(),
                 };
                 let mut id = String::new();
                 let mut reply = self.guarded(screen, true, |p| {
@@ -551,6 +552,17 @@ impl Session {
                 let resolved = req.get("resolved").and_then(Json::as_bool).unwrap_or(true);
                 self.guarded(screen, true, |p| {
                     edit::resolve_comment(p, screen, id, resolved).map_err(|e| e.to_string())
+                })
+            }
+            "reply_comment" => {
+                let (screen, id, text) = (s("screen")?, s("comment")?, s("text")?);
+                let reply = screens_core::model::Reply {
+                    text: text.to_owned(),
+                    author: req.get("author").and_then(Json::as_str).map(str::to_owned),
+                    created: req.get("created").and_then(Json::as_str).map(str::to_owned),
+                };
+                self.guarded(screen, true, |p| {
+                    edit::reply_comment(p, screen, id, reply).map_err(|e| e.to_string())
                 })
             }
             "remove_comment" => {

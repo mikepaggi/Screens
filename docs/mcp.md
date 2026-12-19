@@ -56,6 +56,7 @@ Agents that cannot use MCP can call the same operations through the CLI with
 | `screens_ungroup` | `screen`, `node`, `force`? | Replace a frame with its children, keeping where they are drawn. |
 | `screens_comments` | `screen`?, `all`? | Open review comments, with the layer or point each is pinned to. |
 | `screens_add_comment` | `screen`, `text`, `node`?, `x`?, `y`?, `w`?, `h`?, `author`? | Leave a comment on a layer, at a point, or on an area. |
+| `screens_reply_comment` | `screen`, `comment`, `text`, `author`? | Answer in a comment's thread. |
 | `screens_resolve_comment` | `screen`, `comment`, `resolved`? | Mark a comment done (or reopen it). |
 | `screens_create_component` | `screen`, `node`, `id`, `name`, `force`? | Turn a layer into a new component and put an instance in its place; texts become props. |
 | `screens_write_screen` | `document`, `force`? | Create or replace a whole screen from its document. |

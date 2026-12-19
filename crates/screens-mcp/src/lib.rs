@@ -188,7 +188,7 @@ pub fn tools() -> Vec<Json> {
         ),
         tool(
             "screens_comments",
-            "Review comments people left on screens, open ones only unless `all`. Each has its screen, id, text, and the layer (`node`) or point it is pinned to. Act on them, then mark each done with screens_resolve_comment.",
+            "Review comments people left on screens, open ones only unless `all`. Each has its screen, id, text, and the layer (`node`) or point it is pinned to. Each may have `replies`, its thread. Act on them, answer with screens_reply_comment, then mark each done with screens_resolve_comment.",
             json!({ "screen": { "type": "string", "description": "Only this screen" }, "all": { "type": "boolean", "description": "Include resolved comments" } }),
             &[],
             true,
@@ -207,6 +207,13 @@ pub fn tools() -> Vec<Json> {
                 "author": { "type": "string", "description": "Who is writing, e.g. the agent's name" }
             }),
             &["screen", "text"],
+            false,
+        ),
+        tool(
+            "screens_reply_comment",
+            "Answer in a comment's thread, e.g. to say what you changed or ask a question back.",
+            json!({ "screen": screen, "comment": { "type": "string" }, "text": { "type": "string" }, "author": { "type": "string", "description": "Who is writing, e.g. the agent's name" } }),
+            &["screen", "comment", "text"],
             false,
         ),
         tool(
@@ -355,6 +362,7 @@ impl Server {
             "screens_comments" => "comments",
             "screens_add_comment" => "add_comment",
             "screens_resolve_comment" => "resolve_comment",
+            "screens_reply_comment" => "reply_comment",
             "screens_create_component" => "create_component",
             "screens_write_screen" => "write_screen",
             "screens_add_breakpoint" => "add_breakpoint",

@@ -127,6 +127,8 @@ final class DocumentModel: ObservableObject {
     @Published private(set) var tokens: [TokenInfo] = []
     @Published var inspectorTab = InspectorTab.design
     @Published var tool = Tool.select
+    /// A comment whose thread should open over its pin on the canvas.
+    @Published var threadRequest: String?
     /// The layer whose name is being edited, from Rename in a menu.
     @Published var renaming: String?
     /// The layer the Create Component sheet is for.

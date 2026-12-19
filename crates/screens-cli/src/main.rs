@@ -408,6 +408,10 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                         .map(|a| format!(" by {a}"))
                         .unwrap_or_default();
                     println!("{}/{}{at}{by}{done}: {}", s.doc.id, c.id, c.text);
+                    for r in &c.replies {
+                        let by = r.author.as_deref().unwrap_or("someone");
+                        println!("    {by}: {}", r.text);
+                    }
                 }
             }
             Ok(ExitCode::SUCCESS)

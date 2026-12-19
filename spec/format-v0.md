@@ -267,7 +267,8 @@ they travel with it through git.
 
 ```json
 "comments": [
-  { "id": "c1", "node": "title", "text": "Shorter title?", "author": "Mike", "created": "2026-12-19T15:40:00Z" },
+  { "id": "c1", "node": "title", "text": "Shorter title?", "author": "Mike", "created": "2026-12-19T15:40:00Z",
+    "replies": [{ "text": "Shortened to two words", "author": "Agent" }] },
   { "id": "c2", "x": 120, "y": 640, "text": "Align these", "resolved": true },
   { "id": "c3", "x": 16, "y": 560, "w": 343, "h": 120, "text": "More room above the buttons" }
 ]
@@ -280,6 +281,7 @@ they travel with it through git.
 | `w`, `h` | With `x`, `y`: an area it is about instead of a point |
 | `text`, `author`, `created` | The note, who wrote it, and when (RFC 3339) |
 | `resolved` | Done; kept for history (default `false`) |
+| `replies` | The thread: answers, oldest first, each with `text`, `author`, `created` |
 
 A comment on a layer that no longer exists is a `comment-node` warning.
 

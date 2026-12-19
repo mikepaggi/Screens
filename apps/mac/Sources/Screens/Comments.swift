@@ -60,6 +60,13 @@ struct DocComment: Identifiable, Hashable {
     let text: String
     let author: String?
     let resolved: Bool
+    /// The thread: answers, oldest first.
+    let replies: [Reply]
+
+    struct Reply: Hashable {
+        let text: String
+        let author: String?
+    }
 
     init?(_ v: JSONValue) {
         guard let id = v["id"]?.string, let text = v["text"]?.string else { return nil }
@@ -72,6 +79,9 @@ struct DocComment: Identifiable, Hashable {
         h = v["h"]?.number
         author = v["author"]?.string
         resolved = v["resolved"]?.bool ?? false
+        replies = v["replies"]?.array?.compactMap { r in
+            r["text"]?.string.map { Reply(text: $0, author: r["author"]?.string) }
+        } ?? []
     }
 }
 
@@ -114,6 +124,16 @@ extension DocumentModel {
         }
     }
 
+    func replyToComment(_ id: String, _ text: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        commentCommand("reply_comment", id, [
+            "text": trimmed,
+            "author": NSFullUserName(),
+            "created": ISO8601DateFormatter().string(from: Date()),
+        ], done: "Reply added")
+    }
+
     func resolveComment(_ id: String, _ resolved: Bool = true) {
         commentCommand("resolve_comment", id, ["resolved": resolved], done: resolved ? "Resolved" : "Reopened")
     }
@@ -149,12 +169,13 @@ extension DocumentModel {
             } else {
                 on = ""
             }
-            return "- \(c.id)\(on): \(c.text)"
+            let thread = c.replies.map { "\n  - \($0.author ?? "Someone") replied: \($0.text)" }.joined()
+            return "- \(c.id)\(on): \(c.text)\(thread)"
         }
         return """
         Please address these review comments on the Screens screen `\(screenID ?? "")`\(screen.map { " (\($0.name))" } ?? ""). \
         Use the Screens MCP tools (screens_get_screen, then the edit tools), keep to the design system, \
-        and mark each one done with screens_resolve_comment.
+        answer in each thread with screens_reply_comment, and mark each one done with screens_resolve_comment.
 
         \(lines.joined(separator: "\n"))
         """
@@ -204,7 +225,8 @@ struct CommentsSection: View {
         HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(c.text).foregroundStyle(c.resolved ? .secondary : .primary)
-                Text([c.node.map { model.reply?.screen.node($0)?.displayName ?? $0 } ?? (c.w != nil ? "Area" : nil), c.author]
+                Text([c.node.map { model.reply?.screen.node($0)?.displayName ?? $0 } ?? (c.w != nil ? "Area" : nil), c.author,
+                      c.replies.isEmpty ? nil : c.replies.count == 1 ? "1 reply" : "\(c.replies.count) replies"]
                     .compactMap { $0 }.joined(separator: " · "))
                     .font(.caption).foregroundStyle(.secondary)
             }
@@ -225,6 +247,86 @@ struct CommentsSection: View {
                 .accessibilityLabel("Delete")
         }
         .contentShape(.rect)
-        .onTapGesture { if let node = c.node { model.selection = node } }
+        .onTapGesture { model.threadRequest = c.id }
+        .accessibilityAction(named: "Open thread") { model.threadRequest = c.id }
+    }
+}
+
+/// A comment's thread, in a popover over its pin: the comment, its replies,
+/// a field to reply, and Resolve.
+struct CommentThread: View {
+    @ObservedObject var model: DocumentModel
+    let id: String
+    let close: () -> Void
+    @State private var draft = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        if let c = model.comments.first(where: { $0.id == id }) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text(c.resolved ? "Resolved" : "Comment").font(.headline)
+                    Spacer()
+                    Button {
+                        model.resolveComment(c.id, !c.resolved)
+                        if !c.resolved { close() }
+                    } label: {
+                        Image(systemName: c.resolved ? "arrow.uturn.backward.circle" : "checkmark.circle")
+                    }
+                    .buttonStyle(.borderless)
+                    .help(c.resolved ? "Reopen" : "Resolve")
+                    .accessibilityLabel(c.resolved ? "Reopen" : "Resolve")
+                    Button(role: .destructive) {
+                        model.removeComment(c.id)
+                        close()
+                    } label: { Image(systemName: "trash") }
+                        .buttonStyle(.borderless)
+                        .help("Delete thread")
+                        .accessibilityLabel("Delete thread")
+                }
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 10) {
+                        message(c.author, c.text)
+                        ForEach(Array(c.replies.enumerated()), id: \.offset) { _, r in
+                            Divider()
+                            message(r.author, r.text)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(maxHeight: 260)
+                .fixedSize(horizontal: false, vertical: true)
+                TextField("Reply", text: $draft, prompt: Text("Reply"), axis: .vertical)
+                    .lineLimit(1...6)
+                    .textFieldStyle(.roundedBorder)
+                    .focused($focused)
+                    .onSubmit(send)
+                    .accessibilityLabel("Reply to comment")
+                HStack {
+                    Spacer()
+                    Button("Reply", action: send)
+                        .keyboardShortcut(.return, modifiers: .command)
+                        .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+            .padding(12)
+            .frame(width: 300)
+            .onAppear { focused = true }
+        } else {
+            Text("This comment was deleted.").padding(12)
+        }
+    }
+
+    private func message(_ author: String?, _ text: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(author ?? "Someone").font(.callout.weight(.semibold))
+            Text(text).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func send() {
+        model.replyToComment(id, draft)
+        draft = ""
     }
 }

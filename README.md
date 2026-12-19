@@ -60,7 +60,8 @@ apps/mac/build.sh run path/to/my.screens
   canvas to place a layer, or press Return to place it without a pointer.
   New layers start with tokens from the design system.
 - Comments (C): click to drop a pin or drag over an area to leave a review note;
-  areas show with a dashed outline and open comments as yellow pins. The
+  areas show with a dashed outline and open comments as yellow pins. Click a
+  pin to open its thread, reply, or resolve it. The
   inspector's Comments tab lists the open ones, resolves them, and copies
   them as a request for an agent.
 - Delete removes the selection; Cmd-Z and Shift-Cmd-Z undo and redo.

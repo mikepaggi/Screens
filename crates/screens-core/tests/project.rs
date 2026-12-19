@@ -463,6 +463,7 @@ fn comments_live_in_the_screen_and_never_change_it() {
         author: Some("Mike".into()),
         created: None,
         resolved: false,
+        replies: Vec::new(),
     };
     let a = add_comment(
         &mut project,
@@ -486,6 +487,15 @@ fn comments_live_in_the_screen_and_never_change_it() {
     assert!(add_comment(&mut project, "home", area(Some(-1.0), Some(5.0))).is_err());
     let c = add_comment(&mut project, "home", area(Some(343.0), Some(120.0))).unwrap();
     remove_comment(&mut project, "home", &c).unwrap();
+    // Replies go on the comment's thread, in order.
+    let reply = |text: &str| screens_core::model::Reply {
+        text: text.into(),
+        author: Some("Agent".into()),
+        created: None,
+    };
+    screens_core::edit::reply_comment(&mut project, "home", "c1", reply("Shortened it")).unwrap();
+    assert!(screens_core::edit::reply_comment(&mut project, "home", "c1", reply(" ")).is_err());
+    assert!(screens_core::edit::reply_comment(&mut project, "home", "c9", reply("x")).is_err());
     resolve_comment(&mut project, "home", "c1", true).unwrap();
     remove_comment(&mut project, "home", "c2").unwrap();
 
@@ -493,6 +503,8 @@ fn comments_live_in_the_screen_and_never_change_it() {
     let comments = &reopened.screens["home"].doc.comments;
     assert_eq!(comments.len(), 1);
     assert!(comments[0].resolved);
+    assert_eq!(comments[0].replies.len(), 1);
+    assert_eq!(comments[0].replies[0].text, "Shortened it");
     // Comments add no diagnostics while their layer exists.
     assert_eq!(validate_screen(&reopened, "home"), before);
 }
