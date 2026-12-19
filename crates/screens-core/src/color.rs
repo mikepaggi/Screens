@@ -1,8 +1,14 @@
-//! sRGB colors, hex parsing and WCAG contrast math.
+//! Colors, hex parsing and WCAG contrast math.
+//!
+//! [`Color`] is sRGB, but channels may go below 0 or above 1 ("extended
+//! sRGB", as Apple and Skia use it) so Display P3 and other wide-gamut colors
+//! survive until they are drawn. See [`crate::colorspace`] for other spaces.
 
+use crate::colorspace::{SpaceColor, srgb_to_linear};
 use std::fmt;
 
-/// A non-premultiplied sRGB color with channels in 0.0..=1.0.
+/// A non-premultiplied sRGB color. Channels are 0.0..=1.0 inside the sRGB
+/// gamut and may fall outside it for wide-gamut colors; alpha is always 0..=1.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Color {
     pub r: f32,
@@ -64,18 +70,21 @@ impl Color {
         }
     }
 
+    /// Parses any CSS Color 4 color (hex, `rgb()`, `hsl()`, `oklch()`,
+    /// `color(display-p3 …)`…). See [`SpaceColor::parse_css`].
+    pub fn parse(s: &str) -> Option<Color> {
+        SpaceColor::parse_css(s).map(|c| c.to_color())
+    }
+
+    /// `#rrggbb` (or `#rrggbbaa`). Colors outside sRGB are gamut-mapped first,
+    /// as browsers do, so the hex is the closest sRGB match.
     pub fn to_hex(&self) -> String {
+        let m = self.to_srgb_gamut();
         let c = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
         if self.a >= 1.0 {
-            format!("#{:02x}{:02x}{:02x}", c(self.r), c(self.g), c(self.b))
+            format!("#{:02x}{:02x}{:02x}", c(m.r), c(m.g), c(m.b))
         } else {
-            format!(
-                "#{:02x}{:02x}{:02x}{:02x}",
-                c(self.r),
-                c(self.g),
-                c(self.b),
-                c(self.a)
-            )
+            format!("#{:02x}{:02x}{:02x}{:02x}", c(m.r), c(m.g), c(m.b), c(m.a))
         }
     }
 
@@ -101,17 +110,13 @@ impl Color {
         }
     }
 
-    /// WCAG 2.x relative luminance of the color, ignoring alpha.
+    /// WCAG 2.x relative luminance of the color, ignoring alpha. This is CIE
+    /// Y, so it holds for wide-gamut colors too, whatever space they were
+    /// authored in.
     pub fn relative_luminance(&self) -> f64 {
-        let lin = |v: f32| {
-            let v = v as f64;
-            if v <= 0.04045 {
-                v / 12.92
-            } else {
-                ((v + 0.055) / 1.055).powf(2.4)
-            }
-        };
-        0.2126 * lin(self.r) + 0.7152 * lin(self.g) + 0.0722 * lin(self.b)
+        let lin = |v: f32| srgb_to_linear(v as f64);
+        let y = 0.2126 * lin(self.r) + 0.7152 * lin(self.g) + 0.0722 * lin(self.b);
+        y.clamp(0.0, 1.0)
     }
 }
 
@@ -159,5 +164,25 @@ mod tests {
         let grey = Color::parse_hex("#767676").unwrap();
         let ratio = contrast_ratio(grey, Color::WHITE);
         assert!(ratio > 4.5 && ratio < 4.6, "{ratio}");
+    }
+
+    #[test]
+    fn contrast_works_in_any_format() {
+        // The same grey written four ways gives the same ratio.
+        let hex = contrast_ratio(Color::parse("#767676").unwrap(), Color::WHITE);
+        for s in [
+            "rgb(118 118 118)",
+            "oklch(0.5658 0 0)",
+            "color(display-p3 0.4627 0.4627 0.4627)",
+            "hsl(0 0% 46.27%)",
+        ] {
+            let r = contrast_ratio(Color::parse(s).unwrap(), Color::WHITE);
+            assert!((r - hex).abs() < 0.02, "{s}: {r} vs {hex}");
+        }
+        // Wide-gamut colors use their true luminance, not a clipped one.
+        let p3_green = Color::parse("color(display-p3 0 1 0)").unwrap();
+        let y = p3_green.relative_luminance();
+        assert!((y - 0.6917).abs() < 1e-3, "{y}");
+        assert!(contrast_ratio(Color::BLACK, p3_green) > 14.0);
     }
 }

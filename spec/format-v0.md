@@ -58,7 +58,12 @@ Any color or size can be a literal or a token reference in braces:
 "x": 24
 ```
 
-- Colors: `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`, or a token.
+- Colors: a token, or any [CSS Color 4](https://www.w3.org/TR/css-color-4/)
+  color: hex (`#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`), `rgb()`, `hsl()`,
+  `hwb()`, `lab()`, `lch()`, `oklab()`, `oklch()` or
+  `color(<space> r g b / alpha)` with `srgb`, `srgb-linear`, `display-p3`,
+  `a98-rgb`, `prophoto-rgb`, `rec2020`, `xyz`, `xyz-d50` or `xyz-d65`.
+  `none` components count as 0.
 - Numbers: plain numbers in points, or a token.
 - `x`, `y`, `width`, `height` are layout geometry and may always be literal.
   Every other value (fills, strokes, radii, font sizes) should be a token, and
@@ -72,12 +77,36 @@ references, and these types:
 
 | `$type` | Accepted `$value` |
 | --- | --- |
-| `color` | `{ "colorSpace": "srgb", "components": [r, g, b], "alpha"?, "hex"? }` or a hex string. Other color spaces need `hex` |
+| `color` | `{ "colorSpace", "components": [c1, c2, c3], "alpha"?, "hex"? }` in any DTCG color space (below), or a CSS color string |
 | `dimension` | `{ "value": 16, "unit": "px" \| "rem" }` (rem = 16pt) or a number |
 | `number` | number |
 | `fontFamily` | string or list (first entry is used) |
 | `fontWeight` | 1–1000 or a DTCG name (`bold`, `semi-bold`…) |
 | `typography` | `{ fontFamily, fontSize, fontWeight, lineHeight }`, parts may be aliases |
+
+#### Colors
+
+Color tokens may use any space of the
+[DTCG 2025.10 color module](https://www.designtokens.org/tr/2025.10/color/):
+`srgb`, `srgb-linear`, `hsl`, `hwb`, `lab`, `lch`, `oklab`, `oklch`,
+`display-p3`, `a98-rgb`, `prophoto-rgb`, `rec2020`, `xyz-d65`, `xyz-d50`.
+Components use the DTCG ranges (OKLCH lightness 0–1, HSL saturation 0–100…)
+and may be `"none"`. A `hex` fallback is optional, and only used for a color
+space Screens does not know.
+
+```json
+"brand": { "$type": "color", "$value": {
+  "colorSpace": "oklch", "components": [0.62, 0.19, 260], "hex": "#3d7bf5"
+} }
+```
+
+Conversions follow CSS Color 4. Colors are kept at full gamut until they are
+drawn: the Mac canvas draws in Display P3, and sRGB outputs (PNG renders, the
+`hex` the CLI and MCP report) gamut-map colors outside sRGB the way browsers
+do. WCAG contrast uses each color's true luminance, whatever its format.
+`screens tokens list` marks colors outside sRGB, and `screens tokens import`
+keeps a CSS color in the space it was written in (Tailwind v4's OKLCH palette
+stays OKLCH), adding a `hex` fallback.
 
 Not yet in v0: themes/modes (DTCG resolver module), shadows, gradients,
 borders, transitions.

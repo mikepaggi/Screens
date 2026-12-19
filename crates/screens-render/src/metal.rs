@@ -5,7 +5,7 @@ use crate::{SkiaRasterRenderer, c4};
 use screens_core::Color;
 use screens_core::display::DisplayList;
 use skia_safe::gpu::{self, DirectContext, SurfaceOrigin, backend_render_targets, mtl};
-use skia_safe::{ColorType, Paint, RRect, Rect};
+use skia_safe::{ColorSpace, ColorType, Paint, RRect, Rect, named_gamut, named_transfer_fn};
 use std::ffi::c_void;
 use std::path::Path;
 
@@ -38,7 +38,8 @@ impl MetalRenderer {
     /// document points, into `texture`.
     ///
     /// # Safety
-    /// `texture` must be a valid `id<MTLTexture>` in BGRA8 format of the given size.
+    /// `texture` must be a valid `id<MTLTexture>` in BGRA8 format of the given
+    /// size, from a layer whose `colorspace` is Display P3.
     #[allow(clippy::too_many_arguments)]
     pub unsafe fn draw(
         &mut self,
@@ -58,7 +59,8 @@ impl MetalRenderer {
             &target,
             SurfaceOrigin::TopLeft,
             ColorType::BGRA8888,
-            None,
+            // The layer is tagged Display P3, so wide-gamut colors show as authored.
+            ColorSpace::new_rgb(&named_transfer_fn::SRGB, &named_gamut::DISPLAY_P3),
             None,
         ) else {
             return false;

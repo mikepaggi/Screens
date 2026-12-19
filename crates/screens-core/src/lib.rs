@@ -6,6 +6,7 @@
 pub mod a11y;
 pub mod breakpoints;
 pub mod color;
+pub mod colorspace;
 pub mod diagnostic;
 pub mod display;
 pub mod edit;
@@ -17,6 +18,7 @@ pub mod tokens;
 pub mod validate;
 
 pub use color::Color;
+pub use colorspace::{ColorSpace, SpaceColor};
 pub use diagnostic::Diagnostic;
 pub use model::*;
 pub use project::Project;

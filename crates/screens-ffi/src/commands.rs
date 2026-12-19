@@ -401,12 +401,20 @@ impl Session {
                     .keys()
                     .map(|path| {
                         let kind = t.kind_of(path).ok().flatten();
+                        let color = match kind.as_deref() {
+                            Some("color") => t.space_color(path).ok(),
+                            _ => None,
+                        };
                         let value = match kind.as_deref() {
-                            Some("color") => t.color(path).ok().map(|c| json!(c.to_hex())),
+                            Some("color") => color.map(|c| json!(c.to_color().to_hex())),
                             Some("dimension") => t.dimension(path).ok().map(|v| json!(v)),
                             _ => None,
                         };
-                        json!({ "path": path, "type": kind, "value": value })
+                        let mut row = json!({ "path": path, "type": kind, "value": value });
+                        if let Some(c) = &color {
+                            row["color"] = color_info(c);
+                        }
+                        row
                     })
                     .collect();
                 Ok(json!({ "tokens": rows }))
@@ -490,4 +498,25 @@ fn fingerprint(root: &Path) -> u64 {
     entries.sort();
     entries.hash(&mut h);
     h.finish()
+}
+
+/// What the token picker needs to show a color in any format: the authored
+/// CSS, the same color in each format the picker offers, Display P3
+/// components for an accurate swatch, and whether it fits in sRGB.
+fn color_info(c: &screens_core::SpaceColor) -> Json {
+    use screens_core::ColorSpace;
+    let srgb = c.to_color();
+    let p3 = c.convert(ColorSpace::DisplayP3).components;
+    json!({
+        "css": c.to_css(),
+        "space": c.space.id(),
+        "inSrgb": c.in_gamut(ColorSpace::Srgb),
+        "displayP3": [p3[0], p3[1], p3[2], c.alpha],
+        "formats": {
+            "hex": srgb.to_hex(),
+            "oklch": c.convert(ColorSpace::Oklch).to_css(),
+            "displayP3": c.convert(ColorSpace::DisplayP3).to_css(),
+            "hsl": screens_core::SpaceColor::from_color(srgb.to_srgb_gamut(), ColorSpace::Hsl).to_css(),
+        },
+    })
 }

@@ -166,6 +166,28 @@ fn contrast_accounts_for_the_shape_behind_text() {
 }
 
 #[test]
+fn contrast_checks_raw_colors_in_modern_formats() {
+    // Near-white OKLCH text fails on the white page; near-black P3 text passes.
+    for (color, fails) in [
+        ("oklch(0.95 0.02 250)", true),
+        ("color(display-p3 0.1 0.1 0.15)", false),
+        ("hsl(0 0% 20%)", false),
+    ] {
+        let (_d, root) = starter_with(|doc| {
+            child(doc, "title")["style"]["color"] = json!(color);
+        });
+        let diags = validate_screen(&Project::open(&root).unwrap(), "home");
+        let errors = codes(&diags, Severity::Error);
+        assert!(!errors.contains(&"bad-value".into()), "{color}: {diags:#?}");
+        assert_eq!(
+            errors.contains(&"a11y-contrast".into()),
+            fails,
+            "{color}: {diags:#?}"
+        );
+    }
+}
+
+#[test]
 fn images_need_a_label_or_hidden() {
     let (_d, root) = starter_with(|doc| {
         doc["children"].as_array_mut().unwrap().push(json!({

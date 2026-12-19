@@ -173,19 +173,51 @@ enum JSONValue: Decodable, Equatable {
     var array: [JSONValue]? { if case .array(let a) = self { a } else { nil } }
 }
 
+/// How a color token reads in each format, as the core reports it.
+struct ColorInfo: Decodable, Hashable {
+    /// The color as authored, such as `oklch(0.62 0.19 260)`.
+    let css: String
+    /// The DTCG color space it was authored in.
+    let space: String
+    /// False when the color is wider than sRGB, so sRGB screens show it gamut-mapped.
+    let inSrgb: Bool
+    /// Display P3 red, green, blue and alpha, for an accurate swatch.
+    let displayP3: [Double]
+    /// The same color as text in each `ColorFormat`, keyed by its raw value.
+    let formats: [String: String]
+}
+
+/// The formats the token picker can show colors in.
+enum ColorFormat: String, CaseIterable, Identifiable {
+    case authored, hex, oklch, displayP3, hsl
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .authored: "As Authored"
+        case .hex: "Hex"
+        case .oklch: "OKLCH"
+        case .displayP3: "Display P3"
+        case .hsl: "HSL"
+        }
+    }
+}
+
 struct TokenInfo: Decodable, Identifiable, Hashable {
     let path: String
     let type: String?
-    /// Resolved hex for colors.
+    /// Resolved hex for colors (gamut-mapped into sRGB when wider).
     let hex: String?
     /// Resolved points for dimensions.
     let points: Double?
+    /// Formats and gamut for colors.
+    let color: ColorInfo?
 
     var id: String { path }
     var reference: String { "{\(path)}" }
     var group: String { path.split(separator: ".").dropLast().joined(separator: ".") }
 
-    private enum Keys: String, CodingKey { case path, type, value }
+    private enum Keys: String, CodingKey { case path, type, value, color }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Keys.self)
         path = try c.decode(String.self, forKey: .path)
@@ -193,10 +225,23 @@ struct TokenInfo: Decodable, Identifiable, Hashable {
         let value = try c.decodeIfPresent(JSONValue.self, forKey: .value)
         hex = value?.string
         points = value?.number
+        color = try c.decodeIfPresent(ColorInfo.self, forKey: .color)
     }
 
     /// What the token resolves to, for showing beside its name.
-    var detail: String? { hex ?? points.map { "\(formatted($0)) pt" } }
+    var detail: String? { detail(in: .authored) }
+
+    /// What the token resolves to, with colors written in `format`.
+    func detail(in format: ColorFormat) -> String? {
+        if let color {
+            if format == .authored { return color.css }
+            return color.formats[format.rawValue] ?? hex
+        }
+        return hex ?? points.map { "\(formatted($0)) pt" }
+    }
+
+    /// Whether the token is a color outside sRGB.
+    var isWideGamut: Bool { color.map { !$0.inSrgb } ?? false }
 }
 
 struct TokensReply: Decodable { let tokens: [TokenInfo] }

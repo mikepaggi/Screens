@@ -3,6 +3,7 @@
 //! as-is; CSS custom properties are converted.
 
 use crate::color::Color;
+use crate::colorspace::{ColorSpace, SpaceColor};
 use crate::project::to_canonical_json;
 use crate::tokens::TokenSet;
 use serde_json::{Map, Value as Json, json};
@@ -80,8 +81,8 @@ pub fn css_to_dtcg(css: &str) -> (Json, Vec<String>) {
             .and_then(|v| v.strip_suffix(')'))
         {
             json!({ "$value": format!("{{{}}}", alias.split('-').filter(|s| !s.is_empty()).collect::<Vec<_>>().join(".")) })
-        } else if let Some(c) = Color::parse_hex(value) {
-            json!({ "$type": "color", "$value": dtcg_color(c) })
+        } else if let Some(c) = SpaceColor::parse_css(value) {
+            json!({ "$type": "color", "$value": dtcg_space_color(&c) })
         } else if let Some(px) = value
             .strip_suffix("px")
             .and_then(|v| v.trim().parse::<f64>().ok())
@@ -103,6 +104,26 @@ pub fn css_to_dtcg(css: &str) -> (Json, Vec<String>) {
         }
     }
     (Json::Object(root), skipped)
+}
+
+/// A DTCG color value in the space it was written in, with the sRGB `hex`
+/// fallback the spec allows (gamut-mapped when the color is wider than sRGB).
+pub fn dtcg_space_color(c: &SpaceColor) -> Json {
+    if c.space == ColorSpace::Srgb {
+        return dtcg_color(c.to_color());
+    }
+    let r = |v: f64| (v * 100000.0).round() / 100000.0;
+    let hex = Color {
+        a: 1.0,
+        ..c.to_color()
+    }
+    .to_hex();
+    let mut obj =
+        json!({ "colorSpace": c.space.id(), "components": c.components.map(r), "hex": hex });
+    if c.alpha < 1.0 {
+        obj["alpha"] = json!(r(c.alpha));
+    }
+    obj
 }
 
 pub fn dtcg_color(c: Color) -> Json {
@@ -161,6 +182,30 @@ mod tests {
         assert_eq!(set.color("color.text").unwrap().to_hex(), "#0055ff");
         assert_eq!(set.dimension("space.md").unwrap(), 16.0);
         assert_eq!(skipped.len(), 1, "{skipped:?}");
+    }
+
+    #[test]
+    fn modern_css_colors_keep_their_space() {
+        // Tailwind v4 writes its palette in OKLCH.
+        let (doc, skipped) = css_to_dtcg(
+            "@theme { --color-red-500: oklch(63.7% 0.237 25.331); --color-p3: color(display-p3 1 0 0 / 50%); --color-rgb: rgb(0 85 255); }",
+        );
+        assert!(skipped.is_empty(), "{skipped:?}");
+        let red = &doc["color"]["red"]["500"]["$value"];
+        assert_eq!(red["colorSpace"], "oklch");
+        assert_eq!(red["components"], json!([0.637, 0.237, 25.331]));
+        assert_eq!(red["hex"], "#fb2c36");
+        let p3 = &doc["color"]["p3"]["$value"];
+        assert_eq!(p3["colorSpace"], "display-p3");
+        assert_eq!(p3["alpha"], 0.5);
+        assert_eq!(doc["color"]["rgb"]["$value"]["hex"], "#0055ff");
+        let mut set = TokenSet::default();
+        set.add_document(&doc, Path::new("tw.css")).unwrap();
+        assert!(
+            !set.space_color("color.p3")
+                .unwrap()
+                .in_gamut(ColorSpace::Srgb)
+        );
     }
 
     #[test]
