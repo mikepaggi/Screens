@@ -40,6 +40,26 @@ jobs:
             '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' \
             | cargo run -q -p screens-cli -- mcp -C examples/starter.screens | tee mcp.out
           grep -q '"screens_render"' mcp.out
+      - name: Performance budgets
+        run: |
+          cargo build -q --release -p screens-cli
+          ./target/release/screens --json bench --budget bench/budgets.json | tee bench.json
+          {
+            echo "### Core benchmark (20 screens x 200 layers + starter, median of 5)"
+            echo
+            echo "| Stage | ms | Budget |"
+            echo "| --- | --- | --- |"
+            for s in load layout validate render; do
+              echo "| $s | $(jq ".results.${s}_ms | . * 10 | round / 10" bench.json) | $(jq ".${s}_ms" bench/budgets.json) |"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+          test "$(jq '.overBudget | length' bench.json)" = 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bench
+          path: bench.json
+          if-no-files-found: ignore
 
   mac:
     name: Mac app (macOS)
