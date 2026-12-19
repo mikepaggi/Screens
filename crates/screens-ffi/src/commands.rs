@@ -24,6 +24,22 @@ struct Change {
 
 const MAX_UNDO: usize = 200;
 
+/// Commands that leave a preview in place: reads, and the polling for
+/// outside changes (which drops the preview itself when there is one).
+const PREVIEW_KEEPS: &[&str] = &[
+    "preview",
+    "project",
+    "screen",
+    "validate",
+    "a11y",
+    "hit",
+    "board",
+    "breakpoints",
+    "tokens",
+    "render",
+    "reload_if_changed",
+];
+
 /// Space between frames when every breakpoint is shown at once, in points.
 pub const BOARD_GAP: f64 = 120.0;
 
@@ -49,6 +65,9 @@ pub struct Session {
     rejected: Vec<Diagnostic>,
     undo: Vec<Change>,
     redo: Vec<Change>,
+    /// A change shown on the canvas while a person is still typing or
+    /// dragging, not yet written. Any write, undo or outside change drops it.
+    preview: Option<Project>,
 }
 
 impl Session {
@@ -62,27 +81,55 @@ impl Session {
             rejected: Vec::new(),
             undo: Vec::new(),
             redo: Vec::new(),
+            preview: None,
         })
     }
 
-    /// A screen resolved at a breakpoint, or its base design for `None`.
+    /// The project as shown: with the edit being previewed, if there is one.
+    pub fn shown(&self) -> &Project {
+        self.preview.as_ref().unwrap_or(&self.project)
+    }
+
+    /// A screen resolved at a breakpoint, or its base design for `None`, as
+    /// shown.
     pub fn resolve(
         &self,
         screen: &str,
         breakpoint: Option<&str>,
     ) -> Result<(ResolvedScreen, Vec<screens_core::Diagnostic>), String> {
-        resolve_screen_at(&self.project, screen, breakpoint, &self.fonts).map_err(|e| e.to_string())
+        resolve_screen_at(self.shown(), screen, breakpoint, &self.fonts).map_err(|e| e.to_string())
+    }
+
+    /// Everything the canvas and inspector need to show one screen, as shown.
+    fn screen_reply(&self, id: &str, bp: Option<&str>) -> Result<Json, String> {
+        let (resolved, _) = self.resolve(id, bp)?;
+        // At a breakpoint, the document shows every field as it is
+        // there, so inspectors show the values a person sees.
+        let (at, _) = screen_at(self.shown(), id, bp).map_err(|e| e.to_string())?;
+        let overrides = bp
+            .and_then(|b| at.screen.breakpoints.get(b))
+            .map(|e| json!(e.overrides))
+            .unwrap_or(json!({}));
+        let diagnostics = validate_screen_with(self.shown(), id, &self.fonts);
+        Ok(json!({
+            "screen": resolved,
+            "document": at.screen,
+            "breakpoint": at.breakpoint,
+            "overrides": overrides,
+            "readingOrder": accessibility_tree(&resolved),
+            "diagnostics": diagnostics,
+        }))
     }
 
     /// Every layout of a screen side by side, base design first, then its
     /// breakpoints narrowest first, top-aligned with a gap between them.
     pub fn board(&self, screen: &str) -> Result<Vec<(BoardFrame, ResolvedScreen)>, String> {
         let doc = &self
-            .project
+            .shown()
             .screen(screen)
             .ok_or_else(|| format!("screen `{screen}` does not exist"))?
             .doc;
-        let (system, _) = system_breakpoints(&self.project);
+        let (system, _) = system_breakpoints(self.shown());
         let mut names: Vec<(Option<&str>, Option<f64>)> = vec![(None, None)];
         names.extend(
             system
@@ -217,6 +264,12 @@ impl Session {
 
     pub fn handle(&mut self, request: &Json) -> Json {
         self.rejected.clear();
+        // Reads keep showing the preview; anything else ends it first, so
+        // writes and undo always start from what is on disk.
+        let cmd = request.get("cmd").and_then(Json::as_str).unwrap_or("");
+        if !PREVIEW_KEEPS.contains(&cmd) {
+            self.preview = None;
+        }
         match self.dispatch(request) {
             Ok(mut reply) => {
                 if let Some(obj) = reply.as_object_mut() {
@@ -273,28 +326,22 @@ impl Session {
                 )
             }
             // Everything the canvas needs to show one screen.
-            "screen" => {
-                let id = s("screen")?;
-                let (resolved, _) = self.resolve(id, bp)?;
-                // At a breakpoint, the document shows every field as it is
-                // there, so inspectors show the values a person sees.
-                let (at, _) = screen_at(&self.project, id, bp).map_err(|e| e.to_string())?;
-                let overrides = bp
-                    .and_then(|b| at.screen.breakpoints.get(b))
-                    .map(|e| json!(e.overrides))
-                    .unwrap_or(json!({}));
-                let diagnostics = validate_screen_with(&self.project, id, &self.fonts);
-                Ok(json!({
-                    "screen": resolved,
-                    "document": at.screen,
-                    "breakpoint": at.breakpoint,
-                    "overrides": overrides,
-                    "readingOrder": accessibility_tree(&resolved),
-                    "diagnostics": diagnostics,
-                }))
+            "screen" => self.screen_reply(s("screen")?, bp),
+            // Shows a `set` without writing it, and replies like `screen`.
+            // Each preview replaces the last one; `set` writes the final
+            // value as one undo step, and `end_preview` drops it.
+            "preview" => {
+                let value = req.get("value").cloned().unwrap_or(Json::Null);
+                let (screen, node, field) = (s("screen")?, s("node")?, s("field")?);
+                let mut draft = self.project.detached();
+                edit::set_field_at(&mut draft, screen, node, field, value, bp)
+                    .map_err(|e| e.to_string())?;
+                self.preview = Some(draft);
+                self.screen_reply(screen, bp)
             }
+            "end_preview" => Ok(json!({})),
             "validate" => {
-                Ok(json!({ "diagnostics": validate_project_with(&self.project, &self.fonts) }))
+                Ok(json!({ "diagnostics": validate_project_with(self.shown(), &self.fonts) }))
             }
             "a11y" => {
                 let (resolved, _) = self.resolve(s("screen")?, bp)?;
@@ -424,6 +471,7 @@ impl Session {
                 let now = fingerprint(&self.project.root);
                 let changed = now != self.fingerprint;
                 if changed {
+                    self.preview = None;
                     self.reload()?;
                 }
                 Ok(json!({ "changed": changed }))

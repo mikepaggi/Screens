@@ -45,6 +45,8 @@ pub struct Project {
     pub screens: BTreeMap<String, Loaded<Screen>>,
     /// Problems found while reading files that did not stop the load.
     pub load_diagnostics: Vec<Diagnostic>,
+    /// Edits stay in memory and are never written, for previews.
+    detached: bool,
 }
 
 impl Project {
@@ -97,6 +99,7 @@ impl Project {
             components,
             screens,
             load_diagnostics: diags,
+            detached: false,
         })
     }
 
@@ -104,11 +107,24 @@ impl Project {
         self.screens.get(id)
     }
 
-    /// Writes a screen to `screens/<id>.json` in canonical form.
+    /// A copy whose edits stay in memory, so an app can show a change while
+    /// a person is still making it and write it once when they are done.
+    pub fn detached(&self) -> Project {
+        Project {
+            detached: true,
+            ..self.clone()
+        }
+    }
+
+    /// Writes a screen to `screens/<id>.json` in canonical form. A detached
+    /// project writes nothing and returns the path it would have written.
     pub fn save_screen(&self, screen: &Screen) -> Result<PathBuf, ProjectError> {
         let dir = self.root.join("screens");
-        std::fs::create_dir_all(&dir)?;
         let path = dir.join(format!("{}.json", screen.id));
+        if self.detached {
+            return Ok(path);
+        }
+        std::fs::create_dir_all(&dir)?;
         std::fs::write(&path, to_canonical_json(screen))?;
         Ok(path)
     }

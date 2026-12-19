@@ -103,11 +103,15 @@ struct TokenPicker: View {
     var preferred: [String] = []
     let current: JSONValue?
     let tokens: [TokenInfo]
+    /// Shows a token on the canvas while the pointer is over it in the list;
+    /// `nil` ends the preview. Choosing still saves, as one undo step.
+    var preview: ((String?) -> Void)?
     let choose: (String?) -> Void
 
     @State private var open = false
     @State private var query = ""
     @AppStorage("colorFormat") private var format: ColorFormat = .authored
+    @State private var previewing = false
 
     private var selected: TokenInfo? {
         current?.string.flatMap { ref in tokens.first { $0.reference == ref } }
@@ -162,14 +166,16 @@ struct TokenPicker: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
                     if current != nil {
-                        row(selected: false) { pick(nil) } label: { Text("None") }
+                        row(selected: false, reference: nil) { pick(nil) } label: { Text("None") }
                     }
                     ForEach(TokenGroup.make(matching, preferred: preferred)) { group in
                         Text(group.name).font(.caption).foregroundStyle(.secondary)
                             .padding(.horizontal, 8).padding(.top, 8)
                             .accessibilityAddTraits(.isHeader)
                         ForEach(group.tokens) { token in
-                            row(selected: token == selected) { pick(token.reference) } label: { TokenLabel(token: token) }
+                            row(selected: token == selected, reference: token.reference) { pick(token.reference) } label: {
+                                TokenLabel(token: token)
+                            }
                         }
                     }
                     if matching.isEmpty {
@@ -181,10 +187,15 @@ struct TokenPicker: View {
             }
         }
         .frame(width: 320, height: 340)
-        .onDisappear { query = "" }
+        .onHover { inside in if !inside { endPreview() } }
+        .onDisappear {
+            query = ""
+            endPreview()
+        }
     }
 
-    private func row(selected: Bool, action: @escaping () -> Void, @ViewBuilder label: () -> some View) -> some View {
+    private func row(selected: Bool, reference: String?, action: @escaping () -> Void,
+                     @ViewBuilder label: () -> some View) -> some View {
         Button(action: action) {
             HStack(spacing: 6) {
                 Image(systemName: "checkmark").font(.caption).opacity(selected ? 1 : 0).accessibilityHidden(true)
@@ -198,10 +209,23 @@ struct TokenPicker: View {
         .buttonStyle(.borderless)
         .foregroundStyle(.primary)
         .accessibilityAddTraits(selected ? .isSelected : [])
+        .onHover { inside in
+            guard inside, let preview else { return }
+            previewing = true
+            preview(reference)
+        }
     }
 
     private func pick(_ reference: String?) {
         open = false
+        // The write replaces the preview.
+        previewing = false
         choose(reference)
+    }
+
+    private func endPreview() {
+        guard previewing else { return }
+        previewing = false
+        preview?(nil)
     }
 }

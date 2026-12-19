@@ -1,0 +1,160 @@
+# Contributing to Screens
+
+Thanks for helping. Screens is a local, canvas-first design tool built around
+an open file format, with a Rust core shared by a native Mac app, a CLI and an
+MCP server. Everything in this repository is open source under
+[MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE).
+
+By taking part you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md).
+
+## Where things are
+
+Start with the [architecture overview](docs/architecture.md). The other
+references:
+
+| Doc | What it covers |
+| --- | --- |
+| [docs/building.md](docs/building.md) | Building and testing on macOS, Linux and Windows |
+| [docs/architecture.md](docs/architecture.md) | How the crates and the Mac app fit together |
+| [spec/format-v0.md](spec/format-v0.md) | The file format, the source of truth for every file kind |
+| [docs/cli.md](docs/cli.md) | Every `screens` command, its flags and exit codes |
+| [docs/mcp.md](docs/mcp.md) | The MCP server and each tool's parameters |
+| [docs/design/](docs/design/) | Design references for the Mac app |
+
+## Ways to help
+
+- **Report a bug or ask for a feature** with the
+  [issue forms](https://github.com/mikepaggi/screens/issues/new/choose).
+  Search the open issues first.
+- **Pick up an issue.** Comment on it to say you are taking it, so two people
+  don't do the same work. Issues labelled
+  [good first issue](https://github.com/mikepaggi/screens/labels/good%20first%20issue)
+  are the best start.
+- **Improve the docs.** Fixes to the spec, the references and these guides are
+  always welcome.
+- **Bigger changes** (a new file kind, a format change, a new crate, a new
+  platform shell) start with an issue, so the design can be agreed before the
+  code is written.
+
+## Workflow
+
+1. Fork the repository and make a branch from `main`, named for the change,
+   such as `fix/contrast-rounding` or `feature/oklch-colors`.
+2. Make the change, with tests (see below).
+3. Run the same checks CI runs (see [Checks](#checks)).
+4. Open a pull request against `main` and fill in the template. Link the issue
+   it closes (`Closes #12`).
+5. CI must pass, and the maintainer reviews and merges. `main` only changes
+   through pull requests.
+
+Keep pull requests to one change. Several small ones are easier to review than
+one large one.
+
+### Commits
+
+- Write the subject in the imperative, under about 72 characters: "Add OKLCH
+  colors to tokens", not "Added OKLCH" or "oklch stuff".
+- Explain why in the body when it isn't obvious from the diff.
+- Pull requests are squash-merged, so the PR title becomes the commit on
+  `main`. Give it the same care.
+
+## Checks
+
+CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs these on Linux:
+
+```sh
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+cargo run -q -p screens-cli -- -C examples/starter.screens validate
+cargo run -q -p screens-cli -- -C examples/starter.screens fmt --check
+```
+
+It also starts the MCP server and checks it lists its tools. On macOS it runs
+the tests with the Metal renderer (`cargo test --workspace --features
+screens-ffi/metal`) and builds the Mac app (`apps/mac/build.sh`).
+
+Clippy warnings fail the build. Fix them rather than adding `#[allow]`,
+unless there is a good reason, which then goes in a comment next to it.
+
+## Tests
+
+- **Core behaviour** (format, tokens, layout, validation, breakpoints) gets
+  tests in `crates/screens-core/tests/`. Build small projects in a temporary
+  folder, or use `examples/starter.screens`.
+- **CLI** changes get a test in `crates/screens-cli/tests/cli.rs`, which runs
+  the real binary.
+- **MCP** changes get a test in `crates/screens-mcp/tests/protocol.rs`.
+- **Mac app** changes have no automated UI tests yet. Describe in the pull
+  request what you checked by hand, and include a screenshot or a short
+  recording of anything visible.
+
+A bug fix should come with a test that fails without the fix.
+
+## Code style
+
+- **Rust**: `rustfmt` defaults, edition 2024, the toolchain pinned in
+  `rust-toolchain.toml`. Public items get a doc comment that says what they
+  are for. Return errors with context instead of panicking; `unwrap` is fine in
+  tests.
+- **Swift**: follow the existing files in `apps/mac`. The app is a thin shell:
+  it sends JSON commands to the core and draws what comes back. Logic that
+  agents or the CLI could also use belongs in Rust, not Swift.
+- **One code path for every editor.** The canvas, the CLI and the MCP server go
+  through the same commands in `screens-ffi` and the same validation in
+  `screens-core`. Don't add a write that skips validation.
+- **Small diffs in project files.** Anything that writes project files writes
+  them in canonical form (`screens fmt`). Saving twice must not change bytes.
+
+## Changing the file format
+
+The format is the project's main contract, with people's design files and
+with agents, so changes to it need extra care.
+
+- Discuss the change in an issue first.
+- Update [spec/format-v0.md](spec/format-v0.md) in the same pull request as
+  the code.
+- Regenerate the JSON Schemas in `spec/schema/` with `screens schema <kind>`
+  and commit them.
+- New diagnostics get a stable `code`, listed in the spec's
+  [Diagnostics](spec/format-v0.md#diagnostics) section. Never rename or reuse a
+  code; agents match on them.
+- Keep existing files loading. If a change can't be backward compatible, say
+  so in the pull request.
+- Update `examples/starter.screens` if it should show the new feature, and keep
+  it valid and canonical.
+
+## Accessibility
+
+Accessibility is a requirement, both in the designs Screens checks and in
+Screens itself.
+
+- **In the format and validator:** new node kinds and fields need to say how
+  they appear to assistive technology (role, name, reading order). New checks
+  cite the WCAG success criterion or platform guideline they enforce, as the
+  existing `a11y-*` codes do.
+- **In the Mac app:** every control needs an accessibility label, must work
+  from the keyboard, and must work with VoiceOver. Check Reduce Transparency,
+  Increase Contrast, Reduce Motion, and light and dark appearance. Don't rely
+  on color alone to show state. The pull request template has a checklist.
+- **In docs:** give images alt text and write link text that makes sense on
+  its own.
+
+## Design files
+
+Design references live next to the code they describe, in
+[docs/design/](docs/design/). When a pull request changes how the app looks,
+add or update a screenshot there and list it in that folder's README with a
+one-line description.
+
+## Security
+
+Please don't report security problems in public issues. Report them
+privately to the maintainer, [mikepaggi on GitHub](https://github.com/mikepaggi),
+using the contact details on that profile.
+
+## License
+
+Unless you say otherwise, any contribution you submit for inclusion is
+licensed as MIT OR Apache-2.0, as the rest of the project, without any
+additional terms or conditions.

@@ -1,0 +1,60 @@
+name: Bug report
+description: Something in the app, the CLI, the MCP server or the format doesn't work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for the report. Please search the open issues first.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Where is the bug?
+      options:
+        - Mac app
+        - CLI (screens)
+        - MCP server
+        - File format or validation
+        - Docs
+        - Not sure
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The smallest project or command that shows the bug helps most. You can attach a zipped .screens folder.
+      placeholder: |
+        1. screens init demo.screens
+        2. screens -C demo.screens validate
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Output or screenshots
+      description: Error messages, `--json` output, or screenshots. Please describe screenshots in words too.
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      description: Output of `screens --version`, or the commit you built from.
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+      placeholder: macOS 26.2, Ubuntu 24.04...
+  - type: checkboxes
+    id: a11y
+    attributes:
+      label: Accessibility
+      options:
+        - label: This bug affects VoiceOver, keyboard use, contrast, Reduce Motion, or another accessibility setting.
