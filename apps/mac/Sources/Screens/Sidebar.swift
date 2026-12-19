@@ -152,14 +152,7 @@ struct Sidebar: View {
                     .accessibilityHint("\(Int(screen.width)) by \(Int(screen.height)) points")
             }
         } header: {
-            HStack {
-                Text("Screens")
-                Spacer()
-                Button { model.creatingScreen = true } label: { Image(systemName: "plus") }
-                    .buttonStyle(.borderless)
-                    .help("New Screen (Cmd-N)")
-                    .accessibilityLabel("New screen")
-            }
+            Text("Screens")
         }
         if let reply = model.reply {
             Section("Layers") {
