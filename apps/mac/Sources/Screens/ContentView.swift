@@ -84,43 +84,9 @@ struct BreakpointBar: View {
 
     var body: some View {
         HStack(spacing: 2) {
-            segment(nil, "Base",
-                    help: "Base design, \(formatted(model.currentScreen?.width ?? 0)) points wide. Every breakpoint starts from it.")
-            ForEach(model.screenBreakpoints, id: \.name) { bp in
-                segment(bp.name, bp.name, help: help(for: bp))
-            }
-
+            choices
             Divider().frame(height: 18).padding(.horizontal, 4)
-
-            Menu {
-                if model.systemBreakpoints.contains(where: \.isDefault) {
-                    Text("Default breakpoints: the design system defines none")
-                }
-                if model.addableBreakpoints.isEmpty {
-                    Text("This screen uses every breakpoint in the design system")
-                }
-                ForEach(model.addableBreakpoints) { bp in
-                    Button("Add \(bp.name) (\(formatted(bp.minWidth)) pt and wider)") { model.addBreakpoint(bp.name) }
-                }
-                if let current = model.breakpoint {
-                    Divider()
-                    Button("Remove \(current) and Its Changes", role: .destructive) { model.removeBreakpoint(current) }
-                }
-            } label: {
-                toolFace("Edit", "slider.horizontal.3", active: false, iconOnly: true)
-            }
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .help("Add or remove breakpoints from the design system")
-            .accessibilityLabel("Edit breakpoints")
-
-            Button { model.showAll.toggle() } label: {
-                toolFace("All", "rectangle.split.3x1", active: model.showAll)
-            }
-            .disabled(model.screenBreakpoints.isEmpty)
-            .help("Show the base design and every breakpoint side by side (Option-Cmd-B)")
-            .accessibilityLabel("Show all breakpoints")
-            .accessibilityAddTraits(model.showAll ? .isSelected : [])
+            editMenu
         }
         .buttonStyle(.plain)
         .padding(4)
@@ -128,17 +94,70 @@ struct BreakpointBar: View {
         .glassEffect(.regular.interactive(), in: .capsule)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Breakpoints")
-        .accessibilityValue(model.breakpointTitle)
     }
 
-    private func segment(_ name: String?, _ title: String, help: String) -> some View {
-        let active = model.breakpoint == name
-        return Button { model.breakpoint = name } label: { toolFace(title, nil, active: active) }
-            .help(help)
-            .accessibilityLabel(name.map { bp in
-                model.systemBreakpoints.first { $0.name == bp }.map { "\(bp), \(formatted($0.minWidth)) points and wider" } ?? bp
-            } ?? "Base design")
-            .accessibilityAddTraits(active ? .isSelected : [])
+    /// Base, each breakpoint, and All: one single-select group. VoiceOver
+    /// reads it as a radio group; the edit menu is outside it.
+    private var choices: some View {
+        HStack(spacing: 2) {
+            segment(.one(nil), "Base",
+                    help: "Base design, \(formatted(model.currentScreen?.width ?? 0)) points wide. Every breakpoint starts from it.")
+            ForEach(model.screenBreakpoints, id: \.name) { bp in
+                segment(.one(bp.name), bp.name, help: help(for: bp))
+            }
+            Button { model.canvasBreakpoint = .all } label: {
+                toolFace("All", "rectangle.split.3x1", active: model.showAll)
+            }
+            .disabled(model.screenBreakpoints.isEmpty)
+            .help("Show the base design and every breakpoint side by side (Option-Cmd-B). Click a frame to edit it.")
+        }
+        .accessibilityRepresentation {
+            Picker("Breakpoints", selection: $model.canvasBreakpoint) {
+                Text("Base design").tag(DocumentModel.CanvasBreakpoint.one(nil))
+                ForEach(model.screenBreakpoints, id: \.name) { bp in
+                    Text(label(for: bp.name)).tag(DocumentModel.CanvasBreakpoint.one(bp.name))
+                }
+                if !model.screenBreakpoints.isEmpty {
+                    Text("All breakpoints").tag(DocumentModel.CanvasBreakpoint.all)
+                }
+            }
+            .pickerStyle(.radioGroup)
+        }
+    }
+
+    private var editMenu: some View {
+        Menu {
+            if model.systemBreakpoints.contains(where: \.isDefault) {
+                Text("Default breakpoints: the design system defines none")
+            }
+            if model.addableBreakpoints.isEmpty {
+                Text("This screen uses every breakpoint in the design system")
+            }
+            ForEach(model.addableBreakpoints) { bp in
+                Button("Add \(bp.name) (\(formatted(bp.minWidth)) pt and wider)") { model.addBreakpoint(bp.name) }
+            }
+            if let current = model.breakpoint {
+                Divider()
+                Button("Remove \(current) and Its Changes", role: .destructive) { model.removeBreakpoint(current) }
+            }
+        } label: {
+            toolFace("Edit", "slider.horizontal.3", active: false, iconOnly: true)
+        }
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("Add or remove breakpoints from the design system")
+        .accessibilityLabel("Edit breakpoints")
+    }
+
+    private func segment(_ choice: DocumentModel.CanvasBreakpoint, _ title: String, help: String) -> some View {
+        Button { model.canvasBreakpoint = choice } label: {
+            toolFace(title, nil, active: model.canvasBreakpoint == choice)
+        }
+        .help(help)
+    }
+
+    private func label(for name: String) -> String {
+        model.systemBreakpoints.first { $0.name == name }.map { "\(name), \(formatted($0.minWidth)) points and wider" } ?? name
     }
 
     private func help(for bp: ProjectInfo.ScreenInfo.Breakpoint) -> String {
