@@ -144,12 +144,30 @@ struct Sidebar: View {
         return .handled
     }
 
+    /// Move Up, Move Down, Move to Top and Move to Bottom for a screen.
+    @ViewBuilder private func screenMoves(_ id: String, at i: Int, of count: Int) -> some View {
+        Button("Move Up") { model.reorderScreen(id, to: i - 1) }.disabled(i == 0)
+        Button("Move Down") { model.reorderScreen(id, to: i + 1) }.disabled(i == count - 1)
+        Divider()
+        Button("Move to Top") { model.reorderScreen(id, to: 0) }.disabled(i == 0)
+        Button("Move to Bottom") { model.reorderScreen(id, to: count - 1) }.disabled(i == count - 1)
+    }
+
     @ViewBuilder private var layers: some View {
         Section {
-            ForEach(model.project?.screens ?? []) { screen in
+            let screens = model.project?.screens ?? []
+            ForEach(Array(screens.enumerated()), id: \.element.id) { i, screen in
                 NeutralLabel(title: screen.name, symbol: "iphone")
                     .tag(SidebarItem.screen(screen.id))
                     .accessibilityHint("\(Int(screen.width)) by \(Int(screen.height)) points")
+                    .contextMenu { screenMoves(screen.id, at: i, of: screens.count) }
+                    .accessibilityAction(named: "Move up") { model.reorderScreen(screen.id, to: i - 1) }
+                    .accessibilityAction(named: "Move down") { model.reorderScreen(screen.id, to: i + 1) }
+            }
+            // Dragging a screen reorders it; the order is saved in screens.json.
+            .onMove { from, to in
+                guard let i = from.first, from.count == 1 else { return }
+                model.reorderScreen(screens[i].id, to: to > i ? to - 1 : to)
             }
         } header: {
             Text("Screens")

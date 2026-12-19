@@ -31,6 +31,13 @@
         "null"
       ]
     },
+    "screens": {
+      "description": "Screen ids in the order to show them, e.g. the order of a flow.\nScreens not listed follow, by file name.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
     "canvas": {
       "description": "How the project looks in a design tool, apart from its screens.",
       "$ref": "#/$defs/Canvas"

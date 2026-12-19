@@ -245,6 +245,13 @@ pub fn tools() -> Vec<Json> {
             false,
         ),
         tool(
+            "screens_reorder_screen",
+            "Move a screen to `index` (0 is first) in the project's screen order, as people see it in the app. Files are not renamed.",
+            json!({ "screen": screen, "index": { "type": "integer", "minimum": 0 } }),
+            &["screen", "index"],
+            false,
+        ),
+        tool(
             "screens_write_screen",
             "Create a new screen or replace one, from a full screen document (format, id, name, width, height, fill, children).",
             json!({ "document": { "type": "object" }, "force": force }),
@@ -387,6 +394,7 @@ impl Server {
             "screens_resolve_comment" => "resolve_comment",
             "screens_reply_comment" => "reply_comment",
             "screens_create_component" => "create_component",
+            "screens_reorder_screen" => "reorder_screen",
             "screens_write_screen" => "write_screen",
             "screens_add_breakpoint" => "add_breakpoint",
             "screens_remove_breakpoint" => "remove_breakpoint",

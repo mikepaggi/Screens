@@ -354,8 +354,8 @@ impl Session {
                 let p = &self.project;
                 let (system, _) = system_breakpoints(p);
                 let screens: Vec<Json> = p
-                    .screens
-                    .values()
+                    .ordered_screens()
+                    .into_iter()
                     .map(|s| {
                         // The screen's breakpoints in the system's order, with frame sizes.
                         let bps: Vec<Json> = system
@@ -681,6 +681,18 @@ impl Session {
                 let color = screens_core::Color::parse(css)
                     .ok_or_else(|| format!("`{css}` is not a CSS color"))?;
                 Ok(json!({ "hex": color.to_hex() }))
+            }
+            // Moves a screen in the project's screen order (screens.json).
+            "reorder_screen" => {
+                let id = s("screen")?;
+                let index = req
+                    .get("index")
+                    .and_then(Json::as_u64)
+                    .ok_or("`index` must be a whole number")? as usize;
+                let manifest = self.project.root.join(screens_core::project::MANIFEST_FILE);
+                self.guarded_files(id, &[manifest], true, |p| {
+                    edit::reorder_screen(p, id, index).map_err(|e| e.to_string())
+                })
             }
             // Turns the `strictTokens` rule on or off in screens.json.
             "set_strict_tokens" => {

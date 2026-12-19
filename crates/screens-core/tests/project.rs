@@ -551,3 +551,44 @@ fn new_screens_start_from_templates() {
     assert!(screen_from_template(&project, None, "home", "Home", None, None).is_err());
     assert!(screen_from_template(&project, Some("nope"), "x", "X", None, None).is_err());
 }
+
+#[test]
+fn screens_follow_the_manifest_order_then_file_names() {
+    use screens_core::edit::reorder_screen;
+    let (_dir, root) = starter_with(|_| {});
+    let mut project = Project::open(&root).unwrap();
+    // Unlisted screens go by file name.
+    assert_eq!(project.screen_order(), ["home", "settings", "whats-new"]);
+
+    reorder_screen(&mut project, "whats-new", 0).unwrap();
+    assert_eq!(project.screen_order(), ["whats-new", "home", "settings"]);
+    reorder_screen(&mut project, "whats-new", 99).unwrap();
+    assert_eq!(project.screen_order(), ["home", "settings", "whats-new"]);
+    assert!(reorder_screen(&mut project, "nope", 0).is_err());
+
+    // Saved in screens.json, not in file names.
+    reorder_screen(&mut project, "settings", 0).unwrap();
+    let reopened = Project::open(&root).unwrap();
+    assert_eq!(reopened.manifest.screens, ["settings", "home", "whats-new"]);
+    assert!(root.join("screens/settings.json").is_file());
+    assert!(
+        validate_project(&reopened)
+            .iter()
+            .all(|d| d.code != "screen-order")
+    );
+
+    // A stale or repeated id is a warning and is skipped.
+    let (_dir, root) = starter_with(|_| {});
+    let manifest = root.join("screens.json");
+    let mut m: Value = serde_json::from_str(&std::fs::read_to_string(&manifest).unwrap()).unwrap();
+    m["screens"] = json!(["gone", "settings", "settings"]);
+    std::fs::write(&manifest, m.to_string()).unwrap();
+    let project = Project::open(&root).unwrap();
+    assert_eq!(project.screen_order(), ["settings", "home", "whats-new"]);
+    let codes: Vec<String> = validate_project(&project)
+        .into_iter()
+        .filter(|d| d.code == "screen-order")
+        .map(|d| d.message)
+        .collect();
+    assert_eq!(codes.len(), 2, "{codes:?}");
+}
