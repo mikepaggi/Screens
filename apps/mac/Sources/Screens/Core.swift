@@ -405,4 +405,23 @@ struct BoardFrame: Decodable, Identifiable {
 struct BoardReply: Decodable { let frames: [BoardFrame] }
 
 struct HitReply: Decodable { let node: String? }
-struct ChangedReply: Decodable { let changed: Bool }
+struct ChangedReply: Decodable {
+    let changed: Bool
+    /// The undo step recorded for a change made outside the app, if any.
+    let outside: OutsideChange?
+}
+
+/// A change an agent, the CLI or git made to the project's files, which the
+/// core records as one undo step.
+struct OutsideChange: Decodable {
+    let outside: Bool
+    let files: [String]
+
+    /// What changed, in words: a file's name, or how many files.
+    var summary: String {
+        if files.count == 1, let file = files.first {
+            return URL(fileURLWithPath: file).deletingPathExtension().lastPathComponent
+        }
+        return "\(files.count) files"
+    }
+}
