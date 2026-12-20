@@ -592,3 +592,111 @@ fn screens_follow_the_manifest_order_then_file_names() {
         .collect();
     assert_eq!(codes.len(), 2, "{codes:?}");
 }
+
+#[test]
+fn promote_to_token_turns_a_raw_value_into_a_token() {
+    use screens_core::edit::promote_to_token;
+    let (_dir, root) = starter_with(|doc| {
+        let card = child(doc, "card");
+        card["fill"] = json!("oklch(0.97 0.01 250)");
+        card["radius"] = json!(12);
+    });
+    let mut project = Project::open(&root).unwrap();
+
+    // Taken names, groups and token references are refused.
+    for (field, path) in [
+        ("fill", "color.surface.subtle"),
+        ("fill", "color.surface"),
+        ("fill", "color..x"),
+        ("fill", "color.{x}"),
+        ("layout.gap", "space.new"),
+    ] {
+        assert!(
+            promote_to_token(&mut project, "home", "card", field, path, None).is_err(),
+            "{field} → {path}"
+        );
+    }
+
+    let file = promote_to_token(
+        &mut project,
+        "home",
+        "card",
+        "fill",
+        "color.surface.card",
+        None,
+    )
+    .unwrap();
+    promote_to_token(&mut project, "home", "card", "radius", "radius.card", None).unwrap();
+
+    let reopened = Project::open(&root).unwrap();
+    // The token joins the file and group of its neighbors, typed by the group.
+    let token = reopened.tokens.get("color.surface.card").expect("saved");
+    assert_eq!(token.file, file);
+    assert_eq!(token.kind.as_deref(), Some("color"));
+    assert_eq!(token.value["colorSpace"], "oklch");
+    assert_eq!(token.value["components"], json!([0.97, 0.01, 250.0]));
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(
+        !text.contains("\"$type\": \"color\",\n          \"$value\""),
+        "{text}"
+    );
+    let radius = reopened.tokens.get("radius.card").expect("saved");
+    assert_eq!(radius.value, json!({ "value": 12, "unit": "px" }));
+    assert_eq!(reopened.tokens.dimension("radius.card").unwrap(), 12.0);
+
+    // The layer now uses the tokens, and the file stays canonical.
+    let doc = serde_json::to_value(&reopened.screens["home"].doc).unwrap();
+    let card = find_node(&doc, "card");
+    assert_eq!(card["fill"], "{color.surface.card}");
+    assert_eq!(card["radius"], "{radius.card}");
+    assert_eq!(
+        text,
+        to_canonical_json(&serde_json::from_str::<Value>(&text).unwrap())
+    );
+    let errors = codes(&validate_project(&reopened), Severity::Error);
+    assert!(errors.is_empty(), "{errors:?}");
+
+    // At a breakpoint, a value it overrides becomes the token there and the
+    // base design is left alone.
+    let mut project = reopened;
+    screens_core::edit::set_field_at(
+        &mut project,
+        "home",
+        "card",
+        "radius",
+        json!(20),
+        Some("md"),
+    )
+    .unwrap();
+    promote_to_token(
+        &mut project,
+        "home",
+        "card",
+        "radius",
+        "radius.wide",
+        Some("md"),
+    )
+    .unwrap();
+    let doc = &project.screens["home"].doc;
+    assert_eq!(
+        doc.breakpoints["md"].overrides["card"]["radius"],
+        "{radius.wide}"
+    );
+    let base = serde_json::to_value(doc).unwrap();
+    assert_eq!(find_node(&base, "card")["radius"], "{radius.card}");
+}
+
+fn find_node<'a>(node: &'a Value, id: &str) -> &'a Value {
+    if node["id"] == id {
+        return node;
+    }
+    node["children"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find_map(|c| {
+            let found = find_node(c, id);
+            (found["id"] == id).then_some(found)
+        })
+        .unwrap_or(&Value::Null)
+}

@@ -282,7 +282,8 @@ private struct DesignSections: View {
                     },
                     cssColor: { [model] in model.cssHex($0).flatMap(Color.init(hex:)) },
                     strict: model.strictTokens,
-                    allowRaw: { [model] in model.setStrictTokens(false) }) {
+                    allowRaw: { [model] in model.setStrictTokens(false) },
+                    promote: { [model, id = node.id] in model.promoteToToken(field, on: id, token: $0) }) {
             model.set(field, $0, on: node.id)
         }
     }

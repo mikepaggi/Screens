@@ -80,6 +80,19 @@ enum Command {
     /// Move a screen to a position (0 is first) in the project's screen
     /// order, saved in screens.json.
     ReorderScreen { screen: String, index: usize },
+    /// Turn a layer's raw color or size into a new design token (such as
+    /// `color.brand.primary`) and point the field at it.
+    PromoteToken {
+        screen: String,
+        node: String,
+        /// The field holding the raw value, such as `fill` or `layout.gap`.
+        field: String,
+        /// The new token's path.
+        token: String,
+        /// Promote the value this breakpoint overrides, if it has one.
+        #[arg(short, long)]
+        breakpoint: Option<String>,
+    },
     /// Time loading, layout, validation and rendering on a large generated
     /// project (ignores -C). Use a release build for real numbers.
     Bench {
@@ -427,6 +440,34 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 print_json(&serde_json::json!({ "screens": order }));
             } else {
                 println!("{}", order.join(", "));
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::PromoteToken {
+            screen,
+            node,
+            field,
+            token,
+            breakpoint,
+        } => {
+            let mut project = open(cli)?;
+            let file = screens_core::edit::promote_to_token(
+                &mut project,
+                screen,
+                node,
+                field,
+                token,
+                breakpoint.as_deref(),
+            )?;
+            let file = file
+                .strip_prefix(&project.root)
+                .unwrap_or(&file)
+                .to_string_lossy()
+                .replace('\\', "/");
+            if cli.json {
+                print_json(&serde_json::json!({ "token": token, "file": file }));
+            } else {
+                println!("{node}.{field} now uses {{{token}}} (added to {file})");
             }
             Ok(ExitCode::SUCCESS)
         }

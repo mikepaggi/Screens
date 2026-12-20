@@ -85,6 +85,22 @@ Lists screens and components, with each component's code bindings.
 JSON: `{"name", "screens": [...], "components": [...]}`. Screens are in the
 project's screen order.
 
+### `promote-token <screen> <node> <field> <token> [--breakpoint <name>]`
+
+Turns a raw value into a design token and points the field at it, for
+example a raw `fill` of `#2457f5`:
+
+```sh
+screens promote-token home card fill color.brand.primary
+# card.fill now uses {color.brand.primary} (added to tokens/base.tokens.json)
+```
+
+The token goes into the token file and group of its nearest neighbors, as a
+DTCG `color` (kept in the color space it was written in, with a `hex`
+fallback), a `dimension` in px, or a `number` for `opacity`. The name must
+not be taken. With `--breakpoint`, a value that breakpoint overrides is
+promoted there; otherwise the base value is.
+
 ### `reorder-screen <screen> <index>`
 
 Moves a screen to `index` (0 is first) in the project's screen order, saved as

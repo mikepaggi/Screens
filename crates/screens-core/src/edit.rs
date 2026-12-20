@@ -1226,6 +1226,226 @@ pub fn ungroup_node(
     })
 }
 
+// MARK: Tokens
+
+/// The token file a new token at `path` goes into: the file of the existing
+/// token sharing the longest group with it, else the project's first token
+/// file, else `tokens/tokens.tokens.json`. Absolute.
+pub fn token_file_for(project: &Project, path: &str) -> std::path::PathBuf {
+    let parts: Vec<&str> = path.split('.').collect();
+    let shared = |other: &str| {
+        other
+            .split('.')
+            .zip(&parts[..parts.len().saturating_sub(1)])
+            .take_while(|(a, b)| a == *b)
+            .count()
+    };
+    let best = project
+        .tokens
+        .tokens
+        .values()
+        .map(|t| (shared(&t.path), t))
+        .filter(|(n, _)| *n > 0)
+        .max_by_key(|(n, _)| *n);
+    if let Some((_, token)) = best {
+        return token.file.clone();
+    }
+    if let Some(first) = project.manifest.tokens.first() {
+        return project.root.join(first);
+    }
+    let mut files: Vec<_> = project
+        .tokens
+        .tokens
+        .values()
+        .map(|t| t.file.clone())
+        .collect();
+    files.sort();
+    files
+        .into_iter()
+        .next()
+        .unwrap_or_else(|| project.root.join("tokens").join("tokens.tokens.json"))
+}
+
+/// A raw field value as a DTCG token: CSS colors become `color` objects (in
+/// the space they were written in, with a hex fallback), numbers become
+/// `dimension`s in px, or plain `number`s for opacity.
+pub fn token_value_for(field: &str, value: &Json) -> Result<(&'static str, Json), EditError> {
+    let invalid = |reason: String| EditError::Invalid {
+        field: field.into(),
+        reason,
+    };
+    match value {
+        Json::String(s) if token_ref(s).is_some() => {
+            Err(invalid(format!("already uses the token `{s}`")))
+        }
+        Json::String(s) => {
+            let c = crate::SpaceColor::parse_css(s)
+                .ok_or_else(|| invalid(format!("`{s}` is not a CSS color")))?;
+            let round = |v: f64| {
+                if v.is_finite() {
+                    (v * 10_000.0).round() / 10_000.0
+                } else {
+                    0.0
+                }
+            };
+            let mut obj = serde_json::Map::new();
+            obj.insert("colorSpace".into(), Json::from(c.space.id()));
+            obj.insert(
+                "components".into(),
+                Json::from(c.components.map(round).to_vec()),
+            );
+            if c.alpha < 1.0 {
+                obj.insert("alpha".into(), Json::from(round(c.alpha)));
+            }
+            let hex = c.to_color().to_hex();
+            obj.insert("hex".into(), Json::from(hex[..7].to_owned()));
+            Ok(("color", Json::Object(obj)))
+        }
+        Json::Number(n) => {
+            // Whole numbers stay whole in the file (`12`, not `12.0`).
+            let n = match n.as_f64() {
+                Some(f) if f.fract() == 0.0 && f.abs() < 1e15 => Json::from(f as i64),
+                _ => Json::Number(n.clone()),
+            };
+            if field == "opacity" {
+                Ok(("number", n))
+            } else {
+                Ok(("dimension", serde_json::json!({ "value": n, "unit": "px" })))
+            }
+        }
+        Json::Null => Err(invalid("has no value to make a token from".into())),
+        _ => Err(invalid(
+            "only a single color or number can become a token".into(),
+        )),
+    }
+}
+
+/// Adds a token to a DTCG file, creating its groups. `$type` is written
+/// unless a group already gives the same type. Fails if the path is taken.
+pub fn add_token(
+    project: &mut Project,
+    path: &str,
+    kind: &str,
+    value: Json,
+) -> Result<std::path::PathBuf, EditError> {
+    let invalid = |reason: String| EditError::Invalid {
+        field: "token".into(),
+        reason,
+    };
+    let parts: Vec<&str> = path.split('.').collect();
+    if parts.iter().any(|p| {
+        p.trim().is_empty() || p.starts_with('$') || p.contains(['{', '}']) || p.trim() != *p
+    }) {
+        return Err(invalid(format!(
+            "`{path}` is not a token name; use dot-separated parts like `color.brand.primary`"
+        )));
+    }
+    if project.tokens.get(path).is_some() {
+        return Err(invalid(format!("the token `{path}` already exists")));
+    }
+    let prefix = format!("{path}.");
+    if project.tokens.tokens.keys().any(|k| k.starts_with(&prefix)) {
+        return Err(invalid(format!("`{path}` is already a group of tokens")));
+    }
+    let file = token_file_for(project, path);
+    let mut doc: Json = match std::fs::read_to_string(&file) {
+        Ok(text) => {
+            serde_json::from_str(&text).map_err(|e| invalid(format!("{}: {e}", file.display())))?
+        }
+        Err(_) => Json::Object(Default::default()),
+    };
+    let mut group = doc
+        .as_object_mut()
+        .ok_or_else(|| invalid(format!("{}: top level must be an object", file.display())))?;
+    let mut inherited: Option<String> = None;
+    let (last, groups) = parts.split_last().expect("split never yields nothing");
+    for part in groups {
+        if let Some(t) = group.get("$type").and_then(Json::as_str) {
+            inherited = Some(t.to_owned());
+        }
+        let entry = group
+            .entry(part.to_string())
+            .or_insert_with(|| Json::Object(Default::default()));
+        let obj = entry
+            .as_object_mut()
+            .filter(|o| !o.contains_key("$value"))
+            .ok_or_else(|| invalid(format!("`{part}` in `{path}` is a token, not a group")))?;
+        group = obj;
+    }
+    if let Some(t) = group.get("$type").and_then(Json::as_str) {
+        inherited = Some(t.to_owned());
+    }
+    let mut token = serde_json::Map::new();
+    if inherited.as_deref() != Some(kind) {
+        token.insert("$type".into(), Json::from(kind));
+    }
+    token.insert("$value".into(), value.clone());
+    group.insert(last.to_string(), Json::Object(token));
+    project.save_token_file(&file, &doc)?;
+    project.tokens.tokens.insert(
+        path.to_owned(),
+        crate::tokens::Token {
+            path: path.to_owned(),
+            kind: Some(kind.to_owned()),
+            value,
+            description: None,
+            file: file.clone(),
+        },
+    );
+    Ok(file)
+}
+
+/// Turns a layer's raw value into a new design token and points the field
+/// at it. At a breakpoint, a value the breakpoint overrides is promoted
+/// there; otherwise the base value is, so every breakpoint uses the token.
+/// Returns the token file written.
+pub fn promote_to_token(
+    project: &mut Project,
+    screen_id: &str,
+    node_id: &str,
+    field: &str,
+    token_path: &str,
+    breakpoint: Option<&str>,
+) -> Result<std::path::PathBuf, EditError> {
+    check_editable(node_id)?;
+    let screen = &project
+        .screens
+        .get(screen_id)
+        .ok_or_else(|| EditError::NoScreen(screen_id.to_owned()))?
+        .doc;
+    let lookup = |mut v: &Json| {
+        for part in field.split('.') {
+            v = v.get(part)?;
+        }
+        Some(v.clone())
+    };
+    let overridden = breakpoint.and_then(|bp| {
+        let fields = screen.breakpoints.get(bp)?.overrides.get(node_id)?;
+        lookup(&Json::Object(fields.clone()))
+    });
+    let at = overridden.as_ref().and(breakpoint);
+    let value = match overridden {
+        Some(v) => v,
+        None => {
+            let mut nodes = screen.children.clone();
+            let node =
+                find(&mut nodes, node_id).ok_or_else(|| EditError::NoNode(node_id.to_owned()))?;
+            lookup(&serde_json::to_value(&*node).expect("nodes serialize")).unwrap_or(Json::Null)
+        }
+    };
+    let (kind, token) = token_value_for(field, &value)?;
+    let file = add_token(project, token_path, kind, token)?;
+    set_field_at(
+        project,
+        screen_id,
+        node_id,
+        field,
+        Json::from(format!("{{{token_path}}}")),
+        at,
+    )?;
+    Ok(file)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
