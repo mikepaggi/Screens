@@ -117,7 +117,6 @@ extension DocumentModel {
         do {
             try core.call(request)
             reload()
-            inspectorTab = .comments
             announce("Comment added")
         } catch {
             report(error, "Couldn’t add the comment")
@@ -182,9 +181,33 @@ extension DocumentModel {
     }
 }
 
-/// The Comments tab of the inspector: add, resolve, delete, and hand the
-/// open ones to an agent.
-struct CommentsSection: View {
+/// The window toolbar's comments button, with how many are open on this
+/// screen. Opens the comments popover.
+struct CommentsToolbarButton: View {
+    @ObservedObject var model: DocumentModel
+
+    var body: some View {
+        let count = model.comments.filter { !$0.resolved }.count
+        Button { model.showingComments.toggle() } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "text.bubble")
+                if count > 0 { Text("\(count)").monospacedDigit().foregroundStyle(.secondary) }
+            }
+            .padding(.horizontal, 4)
+        }
+        .help("Comments (Shift-Cmd-C): read and resolve this screen’s comments, or copy them for an agent")
+        .accessibilityLabel("Comments")
+        .accessibilityValue(count == 0 ? "No open comments" : "\(count) open")
+        .popover(isPresented: $model.showingComments, arrowEdge: .bottom) {
+            CommentsPopover(model: model)
+        }
+        .disabled(model.reply == nil)
+    }
+}
+
+/// The screen's comments: open a thread, resolve, delete, and hand the open
+/// ones to an agent.
+struct CommentsPopover: View {
     @ObservedObject var model: DocumentModel
     @State private var showResolved = false
 
@@ -192,47 +215,63 @@ struct CommentsSection: View {
         let all = model.comments
         let open = all.filter { !$0.resolved }
         let resolved = all.filter(\.resolved)
-        Section {
-            if open.isEmpty { Text("No open comments").foregroundStyle(.secondary) }
-            ForEach(open) { row($0) }
-        } header: {
+        VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("Open")
+                Text(open.isEmpty ? "No open comments" : open.count == 1 ? "1 open comment" : "\(open.count) open comments")
+                    .font(.headline)
+                    .accessibilityAddTraits(.isHeader)
                 Spacer()
                 Button("Copy for Agent") {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(model.agentPrompt, forType: .string)
-                    model.announce("Copied \(open.count) comments for an agent")
+                    model.announce(open.count == 1 ? "Copied 1 comment for an agent" : "Copied \(open.count) comments for an agent")
                 }
-                .buttonStyle(.borderless)
+                .controlSize(.small)
                 .disabled(open.isEmpty)
                 .help("Copy the open comments as a request for any agent connected to Screens over MCP")
             }
-        } footer: {
-            Text("To add one, choose Comment in the toolbar (C), then click to drop a pin or drag over an area.")
-                .foregroundStyle(.secondary)
-        }
-        if !resolved.isEmpty {
-            Section {
-                DisclosureGroup("Resolved (\(resolved.count))", isExpanded: $showResolved) {
-                    ForEach(resolved) { row($0) }
+            if !all.isEmpty {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 10) {
+                        ForEach(open) { row($0) }
+                        if !resolved.isEmpty {
+                            if !open.isEmpty { Divider() }
+                            DisclosureGroup("Resolved (\(resolved.count))", isExpanded: $showResolved) {
+                                VStack(alignment: .leading, spacing: 10) {
+                                    ForEach(resolved) { row($0) }
+                                }
+                                .padding(.top, 8)
+                            }
+                        }
+                    }
                 }
+                .frame(maxHeight: 360)
+                // A scroll view gives up its height to fit the popover, so without
+                // this the popover keeps its size as comments come and go.
+                .fixedSize(horizontal: false, vertical: true)
             }
+            Divider()
+            Text("To add one, choose Comment in the tool bar (C), then click to drop a pin or drag over an area.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
+        .padding(14)
+        .frame(width: 360)
     }
 
     private func row(_ c: DocComment) -> some View {
         HStack(alignment: .firstTextBaseline) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(c.text).foregroundStyle(c.resolved ? .secondary : .primary)
-                Text([c.node.map { model.reply?.screen.node($0)?.displayName ?? $0 } ?? (c.w != nil ? "Area" : nil), c.author,
-                      c.replies.isEmpty ? nil : c.replies.count == 1 ? "1 reply" : "\(c.replies.count) replies"]
-                    .compactMap { $0 }.joined(separator: " · "))
-                    .font(.caption).foregroundStyle(.secondary)
+            if c.resolved {
+                // Resolved comments have no pin to open a thread over.
+                summary(c).accessibilityElement(children: .combine)
+            } else {
+                Button { model.threadRequest = c.id } label: { summary(c).contentShape(.rect) }
+                    .buttonStyle(.plain)
+                    .help("Open the thread at its pin")
+                    .accessibilityHint("Opens the thread")
+                    .accessibilityAction(named: "Select layer") { if let node = c.node { model.selection = node } }
             }
-            .accessibilityElement(children: .combine)
-            .accessibilityAction(named: "Select layer") { if let node = c.node { model.selection = node } }
-            Spacer()
             Button {
                 model.resolveComment(c.id, !c.resolved)
             } label: {
@@ -246,9 +285,19 @@ struct CommentsSection: View {
                 .help("Delete")
                 .accessibilityLabel("Delete")
         }
-        .contentShape(.rect)
-        .onTapGesture { model.threadRequest = c.id }
-        .accessibilityAction(named: "Open thread") { model.threadRequest = c.id }
+    }
+
+    /// What a comment says, then its layer, author and number of replies.
+    private func summary(_ c: DocComment) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(c.text).foregroundStyle(c.resolved ? .secondary : .primary)
+                .fixedSize(horizontal: false, vertical: true)
+            Text([c.node.map { model.reply?.screen.node($0)?.displayName ?? $0 } ?? (c.w != nil ? "Area" : nil), c.author,
+                  c.replies.isEmpty ? nil : c.replies.count == 1 ? "1 reply" : "\(c.replies.count) replies"]
+                .compactMap { $0 }.joined(separator: " · "))
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

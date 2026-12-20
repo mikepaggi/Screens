@@ -630,10 +630,11 @@ final class CanvasNSView: NSView {
         guard let model else { return }
         threadPopover?.close()
         guard let pin = pins.first(where: { $0.id == id }) else {
-            // Resolved comments have no pin; the Comments tab shows them.
-            model.inspectorTab = .comments
+            // Resolved comments have no pin; the comments list shows them.
+            model.showingComments = true
             return
         }
+        model.showingComments = false
         let popover = NSPopover()
         popover.behavior = .transient
         popover.delegate = self

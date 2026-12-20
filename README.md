@@ -64,8 +64,8 @@ apps/mac/build.sh run path/to/my.screens
 - Comments (C): click to drop a pin or drag over an area to leave a review note;
   areas show with a dashed outline and open comments as yellow pins. Click a
   pin to open its thread, reply, or resolve it. The
-  inspector's Comments tab lists the open ones, resolves them, and copies
-  them as a request for an agent.
+  Comments button in the toolbar (Shift-Cmd-C) shows how many are open, lists
+  and resolves them, and copies them as a request for an agent.
 - Delete removes the selection; Cmd-Z and Shift-Cmd-Z undo and redo.
 - Drag screens in the sidebar, or right-click one for Move Up / Down / to Top /
   to Bottom, to put them in flow order. The order is saved in `screens.json`;
