@@ -38,7 +38,7 @@ struct ContentView: View {
                 if showsBreakpoints { BreakpointBar(model: model).padding(.top, 12) }
             }
             .overlay(alignment: .bottom) {
-                if model.reply != nil { ToolBar(model: model, canvas: canvas).padding(.bottom, 16) }
+                CanvasBottomBars(model: model, canvas: canvas).padding([.horizontal, .bottom], 16)
             }
             .inspector(isPresented: $showInspector) {
                 Inspector(model: model)
@@ -64,8 +64,6 @@ struct ContentView: View {
                 .disabled(model.project == nil)
             }
             ToolbarItem(placement: .primaryAction) { GitToolbarButton(model: model) }
-            ToolbarSpacer(.fixed, placement: .primaryAction)
-            ToolbarItem(placement: .primaryAction) { ZoomControl(canvas: canvas) }
             ToolbarSpacer(.fixed, placement: .primaryAction)
             ToolbarItem(placement: .primaryAction) {
                 Button { showInspector.toggle() } label: {
@@ -105,7 +103,7 @@ struct BreakpointBar: View {
         .buttonStyle(.plain)
         .padding(4)
         .fixedSize()
-        .glassEffect(.regular.interactive(), in: .capsule)
+        .canvasBarGlass()
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Breakpoints")
     }
@@ -211,7 +209,8 @@ struct ToolBar: View {
         }
         .buttonStyle(.plain)
         .padding(4)
-        .glassEffect(.regular.interactive(), in: .capsule)
+        .fixedSize()
+        .canvasBarGlass()
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Tools")
     }
@@ -236,6 +235,43 @@ struct ToolBar: View {
     }
 }
 
+/// The bars along the bottom of the canvas: tools in the center, zoom in the
+/// bottom-right corner. On a narrower canvas the tools slide left to make room,
+/// and where the two can't fit side by side, zoom sits above the tools.
+private struct CanvasBottomBars: View {
+    @ObservedObject var model: DocumentModel
+    let canvas: CanvasRef
+
+    var body: some View {
+        if model.reply == nil {
+            ZoomControl(canvas: canvas).frame(maxWidth: .infinity, alignment: .trailing)
+        } else {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) {
+                    // Balances the zoom control, so the tools stay centered.
+                    // It gives way first when space runs short.
+                    ZoomControl(canvas: canvas).hidden()
+                        .frame(minWidth: 0, idealWidth: 0)
+                        .layoutPriority(1)
+                    Spacer(minLength: 0)
+                    ToolBar(model: model, canvas: canvas)
+                    Spacer(minLength: 0)
+                    ZoomControl(canvas: canvas)
+                }
+                VStack(spacing: 8) {
+                    ZoomControl(canvas: canvas).frame(maxWidth: .infinity, alignment: .trailing)
+                    ToolBar(model: model, canvas: canvas)
+                        // Tools wider than the canvas must not push zoom
+                        // under the inspector.
+                        .frame(minWidth: 0, maxWidth: .infinity)
+                }
+            }
+        }
+    }
+}
+
+/// Zoom buttons and the current level, on glass over the canvas. Its width is
+/// the same at every zoom level, so the buttons stay put under the pointer.
 struct ZoomControl: View {
     @ObservedObject var canvas: CanvasRef
 
@@ -254,10 +290,19 @@ struct ZoomControl: View {
                     Button("\(p)%") { canvas.view?.setZoom(CGFloat(p) / 100) }
                 }
             } label: {
-                Text(percent).monospacedDigit().frame(minWidth: 44)
+                // Sized by the widest level (zoom stops at 3200%), so it also
+                // follows the system text size.
+                Text("3200%").hidden()
+                    .overlay { Text(percent) }
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .padding(.horizontal, 4)
+                    .frame(height: 28)
+                    .contentShape(.rect)
             }
             .menuIndicator(.hidden)
             .fixedSize()
+            .help("Zoom level")
             .accessibilityLabel("Zoom")
             .accessibilityValue(percent)
             Button { canvas.view?.zoom(by: 1.25) } label: {
@@ -267,7 +312,11 @@ struct ZoomControl: View {
         }
         .labelStyle(.iconOnly)
         .buttonStyle(.plain)
-        .padding(.horizontal, 4)
+        .padding(4)
+        .fixedSize()
+        .canvasBarGlass()
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Zoom controls")
     }
 }
 
@@ -305,6 +354,15 @@ private struct RenameSheet: View {
     private func save() {
         model.rename(id, to: name)
         dismiss()
+    }
+}
+
+private extension View {
+    /// The glass behind the floating bars. Plain glass takes on the canvas
+    /// color, which leaves white labels on light gray in dark mode over a white
+    /// screen. The tint keeps labels readable over any canvas color.
+    func canvasBarGlass() -> some View {
+        glassEffect(.regular.tint(Color(nsColor: .windowBackgroundColor).opacity(0.8)).interactive(), in: .capsule)
     }
 }
 

@@ -166,7 +166,7 @@ Rust library as a static library through a system-library target
 | `Core.swift` | Wraps the C interface: opens the project, sends commands, decodes replies |
 | `DocumentModel.swift` | App state: the open screen, selection, breakpoint, tools. Polls `reload_if_changed` every half second to show outside edits |
 | `CanvasView.swift` | The canvas: a `CAMetalLayer` drawn by `screens_render_metal`, plus pointer, keyboard and VoiceOver handling |
-| `ContentView.swift` | Window layout, toolbar, breakpoint picker and checks |
+| `ContentView.swift` | Window layout, toolbar, and the glass bars over the canvas: breakpoints, tools and zoom |
 | `Sidebar.swift` | Screens and layers |
 | `Inspector.swift` | Properties and checks for the selection |
 | `Tokens.swift` | Token swatches and labels used by the pickers |
