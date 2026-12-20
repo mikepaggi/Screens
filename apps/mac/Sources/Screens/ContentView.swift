@@ -63,7 +63,9 @@ struct ContentView: View {
                 .help("New Screen (⌘N)")
                 .disabled(model.project == nil)
             }
-            ToolbarItem(placement: .primaryAction) { GitToolbarButton(model: model) }
+            // The id keeps this item in place when the toolbar updates. Without it,
+            // SwiftUI replaces the item, which closes the popover anchored to it.
+            ToolbarItem(id: "git", placement: .primaryAction) { GitToolbarButton(model: model) }
             ToolbarSpacer(.fixed, placement: .primaryAction)
             ToolbarItem(placement: .primaryAction) {
                 Button { showInspector.toggle() } label: {
