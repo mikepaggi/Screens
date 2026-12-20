@@ -348,13 +348,21 @@
       "type": "string"
     },
     "Layout": {
-      "description": "Single-line flex layout. Maps to `display: flex` in CSS, `HStack`/`VStack`\nin SwiftUI and `Row`/`Column` in Compose.",
+      "description": "Flex layout. Maps to `display: flex` in CSS, `HStack`/`VStack` in SwiftUI\nand `Row`/`Column` in Compose.",
       "type": "object",
       "properties": {
         "direction": {
           "$ref": "#/$defs/Direction"
         },
+        "wrap": {
+          "description": "Children that do not fit flow onto new lines (CSS `flex-wrap: wrap`).\nDefault `false`.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "gap": {
+          "description": "Space between children, and between lines when they wrap.",
           "anyOf": [
             {
               "$ref": "#/$defs/NumValue"

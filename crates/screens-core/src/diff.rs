@@ -351,6 +351,10 @@ fn look(b: &ResolvedNode, a: &ResolvedNode, out: &mut Fields, image: &dyn Fn(&st
     if b.kind == a.kind && b.clip != a.clip {
         out.text("clip", &yes_no(b.clip), &yes_no(a.clip));
     }
+    if b.layout_wrap != a.layout_wrap {
+        let (b, a) = (yes_no(b.layout_wrap), yes_no(a.layout_wrap));
+        out.text("layout.wrap", &b, &a);
+    }
     out.option("src", b.src.clone(), a.src.clone());
     if let Some(src) = a.src.as_deref()
         && b.src == a.src

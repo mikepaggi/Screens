@@ -1,6 +1,7 @@
 //! Breakpoints from the design system, per-screen overrides and their checks.
 
 use screens_core::Project;
+use screens_core::a11y::accessibility_tree;
 use screens_core::breakpoints::{screen_at, system_breakpoints};
 use screens_core::edit;
 use screens_core::model::{NodeType, Severity};
@@ -297,4 +298,334 @@ fn systems_without_breakpoints_get_defaults() {
     );
     edit::add_breakpoint(&mut p, "s", "xl", None, None).unwrap();
     assert_eq!(at(&p, Some("xl")).width, 1280.0);
+}
+
+// MARK: Wrapping and child order
+
+/// A column of `a`, `b`, `c` and `d` under a title, with md and lg to change it.
+fn list(breakpoints: Value) -> Value {
+    let item = |id: &str| json!({ "id": id, "type": "text", "text": id.to_uppercase(), "style": { "color": "{color.ink}" } });
+    json!({
+        "format": "screens/0", "id": "s", "name": "S", "width": 390, "height": 800, "fill": "{color.paper}",
+        "children": [
+            { "id": "title", "type": "text", "text": "Hello", "style": { "color": "{color.ink}" }, "a11y": { "role": "heading", "level": 1 } },
+            { "id": "list", "type": "frame", "y": 100, "layout": { "direction": "column" },
+              "children": [item("a"), item("b"), item("c"), item("d")] }
+        ],
+        "breakpoints": breakpoints
+    })
+}
+
+/// The ids of a frame's children as drawn (`""` for the top level), joined.
+fn order(p: &Project, parent: &str, bp: Option<&str>) -> String {
+    let s = at(p, bp);
+    let children = match parent {
+        "" => &s.children,
+        id => &find(&s, id).unwrap().children,
+    };
+    let ids: Vec<&str> = children.iter().map(|n| n.id.as_str()).collect();
+    ids.join(" ")
+}
+
+fn stored(p: &Project, bp: &str) -> Value {
+    serde_json::to_value(&p.screens["s"].doc.breakpoints[bp]).unwrap()
+}
+
+fn node(id: &str) -> screens_core::model::Node {
+    serde_json::from_value(
+        json!({ "id": id, "type": "text", "text": id, "style": { "color": "{color.ink}" } }),
+    )
+    .unwrap()
+}
+
+#[test]
+fn wrap_changes_per_breakpoint() {
+    let mut s = screen(json!({
+        "md": { "overrides": { "row": { "layout": { "wrap": false } } } }
+    }));
+    s["children"][1]["layout"] = json!({ "direction": "row", "wrap": true });
+    for i in 0..2 {
+        s["children"][1]["children"][i]["width"] = json!(200);
+    }
+    let (_d, mut p) = project(s);
+    let y = |p: &Project, bp| find(&at(p, bp), "b").unwrap().rect.y;
+    assert_eq!((y(&p, None), y(&p, Some("md"))), (150.0, 100.0));
+    edit::set_field_at(&mut p, "s", "row", "layout.wrap", Value::Null, Some("md")).unwrap();
+    assert_eq!(y(&p, Some("md")), 150.0);
+    assert!(stored(&p, "md").get("overrides").is_none());
+}
+
+#[test]
+fn child_order_cascades_and_leaves_narrower_layouts_alone() {
+    let (_d, p) = project(list(json!({
+        "md": { "childOrder": ["list", "title"], "overrides": { "list": { "childOrder": ["c", "a", "b", "d"] } } },
+        "lg": {}
+    })));
+    assert!(
+        validate_screen(&p, "s")
+            .iter()
+            .all(|d| d.code != "breakpoint-order")
+    );
+    assert_eq!(order(&p, "list", None), "a b c d");
+    assert_eq!(order(&p, "", None), "title list");
+    for bp in ["md", "lg"] {
+        assert_eq!(order(&p, "list", Some(bp)), "c a b d");
+        assert_eq!(order(&p, "", Some(bp)), "list title");
+    }
+    // It is the auto layout and reading order too.
+    let md = at(&p, Some("md"));
+    assert!(find(&md, "c").unwrap().rect.y < find(&md, "a").unwrap().rect.y);
+    let read: Vec<String> = accessibility_tree(&md)
+        .into_iter()
+        .map(|e| e.node)
+        .collect();
+    assert_eq!(read, ["c", "a", "b", "d", "title"]);
+    // The stored document is untouched.
+    let (shown, _) = screen_at(&p, "s", Some("md")).unwrap();
+    assert_eq!(shown.screen.children[0].id, "list");
+    assert_eq!(p.screens["s"].doc.children[0].id, "title");
+}
+
+#[test]
+fn reordering_at_a_breakpoint_stores_only_what_differs() {
+    let (_d, mut p) = project(list(json!({ "md": {}, "lg": {} })));
+    let mv = |p: &mut Project, id: &str, to: Option<usize>, bp| {
+        edit::reorder_node_at(p, "s", id, to, bp).unwrap();
+    };
+    mv(&mut p, "c", Some(0), Some("md"));
+    assert_eq!(
+        stored(&p, "md"),
+        json!({ "overrides": { "list": { "childOrder": ["c", "a", "b", "d"] } } })
+    );
+    assert_eq!(order(&p, "list", None), "a b c d");
+    assert_eq!(order(&p, "list", Some("lg")), "c a b d");
+
+    // `index` counts in the order shown there, and wider keeps its own.
+    mv(&mut p, "d", Some(1), Some("lg"));
+    assert_eq!(order(&p, "list", Some("lg")), "c d a b");
+    assert_eq!(order(&p, "list", Some("md")), "c a b d");
+
+    // Moving it back leaves nothing in the file.
+    mv(&mut p, "c", Some(2), Some("md"));
+    assert_eq!(stored(&p, "md"), json!({}));
+    assert_eq!(order(&p, "list", Some("lg")), "c d a b");
+    // So does a reset.
+    mv(&mut p, "a", None, Some("lg"));
+    assert_eq!(stored(&p, "lg"), json!({}));
+
+    // Top-level layers have no frame to hold their order.
+    mv(&mut p, "list", Some(0), Some("md"));
+    assert_eq!(stored(&p, "md"), json!({ "childOrder": ["list", "title"] }));
+    assert_eq!(order(&p, "", Some("md")), "list title");
+    mv(&mut p, "list", None, Some("md"));
+    assert_eq!(stored(&p, "md"), json!({}));
+    assert_eq!(order(&p, "", Some("md")), "title list");
+
+    // In the base it is the base that changes.
+    mv(&mut p, "d", Some(0), None);
+    assert_eq!(order(&p, "list", None), "d a b c");
+    assert_eq!(order(&p, "list", Some("md")), "d a b c");
+    assert!(edit::reorder_node_at(&mut p, "s", "a", None, None).is_err());
+    assert!(edit::reorder_node_at(&mut p, "s", "a", Some(0), Some("huge")).is_err());
+
+    let before = std::fs::read(p.root.join("screens/s.json")).unwrap();
+    let again = Project::open(&p.root).unwrap();
+    again.save_screen(&again.screens["s"].doc).unwrap();
+    assert_eq!(
+        before,
+        std::fs::read(p.root.join("screens/s.json")).unwrap()
+    );
+}
+
+#[test]
+fn child_order_is_set_like_a_field() {
+    let (_d, mut p) = project(list(json!({})));
+    let set = |p: &mut Project, node: &str, v: Value, bp: Option<&str>| {
+        edit::set_field_at(p, "s", node, "childOrder", v, bp).map_err(|e| e.to_string())
+    };
+    // Only some of them: the rest keep their place, and all are written.
+    set(&mut p, "list", json!(["c", "b"]), Some("md")).unwrap();
+    assert_eq!(
+        stored(&p, "md")["overrides"]["list"]["childOrder"],
+        json!(["a", "c", "b", "d"])
+    );
+    // Other fields of the same frame still work beside it.
+    edit::set_field_at(&mut p, "s", "list", "layout.gap", json!(4), Some("md")).unwrap();
+    assert_eq!(order(&p, "list", Some("md")), "a c b d");
+    set(&mut p, "list", Value::Null, Some("md")).unwrap();
+    assert_eq!(order(&p, "list", Some("md")), "a b c d");
+
+    for (node, value, why) in [
+        ("list", json!(["title"]), "not directly in"),
+        ("list", json!(["a", "a"]), "twice"),
+        ("list", json!("a"), "must be a list"),
+        ("title", json!([]), "not a frame"),
+    ] {
+        let e = set(&mut p, node, value, Some("md")).unwrap_err();
+        assert!(e.contains(why), "{e}");
+    }
+    let e = set(&mut p, "list", json!(["b", "a"]), None).unwrap_err();
+    assert!(e.contains("only breakpoints have it"), "{e}");
+}
+
+/// A list from before layers came and went still makes sense.
+#[test]
+fn an_order_that_is_out_of_date() {
+    let mut s = list(json!({
+        "md": { "overrides": { "list": { "childOrder": ["c", "gone", "a", "b"] } } }
+    }));
+    // d is at the end in the base, and stays there. New layers follow the
+    // sibling they follow in the base.
+    let item = |id: &str| json!({ "id": id, "type": "text", "text": id });
+    let items = s["children"][1]["children"].as_array_mut().unwrap();
+    items.insert(1, item("after-a"));
+    items.insert(0, item("first"));
+    let (_d, p) = project(s);
+    assert_eq!(order(&p, "list", None), "first a after-a b c d");
+    assert_eq!(order(&p, "list", Some("md")), "first c a after-a b d");
+    let diags = validate_screen(&p, "s");
+    let d = diags.iter().find(|d| d.code == "breakpoint-order").unwrap();
+    assert_eq!(d.severity, Severity::Warning);
+    assert_eq!(
+        (d.node.as_deref(), d.breakpoint.as_deref()),
+        (Some("list"), Some("md"))
+    );
+    assert!(d.message.contains("`gone`"), "{}", d.message);
+}
+
+#[test]
+fn bad_orders_are_errors() {
+    let (_d, p) = project(list(json!({
+        "md": { "overrides": { "list": { "childOrder": "c" }, "title": { "children": [] } } }
+    })));
+    let diags = validate_screen(&p, "s");
+    let d = diags.iter().find(|d| d.code == "breakpoint-order").unwrap();
+    assert_eq!(d.severity, Severity::Error);
+    let d = diags.iter().find(|d| d.code == "breakpoint-field").unwrap();
+    assert!(d.message.contains("childOrder"), "{}", d.message);
+    // Not a field of the base design or of nothing else.
+    let mut s = list(json!({}));
+    s["children"][1]["childOrder"] = json!(["b", "a"]);
+    let (_d, p) = project(s);
+    assert!(p.load_diagnostics.iter().any(|d| d.code == "parse"));
+}
+
+#[test]
+fn layers_added_and_removed_keep_breakpoint_orders() {
+    let (_d, mut p) = project(list(json!({
+        "md": { "overrides": { "list": { "childOrder": ["d", "c", "b", "a"], "fill": "{color.paper}" }, "c": { "x": 1 } } },
+        "lg": { "overrides": { "list": { "childOrder": ["a", "d", "c", "b"] } } }
+    })));
+    // In the base: breakpoints show it after the same sibling, with no edit.
+    let before = stored(&p, "md");
+    edit::insert_node(&mut p, "s", Some("list"), Some(2), node("new")).unwrap();
+    assert_eq!(order(&p, "list", None), "a b new c d");
+    assert_eq!(order(&p, "list", Some("md")), "d c b new a");
+    assert_eq!(stored(&p, "md"), before);
+
+    // At a breakpoint: where it was put there, after the same sibling below.
+    edit::insert_node_at(&mut p, "s", Some("list"), Some(1), node("wide"), Some("md")).unwrap();
+    assert_eq!(order(&p, "list", Some("md")), "d wide c b new a");
+    let base: Vec<&str> = p.screens["s"].doc.children[1]
+        .children
+        .iter()
+        .map(|n| n.id.as_str())
+        .collect();
+    assert_eq!(base, ["a", "b", "new", "c", "d", "wide"]);
+    edit::insert_node_at(&mut p, "s", Some("list"), None, node("last"), Some("md")).unwrap();
+    assert!(order(&p, "list", Some("md")).ends_with(" a last"));
+
+    // Removing a layer takes it out of every order, with its overrides.
+    for id in ["wide", "new", "last", "c"] {
+        edit::remove_node(&mut p, "s", id).unwrap();
+    }
+    assert_eq!(order(&p, "list", Some("md")), "d b a");
+    let errors: Vec<_> = validate_screen(&p, "s")
+        .into_iter()
+        .filter(|d| d.code.starts_with("breakpoint"))
+        .collect();
+    assert!(errors.is_empty(), "{errors:#?}");
+    // With d gone too, md's order is b a and lg's a b.
+    edit::remove_node(&mut p, "s", "d").unwrap();
+    assert_eq!(order(&p, "list", Some("md")), "b a");
+    assert_eq!(order(&p, "list", Some("lg")), "a b");
+    // Alone, a layer needs no order.
+    edit::remove_node(&mut p, "s", "b").unwrap();
+    assert_eq!(
+        stored(&p, "md")["overrides"]["list"],
+        json!({ "fill": "{color.paper}" })
+    );
+    assert_eq!(stored(&p, "lg"), json!({}));
+    // The frame goes with all that changes on it.
+    edit::remove_node(&mut p, "s", "list").unwrap();
+    assert_eq!(stored(&p, "md"), json!({}));
+}
+
+#[test]
+fn grouping_keeps_breakpoint_orders() {
+    let (_d, mut p) = project(list(json!({
+        "md": { "overrides": { "list": { "childOrder": ["c", "d", "b", "a"] } } },
+        "lg": { "overrides": { "list": { "childOrder": ["b", "a", "c", "d"] } } }
+    })));
+    let base = at(&p, None);
+    edit::group_nodes(&mut p, "s", &base, &["b".into(), "c".into()], "g").unwrap();
+    assert_eq!(
+        (order(&p, "list", None), order(&p, "g", None)),
+        ("a g d".into(), "b c".into())
+    );
+    let shown = |p: &Project, bp| (order(p, "list", Some(bp)), order(p, "g", Some(bp)));
+    assert_eq!(shown(&p, "md"), ("g d a".into(), "c b".into()));
+    assert_eq!(shown(&p, "lg"), ("g a d".into(), "b c".into()));
+    assert!(
+        validate_screen(&p, "s")
+            .iter()
+            .all(|d| !d.code.starts_with("breakpoint"))
+    );
+
+    let base = at(&p, None);
+    edit::ungroup_node(&mut p, "s", &base, "g").unwrap();
+    assert_eq!(order(&p, "list", None), "a b c d");
+    assert_eq!(order(&p, "list", Some("md")), "c b d a");
+    assert_eq!(order(&p, "list", Some("lg")), "b c a d");
+    assert!(
+        validate_screen(&p, "s")
+            .iter()
+            .all(|d| !d.code.starts_with("breakpoint"))
+    );
+
+    // A component's layers have one order.
+    let e = edit::create_component(&mut p, "s", "list", "comp", "Comp").unwrap_err();
+    assert!(e.to_string().contains("breakpoint"), "{e}");
+}
+
+/// `a11y.order` from the base would keep the old reading order.
+#[test]
+fn a11y_order_that_contradicts_a_reorder_is_reported() {
+    let with = |order_at_md: Value| {
+        let mut s = list(json!({
+            "md": { "overrides": { "list": { "childOrder": ["c", "a", "b", "d"] } } },
+            "lg": {}
+        }));
+        for (i, o) in [(0, 1), (2, 2)] {
+            s["children"][1]["children"][i]["a11y"] = json!({ "order": o });
+        }
+        if !order_at_md.is_null() {
+            s["breakpoints"]["md"]["overrides"]["c"] = json!({ "a11y": { "order": order_at_md } });
+        }
+        let (_d, p) = project(s);
+        validate_screen(&p, "s")
+            .into_iter()
+            .filter(|d| d.code == "a11y-reading-order")
+            .collect::<Vec<_>>()
+    };
+    let diags = with(Value::Null);
+    assert_eq!(diags.len(), 1, "{diags:#?}");
+    assert_eq!(diags[0].severity, Severity::Warning);
+    assert_eq!(
+        (diags[0].node.as_deref(), diags[0].breakpoint.as_deref()),
+        (Some("list"), Some("md"))
+    );
+    // Set at the breakpoint, it is meant, whichever way it reads.
+    assert!(with(json!(0)).is_empty());
+    assert!(with(json!(5)).is_empty());
 }

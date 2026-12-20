@@ -78,7 +78,7 @@ enum LayerAction: CaseIterable {
     @MainActor func isEnabled(_ model: DocumentModel, on id: String?) -> Bool {
         if self == .paste { return model.reply != nil && model.pastedLayers() != nil }
         guard let id, model.sources[id] != nil else { return false }
-        let position = model.position(of: id)
+        let position = model.shownPosition(of: id)
         switch self {
         case .ungroup: return model.isGroup(id)
         case .addAutoLayout: return !(model.isFrame(id) && model.sources[id]?["layout"] != nil)
@@ -92,7 +92,7 @@ enum LayerAction: CaseIterable {
     @MainActor func perform(_ model: DocumentModel, on id: String?) {
         if self == .paste { model.paste(near: id); return }
         guard let id, isEnabled(model, on: id) else { NSSound.beep(); return }
-        let position = model.position(of: id)
+        let position = model.shownPosition(of: id)
         switch self {
         case .cut: model.copyLayer(id); model.delete(id)
         case .copy: model.copyLayer(id)
@@ -173,13 +173,34 @@ final class ActionMenuItem: NSMenuItem {
 // MARK: The edits behind the actions
 
 extension DocumentModel {
-    /// Where a layer sits among its siblings. `parent` is nil at the top level.
-    func position(of id: String) -> (parent: String?, index: Int, count: Int)? {
-        let parent = parents[id]
+    /// The ids of a frame's layers, or the top-level ones for nil, in the
+    /// order they have at the breakpoint shown, hidden ones included.
+    private func children(of parent: String?) -> [String] {
         let container: JSONValue? = if let parent { sources[parent] } else { reply?.document }
-        let siblings = container?["children"]?.array ?? []
-        guard let i = siblings.firstIndex(where: { $0["id"]?.string == id }) else { return nil }
-        return (parent, i, siblings.count)
+        return (container?["children"]?.array ?? []).compactMap { $0["id"]?.string }
+    }
+
+    private func isShown(_ id: String) -> Bool { reply?.screen.node(id) != nil }
+
+    /// Where a layer sits among all its siblings. `parent` is nil at the top level.
+    func position(of id: String) -> (parent: String?, index: Int)? {
+        let parent = parents[id]
+        return children(of: parent).firstIndex(of: id).map { (parent, $0) }
+    }
+
+    /// Where a layer sits among the siblings people can see.
+    func shownPosition(of id: String) -> (index: Int, count: Int)? {
+        let shown = children(of: parents[id]).filter(isShown)
+        return shown.firstIndex(of: id).map { ($0, shown.count) }
+    }
+
+    /// The core counts hidden layers too. This is the index for a `place`
+    /// among the layers shown in `parent`, leaving out the one being moved.
+    func storedIndex(in parent: String?, place: Int, moving id: String? = nil) -> Int {
+        let others = children(of: parent).filter { $0 != id }
+        let shown = others.filter(isShown)
+        if place < shown.count { return others.firstIndex(of: shown[max(place, 0)]) ?? 0 }
+        return shown.last.flatMap(others.firstIndex).map { $0 + 1 } ?? others.count
     }
 
     func isFrame(_ id: String) -> Bool { sources[id]?["type"]?.string == "frame" }
@@ -293,8 +314,8 @@ extension DocumentModel {
         return node
     }
 
-    /// Structure (order, groups) is shared by the base design and every
-    /// breakpoint, so these commands take no breakpoint.
+    /// Which layers there are and what groups they are in is shared by the
+    /// base design and every breakpoint, so these commands take no breakpoint.
     @discardableResult
     private func structural(_ fields: [String: Any], failure: String) -> [String: Any]? {
         guard let core, let screenID else { return nil }
@@ -331,11 +352,20 @@ extension DocumentModel {
         announce("Ungrouped \(name)")
     }
 
-    func reorder(_ id: String, to index: Int, _ done: String) {
-        guard structural(["cmd": "reorder_node", "node": id, "index": max(index, 0)],
-                         failure: "Couldn’t move the layer") != nil else { return }
+    /// Moves a layer to a `place` among the other siblings shown. At a
+    /// breakpoint, only the order from there up changes.
+    func reorder(_ id: String, to place: Int, _ done: String) {
+        let index = storedIndex(in: parents[id], place: place, moving: id)
+        guard let core, let request = command("reorder_node", ["node": id, "index": index]) else { return }
+        do {
+            try core.call(request)
+            reload()
+        } catch {
+            report(error, "Couldn’t move the layer")
+            return
+        }
         selection = id
-        announce(done)
+        announce(breakpoint.map { "\(done) at \($0) and wider" } ?? done)
     }
 
     /// Turns a frame into an auto layout stack that hugs its layers, so it

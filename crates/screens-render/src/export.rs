@@ -5,7 +5,7 @@
 //! `screens_export` tool both use this.
 
 use crate::{RenderError, RenderOptions, Renderer, SkiaRasterRenderer};
-use screens_core::a11y::{A11yEntry, accessibility_tree, check_screen};
+use screens_core::a11y::{A11yEntry, accessibility_tree, check_screen_in};
 use screens_core::breakpoints::system_breakpoints;
 use screens_core::diagnostic::Diagnostic;
 use screens_core::display::{a11y_annotations, display_list};
@@ -153,7 +153,7 @@ pub fn export(
             std::fs::write(&path, png).map_err(io(&path))?;
             let a11y = if opts.a11y {
                 let order = accessibility_tree(&resolved);
-                let issues = check_screen(&resolved, &project.manifest.rules);
+                let issues = check_screen_in(project, &resolved);
                 list.ops.extend(a11y_annotations(&resolved, &order));
                 let a11y_image = format!("{stem}.a11y.png");
                 let path = opts.dir.join(&a11y_image);

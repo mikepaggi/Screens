@@ -3,7 +3,7 @@
 
 use crate::app_state::{self, WindowState};
 use screens_core::Diagnostic;
-use screens_core::a11y::{accessibility_tree, check_screen};
+use screens_core::a11y::{accessibility_tree, check_screen_in};
 use screens_core::breakpoints::{screen_at, system_breakpoints};
 use screens_core::display::display_list;
 use screens_core::edit;
@@ -793,7 +793,7 @@ impl Session {
                 let (resolved, _) = self.resolve(s("screen")?, bp)?;
                 Ok(json!({
                     "readingOrder": accessibility_tree(&resolved),
-                    "diagnostics": check_screen(&resolved, &self.project.manifest.rules),
+                    "diagnostics": check_screen_in(&self.project, &resolved),
                 }))
             }
             "hit" => {
@@ -831,15 +831,18 @@ impl Session {
                     edit::remove_node_at(p, screen, node, bp).map_err(|e| e.to_string())
                 })
             }
-            // Structure is shared by the base design and every breakpoint.
+            // At a breakpoint, only the order from there up changes, `index`
+            // is in the order shown there, and null goes back to the
+            // narrower layout's order.
             "reorder_node" => {
                 let (screen, node) = (s("screen")?, s("node")?);
-                let index = req
-                    .get("index")
-                    .and_then(Json::as_u64)
-                    .ok_or("missing `index`")? as usize;
+                let index = match req.get("index") {
+                    Some(Json::Null) => None,
+                    Some(i) => Some(i.as_u64().ok_or("`index` must be a whole number")? as usize),
+                    None => return Err("missing `index`".into()),
+                };
                 self.guarded(screen, force, |p| {
-                    edit::reorder_node(p, screen, node, index).map_err(|e| e.to_string())
+                    edit::reorder_node_at(p, screen, node, index, bp).map_err(|e| e.to_string())
                 })
             }
             "add_auto_layout" => {
@@ -853,6 +856,7 @@ impl Session {
                         .map_err(|e| e.to_string())
                 })
             }
+            // The node tree is shared by the base design and every breakpoint.
             "group" => {
                 let (screen, id) = (s("screen")?, s("id")?);
                 let nodes: Vec<String> =

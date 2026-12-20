@@ -4,8 +4,8 @@
 
 use crate::breakpoints::{self, BreakpointError, FIXED_FIELDS, system_breakpoints};
 use crate::model::{
-    Component, Direction, FILL, HUG, Layout, Node, NodeType, NumValue, Screen, ScreenBreakpoint,
-    token_ref,
+    CHILD_ORDER, Component, Direction, FILL, HUG, Layout, Node, NodeType, NumValue, Screen,
+    ScreenBreakpoint, token_ref,
 };
 use crate::project::{Project, ProjectError};
 use crate::resolve::{Rect, ResolvedNode, ResolvedScreen};
@@ -162,10 +162,8 @@ pub fn create_component(
     let mut inner = Vec::new();
     collect_ids(&node.children, &mut inner);
     if let Some(bp) = screen.breakpoints.iter().find_map(|(name, bp)| {
-        inner
-            .iter()
-            .any(|id| bp.overrides.contains_key(id))
-            .then_some(name)
+        let changed = inner.iter().any(|id| bp.overrides.contains_key(id));
+        (changed || stored_order(bp, Some(node_id)).is_some()).then_some(name)
     }) {
         return Err(EditError::Invalid {
             field: "node".into(),
@@ -464,6 +462,12 @@ pub fn set_field(
             reason: "cannot be set this way".into(),
         });
     }
+    if field == CHILD_ORDER {
+        return Err(EditError::Invalid {
+            field: field.into(),
+            reason: "only breakpoints have it; the base order is the order of `children`, so reorder those".into(),
+        });
+    }
     if let Json::String(s) = &value
         && s.starts_with('{')
         && token_ref(s).is_none()
@@ -552,22 +556,37 @@ pub fn insert_node(
     })
 }
 
-/// Removes a node and everything inside it.
+/// Removes a node and everything inside it, with what breakpoints change on
+/// them and their place in any order a breakpoint sets.
 pub fn remove_node(project: &mut Project, screen_id: &str, node_id: &str) -> Result<(), EditError> {
     check_editable(node_id)?;
+    let system = system_names(project);
     with_screen(project, screen_id, |screen| {
-        fn remove(nodes: &mut Vec<Node>, id: &str) -> bool {
-            if let Some(i) = nodes.iter().position(|n| n.id == id) {
-                nodes.remove(i);
-                return true;
+        let (parent, at) = locate(&screen.children, node_id, None)
+            .ok_or_else(|| EditError::NoNode(node_id.to_owned()))?;
+        let parent = parent.as_deref();
+        let node = siblings_mut(screen, parent).remove(at);
+        let mut gone = vec![node.id];
+        collect_ids(&node.children, &mut gone);
+        for entry in screen.breakpoints.values_mut() {
+            entry.overrides.retain(|id, _| !gone.contains(id));
+            if let Some(mut order) = stored_order(entry, parent) {
+                order.retain(|id| id != node_id);
+                store_order(entry, parent, Some(order));
             }
-            nodes.iter_mut().any(|n| remove(&mut n.children, id))
         }
-        if remove(&mut screen.children, node_id) {
-            Ok(())
-        } else {
-            Err(EditError::NoNode(node_id.to_owned()))
+        // Without the layer, an order may be the one there already is.
+        for bp in &system {
+            let entry = screen.breakpoints.get(bp);
+            if entry.is_some_and(|e| stored_order(e, parent).is_some())
+                && order_at(screen, &system, bp, parent, true)
+                    == order_at(screen, &system, bp, parent, false)
+            {
+                let entry = screen.breakpoints.get_mut(bp).expect("just found");
+                store_order(entry, parent, None);
+            }
         }
+        Ok(())
     })
 }
 
@@ -801,6 +820,9 @@ pub fn set_field_at(
         });
     }
     require_in_system(project, bp)?;
+    if root == CHILD_ORDER {
+        return set_child_order(project, screen_id, node_id, field, &value, bp);
+    }
     with_screen(project, screen_id, |screen| {
         let base = find(&mut screen.children, node_id)
             .ok_or_else(|| EditError::NoNode(node_id.to_owned()))?
@@ -813,6 +835,8 @@ pub fn set_field_at(
         let mut json = serde_json::to_value(&base).expect("nodes serialize");
         if let (Some(obj), Some(fields)) = (json.as_object_mut(), entry.overrides.get(node_id)) {
             breakpoints::merge(obj, fields);
+            // An order is not a field of the node.
+            obj.remove(CHILD_ORDER);
         }
         serde_json::from_value::<Node>(json).map_err(|e| EditError::Invalid {
             field: field.into(),
@@ -925,7 +949,9 @@ pub fn move_node_at(
 }
 
 /// Inserts a node. At a breakpoint, the node is added to the base design
-/// hidden, and shown from that breakpoint up.
+/// hidden, and shown from that breakpoint up. `index` is then its place among
+/// its siblings as they are ordered at that breakpoint; in the base design it
+/// follows the same sibling.
 pub fn insert_node_at(
     project: &mut Project,
     screen_id: &str,
@@ -940,7 +966,30 @@ pub fn insert_node_at(
     require_in_system(project, bp)?;
     let id = node.id.clone();
     node.visible = Some(false);
-    insert_node(project, screen_id, parent, index, node)?;
+    let system = system_names(project);
+    let screen = &project
+        .screens
+        .get(screen_id)
+        .ok_or_else(|| EditError::NoScreen(screen_id.to_owned()))?
+        .doc;
+    let mut order = order_at(screen, &system, bp, parent, true);
+    let at = index.unwrap_or(order.len()).min(order.len());
+    let base_index = index.map(|_| match at.checked_sub(1) {
+        None => 0,
+        Some(before) => {
+            let base = child_ids(screen, parent);
+            let found = base.iter().position(|id| *id == order[before]);
+            found.map_or(base.len(), |i| i + 1)
+        }
+    });
+    order.insert(at, id.clone());
+    insert_node(project, screen_id, parent, base_index, node)?;
+    with_screen(project, screen_id, |screen| {
+        if order_at(screen, &system, bp, parent, true) != order {
+            set_order(screen, &system, bp, parent, order);
+        }
+        Ok(())
+    })?;
     set_field_at(
         project,
         screen_id,
@@ -969,6 +1018,165 @@ pub fn remove_node_at(
             Some(bp),
         ),
     }
+}
+
+// MARK: Child order at breakpoints
+
+/// The design system's breakpoints, narrowest first, as their orders cascade.
+fn system_names(project: &Project) -> Vec<String> {
+    let (system, _) = system_breakpoints(project);
+    system.into_iter().map(|b| b.name).collect()
+}
+
+/// The ids of a frame's children, or of the top-level layers for `None`, in
+/// the base design.
+fn child_ids(screen: &Screen, parent: Option<&str>) -> Vec<String> {
+    let children = match parent {
+        None => Some(&screen.children),
+        Some(p) => find_ref(&screen.children, p).map(|n| &n.children),
+    };
+    children
+        .into_iter()
+        .flatten()
+        .map(|n| n.id.clone())
+        .collect()
+}
+
+/// The order this breakpoint itself gives the children of `parent`.
+fn stored_order(entry: &ScreenBreakpoint, parent: Option<&str>) -> Option<Vec<String>> {
+    match parent {
+        None => (!entry.child_order.is_empty()).then(|| entry.child_order.clone()),
+        Some(p) => breakpoints::id_list(entry.overrides.get(p)?.get(CHILD_ORDER)?),
+    }
+}
+
+fn store_order(entry: &mut ScreenBreakpoint, parent: Option<&str>, order: Option<Vec<String>>) {
+    let order = order.filter(|o| !o.is_empty());
+    match parent {
+        None => entry.child_order = order.unwrap_or_default(),
+        Some(p) => {
+            let fields = entry.overrides.entry(p.to_owned()).or_default();
+            match order {
+                Some(order) => fields.insert(CHILD_ORDER.into(), Json::from(order)),
+                None => fields.remove(CHILD_ORDER),
+            };
+            prune(entry, p);
+        }
+    }
+}
+
+/// The order of `parent`'s children at a breakpoint: the base order, then
+/// that of each breakpoint up to it, with or without its own.
+fn order_at(
+    screen: &Screen,
+    system: &[String],
+    breakpoint: &str,
+    parent: Option<&str>,
+    own: bool,
+) -> Vec<String> {
+    let mut ids = child_ids(screen, parent);
+    for name in system {
+        if name == breakpoint && !own {
+            break;
+        }
+        let entry = screen.breakpoints.get(name);
+        if let Some(order) = entry.and_then(|e| stored_order(e, parent)) {
+            breakpoints::apply_order(&mut ids, &order, String::clone);
+        }
+        if name == breakpoint {
+            break;
+        }
+    }
+    ids
+}
+
+/// Gives the children of `parent` an order from a breakpoint up, or none of
+/// its own when it is the order they have there anyway.
+fn set_order(
+    screen: &mut Screen,
+    system: &[String],
+    breakpoint: &str,
+    parent: Option<&str>,
+    order: Vec<String>,
+) {
+    let inherited = order_at(screen, system, breakpoint, parent, false);
+    let entry = screen.breakpoints.entry(breakpoint.to_owned()).or_default();
+    store_order(entry, parent, (order != inherited).then_some(order));
+}
+
+/// `set` for a frame's `childOrder`. `null` goes back to the order narrower
+/// layouts have. The list may leave layers out; the whole order is stored.
+fn set_child_order(
+    project: &mut Project,
+    screen_id: &str,
+    node_id: &str,
+    field: &str,
+    value: &Json,
+    breakpoint: &str,
+) -> Result<(), EditError> {
+    let invalid = |reason: String| EditError::Invalid {
+        field: field.into(),
+        reason,
+    };
+    let system = system_names(project);
+    with_screen(project, screen_id, |screen| {
+        let node = find_ref(&screen.children, node_id)
+            .ok_or_else(|| EditError::NoNode(node_id.to_owned()))?;
+        if node.kind != NodeType::Frame {
+            return Err(invalid(format!("`{node_id}` is not a frame")));
+        }
+        let mut order = order_at(screen, &system, breakpoint, Some(node_id), false);
+        if !value.is_null() {
+            let wanted = breakpoints::id_list(value)
+                .filter(|_| field == CHILD_ORDER)
+                .ok_or_else(|| invalid("must be a list of the ids of the frame's layers".into()))?;
+            for (i, id) in wanted.iter().enumerate() {
+                if !order.contains(id) {
+                    return Err(invalid(format!("`{id}` is not directly in `{node_id}`")));
+                }
+                if wanted[..i].contains(id) {
+                    return Err(invalid(format!("`{id}` is listed twice")));
+                }
+            }
+            breakpoints::apply_order(&mut order, &wanted, String::clone);
+        }
+        set_order(screen, &system, breakpoint, Some(node_id), order);
+        Ok(())
+    })
+}
+
+/// Moves a node to `index` among its siblings, in the base design or from a
+/// breakpoint up. At a breakpoint, `index` is in the order shown there, and
+/// `None` puts all the siblings back in the order narrower layouts have.
+pub fn reorder_node_at(
+    project: &mut Project,
+    screen_id: &str,
+    node_id: &str,
+    index: Option<usize>,
+    breakpoint: Option<&str>,
+) -> Result<(), EditError> {
+    let Some(bp) = breakpoint else {
+        let index = index.ok_or_else(|| EditError::Invalid {
+            field: "index".into(),
+            reason: "only a breakpoint's order can be reset; give a position".into(),
+        })?;
+        return reorder_node(project, screen_id, node_id, index);
+    };
+    check_editable(node_id)?;
+    require_in_system(project, bp)?;
+    let system = system_names(project);
+    with_screen(project, screen_id, |screen| {
+        let (parent, _) = locate(&screen.children, node_id, None)
+            .ok_or_else(|| EditError::NoNode(node_id.to_owned()))?;
+        let parent = parent.as_deref();
+        let mut order = order_at(screen, &system, bp, parent, index.is_some());
+        if let Some(index) = index {
+            order.retain(|id| id != node_id);
+            order.insert(index.min(order.len()), node_id.to_owned());
+        }
+        set_order(screen, &system, bp, parent, order);
+        Ok(())
+    })
 }
 
 // MARK: Structure: order, groups
@@ -1031,8 +1239,9 @@ pub fn reorder_screen(
 
 /// Moves a node to `index` among its siblings. Later siblings paint over
 /// earlier ones and come later in auto layout and reading order, so this is
-/// both "bring forward / send backward" and reordering. The order is shared
-/// by the base design and every breakpoint.
+/// both "bring forward / send backward" and reordering. This is the base
+/// order, which breakpoints have too unless they set their own (see
+/// [`reorder_node_at`]).
 pub fn reorder_node(
     project: &mut Project,
     screen_id: &str,
@@ -1088,6 +1297,7 @@ pub fn add_auto_layout_at(
         .collect();
     let layout = serde_json::to_value(Layout {
         direction,
+        wrap: None,
         gap: None,
         padding: None,
         align: None,
@@ -1125,6 +1335,7 @@ pub fn group_nodes(
         });
     }
     node_ids.iter().try_for_each(|id| check_editable(id))?;
+    let system = system_names(project);
     with_screen(project, screen_id, |screen| {
         if locate(&screen.children, group_id, None).is_some() {
             return Err(EditError::Invalid {
@@ -1149,6 +1360,25 @@ pub fn group_nodes(
             }
         }
         let parent = parent.flatten();
+        // Breakpoints that order these layers keep their order, with the
+        // group where the first of them was.
+        let mut orders = Vec::new();
+        for bp in &system {
+            let entry = screen.breakpoints.get(bp);
+            if entry.is_some_and(|e| stored_order(e, parent.as_deref()).is_some()) {
+                let mut outer = order_at(screen, &system, bp, parent.as_deref(), true);
+                let inner: Vec<String> = outer
+                    .iter()
+                    .filter(|id| node_ids.contains(id))
+                    .cloned()
+                    .collect();
+                outer.retain(|id| *id == inner[0] || !inner.contains(id));
+                for id in outer.iter_mut().filter(|id| **id == inner[0]) {
+                    *id = group_id.to_owned();
+                }
+                orders.push((bp, outer, inner));
+            }
+        }
         let rect = |id: &str| resolved_rect(resolved, id).unwrap_or_default();
         let origin = parent.as_deref().map(rect).unwrap_or_default();
         let parent_layout = parent
@@ -1177,6 +1407,10 @@ pub fn group_nodes(
         }
         group.children = members;
         siblings.insert(indices[0], group);
+        for (bp, outer, inner) in orders {
+            set_order(screen, &system, bp, parent.as_deref(), outer);
+            set_order(screen, &system, bp, Some(group_id), inner);
+        }
         Ok(())
     })
 }
@@ -1190,9 +1424,27 @@ pub fn ungroup_node(
     node_id: &str,
 ) -> Result<Vec<String>, EditError> {
     check_editable(node_id)?;
+    let system = system_names(project);
     with_screen(project, screen_id, |screen| {
         let (parent, at) = locate(&screen.children, node_id, None)
             .ok_or_else(|| EditError::NoNode(node_id.to_owned()))?;
+        // Breakpoints that order the frame's layers, or the frame itself, go
+        // on showing them in that order.
+        let mut orders = Vec::new();
+        for bp in &system {
+            let ordered = screen.breakpoints.get(bp).is_some_and(|e| {
+                stored_order(e, parent.as_deref()).is_some()
+                    || stored_order(e, Some(node_id)).is_some()
+            });
+            if ordered {
+                let mut outer = order_at(screen, &system, bp, parent.as_deref(), true);
+                let inner = order_at(screen, &system, bp, Some(node_id), true);
+                let i = outer.iter().position(|id| id == node_id);
+                let i = i.expect("the frame is among its siblings");
+                outer.splice(i..=i, inner);
+                orders.push((bp, outer));
+            }
+        }
         let rect = |id: &str| resolved_rect(resolved, id).unwrap_or_default();
         let origin = parent.as_deref().map(rect).unwrap_or_default();
         let parent_layout = parent
@@ -1221,6 +1473,14 @@ pub fn ungroup_node(
         let ids = children.iter().map(|c| c.id.clone()).collect();
         for (i, c) in children.into_iter().enumerate() {
             siblings.insert(at + i, c);
+        }
+        for entry in screen.breakpoints.values_mut() {
+            if entry.overrides.contains_key(node_id) {
+                store_order(entry, Some(node_id), None);
+            }
+        }
+        for (bp, outer) in orders {
+            set_order(screen, &system, bp, parent.as_deref(), outer);
         }
         Ok(ids)
     })

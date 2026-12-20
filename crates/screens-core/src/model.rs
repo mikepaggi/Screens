@@ -215,6 +215,11 @@ pub struct Reply {
     pub created: Option<String>,
 }
 
+/// The override that gives a frame's children another order at a breakpoint: a
+/// list of their ids. It is not a node field, as the base order is the order
+/// of `children`.
+pub const CHILD_ORDER: &str = "childOrder";
+
 /// `overrides[nodeId]` = fields to change on that node at this breakpoint and wider.
 pub type NodeOverrides = BTreeMap<String, Map<String, Json>>;
 
@@ -228,8 +233,14 @@ pub struct ScreenBreakpoint {
     /// Frame height. Defaults to the base screen's height.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub height: Option<f64>,
+    /// The order of the screen's top-level layers from this breakpoint up, as
+    /// their ids. Layers not listed keep their place (see [`CHILD_ORDER`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub child_order: Vec<String>,
     /// Node fields that change from this breakpoint up. Nested objects such as
     /// `layout`, `style`, `props` and `a11y` merge; `null` removes a field.
+    /// On a frame, `childOrder` lists its children's ids in the order they
+    /// have from this breakpoint up.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub overrides: NodeOverrides,
 }
@@ -413,12 +424,17 @@ pub const HUG: &str = "hug";
 /// Width/height keyword: take the remaining space in an auto layout parent.
 pub const FILL: &str = "fill";
 
-/// Single-line flex layout. Maps to `display: flex` in CSS, `HStack`/`VStack`
-/// in SwiftUI and `Row`/`Column` in Compose.
+/// Flex layout. Maps to `display: flex` in CSS, `HStack`/`VStack` in SwiftUI
+/// and `Row`/`Column` in Compose.
 #[derive(Serialize, Deserialize, JsonSchema, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Layout {
     pub direction: Direction,
+    /// Children that do not fit flow onto new lines (CSS `flex-wrap: wrap`).
+    /// Default `false`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wrap: Option<bool>,
+    /// Space between children, and between lines when they wrap.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gap: Option<NumValue>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

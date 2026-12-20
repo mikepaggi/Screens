@@ -117,6 +117,33 @@ JSON: `{"running", "screen": {"id", "name", "file"}, "breakpoint",
 "parent", "node"}], "windows", "missing"?, "otherWindows"?}`, or
 `{"running": false, "message"}`.
 
+### `set <screen> <node> <field> <value> [-b <breakpoint>] [--force]`
+
+Sets one field of a layer, in the base design or from a breakpoint up. The
+value is JSON; anything that is not JSON is taken as text. `null` removes the
+field, or the breakpoint's override. An edit that would add errors is refused
+and nothing is written, unless `--force` is given.
+
+```sh
+screens set home chips layout.wrap true           # wrap onto new lines
+screens set home chips layout.wrap false -b lg    # one line from lg up
+screens set home hero childOrder '["photo","copy"]' -b md
+```
+
+### `reorder-node <screen> <node> <index> [-b <breakpoint>] [--force]`
+
+Moves a layer to `index` (0 is first) among its siblings: their auto layout,
+drawing and reading order. With `-b`, the order changes from that breakpoint up
+and narrower layouts keep theirs; see
+[Layer order](../spec/format-v0.md#layer-order).
+`--reset -b <breakpoint>`, without an index, puts the layer and its siblings
+back in the order narrower layouts have.
+
+```sh
+screens reorder-node home photo 0 -b md
+screens reorder-node home photo --reset -b md
+```
+
 ### `promote-token <screen> <node> <field> <token> [--breakpoint <name>]`
 
 Turns a raw value into a design token and points the field at it, for

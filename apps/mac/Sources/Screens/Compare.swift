@@ -87,6 +87,7 @@ private struct FieldChange: Decodable, Hashable {
         case "src": "Image file"
         case "image": "Image"
         case "parent": "Inside"
+        case "layout.wrap": "Wrap"
         case "a11y.role": "Role"
         case "a11y.label": "Accessibility label"
         case "a11y.hint": "Accessibility hint"

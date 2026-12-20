@@ -4,11 +4,14 @@
 //! name, role, value (4.1.2), target size (2.5.8, plus Apple's 44pt guidance),
 //! and heading structure (1.3.1 / 2.4.6).
 
+use crate::breakpoints::screen_at;
 use crate::color::{Color, contrast_ratio};
 use crate::diagnostic::Diagnostic;
-use crate::model::{ContrastLevel, NodeType, Role, Rules};
+use crate::model::{ContrastLevel, Node, NodeType, Role, Rules, Screen};
+use crate::project::Project;
 use crate::resolve::{ResolvedNode, ResolvedScreen};
 use serde::Serialize;
+use std::collections::HashMap;
 
 /// WCAG's absolute minimum target size (SC 2.5.8, level AA), in points.
 pub const WCAG_MIN_TARGET: f64 = 24.0;
@@ -90,6 +93,102 @@ pub fn accessibility_tree(screen: &ResolvedScreen) -> Vec<A11yEntry> {
     // Explicit `order` wins; everything else keeps layer order.
     items.sort_by_key(|(order, idx, _)| (*order, *idx));
     items.into_iter().map(|(_, _, e)| e).collect()
+}
+
+/// Every accessibility check for a screen of `project`, resolved at its base
+/// design or a breakpoint: [`check_screen`], plus the checks that need to know
+/// what the breakpoint changes.
+pub fn check_screen_in(project: &Project, screen: &ResolvedScreen) -> Vec<Diagnostic> {
+    let mut diags = check_screen(screen, &project.manifest.rules);
+    diags.extend(check_reading_order(project, screen));
+    diags
+}
+
+/// A breakpoint that reorders layers changes their reading order with it, as
+/// both are the layer order. An `a11y.order` set for the narrower layout wins
+/// over that, so layers could be read in an order nobody sees (WCAG 1.3.2,
+/// 2.4.3). Setting `a11y.order` at the breakpoint says it is meant.
+fn check_reading_order(project: &Project, screen: &ResolvedScreen) -> Vec<Diagnostic> {
+    let name = screen.breakpoint.as_deref();
+    let Ok((at, _)) = screen_at(project, &screen.id, name) else {
+        return Vec::new();
+    };
+    let entries = accessibility_tree(screen);
+    let mut diags = Vec::new();
+    for r in &at.reordered {
+        let (children, stored) = match r.parent.as_deref() {
+            None => (screen.children.as_slice(), at.screen.children.as_slice()),
+            Some(id) => {
+                let shown = screen.walk().into_iter().find(|(n, _)| n.id == id);
+                let Some((shown, stored)) = shown.zip(find_node(&at.screen.children, id)) else {
+                    continue;
+                };
+                (shown.0.children.as_slice(), stored.children.as_slice())
+            }
+        };
+        // Breakpoints from the one that sets the order up.
+        let since = at.applied.iter().position(|b| *b == r.breakpoint);
+        let since = &at.applied[since.unwrap_or(0)..];
+        if !inherits_order(stored, &at.screen, since) {
+            continue;
+        }
+        let mut place = HashMap::new();
+        fn index<'a>(n: &'a ResolvedNode, i: usize, out: &mut HashMap<&'a str, usize>) {
+            out.insert(&n.id, i);
+            n.children.iter().for_each(|c| index(c, i, out));
+        }
+        for (i, c) in children.iter().enumerate() {
+            index(c, i, &mut place);
+        }
+        let read: Vec<usize> = entries
+            .iter()
+            .filter_map(|e| place.get(e.node.as_str()).copied())
+            .collect();
+        if read.is_sorted() {
+            continue;
+        }
+        let mut d = Diagnostic::warning(
+            "a11y-reading-order",
+            format!(
+                "`{}` reorders these layers, but `a11y.order` still has them read in another order; remove it or set it at `{}` too",
+                r.breakpoint, r.breakpoint
+            ),
+        )
+        .in_file(&screen.file);
+        d.node.clone_from(&r.parent);
+        d.breakpoint = Some(r.breakpoint.clone());
+        diags.push(d);
+    }
+    diags
+}
+
+/// Whether a layer in `nodes` has an `a11y.order`, and none has it from one
+/// of the breakpoints in `since`.
+fn inherits_order(nodes: &[Node], screen: &Screen, since: &[String]) -> bool {
+    fn go(nodes: &[Node], here: &dyn Fn(&str) -> bool, any: &mut bool) -> bool {
+        nodes.iter().all(|n| {
+            *any |= n.a11y.as_ref().is_some_and(|a| a.order.is_some());
+            !here(&n.id) && go(&n.children, here, any)
+        })
+    }
+    let here = |id: &str| {
+        since.iter().any(|b| {
+            let fields = screen.breakpoints.get(b).and_then(|b| b.overrides.get(id));
+            fields.and_then(|f| f.get("a11y")?.get("order")).is_some()
+        })
+    };
+    let mut any = false;
+    go(nodes, &here, &mut any) && any
+}
+
+fn find_node<'a>(nodes: &'a [Node], id: &str) -> Option<&'a Node> {
+    nodes.iter().find_map(|n| {
+        if n.id == id {
+            Some(n)
+        } else {
+            find_node(&n.children, id)
+        }
+    })
 }
 
 pub fn check_screen(screen: &ResolvedScreen, rules: &Rules) -> Vec<Diagnostic> {
