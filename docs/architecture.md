@@ -57,7 +57,8 @@ when the others (or git) change it.
 | `a11y` | WCAG 2.2 checks and the accessibility tree a screen reader would see. |
 | `color` | sRGB colors, hex parsing and contrast math. |
 | `diff` | Compares two resolved screens layer by layer, matched by id: added, removed and changed layers with the old and new value of each field, and which ones only moved to make room. Knows nothing about git, so it works for any two versions |
-| `git` | Runs the person's own `git`: status, diffs, commits, branches, remotes, and a temporary checkout of the project at a commit. |
+| `merge` | Merges two versions of a project file by layer, token and field, and lists the clashes a person has to pick a side for. Knows nothing about git. |
+| `git` | Runs the person's own `git`: status, diffs, commits, branches, remotes, pulls with conflicts (through `merge`), and a temporary checkout of the project at a commit. |
 | `review` | The project against its last commit: which screens look different and why, each version of a screen, and its layers through `diff`. |
 | `diagnostic` | The `Diagnostic` type: stable `code`, severity, file and node. |
 
@@ -125,6 +126,7 @@ Rust library as a static library through a system-library target
 | `Tokens.swift` | Token swatches and labels used by the pickers |
 | `Git.swift` | The window toolbar's Changes button (branch, lines added and removed) and popover: switch or create a branch, push and pull, changed files with line counts, screens they affect, commit and discard |
 | `Compare.swift` | The comparison opened from the Changes popover: a screen before and after, outlines and a list of the layers that differ, and the JSON diff |
+| `Conflicts.swift` | The sheet a conflicting pull opens: both versions side by side, and a choice for each layer, token or setting both sides changed |
 | `OutsideChanges.swift` | What was changed outside the app: the note over the canvas with Undo, outlines on the canvas, marks in the sidebar, and what VoiceOver says |
 | `ScreensApp.swift` | App entry point, menus and commands |
 

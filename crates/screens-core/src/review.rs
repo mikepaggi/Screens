@@ -39,8 +39,13 @@ impl Committed {
     /// Reads the project from the last commit. Keep the result until
     /// [`Repo::head`] says there is another one.
     pub fn load(repo: &Repo) -> Result<Committed, GitError> {
+        Committed::at(repo, repo.head()?)
+    }
+
+    /// Reads the project from any commit, by its full hash.
+    pub fn at(repo: &Repo, commit: Option<String>) -> Result<Committed, GitError> {
         let mut committed = Committed {
-            commit: repo.head()?,
+            commit,
             project: None,
             checkout: None,
             images: RefCell::default(),
@@ -320,6 +325,10 @@ type Visit<'v> = dyn FnMut(Option<&str>, Option<(&str, &str)>, &ScreenDiff, &Dra
 pub struct Review<'a> {
     before: Before<'a>,
     after: &'a Project,
+    /// The commit `after` is from, when it isn't the project as it is now.
+    after_commit: Option<&'a Committed>,
+    /// Has the images git doesn't track.
+    files: &'a Project,
     measurer: &'a dyn TextMeasurer,
     changes: &'a [Change],
     changed: HashSet<&'a str>,
@@ -357,6 +366,24 @@ impl<'a> Review<'a> {
         review
     }
 
+    /// Compares two commits, such as both sides of a merge. `now` is the
+    /// project as it is. `None` when `after` has no project that can be read.
+    pub fn commits(
+        before: &'a Committed,
+        after: &'a Committed,
+        now: &'a Project,
+        changes: &'a [Change],
+        measurer: &'a dyn TextMeasurer,
+    ) -> Option<Review<'a>> {
+        let project = after.project()?;
+        let mut review = Review::unpaired(Before::Commit(before), project, changes, measurer);
+        review.after_commit = Some(after);
+        review.files = now;
+        // Only asking git can fail.
+        review.pairs = review.pair(None).unwrap_or_default();
+        Some(review)
+    }
+
     fn unpaired(
         before: Before<'a>,
         after: &'a Project,
@@ -371,6 +398,8 @@ impl<'a> Review<'a> {
         Review {
             before,
             after,
+            after_commit: None,
+            files: after,
             measurer,
             changes,
             changed,
@@ -675,9 +704,12 @@ impl<'a> Review<'a> {
     fn draw(&self, pair: &Pair, breakpoint: Option<&str>, modes: &Modes) -> (Drawn, Drawn) {
         let before = self.draw_side(&pair.before, self.before.project(), breakpoint, modes);
         if let (Drawn::Screen(s), Before::Commit(committed)) = (&before, self.before) {
-            committed.fetch_images(s, self.after, &self.changed);
+            committed.fetch_images(s, self.files, &self.changed);
         }
         let after = self.draw_side(&pair.after, Some(self.after), breakpoint, modes);
+        if let (Drawn::Screen(s), Some(committed)) = (&after, self.after_commit) {
+            committed.fetch_images(s, self.files, &self.changed);
+        }
         (before, after)
     }
 

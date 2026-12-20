@@ -1567,6 +1567,109 @@ mod tests {
         unsafe { screens_close(h) };
     }
 
+    /// A pull that needs picks changes nothing, shows both sides, and then
+    /// works with the picks.
+    #[test]
+    fn git_pull_with_conflicts() {
+        use serde_json::json;
+        let dir = starter_copy();
+        let copies = tempfile::tempdir().unwrap();
+        let mine = copies.path().join("mine");
+        let git = |at: &Path, args: &[&str]| {
+            let mut git = std::process::Command::new("git");
+            let ok = git.arg("-C").arg(at).args(args).status();
+            assert!(ok.unwrap().success(), "git {args:?}");
+        };
+        let me = |at: &Path| {
+            git(at, &["config", "user.name", "Test"]);
+            git(at, &["config", "user.email", "test@example.com"]);
+            git(at, &["config", "commit.gpgsign", "false"]);
+        };
+        git(dir.path(), &["init", "--quiet", "--initial-branch=main"]);
+        me(dir.path());
+        git(dir.path(), &["add", "."]);
+        git(dir.path(), &["commit", "--quiet", "-m", "start"]);
+        let top = dir.path().to_str().unwrap();
+        git(
+            copies.path(),
+            &["clone", "--quiet", top, mine.to_str().unwrap()],
+        );
+        me(&mine);
+        let change = |at: &Path, title: &str, name: &str| {
+            let h = open(at);
+            for (node, field, value) in [("title", "text", title), ("content", "name", name)] {
+                let r = call(
+                    h,
+                    json!({ "cmd": "set", "screen": "home", "node": node, "field": field, "value": value }),
+                );
+                assert_eq!(r["ok"], true, "{r}");
+            }
+            let r = call(h, json!({ "cmd": "git_commit", "message": title }));
+            assert_eq!(r["ok"], true, "{r}");
+            h
+        };
+        unsafe { screens_close(change(dir.path(), "Their title", "Content")) };
+        let h = change(&mine, "My title", "Main content");
+        git(&mine, &["fetch", "--quiet"]);
+
+        let home = || std::fs::read_to_string(mine.join("screens/home.json")).unwrap();
+        let before = home();
+        let r = call(h, json!({ "cmd": "git_pull" }));
+        assert_eq!((&r["ok"], &r["commits"]), (&json!(true), &json!(0)), "{r}");
+        let conflicts = &r["conflicts"];
+        assert_eq!(conflicts["files"].as_array().unwrap().len(), 1, "{r}");
+        let file = &conflicts["files"][0];
+        assert_eq!(file["path"], "screens/home.json");
+        assert_eq!(file["kind"], "screen");
+        assert_eq!(file["clashes"][0]["key"], "layer:title");
+        assert_eq!(
+            file["clashes"][0]["fields"],
+            json!([{ "field": "text", "mine": "My title", "theirs": "Their title" }])
+        );
+        assert_eq!(home(), before);
+        // Git wrote the file and put it back, which is no change to report.
+        let r = call(h, json!({ "cmd": "reload_if_changed" }));
+        assert_eq!(r["outside"], json!(null), "{r}");
+
+        let sides = json!({ "mine": conflicts["mine"], "theirs": conflicts["theirs"] });
+        let path = "screens/home.json";
+        let r = call(
+            h,
+            json!({ "cmd": "git_compare", "path": path, "conflict": sides }),
+        );
+        let layers = r["layers"].as_array().unwrap();
+        let title = layers.iter().find(|l| l["id"] == "title").expect("differs");
+        assert_eq!(title["fields"][0]["before"], "My title", "{title}");
+        assert_eq!(title["fields"][0]["after"], "Their title");
+        for version in ["before", "after"] {
+            let r = call(
+                h,
+                json!({ "cmd": "git_render", "path": path, "version": version, "conflict": sides }),
+            );
+            assert!(r["png"].as_str().is_some_and(|p| p.len() > 100), "{r}");
+        }
+        let bad = json!({ "mine": "--output=x", "theirs": conflicts["theirs"] });
+        let r = call(
+            h,
+            json!({ "cmd": "git_compare", "path": path, "conflict": bad }),
+        );
+        assert_eq!(r["ok"], false);
+
+        let mut resolve = sides.clone();
+        let r = call(h, json!({ "cmd": "git_pull", "resolve": resolve }));
+        assert_eq!(r["ok"], false, "nothing picked: {r}");
+        resolve["choices"] = json!({ path: { "layer:title": "theirs" } });
+        let r = call(h, json!({ "cmd": "git_pull", "resolve": resolve }));
+        assert_eq!(r["commits"], 1, "{r}");
+        assert!(home().contains("Their title") && home().contains("Main content"));
+        let r = call(h, json!({ "cmd": "reload_if_changed" }));
+        assert_eq!(r["changed"], false);
+        let r = call(h, json!({ "cmd": "git_status" }));
+        assert_eq!((&r["ahead"], &r["behind"]), (&json!(2), &json!(0)), "{r}");
+        assert_eq!(r["changes"], json!([]));
+        unsafe { screens_close(h) };
+    }
+
     /// Comparing with the last commit shows the screens a token change
     /// affects, draws both versions, and leaves files and undo alone.
     #[test]

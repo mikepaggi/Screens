@@ -61,7 +61,7 @@ commands are in
 | `git_switch` | git | Switch to `branch`, keeping uncommitted changes; refused when that would lose some, or when the project is not on that branch. Not an undo step: undo steps on files the switch changed are dropped |
 | `git_create_branch` | git | Make `branch` from the current commit and switch to it, with any uncommitted changes |
 | `git_fetch`, `git_push` | git | Get the current branch's new commits without changing files, or send its commits (and make the branch on the remote the first time; never forced). These use the network, so they go through `screens_remote_call`, which takes no session and runs on any thread |
-| `git_pull` | git | Bring in what `git_fetch` got, keeping uncommitted changes: merges, or rebases where git is set up to. A conflict is taken back, so it either works completely or changes nothing. Not an undo step, like `git_switch` |
+| `git_pull` | git | Bring in what `git_fetch` got, keeping uncommitted changes: merges, or rebases where git is set up to. Changes git calls a conflict are merged by layer, token and field where they go together. It either works completely or changes nothing. When a person has to choose, the reply has `conflicts`: `upstream`, the `mine` and `theirs` commits, and `files` with their `clashes` (each `key`, `kind`, `title`, what `mine` and `theirs` did, and the `fields` that differ). Send the choices as `resolve`: `{"mine", "theirs", "choices": {path: {key: "mine" or "theirs"}}}`. Not an undo step, like `git_switch` |
 
 Screen commands take an optional `breakpoint`. Edits at a breakpoint are stored
 as overrides that apply from that breakpoint up.
@@ -113,6 +113,8 @@ commit's project files to a temporary folder, through an index of its own, and
 opens them as a normal project, so the old screen is drawn with the old tokens,
 components and images. The repo's working tree, index and the session's undo
 history are never touched, and the folder is kept until the commit changes.
+`git_compare` and `git_render` take `conflict` (the `mine` and `theirs` commits
+from `git_pull`) to show the two sides of a pull, mine as `before`.
 The same comparison runs between two projects in memory for outside changes
 (`Review::between`, and `review::glance` for the short version).
 
@@ -124,3 +126,22 @@ the screen's `modes`. A screen whose own file is
 unchanged but that looks different is reported as `affected`, with the changed
 files it uses. When either version can't be read, the comparison says so
 instead of reporting every layer as added or removed.
+
+### Conflicts
+
+When a pull conflicts, `git merge-tree` works out the merge without the working
+tree, and `core::merge` merges each conflicted project file by its parts. A
+layer is matched by id wherever it was moved to, and its breakpoint overrides
+belong to it. A choice decides only the fields the two sides disagree on. A file
+that can't be taken apart (added by both, deleted by one, or not valid) is
+chosen whole.
+
+With the choices made, the core commits the merge and fast-forwards to it, so
+git can still refuse if uncommitted work would be lost, and the result never has
+conflict markers. Three things differ from `git merge` in a terminal:
+
+- It is a merge commit even where pulls are set up to rebase, as a rebase would
+  ask again for each commit.
+- Commit hooks don't run. Signing (`commit.gpgsign`) still applies.
+- It needs git 2.38. With an older one, or a conflict in a file outside the
+  project folder, the pull is refused and the files are named.

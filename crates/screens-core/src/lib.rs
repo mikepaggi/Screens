@@ -13,6 +13,7 @@ pub mod display;
 pub mod edit;
 pub mod git;
 pub mod import;
+pub mod merge;
 pub mod model;
 pub mod modes;
 pub mod project;
