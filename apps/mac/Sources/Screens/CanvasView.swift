@@ -529,9 +529,13 @@ final class CanvasNSView: NSView {
         guard let model, model.reply != nil else { return nil }
         window?.makeFirstResponder(self)
         let p = convert(event.locationInWindow, from: nil)
-        if activateFrame(at: p) { model.select(at: localPoint(p)) } else { model.selection = nil }
+        let onFrame = activateFrame(at: p)
+        if onFrame { model.select(at: localPoint(p)) } else { model.selection = nil }
         updateOverlay()
-        return LayerAction.menu(for: model.selection, model: model)
+        // On a screen's empty space, Add Comment drops a pin right there.
+        let here = localPoint(p)
+        return LayerAction.menu(for: model.selection, model: model,
+                                commentHere: onFrame ? { [weak self] in self?.beginComment(.point(here)) } : nil)
     }
 
     /// Shows the selected layer's menu beside it, for VoiceOver (VO-Shift-M)
@@ -606,6 +610,18 @@ final class CanvasNSView: NSView {
         let anchor = viewRect(target.rect).insetBy(dx: -2, dy: -2)
         popover.show(relativeTo: anchor, of: self, preferredEdge: .maxX)
         model.announce("\(place). Write a comment.")
+    }
+
+    /// Opens the box for a new comment on a layer, from Add Comment in a menu.
+    /// With no layer, the comment goes in the middle of the screen.
+    func beginComment(on id: String?) {
+        guard let model, let screen = model.reply?.screen else { return }
+        if let id, let node = screen.node(id) {
+            model.selection = id
+            beginComment(.layer(id, node.rect.cgRect))
+        } else {
+            beginComment(.point(CGPoint(x: screen.width / 2, y: screen.height / 2)))
+        }
     }
 
     /// Opens a comment's thread in a popover over its pin.
@@ -692,11 +708,7 @@ final class CanvasNSView: NSView {
             case 51, 117: model?.deleteSelection()
             case 36 where model?.tool == .comment, 76 where model?.tool == .comment:
                 // From the keyboard, comment on the selected layer or the screen.
-                if let model, let node = model.selectedNode {
-                    beginComment(.layer(node.id, node.rect.cgRect))
-                } else if let screen = model?.reply?.screen {
-                    beginComment(.point(CGPoint(x: screen.width / 2, y: screen.height / 2)))
-                }
+                beginComment(on: model?.selection)
             case 36 where model?.tool != .select, 76 where model?.tool != .select: model?.place()
             default:
                 let plain = event.modifierFlags.isDisjoint(with: [.command, .option, .control])
@@ -827,6 +839,12 @@ struct CanvasView: NSViewRepresentable {
     func updateNSView(_ view: CanvasNSView, context: Context) {
         view.model = model
         view.refreshCursor()
+        if let id = model.commentRequest {
+            DispatchQueue.main.async {
+                model.commentRequest = nil
+                view.beginComment(on: id)
+            }
+        }
         if let id = model.threadRequest {
             DispatchQueue.main.async {
                 model.threadRequest = nil

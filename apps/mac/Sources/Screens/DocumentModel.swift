@@ -129,6 +129,9 @@ final class DocumentModel: ObservableObject {
     @Published var tool = Tool.select
     /// A comment whose thread should open over its pin on the canvas.
     @Published var threadRequest: String?
+    /// A layer to start a new comment on, from Add Comment in a menu. The
+    /// canvas opens the comment box beside it.
+    @Published var commentRequest: String?
     /// The layer whose name is being edited, from Rename in a menu.
     @Published var renaming: String?
     /// Shows the New Screen sheet.
