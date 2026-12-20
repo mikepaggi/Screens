@@ -200,7 +200,7 @@ extension DocumentModel {
     @discardableResult
     private func changeBranch(_ request: [String: Any], done: String, failed: String) -> Bool {
         guard let core else { return false }
-        // Pick up an agent's last edit first, so it is announced as its own.
+        // Pick up an agent's last edit first, so it is its own undo step.
         pollForChanges()
         defer { refreshGit() }
         do {
@@ -236,7 +236,7 @@ extension DocumentModel {
         sync(.pulling, failed: "Couldn’t pull") { [weak self] core in
             let fetched = try await Core.remoteCall("git_fetch", at: core.root, as: FetchReply.self)
             guard let self, self.core === core else { return nil }
-            // Pick up an agent's last edit first, so it is announced as its own.
+            // Pick up an agent's last edit first, so it is its own undo step.
             pollForChanges()
             refreshGit()
             guard git?.branch == fetched.branch else {
@@ -304,8 +304,9 @@ extension DocumentModel {
             let names = Dictionary(uniqueKeysWithValues: (git?.changes ?? []).map { ($0.path, gitSpokenTitle($0)) })
             let r = try core.call(request, as: DiscardReply.self)
             gitError = nil
-            // Picked up like an agent's edit: shown, and one undo step.
-            pollForChanges(quiet: true)
+            // Picked up like an agent's edit: shown, and one undo step, but
+            // with no note about it.
+            pollForChanges()
             refreshGit()
             let what = r.discarded.count == 1 ? "changes to \(names[r.discarded[0]] ?? r.discarded[0])" : "\(r.discarded.count) changes"
             announce("Discarded \(what). Undo to bring them back.")

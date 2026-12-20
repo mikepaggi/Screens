@@ -5,6 +5,9 @@
 //! tokens, components and images, so a screen whose own file did not change
 //! still shows up when a token or component changed how it looks. Nothing
 //! here writes to the project or the repo.
+//!
+//! The older version can also be one kept in memory, such as from just before
+//! an agent's edit. [`Review::glance`] describes that for someone watching.
 
 use crate::breakpoints::{screen_at, system_breakpoints};
 use crate::diff::{FieldChange, LayerChange, LayerState, ScreenDiff, all_layers, compare_with};
@@ -16,6 +19,9 @@ use crate::resolve::{ResolvedScreen, TextMeasurer, resolve_screen_in};
 use serde::Serialize;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
+
+mod glance;
+pub use glance::{Glance, GlanceCounts, GlanceLayer, GlanceLayout, Mark};
 
 /// The project as of the last commit.
 pub struct Committed {
@@ -278,9 +284,41 @@ enum Drawn {
     Screen(Box<ResolvedScreen>),
 }
 
-/// Compares the project with how it was at the last commit.
+/// The older version of the project.
+#[derive(Clone, Copy)]
+enum Before<'a> {
+    Commit(&'a Committed),
+    /// One kept in memory, whose images are the ones there are now.
+    Kept(&'a Project),
+}
+
+impl<'a> Before<'a> {
+    /// The project, when there is one that can be read.
+    fn project(self) -> Option<&'a Project> {
+        match self {
+            Before::Commit(c) => c.project(),
+            Before::Kept(p) => Some(p),
+        }
+    }
+
+    /// Why the project can't be read.
+    fn error(self) -> Option<&'a str> {
+        match self {
+            Before::Commit(c) => c.error(),
+            Before::Kept(_) => None,
+        }
+    }
+}
+
+/// Called with each comparison a summary is made of: the breakpoint, the
+/// token mode when it isn't one the screen is set to, what is different, and
+/// both versions.
+type Visit<'v> = dyn FnMut(Option<&str>, Option<(&str, &str)>, &ScreenDiff, &Drawn, &Drawn) + 'v;
+
+/// Compares the project with how it was at the last commit, or at any earlier
+/// time it was kept from.
 pub struct Review<'a> {
-    before: &'a Committed,
+    before: Before<'a>,
     after: &'a Project,
     measurer: &'a dyn TextMeasurer,
     changes: &'a [Change],
@@ -299,23 +337,46 @@ impl<'a> Review<'a> {
         status: &'a Status,
         measurer: &'a dyn TextMeasurer,
     ) -> Result<Review<'a>, GitError> {
-        let changed = status
-            .changes
+        let before = Before::Commit(before);
+        let mut review = Review::unpaired(before, after, &status.changes, measurer);
+        review.pairs = review.pair(Some(repo))?;
+        Ok(review)
+    }
+
+    /// Compares two versions of the project without git. `changes` are the
+    /// files that are different.
+    pub fn between(
+        before: &'a Project,
+        after: &'a Project,
+        changes: &'a [Change],
+        measurer: &'a dyn TextMeasurer,
+    ) -> Review<'a> {
+        let mut review = Review::unpaired(Before::Kept(before), after, changes, measurer);
+        // Only asking git can fail.
+        review.pairs = review.pair(None).unwrap_or_default();
+        review
+    }
+
+    fn unpaired(
+        before: Before<'a>,
+        after: &'a Project,
+        changes: &'a [Change],
+        measurer: &'a dyn TextMeasurer,
+    ) -> Review<'a> {
+        let changed = changes
             .iter()
             .flat_map(|c| [Some(c.path.as_str()), c.old_path.as_deref()])
             .flatten()
             .collect();
-        let mut review = Review {
+        Review {
             before,
             after,
             measurer,
-            changes: &status.changes,
+            changes,
             changed,
             pairs: Vec::new(),
             preview: Modes::new(),
-        };
-        review.pairs = review.pair(repo)?;
-        Ok(review)
+        }
     }
 
     /// Draws both versions in other token modes, as a preview on the canvas
@@ -328,6 +389,14 @@ impl<'a> Review<'a> {
     /// Every screen whose file changed or that looks different, in the
     /// project's screen order, then deleted ones.
     pub fn screens(&self) -> Vec<ScreenChange> {
+        self.candidates()
+            .map(|p| self.summary(p).0)
+            .filter(|s| s.different || s.state != ScreenState::Affected)
+            .collect()
+    }
+
+    /// The screens that could look different, in the order of `screens`.
+    fn candidates(&self) -> impl Iterator<Item = &Pair> {
         // With only screen files changed, the rest can't look different.
         let shared = self
             .changes
@@ -343,10 +412,7 @@ impl<'a> Review<'a> {
                 });
         self.pairs
             .iter()
-            .filter(|p| shared || self.own_file_changed(p))
-            .map(|p| self.summary(p).0)
-            .filter(|s| s.different || s.state != ScreenState::Affected)
-            .collect()
+            .filter(move |p| shared || self.own_file_changed(p))
     }
 
     /// The screen with its file at `path`, now or at the last commit.
@@ -408,19 +474,19 @@ impl<'a> Review<'a> {
 
     /// Finds each screen's file in both versions: by git's renames, then
     /// path, then screen id, then by how alike the files are.
-    fn pair(&self, repo: &Repo) -> Result<Vec<Pair>, GitError> {
-        let mut before = match &self.before.project {
-            None => Vec::new(),
-            Some(Ok(p)) => files(p),
+    fn pair(&self, repo: Option<&Repo>) -> Result<Vec<Pair>, GitError> {
+        let mut before = match (self.before.project(), self.before.error()) {
+            (Some(p), _) => files(p),
+            (None, None) => Vec::new(),
             // With no project to read, only a changed file is known to have
             // been there.
-            Some(Err(e)) => self
+            (None, Some(e)) => self
                 .changes
                 .iter()
                 .filter(|c| c.kind == FileKind::Screen && c.state != ChangeState::Added)
                 .map(|c| File {
                     path: c.old_path.as_ref().unwrap_or(&c.path).clone(),
-                    screen: Err(e.clone()),
+                    screen: Err(e.to_owned()),
                 })
                 .collect(),
         };
@@ -440,7 +506,8 @@ impl<'a> Review<'a> {
         link(&mut pairs, &mut before, |b, a| {
             b.screen.is_ok() && b.screen == a.screen
         });
-        if let Some(Ok(old)) = &self.before.project
+        if let Some(old) = self.before.project()
+            && let Some(repo) = repo
             && !before.is_empty()
             && pairs.iter().any(|p| p.before.is_none())
         {
@@ -465,6 +532,10 @@ impl<'a> Review<'a> {
     }
 
     fn summary(&self, pair: &Pair) -> (ScreenChange, Vec<Layout>) {
+        self.summary_with(pair, &mut |_, _, _, _, _| {})
+    }
+
+    fn summary_with(&self, pair: &Pair, visit: &mut Visit) -> (ScreenChange, Vec<Layout>) {
         let mut layouts = Vec::new();
         let mut seen: BTreeMap<String, LayerState> = BTreeMap::new();
         let mut causes = BTreeSet::new();
@@ -474,12 +545,15 @@ impl<'a> Review<'a> {
             let bp = breakpoint.as_deref();
             let (before, after) = self.draw(pair, bp, &Modes::new());
             let mut diff = self.diff(pair, bp, &before, &after);
+            visit(bp, None, &diff, &before, &after);
             if let (Drawn::Screen(b), Drawn::Screen(a)) = (&before, &after) {
                 let as_set = diff.clone();
                 for (collection, mode) in self.other_modes(b, a) {
                     let preview = Modes::from([(collection.clone(), mode.clone())]);
                     let (b, a) = self.draw(pair, bp, &preview);
-                    if add_new(&as_set, &mut diff, self.diff(pair, bp, &b, &a)) {
+                    let other = self.diff(pair, bp, &b, &a);
+                    visit(bp, Some((&collection, &mode)), &other, &b, &a);
+                    if add_new(&as_set, &mut diff, other) {
                         let seen = modes.entry(collection).or_default();
                         if !seen.contains(&mode) {
                             seen.push(mode);
@@ -600,8 +674,8 @@ impl<'a> Review<'a> {
 
     fn draw(&self, pair: &Pair, breakpoint: Option<&str>, modes: &Modes) -> (Drawn, Drawn) {
         let before = self.draw_side(&pair.before, self.before.project(), breakpoint, modes);
-        if let Drawn::Screen(s) = &before {
-            self.before.fetch_images(s, self.after, &self.changed);
+        if let (Drawn::Screen(s), Before::Commit(committed)) = (&before, self.before) {
+            committed.fetch_images(s, self.after, &self.changed);
         }
         let after = self.draw_side(&pair.after, Some(self.after), breakpoint, modes);
         (before, after)

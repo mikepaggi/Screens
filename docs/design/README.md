@@ -4,6 +4,7 @@ Screenshots kept next to the code as visual references for the Mac app.
 
 - `screens-liquid-glass-foundation.png`: the Liquid Glass foundation of the Mac app (macOS 26), with the screens and layers sidebar, canvas, and inspector showing checks and the VoiceOver reading order.
 - `screens-visual-diff.png`: a changed screen next to how it looked at the last commit, opened from the Changes popover, with added, removed and changed layers outlined and listed.
+- `screens-outside-changes.png`: the home screen just after it was changed outside the app, with a changed, an added and a removed layer outlined, marks in the sidebar, and the note that lists the screens and offers Undo.
 - `screens-adaptive-layouts.png`: Show All with a row of chips that wraps at phone width, and is one line in another order from md up, with the inspector's Wrap switch and "Changed here: layer order, layout".
 - `screens-token-modes.png`: the home screen previewed in dark mode from the bar over the canvas, with a card that the inspector's Modes section sets to light, so it keeps light colors.
 - `screens-v0-home-preview.png`: the starter project's home screen as rendered by the v0 CLI renderer.

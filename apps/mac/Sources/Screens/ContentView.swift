@@ -34,7 +34,7 @@ struct ContentView: View {
 
     var body: some View {
         NavigationSplitView {
-            Sidebar(model: model)
+            Sidebar(model: model, outside: model.outside)
                 .navigationSplitViewColumnWidth(min: 200, ideal: 240, max: 360)
         } detail: {
             // The canvas runs edge to edge, under the glass sidebar, toolbar and
@@ -53,7 +53,11 @@ struct ContentView: View {
                 }
             }
             .overlay(alignment: .bottom) {
-                CanvasBottomBars(model: model, canvas: canvas).padding([.horizontal, .bottom], 16)
+                VStack(alignment: .trailing, spacing: 12) {
+                    OutsideNote(outside: model.outside, model: model, canvas: canvas)
+                    CanvasBottomBars(model: model, canvas: canvas)
+                }
+                .padding([.horizontal, .bottom], 16)
             }
             .inspector(isPresented: $showInspector) {
                 Inspector(model: model)
@@ -62,6 +66,7 @@ struct ContentView: View {
         }
         .onChange(of: appearsActive, initial: true) { _, active in
             if active { model.publishState(active: true) }
+            model.outside.present = active
         }
         // The check status lives on the Checks tab now, so say when it changes.
         .onChange(of: model.checksSummary) { old, new in

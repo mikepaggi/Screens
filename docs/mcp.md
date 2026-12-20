@@ -105,6 +105,14 @@ longer on the screen (an agent deleted them) are listed in `missing`. The MCP
 instructions tell agents to call it first when a request doesn't name what it
 means.
 
+## What the designer sees
+
+An edit made over MCP shows in an open Mac app window within half a second. The
+layers it changed are outlined briefly and a note says what changed, with Undo.
+Edits in quick succession are shown, and undone, together. Nothing tells an
+agent when its edits were undone, so read a screen again before building on
+earlier edits.
+
 ## Enforcement
 
 Every write is validated before it is kept. If it adds an error (a raw color

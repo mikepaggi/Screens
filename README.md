@@ -102,7 +102,11 @@ apps/mac/build.sh run path/to/my.screens
   Checks tab, whose label shows how many errors and warnings there are.
 - VoiceOver reads the canvas layers in the screen's reading order with their
   roles and names. Increase Contrast thickens the selection outline.
-- Edits from agents, the CLI or git show up within half a second.
+- Edits from agents, the CLI or git show up within half a second. The layers
+  they changed, added or removed are outlined for a few seconds, and a note
+  lists the screens that changed, with Undo for all of it. Ignore or dismiss
+  the note to keep the changes. View > Show Outside Changes (Option-Cmd-O)
+  brings it back and moves the keyboard to it.
 
 ## Agents (MCP)
 

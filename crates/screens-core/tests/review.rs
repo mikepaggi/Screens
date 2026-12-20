@@ -2,10 +2,11 @@
 
 use screens_core::Project;
 use screens_core::diff::{LayerChange, LayerState, ScreenDiff, compare};
-use screens_core::git::Repo;
+use screens_core::git::{Change, ChangeState, FileKind, Repo};
 use screens_core::resolve::{EstimateMeasurer, resolve_screen};
 use screens_core::review::{
-    Committed, Comparison, LayoutState, Review, ReviewError, ScreenChange, ScreenState, Which,
+    Committed, Comparison, Glance, LayoutState, Review, ReviewError, ScreenChange, ScreenState,
+    Which,
 };
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -789,4 +790,236 @@ fn setting_a_mode_is_one_change_with_what_it_recolors() {
     let c = compared(&root, "screens/home.json", None);
     let group = c.layers.iter().find(|l| l.id == "dot").unwrap();
     assert!(fields(group).contains(&("fill", "#0000ff", "#8888ff")));
+}
+
+// MARK: A short account of a change, without git
+
+/// A project with a button component, dark mode, and breakpoints.
+fn kept(children: Value) -> Files {
+    let mut s = screen("s", children);
+    s["breakpoints"] = json!({ "md": { "width": 768, "height": 900 } });
+    Files(
+        [
+            (
+                "screens.json",
+                json!({ "format": "screens/0", "name": "T" }),
+            ),
+            (
+                "tokens/a.tokens.json",
+                json!({
+                    "ink": { "$type": "color", "$value": "#111111" },
+                    "gap": { "$type": "dimension", "$value": { "value": 8, "unit": "px" } },
+                    "breakpoint": { "$type": "dimension", "md": { "$value": { "value": 768, "unit": "px" } } }
+                }),
+            ),
+            (
+                "tokens/dark.tokens.json",
+                json!({ "ink": { "$type": "color", "$value": "#eeeeee" } }),
+            ),
+            (
+                "tokens/t.resolver.json",
+                json!({
+                    "version": "2025.10",
+                    "modifiers": { "color": { "default": "light", "contexts": {
+                        "light": [], "dark": [{ "$ref": "dark.tokens.json" }]
+                    } } },
+                    "sets": { "base": { "sources": [{ "$ref": "a.tokens.json" }] } },
+                    "resolutionOrder": [{ "$ref": "#/sets/base" }, { "$ref": "#/modifiers/color" }]
+                }),
+            ),
+            (
+                "components/button.json",
+                json!({ "format": "screens/0", "id": "button", "name": "Button",
+                        "root": column("root", json!([text("label", "Go")])) }),
+            ),
+            ("screens/s.json", s),
+        ]
+        .map(|(p, v)| (p.to_owned(), v))
+        .into(),
+    )
+}
+
+#[derive(Clone)]
+struct Files(std::collections::BTreeMap<String, Value>);
+
+impl Files {
+    fn set(&self, file: &str, pointer: &str, value: Value) -> Files {
+        let mut out = self.clone();
+        let doc = out.0.get_mut(file).unwrap();
+        *doc.pointer_mut(pointer)
+            .unwrap_or_else(|| panic!("{pointer}")) = value;
+        out
+    }
+    fn open(&self) -> (tempfile::TempDir, Project) {
+        let dir = tempfile::tempdir().unwrap();
+        for (path, value) in &self.0 {
+            write(dir.path(), path, value);
+        }
+        let project = Project::open(dir.path()).unwrap();
+        assert!(
+            project.load_diagnostics.iter().all(|d| d.code == "parse"),
+            "{:?}",
+            project.load_diagnostics
+        );
+        (dir, project)
+    }
+}
+
+fn glances(before: &Files, after: &Files) -> Vec<Glance> {
+    let ((_b, old), (_a, new)) = (before.open(), after.open());
+    let paths = before.0.keys().chain(after.0.keys());
+    let paths: std::collections::BTreeSet<&String> = paths
+        .filter(|p| before.0.get(*p) != after.0.get(*p))
+        .collect();
+    let changes: Vec<Change> = paths
+        .into_iter()
+        .map(|p| Change {
+            path: p.clone(),
+            old_path: None,
+            state: ChangeState::Modified,
+            kind: FileKind::of(p),
+            staged: false,
+            added: 0,
+            removed: 0,
+        })
+        .collect();
+    let review = Review::between(&old, &new, &changes, &EstimateMeasurer);
+    let paths = review.candidate_paths();
+    paths.iter().filter_map(|p| review.glance(p)).collect()
+}
+
+fn marked(glance: &Glance, breakpoint: Option<&str>, modes: &[(&str, &str)]) -> Vec<String> {
+    let modes = modes.iter().map(|(c, m)| (c.to_string(), m.to_string()));
+    let marks = glance.marks(breakpoint, &modes.collect());
+    marks
+        .iter()
+        .map(|m| format!("{} {:?}", m.id, m.state).to_lowercase())
+        .collect()
+}
+
+#[test]
+fn a_glance_tells_edits_from_layers_that_made_room() {
+    let list = |children: Value| {
+        let mut list = column("list", children);
+        list["layout"]["gap"] = json!("{gap}");
+        json!([list, rect("dot", 500.0)])
+    };
+    let old = kept(list(json!([
+        text("a", "A"),
+        text("b", "B"),
+        text("c", "C")
+    ])));
+    let new = list(json!([text("a", "A"), text("new", "N"), text("c", "C!")]));
+    let new = old.set("screens/s.json", "/children", new);
+    let g = &glances(&old, &new)[0];
+    assert_eq!(g.id.as_deref(), Some("s"));
+    assert_eq!(
+        marked(g, None, &[]),
+        ["new added", "c changed", "b removed"]
+    );
+    let counts = g.layers;
+    assert_eq!((counts.added, counts.changed, counts.removed), (1, 1, 1));
+    // Where the removed layer was: below the first one.
+    let gone = g.marks(None, &Default::default()).pop().unwrap();
+    assert!(gone.rect.y > 0.0 && gone.rect.h > 0.0, "{gone:?}");
+    let names: Vec<&str> = g.named.iter().map(|n| n.title.as_str()).collect();
+    assert_eq!(names, ["N", "C!", "B"]);
+
+    // Moving a layer by hand is an edit, though only its position differs.
+    let moved = old.set("screens/s.json", "/children/1/y", json!(600));
+    let g = &glances(&old, &moved)[0];
+    assert_eq!(marked(g, None, &[]), ["dot changed"]);
+    assert_eq!((g.layers.changed, g.layers.moved), (1, 0));
+
+    // A taller layer pushes the rest down: one change.
+    let taller = old.set(
+        "screens/s.json",
+        "/children/0/children/0/text",
+        json!("A\nA\nA"),
+    );
+    let g = &glances(&old, &taller)[0];
+    assert_eq!(marked(g, None, &[]), ["a changed"]);
+    assert!(g.layers.changed == 1 && g.layers.moved > 1, "{g:?}");
+
+    // With only the gap changed, what it moved is all there is to see.
+    let gap = old.set("tokens/a.tokens.json", "/gap/$value/value", json!(20));
+    let g = &glances(&old, &gap)[0];
+    assert_eq!(g.state, ScreenState::Affected);
+    assert_eq!(g.causes, ["tokens/a.tokens.json"]);
+    assert_eq!(g.layers.changed, 0);
+    assert_eq!(
+        marked(g, None, &[]),
+        ["list changed", "b changed", "c changed"]
+    );
+}
+
+#[test]
+fn a_glance_counts_an_instance_once_and_only_where_it_shows() {
+    let button = json!({ "id": "go", "type": "instance", "name": "Go", "component": "button", "x": 0, "y": 40 });
+    let mut inked = rect("inked", 200.0);
+    inked["fill"] = json!("{ink}");
+    let old = kept(json!([button, inked, rect("wide", 300.0)]));
+
+    let component = old.set(
+        "components/button.json",
+        "/root/children/0/text",
+        json!("Start"),
+    );
+    let g = &glances(&old, &component)[0];
+    assert_eq!(marked(g, None, &[]), ["go changed"]);
+    assert_eq!((g.layers.changed, g.layers.moved), (1, 0));
+    assert_eq!(g.named[0].title, "Go");
+
+    // Only in dark mode.
+    let dark = old.set("tokens/dark.tokens.json", "/ink/$value", json!("#ffffff"));
+    let g = &glances(&old, &dark)[0];
+    assert_eq!(g.layers.changed, 1);
+    assert_eq!(g.modes["color"], ["dark"]);
+    assert!(g.only_in_modes);
+    assert!(marked(g, None, &[]).is_empty());
+    assert_eq!(marked(g, None, &[("color", "dark")]), ["inked changed"]);
+
+    // Only at a breakpoint.
+    let md = json!({ "width": 768, "height": 900, "overrides": { "wide": { "width": 99 } } });
+    let md = old.set("screens/s.json", "/breakpoints/md", md);
+    let g = &glances(&old, &md)[0];
+    assert!(marked(g, None, &[]).is_empty() && !g.only_in_modes);
+    assert_eq!(marked(g, Some("md"), &[]), ["wide changed"]);
+    let states: Vec<LayoutState> = g.layouts.iter().map(|l| l.state).collect();
+    assert_eq!(states, [LayoutState::Same, LayoutState::Changed]);
+}
+
+#[test]
+fn a_glance_at_screens_that_come_go_or_break() {
+    let old = kept(json!([rect("a", 0.0)]));
+    let mut new = old.clone();
+    new.0.remove("screens/s.json");
+    let added = screen("t", json!([rect("a", 0.0), rect("b", 20.0)]));
+    new.0.insert("screens/t.json".into(), added);
+    let g = glances(&old, &new);
+    let states: Vec<_> = g.iter().map(|g| (g.id.as_deref(), g.state)).collect();
+    assert_eq!(
+        states,
+        [
+            (Some("t"), ScreenState::Added),
+            (None, ScreenState::Deleted)
+        ]
+    );
+    // One new screen, not a lot of new layers.
+    assert_eq!(g[0].layers, Default::default());
+    assert!(marked(&g[0], None, &[]).is_empty());
+
+    let mut broken = old.clone();
+    broken.0.insert("screens/s.json".into(), json!("oops"));
+    let g = glances(&old, &broken);
+    assert!(
+        g.len() == 1 && g[0].unreadable && g[0].id.is_none(),
+        "{g:?}"
+    );
+
+    // A description is in the file, but not in the design.
+    let mut noted = old.clone();
+    noted.0.get_mut("screens/s.json").unwrap()["description"] = json!("Hi");
+    let g = glances(&old, &noted);
+    assert!(g.len() == 1 && !g[0].different);
 }

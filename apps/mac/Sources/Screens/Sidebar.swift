@@ -16,6 +16,7 @@ struct Sidebar: View {
     }
 
     @ObservedObject var model: DocumentModel
+    @ObservedObject var outside: OutsideChanges
     @State private var tab = Tab.layers
     @State private var collapsed: Set<String> = []
     @State private var query = ""
@@ -158,8 +159,14 @@ struct Sidebar: View {
         Section {
             let screens = model.project?.screens ?? []
             ForEach(Array(screens.enumerated()), id: \.element.id) { i, screen in
-                NeutralLabel(title: screen.name, symbol: "iphone")
+                HStack(spacing: 4) {
+                    NeutralLabel(title: screen.name, symbol: "iphone")
+                    OutsideBadge(state: outside.state(ofScreen: screen.id))
+                }
                     .tag(SidebarItem.screen(screen.id))
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(screen.name)
+                    .accessibilityValue(OutsideBadge.spoken(outside.state(ofScreen: screen.id)) ?? "")
                     .accessibilityHint("\(Int(screen.width)) by \(Int(screen.height)) points")
                     .contextMenu { screenMoves(screen.id, at: i, of: screens.count) }
                     .accessibilityAction(named: "Move up") { model.reorderScreen(screen.id, to: i - 1) }
@@ -177,7 +184,7 @@ struct Sidebar: View {
             Section("Layers") {
                 let visible = rows(reply.screen)
                 ForEach(visible, id: \.node.id) { row in
-                    LayerRow(node: row.node, depth: row.depth, collapsed: $collapsed)
+                    LayerRow(node: row.node, depth: row.depth, changed: outside.state(ofLayer: row.node.id), collapsed: $collapsed)
                         .tag(SidebarItem.layer(row.node.id))
                         .contextMenu { LayerActionItems(model: model, id: row.node.id) }
                 }
@@ -215,9 +222,27 @@ struct Sidebar: View {
     }
 }
 
+/// Marks a row for something changed outside the app, at its trailing edge.
+private struct OutsideBadge: View {
+    let state: LayerState?
+
+    var body: some View {
+        if let state {
+            Spacer(minLength: 4)
+            Image(systemName: "\(state.symbol).circle.fill")
+                .foregroundStyle(state.color)
+                .help(Self.spoken(state)?.capitalized ?? "")
+        }
+    }
+
+    static func spoken(_ state: LayerState?) -> String? { state.map { "\($0.rawValue) outside the app" } }
+}
+
 private struct LayerRow: View {
     let node: DocNode
     let depth: Int
+    /// What was done to it outside the app, until the person has seen it.
+    let changed: LayerState?
     @Binding var collapsed: Set<String>
 
     private var isGroup: Bool { !node.listedChildren.isEmpty }
@@ -238,11 +263,12 @@ private struct LayerRow: View {
             .disabled(!isGroup)
             NeutralLabel(title: node.displayName, symbol: node.symbol, isComponent: node.component != nil)
                 .lineLimit(1)
+            OutsideBadge(state: changed)
         }
         .padding(.leading, CGFloat(depth) * 14)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(node.displayName)
-        .accessibilityValue(["Level \(depth + 1)", isGroup ? (isOpen ? "expanded" : "collapsed") : nil]
+        .accessibilityValue(["Level \(depth + 1)", isGroup ? (isOpen ? "expanded" : "collapsed") : nil, OutsideBadge.spoken(changed)]
             .compactMap { $0 }.joined(separator: ", "))
         .accessibilityActions {
             if isGroup { Button(isOpen ? "Collapse" : "Expand", action: toggle) }

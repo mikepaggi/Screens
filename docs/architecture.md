@@ -125,14 +125,18 @@ commands are in
 | `set_strict_tokens` | yes | Turn the `strictTokens` rule `on` or off in `screens.json`; not an undo step |
 | `parse_color` | no | A CSS color (`css`) as the sRGB `hex` the canvas draws |
 | `undo`, `redo` | yes | Step through this session's edits and the outside changes it picked up; replies with `outside` (whether the step was an outside change) and `files` |
-| `reload_if_changed` | | Reload if any project file changed on disk. A change made outside the app (an agent, the CLI, git) becomes one undo step, and earlier steps still undo after it; `outside` lists its `files`, or is null |
+| `reload_if_changed` | | Reload if any project file changed on disk. A change made outside the app (an agent, the CLI, git) becomes one undo step, and earlier steps still undo after it; `outside` lists its `files`, or is null. With `track: true`, as the Mac app sends, the session also keeps what is needed for the commands below |
+| `outside_changes` | | What the outside changes a person has not seen yet did, as one `group` (`id`, `steps`, `files`, `undoable`) and the `screens` that look different, with how many layers were changed, added, removed or only moved. Compares for about `budget` milliseconds at a time: call it again until `done` |
+| `outside_layers` | | The layers of `group` to point out on `screen`, at a `breakpoint` and in `modes`: each `id`, `title`, `state` and `rect`, a removed layer where it used to be |
+| `close_outside` | | The person has seen `group`: the next outside change starts another. Writes nothing |
+| `undo_outside` | yes | Undo every step of `group` at once. Refused when `steps` is not how many there are (more came in), or after a later edit in the app |
 | `git_status` | | The project folder's git state: `branch`, `upstream`, `remote` (where a first push goes, without an upstream), `ahead`, `behind`, `added` and `removed` lines, and `changes` (each `path`, `oldPath`?, `state`, `kind`, `staged`, `added`, `removed`). `repo` is false outside a repo |
 | `git_diff` | | One changed file (`path`) as a unified diff against the last commit |
 | `git_screens` | | Screens that look different from the last commit: `commit` and `screens` (each `path`, `oldPath`?, `name`, `state`, how many `layers` differ, and whether the design is `different` at all). `affected` ones have an unchanged file but look different; `causes` lists the changed components, tokens and images they use |
 | `git_compare` | | One screen (`path`) against the last commit: its `layouts` (the base design and each breakpoint, and whether it is the same), and, at `breakpoint`, both versions' sizes or errors, the screen's own changed `fields`, and the `layers` that differ with where each one is in `before` and `after` |
 | `git_render` | | A PNG (base64) of a screen (`path`) as `version` `before` (the last commit) or `after` (now), at `breakpoint` and `scale` |
 | `git_commit` | git | Commit every change in the project folder, and nothing outside it, with `message`; replies with the short `commit` hash |
-| `git_discard` | yes | Put `paths` (or, without it, every changed file) back as they are in the last commit; new files are deleted. Picked up by `reload_if_changed` as an outside change, so undo brings the changes back |
+| `git_discard` | yes | Put `paths` (or, without it, every changed file) back as they are in the last commit; new files are deleted. One undo step, so undo brings the changes back, but not in `outside_changes` |
 | `git_branches` | | Local `branches`, and remote ones with no local branch (each `name`, `current`, `remote`, `worktree`?), most recently committed to first |
 | `git_switch` | git | Switch to `branch`, keeping uncommitted changes; refused when that would lose some, or when the project is not on that branch. Not an undo step: undo steps on files the switch changed are dropped |
 | `git_create_branch` | git | Make `branch` from the current commit and switch to it, with any uncommitted changes |
@@ -158,6 +162,19 @@ enforced for the canvas and agents alike.
 has changed outside the session since (an agent, the CLI, git), undo leaves it
 alone rather than overwrite that work.
 
+**Outside changes.** `reload_if_changed` sees that files changed, not who
+changed them, so everything says "outside the app". Outside changes join one
+group (`outside.rs`) until the person has seen them, undoes one, or edits the
+project themself; a discard, pull or branch switch made in the app drops the
+group and never starts one. The session keeps the project as it was before the
+group and compares it, through `core::review`, with how the group left it, so a
+layer written five times counts once and one put back doesn't count. Nothing is
+compared while no file changes. Each write stays an undo step of its own;
+`undo_outside` undoes the group's together, only while they are the last steps,
+so it never takes an edit made in the app with it. When the group counts as
+seen is the app's choice: ten seconds with its window in front, or when the
+note is dismissed.
+
 **Git.** `core::git` runs the person's own `git` (so their identity,
 credentials, hooks and signing apply) and limits everything to the project
 folder, which can be a subfolder of a bigger repo. Paths in and out are
@@ -168,6 +185,9 @@ commit's project files to a temporary folder, through an index of its own, and
 opens them as a normal project, so the old screen is drawn with the old tokens,
 components and images. The repo's working tree, index and the session's undo
 history are never touched, and the folder is kept until the commit changes.
+The same comparison runs between two projects in memory for outside changes
+(`Review::between`, and `review::glance` for the short version).
+
 Layers are compared after layout, so a change in a component, token or
 breakpoint shows up wherever it has an effect. A change that only
 shows in a token mode the screen isn't set to, such as a new dark color, is
@@ -209,6 +229,7 @@ Rust library as a static library through a system-library target
 | `Tokens.swift` | Token swatches and labels used by the pickers |
 | `Git.swift` | The window toolbar's Changes button (branch, lines added and removed) and popover: switch or create a branch, push and pull, changed files with line counts, screens they affect, commit and discard |
 | `Compare.swift` | The comparison opened from the Changes popover: a screen before and after, outlines and a list of the layers that differ, and the JSON diff |
+| `OutsideChanges.swift` | What was changed outside the app: the note over the canvas with Undo, outlines on the canvas, marks in the sidebar, and what VoiceOver says |
 | `ScreensApp.swift` | App entry point, menus and commands |
 
 The app holds no design logic of its own. If a feature could also be useful to

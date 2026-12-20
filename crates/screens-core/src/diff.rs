@@ -475,7 +475,7 @@ fn word<T: Serialize>(v: &T) -> String {
     }
 }
 
-fn title(n: &ResolvedNode) -> String {
+pub(crate) fn title(n: &ResolvedNode) -> String {
     let text = n.text.as_ref().map(|t| t.content.trim());
     n.name
         .as_deref()

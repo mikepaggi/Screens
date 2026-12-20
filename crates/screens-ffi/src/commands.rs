@@ -2,6 +2,7 @@
 //! `{"ok": true, ...}` or `{"ok": false, "error": "..."}`.
 
 use crate::app_state::{self, WindowState};
+use crate::outside::Outside;
 use screens_core::Diagnostic;
 use screens_core::a11y::{accessibility_tree, check_screen_in};
 use screens_core::breakpoints::{screen_at, system_breakpoints};
@@ -17,11 +18,13 @@ use screens_render::export::{ExportOptions, export};
 use screens_render::{RenderOptions, Renderer, SkiaRasterRenderer};
 use serde_json::{Value as Json, json};
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 /// One undo step: every file it wrote, as they were before and after.
 /// `None` means the file did not exist.
 struct Change {
+    /// Unique in the session.
+    id: u64,
     files: Vec<FileChange>,
     /// Made outside the app (an agent, the CLI, git) and picked up from disk.
     outside: bool,
@@ -31,17 +34,7 @@ impl Change {
     /// What undo and redo replies tell apps about this step, so they can say
     /// what was undone.
     fn describe(&self, root: &Path) -> Json {
-        let files: Vec<String> = self
-            .files
-            .iter()
-            .map(|f| {
-                f.path
-                    .strip_prefix(root)
-                    .unwrap_or(&f.path)
-                    .to_string_lossy()
-                    .replace('\\', "/")
-            })
-            .collect();
+        let files: Vec<String> = self.files.iter().map(|f| relative(&f.path, root)).collect();
         json!({ "outside": self.outside, "files": files })
     }
 }
@@ -50,6 +43,12 @@ struct FileChange {
     path: PathBuf,
     before: Option<Vec<u8>>,
     after: Option<Vec<u8>>,
+}
+
+/// A file as replies name it.
+fn relative(path: &Path, root: &Path) -> String {
+    let path = path.strip_prefix(root).unwrap_or(path);
+    path.to_string_lossy().replace('\\', "/")
 }
 
 fn restore(path: &Path, bytes: &Option<Vec<u8>>) -> std::io::Result<()> {
@@ -77,6 +76,9 @@ const PREVIEW_KEEPS: &[&str] = &[
     "render",
     "export",
     "reload_if_changed",
+    "outside_changes",
+    "outside_layers",
+    "close_outside",
     "git_status",
     "git_diff",
     "git_screens",
@@ -161,6 +163,16 @@ pub struct Session {
     rejected: Vec<Diagnostic>,
     undo: Vec<Change>,
     redo: Vec<Change>,
+    /// The id for the next undo step.
+    next_step: u64,
+    /// An outside change picked up since `reload_if_changed` last replied, as
+    /// when a write found it first. Null when no design file changed.
+    unreported: Option<Json>,
+    /// Whether to keep what `outside_changes` needs, which is another copy of
+    /// the project. An MCP server has no one to show it to.
+    tracking: bool,
+    /// The outside changes a person may not have seen yet, as one group.
+    outside: Option<Outside>,
     /// A change shown on the canvas while a person is still typing or
     /// dragging, not yet written. Any write, undo or outside change drops it.
     preview: Option<Project>,
@@ -197,6 +209,10 @@ impl Session {
             rejected: Vec::new(),
             undo: Vec::new(),
             redo: Vec::new(),
+            next_step: 1,
+            unreported: None,
+            tracking: false,
+            outside: None,
             preview: None,
             state_dir: app_state::default_state_dir(),
             window: None,
@@ -462,22 +478,24 @@ impl Session {
                 })
             })
             .collect();
-        self.record(Change {
-            files,
-            outside: false,
-        });
+        self.record(files, false);
         self.synced();
         let diagnostics = validate_screen_with(&self.project, screen, &self.fonts);
         Ok(json!({ "diagnostics": diagnostics }))
     }
 
     /// Adds a step to the undo history. A new step ends what could be redone.
-    fn record(&mut self, change: Change) {
-        if change.files.is_empty() {
+    fn record(&mut self, files: Vec<FileChange>, outside: bool) {
+        if files.is_empty() {
             return;
         }
         self.redo.clear();
-        self.undo.push(change);
+        self.undo.push(Change {
+            id: self.next_step,
+            files,
+            outside,
+        });
+        self.next_step += 1;
         if self.undo.len() > MAX_UNDO {
             self.undo.remove(0);
         }
@@ -493,13 +511,16 @@ impl Session {
     /// Picks up files changed outside the app (an agent over MCP, the CLI,
     /// git) since this session last looked, and records the change as one
     /// undo step, so it can be undone like any other edit and the history
-    /// before it still applies. Returns `None` when nothing changed, else
-    /// the recorded step's description (null when no file's bytes changed).
-    fn absorb_outside_changes(&mut self) -> Result<Option<Json>, String> {
+    /// before it still applies. The step joins the group of outside changes a
+    /// person has not seen yet; see [`Outside`].
+    fn absorb_outside_changes(&mut self) -> Result<(), String> {
         let now = fingerprint(&self.project.root);
         if now == self.fingerprint {
-            return Ok(None);
+            return Ok(());
         }
+        // A project that can't be opened, such as one an agent is in the
+        // middle of writing, is tried again next time, with nothing recorded.
+        let project = Project::open(&self.project.root).map_err(|e| e.to_string())?;
         let disk = snapshot(&self.project.root);
         let mut files = Vec::new();
         for (path, before) in &self.known {
@@ -521,19 +542,137 @@ impl Session {
                 });
             }
         }
-        let change = Change {
-            files,
-            outside: true,
-        };
-        let described = if change.files.is_empty() {
-            Json::Null
-        } else {
-            change.describe(&self.project.root)
-        };
-        self.record(change);
+        let before = std::mem::replace(&mut self.project, project);
+        // What was read above. A file written since is another change.
+        self.fingerprint = now;
+        self.known = disk;
         self.preview = None;
+        let last = self.undo.last().map(|c| c.id);
+        let follows = |group: &Outside| !group.closed && group.steps.last().copied() == last;
+        if files.is_empty() {
+            self.unreported.get_or_insert(Json::Null);
+            if let Some(group) = self.outside.as_mut().filter(|g| follows(g)) {
+                group.restart();
+            }
+            return Ok(());
+        }
+        let step = self.next_step;
+        if self.tracking {
+            let root = &self.project.root;
+            let written = || {
+                let files = files.iter();
+                files.map(|f| (relative(&f.path, root), &f.before, &f.after))
+            };
+            match &mut self.outside {
+                Some(group) if follows(group) => group.add(step, written()),
+                group => *group = Some(Outside::new(before, step, written())),
+            }
+            // An agent that put everything back changed nothing.
+            if self.outside.as_ref().is_some_and(Outside::is_empty) {
+                self.outside = None;
+            }
+        }
+        self.record(files, true);
+        let step = self.undo.last().expect("just recorded");
+        self.unreported = Some(step.describe(&self.project.root));
+        Ok(())
+    }
+
+    /// Whether the last steps in the undo history are the group of outside
+    /// changes, all of it. Not after an edit made in the app, or with more
+    /// changes than the history holds.
+    fn outside_is_last(&self) -> bool {
+        self.outside.as_ref().is_some_and(|group| {
+            let start = self.undo.len().checked_sub(group.steps.len());
+            start.is_some_and(|start| {
+                let last = self.undo[start..].iter().map(|c| c.id);
+                last.eq(group.steps.iter().copied())
+            })
+        })
+    }
+
+    /// Compares the project before the group of outside changes with how it
+    /// was left, a screen at a time until `budget` runs out.
+    fn outside_reply(&mut self, budget: Option<Duration>) -> Json {
+        let undoable = self.outside_is_last();
+        let Some(group) = &mut self.outside else {
+            return json!({ "group": null, "done": true, "screens": [] });
+        };
+        group.compare(&self.project, &self.fonts, budget);
+        json!({
+            "group": {
+                "id": group.id,
+                "steps": group.steps.len(),
+                "files": group.files(),
+                "undoable": undoable,
+            },
+            "done": group.done(),
+            "screens": group.screens(),
+        })
+    }
+
+    /// The group an app means by `group`, which can be gone by now.
+    fn outside_group(&mut self, req: &Json) -> Result<&mut Outside, String> {
+        let id = req.get("group").and_then(Json::as_u64);
+        self.outside
+            .as_mut()
+            .filter(|g| Some(g.id) == id)
+            .ok_or_else(|| "there are newer changes, or these were undone".into())
+    }
+
+    /// Undoes every step of the group of outside changes, all or nothing.
+    /// Each goes on the redo history as if undone by itself.
+    fn undo_outside(&mut self, req: &Json) -> Result<Json, String> {
+        let seen = req.get("steps").and_then(Json::as_u64);
+        let steps = self.outside_group(req)?.steps.len();
+        // Never undo what the person has not been told about.
+        if seen != Some(steps as u64) {
+            return Err("more changes just came in".into());
+        }
+        if !self.outside_is_last() {
+            let last = self.undo.last().map(|c| c.id);
+            let group = self.outside.as_ref().and_then(|g| g.steps.last().copied());
+            return Err(if last == group {
+                format!("only the last {MAX_UNDO} changes can be undone, one at a time")
+            } else {
+                "you have edited the project since, so undo your own edits first".into()
+            });
+        }
+        let start = self.undo.len() - steps;
+        // Every file as it is now, and as it was before the first step.
+        let mut files: Vec<FileChange> = Vec::new();
+        for f in self.undo[start..].iter().flat_map(|c| &c.files) {
+            match files.iter_mut().find(|k| k.path == f.path) {
+                Some(known) => known.after = f.after.clone(),
+                None => files.push(FileChange {
+                    path: f.path.clone(),
+                    before: f.before.clone(),
+                    after: f.after.clone(),
+                }),
+            }
+        }
+        files.retain(|f| f.before != f.after);
+        if files.iter().any(|f| std::fs::read(&f.path).ok() != f.after) {
+            return Err("the files have changed since".into());
+        }
+        for (i, f) in files.iter().enumerate() {
+            if let Err(e) = restore(&f.path, &f.before) {
+                for f in &files[..=i] {
+                    let _ = restore(&f.path, &f.after);
+                }
+                return Err(e.to_string());
+            }
+        }
+        let undone = self.undo.split_off(start);
+        self.redo.extend(undone.into_iter().rev());
+        self.outside = None;
+        self.unreported = None;
         self.reload()?;
-        Ok(Some(described))
+        let files: Vec<String> = files
+            .iter()
+            .map(|f| relative(&f.path, &self.project.root))
+            .collect();
+        Ok(json!({ "files": files, "steps": steps }))
     }
 
     /// Undoes or redoes this session's last edit. If an agent, the CLI or git
@@ -567,6 +706,11 @@ impl Session {
             restore(&f.path, pick(f, back).1).map_err(|e| e.to_string())?;
         }
         let reply = change.describe(&self.project.root);
+        if change.outside {
+            // The person has dealt with it.
+            self.unreported = None;
+            self.outside = None;
+        }
         if back {
             self.redo.push(change);
         } else {
@@ -581,6 +725,7 @@ impl Session {
     /// into another. Earlier steps stay, except those on files that are
     /// different now.
     fn moved_to_commit(&mut self) -> Result<(), String> {
+        self.outside = None;
         let before = std::mem::take(&mut self.known);
         self.reload()?;
         let known = &self.known;
@@ -671,6 +816,11 @@ impl Session {
             // change made since the last poll is its own undo step first.
             if let Err(error) = self.absorb_outside_changes() {
                 return json!({ "ok": false, "error": error });
+            }
+            // The outside changes are compared with how they left the
+            // project, not with what the person does next.
+            if let Some(group) = &mut self.outside {
+                group.freeze(&self.project);
             }
         }
         match self.dispatch(request) {
@@ -1199,15 +1349,42 @@ impl Session {
                     .collect();
                 Ok(json!({ "tokens": rows }))
             }
-            // Picks up edits made by agents, the CLI or git.
-            // Picks up outside changes; each becomes one undo step. `outside`
-            // describes it (its files) when one was recorded.
+            // Picks up edits made by agents, the CLI or git; each becomes one
+            // undo step. `outside` describes it (its files) when one was
+            // recorded. With `track`, this session also keeps what
+            // `outside_changes` needs. Nothing is compared here, as apps ask
+            // this all the time.
             "reload_if_changed" => {
-                let outside = self.absorb_outside_changes()?;
+                self.tracking |= req.get("track").and_then(Json::as_bool).unwrap_or(false);
+                self.absorb_outside_changes()?;
+                let outside = self.unreported.take();
                 Ok(
                     json!({ "changed": outside.is_some(), "outside": outside.unwrap_or(Json::Null) }),
                 )
             }
+            // What outside changes did to the design since the person last
+            // looked, as one group: every one since the group began, until an
+            // edit in the app or `close_outside`. With `budget`, in
+            // milliseconds, it stops early with `done: false`, to call again.
+            "outside_changes" => {
+                let budget = num("budget").map(|ms| Duration::from_secs_f64(ms.max(0.0) / 1000.0));
+                Ok(self.outside_reply(budget))
+            }
+            // The layers of one screen to point out, as it is shown.
+            "outside_layers" => {
+                let (screen, modes) = (s("screen")?, modes?);
+                let layers = self.outside_group(req)?.marks(screen, bp, &modes);
+                Ok(json!({ "layers": layers }))
+            }
+            // The person has seen the group, so the next outside change
+            // starts another. Writes nothing.
+            "close_outside" => {
+                self.outside_group(req)?.close();
+                Ok(json!({}))
+            }
+            // Undoes the group's steps, if nothing was done since. `steps` is
+            // how many the person was shown.
+            "undo_outside" => self.undo_outside(req),
             // A PNG for agents to look at, returned as base64.
             "render" => {
                 let id = s("screen")?;
@@ -1344,6 +1521,10 @@ impl Session {
                     .repo()?
                     .discard(paths.as_deref())
                     .map_err(|e| e.to_string())?;
+                // Done in the app, so it is an undo step like an outside
+                // change, but nothing to tell the person about.
+                self.absorb_outside_changes()?;
+                self.outside = None;
                 Ok(json!({ "discarded": discarded }))
             }
             // Branches to switch to, most recently committed to first.

@@ -157,6 +157,9 @@ final class DocumentModel: ObservableObject {
     /// Set by the canvas when it should fit the screen in view.
     @Published var fitRequest = 0
 
+    /// What was changed outside the app, until the person has seen it.
+    private(set) lazy var outside = OutsideChanges(self)
+
     private var timer: Timer?
     private var ticks = 0
     /// The canvas revision when git was last asked, to skip asking again
@@ -319,6 +322,7 @@ final class DocumentModel: ObservableObject {
             self.core = core
             project = try core.call(["cmd": "project"], as: ProjectInfo.self)
             loadTokens()
+            outside.reset()
             gitScreens = []
             comparing = nil
             gitMessage = ""
@@ -343,6 +347,7 @@ final class DocumentModel: ObservableObject {
             updateTokens()
             if let sel = selection, reply?.screen.node(sel) == nil { selection = nil }
             revision += 1
+            outside.documentChanged()
             if fit { fitRequest += 1 }
         } catch {
             report(error, "Couldn’t open the project")
@@ -415,13 +420,17 @@ final class DocumentModel: ObservableObject {
     private func startWatching() {
         timer?.invalidate()
         timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.pollForChanges() }
+            Task { @MainActor in
+                self?.pollForChanges()
+                self?.outside.tick()
+            }
         }
     }
 
-    /// `quiet` skips the outside-change announcement, for callers that say
-    /// what happened themselves.
-    func pollForChanges(quiet: Bool = false) {
+    /// Picks up what changed on disk. An outside change is one undo step, and
+    /// `outside` says what it did; the app's own, such as a discard, is not
+    /// reported, as whoever did it knows.
+    func pollForChanges() {
         guard let core else { return }
         ticks += 1
         // Git: after edits, and every 10 seconds for commits made elsewhere.
@@ -429,12 +438,9 @@ final class DocumentModel: ObservableObject {
             gitRevision = revision
             refreshGit()
         }
-        guard let r = try? core.call(["cmd": "reload_if_changed"], as: ChangedReply.self), r.changed else { return }
-        // The change is one undo step; say so without interrupting VoiceOver.
-        if !quiet, let change = r.outside {
-            announce("\(change.summary) changed outside the app. Undo to revert it.", priority: .medium)
-        }
+        guard let r = try? core.call(["cmd": "reload_if_changed", "track": true], as: ChangedReply.self), r.changed else { return }
         showProjectFromDisk()
+        outside.refresh()
     }
 
     /// Shows the project again after its files changed as a whole, keeping
