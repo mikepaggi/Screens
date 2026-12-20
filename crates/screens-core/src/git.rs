@@ -25,6 +25,9 @@ pub struct Status {
     pub initial: bool,
     /// Changed files in the project folder, in path order.
     pub changes: Vec<Change>,
+    /// Lines added and removed across every change.
+    pub added: u32,
+    pub removed: u32,
 }
 
 /// One changed file.
@@ -41,6 +44,9 @@ pub struct Change {
     pub kind: FileKind,
     /// True when some of the change is staged already.
     pub staged: bool,
+    /// Lines added and removed since the last commit; 0 for binary files.
+    pub added: u32,
+    pub removed: u32,
 }
 
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -144,6 +150,8 @@ impl Repo {
             behind: 0,
             initial: false,
             changes: Vec::new(),
+            added: 0,
+            removed: 0,
         };
         let mut entries = text.split('\0').filter(|e| !e.is_empty());
         while let Some(entry) = entries.next() {
@@ -206,10 +214,53 @@ impl Repo {
                 path,
                 state,
                 staged: kind != "?" && x != '.',
+                added: 0,
+                removed: 0,
             });
         }
         status.changes.sort_by(|a, b| a.path.cmp(&b.path));
+        self.count_lines(&mut status)?;
         Ok(status)
+    }
+
+    /// Fills in each change's added and removed lines: from git for files
+    /// the last commit has, and by counting lines for new ones.
+    fn count_lines(&self, status: &mut Status) -> Result<(), GitError> {
+        let mut counted: Vec<(String, u32, u32)> = Vec::new();
+        if !status.initial && !status.changes.is_empty() {
+            let out = self.git(&["diff", "--numstat", "-z", "-M", "HEAD", "--", "."])?;
+            let text = String::from_utf8_lossy(&out);
+            let mut entries = text.split('\0');
+            while let Some(entry) = entries.next() {
+                let mut fields = entry.splitn(3, '\t');
+                let (Some(a), Some(r), Some(path)) = (fields.next(), fields.next(), fields.next())
+                else {
+                    continue;
+                };
+                // A rename's paths follow as two more entries, old then new.
+                let path = if path.is_empty() {
+                    entries.next();
+                    entries.next().unwrap_or("")
+                } else {
+                    path
+                };
+                if let Some(path) = self.local(path) {
+                    counted.push((path, a.parse().unwrap_or(0), r.parse().unwrap_or(0)));
+                }
+            }
+        }
+        for change in &mut status.changes {
+            if let Some((_, a, r)) = counted.iter().find(|(p, _, _)| *p == change.path) {
+                (change.added, change.removed) = (*a, *r);
+            } else if change.state == ChangeState::Added {
+                change.added = std::fs::read(self.root.join(&change.path))
+                    .map(|b| line_count(&b))
+                    .unwrap_or(0);
+            }
+            status.added += change.added;
+            status.removed += change.removed;
+        }
+        Ok(())
     }
 
     /// Commits every change in the project folder, and nothing outside it,
@@ -377,6 +428,16 @@ fn failed(out: &Output) -> GitError {
     })
 }
 
+/// Lines in a text file, as git counts them; 0 for binary files.
+fn line_count(bytes: &[u8]) -> u32 {
+    if bytes.contains(&0) {
+        return 0;
+    }
+    let newlines = bytes.iter().filter(|&&b| b == b'\n').count();
+    let unterminated = !bytes.is_empty() && !bytes.ends_with(b"\n");
+    (newlines + usize::from(unterminated)) as u32
+}
+
 /// Paths must stay inside the project folder.
 fn check_path(path: &str) -> Result<(), GitError> {
     let p = Path::new(path);
@@ -458,6 +519,7 @@ mod tests {
         assert_eq!(c.path, "screens/renamed.json");
         assert_eq!(c.old_path.as_deref(), Some("screens/old.json"));
         assert!(c.staged);
+        assert_eq!((c.added, c.removed), (0, 0));
     }
 
     #[test]
@@ -549,6 +611,7 @@ mod tests {
         let s = repo.status().unwrap();
         assert!(s.initial);
         assert_eq!(s.changes[0].state, ChangeState::Added);
+        assert_eq!((s.added, s.removed), (1, 0));
         assert!(repo.diff("screens.json").unwrap().contains("+{}"));
         repo.commit("First").unwrap();
         assert!(!repo.status().unwrap().initial);

@@ -120,7 +120,7 @@ commands are in
 | `parse_color` | no | A CSS color (`css`) as the sRGB `hex` the canvas draws |
 | `undo`, `redo` | yes | Step through this session's edits and the outside changes it picked up; replies with `outside` (whether the step was an outside change) and `files` |
 | `reload_if_changed` | | Reload if any project file changed on disk. A change made outside the app (an agent, the CLI, git) becomes one undo step, and earlier steps still undo after it; `outside` lists its `files`, or is null |
-| `git_status` | | The project folder's git state: `branch`, `upstream`, `ahead`, `behind`, and `changes` (each `path`, `oldPath`?, `state`, `kind`, `staged`). `repo` is false outside a repo |
+| `git_status` | | The project folder's git state: `branch`, `upstream`, `ahead`, `behind`, `added` and `removed` lines, and `changes` (each `path`, `oldPath`?, `state`, `kind`, `staged`, `added`, `removed`). `repo` is false outside a repo |
 | `git_diff` | | One changed file (`path`) as a unified diff against the last commit |
 | `git_commit` | git | Commit every change in the project folder, and nothing outside it, with `message`; replies with the short `commit` hash |
 | `git_discard` | yes | Put `paths` (or, without it, every changed file) back as they are in the last commit; new files are deleted. Picked up by `reload_if_changed` as an outside change, so undo brings the changes back |
@@ -170,7 +170,7 @@ Rust library as a static library through a system-library target
 | `Sidebar.swift` | Screens and layers |
 | `Inspector.swift` | Properties and checks for the selection |
 | `Tokens.swift` | Token swatches and labels used by the pickers |
-| `Git.swift` | The window toolbar's Changes button and popover: changed files, diffs, commit and discard |
+| `Git.swift` | The window toolbar's Changes button (branch, lines added and removed) and popover: changed files with line counts, commit and discard |
 | `ScreensApp.swift` | App entry point, menus and commands |
 
 The app holds no design logic of its own. If a feature could also be useful to

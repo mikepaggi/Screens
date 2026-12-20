@@ -13,7 +13,12 @@ struct GitStatus: Decodable, Equatable {
         let state: State
         let kind: Kind
         let staged: Bool
+        let added: Int
+        let removed: Int
         var id: String { path }
+
+        /// "3 lines added, 1 removed", for VoiceOver.
+        var linesTitle: String { GitStatus.linesTitle(added, removed) }
 
         /// The file's name without folder or `.json`, such as `home`.
         var name: String {
@@ -54,8 +59,11 @@ struct GitStatus: Decodable, Equatable {
     let behind: Int
     let initial: Bool
     let changes: [Change]
+    /// Lines added and removed across every change.
+    let added: Int
+    let removed: Int
 
-    private enum Keys: String, CodingKey { case repo, error, branch, upstream, ahead, behind, initial, changes }
+    private enum Keys: String, CodingKey { case repo, error, branch, upstream, ahead, behind, initial, changes, added, removed }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Keys.self)
         repo = try c.decode(Bool.self, forKey: .repo)
@@ -66,6 +74,18 @@ struct GitStatus: Decodable, Equatable {
         behind = try c.decodeIfPresent(Int.self, forKey: .behind) ?? 0
         initial = try c.decodeIfPresent(Bool.self, forKey: .initial) ?? false
         changes = try c.decodeIfPresent([Change].self, forKey: .changes) ?? []
+        added = try c.decodeIfPresent(Int.self, forKey: .added) ?? 0
+        removed = try c.decodeIfPresent(Int.self, forKey: .removed) ?? 0
+    }
+
+    static func linesTitle(_ added: Int, _ removed: Int) -> String {
+        func lines(_ n: Int) -> String { n == 1 ? "1 line" : "\(n) lines" }
+        switch (added, removed) {
+        case (0, 0): return "No line changes"
+        case (_, 0): return "\(lines(added)) added"
+        case (0, _): return "\(lines(removed)) removed"
+        default: return "\(lines(added)) added, \(removed) removed"
+        }
     }
 
     /// "main", or "No branch" when a commit is checked out on its own.
@@ -90,7 +110,6 @@ struct GitStatus: Decodable, Equatable {
     }
 }
 
-private struct DiffReply: Decodable { let diff: String }
 private struct CommitReply: Decodable { let commit: String }
 private struct DiscardReply: Decodable { let discarded: [String] }
 
@@ -103,11 +122,6 @@ extension DocumentModel {
         guard let core else { git = nil; return }
         let new = try? core.call(["cmd": "git_status"], as: GitStatus.self)
         if new != git { git = new }
-    }
-
-    func gitDiff(_ path: String) throws -> String {
-        guard let core else { return "" }
-        return try core.call(["cmd": "git_diff", "path": path], as: DiffReply.self).diff
     }
 
     /// Commits every change in the project folder. Returns false, with the
@@ -164,13 +178,7 @@ struct GitToolbarButton: View {
                 Image(systemName: "arrow.triangle.branch")
                 if let git = model.git, git.repo {
                     Text(git.branchTitle).lineLimit(1)
-                    if count > 0 {
-                        Text("\(count)")
-                            .monospacedDigit()
-                            .font(.caption.weight(.semibold))
-                            .padding(.horizontal, 5)
-                            .background(.quaternary, in: .capsule)
-                    }
+                    if count > 0 { LineCounts(added: git.added, removed: git.removed) }
                 }
             }
             .padding(.horizontal, 4)
@@ -186,7 +194,8 @@ struct GitToolbarButton: View {
 
     private var accessibilityValue: String {
         guard let git = model.git, git.repo else { return "Not in a git repository" }
-        return "\(git.branchTitle), \(git.changesTitle)"
+        guard !git.changes.isEmpty else { return "\(git.branchTitle), no changes" }
+        return "\(git.branchTitle), \(git.changesTitle), \(GitStatus.linesTitle(git.added, git.removed))"
     }
 }
 
@@ -195,7 +204,6 @@ struct GitToolbarButton: View {
 struct GitPopover: View {
     @ObservedObject var model: DocumentModel
     @State private var message = ""
-    @State private var expanded: String?
     @State private var confirmDiscard: DiscardTarget?
     @FocusState private var messageFocused: Bool
 
@@ -282,13 +290,13 @@ struct GitPopover: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
                     ForEach(git.changes) { change in
-                        ChangeRow(model: model, change: change, expanded: $expanded) {
+                        ChangeRow(model: model, change: change) {
                             confirmDiscard = DiscardTarget(change: change)
                         }
                     }
                 }
             }
-            .frame(maxHeight: expanded == nil ? 220 : 420)
+            .frame(maxHeight: 260)
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Changed files")
         }
@@ -324,139 +332,80 @@ struct GitPopover: View {
     }
 }
 
-/// One changed file: what changed, a disclosure for its diff, and discard.
+/// One changed file: what changed, how many lines, and discard.
 private struct ChangeRow: View {
     @ObservedObject var model: DocumentModel
     let change: GitStatus.Change
-    @Binding var expanded: String?
     let discard: () -> Void
-    @State private var diff: String?
-
-    private var isExpanded: Bool { expanded == change.path }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        HStack(spacing: 8) {
             HStack(spacing: 8) {
-                Button { toggle() } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: "chevron.right")
-                            .rotationEffect(.degrees(isExpanded ? 90 : 0))
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                            .frame(width: 10)
-                        StateBadge(state: change.state)
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(change.title).lineLimit(1)
-                            Text(change.oldPath.map { "\($0) → \(change.path)" } ?? change.path)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                        }
-                        Spacer(minLength: 0)
-                    }
-                    .contentShape(Rectangle())
+                StateBadge(state: change.state)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(change.title).lineLimit(1)
+                    Text(change.oldPath.map { "\($0) → \(change.path)" } ?? change.path)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("\(change.title), \(change.stateTitle)")
-                .accessibilityValue(isExpanded ? "Showing changes" : "")
-                .accessibilityHint(isExpanded ? "Hides the changes" : "Shows the changes")
-                Button(action: discard) {
-                    Image(systemName: "arrow.uturn.backward")
-                }
-                .buttonStyle(.borderless)
-                .help("Discard changes to \(change.title)")
-                .accessibilityLabel("Discard changes to \(change.title)")
+                Spacer(minLength: 0)
+                LineCounts(added: change.added, removed: change.removed)
             }
-            .padding(.vertical, 3)
-            .contextMenu {
-                Button(isExpanded ? "Hide Changes" : "Show Changes") { toggle() }
-                Button("Discard Changes…", action: discard)
-                Divider()
-                Button("Reveal in Finder") {
-                    model.core.map { NSWorkspace.shared.activateFileViewerSelecting([$0.root.appendingPathComponent(change.path)]) }
-                }
-                .disabled(change.state == .deleted)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(change.title), \(change.stateTitle)")
+            .accessibilityValue(change.linesTitle)
+            Button(action: discard) {
+                Image(systemName: "arrow.uturn.backward")
             }
-            if isExpanded {
-                DiffText(diff: diff ?? "")
-                    .task(id: change) { load() }
-            }
+            .buttonStyle(.borderless)
+            .help("Discard changes to \(change.title)")
+            .accessibilityLabel("Discard changes to \(change.title)")
         }
-        .accessibilityElement(children: .contain)
-    }
-
-    private func toggle() {
-        expanded = isExpanded ? nil : change.path
-    }
-
-    private func load() {
-        do { diff = try model.gitDiff(change.path) } catch { diff = error.localizedDescription }
+        .padding(.vertical, 3)
+        .contextMenu {
+            Button("Discard Changes…", action: discard)
+            Divider()
+            Button("Reveal in Finder") {
+                model.core.map { NSWorkspace.shared.activateFileViewerSelecting([$0.root.appendingPathComponent(change.path)]) }
+            }
+            .disabled(change.state == .deleted)
+        }
     }
 }
 
-/// The change's symbol and letter, in a color that only adds to them.
+/// "+12 −3": lines added and removed, marked by sign as well as color.
+/// VoiceOver reads the counts from the row or button that holds them.
+struct LineCounts: View {
+    let added: Int
+    let removed: Int
+
+    var body: some View {
+        HStack(spacing: 4) {
+            if added > 0 || removed == 0 { Text("+\(added)").foregroundStyle(Palette.added) }
+            if removed > 0 { Text("−\(removed)").foregroundStyle(Palette.removed) }
+        }
+        .font(.caption.monospacedDigit().weight(.semibold))
+        .accessibilityHidden(true)
+    }
+}
+
+/// The change's symbol, in a color that only adds to it: the row's text
+/// says what the change is.
 private struct StateBadge: View {
     let state: GitStatus.Change.State
 
     var body: some View {
         let (symbol, color): (String, Color) = switch state {
         case .modified: ("pencil.circle.fill", .orange)
-        case .added: ("plus.circle.fill", .green)
-        case .deleted: ("minus.circle.fill", .red)
+        case .added: ("plus.circle.fill", Palette.added)
+        case .deleted: ("minus.circle.fill", Palette.removed)
         case .renamed: ("arrow.right.circle.fill", .blue)
         case .conflicted: ("exclamationmark.triangle.fill", .yellow)
         }
         Image(systemName: symbol)
             .foregroundStyle(color)
             .accessibilityHidden(true)
-    }
-}
-
-/// A unified diff, with added and removed lines marked by their `+` and `-`
-/// as well as color. Long diffs are cut short.
-private struct DiffText: View {
-    let diff: String
-    private static let maxLines = 400
-
-    private var lines: [Substring] {
-        diff.split(separator: "\n", omittingEmptySubsequences: false)
-            .drop { !$0.hasPrefix("@@") }
-            .prefix(Self.maxLines)
-            .map { $0 }
-    }
-
-    var body: some View {
-        ScrollView(.horizontal) {
-            VStack(alignment: .leading, spacing: 0) {
-                if lines.isEmpty {
-                    Text(diff.isEmpty ? "No changes to show." : diff)
-                        .foregroundStyle(.secondary)
-                }
-                ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
-                    Text(line.isEmpty ? " " : String(line))
-                        .foregroundStyle(color(line))
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(background(line))
-                }
-            }
-            .font(.system(.caption, design: .monospaced))
-            .textSelection(.enabled)
-            .padding(6)
-        }
-        .background(.background.secondary, in: .rect(cornerRadius: 6))
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("Changes")
-    }
-
-    private func color(_ line: Substring) -> Color {
-        if line.hasPrefix("@@") { return .secondary }
-        return .primary
-    }
-
-    private func background(_ line: Substring) -> Color {
-        if line.hasPrefix("+") { return .green.opacity(0.18) }
-        if line.hasPrefix("-") { return .red.opacity(0.18) }
-        return .clear
     }
 }
