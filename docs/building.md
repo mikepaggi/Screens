@@ -45,7 +45,10 @@ apps/mac/build.sh run path/to/my.screens
 ```
 
 `build.sh` runs `cargo build --release -p screens-ffi --features metal`, then
-`swift build -c release` in `apps/mac`. The app links
+`swift build -c release` in `apps/mac`. It then wraps the executable in
+`apps/mac/.build/Screens.app` with `apps/mac/Resources/Info.plist` and compiles
+the app icon (`apps/mac/Resources/AppIcon.icon`) with `actool`. Open that
+bundle with `open apps/mac/.build/Screens.app`. The app links
 `target/release/libscreens_ffi.a`, so rebuild the Rust side after changing it.
 
 Test the Metal renderer as the macOS CI job does:

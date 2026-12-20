@@ -5,6 +5,14 @@ Screenshots kept next to the code as visual references for the Mac app.
 - `screens-liquid-glass-foundation.png`: the Liquid Glass foundation of the Mac app (macOS 26), with the screens and layers sidebar, canvas, and inspector showing checks and the VoiceOver reading order.
 - `screens-v0-home-preview.png`: the starter project's home screen as rendered by the v0 CLI renderer.
 
+## App icon
+
+![The Screens app icon: a white screen with a header block and two rows, a translucent screen behind it, and an orange pointer, on violet.](app-icon-preview.png)
+
+The source is the Icon Composer file `apps/mac/Resources/AppIcon.icon`: three SVG layers in `Assets/` (back screen, front screen, pointer) on a violet background fill, each in its own group so macOS 26 gives them Liquid Glass depth. Open it in Icon Composer (Xcode > Open Developer Tool > Icon Composer) to adjust the glass, dark, clear and tinted appearances. `apps/mac/build.sh` compiles it with `actool` into the app bundle. `app-icon-preview.png` is a flat render for reference only; update it when the artwork changes.
+
+Accessibility: the white screen is at least 4.8:1 against the violet (rising to 10.9:1 at the bottom), the content rows are cut out of the screen so they keep their shape in clear and tinted appearances, and the shapes are large enough to read as a screen and a pointer at 16 and 32 pt. Check it with Increase Contrast and the tinted and clear appearances after any change.
+
 ## Color in the app's own interface
 
 The system accent color appears only on the canvas selection outline, the drop line when dragging to reorder, the active tool, the active breakpoint's title in Show All, and the focus rings and default buttons AppKit draws. Layer icons use neutral label colors and the sidebar and inspector tabs use a neutral selected fill, so a purple accent never makes everything look like a component.
