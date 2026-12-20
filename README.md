@@ -65,6 +65,9 @@ apps/mac/build.sh run path/to/my.screens
   inspector's Comments tab lists the open ones, resolves them, and copies
   them as a request for an agent.
 - Delete removes the selection; Cmd-Z and Shift-Cmd-Z undo and redo.
+- Drag screens in the sidebar, or right-click one for Move Up / Down / to Top /
+  to Bottom, to put them in flow order. The order is saved in `screens.json`;
+  files are not renamed.
 - Right-click (or Control-click) a layer on the canvas or in the layers panel
   for quick actions: cut, copy, paste, duplicate (Cmd-D), delete, group
   (Cmd-G), ungroup (Shift-Cmd-G), add auto layout (Option-Cmd-A), bring

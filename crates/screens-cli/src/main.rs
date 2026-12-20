@@ -77,6 +77,9 @@ enum Command {
     },
     /// List screens and components.
     List,
+    /// Move a screen to a position (0 is first) in the project's screen
+    /// order, saved in screens.json.
+    ReorderScreen { screen: String, index: usize },
     /// Time loading, layout, validation and rendering on a large generated
     /// project (ignores -C). Use a release build for real numbers.
     Bench {
@@ -416,11 +419,22 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             }
             Ok(ExitCode::SUCCESS)
         }
+        Command::ReorderScreen { screen, index } => {
+            let mut project = open(cli)?;
+            screens_core::edit::reorder_screen(&mut project, screen, *index)?;
+            let order = project.screen_order();
+            if cli.json {
+                print_json(&serde_json::json!({ "screens": order }));
+            } else {
+                println!("{}", order.join(", "));
+            }
+            Ok(ExitCode::SUCCESS)
+        }
         Command::List => {
             let project = open(cli)?;
             let screens: Vec<_> = project
-                .screens
-                .values()
+                .ordered_screens()
+                .into_iter()
                 .map(|s| serde_json::json!({ "id": s.doc.id, "name": s.doc.name, "file": s.path, "code": s.doc.code }))
                 .collect();
             let components: Vec<_> = project
@@ -435,7 +449,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             } else {
                 println!("{}", project.manifest.name);
                 println!("Screens:");
-                for s in project.screens.values() {
+                for s in project.ordered_screens() {
                     println!("  {:<20} {}  ({})", s.doc.id, s.doc.name, s.path);
                 }
                 println!("Components:");

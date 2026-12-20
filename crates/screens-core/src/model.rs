@@ -51,6 +51,10 @@ pub struct Manifest {
     /// tokens giving each one's minimum width. Default `"breakpoint"`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub breakpoints: Option<String>,
+    /// Screen ids in the order to show them, e.g. the order of a flow.
+    /// Screens not listed follow, by file name.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub screens: Vec<String>,
     /// How the project looks in a design tool, apart from its screens.
     #[serde(default, skip_serializing_if = "Canvas::is_default")]
     pub canvas: Canvas,

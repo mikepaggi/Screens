@@ -124,6 +124,35 @@ impl Project {
 
     /// Writes `screens.json` in canonical form. A detached project writes
     /// nothing and returns the path it would have written.
+    /// Screen ids in display order: those listed in `screens.json`'s
+    /// `screens` first, then the rest by file name.
+    pub fn screen_order(&self) -> Vec<String> {
+        let mut order: Vec<String> = self
+            .manifest
+            .screens
+            .iter()
+            .filter(|id| self.screens.contains_key(*id))
+            .cloned()
+            .collect();
+        order.dedup();
+        let mut rest: Vec<&Loaded<Screen>> = self
+            .screens
+            .values()
+            .filter(|s| !order.contains(&s.doc.id))
+            .collect();
+        rest.sort_by(|a, b| a.path.cmp(&b.path));
+        order.extend(rest.into_iter().map(|s| s.doc.id.clone()));
+        order
+    }
+
+    /// The screens in display order (see `screen_order`).
+    pub fn ordered_screens(&self) -> Vec<&Loaded<Screen>> {
+        self.screen_order()
+            .iter()
+            .filter_map(|id| self.screens.get(id))
+            .collect()
+    }
+
     pub fn save_manifest(&self) -> Result<PathBuf, ProjectError> {
         let path = self.root.join(MANIFEST_FILE);
         if !self.detached {

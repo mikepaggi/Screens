@@ -48,6 +48,19 @@ pub fn validate_manifest(project: &Project) -> Vec<Diagnostic> {
             );
         }
     }
+    let mut seen = std::collections::BTreeSet::new();
+    for id in &project.manifest.screens {
+        let message = if !project.screens.contains_key(id) {
+            format!("`screens` lists `{id}`, which is not a screen")
+        } else if !seen.insert(id) {
+            format!("`screens` lists `{id}` twice")
+        } else {
+            continue;
+        };
+        diags.push(
+            Diagnostic::warning("screen-order", message).in_file(crate::project::MANIFEST_FILE),
+        );
+    }
     diags
 }
 

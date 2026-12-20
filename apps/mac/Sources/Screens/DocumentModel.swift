@@ -544,6 +544,8 @@ final class DocumentModel: ObservableObject {
         do {
             try core.call(["cmd": command])
             reload()
+            // Undo can change the project too, such as the screen order.
+            refreshProject()
             announce(done)
         } catch {
             NSSound.beep()
@@ -596,6 +598,21 @@ final class DocumentModel: ObservableObject {
 
     /// Whether the project only allows design tokens (`strictTokens`).
     var strictTokens: Bool { project?.strictTokens ?? false }
+
+    /// Moves a screen to `index` in the project's screen order, as one undo step.
+    func reorderScreen(_ id: String, to index: Int) {
+        guard let core, let screens = project?.screens,
+              let from = screens.firstIndex(where: { $0.id == id }) else { return }
+        let to = max(0, min(index, screens.count - 1))
+        guard to != from else { return }
+        do {
+            try core.call(["cmd": "reorder_screen", "screen": id, "index": to])
+            refreshProject()
+            announce("\(screens[from].name), moved to position \(to + 1) of \(screens.count)")
+        } catch {
+            report(error, "Couldn’t move the screen")
+        }
+    }
 
     /// Turns the `strictTokens` rule on or off in screens.json.
     func setStrictTokens(_ on: Bool) {

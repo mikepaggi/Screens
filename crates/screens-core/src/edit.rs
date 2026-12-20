@@ -1011,6 +1011,24 @@ fn resolved_rect(screen: &ResolvedScreen, id: &str) -> Option<Rect> {
     go(&screen.children, id)
 }
 
+/// Moves a screen to `index` in the project's screen order (as listed in
+/// `screens.json`) and saves the manifest. Files are not renamed.
+pub fn reorder_screen(
+    project: &mut Project,
+    screen_id: &str,
+    index: usize,
+) -> Result<(), EditError> {
+    if !project.screens.contains_key(screen_id) {
+        return Err(EditError::NoScreen(screen_id.into()));
+    }
+    let mut order = project.screen_order();
+    order.retain(|id| id != screen_id);
+    order.insert(index.min(order.len()), screen_id.to_owned());
+    project.manifest.screens = order;
+    project.save_manifest()?;
+    Ok(())
+}
+
 /// Moves a node to `index` among its siblings. Later siblings paint over
 /// earlier ones and come later in auto layout and reading order, so this is
 /// both "bring forward / send backward" and reordering. The order is shared

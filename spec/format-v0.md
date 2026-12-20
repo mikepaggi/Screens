@@ -43,6 +43,7 @@ JSON Schemas: [`schema/manifest.schema.json`](schema/manifest.schema.json),
 | `tokens` | string[] | Token files to load, in order. Default: every `tokens/*.tokens.json` |
 | `codeRoot` | string | App source folder relative to the project, e.g. `".."`. Used to check `code.source` paths; without it they are not checked |
 | `breakpoints` | string | Token group that holds the design system's breakpoints (default `"breakpoint"`) |
+| `screens` | string[] | Screen ids in the order to show them, such as a flow. Screens not listed follow, by file name. Reordering edits this list, never file names |
 | `canvas.background` | string | Color behind the screens in a design tool in light appearance, as any CSS color, and in dark appearance too unless `backgroundDark` is set. Unset follows each person's app setting; set it to give everyone the same canvas |
 | `canvas.backgroundDark` | string | Canvas color in dark appearance. Unset uses `background` |
 | `rules.strictTokens` | bool | Raw colors and sizes are errors (default `false`) |
@@ -383,7 +384,8 @@ Other codes: `layout`, `parse`, `format-version`, `file-name`, `duplicate-id`, `
 `missing-field`, `children`, `bad-value`, `bad-field`, `token`, `token-file`,
 `raw-value`, `unknown-component`, `unknown-prop`, `missing-prop`, `bad-prop`,
 `variant`, `component`, `component-depth`, `code-binding`, `code-source`,
-`comment-node`.
+`comment-node`, `screen-order` (a warning: `screens` lists an id that is not
+a screen, or lists one twice).
 
 ## Planned for v0.x
 

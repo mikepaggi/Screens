@@ -331,6 +331,32 @@ mod tests {
     }
 
     #[test]
+    fn reorder_screen_is_one_undo_step() {
+        let dir = starter_copy();
+        let h = open(dir.path());
+        let ids = |h| -> Vec<String> {
+            call(h, serde_json::json!({ "cmd": "project" }))["screens"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|s| s["id"].as_str().unwrap().to_owned())
+                .collect()
+        };
+        assert_eq!(ids(h), ["home", "settings", "whats-new"]);
+        let r = call(
+            h,
+            serde_json::json!({ "cmd": "reorder_screen", "screen": "whats-new", "index": 0 }),
+        );
+        assert_eq!(r["ok"], true, "{r}");
+        assert_eq!(ids(h), ["whats-new", "home", "settings"]);
+        call(h, serde_json::json!({ "cmd": "undo" }));
+        assert_eq!(ids(h), ["home", "settings", "whats-new"]);
+        call(h, serde_json::json!({ "cmd": "redo" }));
+        assert_eq!(ids(h), ["whats-new", "home", "settings"]);
+        unsafe { screens_close(h) };
+    }
+
+    #[test]
     fn parse_color_gives_the_srgb_hex() {
         let dir = starter_copy();
         let h = open(dir.path());

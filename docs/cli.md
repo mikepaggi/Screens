@@ -82,7 +82,15 @@ JSON: `{"breakpoints": [{"name", "token", "minWidth", "description",
 
 Lists screens and components, with each component's code bindings.
 
-JSON: `{"name", "screens": [...], "components": [...]}`.
+JSON: `{"name", "screens": [...], "components": [...]}`. Screens are in the
+project's screen order.
+
+### `reorder-screen <screen> <index>`
+
+Moves a screen to `index` (0 is first) in the project's screen order, saved as
+`screens` in `screens.json`. Files are not renamed.
+
+JSON: `{"screens": [ids in order]}`.
 
 ### `tokens list`
 
