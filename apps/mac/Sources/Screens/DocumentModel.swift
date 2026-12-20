@@ -27,7 +27,7 @@ enum InspectorTab: String, CaseIterable, Identifiable {
 final class DocumentModel: ObservableObject {
     @Published private(set) var core: Core?
     @Published private(set) var project: ProjectInfo? {
-        didSet { dropMissingPreviewModes() }
+        didSet { showViewModes(reloading: reply != nil) }
     }
     @Published var screenID: String? {
         didSet {
@@ -95,10 +95,17 @@ final class DocumentModel: ObservableObject {
             }
         }
     }
-    /// Token modes the canvas shows in place of the screen's, by collection.
-    /// Only a way of looking at the design: no file has them. `setMode` is
-    /// the edit that changes the design.
-    @Published var previewModes: [String: String] = [:]
+    /// Token modes the canvas shows in place of the screen's, by collection,
+    /// worked out from `viewChoices`. Only a way of looking at the design: no
+    /// file has them, and agents don't see them. `setMode` is the edit that
+    /// changes the design.
+    @Published var viewModes: [String: String] = [:]
+    /// What the Design tab picks for each collection: a mode, or "system"
+    /// for the Mac's appearance. Kept in the app for this project.
+    @Published var viewChoices: [String: String] = [:]
+    /// The project folder, which the app keeps view choices under.
+    var viewModesKey: String?
+    private var appearanceWatch: NSKeyValueObservation?
     /// The modes `tokens` has the values of.
     private var tokenModes: [String: String] = [:]
     /// The frames shown when `showAll` is on, in document points.
@@ -293,7 +300,7 @@ final class DocumentModel: ObservableObject {
         request["cmd"] = cmd
         request["screen"] = screenID
         if let breakpoint { request["breakpoint"] = breakpoint }
-        if !previewModes.isEmpty { request["modes"] = previewModes }
+        if !viewModes.isEmpty { request["modes"] = viewModes }
         return request
     }
 
@@ -324,7 +331,13 @@ final class DocumentModel: ObservableObject {
         do {
             let core = try Core(path: url)
             self.core = core
+            viewModesKey = url.standardizedFileURL.path
+            viewChoices = [:]
             project = try core.call(["cmd": "project"], as: ProjectInfo.self)
+            // "System" follows the Mac into and out of dark mode.
+            appearanceWatch = NSApp.observe(\.effectiveAppearance) { [weak self] _, _ in
+                Task { @MainActor in self?.showViewModes() }
+            }
             loadTokens()
             outside.reset()
             gitScreens = []
@@ -335,6 +348,7 @@ final class DocumentModel: ObservableObject {
             UserDefaults.standard.set(url.path, forKey: "lastProject")
             NSDocumentController.shared.noteNewRecentDocumentURL(url)
             screenID = project?.screens.first?.id
+            loadViewModes()
             reload(fit: true)
             refreshGit()
             startWatching()
@@ -361,7 +375,7 @@ final class DocumentModel: ObservableObject {
     }
 
     private func boardRequest(_ request: [String: Any]) -> [String: Any] {
-        ["cmd": "board", "screen": request["screen"] as Any, "modes": previewModes]
+        ["cmd": "board", "screen": request["screen"] as Any, "modes": viewModes]
     }
 
     func loadTokens() {
@@ -401,7 +415,6 @@ final class DocumentModel: ObservableObject {
     /// outside the project, removed when the window closes.
     private func shareStateWithAgents() {
         stateSink = Publishers.CombineLatest4($screenID, $breakpoint, $showAll, $selection)
-            .combineLatest($previewModes)
             .debounce(for: .milliseconds(50), scheduler: RunLoop.main)
             .sink { [weak self] _ in self?.publishState() }
     }
@@ -418,7 +431,7 @@ final class DocumentModel: ObservableObject {
         ]
         if let screenID { request["screen"] = screenID }
         if let breakpoint { request["breakpoint"] = breakpoint }
-        if !previewModes.isEmpty { request["modes"] = previewModes }
+        // The modes in view stay the designer's own: agents work in the design's.
         // Sharing is best effort: a full disk must not interrupt editing.
         _ = try? core.call(request)
     }
@@ -552,12 +565,6 @@ final class DocumentModel: ObservableObject {
     }
 
     func clearRefusal() { refusal = nil }
-
-    /// Callers show the project again after it changes, so nothing is redrawn here.
-    private func dropMissingPreviewModes() {
-        let valid = previewModesStillThere()
-        if valid != previewModes { previewModes = valid }
-    }
 
     func refuse(_ field: String, on node: String, _ reasons: [String], pending: Bool) {
         let new = Refusal(node: node, field: field, reasons: reasons, pending: pending)

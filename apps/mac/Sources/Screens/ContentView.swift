@@ -23,13 +23,10 @@ struct ContentView: View {
         return insets
     }
 
-    /// Which breakpoint and modes the canvas shows.
+    /// Which breakpoint the canvas shows. Modes are on the Design tab.
     private func topBars(compact: Bool) -> some View {
-        HStack(spacing: 8) {
-            BreakpointBar(model: model)
-            if !model.collections.isEmpty { PreviewModeBar(model: model, compact: compact) }
-        }
-        .padding(.horizontal, 8)
+        BreakpointBar(model: model)
+            .padding(.horizontal, 8)
     }
 
     var body: some View {

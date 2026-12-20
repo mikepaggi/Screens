@@ -100,10 +100,12 @@ apps/mac/build.sh run path/to/my.screens
   and Cmd-[) leaves narrower layouts as they were. Control-Cmd-[ and ] step narrower and wider.
   Show All (Option-Cmd-B) lays the base design and every breakpoint side by
   side; click a frame to edit it.
-- Token modes, such as light and dark: the eye menu beside the breakpoints
-  (View > Preview Mode, or Control-Cmd-M for the next one) shows the canvas in
-  another mode without changing a file. Modes in the inspector sets the one a
-  screen, frame or instance uses, and saves it. Problems that only show up in one
+- Token modes, such as light and dark or comfortable and compact: View on the
+  Design tab, with nothing selected, picks the ones every screen of the project
+  is shown in, or System to follow your Mac's light or dark appearance. The app
+  keeps that choice; no file has it, as people using the product choose their
+  own. Modes in the inspector sets the one a frame or instance always uses, and
+  saves it. Problems that only show up in one
   mode are listed with its name.
 - Click to select, drag to move, scroll to pan, pinch or Cmd-scroll to zoom.
 - Keyboard: Tab / Shift-Tab move through layers in reading order, arrows

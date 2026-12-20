@@ -40,7 +40,7 @@ Agents that cannot use MCP can call the same operations through the CLI with
 | Tool | Parameters | What it does |
 | --- | --- | --- |
 | `screens_project` | none | Breakpoints, token collections and their modes, screens (and the breakpoints each uses), components (typed props, code bindings). Start here. |
-| `screens_selection` | none | What is open in the Screens app: the screen, the breakpoint, any modes being previewed (`previewModes`) and the selected layers, each with its frame after auto layout, its parent and its stored JSON at that breakpoint. `running: false` when the app has no window on the project. See [The app's selection](#the-apps-selection). |
+| `screens_selection` | none | What is open in the Screens app: the screen, the breakpoint and the selected layers, each with its frame after auto layout (in the design's default modes, whatever modes the app shows), its parent and its stored JSON at that breakpoint. `running: false` when the app has no window on the project. See [The app's selection](#the-apps-selection). |
 | `screens_get_screen` | `screen` | The stored JSON of a screen plus its current diagnostics. |
 | `screens_inspect_screen` | `screen`, `breakpoint`?, `modes`? | The screen resolved: absolute frames after auto layout, token values, expanded instances. |
 | `screens_get_component` | `component` | A component's full document. |
@@ -90,8 +90,10 @@ mode. Diagnostics that only show up in some modes carry them as `modes`. See
 ## The app's selection
 
 So that "make this bigger" or "fix the spacing here" works with no extra
-context, each open Mac app window shares its screen, breakpoint, previewed modes
-and selected layers in a small JSON file outside the project (nothing lands in git):
+context, each open Mac app window shares its screen, breakpoint and selected
+layers in a small JSON file outside the project (nothing lands in git). The
+token modes the designer views, such as dark or compact, are left out: people
+using the product choose those, so agents work in the defaults. The file is
 `~/Library/Application Support/Screens/App State/<project hash>/<window>.json`
 on macOS, `$XDG_STATE_HOME/screens/app-state` elsewhere, or
 `$SCREENS_STATE_DIR` when set. The file is replaced when the selection,

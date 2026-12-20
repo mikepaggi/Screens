@@ -87,16 +87,15 @@ fn sharing_state_keeps_a_preview() {
 }
 
 #[test]
-fn agents_see_the_modes_a_window_previews() {
+fn agents_do_not_see_the_modes_a_window_shows() {
+    // Light, dark or compact in the app is the designer's view, not the design.
     let state = tempfile::tempdir().unwrap();
     let mut app = session(state.path());
-    app.handle(
-        &json!({ "cmd": "publish_state", "screen": "home", "selection": [], "active": true }),
-    );
-    assert!(app.app_state_reply().get("previewModes").is_none());
     let modes = json!({ "color-mode": "dark" });
     app.handle(
         &json!({ "cmd": "publish_state", "screen": "home", "selection": [], "modes": modes }),
     );
-    assert_eq!(app.app_state_reply()["previewModes"], modes);
+    let r = app.app_state_reply();
+    assert_eq!(r["running"], true, "{r}");
+    assert!(r.get("previewModes").is_none(), "{r}");
 }

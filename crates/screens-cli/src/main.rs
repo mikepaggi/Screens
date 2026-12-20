@@ -316,13 +316,6 @@ fn print_selection(state: &serde_json::Value) {
         .unwrap_or_else(|| " (base design)".into());
     let name = state["screen"]["name"].as_str().unwrap_or(id);
     println!("Screen: {name} ({id}){at}");
-    if let Some(modes) = state["previewModes"].as_object() {
-        let modes: Vec<String> = modes
-            .iter()
-            .map(|(c, m)| format!("{c}: {}", m.as_str().unwrap_or_default()))
-            .collect();
-        println!("Previewing, not saved: {}", modes.join(", "));
-    }
     match state["selection"].as_array().map(Vec::as_slice) {
         None | Some([]) => println!("Nothing selected"),
         Some(nodes) => {

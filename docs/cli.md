@@ -126,7 +126,7 @@ breakpoint and the selected layers with their position and size. Prints a
 note and exits 0 when the app has no window on the project. Same as the MCP
 tool `screens_selection`; see [The app's selection](mcp.md#the-apps-selection).
 
-JSON: `{"running", "screen": {"id", "name", "file"}, "breakpoint", "previewModes"?,
+JSON: `{"running", "screen": {"id", "name", "file"}, "breakpoint",
 "showingAllBreakpoints", "selection": [{"id", "name", "type", "rect",
 "parent", "node"}], "windows", "missing"?, "otherWindows"?}`, or
 `{"running": false, "message"}`.

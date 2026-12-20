@@ -21,6 +21,18 @@
         ]
       },
       "default": "light"
+    },
+    "density": {
+      "description": "Room between things: comfortable, or compact to fit more on screen",
+      "contexts": {
+        "comfortable": [],
+        "compact": [
+          {
+            "$ref": "density/compact.tokens.json"
+          }
+        ]
+      },
+      "default": "comfortable"
     }
   },
   "resolutionOrder": [
@@ -29,6 +41,9 @@
     },
     {
       "$ref": "#/modifiers/color-mode"
+    },
+    {
+      "$ref": "#/modifiers/density"
     }
   ]
 }

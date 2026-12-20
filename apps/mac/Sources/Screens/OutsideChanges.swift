@@ -255,7 +255,7 @@ final class OutsideChanges: ObservableObject {
         if let core = model.core, let group = report?.group, let screen = model.screenID {
             let shown: [String?] = model.showAll ? model.board.map(\.breakpoint) : [model.breakpoint]
             for bp in shown {
-                var request: [String: Any] = ["cmd": "outside_layers", "group": group.id, "screen": screen, "modes": model.previewModes]
+                var request: [String: Any] = ["cmd": "outside_layers", "group": group.id, "screen": screen, "modes": model.viewModes]
                 if let bp { request["breakpoint"] = bp }
                 var layers = (try? core.call(request, as: OutsideLayersReply.self))?.layers ?? []
                 if bp == model.breakpoint, !layers.isEmpty {
@@ -356,7 +356,7 @@ final class OutsideChanges: ObservableObject {
         loadMarks()
         // Nothing to see as designed, such as a new color for dark mode.
         if marks.isEmpty, let (name, modes) = screen.modes?.min(by: { $0.key < $1.key }), let mode = modes.first {
-            model.preview(modes: [name: mode])
+            model.setViewMode(mode, of: name)
             loadMarks()
         }
         model.announce("\(screen.name), \(screen.what)")

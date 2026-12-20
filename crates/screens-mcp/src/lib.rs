@@ -72,7 +72,7 @@ pub fn tools() -> Vec<Json> {
         ),
         tool(
             "screens_selection",
-            "What the designer is looking at in the Screens app right now: the open screen, the breakpoint shown (null for the base design), any token modes being previewed (`previewModes`, which no file has; left out when none are) and the selected layers, each with its absolute frame after auto layout (`rect`), its parent and its stored JSON at that breakpoint (`node`). Call it first when a request says \"this\", \"here\" or \"the selected...\". Returns `running: false` when no app window has this project open. With several windows open, the one used last is described and the rest are listed in `otherWindows`.",
+            "What the designer is looking at in the Screens app right now: the open screen, the breakpoint shown (null for the base design) and the selected layers, each with its absolute frame after auto layout (`rect`, in the default modes: the light, dark or compact the designer views is theirs, not the design's), its parent and its stored JSON at that breakpoint (`node`). Call it first when a request says \"this\", \"here\" or \"the selected...\". Returns `running: false` when no app window has this project open. With several windows open, the one used last is described and the rest are listed in `otherWindows`.",
             json!({}),
             &[],
             true,
