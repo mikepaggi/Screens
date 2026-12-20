@@ -1,5 +1,5 @@
 //! The project's git state, for reviewing, committing and discarding changes,
-//! and switching branches, without leaving the app.
+//! switching branches, and pushing and pulling, without leaving the app.
 //!
 //! This runs the person's own `git`, so their identity, credentials, hooks
 //! and signing settings apply just as they do in a terminal. Everything is
@@ -19,7 +19,11 @@ pub struct Status {
     /// The current branch, or `None` when no branch is checked out.
     pub branch: Option<String>,
     /// The branch this one pushes to and pulls from, such as `origin/main`.
+    /// `None` too when it is set but not on the remote (not pushed yet, or
+    /// deleted there).
     pub upstream: Option<String>,
+    /// Without an upstream, the remote a first push goes to, if there is one.
+    pub remote: Option<String>,
     /// Commits not pushed yet, and commits on the upstream not pulled yet.
     pub ahead: u32,
     pub behind: u32,
@@ -132,6 +136,50 @@ pub enum GitError {
         files.join(", ")
     )]
     WouldOverwrite { branch: String, files: Vec<String> },
+    #[error("no branch is checked out")]
+    NoCurrentBranch,
+    #[error("there is nothing to push yet; commit something first")]
+    NothingToPush,
+    #[error("this repository has no remote to push to; add one with `git remote add`")]
+    NoRemote,
+    #[error("`{0}` is not on a remote yet, so there is nothing to pull; push it first")]
+    NoUpstream(String),
+    /// The remote has commits this branch doesn't.
+    #[error("`{0}` has new commits on the remote; pull them first, then push")]
+    PullFirst(String),
+    /// Git's own refusal to guess, without its advice about config.
+    #[error("`{branch}` pulls from `{upstream}`, which has another name; push it from a terminal")]
+    OtherUpstream { branch: String, upstream: String },
+    #[error("finish or abort the merge in progress first")]
+    MergeInProgress,
+    /// Both sides changed the same lines. The pull was taken back.
+    #[error(
+        "nothing was pulled: your commits and `{upstream}` change the same parts of {}; pull from a terminal to resolve it",
+        files.join(", ")
+    )]
+    PullConflict {
+        upstream: String,
+        files: Vec<String>,
+    },
+}
+
+/// What a push sent.
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Pushed {
+    pub branch: String,
+    /// Where it went, such as `origin/main`.
+    pub upstream: String,
+    /// Commits sent, or `None` for a branch's first push.
+    pub commits: Option<u32>,
+}
+
+/// What a pull brought in.
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Pulled {
+    pub upstream: String,
+    pub commits: u32,
 }
 
 /// The project folder's repo.
@@ -176,6 +224,7 @@ impl Repo {
         let mut status = Status {
             branch: None,
             upstream: None,
+            remote: None,
             ahead: 0,
             behind: 0,
             initial: false,
@@ -183,6 +232,7 @@ impl Repo {
             added: 0,
             removed: 0,
         };
+        let mut on_remote = false;
         let mut entries = text.split('\0').filter(|e| !e.is_empty());
         while let Some(entry) = entries.next() {
             if let Some(header) = entry.strip_prefix("# ") {
@@ -191,7 +241,9 @@ impl Repo {
                     "branch.oid" => status.initial = value == "(initial)",
                     "branch.head" if value != "(detached)" => status.branch = Some(value.into()),
                     "branch.upstream" => status.upstream = Some(value.into()),
+                    // Left out when the upstream is set but doesn't exist.
                     "branch.ab" => {
+                        on_remote = true;
                         for part in value.split(' ') {
                             if let Some(n) = part.strip_prefix('+') {
                                 status.ahead = n.parse().unwrap_or(0);
@@ -247,6 +299,12 @@ impl Repo {
                 added: 0,
                 removed: 0,
             });
+        }
+        if !on_remote {
+            status.upstream = None;
+            if let Some(branch) = &status.branch {
+                status.remote = self.first_push_remote(branch)?;
+            }
         }
         status.changes.sort_by(|a, b| a.path.cmp(&b.path));
         self.count_lines(&mut status)?;
@@ -431,10 +489,7 @@ impl Repo {
         if self.in_head(MANIFEST_FILE)? {
             let kind = if branch.remote { "remotes" } else { "heads" };
             let spec = format!("refs/{kind}/{name}:./{MANIFEST_FILE}");
-            let readable = self
-                .git(&["show", &spec])
-                .is_ok_and(|b| serde_json::from_slice::<Manifest>(&b).is_ok());
-            if !readable {
+            if !self.has_manifest(&spec) {
                 return Err(GitError::NoProject(name.into()));
             }
         }
@@ -452,19 +507,7 @@ impl Repo {
         if out.status.success() {
             return Ok(local.to_owned());
         }
-        // Git indents the files it would overwrite with a tab.
-        let files: Vec<String> = String::from_utf8_lossy(&out.stderr)
-            .lines()
-            .filter_map(|l| l.strip_prefix('\t'))
-            .map(|f| self.local(f).unwrap_or_else(|| f.to_owned()))
-            .collect();
-        if files.is_empty() {
-            return Err(failed(&out));
-        }
-        Err(GitError::WouldOverwrite {
-            branch: name.into(),
-            files,
-        })
+        Err(self.refused(&out, name))
     }
 
     /// Makes a branch from the current commit and switches to it. No files
@@ -478,6 +521,136 @@ impl Repo {
         }
         self.git(&["switch", "--quiet", "--create", name])?;
         Ok(())
+    }
+
+    /// Sends the current branch's commits to its upstream. A branch with no
+    /// upstream is made on the remote, and tracks it from then on. Never
+    /// forces. Uses the network, so it can take a while.
+    pub fn push(&self) -> Result<Pushed, GitError> {
+        let status = self.status()?;
+        let branch = status.branch.ok_or(GitError::NoCurrentBranch)?;
+        if status.initial {
+            return Err(GitError::NothingToPush);
+        }
+        let out = if status.upstream.is_some() {
+            // `simple` pushes this branch only, whatever `push.default` is,
+            // and still honors a separate push remote (a fork).
+            let args = ["-c", "push.default=simple", "push", "--porcelain"];
+            run(&self.root, &args)?
+        } else {
+            let remote = status.remote.ok_or(GitError::NoRemote)?;
+            let spec = format!("refs/heads/{branch}:refs/heads/{branch}");
+            let args = ["push", "--porcelain", "--set-upstream", &remote, &spec];
+            run(&self.root, &args)?
+        };
+        if !out.status.success() {
+            let report = String::from_utf8_lossy(&out.stdout);
+            let error = String::from_utf8_lossy(&out.stderr);
+            if report.contains("(fetch first)") || report.contains("(non-fast-forward)") {
+                return Err(GitError::PullFirst(branch));
+            }
+            return Err(match status.upstream {
+                Some(upstream) if error.contains("the name of your current branch") => {
+                    GitError::OtherUpstream { branch, upstream }
+                }
+                _ => failed(&out),
+            });
+        }
+        let commits = status.upstream.is_some().then_some(status.ahead);
+        let upstream = self.status()?.upstream.unwrap_or_else(|| branch.clone());
+        Ok(Pushed {
+            branch,
+            upstream,
+            commits,
+        })
+    }
+
+    /// Gets new commits from the current branch's remote, without changing
+    /// any files, and replies with the branch. The first half of a pull; it
+    /// uses the network, so it can take a while.
+    pub fn fetch(&self) -> Result<String, GitError> {
+        let status = self.status()?;
+        let branch = status.branch.ok_or(GitError::NoCurrentBranch)?;
+        if status.upstream.is_none() {
+            return Err(GitError::NoUpstream(branch));
+        }
+        self.git(&["fetch", "--quiet"])?;
+        Ok(branch)
+    }
+
+    /// Brings in the upstream commits [`Repo::fetch`] got: the second half of
+    /// a pull, with no network. Merges, or rebases where git is set up to.
+    /// Uncommitted changes stay. It either works completely or changes
+    /// nothing: a conflict is taken back rather than left in the files, which
+    /// would stop the app reading them.
+    pub fn pull_fetched(&self) -> Result<Pulled, GitError> {
+        let status = self.status()?;
+        let branch = status.branch.ok_or(GitError::NoCurrentBranch)?;
+        let upstream = status
+            .upstream
+            .ok_or(GitError::NoUpstream(branch.clone()))?;
+        if status.behind == 0 {
+            let commits = 0;
+            return Ok(Pulled { upstream, commits });
+        }
+        if self.merging()? {
+            return Err(GitError::MergeInProgress);
+        }
+        let text = |b: Vec<u8>| String::from_utf8_lossy(&b).trim().to_owned();
+        let args = ["rev-parse", "--symbolic-full-name", "@{upstream}"];
+        let source = text(self.git(&args)?);
+        if self.in_head(MANIFEST_FILE)?
+            && !self.has_manifest(&format!("{source}:./{MANIFEST_FILE}"))
+        {
+            return Err(GitError::NoProject(upstream));
+        }
+        let before = text(self.git(&["rev-parse", "HEAD"])?);
+
+        let mut args = vec!["pull", "--quiet", "--no-edit"];
+        // Git asks people with no preference to choose. Merge for them.
+        let key = format!("branch.{branch}.rebase");
+        let is_set = |key: &str| -> Result<bool, GitError> {
+            Ok(run(&self.root, &["config", "--get", key])?.status.success())
+        };
+        if !is_set(&key)? && !is_set("pull.rebase")? {
+            args.push("--no-rebase");
+        }
+        args.extend([".", &source]);
+        let out = run(&self.root, &args)?;
+        if !out.status.success() {
+            let unmerged = self.git(&["diff", "--name-only", "--diff-filter=U", "-z"])?;
+            let files = self.locals(&unmerged);
+            if self.merging()? {
+                self.git(&["merge", "--abort"])?;
+            } else if self.status()?.branch.is_none() {
+                // A rebase works on no branch until it is done.
+                self.git(&["rebase", "--abort"])?;
+            }
+            return Err(if files.is_empty() {
+                self.refused(&out, &upstream)
+            } else {
+                GitError::PullConflict { upstream, files }
+            });
+        }
+        // Git merges lines, not JSON, so a merge with no conflicts can still
+        // leave a file that doesn't parse.
+        if status.ahead > 0 {
+            let changed = self.git(&["diff", "--name-only", "-z", &before, "HEAD", "--", "."])?;
+            let mut files = self.locals(&changed);
+            files.retain(|f| {
+                f.ends_with(".json")
+                    && std::fs::read(self.root.join(f))
+                        .is_ok_and(|b| serde_json::from_slice::<serde_json::Value>(&b).is_err())
+            });
+            if !files.is_empty() {
+                self.git(&["reset", "--quiet", "--keep", &before])?;
+                return Err(GitError::PullConflict { upstream, files });
+            }
+        }
+        Ok(Pulled {
+            upstream,
+            commits: status.behind,
+        })
     }
 
     /// The change to one file as a unified diff against the last commit.
@@ -516,6 +689,75 @@ impl Repo {
         Ok(run(&self.root, &["cat-file", "-e", &spec])?
             .status
             .success())
+    }
+
+    /// Whether `spec` (`<commit>:./screens.json`) is a manifest the app can read.
+    fn has_manifest(&self, spec: &str) -> bool {
+        self.git(&["show", spec])
+            .is_ok_and(|b| serde_json::from_slice::<Manifest>(&b).is_ok())
+    }
+
+    fn merging(&self) -> Result<bool, GitError> {
+        let args = ["rev-parse", "--quiet", "--verify", "MERGE_HEAD"];
+        Ok(run(&self.root, &args)?.status.success())
+    }
+
+    /// Where to push a branch that has no upstream: what git is set up to
+    /// use, else `origin`, else the only remote.
+    fn first_push_remote(&self, branch: &str) -> Result<Option<String>, GitError> {
+        // Exits with 1 when nothing matches.
+        let pattern = r"^(remote\..*\.url|remote\.pushdefault|branch\..*\.pushremote)$";
+        let out = run(&self.root, &["config", "-z", "--get-regexp", pattern])?;
+        let text = String::from_utf8_lossy(&out.stdout);
+        let own = format!("branch.{branch}.pushremote");
+        let (mut chosen, mut default) = (None, None);
+        let mut remotes: Vec<&str> = Vec::new();
+        for (key, value) in text.split('\0').filter_map(|e| e.split_once('\n')) {
+            if key == own {
+                chosen = Some(value);
+            } else if key == "remote.pushdefault" {
+                default = Some(value);
+            } else if let Some(name) = key
+                .strip_prefix("remote.")
+                .and_then(|k| k.strip_suffix(".url"))
+                && !remotes.contains(&name)
+            {
+                remotes.push(name);
+            }
+        }
+        let fallback = match remotes[..] {
+            [only] => Some(only),
+            _ => remotes.iter().copied().find(|r| *r == "origin"),
+        };
+        Ok(chosen.or(default).or(fallback).map(str::to_owned))
+    }
+
+    /// Why git would not switch to or pull `branch`: the files with changes
+    /// it would lose, else its own message.
+    fn refused(&self, out: &Output, branch: &str) -> GitError {
+        // Git indents the files it would overwrite with a tab.
+        let files: Vec<String> = String::from_utf8_lossy(&out.stderr)
+            .lines()
+            .filter_map(|l| l.strip_prefix('\t'))
+            .map(|f| self.local(f).unwrap_or_else(|| f.to_owned()))
+            .collect();
+        if files.is_empty() {
+            return failed(out);
+        }
+        GitError::WouldOverwrite {
+            branch: branch.into(),
+            files,
+        }
+    }
+
+    /// NUL-separated paths from git, relative to the project folder where
+    /// they are inside it.
+    fn locals(&self, paths: &[u8]) -> Vec<String> {
+        String::from_utf8_lossy(paths)
+            .split('\0')
+            .filter(|p| !p.is_empty())
+            .map(|p| self.local(p).unwrap_or_else(|| p.to_owned()))
+            .collect()
     }
 
     /// A repo-relative path from git, relative to the project folder.
@@ -565,10 +807,12 @@ fn failed(out: &Output) -> GitError {
     let msg = err
         .lines()
         .map(|l| {
-            l.trim_start_matches("fatal: ")
+            // `remote:` lines are the server's reason for refusing a push.
+            l.trim_start_matches("remote: ")
+                .trim_start_matches("fatal: ")
                 .trim_start_matches("error: ")
         })
-        .filter(|l| !l.trim().is_empty() && !l.starts_with("hint:"))
+        .filter(|l| !matches!(l.trim(), "" | "remote:") && !l.starts_with("hint:"))
         .collect::<Vec<_>>()
         .join("\n");
     GitError::Failed(if msg.is_empty() {
@@ -866,6 +1110,179 @@ mod tests {
         let main = all.iter().find(|b| b.name == "main").unwrap();
         assert!(main.current && main.worktree.is_none());
         assert!(matches!(repo.switch("busy"), Err(GitError::Failed(_))));
+    }
+
+    /// Two clones of one bare remote, each with the project in `design/`.
+    fn clones() -> (tempfile::TempDir, PathBuf, PathBuf) {
+        let (first, _) = repo();
+        let dir = tempfile::tempdir().unwrap();
+        let path = |name: &str| dir.path().join(name).to_str().unwrap().to_owned();
+        let from = first.path().to_str().unwrap();
+        let hub = path("hub");
+        sh(dir.path(), &["clone", "--quiet", "--bare", from, &hub]);
+        for name in ["a", "b"] {
+            let to = path(name);
+            sh(dir.path(), &["clone", "--quiet", &hub, &to]);
+            for (key, value) in [
+                ("user.name", "Test"),
+                ("user.email", "test@example.com"),
+                ("commit.gpgsign", "false"),
+            ] {
+                sh(Path::new(&to), &["config", key, value]);
+            }
+        }
+        let (a, b) = (dir.path().join("a/design"), dir.path().join("b/design"));
+        (dir, a, b)
+    }
+
+    fn pull(repo: &Repo) -> Result<Pulled, GitError> {
+        repo.fetch()?;
+        repo.pull_fetched()
+    }
+
+    #[test]
+    fn push_and_pull() {
+        let (_dir, a_root, b_root) = clones();
+        let (a, b) = (Repo::open(&a_root).unwrap(), Repo::open(&b_root).unwrap());
+        fs::write(a_root.join("screens/home.json"), "{\"a\":2}\n").unwrap();
+        a.commit("Change home").unwrap();
+        assert_eq!(a.status().unwrap().ahead, 1);
+        let pushed = a.push().unwrap();
+        assert_eq!(
+            (&*pushed.upstream, pushed.commits),
+            ("origin/main", Some(1))
+        );
+        assert_eq!(a.status().unwrap().ahead, 0);
+
+        // Uncommitted changes to other files stay.
+        fs::write(b_root.join("screens/old.json"), "{}\n").unwrap();
+        let pulled = pull(&b).unwrap();
+        assert_eq!((&*pulled.upstream, pulled.commits), ("origin/main", 1));
+        let home = || fs::read_to_string(b_root.join("screens/home.json")).unwrap();
+        assert_eq!(home(), "{\"a\":2}\n");
+        assert_eq!(b.status().unwrap().changes.len(), 1);
+        assert_eq!(pull(&b).unwrap().commits, 0);
+
+        // Ones the pull would lose stop it, and are kept.
+        fs::write(a_root.join("screens/home.json"), "{\"a\":3}\n").unwrap();
+        a.commit("Change home again").unwrap();
+        a.push().unwrap();
+        fs::write(b_root.join("screens/home.json"), "{\"mine\":1}\n").unwrap();
+        assert_eq!(
+            pull(&b),
+            Err(GitError::WouldOverwrite {
+                branch: "origin/main".into(),
+                files: vec!["screens/home.json".into()],
+            })
+        );
+        assert_eq!(home(), "{\"mine\":1}\n");
+    }
+
+    #[test]
+    fn pull_merges_or_rebases_or_changes_nothing() {
+        for rebase in [false, true] {
+            let (_dir, a_root, b_root) = clones();
+            let (a, b) = (Repo::open(&a_root).unwrap(), Repo::open(&b_root).unwrap());
+            if rebase {
+                sh(&b_root, &["config", "pull.rebase", "true"]);
+            }
+            fs::write(a_root.join("screens/home.json"), "{\"a\":2}\n").unwrap();
+            a.commit("Theirs").unwrap();
+            a.push().unwrap();
+            fs::write(b_root.join("screens/old.json"), "{}\n").unwrap();
+            b.commit("Mine").unwrap();
+            assert_eq!(b.push(), Err(GitError::PullFirst("main".into())));
+            assert_eq!(pull(&b).unwrap().commits, 1);
+            let s = b.status().unwrap();
+            // A merge adds a commit of its own.
+            assert_eq!((s.ahead, s.behind), (if rebase { 1 } else { 2 }, 0));
+            b.push().unwrap();
+            pull(&a).unwrap();
+
+            // The same line on both sides: taken back, with nothing left over.
+            fs::write(a_root.join("screens/home.json"), "{\"a\":3}\n").unwrap();
+            a.commit("Theirs").unwrap();
+            a.push().unwrap();
+            fs::write(b_root.join("screens/home.json"), "{\"a\":4}\n").unwrap();
+            b.commit("Mine").unwrap();
+            assert_eq!(
+                pull(&b),
+                Err(GitError::PullConflict {
+                    upstream: "origin/main".into(),
+                    files: vec!["screens/home.json".into()],
+                })
+            );
+            let s = b.status().unwrap();
+            assert_eq!(s.branch.as_deref(), Some("main"));
+            assert_eq!((s.ahead, s.behind, s.changes.len()), (1, 1, 0));
+            let home = fs::read_to_string(b_root.join("screens/home.json")).unwrap();
+            assert_eq!(home, "{\"a\":4}\n");
+        }
+    }
+
+    #[test]
+    fn pull_takes_back_a_merge_that_is_not_json() {
+        let (_dir, a_root, b_root) = clones();
+        let (a, b) = (Repo::open(&a_root).unwrap(), Repo::open(&b_root).unwrap());
+        let write = |root: &Path, first: &str, comma: &str, second: &str| {
+            // Blank lines keep the edits apart, so git sees no conflict.
+            let text = format!("[\n{first}\n\n\n\n{comma}\n\n\n\n{second}\n\n\n\n,\n3]\n");
+            fs::write(root.join("screens/list.json"), text).unwrap();
+        };
+        write(&a_root, "1", ",", "2");
+        a.commit("List").unwrap();
+        a.push().unwrap();
+        pull(&b).unwrap();
+        // Each side drops one item and the same comma: `[2,3]` and `[1,3]`
+        // merge into `[,3]`.
+        write(&a_root, "", "", "2");
+        a.commit("Drop 1").unwrap();
+        a.push().unwrap();
+        write(&b_root, "1", "", "");
+        b.commit("Drop 2").unwrap();
+        fs::write(b_root.join("screens/old.json"), "{}\n").unwrap();
+        let r = pull(&b);
+        assert!(matches!(r, Err(GitError::PullConflict { .. })), "{r:?}");
+        let s = b.status().unwrap();
+        assert_eq!((s.ahead, s.behind, s.changes.len()), (1, 1, 1));
+    }
+
+    #[test]
+    fn first_push_makes_the_branch_on_the_remote() {
+        let (dir, a_root, _) = clones();
+        let a = Repo::open(&a_root).unwrap();
+        a.create_branch("agent/home").unwrap();
+        let s = a.status().unwrap();
+        assert_eq!((s.upstream, s.remote.as_deref()), (None, Some("origin")));
+        assert_eq!(a.fetch(), Err(GitError::NoUpstream("agent/home".into())));
+        let pushed = a.push().unwrap();
+        assert_eq!(
+            (&*pushed.upstream, pushed.commits),
+            ("origin/agent/home", None)
+        );
+        let s = a.status().unwrap();
+        assert_eq!(s.upstream.as_deref(), Some("origin/agent/home"));
+        assert_eq!(s.remote, None);
+
+        // Deleted on the remote: it can be pushed again.
+        sh(&dir.path().join("hub"), &["branch", "-D", "agent/home"]);
+        sh(&a_root, &["fetch", "--quiet", "--prune"]);
+        assert_eq!(a.status().unwrap().upstream, None);
+        a.push().unwrap();
+
+        // A branch made to follow another is not pushed into it.
+        sh(
+            &a_root,
+            &["switch", "-q", "-c", "x", "--track", "origin/main"],
+        );
+        assert!(matches!(a.push(), Err(GitError::OtherUpstream { .. })));
+        sh(&a_root, &["switch", "-q", "--detach"]);
+        assert_eq!(a.push(), Err(GitError::NoCurrentBranch));
+
+        let (_dir, root) = repo();
+        let repo = Repo::open(&root).unwrap();
+        assert_eq!(repo.status().unwrap().remote, None);
+        assert_eq!(repo.push(), Err(GitError::NoRemote));
     }
 
     #[test]

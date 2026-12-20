@@ -55,6 +55,8 @@ struct GitStatus: Decodable, Equatable {
     let error: String?
     let branch: String?
     let upstream: String?
+    /// Without an upstream, where a first push goes; nil when there is no remote.
+    let remote: String?
     let ahead: Int
     let behind: Int
     let initial: Bool
@@ -63,13 +65,14 @@ struct GitStatus: Decodable, Equatable {
     let added: Int
     let removed: Int
 
-    private enum Keys: String, CodingKey { case repo, error, branch, upstream, ahead, behind, initial, changes, added, removed }
+    private enum Keys: String, CodingKey { case repo, error, branch, upstream, remote, ahead, behind, initial, changes, added, removed }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Keys.self)
         repo = try c.decode(Bool.self, forKey: .repo)
         error = try c.decodeIfPresent(String.self, forKey: .error)
         branch = try c.decodeIfPresent(String.self, forKey: .branch)
         upstream = try c.decodeIfPresent(String.self, forKey: .upstream)
+        remote = try c.decodeIfPresent(String.self, forKey: .remote)
         ahead = try c.decodeIfPresent(Int.self, forKey: .ahead) ?? 0
         behind = try c.decodeIfPresent(Int.self, forKey: .behind) ?? 0
         initial = try c.decodeIfPresent(Bool.self, forKey: .initial) ?? false
@@ -100,14 +103,24 @@ struct GitStatus: Decodable, Equatable {
         }
     }
 
-    /// "2 to push, 1 to pull", or nil when in step with the upstream.
-    var syncTitle: String? {
-        guard upstream != nil else { return branch == nil ? nil : "Not pushed to a remote yet" }
-        var parts: [String] = []
-        if ahead > 0 { parts.append("\(ahead) commit\(ahead == 1 ? "" : "s") to push") }
-        if behind > 0 { parts.append("\(behind) to pull") }
-        return parts.isEmpty ? nil : parts.joined(separator: ", ")
+    /// "2 commits to push, 1 to pull". What there is to pull is as of the
+    /// last time anything asked the remote.
+    var syncTitle: String {
+        guard upstream != nil else { return remote == nil ? "No remote to push to" : "Not pushed to \(remote!) yet" }
+        func commits(_ n: Int) -> String { n == 1 ? "1 commit" : "\(n) commits" }
+        switch (ahead, behind) {
+        case (0, 0): return "Nothing to push"
+        case (_, 0): return "\(commits(ahead)) to push"
+        case (0, _): return "\(commits(behind)) to pull"
+        default: return "\(commits(ahead)) to push, \(behind) to pull"
+        }
     }
+}
+
+/// A push or pull in progress.
+enum GitSync {
+    case pushing, pulling
+    var title: String { self == .pushing ? "Pushing…" : "Pulling…" }
 }
 
 /// A branch the project can switch to, from the core's `git_branches`.
@@ -123,6 +136,9 @@ struct GitBranch: Decodable, Identifiable, Hashable {
 
 private struct BranchesReply: Decodable { let branches: [GitBranch] }
 private struct BranchReply: Decodable { let branch: String }
+private struct PushReply: Decodable { let upstream: String; let commits: Int? }
+private struct FetchReply: Decodable { let branch: String }
+private struct PullReply: Decodable { let upstream: String; let commits: Int }
 private struct CommitReply: Decodable { let commit: String }
 private struct DiscardReply: Decodable { let discarded: [String] }
 
@@ -186,6 +202,7 @@ extension DocumentModel {
         do {
             let r = try core.call(request, as: BranchReply.self)
             gitError = nil
+            gitNote = nil
             showProjectFromDisk()
             announce("\(done) \(r.branch)")
             return true
@@ -193,6 +210,64 @@ extension DocumentModel {
             gitError = error.localizedDescription
             announce("\(failed). \(error.localizedDescription)")
             return false
+        }
+    }
+
+    /// Sends the branch's commits to its remote; a new branch is made there.
+    func gitPush() {
+        sync(.pushing, failed: "Couldn’t push") { core in
+            let r = try await Core.remoteCall("git_push", at: core.root, as: PushReply.self)
+            return switch r.commits {
+            case nil: "Pushed to \(r.upstream)"
+            case 0: "Nothing to push"
+            case 1: "Pushed 1 commit to \(r.upstream)"
+            case let n?: "Pushed \(n) commits to \(r.upstream)"
+            }
+        }
+    }
+
+    /// Brings in the remote's new commits. Uncommitted changes stay; when the
+    /// two can't be combined, nothing changes.
+    func gitPull() {
+        sync(.pulling, failed: "Couldn’t pull") { [weak self] core in
+            let fetched = try await Core.remoteCall("git_fetch", at: core.root, as: FetchReply.self)
+            guard let self, self.core === core else { return nil }
+            // Pick up an agent's last edit first, so it is announced as its own.
+            pollForChanges()
+            refreshGit()
+            guard git?.branch == fetched.branch else {
+                throw CoreError.message("the branch changed while pulling; pull again")
+            }
+            let r = try core.call(["cmd": "git_pull"], as: PullReply.self)
+            guard r.commits > 0 else { return "Up to date with \(r.upstream)" }
+            showProjectFromDisk()
+            return "Pulled \(r.commits) commit\(r.commits == 1 ? "" : "s") from \(r.upstream)"
+        }
+    }
+
+    /// Runs a push or pull, one at a time, and says how it went. The app
+    /// stays usable while the network is slow.
+    private func sync(_ kind: GitSync, failed: String, _ work: @escaping @MainActor (Core) async throws -> String?) {
+        guard let core, gitSync == nil else { return }
+        gitSync = kind
+        gitError = nil
+        gitNote = nil
+        announce(kind.title)
+        Task { @MainActor in
+            let result: Result<String?, Error>
+            do { result = .success(try await work(core)) } catch { result = .failure(error) }
+            gitSync = nil
+            // Another project was opened in the meantime.
+            guard self.core === core else { return }
+            refreshGit()
+            switch result {
+            case .success(let note):
+                gitNote = note
+                if let note { announce(note) }
+            case .failure(let error):
+                gitError = error.localizedDescription
+                announce("\(failed). \(error.localizedDescription)")
+            }
         }
     }
 
@@ -257,7 +332,7 @@ struct GitToolbarButton: View {
             }
             .padding(.horizontal, 4)
         }
-        .help("Changes (Option-Cmd-G): review, commit or discard changes, or switch branch")
+        .help("Changes (Option-Cmd-G): review, commit, push and pull changes, or switch branch")
         .accessibilityLabel("Changes")
         .accessibilityValue(accessibilityValue)
         .popover(isPresented: $model.showingGit, arrowEdge: .bottom) {
@@ -273,7 +348,7 @@ struct GitToolbarButton: View {
     }
 }
 
-/// The branch, with a menu to switch or make one, and changes in the project
+/// The branch, with a menu to switch or make one, push and pull, and changes in the project
 /// folder since the last commit, with a commit message field and discard
 /// buttons.
 struct GitPopover: View {
@@ -294,7 +369,9 @@ struct GitPopover: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if let git = model.git, git.repo {
-                header(git)
+                branchMenu(git)
+                    .disabled(model.gitSync != nil)
+                if git.branch != nil, !git.initial { syncRow(git) }
                 if newBranch != nil { newBranchForm(git) }
                 Divider()
                 if git.changes.isEmpty {
@@ -318,8 +395,13 @@ struct GitPopover: View {
         }
         .padding(14)
         .frame(width: 400)
-        .onAppear {
+        // Cleared on closing, not opening: a push or pull can fail after the
+        // popover closes, and opening it again should say so.
+        .onDisappear {
             model.gitError = nil
+            model.gitNote = nil
+        }
+        .onAppear {
             model.refreshGit()
             messageFocused = !(model.git?.changes.isEmpty ?? true)
         }
@@ -345,13 +427,32 @@ struct GitPopover: View {
         return "Discard all \(model.git?.changes.count ?? 0) changes?"
     }
 
-    private func header(_ git: GitStatus) -> some View {
-        HStack(alignment: .firstTextBaseline) {
-            branchMenu(git)
-            Spacer()
-            if let sync = git.syncTitle {
-                Text(sync).font(.caption).foregroundStyle(.secondary)
+    /// What there is to push and pull, and the buttons to do it. Pull is
+    /// always on offer, since only asking the remote says what is new.
+    private func syncRow(_ git: GitStatus) -> some View {
+        HStack(spacing: 8) {
+            if model.gitSync != nil { ProgressView().controlSize(.small).accessibilityHidden(true) }
+            Text(model.gitSync?.title ?? (git.ahead + git.behind == 0 ? model.gitNote : nil) ?? git.syncTitle)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+            Spacer(minLength: 0)
+            Group {
+                if let upstream = git.upstream {
+                    Button { model.gitPull() } label: { Label("Pull", systemImage: "arrow.down") }
+                        .help("Get new commits from \(upstream)")
+                    Button { model.gitPush() } label: { Label("Push", systemImage: "arrow.up") }
+                        .disabled(git.ahead == 0)
+                        .help("Send your commits to \(upstream)")
+                } else if let remote = git.remote {
+                    Button { model.gitPush() } label: { Label("Push Branch", systemImage: "arrow.up") }
+                        .help("Make this branch on \(remote) and send its commits there")
+                }
             }
+            .labelStyle(.titleAndIcon)
+            .controlSize(.small)
+            .disabled(model.gitSync != nil)
         }
     }
 

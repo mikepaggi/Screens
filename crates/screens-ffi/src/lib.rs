@@ -78,6 +78,26 @@ pub unsafe extern "C" fn screens_call(
     into_c(reply.to_string())
 }
 
+/// Runs one JSON command that uses the network (`git_push`, `git_fetch`) on
+/// the project folder at `path`, and returns the JSON reply. It takes no
+/// handle, so it may run on any thread while a handle is in use.
+///
+/// # Safety
+/// `path` and `request` must be valid C strings.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn screens_remote_call(
+    path: *const c_char,
+    request: *const c_char,
+) -> *mut c_char {
+    let path = unsafe { CStr::from_ptr(path) }.to_string_lossy();
+    let text = unsafe { CStr::from_ptr(request) }.to_string_lossy();
+    let reply = match serde_json::from_str(&text) {
+        Ok(req) => commands::remote_command(Path::new(&*path), &req),
+        Err(e) => serde_json::json!({ "ok": false, "error": format!("bad request JSON: {e}") }),
+    };
+    into_c(reply.to_string())
+}
+
 /// # Safety
 /// `s` must come from this library, or be NULL.
 #[unsafe(no_mangle)]
@@ -1013,6 +1033,61 @@ mod tests {
         assert_eq!(r["ok"], false, "{r}");
         assert!(r["error"].as_str().unwrap().contains("screens/home.json"));
         assert_eq!(call(h, json!({ "cmd": "undo" }))["ok"], true);
+        unsafe { screens_close(h) };
+    }
+
+    #[test]
+    fn git_pull_is_not_an_undo_step() {
+        use serde_json::json;
+        let dir = starter_copy();
+        let copies = tempfile::tempdir().unwrap();
+        let git = |at: &Path, args: &[&str]| {
+            let mut git = std::process::Command::new("git");
+            git.arg("-C").arg(at);
+            git.args(["-c", "user.name=Test", "-c", "user.email=test@example.com"]);
+            let ok = git.args(["-c", "commit.gpgsign=false"]).args(args).status();
+            assert!(ok.unwrap().success(), "git {args:?}");
+        };
+        git(dir.path(), &["init", "--quiet", "--initial-branch=main"]);
+        git(dir.path(), &["add", "."]);
+        git(dir.path(), &["commit", "--quiet", "-m", "start"]);
+        let (hub, mine) = (copies.path().join("hub"), copies.path().join("mine"));
+        let (top, hub_arg) = (dir.path().to_str().unwrap(), hub.to_str().unwrap());
+        git(copies.path(), &["clone", "--quiet", "--bare", top, hub_arg]);
+        git(
+            copies.path(),
+            &["clone", "--quiet", hub_arg, mine.to_str().unwrap()],
+        );
+
+        // Someone else changes the home screen.
+        let home = mine.join("screens/home.json");
+        let start = std::fs::read_to_string(&home).unwrap();
+        let theirs = start.replacen('\n', "\n\n", 1);
+        std::fs::write(dir.path().join("screens/home.json"), &theirs).unwrap();
+        git(dir.path(), &["commit", "--quiet", "-am", "Theirs"]);
+        git(dir.path(), &["push", "--quiet", hub_arg, "main"]);
+
+        let remote = |cmd: &str| {
+            let path = CString::new(mine.to_str().unwrap()).unwrap();
+            let request = CString::new(json!({ "cmd": cmd }).to_string()).unwrap();
+            let out = unsafe { screens_remote_call(path.as_ptr(), request.as_ptr()) };
+            let text = unsafe { CStr::from_ptr(out) }.to_str().unwrap().to_owned();
+            unsafe { screens_string_free(out) };
+            serde_json::from_str::<serde_json::Value>(&text).unwrap()
+        };
+        let h = open(&mine);
+        let r = remote("git_fetch");
+        assert_eq!((&r["ok"], &r["branch"]), (&json!(true), &json!("main")));
+        assert_eq!(std::fs::read_to_string(&home).unwrap(), start);
+        let r = call(h, json!({ "cmd": "git_pull" }));
+        assert_eq!(r["commits"], 1, "{r}");
+        assert_eq!(std::fs::read_to_string(&home).unwrap(), theirs);
+        let r = call(h, json!({ "cmd": "reload_if_changed" }));
+        assert_eq!(r["changed"], false);
+        let r = call(h, json!({ "cmd": "undo" }));
+        assert_eq!(r["error"], "nothing to undo");
+        assert_eq!(remote("git_push")["commits"], 0);
+        assert_eq!(remote("undo")["ok"], false);
         unsafe { screens_close(h) };
     }
 }

@@ -83,6 +83,24 @@ const PREVIEW_KEEPS: &[&str] = &[
     "app_state",
 ];
 
+/// Runs a git command that uses the network, `git_push` or `git_fetch`. These
+/// can take many seconds, so they need no session and can run on any thread
+/// while the app goes on using its own.
+pub fn remote_command(root: &Path, request: &Json) -> Json {
+    let reply = Repo::open(root).and_then(|repo| match request["cmd"].as_str() {
+        Some("git_push") => repo.push().map(|p| json!(p)),
+        Some("git_fetch") => repo.fetch().map(|branch| json!({ "branch": branch })),
+        _ => Err(GitError::Failed("unknown command".into())),
+    });
+    match reply {
+        Ok(mut reply) => {
+            reply["ok"] = json!(true);
+            reply
+        }
+        Err(e) => json!({ "ok": false, "error": e.to_string() }),
+    }
+}
+
 /// The errors on one screen of `project`, which writes may not add.
 fn errors_in(project: &Project, screen: &str, fonts: &SkiaRasterRenderer) -> Vec<Diagnostic> {
     if !project.screens.contains_key(screen) {
@@ -521,11 +539,11 @@ impl Session {
         Ok(reply)
     }
 
-    /// Reads the project again after a branch switch. Switching is not an
-    /// edit, so it is no undo step: undoing it would write one branch's files
+    /// Reads the project again after a branch switch or a pull. Neither is an
+    /// edit, so it is no undo step: undoing it would write one commit's files
     /// into another. Earlier steps stay, except those on files that are
-    /// different on this branch.
-    fn switched_branch(&mut self) -> Result<(), String> {
+    /// different now.
+    fn moved_to_commit(&mut self) -> Result<(), String> {
         let before = std::mem::take(&mut self.known);
         self.reload()?;
         let known = &self.known;
@@ -1175,7 +1193,7 @@ impl Session {
                     .repo()?
                     .switch(s("branch")?)
                     .map_err(|e| e.to_string())?;
-                self.switched_branch()?;
+                self.moved_to_commit()?;
                 Ok(json!({ "branch": branch }))
             }
             "git_create_branch" => {
@@ -1183,8 +1201,14 @@ impl Session {
                 self.repo()?
                     .create_branch(branch)
                     .map_err(|e| e.to_string())?;
-                self.switched_branch()?;
+                self.moved_to_commit()?;
                 Ok(json!({ "branch": branch }))
+            }
+            // Brings in what `git_fetch` got (see `remote_command`).
+            "git_pull" => {
+                let pulled = self.repo()?.pull_fetched().map_err(|e| e.to_string())?;
+                self.moved_to_commit()?;
+                serde_json::to_value(pulled).map_err(|e| e.to_string())
             }
             "export_png" => {
                 let id = s("screen")?;
