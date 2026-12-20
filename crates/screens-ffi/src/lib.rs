@@ -5,6 +5,7 @@
 
 pub mod app_state;
 mod commands;
+mod outside;
 
 pub use commands::Session;
 
@@ -446,6 +447,275 @@ mod tests {
         // Polling after the app's own undo finds nothing new.
         let r = call(h, serde_json::json!({ "cmd": "reload_if_changed" }));
         assert_eq!(r["changed"], false);
+        unsafe { screens_close(h) };
+    }
+
+    /// Writes a file as another program would, late enough to be noticed.
+    fn outside(dir: &Path, file: &str, from: &str, to: &str) {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        let path = dir.join(file);
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains(from), "{file} has no {from}");
+        std::fs::write(path, text.replace(from, to)).unwrap();
+    }
+
+    /// Polls, and returns the outside changes a person has not seen.
+    fn poll(h: *mut ScreensHandle) -> serde_json::Value {
+        use serde_json::json;
+        call(h, json!({ "cmd": "reload_if_changed", "track": true }));
+        let r = call(h, json!({ "cmd": "outside_changes" }));
+        assert_eq!(r["done"], true, "{r}");
+        r
+    }
+
+    #[test]
+    fn outside_changes_gather_in_a_group_that_undoes_at_once() {
+        use serde_json::json;
+        let dir = starter_copy();
+        let h = open(dir.path());
+        let home = || std::fs::read_to_string(dir.path().join("screens/home.json")).unwrap();
+        assert_eq!(poll(h)["group"], json!(null));
+        let moved = json!({ "cmd": "move", "screen": "home", "node": "page", "dx": 10, "dy": 0 });
+        assert_eq!(call(h, moved)["ok"], true);
+        let mine = home();
+
+        // Two writes to one layer, seen separately, count as one change.
+        outside(dir.path(), "screens/home.json", "Welcome back", "Hello");
+        let first = poll(h);
+        assert_eq!(first["group"]["steps"], 1, "{first}");
+        assert_eq!(first["group"]["undoable"], true);
+        outside(dir.path(), "screens/home.json", "Hello", "Hello again");
+        outside(dir.path(), "screens/settings.json", "Settings", "Options");
+        let r = poll(h);
+        assert_eq!(r["group"]["id"], first["group"]["id"]);
+        assert_eq!(r["group"]["steps"], 2);
+        assert_eq!(
+            r["group"]["files"],
+            json!(["screens/home.json", "screens/settings.json"])
+        );
+        assert_eq!(r["screens"][0]["name"], "Home", "{r}");
+        assert_eq!(r["screens"][0]["layers"]["changed"], 1, "{r}");
+        assert_eq!(r["screens"][0]["named"][0]["state"], "changed");
+        assert_eq!(r["screens"][1]["id"], "settings");
+
+        let group = r["group"]["id"].clone();
+        let layers = json!({ "cmd": "outside_layers", "group": group, "screen": "home" });
+        let layers = call(h, layers)["layers"].clone();
+        assert_eq!(layers.as_array().unwrap().len(), 1, "{layers}");
+        assert_eq!(layers[0]["state"], "changed");
+        assert!(layers[0]["rect"]["w"].as_f64().unwrap() > 0.0);
+
+        // Undo needs to be about what was shown.
+        let undo = |steps: u64| {
+            let undo = json!({ "cmd": "undo_outside", "group": group, "steps": steps });
+            call(h, undo)
+        };
+        assert_eq!(undo(1)["ok"], false);
+        let u = undo(2);
+        assert_eq!((&u["ok"], &u["steps"]), (&json!(true), &json!(2)), "{u}");
+        assert_eq!(home(), mine);
+        assert_eq!(poll(h)["group"], json!(null));
+        assert_eq!(undo(2)["ok"], false);
+
+        // The person's own step is next, and every step comes back with redo.
+        assert_eq!(call(h, json!({ "cmd": "redo" }))["outside"], true);
+        assert!(home().contains("Hello") && !home().contains("Hello again"));
+        assert_eq!(call(h, json!({ "cmd": "redo" }))["outside"], true);
+        assert!(home().contains("Hello again"));
+        for _ in 0..3 {
+            assert_eq!(call(h, json!({ "cmd": "undo" }))["ok"], true);
+        }
+        assert_eq!(call(h, json!({ "cmd": "undo" }))["ok"], false);
+        unsafe { screens_close(h) };
+    }
+
+    #[test]
+    fn undoing_outside_changes_never_undoes_a_later_edit() {
+        use serde_json::json;
+        let dir = starter_copy();
+        let h = open(dir.path());
+        let home = || std::fs::read_to_string(dir.path().join("screens/home.json")).unwrap();
+        poll(h);
+        outside(dir.path(), "screens/home.json", "Welcome back", "Hello");
+        let r = poll(h);
+        let undo = |r: &serde_json::Value| json!({ "cmd": "undo_outside", "group": r["group"]["id"], "steps": r["group"]["steps"] });
+        let edit = |node: &str, dx: i32| {
+            let edit = json!({ "cmd": "move", "screen": "home", "node": node, "dx": dx, "dy": 0 });
+            assert_eq!(call(h, edit)["ok"], true);
+        };
+        edit("page", 10);
+        let edited = home();
+        // What changed still shows, without what the person did.
+        let after = poll(h);
+        assert_eq!(after["group"]["id"], r["group"]["id"]);
+        assert_eq!(after["group"]["undoable"], false);
+        assert_eq!(after["screens"], r["screens"]);
+        let u = call(h, undo(&r));
+        assert!(u["error"].as_str().unwrap().contains("own edits"), "{u}");
+        assert_eq!(home(), edited);
+        // It can be undone again once their edit is.
+        call(h, json!({ "cmd": "undo" }));
+        assert_eq!(poll(h)["group"]["undoable"], true);
+        edit("page", 10);
+
+        // The next outside change is another group, with only its own step.
+        outside(dir.path(), "screens/settings.json", "Settings", "Options");
+        let next = poll(h);
+        assert_ne!(next["group"]["id"], r["group"]["id"]);
+        assert_eq!(next["group"]["files"], json!(["screens/settings.json"]));
+        assert_eq!(call(h, undo(&next))["ok"], true);
+        assert_eq!(home(), edited);
+
+        // One that comes in just before Undo is not undone unseen.
+        outside(dir.path(), "screens/home.json", "Hello", "Hi");
+        let seen = poll(h);
+        outside(dir.path(), "screens/home.json", "Hi", "Hey");
+        assert_eq!(call(h, undo(&seen))["ok"], false);
+        assert!(home().contains("Hey"));
+        let now = poll(h);
+        assert_eq!(now["group"]["steps"], 2);
+        assert_eq!(call(h, undo(&now))["ok"], true);
+        assert_eq!(home(), edited);
+        unsafe { screens_close(h) };
+    }
+
+    #[test]
+    fn an_edit_before_the_comparison_is_done_is_not_part_of_it() {
+        use serde_json::json;
+        let dir = starter_copy();
+        let h = open(dir.path());
+        poll(h);
+        outside(dir.path(), "screens/home.json", "Welcome back", "Hello");
+        outside(dir.path(), "screens/settings.json", "Settings", "Options");
+        // A budget too small for more than one screen at a time.
+        call(h, json!({ "cmd": "reload_if_changed" }));
+        let some = call(h, json!({ "cmd": "outside_changes", "budget": 0 }));
+        assert_eq!(some["done"], false, "{some}");
+        assert_eq!(some["screens"].as_array().unwrap().len(), 1);
+        let edit = json!({ "cmd": "remove_node", "screen": "settings", "node": "account-section" });
+        let settings = || std::fs::read_to_string(dir.path().join("screens/settings.json"));
+        let before = settings().unwrap();
+        let r = call(h, edit);
+        assert_eq!(r["ok"], true, "{r}");
+        assert_ne!(settings().unwrap(), before);
+        let rest = poll(h);
+        assert_eq!(rest["screens"].as_array().unwrap().len(), 2);
+        assert_eq!(rest["screens"][1]["layers"]["removed"], 0, "{rest}");
+
+        // Found by a write rather than a poll, it is reported all the same.
+        outside(dir.path(), "screens/home.json", "Hello", "Hi");
+        let edit = json!({ "cmd": "move", "screen": "home", "node": "page", "dx": 1, "dy": 0 });
+        assert_eq!(call(h, edit)["ok"], true);
+        let r = call(h, json!({ "cmd": "reload_if_changed" }));
+        assert_eq!(r["outside"]["files"], json!(["screens/home.json"]), "{r}");
+        let r = call(h, json!({ "cmd": "reload_if_changed" }));
+        assert_eq!(r["changed"], false);
+        assert_eq!(poll(h)["group"]["undoable"], false);
+        unsafe { screens_close(h) };
+    }
+
+    #[test]
+    fn a_group_ends_when_seen_undone_or_put_back() {
+        use serde_json::json;
+        let dir = starter_copy();
+        let h = open(dir.path());
+        // Nothing is kept for a session no one is watching.
+        outside(dir.path(), "screens/home.json", "Welcome back", "Hello");
+        call(h, json!({ "cmd": "reload_if_changed" }));
+        let r = call(h, json!({ "cmd": "outside_changes" }));
+        assert_eq!(r["group"], json!(null));
+        poll(h);
+
+        outside(dir.path(), "screens/home.json", "Hello", "One");
+        let first = poll(h);
+        let closed = json!({ "cmd": "close_outside", "group": first["group"]["id"] });
+        assert_eq!(call(h, closed)["ok"], true);
+        // Still there to look at, and to undo.
+        assert_eq!(poll(h), first);
+        outside(dir.path(), "screens/home.json", "One", "Two");
+        let second = poll(h);
+        assert_ne!(second["group"]["id"], first["group"]["id"]);
+        assert_eq!(second["group"]["steps"], 1);
+
+        // The ordinary Undo deals with it too.
+        call(h, json!({ "cmd": "undo" }));
+        assert_eq!(poll(h)["group"], json!(null));
+        // A change that is taken back is no change.
+        outside(dir.path(), "screens/home.json", "One", "Three");
+        poll(h);
+        outside(dir.path(), "screens/home.json", "Three", "One");
+        assert_eq!(poll(h)["group"], json!(null));
+
+        // A project that can't be opened is tried again, with no undo steps.
+        let manifest = dir.path().join("screens.json");
+        let good = std::fs::read(&manifest).unwrap();
+        std::fs::write(&manifest, "{").unwrap();
+        for _ in 0..3 {
+            assert_eq!(call(h, json!({ "cmd": "reload_if_changed" }))["ok"], false);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        std::fs::write(&manifest, good).unwrap();
+        assert_eq!(poll(h)["group"], json!(null));
+        let u = call(h, json!({ "cmd": "undo" }));
+        assert_eq!(u["files"], json!(["screens/home.json"]), "{u}");
+        unsafe { screens_close(h) };
+    }
+
+    #[test]
+    fn more_outside_changes_than_undo_holds_stay_in_one_group() {
+        use serde_json::json;
+        let dir = starter_copy();
+        let h = open(dir.path());
+        let path = dir.path().join("screens/home.json");
+        let start = std::fs::read_to_string(&path).unwrap();
+        poll(h);
+        for i in 1..=201 {
+            // Each a different size, so none is missed on a coarse clock.
+            let text = format!("Hello{}", "!".repeat(i));
+            std::fs::write(&path, start.replace("Welcome back", &text)).unwrap();
+            call(h, json!({ "cmd": "reload_if_changed" }));
+        }
+        let r = poll(h);
+        assert_eq!(r["group"]["steps"], 201, "{r}");
+        assert_eq!(r["group"]["undoable"], false);
+        let undo = json!({ "cmd": "undo_outside", "group": r["group"]["id"], "steps": 201 });
+        let u = call(h, undo);
+        assert!(u["error"].as_str().unwrap().contains("200"), "{u}");
+        unsafe { screens_close(h) };
+    }
+
+    #[test]
+    fn one_token_edit_is_reported_on_every_screen_it_changes() {
+        use serde_json::json;
+        let dir = starter_copy();
+        let h = open(dir.path());
+        poll(h);
+        let tokens = std::fs::read_dir(dir.path().join("tokens"))
+            .unwrap()
+            .flatten();
+        let file = tokens
+            .map(|e| e.file_name().into_string().unwrap())
+            .find(|f| f.ends_with(".tokens.json"))
+            .unwrap();
+        let path = dir.path().join("tokens").join(&file);
+        let mut doc: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        doc["space"]["md"]["$value"] = json!({ "value": 40, "unit": "px" });
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        std::fs::write(&path, doc.to_string()).unwrap();
+        let r = poll(h);
+        let screens = r["screens"].as_array().unwrap();
+        assert!(screens.len() > 1, "{r}");
+        for s in screens {
+            assert_eq!(s["state"], "affected", "{s}");
+            assert_eq!(s["causes"], json!([format!("tokens/{file}")]));
+            // Only a gap changed, so the layers it moved are all there is.
+            assert_eq!(s["layers"]["added"], 0);
+            let marks =
+                json!({ "cmd": "outside_layers", "group": r["group"]["id"], "screen": s["id"] });
+            let marks = call(h, marks)["layers"].as_array().unwrap().len();
+            assert!(marks > 0, "{s}");
+        }
         unsafe { screens_close(h) };
     }
 
@@ -1163,11 +1433,13 @@ mod tests {
             call(h, json!({ "cmd": "git_status" }))["changes"],
             json!([])
         );
-        // The app sees the discard like any outside change, and can undo it.
+        // The app sees the discard like any outside change, and can undo it,
+        // but it is not news to the person who did it.
         assert_eq!(
-            call(h, json!({ "cmd": "reload_if_changed" }))["changed"],
+            call(h, json!({ "cmd": "reload_if_changed", "track": true }))["changed"],
             true
         );
+        assert_eq!(poll(h)["group"], json!(null));
         let r = call(h, json!({ "cmd": "undo" }));
         assert_eq!(r["outside"], true, "{r}");
         let r = call(h, json!({ "cmd": "git_status" }));
@@ -1213,9 +1485,11 @@ mod tests {
 
         radius(14);
         call(h, json!({ "cmd": "git_commit", "message": "Round" }));
+        poll(h);
         let r = call(h, json!({ "cmd": "git_switch", "branch": "main" }));
         assert_eq!(r["branch"], "main", "{r}");
         assert_eq!(home(), start);
+        assert_eq!(poll(h)["group"], json!(null));
         assert_eq!(
             call(h, json!({ "cmd": "reload_if_changed" }))["changed"],
             false

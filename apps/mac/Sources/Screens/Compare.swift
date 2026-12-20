@@ -115,7 +115,7 @@ private struct FieldChange: Decodable, Hashable {
 }
 
 private struct LayerChange: Decodable, Identifiable {
-    enum State: String, Decodable { case added, changed, removed }
+    typealias State = LayerState
     let id: String
     let title: String
     let component: String?
@@ -634,7 +634,11 @@ private struct Outlines: View {
     }
 }
 
-private extension LayerChange.State {
+/// What happened to a layer, always shown with a symbol and a line style as
+/// well as a color.
+enum LayerState: String, Decodable, CaseIterable {
+    case added, changed, removed
+
     var symbol: String {
         switch self {
         case .added: "plus"
@@ -653,11 +657,13 @@ private extension LayerChange.State {
 
     /// For outlines, which sit on the design's colors, not the app's. Each is
     /// 6:1 or more against the white keyline and the badge's white symbol.
-    var ink: Color {
+    var ink: Color { Color(nsColor: inkColor) }
+
+    var inkColor: NSColor {
         switch self {
-        case .added: Color(red: 0x11 / 255, green: 0x6F / 255, blue: 0x2C / 255)
-        case .changed: Color(red: 0x0B / 255, green: 0x57 / 255, blue: 0xD0 / 255)
-        case .removed: Color(red: 0xB8 / 255, green: 0x1E / 255, blue: 0x29 / 255)
+        case .added: NSColor(srgbRed: 0x11 / 255, green: 0x6F / 255, blue: 0x2C / 255, alpha: 1)
+        case .changed: NSColor(srgbRed: 0x0B / 255, green: 0x57 / 255, blue: 0xD0 / 255, alpha: 1)
+        case .removed: NSColor(srgbRed: 0xB8 / 255, green: 0x1E / 255, blue: 0x29 / 255, alpha: 1)
         }
     }
 

@@ -465,11 +465,7 @@ struct BoardFrame: Decodable, Identifiable {
 struct BoardReply: Decodable { let frames: [BoardFrame] }
 
 struct HitReply: Decodable { let node: String? }
-struct ChangedReply: Decodable {
-    let changed: Bool
-    /// The undo step recorded for a change made outside the app, if any.
-    let outside: OutsideChange?
-}
+struct ChangedReply: Decodable { let changed: Bool }
 
 /// A change an agent, the CLI or git made to the project's files, which the
 /// core records as one undo step.

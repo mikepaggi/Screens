@@ -57,6 +57,8 @@ final class CanvasNSView: NSView {
     /// The sibling index the dragged layer would land at, shown by `dropLayer`.
     private var reorderTarget: Int?
     private let dropLayer = CAShapeLayer()
+    /// Layers just changed outside the app.
+    private let outsideLayer = OutsideOutlines()
     /// The text layer being edited in place, if any.
     private var textEditor: CanvasTextEditor?
     /// Where a drag with a drawing tool began.
@@ -86,6 +88,7 @@ final class CanvasNSView: NSView {
         dropLayer.fillColor = nil
         dropLayer.lineCap = .round
         layer?.addSublayer(dropLayer)
+        layer?.addSublayer(outsideLayer)
         layer?.addSublayer(labelsLayer)
         for l in [commentAreasLayer, commentDraftLayer] {
             l.lineDashPattern = [6, 4]
@@ -273,8 +276,32 @@ final class CanvasNSView: NSView {
         }
         updateLabels()
         updateCommentPins()
+        updateOutside()
         positionTextEditor()
         CATransaction.commit()
+    }
+
+    /// Outlines what was changed outside the app, on every frame shown.
+    private func updateOutside() {
+        guard let model else { return }
+        let outside = model.outside
+        if outside.outlined {
+            let origins = model.showAll
+                ? Dictionary(model.board.map { ($0.id, CGPoint(x: $0.x, y: $0.y)) }, uniquingKeysWith: { a, _ in a })
+                : [model.breakpoint ?? "": .zero]
+            let marks = outside.marks.flatMap { bp, layers in
+                let o = origins[bp] ?? .zero
+                return layers.map { (rect: boardRect($0.rect.cgRect.offsetBy(dx: o.x, dy: o.y)), state: $0.state, title: $0.title) }
+            }
+            outsideLayer.update(marks, visible: bounds, scale: window?.backingScaleFactor ?? 2)
+        }
+        outsideLayer.show(outside.outlined, pulse: outside.pulse)
+    }
+
+    /// The outlines came or went, with the design as it was.
+    func outsideChanged() {
+        updateOverlay()
+        rebuildAccessibility()
     }
 
     // MARK: View control
@@ -746,7 +773,9 @@ final class CanvasNSView: NSView {
                 el.setAccessibilityRoleDescription("heading level \(level)")
             }
             el.setAccessibilityLabel(entry.name.isEmpty ? "Unlabeled \(entry.role)" : entry.name)
-            if let hint = entry.hint { el.setAccessibilityHelp(hint) }
+            let outside = id.flatMap { model.outside.state(ofLayer: $0) }.map { "\($0.rawValue.capitalized) outside the app" }
+            let help = [entry.hint, outside].compactMap { $0 }
+            if !help.isEmpty { el.setAccessibilityHelp(help.joined(separator: ". ")) }
             let inWindow = convert(viewRect(node.rect.cgRect), to: nil)
             el.setAccessibilityFrame(window.convertToScreen(inWindow))
             el.setAccessibilityIdentifier(entry.node)
@@ -817,6 +846,7 @@ struct CanvasView: NSViewRepresentable {
         let view = CanvasNSView(frame: .zero)
         view.model = model
         canvasRef.view = view
+        model.outside.onChange = { [weak view] in view?.outsideChanged() }
         // Layout can trigger this during a SwiftUI update, so publish afterwards.
         view.onZoomChange = { [weak canvasRef] zoom in
             DispatchQueue.main.async { if canvasRef?.zoom != zoom { canvasRef?.zoom = zoom } }

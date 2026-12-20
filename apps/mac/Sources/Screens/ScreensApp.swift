@@ -53,6 +53,9 @@ struct ScreensApp: App {
                 Button("Show Changes") { model.showingGit = true }
                     .keyboardShortcut("g", modifiers: [.command, .option])
                     .disabled(model.core == nil)
+                Button("Show Outside Changes") { model.outside.review() }
+                    .keyboardShortcut("o", modifiers: [.command, .option])
+                    .disabled(model.core == nil)
                 Divider()
                 Button("Zoom In") { canvas.view?.zoom(by: 1.25) }.keyboardShortcut("=")
                 Button("Zoom Out") { canvas.view?.zoom(by: 0.8) }.keyboardShortcut("-")
