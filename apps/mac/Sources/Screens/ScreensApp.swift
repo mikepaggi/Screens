@@ -106,7 +106,8 @@ struct ScreensApp: App {
         let args = CommandLine.arguments.dropFirst().filter { !$0.hasPrefix("-") }
         if let path = args.first {
             model.open(URL(fileURLWithPath: path).standardizedFileURL)
-        } else if let last = UserDefaults.standard.string(forKey: "lastProject"),
+        } else if AppSettings.reopenLastProject,
+                  let last = UserDefaults.standard.string(forKey: "lastProject"),
                   FileManager.default.fileExists(atPath: last + "/screens.json") {
             model.open(URL(fileURLWithPath: last))
         } else {
@@ -136,6 +137,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Run as a regular app with a Dock icon, even when launched from Terminal.
         NSApp.setActivationPolicy(.regular)
+        AppSettings.applyAppearance()
         NSApp.activate(ignoringOtherApps: true)
     }
 

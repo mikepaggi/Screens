@@ -7,6 +7,46 @@ enum AppSettings {
     static let canvasDarkKey = "canvasBackgroundDark"
     static let canvasLightDefault = "#e8e8ea"
     static let canvasDarkDefault = "#1e1e20"
+    static let appearanceKey = "appAppearance"
+    static let reopenLastProjectKey = "reopenLastProject"
+
+    /// Light, dark or following the system, for the whole app.
+    enum Appearance: String, CaseIterable, Identifiable {
+        case system, light, dark
+        var id: String { rawValue }
+
+        var label: String {
+            switch self {
+            case .system: "Match System"
+            case .light: "Light"
+            case .dark: "Dark"
+            }
+        }
+
+        var nsAppearance: NSAppearance? {
+            switch self {
+            case .system: nil
+            case .light: NSAppearance(named: .aqua)
+            case .dark: NSAppearance(named: .darkAqua)
+            }
+        }
+    }
+
+    static var appearance: Appearance {
+        UserDefaults.standard.string(forKey: appearanceKey).flatMap(Appearance.init) ?? .system
+    }
+
+    /// Sets the app's appearance from Settings. Increase Contrast still
+    /// applies on top, since AppKit picks the high contrast variant itself.
+    static func applyAppearance() {
+        NSApp.appearance = appearance.nsAppearance
+    }
+
+    /// Whether launching without a path opens the last project (the default)
+    /// or asks for one.
+    static var reopenLastProject: Bool {
+        UserDefaults.standard.object(forKey: reopenLastProjectKey) as? Bool ?? true
+    }
 
     /// The canvas color from Settings for an appearance, as `0xRRGGBBAA`.
     static func canvasBackground(dark: Bool) -> UInt32 {
@@ -39,9 +79,63 @@ extension Color {
 struct SettingsView: View {
     var body: some View {
         TabView {
+            Tab("General", systemImage: "gearshape") { GeneralSettings() }
+            Tab("Appearance", systemImage: "circle.lefthalf.filled") { AppearanceSettings() }
             Tab("Canvas", systemImage: "square.dashed") { CanvasSettings() }
         }
         .frame(width: 460)
+    }
+}
+
+private struct GeneralSettings: View {
+    @AppStorage(AppSettings.reopenLastProjectKey) private var reopenLast = true
+    @AppStorage("colorFormat") private var colorFormat: ColorFormat = .authored
+
+    var body: some View {
+        Form {
+            Section {
+                Picker("When Screens opens", selection: $reopenLast) {
+                    Text("Reopen the last project").tag(true)
+                    Text("Ask for a project").tag(false)
+                }
+            } header: {
+                Text("Startup")
+            } footer: {
+                Text("Opening Screens with a project path, such as from the command line, always opens that project.")
+                    .foregroundStyle(.secondary)
+            }
+            Section {
+                Picker("Show colors as", selection: $colorFormat) {
+                    ForEach(ColorFormat.allCases) { Text($0.label).tag($0) }
+                }
+            } header: {
+                Text("Tokens")
+            } footer: {
+                Text("How color values read in token lists and pickers. Token files keep the format they were written in.")
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+    }
+}
+
+private struct AppearanceSettings: View {
+    @AppStorage(AppSettings.appearanceKey) private var appearance: AppSettings.Appearance = .system
+
+    var body: some View {
+        Form {
+            Section {
+                Picker("Appearance", selection: $appearance) {
+                    ForEach(AppSettings.Appearance.allCases) { Text($0.label).tag($0) }
+                }
+                .pickerStyle(.radioGroup)
+            } footer: {
+                Text("Light or dark for the Screens window and its panels. Your designs keep their own colors. Increase Contrast and Reduce Transparency in System Settings › Accessibility still apply.")
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+        .onChange(of: appearance) { AppSettings.applyAppearance() }
     }
 }
 
