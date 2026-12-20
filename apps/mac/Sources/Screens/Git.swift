@@ -323,6 +323,9 @@ struct GitPopover: View {
                 }
             }
             .frame(maxHeight: 260)
+            // A scroll view gives up its height to fit the popover, so without
+            // this the popover keeps its size as files are added.
+            .fixedSize(horizontal: false, vertical: true)
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Changed files")
         }
