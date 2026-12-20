@@ -1,7 +1,7 @@
 # Screens format v0
 
 Status: draft, December 2026 (v0.1 adds auto layout, v0.2 breakpoints, v0.3
-wrapping and layer order per breakpoint). Format id: `screens/0`.
+wrapping and layer order per breakpoint, v0.4 token collections and modes). Format id: `screens/0`.
 
 A Screens project is a folder of JSON files that people, agents and code all
 read the same way. It is designed to sit inside an app's repository, next to the
@@ -24,6 +24,7 @@ code it describes, and to produce small, readable git diffs.
 my-app.screens/
   screens.json            manifest
   tokens/*.tokens.json    DTCG design tokens
+  tokens/*.resolver.json  DTCG resolver: token collections and their modes (optional, at most one)
   components/*.json       one component per file, named <id>.json
   screens/*.json          one screen per file, named <id>.json
   templates/*.json        screen documents new screens start from, named <id>.json
@@ -41,7 +42,7 @@ JSON Schemas: [`schema/manifest.schema.json`](schema/manifest.schema.json),
 | --- | --- | --- |
 | `format` | `"screens/0"` | Format version |
 | `name` | string | Project name |
-| `tokens` | string[] | Token files to load, in order. Default: every `tokens/*.tokens.json` |
+| `tokens` | string[] | Token files to load, in order, or one [resolver file](#collections-and-modes). Default: the resolver in `tokens/` if there is one, otherwise every `tokens/*.tokens.json` |
 | `codeRoot` | string | App source folder relative to the project, e.g. `".."`. Used to check `code.source` paths; without it they are not checked |
 | `breakpoints` | string | Token group that holds the design system's breakpoints (default `"breakpoint"`) |
 | `screens` | string[] | Screen ids in the order to show them, such as a flow. Screens not listed follow, by file name. Reordering edits this list, never file names |
@@ -113,8 +114,174 @@ do. WCAG contrast uses each color's true luminance, whatever its format.
 keeps a CSS color in the space it was written in (Tailwind v4's OKLCH palette
 stays OKLCH), adding a `hex` fallback.
 
-Not yet in v0: themes/modes (DTCG resolver module), shadows, gradients,
-borders, transitions.
+Not yet in v0: shadows, gradients, borders, transitions.
+
+## Collections and modes
+
+A **collection** is one thing a design system varies, such as color mode,
+density or brand. Its **modes** are the choices: light and dark, compact and
+comfortable. Tokens resolve for one mode of every collection at a time.
+
+They are stored with the [DTCG Resolver Module 2025.10](https://www.designtokens.org/tr/2025.10/resolver/)
+as it stands, with no Screens extension, so build tools that read resolvers
+read the same file. A collection is a DTCG *modifier* and a mode is one of its
+*contexts*. The file is `tokens/<name>.resolver.json`:
+
+```json
+{
+  "version": "2025.10",
+  "sets": {
+    "base": { "sources": [{ "$ref": "base.tokens.json" }] }
+  },
+  "modifiers": {
+    "color-mode": {
+      "contexts": {
+        "light": [],
+        "dark": [{ "$ref": "color-mode/dark.tokens.json" }]
+      },
+      "default": "light"
+    },
+    "density": {
+      "contexts": {
+        "comfortable": [],
+        "compact": [{ "$ref": "density/compact.tokens.json" }]
+      },
+      "default": "comfortable"
+    }
+  },
+  "resolutionOrder": [
+    { "$ref": "#/sets/base" },
+    { "$ref": "#/modifiers/color-mode" },
+    { "$ref": "#/modifiers/density" }
+  ]
+}
+```
+
+A mode's file is an ordinary token file that repeats the paths it changes:
+
+```json
+{ "color": { "text": { "primary": { "$type": "color", "$value": "{color.neutral.50}" } } } }
+```
+
+Keep mode files in a folder below `tokens/`. Files directly in it are what a
+version of Screens without modes loads, so it still shows the default design.
+
+**Projects without a resolver are unchanged**: they have no collections, and
+load and resolve exactly as before. When there is a resolver, it alone decides
+which token files load. `token-unlisted` warns about a `tokens/*.tokens.json`
+it does not use.
+
+### How tokens resolve
+
+1. Pick one mode per collection: the ones set on the screen or frame (below),
+   and each collection's `default` for the rest.
+2. Merge the sets and those modes in `resolutionOrder`. A token at the same
+   path is replaced as a whole.
+3. Only then follow aliases.
+
+So:
+
+- **Several collections changing one token:** the one later in
+  `resolutionOrder` wins. Nothing else decides.
+- **Aliases** follow the modes in use. `color.text.link` aliasing
+  `{color.accent.default}` turns dark when only the accent has a dark value, so
+  semantic tokens need not be repeated. Aliases that form a loop in one mode
+  only are an error naming that mode.
+- **A token missing from a mode** keeps the value from earlier in the order.
+  A mode lists only what it changes, and an empty one (`"light": []`) is
+  normal. A token that some modes of a collection add and others, with nothing
+  under it, do not have is the warning `mode-missing`, and an error wherever
+  it is used without a value.
+- A mode may leave out `$type`; the token keeps the type it had. Giving it
+  another type is the error `mode-type`.
+
+Screens requires a `default` for every modifier, which DTCG only recommends,
+because a screen has to show something before anyone picks a mode.
+
+From the resolver module, Screens reads `sets`, `modifiers` and
+`resolutionOrder` (with references or inline entries), and sources that are
+inline tokens, files relative to the resolver, `#/sets/<name>`, or a
+`file.json#/pointer`. Remote (`http`) references are an error: a project has to
+work offline and be reviewable in git. A modifier that `resolutionOrder` leaves
+out has no effect. `$extensions` are ignored and kept.
+
+### Setting modes
+
+`modes` sets modes by name on a screen, a frame or an instance:
+
+```json
+{
+  "id": "player", "modes": { "color-mode": "dark" },
+  "children": [
+    { "id": "caption", "type": "frame", "modes": { "density": "compact" }, "children": [] }
+  ]
+}
+```
+
+- A mode applies to the frame itself (its fill, gap, padding…) and everything
+  in it, including component instances. Each collection inherits separately:
+  the caption above is dark *and* compact.
+- **The nearest setting wins**, looking out from a layer: its own `modes`, its
+  parent frames', the screen's, the collection's `default`.
+- A component's root, and frames within it, may set modes too. `modes` on an
+  instance overrides its component root's, one collection at a time, like the
+  instance's other fields. Variants can change `modes`, and a mode name may be
+  a prop (`"{props.density}"`), so a component can offer its modes as props.
+- Modes change tokens, never the layer tree. Raw values stay as they are.
+- **Per breakpoint:** `modes` on a screen's breakpoint, and in a layer's
+  `overrides`, changes modes from there up, mobile-first like everything else.
+  `null` goes back to inheriting.
+
+```json
+"breakpoints": { "lg": { "modes": { "density": "comfortable" } } }
+```
+
+Previewing is not setting. Tools can show a screen in other modes (the mode
+menu on the canvas, `--mode`, or `modes` over MCP). It replaces the modes the
+*screen* uses, for that view only, and writes nothing. Frames that set a mode
+themselves keep it, as they do in the product.
+
+### Breakpoints and modes
+
+Breakpoint tokens stay as they are, and no project has to change. They name
+widths; a collection named like the breakpoint group (`breakpoint`, unless
+`breakpoints` in `screens.json` says otherwise) gives tokens different values
+at those widths:
+
+```json
+"breakpoint": {
+  "contexts": { "base": [], "lg": [{ "$ref": "breakpoint/lg.tokens.json" }] },
+  "default": "base"
+}
+```
+
+- Its modes are breakpoint names, plus a default for narrower screens.
+- It is picked by width, like a media query: the widest one that starts at or
+  below the frame's width. It cannot be set with `modes` or previewed; show
+  that breakpoint instead.
+- As in DTCG, only one mode of a collection applies, so `lg` does not include
+  `md`. List both files in `lg` to build on it.
+
+Breakpoint tokens themselves are read from the default modes, as a width that
+depended on a mode could change which layout applies. A mode that changes one
+is the error `mode-breakpoint`.
+
+### Checking modes
+
+Checking every combination would grow without limit: three collections of four
+modes are 64. Screens checks each layout (the base design and each breakpoint)
+**as it is set, and then once for every other mode of every collection, one
+collection at a time**. That is 1 + the sum of (modes − 1): 10 in that example.
+A problem needing two non-default modes at once, on a screen that sets neither,
+is not found. Set them on a screen or frame to have them checked.
+
+- A problem seen only in some modes carries their names: `"modes":
+  { "color-mode": "dark" }`, or `(color-mode: dark)` in text output. One inside
+  a frame that sets its own modes carries those that are not the default.
+- A screen that sets a mode is held to that mode. Problems it would have in
+  the collection's other modes are not reported, as it is never shown in them.
+- Broken and circular aliases are looked for in every token, used or not,
+  over the same one-at-a-time combinations.
 
 ## Screens: `screens/<id>.json`
 
@@ -131,7 +298,8 @@ borders, transitions.
 }
 ```
 
-`code` links the screen to the route and file that implement it.
+`code` links the screen to the route and file that implement it. `modes` sets
+the token modes it uses; see [Setting modes](#setting-modes).
 
 ## Nodes
 
@@ -148,6 +316,7 @@ Every node is one flat object. `type` decides which fields apply.
 | `fill`, `stroke`, `strokeWidth`, `radius` | frame, rect, ellipse, image | Paint. Strokes are drawn inside the bounds |
 | `opacity` | all | 0 to 1, multiplied down the tree |
 | `visible` | all | `false` leaves the node out entirely: not drawn, not laid out, not read by assistive technology (CSS `display: none`). Mostly set per breakpoint. For decorative layers that should still be drawn, use `a11y.hidden` |
+| `modes` | frame, instance | Modes for this layer and everything in it, by collection. See [Setting modes](#setting-modes) |
 | `clip` | frame | Clip children (default `true`) |
 | `layout` | frame | Auto layout for the children (below) |
 | `children` | frame | Child nodes, painted in order |
@@ -275,7 +444,8 @@ fields that change there:
 | `width` | Frame width to design at. Default: the breakpoint's minimum width |
 | `height` | Frame height. Default: the base design's height |
 | `childOrder` | Ids of the screen's top-level nodes, in the order to use from here up. See [Layer order](#layer-order) |
-| `overrides` | Node id to the fields that change. Nested objects (`layout`, `style`, `props`, `a11y`) merge; `null` removes a field |
+| `modes` | Modes the screen uses from here up. See [Setting modes](#setting-modes) |
+| `overrides` | Node id to the fields that change. Nested objects (`layout`, `style`, `props`, `a11y`, `modes`) merge; `null` removes a field |
 
 Rules:
 
@@ -410,7 +580,7 @@ the design system's defaults. `code` and `description` are not copied.
   where they differ. With `codeRoot` set, `source` paths are checked to exist.
 
 Inside a screen, nodes of an instance get ids of the form `instanceId/nodeId`.
-The instance's `x`, `y`, `width`, `height`, `opacity`, `name` and `a11y`
+The instance's `x`, `y`, `width`, `height`, `opacity`, `name`, `modes` and `a11y`
 override the component root.
 
 ## Accessibility
@@ -471,6 +641,10 @@ that is not a dimension), `breakpoint-order` (a `childOrder` that is not a list
 of ids; a warning when it lists an id that is not a child, or lists one twice), and the warnings `breakpoint-width` (frame
 narrower than where the breakpoint starts) and `breakpoint-base` (base design as
 wide as a breakpoint it uses).
+Mode codes: `resolver` (the resolver file cannot be read as written;
+a warning when it has a modifier that is not in `resolutionOrder`),
+`unknown-collection`, `unknown-mode`, `mode-type`, `mode-breakpoint`, and the
+warnings `mode-missing` and `token-unlisted`.
 Other codes: `layout`, `parse`, `format-version`, `file-name`, `duplicate-id`, `bad-id`,
 `missing-field`, `children`, `bad-value`, `bad-field`, `token`, `token-file`,
 `raw-value`, `unknown-component`, `unknown-prop`, `missing-prop`, `bad-prop`,
@@ -481,7 +655,8 @@ a screen, or lists one twice).
 ## Planned for v0.x
 
 - Min/max sizes and anchoring to the parent's edges.
-- Themes and modes through the DTCG resolver module.
+- Tokens scoped to parts of the interface, and an editor for collections.
+- Exporting every mode of a screen at once.
 - Shadows, gradients, borders and blur as DTCG composite tokens.
 - Component slots, and component states (hover, pressed, disabled, focus) with
   a required visible focus indicator.

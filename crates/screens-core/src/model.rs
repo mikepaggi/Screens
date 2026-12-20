@@ -2,7 +2,7 @@
 //! so saving a file twice never produces a diff.
 
 use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value as Json};
 use std::collections::BTreeMap;
 
@@ -12,6 +12,19 @@ pub const FORMAT_VERSION: &str = "screens/0";
 pub fn token_ref(s: &str) -> Option<&str> {
     let inner = s.strip_prefix('{')?.strip_suffix('}')?;
     (!inner.is_empty() && !inner.contains(['{', '}'])).then_some(inner)
+}
+
+/// Collection name to mode name, such as `color-mode` to `dark`.
+pub type Modes = BTreeMap<String, String>;
+
+/// Reads modes, where `null` (which a breakpoint uses to clear one) is the
+/// same as leaving the collection out.
+fn modes_without_null<'de, D: Deserializer<'de>>(d: D) -> Result<Modes, D::Error> {
+    let modes = BTreeMap::<String, Option<String>>::deserialize(d)?;
+    Ok(modes
+        .into_iter()
+        .filter_map(|(c, m)| Some((c, m?)))
+        .collect())
 }
 
 /// A color: either a `{token.path}` reference or a literal CSS color, such as
@@ -40,7 +53,9 @@ impl From<f64> for NumValue {
 pub struct Manifest {
     pub format: String,
     pub name: String,
-    /// Token files relative to the project root. Defaults to every `tokens/*.tokens.json`.
+    /// Token files relative to the project root, or one DTCG resolver file.
+    /// Defaults to the `tokens/*.resolver.json` there is, or else every
+    /// `tokens/*.tokens.json`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tokens: Vec<String>,
     /// Folder of the app's source code, relative to this project, used to check
@@ -153,6 +168,14 @@ pub struct Screen {
     pub height: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fill: Option<ColorValue>,
+    /// The token modes the screen uses, by collection, such as
+    /// `"color-mode": "dark"`. Collections left out use their default.
+    #[serde(
+        default,
+        skip_serializing_if = "Modes::is_empty",
+        deserialize_with = "modes_without_null"
+    )]
+    pub modes: Modes,
     /// Where this screen lives in the app's code.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub code: Option<ScreenCode>,
@@ -237,8 +260,12 @@ pub struct ScreenBreakpoint {
     /// their ids. Layers not listed keep their place (see [`CHILD_ORDER`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub child_order: Vec<String>,
+    /// Token modes the screen uses from this breakpoint up, by collection.
+    /// `null` goes back to the collection's default.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub modes: BTreeMap<String, Option<String>>,
     /// Node fields that change from this breakpoint up. Nested objects such as
-    /// `layout`, `style`, `props` and `a11y` merge; `null` removes a field.
+    /// `layout`, `style`, `props`, `a11y` and `modes` merge; `null` removes a field.
     /// On a frame, `childOrder` lists its children's ids in the order they
     /// have from this breakpoint up.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -367,6 +394,14 @@ pub struct Node {
     /// by assistive technology (CSS `display: none`). Usually set per breakpoint.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub visible: Option<bool>,
+    /// Token modes for this frame or instance and everything in it, by
+    /// collection. Collections left out follow the parent.
+    #[serde(
+        default,
+        skip_serializing_if = "Modes::is_empty",
+        deserialize_with = "modes_without_null"
+    )]
+    pub modes: Modes,
     /// Frames clip their children to their bounds unless this is false.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clip: Option<bool>,
@@ -406,6 +441,7 @@ impl Node {
             radius: None,
             opacity: None,
             visible: None,
+            modes: Modes::new(),
             clip: None,
             layout: None,
             text: None,

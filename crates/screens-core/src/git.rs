@@ -866,6 +866,15 @@ impl Checkout {
             .collect())
     }
 
+    /// A file that [`Checkout::list`] named, relative to the project folder.
+    pub(crate) fn in_project<'a>(&self, file: &'a str) -> Option<&'a str> {
+        let prefix = self.prefix.trim_end_matches('/');
+        if prefix.is_empty() {
+            return Some(file);
+        }
+        file.strip_prefix(prefix)?.strip_prefix('/')
+    }
+
     /// Writes files that [`Checkout::list`] named, converted as git would
     /// for the working tree (line endings, LFS).
     pub fn write(&self, files: &[String]) -> Result<(), GitError> {

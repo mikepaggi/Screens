@@ -6,8 +6,11 @@ use crate::a11y;
 use crate::breakpoints;
 use crate::diagnostic::Diagnostic;
 use crate::model::*;
+use crate::modes;
 use crate::project::Project;
-use crate::resolve::{EstimateMeasurer, TextMeasurer, resolve_screen_at, resolve_screen_with};
+use crate::resolve::{
+    EstimateMeasurer, ResolvedNode, ResolvedScreen, TextMeasurer, resolve_screen_in,
+};
 use std::collections::HashSet;
 
 /// Validates with estimated text metrics. Pass a renderer's measurer to
@@ -19,6 +22,7 @@ pub fn validate_project(project: &Project) -> Vec<Diagnostic> {
 pub fn validate_project_with(project: &Project, measurer: &dyn TextMeasurer) -> Vec<Diagnostic> {
     let mut diags = project.load_diagnostics.clone();
     diags.extend(validate_manifest(project));
+    diags.extend(modes::check(project));
     for id in project.components.keys() {
         diags.extend(validate_component(project, id));
     }
@@ -92,7 +96,22 @@ pub fn validate_screen_with(
     }
     let mut ids = HashSet::new();
     for n in &screen.children {
-        check_node(n, false, file, &mut ids, &mut diags);
+        check_node(project, n, false, file, &mut ids, &mut diags);
+    }
+    for modes in screen.modes.iter().map(|(c, m)| (c, Some(m), None)).chain(
+        screen.breakpoints.iter().flat_map(|(name, bp)| {
+            let modes = bp.modes.iter();
+            modes.map(move |(c, m)| (c, m.as_ref(), Some(name)))
+        }),
+    ) {
+        let (collection, Some(mode), breakpoint) = modes else {
+            continue;
+        };
+        if let Some((code, message)) = project.modes.problem(collection, mode) {
+            let mut d = Diagnostic::error(code, message).in_file(file);
+            d.breakpoint = breakpoint.cloned();
+            diags.push(d);
+        }
     }
     // A comment on a layer that has since been deleted still shows, but
     // pinned to the screen.
@@ -109,32 +128,29 @@ pub fn validate_screen_with(
             );
         }
     }
-    if let Some((resolved, resolve_diags)) = resolve_screen_with(project, screen_id, measurer) {
-        diags.extend(resolve_diags);
-        diags.extend(a11y::check_screen_in(project, &resolved));
-    }
+    diags.extend(check_layout(project, screen_id, None, measurer).unwrap_or_default());
     diags.extend(breakpoints::check_screen(project, screen, file));
 
     // Each breakpoint is a layout of its own: check it the same way, and
     // report only what the base design does not already show.
     let base: Vec<Diagnostic> = diags.clone();
     for name in screen.breakpoints.keys() {
-        let Ok((resolved, resolve_diags)) =
-            resolve_screen_at(project, screen_id, Some(name), measurer)
-        else {
+        let Some(checked) = check_layout(project, screen_id, Some(name), measurer) else {
             continue; // not in the design system; reported above
         };
         let mut found = Vec::new();
         if let Ok((at, _)) = breakpoints::screen_at(project, screen_id, Some(name)) {
             let mut ids = HashSet::new();
             for n in &at.screen.children {
-                check_node(n, false, file, &mut ids, &mut found);
+                check_node(project, n, false, file, &mut ids, &mut found);
             }
         }
-        found.extend(resolve_diags);
-        found.extend(a11y::check_screen_in(project, &resolved));
+        found.extend(checked);
         for mut d in found {
-            if base.iter().any(|b| same_problem(b, &d)) {
+            if base
+                .iter()
+                .any(|b| same_problem(b, &d) && b.modes == d.modes)
+            {
                 continue;
             }
             d.breakpoint.get_or_insert_with(|| name.clone());
@@ -144,7 +160,100 @@ pub fn validate_screen_with(
     dedupe(diags)
 }
 
-/// The same problem, wherever it was found.
+/// Checks one layout as it is drawn: in the modes it is set to, and then once
+/// in every other mode of each collection, one collection at a time. Every
+/// combination would be a product of all the modes; this is their sum.
+/// `None` when the design system does not have the breakpoint.
+fn check_layout(
+    project: &Project,
+    screen_id: &str,
+    breakpoint: Option<&str>,
+    measurer: &dyn TextMeasurer,
+) -> Option<Vec<Diagnostic>> {
+    let check = |preview: &Modes| {
+        let (resolved, mut found) =
+            resolve_screen_in(project, screen_id, breakpoint, preview, measurer).ok()?;
+        found.extend(a11y::check_screen_in(project, &resolved));
+        Some((resolved, found))
+    };
+    let (screen, mut found) = check(&Modes::new())?;
+    if project.modes.collections.is_empty() {
+        return Some(found);
+    }
+    let mut others: Vec<(&modes::Collection, &str, Vec<Diagnostic>)> = Vec::new();
+    for (c, mode) in project.modes.variations() {
+        if screen.modes.get(&c.name).is_some_and(|m| m != mode) {
+            let preview = Modes::from([(c.name.clone(), mode.to_owned())]);
+            others.push((c, mode, check(&preview)?.1));
+        }
+    }
+    let as_set = found.clone();
+    for d in &mut found {
+        for c in project.modes.settable() {
+            let mut rest = others.iter().filter(|(o, ..)| o.name == c.name).peekable();
+            if rest.peek().is_some()
+                && rest.all(|(.., found)| !found.iter().any(|o| same_problem(o, d)))
+            {
+                d.modes
+                    .insert(c.name.clone(), screen.modes[&c.name].clone());
+            }
+        }
+        name_own_modes(project, &screen, d);
+    }
+    for (c, mode, variation) in others {
+        // A screen that sets a mode is never shown in another one.
+        if screen.own_modes.contains_key(&c.name) {
+            continue;
+        }
+        for d in variation {
+            if !as_set.iter().any(|b| same_problem(b, &d)) {
+                let mut d = d.in_mode(&c.name, mode);
+                name_own_modes(project, &screen, &mut d);
+                found.push(d);
+            }
+        }
+    }
+    Some(found)
+}
+
+/// Adds the modes that the frames around a layer set, when they are not the
+/// default: that is where its problem shows up.
+fn name_own_modes(project: &Project, screen: &ResolvedScreen, d: &mut Diagnostic) {
+    fn find(nodes: &[ResolvedNode], id: &str, modes: &mut Modes) -> bool {
+        nodes.iter().any(|n| {
+            if n.id != id && !find(&n.children, id, modes) {
+                return false;
+            }
+            for (c, m) in &n.modes {
+                modes.entry(c.clone()).or_insert_with(|| m.clone());
+            }
+            true
+        })
+    }
+    // Other problems have nothing to do with what the tokens are.
+    let by_token = [
+        "token",
+        "a11y-contrast",
+        "a11y-target-size",
+        "a11y-font-size",
+    ];
+    if !by_token.contains(&d.code.as_str()) {
+        return;
+    }
+    let Some(node) = &d.node else { return };
+    let mut own = Modes::new();
+    find(&screen.children, node, &mut own);
+    for (collection, mode) in own {
+        match project.modes.collection(&collection) {
+            Some(c) if c.default != mode && c.modes.contains(&mode) => {
+                d.modes.insert(collection, mode);
+            }
+            _ => {}
+        }
+    }
+}
+
+/// The same problem, whatever breakpoint or mode it was found in.
 fn same_problem(a: &Diagnostic, b: &Diagnostic) -> bool {
     a.severity == b.severity
         && a.code == b.code
@@ -164,7 +273,7 @@ pub fn validate_component(project: &Project, id: &str) -> Vec<Diagnostic> {
     let comp = &loaded.doc;
     let mut diags = Vec::new();
     let mut ids = HashSet::new();
-    check_node(&comp.root, true, file, &mut ids, &mut diags);
+    check_node(project, &comp.root, true, file, &mut ids, &mut diags);
 
     for (name, def) in &comp.props {
         if def.kind == PropType::Enum && def.options.is_empty() {
@@ -265,6 +374,7 @@ fn check_code_source(
 /// `in_layout`: the parent is an auto layout frame (component roots count, since
 /// the instance may be placed in one).
 fn check_node<'a>(
+    project: &Project,
     node: &'a Node,
     in_layout: bool,
     file: &str,
@@ -359,8 +469,23 @@ fn check_node<'a>(
     if node.props.is_some() && node.kind != NodeType::Instance {
         diags.push(err("bad-field", "`props` only applies to instances".into()));
     }
+    if !node.modes.is_empty() && !matches!(node.kind, NodeType::Frame | NodeType::Instance) {
+        diags.push(err(
+            "bad-field",
+            "`modes` only applies to frames and instances".into(),
+        ));
+    } else {
+        for (collection, mode) in &node.modes {
+            // A component can take the mode from a prop.
+            if !mode.contains("{props.")
+                && let Some((code, message)) = project.modes.problem(collection, mode)
+            {
+                diags.push(err(code, message));
+            }
+        }
+    }
     for c in &node.children {
-        check_node(c, node.layout.is_some(), file, ids, diags);
+        check_node(project, c, node.layout.is_some(), file, ids, diags);
     }
 }
 

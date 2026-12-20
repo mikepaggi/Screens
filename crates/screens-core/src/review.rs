@@ -9,9 +9,10 @@
 use crate::breakpoints::{screen_at, system_breakpoints};
 use crate::diff::{FieldChange, LayerChange, LayerState, ScreenDiff, all_layers, compare_with};
 use crate::git::{Change, ChangeState, Checkout, FileKind, GitError, Repo, Status};
-use crate::model::{Node, NodeType, Screen};
+use crate::model::{Modes, Node, NodeType, Screen, Severity};
+use crate::modes;
 use crate::project::{MANIFEST_FILE, Project, ProjectError};
-use crate::resolve::{ResolvedScreen, TextMeasurer, resolve_screen_at};
+use crate::resolve::{ResolvedScreen, TextMeasurer, resolve_screen_in};
 use serde::Serialize;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
@@ -56,6 +57,23 @@ impl Committed {
         let mut files = checkout.list(&paths)?;
         files.retain(|f| f.ends_with(".json"));
         checkout.write(&files)?;
+        // A resolver file can name more, anywhere in the project.
+        let mut more = Vec::new();
+        for file in files.iter().filter_map(|f| checkout.in_project(f)) {
+            if file.ends_with(modes::RESOLVER_SUFFIX)
+                && let Ok(text) = std::fs::read_to_string(checkout.root().join(file))
+                && let Ok(doc) = serde_json::from_str(&text)
+            {
+                let dir = std::path::Path::new(file).parent().unwrap_or("".as_ref());
+                more.extend(modes::referenced_files(&doc).iter().map(|f| {
+                    let path = modes::tidy(&dir.join(f));
+                    path.to_string_lossy().replace('\\', "/")
+                }));
+            }
+        }
+        let mut more = checkout.list(&more)?;
+        more.retain(|f| !files.contains(f));
+        checkout.write(&more)?;
         committed.project = match Project::open(checkout.root()) {
             Ok(p) => Some(Ok(p.detached())),
             Err(ProjectError::NoManifest(_)) => None,
@@ -119,7 +137,7 @@ pub enum ScreenState {
     Affected,
 }
 
-/// How many layers are different, at any breakpoint.
+/// How many layers are different, at any breakpoint and in any mode.
 #[derive(Serialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct LayerCounts {
     pub added: usize,
@@ -146,6 +164,10 @@ pub struct ScreenChange {
     pub different: bool,
     /// Changed files, other than its own, that can change how it looks.
     pub causes: Vec<String>,
+    /// Token modes, by collection, with changes that do not show in the modes
+    /// the screen is set to, such as a new color for dark mode.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub modes: BTreeMap<String, Vec<String>>,
 }
 
 /// Whether a layout is in both versions, and if so whether it is the same.
@@ -191,6 +213,9 @@ pub struct Comparison {
     pub layouts: Vec<Layout>,
     /// The layout compared, or `None` for the base design.
     pub breakpoint: Option<String>,
+    /// The mode of every token collection, for layers that do not set one.
+    #[serde(skip_serializing_if = "Modes::is_empty")]
+    pub modes: Modes,
     /// `None` when there is no such version: a new screen or breakpoint has
     /// no before, a deleted one no after.
     pub before: Option<Version>,
@@ -261,6 +286,8 @@ pub struct Review<'a> {
     changes: &'a [Change],
     changed: HashSet<&'a str>,
     pairs: Vec<Pair>,
+    /// Token modes to draw the screens in instead of their own.
+    preview: Modes,
 }
 
 impl<'a> Review<'a> {
@@ -285,9 +312,17 @@ impl<'a> Review<'a> {
             changes: &status.changes,
             changed,
             pairs: Vec::new(),
+            preview: Modes::new(),
         };
         review.pairs = review.pair(repo)?;
         Ok(review)
+    }
+
+    /// Draws both versions in other token modes, as a preview on the canvas
+    /// does. A version without one of them keeps its own.
+    pub fn in_modes(mut self, modes: &Modes) -> Self {
+        self.preview = modes.clone();
+        self
     }
 
     /// Every screen whose file changed or that looks different, in the
@@ -302,7 +337,10 @@ impl<'a> Review<'a> {
                 .into_iter()
                 .flatten()
                 // Git is asked about the project folder only.
-                .any(|p| p.manifest.tokens.iter().any(|t| t.contains("..")));
+                .any(|p| {
+                    let files = p.manifest.tokens.iter().chain(&p.modes.sources);
+                    files.into_iter().any(|t| t.contains(".."))
+                });
         self.pairs
             .iter()
             .filter(|p| shared || self.own_file_changed(p))
@@ -321,12 +359,16 @@ impl<'a> Review<'a> {
         {
             return Err(ReviewError::NoVersion(path.into()));
         }
-        let (before, after) = self.draw(pair, breakpoint);
+        let (before, after) = self.draw(pair, breakpoint, &self.preview);
         let diff = self.diff(pair, breakpoint, &before, &after);
         Ok(Comparison {
             screen,
             layouts,
             breakpoint: breakpoint.map(str::to_owned),
+            modes: match (&before, &after) {
+                (_, Drawn::Screen(s)) | (Drawn::Screen(s), _) => s.modes.clone(),
+                _ => Modes::new(),
+            },
             before: version(&before, self.before.project()),
             after: version(&after, Some(self.after)),
             fields: diff.fields,
@@ -342,7 +384,7 @@ impl<'a> Review<'a> {
         breakpoint: Option<&str>,
         which: Which,
     ) -> Result<(ResolvedScreen, &std::path::Path), ReviewError> {
-        let (before, after) = self.draw(self.find(path)?, breakpoint);
+        let (before, after) = self.draw(self.find(path)?, breakpoint, &self.preview);
         let (drawn, project) = match which {
             Which::Before => (before, self.before.project()),
             Which::After => (after, Some(self.after)),
@@ -427,9 +469,24 @@ impl<'a> Review<'a> {
         let mut seen: BTreeMap<String, LayerState> = BTreeMap::new();
         let mut causes = BTreeSet::new();
         let mut unreadable = false;
+        let mut modes: BTreeMap<String, Vec<String>> = BTreeMap::new();
         for (breakpoint, min_width) in self.breakpoints(pair) {
-            let (before, after) = self.draw(pair, breakpoint.as_deref());
-            let diff = self.diff(pair, breakpoint.as_deref(), &before, &after);
+            let bp = breakpoint.as_deref();
+            let (before, after) = self.draw(pair, bp, &Modes::new());
+            let mut diff = self.diff(pair, bp, &before, &after);
+            if let (Drawn::Screen(b), Drawn::Screen(a)) = (&before, &after) {
+                let as_set = diff.clone();
+                for (collection, mode) in self.other_modes(b, a) {
+                    let preview = Modes::from([(collection.clone(), mode.clone())]);
+                    let (b, a) = self.draw(pair, bp, &preview);
+                    if add_new(&as_set, &mut diff, self.diff(pair, bp, &b, &a)) {
+                        let seen = modes.entry(collection).or_default();
+                        if !seen.contains(&mode) {
+                            seen.push(mode);
+                        }
+                    }
+                }
+            }
             let state = match (&before, &after) {
                 (Drawn::Absent, _) => LayoutState::Added,
                 (_, Drawn::Absent) => LayoutState::Removed,
@@ -474,6 +531,7 @@ impl<'a> Review<'a> {
             },
             different: unreadable || layouts.iter().any(|l| l.state != LayoutState::Same),
             causes: causes.into_iter().collect(),
+            modes,
         };
         (change, layouts)
     }
@@ -517,12 +575,35 @@ impl<'a> Review<'a> {
         used
     }
 
-    fn draw(&self, pair: &Pair, breakpoint: Option<&str>) -> (Drawn, Drawn) {
-        let before = self.draw_side(&pair.before, self.before.project(), breakpoint);
+    /// The modes to look for changes in beside the ones the screen is in: each
+    /// collection's others, one at a time, as validation does. A mode only
+    /// one version has is new, not a change to how the screen looked, and a
+    /// screen that sets a mode is never shown in another.
+    fn other_modes(
+        &self,
+        before: &ResolvedScreen,
+        after: &ResolvedScreen,
+    ) -> Vec<(String, String)> {
+        let Some(old) = self.before.project() else {
+            return Vec::new();
+        };
+        let all = self.after.modes.variations().into_iter();
+        all.filter(|(c, mode)| {
+            after.modes.get(&c.name).is_some_and(|m| m != mode)
+                && old.modes.problem(&c.name, mode).is_none()
+                && !before.own_modes.contains_key(&c.name)
+                && !after.own_modes.contains_key(&c.name)
+        })
+        .map(|(c, mode)| (c.name.clone(), mode.to_owned()))
+        .collect()
+    }
+
+    fn draw(&self, pair: &Pair, breakpoint: Option<&str>, modes: &Modes) -> (Drawn, Drawn) {
+        let before = self.draw_side(&pair.before, self.before.project(), breakpoint, modes);
         if let Drawn::Screen(s) = &before {
             self.before.fetch_images(s, self.after, &self.changed);
         }
-        let after = self.draw_side(&pair.after, Some(self.after), breakpoint);
+        let after = self.draw_side(&pair.after, Some(self.after), breakpoint, modes);
         (before, after)
     }
 
@@ -531,6 +612,7 @@ impl<'a> Review<'a> {
         file: &Option<File>,
         project: Option<&Project>,
         breakpoint: Option<&str>,
+        modes: &Modes,
     ) -> Drawn {
         let id = match file.as_ref().map(|f| &f.screen) {
             None => return Drawn::Absent,
@@ -543,7 +625,7 @@ impl<'a> Review<'a> {
         if breakpoint.is_some_and(|b| !screen.breakpoints.contains_key(b)) {
             return Drawn::Absent;
         }
-        match resolve_screen_at(project, id, breakpoint, self.measurer) {
+        match resolve_screen_in(project, id, breakpoint, modes, self.measurer) {
             Ok((resolved, _)) => Drawn::Screen(Box::new(resolved)),
             Err(e) => Drawn::Unreadable(e.to_string()),
         }
@@ -604,7 +686,11 @@ impl<'a> Review<'a> {
             let listed = manifests
                 .iter()
                 .flatten()
-                .any(|m| m.tokens.contains(&change.path));
+                .any(|m| m.tokens.contains(&change.path))
+                || [self.before.project(), Some(self.after)]
+                    .into_iter()
+                    .flatten()
+                    .any(|p| p.modes.sources.contains(&change.path));
             if listed || (change.kind == FileKind::Tokens && change.path.ends_with(".json")) {
                 add(&change.path);
             }
@@ -672,7 +758,8 @@ fn version(drawn: &Drawn, project: Option<&Project>) -> Option<Version> {
         .map(|p| p.load_diagnostics.iter())
         .into_iter()
         .flatten()
-        .filter(|d| matches!(d.code.as_str(), "parse" | "token-file"))
+        .filter(|d| d.severity == Severity::Error)
+        .filter(|d| matches!(d.code.as_str(), "parse" | "token-file" | "resolver"))
         .filter_map(|d| d.file.clone())
         .filter(|f| !f.starts_with("screens/") && !f.starts_with("templates/"))
         .collect();
@@ -691,6 +778,38 @@ fn version(drawn: &Drawn, project: Option<&Project>) -> Option<Version> {
             unreadable,
         }),
     }
+}
+
+/// Adds the changes in `other` to `diff`, and says whether there were any
+/// that `as_set` does not have.
+fn add_new(as_set: &ScreenDiff, diff: &mut ScreenDiff, other: ScreenDiff) -> bool {
+    fn add(fields: &mut Vec<FieldChange>, new: Vec<FieldChange>) {
+        for f in new {
+            if !fields.iter().any(|k| k.field == f.field) {
+                fields.push(f);
+            }
+        }
+    }
+    let known = |fields: &[FieldChange], f: &FieldChange| fields.iter().any(|k| k.field == f.field);
+    let found = other.fields.iter().any(|f| !known(&as_set.fields, f))
+        || other.layers.iter().any(
+            |layer| match as_set.layers.iter().find(|l| l.id == layer.id) {
+                None => true,
+                Some(l) => {
+                    l.state == LayerState::Changed
+                        && layer.fields.iter().any(|f| !known(&l.fields, f))
+                }
+            },
+        );
+    add(&mut diff.fields, other.fields);
+    for layer in other.layers {
+        match diff.layers.iter_mut().find(|l| l.id == layer.id) {
+            None => diff.layers.push(layer),
+            Some(l) if l.state == LayerState::Changed => add(&mut l.fields, layer.fields),
+            Some(_) => {}
+        }
+    }
+    found
 }
 
 fn images(screen: &ResolvedScreen) -> Vec<&str> {

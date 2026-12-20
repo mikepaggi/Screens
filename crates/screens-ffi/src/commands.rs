@@ -8,9 +8,9 @@ use screens_core::breakpoints::{screen_at, system_breakpoints};
 use screens_core::display::display_list;
 use screens_core::edit;
 use screens_core::git::{GitError, Repo};
-use screens_core::model::{Node, Screen, Severity};
+use screens_core::model::{Modes, Node, Screen, Severity};
 use screens_core::project::Project;
-use screens_core::resolve::{ResolvedScreen, resolve_screen_at};
+use screens_core::resolve::{ResolvedScreen, resolve_screen_in};
 use screens_core::review::{Committed, Review, Which};
 use screens_core::validate::{validate_project_with, validate_screen_with};
 use screens_render::export::{ExportOptions, export};
@@ -216,18 +216,34 @@ impl Session {
     }
 
     /// A screen resolved at a breakpoint, or its base design for `None`, as
-    /// shown.
+    /// shown. `modes` previews other token modes than the screen's; see
+    /// [`Session::preview_modes`].
     pub fn resolve(
         &self,
         screen: &str,
         breakpoint: Option<&str>,
+        modes: &Modes,
     ) -> Result<(ResolvedScreen, Vec<screens_core::Diagnostic>), String> {
-        resolve_screen_at(self.shown(), screen, breakpoint, &self.fonts).map_err(|e| e.to_string())
+        resolve_screen_in(self.shown(), screen, breakpoint, modes, &self.fonts)
+            .map_err(|e| e.to_string())
+    }
+
+    /// Reads a request's `modes`, such as `{ "color-mode": "dark" }`: token
+    /// modes to show a screen in. It is a way of looking, never written.
+    pub fn preview_modes(&self, modes: Option<&Json>) -> Result<Modes, String> {
+        match modes {
+            None | Some(Json::Null) => Ok(Modes::new()),
+            Some(m) => {
+                let modes = serde_json::from_value(m.clone())
+                    .map_err(|_| "`modes` must map collection names to mode names")?;
+                self.shown().modes.named(&modes)
+            }
+        }
     }
 
     /// Everything the canvas and inspector need to show one screen, as shown.
-    fn screen_reply(&self, id: &str, bp: Option<&str>) -> Result<Json, String> {
-        let (resolved, _) = self.resolve(id, bp)?;
+    fn screen_reply(&self, id: &str, bp: Option<&str>, modes: &Modes) -> Result<Json, String> {
+        let (resolved, _) = self.resolve(id, bp, modes)?;
         // At a breakpoint, the document shows every field as it is
         // there, so inspectors show the values a person sees.
         let (at, _) = screen_at(self.shown(), id, bp).map_err(|e| e.to_string())?;
@@ -271,12 +287,17 @@ impl Session {
             "showingAllBreakpoints": front.show_all,
             "selection": [],
         });
+        // Modes the window previews, which no file says.
+        let modes = self.shown().modes.named(&front.modes).unwrap_or_default();
+        if !modes.is_empty() {
+            reply["previewModes"] = json!(modes);
+        }
         if let Some(id) = front.screen.as_deref()
             && let Some(loaded) = self.shown().screen(id)
         {
             reply["screen"] = json!({ "id": id, "name": loaded.doc.name, "file": loaded.path });
             let bp = front.breakpoint.as_deref();
-            let resolved = self.resolve(id, bp).ok().map(|r| r.0);
+            let resolved = self.resolve(id, bp, &modes).ok().map(|r| r.0);
             let at = screen_at(self.shown(), id, bp).ok().map(|r| r.0);
             let mut selected = Vec::new();
             let mut missing = Vec::new();
@@ -329,7 +350,11 @@ impl Session {
 
     /// Every layout of a screen side by side, base design first, then its
     /// breakpoints narrowest first, top-aligned with a gap between them.
-    pub fn board(&self, screen: &str) -> Result<Vec<(BoardFrame, ResolvedScreen)>, String> {
+    pub fn board(
+        &self,
+        screen: &str,
+        modes: &Modes,
+    ) -> Result<Vec<(BoardFrame, ResolvedScreen)>, String> {
         let doc = &self
             .shown()
             .screen(screen)
@@ -346,7 +371,7 @@ impl Session {
         let mut x = 0.0;
         let mut out = Vec::new();
         for (name, min_width) in names {
-            let (resolved, _) = self.resolve(screen, name)?;
+            let (resolved, _) = self.resolve(screen, name, modes)?;
             let frame = BoardFrame {
                 breakpoint: name.map(str::to_owned),
                 min_width,
@@ -612,9 +637,11 @@ impl Session {
         Ok(h.finish())
     }
 
-    /// Runs `f` on the project compared with the last commit.
+    /// Runs `f` on the project compared with the last commit, both shown in
+    /// `modes`.
     fn review<T>(
         &mut self,
+        modes: &Modes,
         f: impl FnOnce(&Review, &SkiaRasterRenderer) -> Result<T, String>,
     ) -> Result<T, String> {
         let repo = self.repo()?;
@@ -622,7 +649,8 @@ impl Session {
         let committed = self.committed.as_ref().expect("just loaded");
         let status = repo.status().map_err(|e| e.to_string())?;
         let review = Review::new(&repo, committed, &self.project, &status, &self.fonts)
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| e.to_string())?
+            .in_modes(modes);
         f(&review, &self.fonts)
     }
 
@@ -671,6 +699,8 @@ impl Session {
         let cmd = s("cmd")?;
         // Optional on every screen command: work on this breakpoint of the screen.
         let bp = req.get("breakpoint").and_then(Json::as_str);
+        // Optional on commands that show a screen: preview these token modes.
+        let modes = self.preview_modes(req.get("modes"));
         let num = |key: &str| req.get(key).and_then(Json::as_f64);
         // Writes that add validation errors are rolled back unless `force` is set.
         let force = req.get("force").and_then(Json::as_bool).unwrap_or(false);
@@ -710,6 +740,7 @@ impl Session {
                     updated_at: now,
                     screen: text("screen"),
                     breakpoint: text("breakpoint"),
+                    modes: modes.unwrap_or_default(),
                     show_all: req.get("showAll").and_then(Json::as_bool).unwrap_or(false),
                     selection,
                 };
@@ -755,17 +786,18 @@ impl Session {
                     "darkIsOwn": bg.background_dark.is_some(),
                 });
                 Ok(
-                    json!({ "name": p.manifest.name, "root": p.root, "breakpoints": system, "screens": screens, "components": components, "canvas": canvas, "strictTokens": p.manifest.rules.strict_tokens }),
+                    json!({ "name": p.manifest.name, "root": p.root, "breakpoints": system, "collections": p.modes.collections, "resolver": p.modes.file, "screens": screens, "components": components, "canvas": canvas, "strictTokens": p.manifest.rules.strict_tokens }),
                 )
             }
             // Everything the canvas needs to show one screen.
-            "screen" => self.screen_reply(s("screen")?, bp),
+            "screen" => self.screen_reply(s("screen")?, bp, &modes?),
             // Shows a `set` without writing it, and replies like `screen`.
             // Each preview replaces the last one; `set` writes the final
             // value as one undo step, and `end_preview` drops it. `rejected`
             // lists the errors the change would add, which make `set` refuse
             // it, so apps can say so before the person commits.
             "preview" => {
+                let modes = modes?;
                 let value = req.get("value").cloned().unwrap_or(Json::Null);
                 let (screen, node, field) = (s("screen")?, s("node")?, s("field")?);
                 let mut draft = self.project.detached();
@@ -773,7 +805,7 @@ impl Session {
                     .map_err(|e| e.to_string())?;
                 let before = self.errors_on(screen);
                 self.preview = Some(draft);
-                let mut reply = self.screen_reply(screen, bp)?;
+                let mut reply = self.screen_reply(screen, bp, &modes)?;
                 let rejected: Vec<Diagnostic> = if force {
                     Vec::new()
                 } else {
@@ -790,14 +822,14 @@ impl Session {
                 Ok(json!({ "diagnostics": validate_project_with(self.shown(), &self.fonts) }))
             }
             "a11y" => {
-                let (resolved, _) = self.resolve(s("screen")?, bp)?;
+                let (resolved, _) = self.resolve(s("screen")?, bp, &modes?)?;
                 Ok(json!({
                     "readingOrder": accessibility_tree(&resolved),
                     "diagnostics": check_screen_in(&self.project, &resolved),
                 }))
             }
             "hit" => {
-                let (resolved, _) = self.resolve(s("screen")?, bp)?;
+                let (resolved, _) = self.resolve(s("screen")?, bp, &modes?)?;
                 Ok(json!({ "node": edit::hit_test(&resolved, n("x")?, n("y")?) }))
             }
             "move" => {
@@ -811,6 +843,21 @@ impl Session {
                 let (screen, node, field) = (s("screen")?, s("node")?, s("field")?);
                 self.guarded(screen, force, |p| {
                     edit::set_field_at(p, screen, node, field, value, bp).map_err(|e| e.to_string())
+                })
+            }
+            // Sets a token mode on the screen, or on a frame or instance
+            // (`node`) and everything in it. `mode: null` goes back to
+            // inheriting. Unlike `modes`, this is an edit to the file.
+            "set_mode" => {
+                let (screen, collection) = (s("screen")?, s("collection")?);
+                let node = req.get("node").and_then(Json::as_str);
+                let mode = match req.get("mode") {
+                    Some(Json::Null) => None,
+                    Some(Json::String(m)) => Some(m.as_str()),
+                    _ => return Err("`mode` must be a mode's name, or null to inherit".into()),
+                };
+                self.guarded(screen, force, |p| {
+                    edit::set_mode(p, screen, node, collection, mode, bp).map_err(|e| e.to_string())
                 })
             }
             "add_node" => {
@@ -862,14 +909,14 @@ impl Session {
                 let nodes: Vec<String> =
                     serde_json::from_value(req.get("nodes").cloned().unwrap_or(Json::Null))
                         .map_err(|_| "`nodes` must be a list of node ids".to_owned())?;
-                let (resolved, _) = self.resolve(screen, None)?;
+                let (resolved, _) = self.resolve(screen, None, &Modes::new())?;
                 self.guarded(screen, force, |p| {
                     edit::group_nodes(p, screen, &resolved, &nodes, id).map_err(|e| e.to_string())
                 })
             }
             "ungroup" => {
                 let (screen, node) = (s("screen")?, s("node")?);
-                let (resolved, _) = self.resolve(screen, None)?;
+                let (resolved, _) = self.resolve(screen, None, &Modes::new())?;
                 let mut children = Vec::new();
                 let mut reply = self.guarded(screen, force, |p| {
                     children = edit::ungroup_node(p, screen, &resolved, node)
@@ -1030,7 +1077,7 @@ impl Session {
             // Where each layout of a screen sits when all are shown at once.
             "board" => {
                 let frames: Vec<BoardFrame> = self
-                    .board(s("screen")?)?
+                    .board(s("screen")?, &modes?)?
                     .into_iter()
                     .map(|(f, _)| f)
                     .collect();
@@ -1121,8 +1168,10 @@ impl Session {
                     .ok_or_else(|| format!("component `{id}` does not exist"))?;
                 Ok(json!({ "file": loaded.path, "document": loaded.doc }))
             }
+            // Values are those in `modes`, or else each collection's default.
+            // A row's own `modes` are the ones that change the token.
             "tokens" => {
-                let t = &self.project.tokens;
+                let t = self.project.tokens_in(&modes?);
                 let rows: Vec<Json> = t
                     .tokens
                     .keys()
@@ -1141,6 +1190,10 @@ impl Session {
                         if let Some(c) = &color {
                             row["color"] = color_info(c);
                         }
+                        let changed = self.project.modes.changed_by(path);
+                        if !changed.is_empty() {
+                            row["modes"] = json!(changed);
+                        }
                         row
                     })
                     .collect();
@@ -1158,7 +1211,7 @@ impl Session {
             // A PNG for agents to look at, returned as base64.
             "render" => {
                 let id = s("screen")?;
-                let (resolved, _) = self.resolve(id, bp)?;
+                let (resolved, _) = self.resolve(id, bp, &modes?)?;
                 let opts = RenderOptions {
                     scale: n("scale").unwrap_or(1.0) as f32,
                     assets_root: self.project.root.clone(),
@@ -1228,17 +1281,19 @@ impl Session {
                 {
                     return Ok(reply.clone());
                 }
-                let screens = self.review(|r, _| Ok(r.screens()))?;
+                let screens = self.review(&Modes::new(), |r, _| Ok(r.screens()))?;
                 let reply = json!({ "commit": self.committed_hash(), "screens": screens });
                 self.reviewed = Some((state, reply.clone()));
                 Ok(reply)
             }
             // One screen (by its file's `path`, now or then) at the last
-            // commit and now, at `breakpoint`, with the layers that differ.
+            // commit and now, at `breakpoint` and in `modes`, with the layers
+            // that differ.
             "git_compare" => {
-                let path = s("path")?;
-                let compared =
-                    self.review(|r, _| r.compare(path, bp).map_err(|e| e.to_string()))?;
+                let (path, modes) = (s("path")?, modes?);
+                let compared = self.review(&modes, |r, _| {
+                    r.compare(path, bp).map_err(|e| e.to_string())
+                })?;
                 let mut reply = serde_json::to_value(compared).map_err(|e| e.to_string())?;
                 reply["commit"] = json!(self.committed_hash());
                 Ok(reply)
@@ -1246,14 +1301,14 @@ impl Session {
             // One side of `git_compare`, `version` "before" or "after", as a
             // PNG in base64.
             "git_render" => {
-                let path = s("path")?;
+                let (path, modes) = (s("path")?, modes?);
                 let which = match s("version")? {
                     "before" => Which::Before,
                     "after" => Which::After,
                     other => return Err(format!("unknown version `{other}`")),
                 };
                 let scale = n("scale").unwrap_or(1.0) as f32;
-                let png = self.review(|r, fonts| {
+                let png = self.review(&modes, |r, fonts| {
                     let (screen, root) = r.version(path, bp, which).map_err(|e| e.to_string())?;
                     let opts = RenderOptions {
                         scale,
@@ -1322,7 +1377,7 @@ impl Session {
             }
             "export_png" => {
                 let id = s("screen")?;
-                let (resolved, _) = self.resolve(id, bp)?;
+                let (resolved, _) = self.resolve(id, bp, &modes?)?;
                 let list = display_list(&resolved);
                 let opts = RenderOptions {
                     scale: n("scale").unwrap_or(2.0) as f32,

@@ -387,3 +387,52 @@ fn wrap_and_child_order_at_a_breakpoint() {
         json!({ "layout": { "wrap": true } })
     );
 }
+
+#[test]
+fn modes_can_be_listed_previewed_and_set() {
+    let (_tmp, dir) = starter();
+    let mut s = Server::open(&dir).unwrap();
+    let project = call(&mut s, "screens_project", json!({}));
+    let collection = &project["structuredContent"]["collections"][0];
+    assert_eq!(collection["name"], "color-mode");
+    assert_eq!(collection["modes"], json!(["light", "dark"]));
+
+    let dark = json!({ "color-mode": "dark" });
+    let file = dir.join("screens/home.json");
+    let before = std::fs::read(&file).unwrap();
+    let light_png = call(&mut s, "screens_render", json!({ "screen": "home" }));
+    let dark_png = call(
+        &mut s,
+        "screens_render",
+        json!({ "screen": "home", "modes": dark }),
+    );
+    assert_eq!(dark_png["isError"], false);
+    assert_ne!(light_png["content"], dark_png["content"]);
+    let seen = call(
+        &mut s,
+        "screens_inspect_screen",
+        json!({ "screen": "home", "modes": dark }),
+    );
+    assert_eq!(seen["structuredContent"]["screen"]["modes"], dark);
+    assert_eq!(
+        std::fs::read(&file).unwrap(),
+        before,
+        "looking writes nothing"
+    );
+    let bad = json!({ "screen": "home", "modes": { "color-mode": "dim" } });
+    let r = call(&mut s, "screens_render", bad);
+    assert_eq!(r["isError"], true);
+    assert!(
+        r["content"][0]["text"].as_str().unwrap().contains("dark"),
+        "{r}"
+    );
+
+    let set = json!({ "screen": "home", "collection": "color-mode", "mode": "dark" });
+    let r = call(&mut s, "screens_set_mode", set);
+    assert_eq!(r["isError"], false, "{r}");
+    let now = call(&mut s, "screens_render", json!({ "screen": "home" }));
+    assert_eq!(now["content"], dark_png["content"]);
+    let clear = json!({ "screen": "home", "collection": "color-mode", "mode": null });
+    assert_eq!(call(&mut s, "screens_set_mode", clear)["isError"], false);
+    assert_eq!(std::fs::read(&file).unwrap(), before);
+}

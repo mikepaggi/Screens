@@ -686,3 +686,107 @@ fn breakpoint_order_and_wrap_changes() {
             .all(|l| l.layout_only)
     );
 }
+
+// MARK: Token modes
+
+/// The project with a light and dark color mode, its dark colors in a file
+/// outside `tokens`.
+fn with_dark() -> (tempfile::TempDir, PathBuf) {
+    let (dir, root) = repo();
+    write(
+        &root,
+        "tokens/app.resolver.json",
+        json!({
+            "version": "2025.10",
+            "sets": { "base": { "sources": [{ "$ref": "base.tokens.json" }] } },
+            "modifiers": { "color-mode": {
+                "contexts": { "light": [], "dark": [{ "$ref": "../shared/dark.json" }] },
+                "default": "light"
+            } },
+            "resolutionOrder": [{ "$ref": "#/sets/base" }, { "$ref": "#/modifiers/color-mode" }]
+        }),
+    );
+    write(&root, "shared/dark.json", dark("#8888ff"));
+    (dir, root)
+}
+
+fn dark(accent: &str) -> Value {
+    json!({ "color": { "accent": { "$type": "color", "$value": accent } } })
+}
+
+#[test]
+fn adding_a_mode_does_not_change_the_screens() {
+    let (_dir, root) = with_dark();
+    assert_eq!(screens(&root), []);
+}
+
+#[test]
+fn a_change_that_only_shows_in_another_mode() {
+    let (dir, root) = with_dark();
+    git(dir.path(), &["add", "."]);
+    git(dir.path(), &["commit", "--quiet", "-m", "dark"]);
+    assert_eq!(screens(&root), []);
+    write(&root, "shared/dark.json", dark("#ff88ff"));
+    let list = screens(&root);
+    assert_eq!(list.len(), 1, "{list:#?}");
+    assert_eq!(list[0].path, "screens/home.json");
+    assert_eq!(list[0].state, ScreenState::Affected);
+    assert_eq!(list[0].causes, ["shared/dark.json"]);
+    assert_eq!(list[0].modes["color-mode"], ["dark"]);
+    assert_eq!(list[0].layers.changed, 1);
+
+    // As it is set nothing is different; previewing dark shows what is.
+    let c = compared(&root, "screens/home.json", None);
+    assert!(c.layers.is_empty() && c.layouts[0].state == LayoutState::Changed);
+    assert_eq!(c.modes["color-mode"], "light");
+    let preview = [("color-mode".to_owned(), "dark".to_owned())].into();
+    let c = review(&root, |r| r.compare("screens/home.json", None).unwrap());
+    assert!(c.layers.is_empty());
+    let repo = Repo::open(&root).unwrap();
+    let committed = Committed::load(&repo).unwrap();
+    let project = Project::open(&root).unwrap();
+    let status = repo.status().unwrap();
+    let r = Review::new(&repo, &committed, &project, &status, &EstimateMeasurer).unwrap();
+    let c = r
+        .in_modes(&preview)
+        .compare("screens/home.json", None)
+        .unwrap();
+    assert_eq!(c.modes["color-mode"], "dark");
+    assert_eq!(fields(&c.layers[0]), [("fill", "#8888ff", "#ff88ff")]);
+
+    // A change to the default tokens shows in light too, so no mode is named.
+    write(&root, "shared/dark.json", dark("#8888ff"));
+    write(&root, "tokens/base.tokens.json", tokens("#00ff00"));
+    assert!(screens(&root)[0].modes.is_empty());
+}
+
+#[test]
+fn setting_a_mode_is_one_change_with_what_it_recolors() {
+    let (dir, root) = with_dark();
+    git(dir.path(), &["add", "."]);
+    git(dir.path(), &["commit", "--quiet", "-m", "dark"]);
+    edit(&root, "screens/home.json", |s| {
+        s["modes"] = json!({ "color-mode": "dark" });
+    });
+    let c = compared(&root, "screens/home.json", None);
+    assert_eq!(c.fields.len(), 1);
+    let f = &c.fields[0];
+    assert_eq!(f.field, "modes.color-mode");
+    assert_eq!(
+        (f.before.as_deref(), f.after.as_deref()),
+        (None, Some("dark"))
+    );
+    assert_eq!(fields(&c.layers[0]), [("fill", "#0000ff", "#8888ff")]);
+    assert!(c.screen.modes.is_empty(), "never shown in light now");
+
+    edit(&root, "screens/home.json", |s| {
+        s["modes"] = Value::Null;
+        s.as_object_mut().unwrap().remove("modes");
+        let mut group = column("group", json!([s["children"][0]]));
+        group["modes"] = json!({ "color-mode": "dark" });
+        s["children"][0] = group;
+    });
+    let c = compared(&root, "screens/home.json", None);
+    let group = c.layers.iter().find(|l| l.id == "dot").unwrap();
+    assert!(fields(group).contains(&("fill", "#0000ff", "#8888ff")));
+}

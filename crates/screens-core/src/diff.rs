@@ -9,10 +9,10 @@
 
 use crate::color::Color;
 use crate::colorspace::{ColorSpace, SpaceColor};
-use crate::model::NodeType;
+use crate::model::{Modes, NodeType};
 use crate::resolve::{Rect, ResolvedNode, ResolvedScreen};
 use serde::Serialize;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -69,7 +69,8 @@ pub struct LayerChange {
 #[derive(Serialize, Clone, Debug, Default, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ScreenDiff {
-    /// Changes to the screen itself: `name`, `size`, `fill`.
+    /// Changes to the screen itself: `name`, `size`, `fill`, and
+    /// `modes.<collection>` for a token mode it sets.
     pub fields: Vec<FieldChange>,
     /// Added and changed layers in paint order, then removed ones.
     pub layers: Vec<LayerChange>,
@@ -159,6 +160,7 @@ pub fn compare_with(
         &size(before.width, before.height),
         &size(after.width, after.height),
     );
+    screen.modes(&before.own_modes, &after.own_modes);
     screen.color("fill", Some(before.background), Some(after.background));
 
     let (old, new) = (Layers::new(before), Layers::new(after));
@@ -176,6 +178,7 @@ pub fn compare_with(
         }
         fields.option("name", b.name.clone(), a.name.clone());
         fields.option("component", b.component.clone(), a.component.clone());
+        fields.modes(&b.modes, &a.modes);
         let same_parent = old.parent_key(j) == new.parent_key(i);
         if !same_parent {
             fields.push("parent", old.parent_title(j), new.parent_title(i));
@@ -406,6 +409,14 @@ impl Fields {
     fn text(&mut self, field: &str, before: &str, after: &str) {
         if before != after {
             self.push(field, Some(before.into()), Some(after.into()));
+        }
+    }
+
+    fn modes(&mut self, before: &Modes, after: &Modes) {
+        let collections: BTreeSet<&String> = before.keys().chain(after.keys()).collect();
+        for c in collections {
+            let get = |modes: &Modes| modes.get(c).cloned();
+            self.option(&format!("modes.{c}"), get(before), get(after));
         }
     }
 

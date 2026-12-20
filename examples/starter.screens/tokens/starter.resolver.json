@@ -1,0 +1,34 @@
+{
+  "version": "2025.10",
+  "sets": {
+    "base": {
+      "sources": [
+        {
+          "$ref": "base.tokens.json"
+        }
+      ]
+    }
+  },
+  "modifiers": {
+    "color-mode": {
+      "description": "Light or dark appearance",
+      "contexts": {
+        "light": [],
+        "dark": [
+          {
+            "$ref": "color-mode/dark.tokens.json"
+          }
+        ]
+      },
+      "default": "light"
+    }
+  },
+  "resolutionOrder": [
+    {
+      "$ref": "#/sets/base"
+    },
+    {
+      "$ref": "#/modifiers/color-mode"
+    }
+  ]
+}

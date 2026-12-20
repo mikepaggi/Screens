@@ -5,9 +5,13 @@ use crate::breakpoints::{BreakpointError, screen_at};
 use crate::color::Color;
 use crate::diagnostic::Diagnostic;
 use crate::model::*;
+use crate::modes;
 use crate::project::Project;
+use crate::tokens::TokenSet;
 use serde::Serialize;
 use serde_json::{Map, Value as Json};
+use std::collections::HashMap;
+use std::sync::Arc;
 
 const MAX_COMPONENT_DEPTH: usize = 16;
 
@@ -66,6 +70,9 @@ pub struct ResolvedNode {
     pub a11y: A11y,
     /// Component id when this node is the root of an instance.
     pub component: Option<String>,
+    /// The token modes set here, by collection, which what is inside inherits.
+    #[serde(skip_serializing_if = "Modes::is_empty")]
+    pub modes: Modes,
     pub children: Vec<ResolvedNode>,
 }
 
@@ -78,6 +85,12 @@ pub struct ResolvedScreen {
     /// The breakpoint shown, or `None` for the base design.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub breakpoint: Option<String>,
+    /// The mode of every token collection, for layers that do not set one.
+    #[serde(skip_serializing_if = "Modes::is_empty")]
+    pub modes: Modes,
+    /// The modes the screen sets itself, which `modes` includes.
+    #[serde(skip_serializing_if = "Modes::is_empty")]
+    pub own_modes: Modes,
     pub width: f64,
     pub height: f64,
     pub background: Color,
@@ -149,11 +162,47 @@ struct Ctx<'a> {
     measurer: &'a dyn TextMeasurer,
     file: String,
     diags: Vec<Diagnostic>,
+    /// The tokens in the screen's modes.
+    tokens: Arc<TokenSet>,
+    /// The tokens for layers that are in other modes than the screen, by id.
+    /// Empty for most screens.
+    other_tokens: HashMap<String, Arc<TokenSet>>,
     /// Above zero while measuring, so repeated passes do not repeat diagnostics.
     quiet: u32,
 }
 
 impl Ctx<'_> {
+    /// The tokens in the modes of a layer.
+    fn tokens(&self, node: &str) -> &TokenSet {
+        if self.other_tokens.is_empty() {
+            return &self.tokens;
+        }
+        self.other_tokens.get(node).unwrap_or(&self.tokens)
+    }
+
+    /// The modes inside a layer that sets some: its own over its parent's.
+    fn enter(&mut self, node: &Node, parent: &Modes) -> Option<Modes> {
+        if node.modes.is_empty() {
+            return None;
+        }
+        for (collection, mode) in &node.modes {
+            if let Some((code, message)) = self.project.modes.problem(collection, mode) {
+                self.push(Diagnostic::error(code, message), &node.id);
+            }
+        }
+        let mut modes = parent.clone();
+        modes::apply(&self.project.modes, &mut modes, &node.modes);
+        Some(modes)
+    }
+
+    /// Notes which tokens a layer uses, when they are not the screen's.
+    fn use_modes(&mut self, node: &str, modes: &Modes, screen: &Modes) {
+        if modes != screen {
+            let tokens = self.project.tokens_in(modes);
+            self.other_tokens.insert(node.to_owned(), tokens);
+        }
+    }
+
     fn push(&mut self, d: Diagnostic, node: &str) {
         if self.quiet == 0 {
             self.diags.push(d.in_file(&self.file).at_node(node));
@@ -172,7 +221,7 @@ impl Ctx<'_> {
 
     fn color(&mut self, v: &ColorValue, node: &str, field: &str) -> Color {
         if let Some(path) = token_ref(&v.0) {
-            match self.project.tokens.color(path) {
+            match self.tokens(node).color(path) {
                 Ok(c) => c,
                 Err(e) => {
                     self.push(Diagnostic::error("token", format!("`{field}`: {e}")), node);
@@ -209,9 +258,9 @@ impl Ctx<'_> {
             NumValue::Ref(s) => match token_ref(s) {
                 Some(path) => {
                     let r = if field.ends_with("fontWeight") || field.ends_with("lineHeight") {
-                        self.project.tokens.number(path)
+                        self.tokens(node).number(path)
                     } else {
-                        self.project.tokens.dimension(path)
+                        self.tokens(node).dimension(path)
                     };
                     r.unwrap_or_else(|e| {
                         self.push(Diagnostic::error("token", format!("`{field}`: {e}")), node);
@@ -306,10 +355,28 @@ pub fn resolve_screen_at(
     breakpoint: Option<&str>,
     measurer: &dyn TextMeasurer,
 ) -> Result<(ResolvedScreen, Vec<Diagnostic>), BreakpointError> {
+    resolve_screen_in(project, screen_id, breakpoint, &Modes::new(), measurer)
+}
+
+/// Like [`resolve_screen_at`], previewing other token modes. `preview` takes
+/// the place of the modes the screen uses; frames and components that set a
+/// mode themselves keep it. Collections and modes the design system does not
+/// have are ignored: check them with [`modes::ModeSystem::named`] first.
+pub fn resolve_screen_in(
+    project: &Project,
+    screen_id: &str,
+    breakpoint: Option<&str>,
+    preview: &Modes,
+    measurer: &dyn TextMeasurer,
+) -> Result<(ResolvedScreen, Vec<Diagnostic>), BreakpointError> {
     let (at, bp_diags) = screen_at(project, screen_id, breakpoint)?;
     let loaded = &project.screens[screen_id];
     let screen = &at.screen;
+    let mut screen_modes = modes::screen_modes(project, screen, at.breakpoint.as_ref());
+    modes::apply(&project.modes, &mut screen_modes, preview);
     let mut ctx = Ctx {
+        tokens: project.tokens_in(&screen_modes),
+        other_tokens: HashMap::new(),
         project,
         measurer,
         file: loaded.path.clone(),
@@ -324,7 +391,7 @@ pub fn resolve_screen_at(
     let expanded: Vec<Node> = screen
         .children
         .iter()
-        .filter_map(|n| expand_tree(&mut ctx, n, 0))
+        .filter_map(|n| expand_tree(&mut ctx, n, 0, &screen_modes, &screen_modes))
         .collect();
     let children = expanded
         .iter()
@@ -335,6 +402,8 @@ pub fn resolve_screen_at(
         name: screen.name.clone(),
         file: loaded.path.clone(),
         breakpoint: breakpoint.map(str::to_owned),
+        modes: screen_modes,
+        own_modes: screen.modes.clone(),
         width: screen.width,
         height: screen.height,
         background,
@@ -352,8 +421,15 @@ pub fn resolve_screen_at(
 
 /// Replaces every instance with its component's nodes and drops nodes with
 /// `visible: false`. Instances that cannot be expanded stay as instances and
-/// are drawn as placeholders.
-fn expand_tree(ctx: &mut Ctx, node: &Node, depth: usize) -> Option<Node> {
+/// are drawn as placeholders. `modes` are the parent's, and `screen` the
+/// screen's, which need no noting down.
+fn expand_tree(
+    ctx: &mut Ctx,
+    node: &Node,
+    depth: usize,
+    modes: &Modes,
+    screen: &Modes,
+) -> Option<Node> {
     if node.visible == Some(false) {
         return None;
     }
@@ -361,22 +437,36 @@ fn expand_tree(ctx: &mut Ctx, node: &Node, depth: usize) -> Option<Node> {
         return match expand_instance(ctx, node, &node.id, depth) {
             Some(n) if n.visible == Some(false) => None,
             Some(mut n) => {
+                let own = ctx.enter(&n, modes);
+                let modes = own.as_ref().unwrap_or(modes);
+                ctx.use_modes(&n.id, modes, screen);
                 n.component = node.component.clone();
                 n.children = n
                     .children
                     .iter()
-                    .filter_map(|c| expand_tree(ctx, c, depth + 1))
+                    .filter_map(|c| expand_tree(ctx, c, depth + 1, modes, screen))
                     .collect();
                 Some(n)
             }
-            None => Some(node.clone()),
+            None => {
+                let own = ctx.enter(node, modes);
+                ctx.use_modes(&node.id, own.as_ref().unwrap_or(modes), screen);
+                Some(node.clone())
+            }
         };
     }
+    // Other layers can't set modes, which validation reports.
+    let own = match node.kind {
+        NodeType::Frame => ctx.enter(node, modes),
+        _ => None,
+    };
+    let modes = own.as_ref().unwrap_or(modes);
+    ctx.use_modes(&node.id, modes, screen);
     let mut n = node.clone();
     n.children = node
         .children
         .iter()
-        .filter_map(|c| expand_tree(ctx, c, depth))
+        .filter_map(|c| expand_tree(ctx, c, depth, modes, screen))
         .collect();
     Some(n)
 }
@@ -816,6 +906,11 @@ fn resolve_node(
         src: node.src.clone(),
         a11y,
         component: node.component.clone(),
+        modes: match node.kind {
+            NodeType::Frame => node.modes.clone(),
+            _ if node.component.is_some() => node.modes.clone(),
+            _ => Modes::new(),
+        },
         children,
     }
 }
@@ -826,7 +921,7 @@ fn resolve_text(ctx: &mut Ctx, node: &Node, id: &str) -> ResolvedText {
         .typography
         .as_deref()
         .and_then(|t| match token_ref(t) {
-            Some(path) => match ctx.project.tokens.typography(path) {
+            Some(path) => match ctx.tokens(id).typography(path) {
                 Ok(t) => Some(t),
                 Err(e) => {
                     ctx.push(
@@ -847,7 +942,7 @@ fn resolve_text(ctx: &mut Ctx, node: &Node, id: &str) -> ResolvedText {
     let typo = typo.unwrap_or_default();
     let font_family = match &style.font_family {
         Some(f) => match token_ref(f) {
-            Some(path) => ctx.project.tokens.font_family(path).unwrap_or_else(|e| {
+            Some(path) => ctx.tokens(id).font_family(path).unwrap_or_else(|e| {
                 ctx.push(
                     Diagnostic::error("token", format!("`style.fontFamily`: {e}")),
                     id,
@@ -918,6 +1013,7 @@ fn placeholder(ctx: &mut Ctx, node: &Node, id: String, ox: f64, oy: f64) -> Reso
             ..Default::default()
         },
         component: node.component.clone(),
+        modes: node.modes.clone(),
         children: Vec::new(),
     }
 }
@@ -1059,6 +1155,9 @@ fn expand_instance(ctx: &mut Ctx, inst: &Node, id: &str, depth: usize) -> Option
     if inst.name.is_some() {
         node.name = inst.name.clone();
     }
+    // One collection at a time: an instance can be dark and keep the density
+    // its component sets.
+    node.modes.extend(inst.modes.clone());
     // Children of the component get the instance id as prefix.
     let prefix = inst.id.clone();
     for c in &mut node.children {

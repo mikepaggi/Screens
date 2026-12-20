@@ -4,19 +4,23 @@
 //! my-app.screens/
 //!   screens.json            manifest
 //!   tokens/*.tokens.json    DTCG tokens
+//!   tokens/*.resolver.json  DTCG resolver, for token collections and modes
 //!   components/*.json       one component per file
 //!   screens/*.json          one screen per file
 //!   templates/*.json        screen documents that new screens start from
 //!   assets/                 images and fonts, referenced by relative path
 //! ```
 
+use crate::breakpoints::{DEFAULT_GROUP, plain_group};
 use crate::diagnostic::Diagnostic;
 use crate::model::{Component, FORMAT_VERSION, Manifest, Screen};
+use crate::modes::{self, ModeSystem, RESOLVER_SUFFIX};
 use crate::tokens::TokenSet;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 pub const MANIFEST_FILE: &str = "screens.json";
 
@@ -41,7 +45,10 @@ pub struct Loaded<T> {
 pub struct Project {
     pub root: PathBuf,
     pub manifest: Manifest,
-    pub tokens: TokenSet,
+    /// The tokens in the default modes. Use [`Project::tokens_in`] for others.
+    pub tokens: Arc<TokenSet>,
+    /// The token collections and their modes, if there are any.
+    pub modes: ModeSystem,
     pub components: BTreeMap<String, Loaded<Component>>,
     pub screens: BTreeMap<String, Loaded<Screen>>,
     /// Screen documents to start new screens from (`templates/*.json`).
@@ -78,18 +85,7 @@ impl Project {
             );
         }
 
-        let token_files: Vec<PathBuf> = if manifest.tokens.is_empty() {
-            list_files(&root.join("tokens"), ".tokens.json")?
-        } else {
-            manifest.tokens.iter().map(|t| root.join(t)).collect()
-        };
-        let mut tokens = TokenSet::default();
-        for file in &token_files {
-            if let Err(e) = tokens.load_file(file) {
-                diags
-                    .push(Diagnostic::error("token-file", e.to_string()).in_file(rel(&root, file)));
-            }
-        }
+        let (tokens, modes) = load_tokens(&root, &manifest, &mut diags)?;
 
         let components =
             load_docs::<Component>(&root, "components", &mut diags, |c| (&c.id, &c.format))?;
@@ -101,6 +97,7 @@ impl Project {
             root,
             manifest,
             tokens,
+            modes,
             components,
             screens,
             templates,
@@ -219,6 +216,78 @@ fn read_json<T: DeserializeOwned>(path: &Path) -> Result<T, String> {
     serde_json::from_str(&text).map_err(|e| e.to_string())
 }
 
+/// Reads the tokens through the resolver file when there is one, and
+/// otherwise one token file after the other.
+fn load_tokens(
+    root: &Path,
+    manifest: &Manifest,
+    diags: &mut Vec<Diagnostic>,
+) -> Result<(Arc<TokenSet>, ModeSystem), std::io::Error> {
+    let flat = list_files(&root.join("tokens"), ".tokens.json")?;
+    let listed: Vec<PathBuf> = manifest.tokens.iter().map(|t| root.join(t)).collect();
+    let is_resolver = |p: &PathBuf| p.to_string_lossy().ends_with(RESOLVER_SUFFIX);
+    let resolvers: Vec<PathBuf> = if listed.is_empty() {
+        list_files(&root.join("tokens"), RESOLVER_SUFFIX)?
+    } else {
+        listed.iter().filter(|p| is_resolver(p)).cloned().collect()
+    };
+    if let Some(resolver) = resolvers.first() {
+        let file = rel(root, resolver);
+        let mut error = |message: String| {
+            diags.push(Diagnostic::error("resolver", message).in_file(&file));
+        };
+        if listed.len() > 1 {
+            error(format!(
+                "`tokens` in {MANIFEST_FILE} must list only this file, which names the others"
+            ));
+        } else if resolvers.len() > 1 {
+            error(format!(
+                "a project has one resolver file, but there is also {}",
+                rel(root, &resolvers[1])
+            ));
+        }
+        let group = manifest.breakpoints.as_deref();
+        let group = plain_group(group.unwrap_or(DEFAULT_GROUP));
+        match modes::load(resolver, group) {
+            Ok(loaded) => {
+                for unused in loaded.unused {
+                    diags.push(Diagnostic::warning("resolver", unused).in_file(&file));
+                }
+                let mut system = loaded.system;
+                system.file = Some(file.clone());
+                let from = modes::tidy(root);
+                system.sources = loaded.files.iter().map(|f| rel(&from, f)).collect();
+                for unused in flat
+                    .iter()
+                    .filter(|f| !loaded.files.contains(&modes::tidy(f)))
+                {
+                    diags.push(
+                        Diagnostic::warning(
+                            "token-unlisted",
+                            format!("{file} does not use this file, so its tokens do not exist"),
+                        )
+                        .in_file(rel(root, unused)),
+                    );
+                }
+                return Ok((system.default_tokens(), system));
+            }
+            Err(problems) => problems.into_iter().for_each(error),
+        }
+    }
+    let files = if listed.is_empty() {
+        flat
+    } else {
+        listed.into_iter().filter(|p| !is_resolver(p)).collect()
+    };
+    let mut tokens = TokenSet::default();
+    for file in &files {
+        if let Err(e) = tokens.load_file(file) {
+            diags.push(Diagnostic::error("token-file", e.to_string()).in_file(rel(root, file)));
+        }
+    }
+    Ok((Arc::new(tokens), ModeSystem::default()))
+}
+
 fn list_files(dir: &Path, suffix: &str) -> Result<Vec<PathBuf>, std::io::Error> {
     if !dir.is_dir() {
         return Ok(Vec::new());
@@ -236,7 +305,7 @@ fn list_files(dir: &Path, suffix: &str) -> Result<Vec<PathBuf>, std::io::Error> 
     Ok(files)
 }
 
-fn rel(root: &Path, path: &Path) -> String {
+pub(crate) fn rel(root: &Path, path: &Path) -> String {
     path.strip_prefix(root)
         .unwrap_or(path)
         .to_string_lossy()

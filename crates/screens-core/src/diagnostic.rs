@@ -1,4 +1,4 @@
-use crate::model::Severity;
+use crate::model::{Modes, Severity};
 use serde::Serialize;
 use std::fmt;
 
@@ -17,6 +17,10 @@ pub struct Diagnostic {
     /// The screen breakpoint the problem shows up at, when it is not the base design.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub breakpoint: Option<String>,
+    /// The modes the problem shows up in, by collection, when it is not there
+    /// in all of them.
+    #[serde(skip_serializing_if = "Modes::is_empty")]
+    pub modes: Modes,
 }
 
 impl Diagnostic {
@@ -28,6 +32,7 @@ impl Diagnostic {
             file: None,
             node: None,
             breakpoint: None,
+            modes: Modes::new(),
         }
     }
 
@@ -59,6 +64,11 @@ impl Diagnostic {
         self.breakpoint = Some(breakpoint.into());
         self
     }
+
+    pub fn in_mode(mut self, collection: &str, mode: &str) -> Self {
+        self.modes.insert(collection.into(), mode.into());
+        self
+    }
 }
 
 impl fmt::Display for Diagnostic {
@@ -76,6 +86,14 @@ impl fmt::Display for Diagnostic {
         }
         if let Some(bp) = &self.breakpoint {
             write!(f, " @{bp}")?;
+        }
+        if !self.modes.is_empty() {
+            let modes: Vec<String> = self
+                .modes
+                .iter()
+                .map(|(c, m)| format!("{c}: {m}"))
+                .collect();
+            write!(f, " ({})", modes.join(", "))?;
         }
         write!(f, ": {}", self.message)
     }

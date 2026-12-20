@@ -42,18 +42,24 @@ pub struct Breakpoint {
     pub default: bool,
 }
 
+/// The token group that holds the project's breakpoints.
+pub fn group(project: &Project) -> &str {
+    let group = project.manifest.breakpoints.as_deref();
+    plain_group(group.unwrap_or(DEFAULT_GROUP))
+}
+
+/// A group written as `{breakpoint}` is the same as `breakpoint`.
+pub(crate) fn plain_group(group: &str) -> &str {
+    group
+        .strip_prefix('{')
+        .and_then(|g| g.strip_suffix('}'))
+        .unwrap_or(group)
+}
+
 /// The project's breakpoints, narrowest first, plus problems with their tokens.
 /// A design system with no breakpoint tokens gets [`DEFAULT_BREAKPOINTS`].
 pub fn system_breakpoints(project: &Project) -> (Vec<Breakpoint>, Vec<Diagnostic>) {
-    let group = project
-        .manifest
-        .breakpoints
-        .as_deref()
-        .unwrap_or(DEFAULT_GROUP);
-    let group = group
-        .strip_prefix('{')
-        .and_then(|g| g.strip_suffix('}'))
-        .unwrap_or(group);
+    let group = group(project);
     let prefix = format!("{group}.");
     let mut out = Vec::new();
     let mut diags = Vec::new();
@@ -102,7 +108,7 @@ pub fn system_breakpoints(project: &Project) -> (Vec<Breakpoint>, Vec<Diagnostic
 }
 
 /// A screen as it looks at one breakpoint (or its base design for `None`):
-/// frame size set, overrides applied, `breakpoints` kept as stored.
+/// frame size, modes and overrides applied, `breakpoints` kept as stored.
 #[derive(Clone, Debug)]
 pub struct ScreenAt {
     pub screen: Screen,
@@ -264,6 +270,15 @@ pub fn screen_at(
             }
         }
     }
+    let mut modes = base.modes.clone();
+    for b in &applied {
+        for (collection, mode) in &base.breakpoints[&b.name].modes {
+            match mode {
+                Some(mode) => modes.insert(collection.clone(), mode.clone()),
+                None => modes.remove(collection),
+            };
+        }
+    }
     let Json::Array(items) = tree else {
         unreachable!()
     };
@@ -288,6 +303,7 @@ pub fn screen_at(
     let mut screen = base.clone();
     screen.width = width;
     screen.height = height;
+    screen.modes = modes;
     screen.children = children;
     let diags = diags.into_iter().map(|d| d.in_file(&loaded.path)).collect();
     Ok((

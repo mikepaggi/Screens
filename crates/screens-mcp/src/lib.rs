@@ -30,7 +30,11 @@ Every edit is validated; an edit that adds errors (including accessibility failu
 image labels or unnamed buttons) is rolled back and the errors are returned. Fix them and retry.
 Use screens_render to see your result, and screens_a11y to hear what VoiceOver would read. \
 When asked for screenshots for review or handoff, use screens_export (with `a11y` for accessibility review).
-Breakpoints come from the design system (screens_project lists them). A screen's base design is its narrowest layout; pass `breakpoint` to the read and edit tools to work on a wider one. Edits at a breakpoint are stored as overrides that apply from that breakpoint up (mobile-first, like CSS min-width), so change only what differs there, such as `layout.direction`, `layout.wrap`, sizes, `visible` to show and hide layers, or their order (screens_reorder_node, or `childOrder` on a frame).";
+Breakpoints come from the design system (screens_project lists them). A screen's base design is its narrowest layout; pass `breakpoint` to the read and edit tools to work on a wider one. Edits at a breakpoint are stored as overrides that apply from that breakpoint up (mobile-first, like CSS min-width), so change only what differs there, such as `layout.direction`, `layout.wrap`, sizes, `visible` to show and hide layers, or their order (screens_reorder_node, or `childOrder` on a frame).
+Design systems can have token collections with modes, such as color mode (light, dark) or density (screens_project lists them). \
+Passing `modes` to a read tool only previews them and changes no file. To make a design use a mode, call screens_set_mode: \
+it saves the mode on a screen, frame or instance, and everything inside inherits it. Never swap tokens for raw values to imitate a mode. \
+Edits are checked in every mode the screen can appear in; a problem found only in one carries its `modes`.";
 
 pub struct Server {
     session: Session,
@@ -57,17 +61,18 @@ pub fn tools() -> Vec<Json> {
     let force = json!({ "type": "boolean", "description": "Keep the edit even if it adds validation errors. Avoid unless the user asked." });
     let bp = json!({ "type": "string", "description": "Breakpoint name from screens_project (e.g. `md`). Omit for the base design." });
     let bp_edit = json!({ "type": "string", "description": "Breakpoint name from screens_project. The change applies from this breakpoint up and leaves narrower layouts alone; the breakpoint is added to the screen if needed. Omit to edit the base design, which every breakpoint inherits." });
+    let modes = json!({ "type": "object", "additionalProperties": { "type": "string" }, "description": "Preview token modes, by collection from screens_project, e.g. {\"color-mode\": \"dark\"}. Replaces the modes the screen uses, for this reply only, and changes no file; frames that set their own mode keep it. Omit to see the modes the screen is set to." });
     vec![
         tool(
             "screens_project",
-            "Overview of the project: the design system's breakpoints, screens and the breakpoints each one uses, components with their typed props and code bindings (React, SwiftUI...). Start here.",
+            "Overview of the project: the design system's breakpoints and token collections with their modes, screens and the breakpoints each one uses, components with their typed props and code bindings (React, SwiftUI...). Start here.",
             json!({}),
             &[],
             true,
         ),
         tool(
             "screens_selection",
-            "What the designer is looking at in the Screens app right now: the open screen, the breakpoint shown (null for the base design) and the selected layers, each with its absolute frame after auto layout (`rect`), its parent and its stored JSON at that breakpoint (`node`). Call it first when a request says \"this\", \"here\" or \"the selected...\". Returns `running: false` when no app window has this project open. With several windows open, the one used last is described and the rest are listed in `otherWindows`.",
+            "What the designer is looking at in the Screens app right now: the open screen, the breakpoint shown (null for the base design), any token modes being previewed (`previewModes`, which no file has; left out when none are) and the selected layers, each with its absolute frame after auto layout (`rect`), its parent and its stored JSON at that breakpoint (`node`). Call it first when a request says \"this\", \"here\" or \"the selected...\". Returns `running: false` when no app window has this project open. With several windows open, the one used last is described and the rest are listed in `otherWindows`.",
             json!({}),
             &[],
             true,
@@ -82,7 +87,7 @@ pub fn tools() -> Vec<Json> {
         tool(
             "screens_inspect_screen",
             "A screen fully resolved, at its base design or a breakpoint: absolute positions and sizes after auto layout, token values, expanded component instances, and the document with that breakpoint's overrides applied. Use it to check layout or to generate code.",
-            json!({ "screen": screen, "breakpoint": bp }),
+            json!({ "screen": screen, "breakpoint": bp, "modes": modes }),
             &["screen"],
             true,
         ),
@@ -95,8 +100,8 @@ pub fn tools() -> Vec<Json> {
         ),
         tool(
             "screens_tokens",
-            "Every design token with its type and resolved value. Use token references like `{color.text.primary}` in documents.",
-            json!({}),
+            "Every design token with its type and resolved value. Use token references like `{color.text.primary}` in documents. Values are those of each collection's default mode unless `modes` says otherwise; a token that modes change lists them in its own `modes`.",
+            json!({ "modes": modes }),
             &[],
             true,
         ),
@@ -110,14 +115,14 @@ pub fn tools() -> Vec<Json> {
         tool(
             "screens_a11y",
             "What a screen reader announces on a screen, in reading order, plus accessibility problems (contrast, labels, target sizes, headings).",
-            json!({ "screen": screen, "breakpoint": bp }),
+            json!({ "screen": screen, "breakpoint": bp, "modes": modes }),
             &["screen"],
             true,
         ),
         tool(
             "screens_render",
             "Render a screen to a PNG image so you can see it.",
-            json!({ "screen": screen, "breakpoint": bp, "scale": { "type": "number", "description": "Pixel density, default 1", "minimum": 0.25, "maximum": 3 } }),
+            json!({ "screen": screen, "breakpoint": bp, "modes": modes, "scale": { "type": "number", "description": "Pixel density, default 1", "minimum": 0.25, "maximum": 3 } }),
             &["screen"],
             true,
         ),
@@ -139,6 +144,20 @@ pub fn tools() -> Vec<Json> {
             "Set one field of a node, e.g. `fill`, `text`, `width` (number, `hug` or `fill`), `layout.gap`, `layout.wrap` (true lets children flow onto new lines), `style.color`, `a11y.label`. Dotted paths set nested fields; null removes the field (at a breakpoint, null removes the override so the field is inherited again). With `breakpoint`, `childOrder` on a frame sets the order of its children from there up, as a list of their ids.",
             json!({ "screen": screen, "node": node, "field": { "type": "string" }, "value": { "description": "Any JSON value, or null to remove" }, "breakpoint": bp_edit, "force": force }),
             &["screen", "node", "field", "value"],
+            false,
+        ),
+        tool(
+            "screens_set_mode",
+            "Save which mode of a token collection a design uses, e.g. `color-mode` as `dark`, on a whole screen, or on a frame or instance and everything in it. The nearest setting wins; without one, the collection's default applies. To only look at a mode, pass `modes` to screens_render or screens_inspect_screen instead.",
+            json!({
+                "screen": screen,
+                "node": { "type": "string", "description": "Frame or instance to set it on; omit for the whole screen" },
+                "collection": { "type": "string", "description": "Collection name from screens_project" },
+                "mode": { "type": ["string", "null"], "description": "One of the collection's modes, or null to remove the setting and inherit again" },
+                "breakpoint": bp_edit,
+                "force": force
+            }),
+            &["screen", "collection", "mode"],
             false,
         ),
         tool(
@@ -426,6 +445,7 @@ impl Server {
             "screens_render" => "render",
             "screens_export" => "export",
             "screens_set" => "set",
+            "screens_set_mode" => "set_mode",
             "screens_move" => "move",
             "screens_add_node" => "add_node",
             "screens_remove_node" => "remove_node",

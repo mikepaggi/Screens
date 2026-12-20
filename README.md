@@ -38,6 +38,7 @@ screens -C demo.screens render home       # writes home.png at 2x
 screens -C demo.screens inspect home      # fully resolved JSON for agents
 screens -C demo.screens breakpoints       # the design system's breakpoints
 screens -C demo.screens render home -b lg # a screen at a breakpoint
+screens -C demo.screens render home -m color-mode=dark # in a token mode
 screens -C demo.screens export --a11y     # every screen and breakpoint, with
                                           # reading-order review images
 screens -C demo.screens tokens import ~/Downloads/figma-variables.tokens.json
@@ -89,6 +90,11 @@ apps/mac/build.sh run path/to/my.screens
   and Cmd-[) leaves narrower layouts as they were. Control-Cmd-[ and ] step narrower and wider.
   Show All (Option-Cmd-B) lays the base design and every breakpoint side by
   side; click a frame to edit it.
+- Token modes, such as light and dark: the eye menu beside the breakpoints
+  (View > Preview Mode, or Control-Cmd-M for the next one) shows the canvas in
+  another mode without changing a file. Modes in the inspector sets the one a
+  screen, frame or instance uses, and saves it. Problems that only show up in one
+  mode are listed with its name.
 - Click to select, drag to move, scroll to pan, pinch or Cmd-scroll to zoom.
 - Keyboard: Tab / Shift-Tab move through layers in reading order, arrows
   nudge by 1pt (Shift: 10pt), Escape deselects, Cmd-0 fits the screen,

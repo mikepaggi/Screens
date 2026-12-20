@@ -85,3 +85,18 @@ fn sharing_state_keeps_a_preview() {
     let r = app.app_state_reply();
     assert_eq!(r["selection"][0]["node"]["text"], "Draft");
 }
+
+#[test]
+fn agents_see_the_modes_a_window_previews() {
+    let state = tempfile::tempdir().unwrap();
+    let mut app = session(state.path());
+    app.handle(
+        &json!({ "cmd": "publish_state", "screen": "home", "selection": [], "active": true }),
+    );
+    assert!(app.app_state_reply().get("previewModes").is_none());
+    let modes = json!({ "color-mode": "dark" });
+    app.handle(
+        &json!({ "cmd": "publish_state", "screen": "home", "selection": [], "modes": modes }),
+    );
+    assert_eq!(app.app_state_reply()["previewModes"], modes);
+}

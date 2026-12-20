@@ -25,6 +25,12 @@ fn copy_dir(from: &Path, to: &Path) {
     }
 }
 
+/// A screen shown in light only. Values that aren't tokens are the same in
+/// dark mode, where they would fail too.
+fn light_only(doc: &mut Value) {
+    doc["modes"] = json!({ "color-mode": "light" });
+}
+
 /// A copy of the starter project whose home screen is edited by `edit`.
 fn starter_with(edit: impl FnOnce(&mut Value)) -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::tempdir().unwrap();
@@ -224,6 +230,7 @@ fn low_contrast_text_is_an_error() {
 fn contrast_accounts_for_the_shape_behind_text() {
     // Light text is fine on the accent-colored button but fails on the white page.
     let (_d, root) = starter_with(|doc| {
+        light_only(doc);
         child(doc, "title")["style"]["color"] = json!("{color.text.onAccent}");
     });
     let diags = validate_screen(&Project::open(&root).unwrap(), "home");
@@ -241,6 +248,7 @@ fn contrast_checks_raw_colors_in_modern_formats() {
         ("hsl(0 0% 20%)", false),
     ] {
         let (_d, root) = starter_with(|doc| {
+            light_only(doc);
             child(doc, "title")["style"]["color"] = json!(color);
         });
         let diags = validate_screen(&Project::open(&root).unwrap(), "home");
@@ -597,6 +605,7 @@ fn screens_follow_the_manifest_order_then_file_names() {
 fn promote_to_token_turns_a_raw_value_into_a_token() {
     use screens_core::edit::promote_to_token;
     let (_dir, root) = starter_with(|doc| {
+        light_only(doc);
         let card = child(doc, "card");
         card["fill"] = json!("oklch(0.97 0.01 250)");
         card["radius"] = json!(12);
