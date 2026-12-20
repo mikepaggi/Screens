@@ -568,8 +568,9 @@ pub fn check(project: &Project) -> Vec<Diagnostic> {
     };
     let group = breakpoints::group(project);
 
-    // The type each token has where it is first defined.
+    // The type and scopes each token has where it is first defined.
     let mut kinds: HashMap<&str, &str> = HashMap::new();
+    let mut scopes: HashMap<&str, Option<&Vec<String>>> = HashMap::new();
     for layer in &system.layers {
         let sets: Vec<(Option<(&Collection, &str)>, &TokenSet)> = match layer {
             Layer::Set(s) => vec![(None, s)],
@@ -585,6 +586,22 @@ pub fn check(project: &Project) -> Vec<Diagnostic> {
         };
         for (mode, set) in sets {
             for (path, token) in &set.tokens {
+                let first = *scopes.entry(path).or_insert(token.scopes.as_ref());
+                if let Some((c, m)) = mode
+                    && token.scopes.is_some()
+                    && first != token.scopes.as_ref()
+                {
+                    let had =
+                        first.map_or("no scopes".to_owned(), |s| format!("[{}]", s.join(", ")));
+                    diags.push(
+                        Diagnostic::warning(
+                            "mode-scope",
+                            format!("token `{path}` keeps {had}: a mode can't change its scopes"),
+                        )
+                        .in_file(rel(&token.file))
+                        .in_mode(&c.name, m),
+                    );
+                }
                 let Some(kind) = token.kind.as_deref() else {
                     continue;
                 };

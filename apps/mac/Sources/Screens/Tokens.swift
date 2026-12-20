@@ -6,12 +6,15 @@ struct TokenGroup: Identifiable {
     let tokens: [TokenInfo]
     var id: String { name }
 
-    /// Groups in path order, with groups matching `preferred` first.
-    static func make(_ tokens: [TokenInfo], preferred: [String] = []) -> [TokenGroup] {
+    /// Groups in path order. With `scopedFirst`, groups holding tokens their
+    /// file scopes (to the field a picker is for) come before unscoped ones;
+    /// group names never decide it.
+    static func make(_ tokens: [TokenInfo], scopedFirst: Bool = false) -> [TokenGroup] {
         let groups = Dictionary(grouping: tokens, by: \.group)
             .map { TokenGroup(name: $0.key, tokens: $0.value.sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }) }
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-        let first = groups.filter { g in preferred.contains { g.name.localizedCaseInsensitiveContains($0) } }
+        guard scopedFirst else { return groups }
+        let first = groups.filter { g in g.tokens.contains { $0.scopes != nil } }
         return first + groups.filter { g in !first.contains { $0.id == g.id } }
     }
 }
@@ -99,9 +102,10 @@ struct SearchField: View {
 /// under strict tokens); without one, the raw value editor leads.
 struct TokenPicker: View {
     let title: String
+    /// The field being set, such as `radius`: the core says which tokens are
+    /// meant for it (their scopes).
+    let field: String
     let type: String
-    /// Token groups to list first, such as `radius`.
-    var preferred: [String] = []
     let current: JSONValue?
     let tokens: [TokenInfo]
     /// Shows a token on the canvas while the pointer is over it in the list;
@@ -124,6 +128,8 @@ struct TokenPicker: View {
 
     @State private var open = false
     @State private var query = ""
+    /// Also list tokens of this type that are scoped to other fields.
+    @State private var showOther = false
     @AppStorage("colorFormat") private var format: ColorFormat = .authored
     @State private var previewing = false
     /// A raw value being typed is showing on the canvas; it stays when the
@@ -146,6 +152,9 @@ struct TokenPicker: View {
     private var isRaw: Bool { current != nil && current?.string?.hasPrefix("{") != true }
     /// Whether the design system has tokens for this field at all.
     private var hasTokens: Bool { tokens.contains { $0.type == type } }
+    /// Tokens of this type that are scoped to other fields.
+    private var other: [TokenInfo] { tokens.filter { $0.type == type && !$0.fields.contains(field) } }
+    private var outOfScope: Bool { selected.map { !$0.fields.contains(field) } ?? false }
     private var rawColor: Color? {
         guard isRaw, type == "color", let s = current?.string else { return nil }
         return Color(hex: s) ?? cssColor?(s)
@@ -165,19 +174,25 @@ struct TokenPicker: View {
                     if isRaw && hasTokens {
                         Image(systemName: "exclamationmark.triangle").help("Not a design token")
                     }
+                    if outOfScope {
+                        Image(systemName: "exclamationmark.triangle").help("This token is meant for other fields")
+                    }
                     Image(systemName: "chevron.up.chevron.down").font(.caption2).foregroundStyle(.secondary)
                 }
             }
             .help(valueText)
             .accessibilityLabel(title)
             .accessibilityValue(isRaw ? "\(valueText), raw value"
+                : outOfScope ? "\(valueText), meant for other fields"
                 : selected?.isWideGamut == true ? "\(valueText), outside sRGB" : valueText)
             .popover(isPresented: $open, arrowEdge: .leading) { list }
         }
     }
 
     private var list: some View {
-        let matching = tokens.filter { $0.type == type && (query.isEmpty || $0.path.localizedCaseInsensitiveContains(query)) }
+        let found = { (t: TokenInfo) in query.isEmpty || t.path.localizedCaseInsensitiveContains(query) }
+        let matching = tokens.filter { $0.fields.contains(field) && found($0) } + (showOther ? other.filter(found) : [])
+        let hiddenMatches = showOther ? 0 : other.filter(found).count
         return VStack(spacing: 0) {
             HStack(spacing: 8) {
                 SearchField(prompt: "Filter tokens", text: $query)
@@ -201,7 +216,7 @@ struct TokenPicker: View {
                     if current != nil {
                         row(selected: false, reference: nil) { pick(nil) } label: { Text("None") }
                     }
-                    ForEach(TokenGroup.make(matching, preferred: preferred)) { group in
+                    ForEach(TokenGroup.make(matching, scopedFirst: true)) { group in
                         Text(group.name).font(.caption).foregroundStyle(.secondary)
                             .padding(.horizontal, 8).padding(.top, 8)
                             .accessibilityAddTraits(.isHeader)
@@ -212,8 +227,18 @@ struct TokenPicker: View {
                         }
                     }
                     if matching.isEmpty {
-                        Text(hasTokens ? "No matching tokens" : "No \(type) tokens in this project")
+                        Text(!hasTokens ? "No \(type) tokens in this project"
+                             : query.isEmpty ? "No tokens are meant for \(title.lowercased())" : "No matching tokens")
                             .foregroundStyle(.secondary).padding(8)
+                    }
+                    if hiddenMatches > 0 {
+                        Button(hiddenMatches == 1 ? "Show 1 Token Meant for Other Fields"
+                                                  : "Show \(hiddenMatches) Tokens Meant for Other Fields") {
+                            showOther = true
+                        }
+                        .buttonStyle(.link)
+                        .help("Their scopes in the token file leave out \(title.lowercased())")
+                        .padding(8)
                     }
                 }
                 .padding(.horizontal, 8)
@@ -236,6 +261,7 @@ struct TokenPicker: View {
         .onHover { inside in if !inside { endPreview() } }
         .onDisappear {
             query = ""
+            showOther = false
             liveColor = nil
             if typing {
                 typing = false
@@ -271,8 +297,8 @@ struct TokenPicker: View {
     /// A name for a new token: in the first group the list shows for this
     /// field (such as `color.surface`), else under the type.
     private var suggestedToken: String {
-        let groups = TokenGroup.make(tokens.filter { $0.type == type }, preferred: preferred)
-        let group = groups.first?.name ?? (type == "color" ? "color" : preferred.first ?? "size")
+        let groups = TokenGroup.make(tokens.filter { $0.fields.contains(field) }, scopedFirst: true)
+        let group = groups.first?.name ?? (type == "color" ? "color" : "size")
         let base = group.isEmpty ? type : group
         var name = "\(base).new"
         var n = 2

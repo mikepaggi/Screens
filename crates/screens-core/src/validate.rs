@@ -23,6 +23,7 @@ pub fn validate_project_with(project: &Project, measurer: &dyn TextMeasurer) -> 
     let mut diags = project.load_diagnostics.clone();
     diags.extend(validate_manifest(project));
     diags.extend(modes::check(project));
+    diags.extend(check_scopes(project));
     for id in project.components.keys() {
         diags.extend(validate_component(project, id));
     }
@@ -66,6 +67,30 @@ pub fn validate_manifest(project: &Project) -> Vec<Diagnostic> {
         );
     }
     diags
+}
+
+/// Scope names no field uses: a typo there hides a token from every picker.
+fn check_scopes(project: &Project) -> Vec<Diagnostic> {
+    let root = modes::tidy(&project.root);
+    let known: Vec<&str> = crate::tokens::SCOPES.iter().map(|s| s.name).collect();
+    project
+        .tokens
+        .tokens
+        .values()
+        .flat_map(|t| t.scopes.iter().flatten().map(move |s| (t, s)))
+        .filter(|(_, s)| !known.contains(&s.as_str()))
+        .map(|(t, s)| {
+            Diagnostic::warning(
+                "token-scope",
+                format!(
+                    "token `{}` has the unknown scope `{s}`; scopes are {}",
+                    t.path,
+                    known.join(", ")
+                ),
+            )
+            .in_file(crate::project::rel(&root, &t.file))
+        })
+        .collect()
 }
 
 pub fn validate_screen(project: &Project, screen_id: &str) -> Vec<Diagnostic> {

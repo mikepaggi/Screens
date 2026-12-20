@@ -288,6 +288,45 @@ mod tests {
     }
 
     #[test]
+    fn tokens_for_a_field_follow_their_scopes() {
+        let dir = starter_copy();
+        let h = open(dir.path());
+        let r = call(h, serde_json::json!({ "cmd": "tokens", "field": "radius" }));
+        let paths: Vec<&str> = r["tokens"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["path"].as_str().unwrap())
+            .collect();
+        assert_eq!(paths, ["radius.full", "radius.md", "radius.sm"], "{r}");
+        let all = call(h, serde_json::json!({ "cmd": "tokens" }));
+        let row = |path: &str| {
+            all["tokens"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|t| t["path"] == path)
+                .unwrap()
+                .clone()
+        };
+        assert_eq!(
+            row("space.md")["fields"],
+            serde_json::json!(["layout.gap", "layout.padding"])
+        );
+        assert_eq!(
+            row("space.md")["scopes"],
+            serde_json::json!(["gap", "padding"])
+        );
+        // Primitives are alias targets only.
+        assert_eq!(row("color.blue.600")["fields"], serde_json::json!([]));
+        // Unscoped tokens fit every field of their type; untyped ones none.
+        assert!(row("typography.body").get("scopes").is_none());
+        let bad = call(h, serde_json::json!({ "cmd": "tokens", "field": "x" }));
+        assert_eq!(bad["ok"], false, "{bad}");
+        unsafe { screens_close(h) };
+    }
+
+    #[test]
     fn create_component_is_one_undo_step() {
         let dir = starter_copy();
         let h = open(dir.path());

@@ -194,13 +194,17 @@ Moves a screen to `index` (0 is first) in the project's screen order, saved as
 
 JSON: `{"screens": [ids in order]}`.
 
-### `tokens list [-m <collection>=<mode>]`
+### `tokens list [-m <collection>=<mode>] [--field <field>]`
 
 Lists every token with its type and resolved value, in the default modes
-unless `-m` says otherwise, and the collections it varies by.
+unless `-m` says otherwise, and the collections it varies by. With `--field`
+(such as `radius` or `layout.gap`), lists only the tokens meant for that
+field by their [scopes](../spec/format-v0.md#scopes), those scoped to it
+first; a field that takes no scoped tokens is an error.
 
-JSON: an array of `{"path", "type", "value", "description", "modes"?}`.
-`modes` lists, by collection, the modes that change the token.
+JSON: an array of `{"path", "type", "value", "description", "scopes"?, "modes"?}`.
+`scopes` is what the token file gives, when it gives any. `modes` lists, by
+collection, the modes that change the token.
 
 ### `tokens import <file>`
 
@@ -212,6 +216,9 @@ Imports a design system's tokens into `tokens/<name>.tokens.json`:
   converted to DTCG: `--color-brand-primary: #0055ff;` becomes the token
   `color.brand.primary`. Properties that can't be converted are listed as
   skipped.
+- Scopes the source already states become [Screens scopes](../spec/format-v0.md#scopes):
+  Figma variable scopes, and Tailwind `@theme` namespaces such as
+  `--radius-*` and `--spacing-*`.
 
 In a project with [collections](../spec/format-v0.md#collections-and-modes),
 the file is also added to the resolver file, in the last set before the first

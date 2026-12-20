@@ -46,7 +46,7 @@ when the others (or git) change it.
 | --- | --- |
 | `model` | The on-disk document types (manifest, screen, node, component). Field order is the order keys are written. |
 | `project` | Loads a project folder, saves files in canonical form. |
-| `tokens` | W3C DTCG tokens: groups, `$type` inheritance, `{alias}` references. |
+| `tokens` | W3C DTCG tokens: groups, `$type` inheritance, `{alias}` references, and scopes (which fields a token is meant for, from Screens' `$extensions` key). |
 | `modes` | Token collections and modes, read from a DTCG resolver file: merges the token layers of one combination of modes, and checks them. |
 | `import` | Imports DTCG files (Figma variables, Tokens Studio, Style Dictionary) and CSS custom properties. |
 | `breakpoints` | Reads breakpoints from the design system's tokens and cascades a screen's per-breakpoint overrides and layer order onto its base design. |

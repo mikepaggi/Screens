@@ -25,7 +25,7 @@ commands are in
 | --- | --- | --- |
 | `project` | | Name, breakpoints, token collections, screens, components, canvas background |
 | `screen` | | Everything the canvas needs for one screen: resolved tree, document, overrides, reading order, diagnostics |
-| `document`, `component`, `tokens`, `breakpoints` | | Stored documents and token values |
+| `document`, `component`, `tokens`, `breakpoints` | | Stored documents and token values. Each token row lists the `fields` it is meant for and its `scopes`, if its file gives any; `tokens` with `field` returns only the tokens meant for that field |
 | `validate`, `a11y` | | Diagnostics and reading order |
 | `hit` | | The node at a point |
 | `board` | | Where each breakpoint's frame sits when all are shown side by side |

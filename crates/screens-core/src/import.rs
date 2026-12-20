@@ -1,11 +1,13 @@
 //! Importing an existing design system's tokens into a project.
 //! DTCG JSON (Figma variables, Tokens Studio, Style Dictionary exports) is used
-//! as-is; CSS custom properties are converted.
+//! as-is; CSS custom properties are converted. Scopes the source states in its
+//! own way (Figma variable scopes, Tailwind's theme namespaces) are written as
+//! Screens scopes, so the file says what they are for instead of its names.
 
 use crate::color::Color;
 use crate::colorspace::{ColorSpace, SpaceColor};
 use crate::project::{Project, rel, to_canonical_json};
-use crate::tokens::TokenSet;
+use crate::tokens::{SCOPES, SCOPES_KEY, TokenSet};
 use serde_json::{Map, Value as Json, json};
 use std::path::{Path, PathBuf};
 
@@ -39,10 +41,15 @@ pub fn import_tokens(src: &Path, project_root: &Path) -> Result<ImportReport, Im
         .trim_end_matches(".tokens")
         .trim_end_matches(".css");
     let (doc, skipped) = if name.ends_with(".css") {
-        css_to_dtcg(&text)
+        let (mut doc, skipped) = css_to_dtcg(&text);
+        if text.contains("@theme") {
+            tailwind_scopes(&mut doc);
+        }
+        (doc, skipped)
     } else {
-        let doc: Json = serde_json::from_str(&text)
+        let mut doc: Json = serde_json::from_str(&text)
             .map_err(|e| ImportError::Invalid(format!("{name}: {e}")))?;
+        figma_scopes(&mut doc);
         (doc, Vec::new())
     };
     let mut set = TokenSet::default();
@@ -106,6 +113,94 @@ fn list_in_resolver(root: &Path, file: &Path) -> Result<Option<PathBuf>, ImportE
     sources.push(json!({ "$ref": reference }));
     std::fs::write(&path, to_canonical_json(&doc))?;
     Ok(Some(path))
+}
+
+/// Adds Screens scopes to every token that has Figma variable scopes and no
+/// Screens scopes yet. Figma's own data stays, as DTCG requires. Exports put
+/// it under `com.figma.scopes` or `com.figma` → `scopes`.
+pub fn figma_scopes(doc: &mut Json) {
+    let Json::Object(obj) = doc else { return };
+    if obj.contains_key("$value") {
+        let ext = obj.get("$extensions");
+        if ext.and_then(|e| e.get(SCOPES_KEY)).is_some() {
+            return;
+        }
+        let figma = ext
+            .and_then(|e| {
+                e.get("com.figma.scopes")
+                    .or_else(|| e.get("com.figma")?.get("scopes"))
+            })
+            .and_then(Json::as_array);
+        let Some(figma) = figma else { return };
+        let figma: Vec<&str> = figma.iter().filter_map(Json::as_str).collect();
+        if figma.contains(&"ALL_SCOPES") {
+            return;
+        }
+        let ours: Vec<&str> = SCOPES
+            .iter()
+            .filter(|s| s.figma.iter().any(|f| figma.contains(f)))
+            .map(|s| s.name)
+            .collect();
+        if let Some(Json::Object(ext)) = obj.get_mut("$extensions") {
+            ext.insert(SCOPES_KEY.into(), json!(ours));
+        }
+        return;
+    }
+    for (key, child) in obj.iter_mut() {
+        if !key.starts_with('$') {
+            figma_scopes(child);
+        }
+    }
+}
+
+/// Tailwind v4 theme namespaces, and the scopes their tokens are for.
+/// Colors (`--color-*`) suit every color field, so they need none.
+const TAILWIND: &[(&str, &[&str])] = &[
+    ("spacing", &["gap", "padding", "size"]),
+    ("radius", &["radius"]),
+    ("container", &["size"]),
+    ("text", &["fontSize"]),
+    ("leading", &["lineHeight"]),
+    ("breakpoint", &[]),
+];
+
+/// Scopes a Tailwind `@theme`'s groups by namespace. A group whose tokens
+/// don't all have the namespace's type is left alone: `--text-*` could be
+/// colors in a theme of someone's own.
+pub fn tailwind_scopes(doc: &mut Json) {
+    fn kinds(v: &Json, out: &mut Vec<String>) {
+        match v.get("$value") {
+            Some(_) => out.push(
+                v.get("$type")
+                    .and_then(Json::as_str)
+                    .unwrap_or("")
+                    .to_owned(),
+            ),
+            None => v
+                .as_object()
+                .into_iter()
+                .flatten()
+                .for_each(|(_, c)| kinds(c, out)),
+        }
+    }
+    let Json::Object(root) = doc else { return };
+    for (namespace, scopes) in TAILWIND {
+        let Some(Json::Object(group)) = root.get_mut(*namespace) else {
+            continue;
+        };
+        let expected: Vec<&str> = SCOPES
+            .iter()
+            .filter(|s| scopes.contains(&s.name))
+            .map(|s| s.kind)
+            .chain((*namespace == "breakpoint").then_some("dimension"))
+            .collect();
+        let mut found = Vec::new();
+        kinds(&Json::Object(group.clone()), &mut found);
+        if found.iter().any(|k| !expected.contains(&k.as_str())) {
+            continue;
+        }
+        group.insert("$extensions".into(), json!({ SCOPES_KEY: scopes }));
+    }
 }
 
 /// `--color-brand-primary: #0055ff;` becomes `color.brand.primary`.
@@ -257,6 +352,55 @@ mod tests {
                 .unwrap()
                 .in_gamut(ColorSpace::Srgb)
         );
+    }
+
+    #[test]
+    fn figma_scopes_become_screens_scopes() {
+        let mut doc = json!({
+            "radius": { "$type": "dimension", "md": { "$value": { "value": 8, "unit": "px" },
+                "$extensions": { "com.figma.scopes": ["CORNER_RADIUS"] } } },
+            "gap": { "$type": "dimension", "md": { "$value": { "value": 8, "unit": "px" },
+                "$extensions": { "com.figma": { "scopes": ["GAP"], "variableId": "v1" } } } },
+            "any": { "$type": "color", "$value": "#000000",
+                "$extensions": { "com.figma.scopes": ["ALL_SCOPES"] } },
+            "hidden": { "$type": "color", "$value": "#000000",
+                "$extensions": { "com.figma.scopes": [] } },
+            "own": { "$type": "color", "$value": "#000000",
+                "$extensions": { "com.figma.scopes": ["TEXT_FILL"], SCOPES_KEY: ["fill"] } }
+        });
+        figma_scopes(&mut doc);
+        let mut set = TokenSet::default();
+        set.add_document(&doc, Path::new("figma.tokens.json"))
+            .unwrap();
+        let scopes = |p: &str| set.get(p).unwrap().scopes.clone();
+        assert_eq!(scopes("radius.md"), Some(vec!["radius".into()]));
+        assert_eq!(scopes("gap.md"), Some(vec!["gap".into(), "padding".into()]));
+        assert_eq!(scopes("any"), None);
+        assert_eq!(scopes("hidden"), Some(vec![]));
+        assert_eq!(scopes("own"), Some(vec!["fill".into()]));
+        // Figma's own data is kept.
+        assert_eq!(
+            doc["gap"]["md"]["$extensions"]["com.figma"]["variableId"],
+            "v1"
+        );
+    }
+
+    #[test]
+    fn tailwind_namespaces_become_scopes() {
+        let (mut doc, _) = css_to_dtcg(
+            "@theme { --radius-md: 0.375rem; --spacing-4: 1rem; --color-red-500: #f00; --text-brand: #00f; }",
+        );
+        tailwind_scopes(&mut doc);
+        let mut set = TokenSet::default();
+        set.add_document(&doc, Path::new("tw.css")).unwrap();
+        assert_eq!(set.fields_for("radius.md"), ["radius"]);
+        assert_eq!(
+            set.fields_for("spacing.4"),
+            ["layout.gap", "layout.padding", "width", "height"]
+        );
+        assert_eq!(set.get("color.red.500").unwrap().scopes, None);
+        // Colors under `text` aren't font sizes.
+        assert_eq!(set.get("text.brand").unwrap().scopes, None);
     }
 
     #[test]

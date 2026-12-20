@@ -85,6 +85,37 @@ fn imports_css_tokens() {
 }
 
 #[test]
+fn lists_tokens_for_a_field() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("demo.screens");
+    let p = project.to_str().unwrap();
+    assert!(screens().args(["init", p]).status().unwrap().success());
+    let out = screens()
+        .args(["-C", p, "--json", "tokens", "list", "--field", "radius"])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let rows: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let paths: Vec<&str> = rows
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["path"].as_str().unwrap())
+        .collect();
+    assert_eq!(paths, ["radius.full", "radius.md", "radius.sm"]);
+    assert_eq!(rows[0]["scopes"], serde_json::json!(["radius"]));
+    let bad = screens()
+        .args(["-C", p, "tokens", "list", "--field", "x"])
+        .output()
+        .unwrap();
+    assert!(!bad.status.success());
+}
+
+#[test]
 fn schema_is_json() {
     let out = screens().args(["schema", "screen"]).output().unwrap();
     let schema: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();

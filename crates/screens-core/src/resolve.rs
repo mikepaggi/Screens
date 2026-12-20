@@ -219,8 +219,29 @@ impl Ctx<'_> {
         }
     }
 
+    /// Warns when a token's scopes leave out the field it is used in.
+    fn check_scope(&mut self, node: &str, field: &str, path: &str) {
+        let Some(token) = self.tokens(node).get(path) else {
+            return;
+        };
+        if token.fits(field) {
+            return;
+        }
+        let scope = crate::tokens::field_scope(field).map_or("", |s| s.name);
+        let allowed = match token.scopes.as_deref().unwrap_or_default() {
+            [] => "no field".to_owned(),
+            list => list.join(", "),
+        };
+        let d = Diagnostic::warning(
+            "token-scope",
+            format!("`{field}` uses `{path}`, which is scoped to {allowed}, not {scope}"),
+        );
+        self.push(d, node);
+    }
+
     fn color(&mut self, v: &ColorValue, node: &str, field: &str) -> Color {
         if let Some(path) = token_ref(&v.0) {
+            self.check_scope(node, field, path);
             match self.tokens(node).color(path) {
                 Ok(c) => c,
                 Err(e) => {
@@ -257,6 +278,7 @@ impl Ctx<'_> {
             }
             NumValue::Ref(s) => match token_ref(s) {
                 Some(path) => {
+                    self.check_scope(node, field, path);
                     let r = if field.ends_with("fontWeight") || field.ends_with("lineHeight") {
                         self.tokens(node).number(path)
                     } else {

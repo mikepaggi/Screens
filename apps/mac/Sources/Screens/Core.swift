@@ -292,12 +292,16 @@ struct TokenInfo: Decodable, Identifiable, Hashable {
     let points: Double?
     /// Formats and gamut for colors.
     let color: ColorInfo?
+    /// The fields the core offers the token for, such as `radius`.
+    let fields: [String]
+    /// The scopes its file gives it; `nil` when it has none.
+    let scopes: [String]?
 
     var id: String { path }
     var reference: String { "{\(path)}" }
     var group: String { path.split(separator: ".").dropLast().joined(separator: ".") }
 
-    private enum Keys: String, CodingKey { case path, type, value, color }
+    private enum Keys: String, CodingKey { case path, type, value, color, fields, scopes }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Keys.self)
         path = try c.decode(String.self, forKey: .path)
@@ -306,6 +310,8 @@ struct TokenInfo: Decodable, Identifiable, Hashable {
         hex = value?.string
         points = value?.number
         color = try c.decodeIfPresent(ColorInfo.self, forKey: .color)
+        fields = try c.decodeIfPresent([String].self, forKey: .fields) ?? []
+        scopes = try c.decodeIfPresent([String].self, forKey: .scopes)
     }
 
     /// What the token resolves to, for showing beside its name.

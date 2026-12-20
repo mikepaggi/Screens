@@ -1418,11 +1418,31 @@ impl Session {
             }
             // Values are those in `modes`, or else each collection's default.
             // A row's own `modes` are the ones that change the token.
+            // With `field`, only the tokens a picker for that field offers,
+            // those scoped to it first. Each row's `fields` lists where it is
+            // offered, and `scopes` what its file says, when it says.
             "tokens" => {
                 let t = self.project.tokens_in(&modes?);
-                let rows: Vec<Json> = t
-                    .tokens
-                    .keys()
+                let paths: Vec<&String> = match req.get("field").and_then(Json::as_str) {
+                    None => t.tokens.keys().collect(),
+                    Some(field) => t
+                        .for_field(field)
+                        .ok_or_else(|| {
+                            let fields: Vec<&str> = screens_core::tokens::SCOPES
+                                .iter()
+                                .flat_map(|s| s.fields.iter().copied())
+                                .collect();
+                            format!(
+                                "`{field}` takes no scoped tokens; fields are {}",
+                                fields.join(", ")
+                            )
+                        })?
+                        .into_iter()
+                        .map(|token| &token.path)
+                        .collect(),
+                };
+                let rows: Vec<Json> = paths
+                    .into_iter()
                     .map(|path| {
                         let kind = t.kind_of(path).ok().flatten();
                         let color = match kind.as_deref() {
@@ -1434,7 +1454,11 @@ impl Session {
                             Some("dimension") => t.dimension(path).ok().map(|v| json!(v)),
                             _ => None,
                         };
-                        let mut row = json!({ "path": path, "type": kind, "value": value });
+                        let mut row = json!({ "path": path, "type": kind, "value": value,
+                            "fields": t.fields_for(path) });
+                        if let Some(scopes) = t.get(path).and_then(|t| t.scopes.as_ref()) {
+                            row["scopes"] = json!(scopes);
+                        }
                         if let Some(c) = &color {
                             row["color"] = color_info(c);
                         }
