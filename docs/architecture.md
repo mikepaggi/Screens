@@ -120,6 +120,10 @@ commands are in
 | `parse_color` | no | A CSS color (`css`) as the sRGB `hex` the canvas draws |
 | `undo`, `redo` | yes | Step through this session's edits |
 | `reload_if_changed` | | Reload if any project file changed on disk |
+| `git_status` | | The project folder's git state: `branch`, `upstream`, `ahead`, `behind`, and `changes` (each `path`, `oldPath`?, `state`, `kind`, `staged`). `repo` is false outside a repo |
+| `git_diff` | | One changed file (`path`) as a unified diff against the last commit |
+| `git_commit` | git | Commit every change in the project folder, and nothing outside it, with `message`; replies with the short `commit` hash |
+| `git_discard` | yes | Put `paths` (or, without it, every changed file) back as they are in the last commit; new files are deleted. Not an undo step |
 
 Screen commands take an optional `breakpoint`. Edits at a breakpoint are stored
 as overrides that apply from that breakpoint up.
@@ -133,6 +137,11 @@ enforced for the canvas and agents alike.
 **Undo.** Each session keeps its own undo stack of file snapshots. If the file
 has changed outside the session since (an agent, the CLI, git), undo leaves it
 alone rather than overwrite that work.
+
+**Git.** `core::git` runs the person's own `git` (so their identity,
+credentials, hooks and signing apply) and limits everything to the project
+folder, which can be a subfolder of a bigger repo. Paths in and out are
+relative to the project folder.
 
 ### screens-mcp
 
@@ -161,6 +170,7 @@ Rust library as a static library through a system-library target
 | `Sidebar.swift` | Screens and layers |
 | `Inspector.swift` | Properties and checks for the selection |
 | `Tokens.swift` | Token swatches and labels used by the pickers |
+| `Git.swift` | The window toolbar's Changes button and popover: changed files, diffs, commit and discard |
 | `ScreensApp.swift` | App entry point, menus and commands |
 
 The app holds no design logic of its own. If a feature could also be useful to

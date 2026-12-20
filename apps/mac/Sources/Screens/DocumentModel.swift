@@ -147,6 +147,16 @@ final class DocumentModel: ObservableObject {
     @Published var fitRequest = 0
 
     private var timer: Timer?
+    private var ticks = 0
+    /// The canvas revision when git was last asked, to skip asking again
+    /// when nothing has changed.
+    private var gitRevision = -1
+
+    /// The project folder's git state; nil until read.
+    @Published var git: GitStatus?
+    @Published var showingGit = false
+    /// Why the last commit or discard failed, shown in the changes popover.
+    @Published var gitError: String?
 
     var selectedNode: DocNode? { selection.flatMap { reply?.screen.node($0) } }
 
@@ -267,6 +277,7 @@ final class DocumentModel: ObservableObject {
             NSDocumentController.shared.noteNewRecentDocumentURL(url)
             screenID = project?.screens.first?.id
             reload(fit: true)
+            refreshGit()
             startWatching()
         } catch {
             report(error, "Couldn’t open the project")
@@ -317,8 +328,14 @@ final class DocumentModel: ObservableObject {
         }
     }
 
-    private func pollForChanges() {
+    func pollForChanges() {
         guard let core else { return }
+        ticks += 1
+        // Git: after edits, and every 10 seconds for commits made elsewhere.
+        if (revision != gitRevision && ticks % 4 == 0) || ticks % 20 == 0 {
+            gitRevision = revision
+            refreshGit()
+        }
         guard let r = try? core.call(["cmd": "reload_if_changed"], as: ChangedReply.self), r.changed else { return }
         project = try? core.call(["cmd": "project"], as: ProjectInfo.self)
         loadTokens()

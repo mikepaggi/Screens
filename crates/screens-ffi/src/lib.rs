@@ -835,4 +835,62 @@ mod tests {
         assert_eq!(call(h, req)["rejected"], serde_json::json!([]));
         unsafe { screens_close(h) };
     }
+
+    #[test]
+    fn git_review_commit_and_discard() {
+        use serde_json::json;
+        let dir = starter_copy();
+        let h = open(dir.path());
+        assert_eq!(call(h, json!({ "cmd": "git_status" }))["repo"], false);
+
+        let git = |args: &[&str]| {
+            let ok = std::process::Command::new("git")
+                .arg("-C")
+                .arg(dir.path())
+                .args(args)
+                .status()
+                .unwrap()
+                .success();
+            assert!(ok, "git {args:?}");
+        };
+        git(&["init", "--quiet"]);
+        git(&["config", "user.name", "Test"]);
+        git(&["config", "user.email", "test@example.com"]);
+        git(&["config", "commit.gpgsign", "false"]);
+        let r = call(h, json!({ "cmd": "git_status" }));
+        assert_eq!(r["repo"], true, "{r}");
+        assert_eq!(r["initial"], true);
+        let r = call(h, json!({ "cmd": "git_commit", "message": "Start" }));
+        assert_eq!(r["ok"], true, "{r}");
+
+        let r = call(
+            h,
+            json!({ "cmd": "set", "screen": "home", "node": "card", "field": "radius", "value": 14, "force": true }),
+        );
+        assert_eq!(r["ok"], true, "{r}");
+        let r = call(h, json!({ "cmd": "git_status" }));
+        assert_eq!(r["changes"][0]["path"], "screens/home.json", "{r}");
+        assert_eq!(r["changes"][0]["state"], "modified");
+        assert_eq!(r["changes"][0]["kind"], "screen");
+        let d = call(h, json!({ "cmd": "git_diff", "path": "screens/home.json" }));
+        assert!(d["diff"].as_str().unwrap().contains("14"), "{d}");
+
+        let r = call(
+            h,
+            json!({ "cmd": "git_discard", "paths": ["screens/home.json"] }),
+        );
+        assert_eq!(r["discarded"], json!(["screens/home.json"]), "{r}");
+        assert_eq!(
+            call(h, json!({ "cmd": "git_status" }))["changes"],
+            json!([])
+        );
+        // The app sees the discard like any outside change.
+        assert_eq!(
+            call(h, json!({ "cmd": "reload_if_changed" }))["changed"],
+            true
+        );
+        let r = call(h, json!({ "cmd": "git_commit", "message": "Nothing" }));
+        assert_eq!(r["error"], "nothing to commit");
+        unsafe { screens_close(h) };
+    }
 }

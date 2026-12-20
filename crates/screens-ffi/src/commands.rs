@@ -6,6 +6,7 @@ use screens_core::a11y::{accessibility_tree, check_screen};
 use screens_core::breakpoints::{screen_at, system_breakpoints};
 use screens_core::display::display_list;
 use screens_core::edit;
+use screens_core::git::{GitError, Repo};
 use screens_core::model::{Node, Screen, Severity};
 use screens_core::project::Project;
 use screens_core::resolve::{ResolvedScreen, resolve_screen_at};
@@ -53,6 +54,8 @@ const PREVIEW_KEEPS: &[&str] = &[
     "render",
     "export",
     "reload_if_changed",
+    "git_status",
+    "git_diff",
 ];
 
 /// The errors on one screen of `project`, which writes may not add.
@@ -306,6 +309,10 @@ impl Session {
         }
         self.reload()?;
         Ok(json!({}))
+    }
+
+    fn repo(&self) -> Result<Repo, String> {
+        Repo::open(&self.project.root).map_err(|e| e.to_string())
     }
 
     fn reload(&mut self) -> Result<(), String> {
@@ -833,6 +840,46 @@ impl Session {
                 let report =
                     export(&self.project, &mut self.fonts, &opts).map_err(|e| e.to_string())?;
                 Ok(serde_json::to_value(report).map_err(|e| e.to_string())?)
+            }
+            // The project folder's git state. `repo` is false when the
+            // project is not in a repo; `error` says why git could not run.
+            "git_status" => match Repo::open(&self.project.root).and_then(|r| r.status()) {
+                Ok(status) => {
+                    let mut reply = serde_json::to_value(status).map_err(|e| e.to_string())?;
+                    reply["repo"] = json!(true);
+                    Ok(reply)
+                }
+                Err(GitError::NotARepo) => Ok(json!({ "repo": false })),
+                Err(e) => Ok(json!({ "repo": false, "error": e.to_string() })),
+            },
+            "git_diff" => {
+                let diff = self.repo()?.diff(s("path")?).map_err(|e| e.to_string())?;
+                Ok(json!({ "diff": diff }))
+            }
+            // Commits every change in the project folder.
+            "git_commit" => {
+                let commit = self
+                    .repo()?
+                    .commit(s("message")?)
+                    .map_err(|e| e.to_string())?;
+                Ok(json!({ "commit": commit }))
+            }
+            // Puts the listed files (or, without `paths`, every changed
+            // file) back as they are in the last commit. Apps pick the
+            // result up like any outside change, with `reload_if_changed`.
+            "git_discard" => {
+                let paths: Option<Vec<String>> = match req.get("paths") {
+                    None | Some(Json::Null) => None,
+                    Some(v) => Some(
+                        serde_json::from_value(v.clone())
+                            .map_err(|_| "`paths` must be a list of file paths")?,
+                    ),
+                };
+                let discarded = self
+                    .repo()?
+                    .discard(paths.as_deref())
+                    .map_err(|e| e.to_string())?;
+                Ok(json!({ "discarded": discarded }))
             }
             "export_png" => {
                 let id = s("screen")?;
