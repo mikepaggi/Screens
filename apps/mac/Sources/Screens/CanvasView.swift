@@ -463,7 +463,7 @@ final class CanvasNSView: NSView {
     }
 
     /// A white speech bubble with a thin black outline, so it shows on light
-    /// and dark surfaces alike, pointing from its bottom-left corner.
+    /// and dark surfaces alike, pointing with the tip of its tail.
     static let commentCursor: NSCursor = {
         func symbol(_ color: NSColor) -> NSImage? {
             NSImage(systemSymbolName: "bubble.left.fill", accessibilityDescription: "Comment")?
@@ -484,7 +484,8 @@ final class CanvasNSView: NSView {
             body.draw(at: origin, from: .zero, operation: .sourceOver, fraction: 1)
             return true
         }
-        return NSCursor(image: image, hotSpot: NSPoint(x: pad + 1, y: size.height - pad - 1))
+        // The tip of the bubble's tail, which sits in from the symbol's left edge.
+        return NSCursor(image: image, hotSpot: NSPoint(x: pad + 7, y: size.height - pad - 1))
     }()
 
     override func mouseUp(with event: NSEvent) {
