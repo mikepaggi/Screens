@@ -72,7 +72,9 @@ apps/mac/build.sh run path/to/my.screens
   for quick actions: cut, copy, paste, duplicate (Cmd-D), delete, group
   (Cmd-G), ungroup (Shift-Cmd-G), add auto layout (Option-Cmd-A), bring
   forward and send backward (Cmd-] and Cmd-[, with Option to the front or
-  back) and rename (Cmd-R). The same actions are in the Layer menu. Copied
+  back), add comment (Shift-Cmd-K) and rename (Cmd-R). The same actions are
+  in the Layer menu. Right-click empty canvas to paste or drop a comment
+  there. Copied
   layers are JSON on the clipboard, so they paste into an agent chat and an
   agent's JSON pastes back as layers. With VoiceOver, VO-Shift-M opens a
   layer's menu.

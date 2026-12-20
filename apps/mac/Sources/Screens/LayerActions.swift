@@ -9,14 +9,14 @@ enum LayerAction: CaseIterable {
     case cut, copy, paste, duplicate, delete
     case group, ungroup, addAutoLayout, createComponent
     case bringToFront, bringForward, sendBackward, sendToBack
-    case rename
+    case addComment, rename
 
     /// Menu sections, separated by dividers.
     static let sections: [[LayerAction]] = [
         [.cut, .copy, .paste, .duplicate, .delete],
         [.group, .ungroup, .addAutoLayout, .createComponent],
         [.bringToFront, .bringForward, .sendBackward, .sendToBack],
-        [.rename],
+        [.addComment, .rename],
     ]
 
     @MainActor func title(_ model: DocumentModel) -> String {
@@ -34,6 +34,7 @@ enum LayerAction: CaseIterable {
         case .bringForward: "Bring Forward"
         case .sendBackward: "Send Backward"
         case .sendToBack: "Send to Back"
+        case .addComment: "Add Comment…"
         case .rename: "Rename…"
         }
     }
@@ -54,6 +55,7 @@ enum LayerAction: CaseIterable {
         case .bringForward: ("]", .command)
         case .sendBackward: ("[", .command)
         case .sendToBack: ("[", [.command, .option])
+        case .addComment: ("k", [.command, .shift])
         case .rename: ("r", .command)
         }
     }
@@ -105,22 +107,28 @@ enum LayerAction: CaseIterable {
         case .bringForward: model.reorder(id, to: (position?.index ?? 0) + 1, "Brought forward")
         case .sendBackward: model.reorder(id, to: max((position?.index ?? 0) - 1, 0), "Sent backward")
         case .sendToBack: model.reorder(id, to: 0, "Sent to back")
+        case .addComment: model.commentRequest = id
         case .rename: model.renaming = id
         }
     }
 
     /// The context menu for a layer, or for empty canvas when `id` is nil.
-    @MainActor static func menu(for id: String?, model: DocumentModel) -> NSMenu {
+    /// On empty canvas, `commentHere` adds a comment where the menu was opened.
+    @MainActor static func menu(for id: String?, model: DocumentModel,
+                                commentHere: (() -> Void)? = nil) -> NSMenu {
         let menu = NSMenu(title: "Layer")
         menu.autoenablesItems = false
-        let shown = id == nil ? [[LayerAction.paste]] : sections
+        let shown = id == nil ? [[LayerAction.paste], [.addComment]] : sections
         for (i, section) in shown.enumerated() {
             if i > 0 { menu.addItem(.separator()) }
             for action in section {
-                let item = ActionMenuItem(title: action.title(model)) { action.perform(model, on: id) }
+                let run = id == nil && action == .addComment ? commentHere : nil
+                let item = ActionMenuItem(title: action.title(model)) {
+                    if let run { run() } else { action.perform(model, on: id) }
+                }
                 item.keyEquivalent = action.key.key
                 item.keyEquivalentModifierMask = action.key.modifiers
-                item.isEnabled = action.isEnabled(model, on: id)
+                item.isEnabled = run != nil || action.isEnabled(model, on: id)
                 menu.addItem(item)
             }
         }
