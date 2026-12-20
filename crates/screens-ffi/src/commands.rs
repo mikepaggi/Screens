@@ -10,6 +10,7 @@ use screens_core::model::{Node, Screen, Severity};
 use screens_core::project::Project;
 use screens_core::resolve::{ResolvedScreen, resolve_screen_at};
 use screens_core::validate::{validate_project_with, validate_screen_with};
+use screens_render::export::{ExportOptions, export};
 use screens_render::{RenderOptions, Renderer, SkiaRasterRenderer};
 use serde_json::{Value as Json, json};
 use std::path::{Path, PathBuf};
@@ -50,6 +51,7 @@ const PREVIEW_KEEPS: &[&str] = &[
     "breakpoints",
     "tokens",
     "render",
+    "export",
     "reload_if_changed",
 ];
 
@@ -797,6 +799,40 @@ impl Session {
                     .map_err(|e| e.to_string())?;
                 use base64::Engine;
                 Ok(json!({ "png": base64::engine::general_purpose::STANDARD.encode(png) }))
+            }
+            // Screenshots of the whole project for review and handoff. A
+            // relative `dir` is inside the project folder.
+            "export" => {
+                let dir = PathBuf::from(
+                    req.get("dir")
+                        .and_then(Json::as_str)
+                        .unwrap_or("screenshots"),
+                );
+                let screens = match req.get("screens") {
+                    None | Some(Json::Null) => Vec::new(),
+                    Some(Json::Array(a)) => a
+                        .iter()
+                        .map(|v| {
+                            v.as_str()
+                                .map(str::to_owned)
+                                .ok_or("`screens` lists screen ids")
+                        })
+                        .collect::<Result<_, _>>()?,
+                    Some(_) => return Err("`screens` must be a list of screen ids".into()),
+                };
+                let flag = |key: &str, default: bool| {
+                    req.get(key).and_then(Json::as_bool).unwrap_or(default)
+                };
+                let opts = ExportOptions {
+                    dir: self.project.root.join(dir),
+                    screens,
+                    scale: n("scale").unwrap_or(2.0) as f32,
+                    breakpoints: flag("breakpoints", true),
+                    a11y: flag("a11y", false),
+                };
+                let report =
+                    export(&self.project, &mut self.fonts, &opts).map_err(|e| e.to_string())?;
+                Ok(serde_json::to_value(report).map_err(|e| e.to_string())?)
             }
             "export_png" => {
                 let id = s("screen")?;

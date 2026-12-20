@@ -700,3 +700,47 @@ fn find_node<'a>(node: &'a Value, id: &str) -> &'a Value {
         })
         .unwrap_or(&Value::Null)
 }
+
+#[test]
+fn a11y_annotations_number_every_announced_element_inside_the_screen() {
+    use screens_core::color::{Color, contrast_ratio};
+    use screens_core::display::{ANNOTATION_BADGE, ANNOTATION_COLOR, DrawOp, a11y_annotations};
+    let project = Project::open(STARTER).unwrap();
+    let (screen, _) = resolve_screen(&project, "home").unwrap();
+    let order = accessibility_tree(&screen);
+    let ops = a11y_annotations(&screen, &order);
+    let labels: Vec<String> = ops
+        .iter()
+        .filter_map(|op| match op {
+            DrawOp::Text { text, .. } => Some(text.content.clone()),
+            _ => None,
+        })
+        .collect();
+    let want: Vec<String> = (1..=order.len()).map(|i| i.to_string()).collect();
+    assert_eq!(labels, want);
+    let badges: Vec<_> = ops
+        .iter()
+        .filter_map(|op| match op {
+            DrawOp::Shape {
+                rect,
+                ellipse: true,
+                ..
+            } => Some(*rect),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(badges.len(), order.len());
+    for (i, a) in badges.iter().enumerate() {
+        assert!(
+            a.x >= 0.0 && a.y >= 0.0 && a.x + a.w <= screen.width && a.y + a.h <= screen.height
+        );
+        assert_eq!(a.w, ANNOTATION_BADGE);
+        for b in &badges[i + 1..] {
+            let apart =
+                a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y;
+            assert!(apart, "badges overlap: {a:?} {b:?}");
+        }
+    }
+    // White badge numbers meet WCAG AA for small text.
+    assert!(contrast_ratio(Color::WHITE, ANNOTATION_COLOR) >= 4.5);
+}

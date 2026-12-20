@@ -9,6 +9,11 @@ license.workspace = true
 screens-core = { path = "../screens-core" }
 skia-safe = { version = "0.159", features = ["textlayout"] }
 thiserror.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile = "3"
 
 [features]
 # Skia on Metal for the Mac canvas (macOS only).

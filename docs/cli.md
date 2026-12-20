@@ -61,6 +61,26 @@ defaults to `2`.
 
 JSON: `{"written": "<file>", "diagnostics": [...]}`.
 
+### `export [<screen>...] [-o <dir>] [--scale <n>] [--base-only] [--a11y]`
+
+Exports screenshots for review and handoff: every screen (or the ones named,
+in that order) at its base design and at each breakpoint it defines, narrowest
+first. Files are `<screen>.png` and `<screen>@<breakpoint>.png` in `<dir>`
+(default `screenshots`), plus `index.json`, which lists each image with its
+screen, breakpoint and size in points. `--scale` defaults to `2`;
+`--base-only` skips breakpoints.
+
+`--a11y` adds an accessibility review copy of each layout:
+
+- `<name>.a11y.png`: the screen with every element a screen reader announces
+  outlined and numbered in reading order (1 is read first).
+- `<name>.a11y.md`: the annotated image, a table of what is announced at each
+  number (role, name, hint, layer), and the screen's accessibility issues.
+
+JSON: the contents of `index.json`, `{"dir": ..., "scale": ..., "images": [...]}`.
+Each image has `screen`, `name`, `breakpoint`?, `width`, `height`, `image`,
+`diagnostics`?, and with `--a11y`, `a11y: {image, notes, readingOrder, issues}`.
+
 ### `inspect <screen> [-b <breakpoint>]`
 
 Prints the screen fully resolved: absolute positions and sizes after auto

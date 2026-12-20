@@ -256,6 +256,8 @@ impl TextMeasurer for SkiaRasterRenderer {
     }
 }
 
+pub mod export;
+
 #[cfg(all(target_os = "macos", feature = "metal"))]
 pub mod metal;
 

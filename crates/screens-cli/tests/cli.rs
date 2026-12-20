@@ -137,3 +137,54 @@ fn bench_times_each_stage_and_checks_budgets() {
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("render_ms"));
 }
+
+#[test]
+fn export_writes_every_layout_with_a11y_notes() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../examples/starter.screens"
+    );
+    let out_dir = dir.path().join("shots");
+    let out = screens()
+        .args([
+            "-C", project, "--json", "export", "home", "--a11y", "--scale", "1", "-o",
+        ])
+        .arg(&out_dir)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let images = report["images"].as_array().unwrap();
+    // The base design, then the starter's breakpoints narrowest first.
+    let layouts: Vec<_> = images.iter().map(|i| i["breakpoint"].clone()).collect();
+    assert_eq!(layouts, [serde_json::Value::Null, "md".into(), "lg".into()]);
+    for i in images {
+        for key in [&i["image"], &i["a11y"]["image"], &i["a11y"]["notes"]] {
+            assert!(out_dir.join(key.as_str().unwrap()).is_file(), "{key}");
+        }
+        assert!(!i["a11y"]["readingOrder"].as_array().unwrap().is_empty());
+    }
+    let png = std::fs::read(out_dir.join("home.png")).unwrap();
+    let width = u32::from_be_bytes(png[16..20].try_into().unwrap());
+    assert_eq!(width, 390);
+    let notes = std::fs::read_to_string(out_dir.join("home.a11y.md")).unwrap();
+    assert!(
+        notes.contains("| 1 | heading (level 1) | Welcome back |"),
+        "{notes}"
+    );
+    let index: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(out_dir.join("index.json")).unwrap()).unwrap();
+    assert_eq!(index["images"].as_array().unwrap().len(), 3);
+
+    let out = screens()
+        .args(["-C", project, "export", "nope", "-o"])
+        .arg(&out_dir)
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+}

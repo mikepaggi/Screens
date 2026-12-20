@@ -123,3 +123,108 @@ fn emit(n: &ResolvedNode, ops: &mut Vec<DrawOp>) {
         ops.push(DrawOp::PopClip);
     }
 }
+
+/// Pink for accessibility annotations. White text on it is 6.4:1, and it reads
+/// against light and dark designs alike thanks to a white keyline.
+pub const ANNOTATION_COLOR: Color = Color::rgb(
+    0xC2 as f32 / 255.0,
+    0x18 as f32 / 255.0,
+    0x5B as f32 / 255.0,
+);
+
+/// Diameter of a reading-order badge, in points.
+pub const ANNOTATION_BADGE: f64 = 20.0;
+
+/// Draw operations that annotate a screen for accessibility review: an outline
+/// around each element a screen reader announces and a numbered badge at its
+/// top-left corner, numbered in reading order (1 is read first). Append them
+/// to the screen's display list; `entries` is the screen's
+/// [`accessibility_tree`](crate::a11y::accessibility_tree).
+///
+/// Badges stay inside the screen and are nudged sideways (then down) so that
+/// elements sharing a corner keep readable numbers.
+pub fn a11y_annotations(
+    screen: &ResolvedScreen,
+    entries: &[crate::a11y::A11yEntry],
+) -> Vec<DrawOp> {
+    let rects: std::collections::HashMap<&str, Rect> = screen
+        .walk()
+        .into_iter()
+        .map(|(n, _)| (n.id.as_str(), n.rect))
+        .collect();
+    let d = ANNOTATION_BADGE;
+    let max_x = (screen.width - d).max(0.0);
+    let max_y = (screen.height - d).max(0.0);
+    let mut outlines = Vec::new();
+    let mut badges = Vec::new();
+    let mut placed: Vec<Rect> = Vec::new();
+    for (i, entry) in entries.iter().enumerate() {
+        let Some(&rect) = rects.get(entry.node.as_str()) else {
+            continue;
+        };
+        for (color, width, inset) in [(Color::WHITE, 4.0, -2.0), (ANNOTATION_COLOR, 2.0, -1.0)] {
+            outlines.push(DrawOp::Shape {
+                node: entry.node.clone(),
+                rect: Rect {
+                    x: rect.x + inset,
+                    y: rect.y + inset,
+                    w: rect.w - 2.0 * inset,
+                    h: rect.h - 2.0 * inset,
+                },
+                radius: 0.0,
+                ellipse: false,
+                fill: None,
+                stroke: Some((color, width)),
+            });
+        }
+        let mut badge = Rect {
+            x: (rect.x - d / 2.0).clamp(0.0, max_x),
+            y: (rect.y - d / 2.0).clamp(0.0, max_y),
+            w: d,
+            h: d,
+        };
+        let overlaps = |a: &Rect, b: &Rect| {
+            a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
+        };
+        // Bounded so a crowded screen still finishes.
+        for _ in 0..64 {
+            if !placed.iter().any(|p| overlaps(p, &badge)) {
+                break;
+            }
+            if badge.x + d + 2.0 <= max_x {
+                badge.x += d + 2.0;
+            } else {
+                badge.x = (rect.x - d / 2.0).clamp(0.0, max_x);
+                badge.y = (badge.y + d + 2.0).min(max_y);
+            }
+        }
+        placed.push(badge);
+        let label = (i + 1).to_string();
+        badges.push(DrawOp::Shape {
+            node: entry.node.clone(),
+            rect: badge,
+            radius: d / 2.0,
+            ellipse: true,
+            fill: Some(ANNOTATION_COLOR),
+            stroke: Some((Color::WHITE, 1.5)),
+        });
+        let font_size = if label.len() > 2 { 9.0 } else { 11.0 };
+        badges.push(DrawOp::Text {
+            node: entry.node.clone(),
+            rect: badge,
+            text: ResolvedText {
+                content: label,
+                font_family: crate::resolve::DEFAULT_FONT_FAMILY.to_owned(),
+                font_size,
+                font_weight: 700.0,
+                line_height: d / font_size,
+                color: Color::WHITE,
+                align: crate::model::TextAlign::Center,
+                wrap: false,
+            },
+        });
+    }
+    // Badges go over every outline, so a later outline never crosses a number.
+    outlines.extend(badges);
+    outlines
+}

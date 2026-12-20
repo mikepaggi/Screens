@@ -74,6 +74,11 @@ the tests. With the `metal` feature on macOS, `MetalRenderer` draws the same
 display list straight into a Metal texture for the canvas. Another backend can
 be added by implementing the trait, without touching the core.
 
+`export` renders a whole project for review and handoff (`screens export`, the
+MCP `screens_export` tool): each screen and breakpoint as PNG, an `index.json`,
+and optionally accessibility review copies drawn with the core's
+`display::a11y_annotations` overlay plus Markdown reading-order notes.
+
 The first build downloads a prebuilt Skia through the `skia-safe` crate.
 
 ### screens-ffi

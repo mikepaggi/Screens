@@ -12,6 +12,7 @@ use screens_core::project::{MANIFEST_FILE, to_canonical_json};
 use screens_core::resolve::resolve_screen_at;
 use screens_core::validate::validate_project_with;
 use screens_core::{ColorSpace, Project, SchemaKind, import, json_schema};
+use screens_render::export::{ExportOptions, export};
 use screens_render::{RenderOptions, Renderer, SkiaRasterRenderer};
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -59,6 +60,26 @@ enum Command {
         out: Option<PathBuf>,
         #[arg(long, default_value_t = 2.0)]
         scale: f32,
+    },
+    /// Export screenshots of every screen (or the ones named) for review and
+    /// handoff: the base design and each breakpoint the screen defines, plus
+    /// an index.json listing them.
+    Export {
+        /// Screens to export; all of them, in screen order, when none are named.
+        screens: Vec<String>,
+        /// Folder to write into.
+        #[arg(short, long, default_value = "screenshots")]
+        out: PathBuf,
+        #[arg(long, default_value_t = 2.0)]
+        scale: f32,
+        /// Export only each screen's base design, not its breakpoints.
+        #[arg(long)]
+        base_only: bool,
+        /// Also write an accessibility review copy of each image (elements
+        /// outlined and numbered in reading order) and a Markdown note of what
+        /// a screen reader announces and the accessibility issues.
+        #[arg(long)]
+        a11y: bool,
     },
     /// Print a screen fully resolved: absolute positions, token values, expanded components.
     Inspect {
@@ -285,6 +306,43 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 print_json(&serde_json::json!({ "written": out, "diagnostics": diags }));
             } else {
                 println!("Wrote {}", out.display());
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Export {
+            screens,
+            out,
+            scale,
+            base_only,
+            a11y,
+        } => {
+            let project = open(cli)?;
+            let opts = ExportOptions {
+                dir: out.clone(),
+                screens: screens.clone(),
+                scale: *scale,
+                breakpoints: !base_only,
+                a11y: *a11y,
+            };
+            let report = export(&project, &mut SkiaRasterRenderer::new(), &opts)?;
+            if cli.json {
+                print_json(&report);
+            } else {
+                for image in &report.images {
+                    for d in &image.diagnostics {
+                        eprintln!("{d}");
+                    }
+                    match &image.a11y {
+                        Some(a) => println!("Wrote {}, {}, {}", image.image, a.image, a.notes),
+                        None => println!("Wrote {}", image.image),
+                    }
+                }
+                println!(
+                    "Exported {} image{} to {}",
+                    report.images.len(),
+                    if report.images.len() == 1 { "" } else { "s" },
+                    out.join(screens_render::export::INDEX_FILE).display()
+                );
             }
             Ok(ExitCode::SUCCESS)
         }

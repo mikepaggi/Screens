@@ -32,7 +32,8 @@ claude mcp add screens -- screens mcp -C /path/to/project.screens
 ```
 
 Agents that cannot use MCP can call the same operations through the CLI with
-`--json` (`screens inspect`, `screens validate`, `screens a11y`, `screens render`).
+`--json` (`screens inspect`, `screens validate`, `screens a11y`, `screens render`,
+`screens export`).
 
 ## Tools
 
@@ -46,6 +47,7 @@ Agents that cannot use MCP can call the same operations through the CLI with
 | `screens_validate` | none | Whole-project check: format, tokens, components, code links, accessibility. |
 | `screens_a11y` | `screen`, `breakpoint`? | What VoiceOver announces, in order, and accessibility problems. |
 | `screens_render` | `screen`, `breakpoint`?, `scale`? (0.25 to 3, default 1) | The screen as a PNG image. |
+| `screens_export` | `screens`?, `dir`?, `scale`? (default 2), `breakpoints`? (default true), `a11y`? | Write PNGs of each screen and its breakpoints, plus `index.json`, into `dir` (default `screenshots` in the project). With `a11y`, also reading-order annotated images and Markdown notes. Same as `screens export`. |
 | `screens_set` | `screen`, `node`, `field`, `value`, `breakpoint`?, `force`? | Set one node field (`text`, `fill`, `layout.gap`, `a11y.label`...). `null` removes it. |
 | `screens_move` | `screen`, `node`, `dx`, `dy`, `breakpoint`?, `force`? | Move a node by dx/dy (not for nodes placed by auto layout). |
 | `screens_add_node` | `screen`, `node`, `parent`?, `index`?, `breakpoint`?, `force`? | Insert a node tree into a frame or the screen. |

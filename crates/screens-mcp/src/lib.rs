@@ -25,7 +25,8 @@ the project may reject raw values. Prefer auto layout frames (`layout`) with `wi
 positions, and reuse components (`type: \"instance\"`) from screens_project instead of redrawing them.
 Every edit is validated; an edit that adds errors (including accessibility failures such as low contrast, missing \
 image labels or unnamed buttons) is rolled back and the errors are returned. Fix them and retry.
-Use screens_render to see your result, and screens_a11y to hear what VoiceOver would read.
+Use screens_render to see your result, and screens_a11y to hear what VoiceOver would read. \
+When asked for screenshots for review or handoff, use screens_export (with `a11y` for accessibility review).
 Breakpoints come from the design system (screens_project lists them). A screen's base design is its narrowest layout; pass `breakpoint` to the read and edit tools to work on a wider one. Edits at a breakpoint are stored as overrides that apply from that breakpoint up (mobile-first, like CSS min-width), so change only what differs there, such as `layout.direction`, sizes, or `visible` to show and hide layers.";
 
 pub struct Server {
@@ -109,6 +110,19 @@ pub fn tools() -> Vec<Json> {
             json!({ "screen": screen, "breakpoint": bp, "scale": { "type": "number", "description": "Pixel density, default 1", "minimum": 0.25, "maximum": 3 } }),
             &["screen"],
             true,
+        ),
+        tool(
+            "screens_export",
+            "Export screenshots for review and handoff: each screen's base design and every breakpoint it defines as PNGs, plus index.json listing them. With `a11y`, also an annotated copy of each image (elements a screen reader announces, outlined and numbered in reading order) and a Markdown note of the reading order and accessibility issues. Returns what was written.",
+            json!({
+                "screens": { "type": "array", "items": { "type": "string" }, "description": "Screen ids to export; default every screen, in screen order" },
+                "dir": { "type": "string", "description": "Folder to write into, relative to the project folder unless absolute. Default `screenshots`" },
+                "scale": { "type": "number", "description": "Pixel density, default 2", "minimum": 0.25, "maximum": 4 },
+                "breakpoints": { "type": "boolean", "description": "Include each breakpoint, not just the base design. Default true" },
+                "a11y": { "type": "boolean", "description": "Also write accessibility review images and notes. Default false" }
+            }),
+            &[],
+            false,
         ),
         tool(
             "screens_set",
@@ -393,6 +407,7 @@ impl Server {
             "screens_validate" => "validate",
             "screens_a11y" => "a11y",
             "screens_render" => "render",
+            "screens_export" => "export",
             "screens_set" => "set",
             "screens_move" => "move",
             "screens_add_node" => "add_node",
