@@ -116,6 +116,30 @@ private struct DiscardReply: Decodable { let discarded: [String] }
 // MARK: - Model
 
 extension DocumentModel {
+    /// A changed file's name as the sidebar shows it, such as "Home" for
+    /// `screens/home.json`. A screen or component that is gone (deleted, or
+    /// not loaded) falls back to its file name.
+    func gitTitle(_ change: GitStatus.Change) -> String {
+        switch change.kind {
+        case .screen:
+            return project?.screens.first { $0.file == change.path }?.name ?? change.name
+        case .component:
+            return project?.components.first { $0.file == change.path }?.name ?? change.name
+        default:
+            return change.title
+        }
+    }
+
+    /// The name with what kind of file it is, for VoiceOver and dialogs:
+    /// "Home screen", "Button component".
+    func gitSpokenTitle(_ change: GitStatus.Change) -> String {
+        switch change.kind {
+        case .screen: "\(gitTitle(change)) screen"
+        case .component: "\(gitTitle(change)) component"
+        default: gitTitle(change)
+        }
+    }
+
     /// Reads the repo's state again. Cheap enough to run on each outside
     /// change and when the changes popover opens.
     func refreshGit() {
@@ -149,12 +173,14 @@ extension DocumentModel {
         do {
             var request: [String: Any] = ["cmd": "git_discard"]
             if let paths { request["paths"] = paths }
+            // Named before the discard, while the screen is still listed.
+            let names = Dictionary(uniqueKeysWithValues: (git?.changes ?? []).map { ($0.path, gitSpokenTitle($0)) })
             let r = try core.call(request, as: DiscardReply.self)
             gitError = nil
             // Picked up like an agent's edit: shown, and one undo step.
             pollForChanges(quiet: true)
             refreshGit()
-            let what = r.discarded.count == 1 ? "changes to \(r.discarded[0])" : "\(r.discarded.count) changes"
+            let what = r.discarded.count == 1 ? "changes to \(names[r.discarded[0]] ?? r.discarded[0])" : "\(r.discarded.count) changes"
             announce("Discarded \(what). Undo to bring them back.")
         } catch {
             gitError = error.localizedDescription
@@ -262,7 +288,7 @@ struct GitPopover: View {
 
     private var confirmTitle: String {
         guard let target = confirmDiscard else { return "" }
-        if let change = target.change { return "Discard changes to \(change.title)?" }
+        if let change = target.change { return "Discard changes to \(model.gitSpokenTitle(change))?" }
         return "Discard all \(model.git?.changes.count ?? 0) changes?"
     }
 
@@ -343,7 +369,7 @@ private struct ChangeRow: View {
             HStack(spacing: 8) {
                 StateBadge(state: change.state)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(change.title).lineLimit(1)
+                    Text(model.gitTitle(change)).lineLimit(1)
                     Text(change.oldPath.map { "\($0) → \(change.path)" } ?? change.path)
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -354,14 +380,14 @@ private struct ChangeRow: View {
                 LineCounts(added: change.added, removed: change.removed)
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(change.title), \(change.stateTitle)")
+            .accessibilityLabel("\(model.gitSpokenTitle(change)), \(change.stateTitle)")
             .accessibilityValue(change.linesTitle)
             Button(action: discard) {
                 Image(systemName: "arrow.uturn.backward")
             }
             .buttonStyle(.borderless)
-            .help("Discard changes to \(change.title)")
-            .accessibilityLabel("Discard changes to \(change.title)")
+            .help("Discard changes to \(model.gitSpokenTitle(change))")
+            .accessibilityLabel("Discard changes to \(model.gitSpokenTitle(change))")
         }
         .padding(.vertical, 3)
         .contextMenu {
