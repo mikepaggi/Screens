@@ -73,3 +73,10 @@ jobs:
         run: cargo test --workspace --features screens-ffi/metal
       - name: Build the app
         run: apps/mac/build.sh
+      - name: Check the app bundle has its icon
+        run: |
+          cat apps/mac/.build/actool.log
+          test -f apps/mac/.build/Screens.app/Contents/Resources/Assets.car
+          test -f apps/mac/.build/Screens.app/Contents/Resources/AppIcon.icns
+          xcrun assetutil --info apps/mac/.build/Screens.app/Contents/Resources/Assets.car | grep -q AppIcon
+          plutil -lint apps/mac/.build/Screens.app/Contents/Info.plist
