@@ -33,6 +33,8 @@ struct Inspector: View {
             Section(screen.name) {
                 LabeledContent("Size", value: "\(formatted(screen.width)) × \(formatted(screen.height))")
             }
+            if let refusal = model.refusal, refusal.node.isEmpty { RefusalSection(refusal: refusal) }
+            ModesSection(model: model, node: nil)
             CanvasSection(model: model)
             hint
         }
@@ -77,7 +79,8 @@ struct Inspector: View {
                                 .accessibilityLabel(d.isError ? "Error" : "Warning")
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(d.message)
-                                Text([d.code, d.node, d.breakpoint.map { "at \($0)" }].compactMap { $0 }.joined(separator: " · "))
+                                Text([d.code, d.node, d.breakpoint.map { "at \($0)" },
+                                      d.modes.flatMap { $0.isEmpty ? nil : "in \(modesSummary($0))" }].compactMap { $0 }.joined(separator: " · "))
                                     .font(.caption).foregroundStyle(.secondary)
                             }
                         }
@@ -265,6 +268,7 @@ private struct DesignSections: View {
                 if node.kind != "ellipse" { token("Corner radius", "radius", type: "dimension", preferred: ["radius"]) }
             }
         }
+        if node.kind == "frame" || component != nil { ModesSection(model: model, node: node.id) }
         if source["layout"] != nil {
             Section("Auto layout") {
                 Picker("Direction", selection: Binding(

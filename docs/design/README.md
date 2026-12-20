@@ -5,6 +5,7 @@ Screenshots kept next to the code as visual references for the Mac app.
 - `screens-liquid-glass-foundation.png`: the Liquid Glass foundation of the Mac app (macOS 26), with the screens and layers sidebar, canvas, and inspector showing checks and the VoiceOver reading order.
 - `screens-visual-diff.png`: a changed screen next to how it looked at the last commit, opened from the Changes popover, with added, removed and changed layers outlined and listed.
 - `screens-adaptive-layouts.png`: Show All with a row of chips that wraps at phone width, and is one line in another order from md up, with the inspector's Wrap switch and "Changed here: layer order, layout".
+- `screens-token-modes.png`: the home screen previewed in dark mode from the bar over the canvas, with a card that the inspector's Modes section sets to light, so it keeps light colors.
 - `screens-v0-home-preview.png`: the starter project's home screen as rendered by the v0 CLI renderer.
 
 ## App icon
@@ -17,7 +18,7 @@ Accessibility: the white screen is at least 4.8:1 against the violet (rising to 
 
 ## Color in the app's own interface
 
-The system accent color appears only on the canvas selection outline, the drop line when dragging to reorder, the active tool, the active breakpoint's title in Show All, and the focus rings and default buttons AppKit draws. Layer icons use neutral label colors and the sidebar and inspector tabs use a neutral selected fill, so a purple accent never makes everything look like a component.
+The system accent color appears only on the canvas selection outline, the drop line when dragging to reorder, the active tool, the active breakpoint's title in Show All, the mode being previewed, and the focus rings and default buttons AppKit draws. Layer icons use neutral label colors and the sidebar and inspector tabs use a neutral selected fill, so a purple accent never makes everything look like a component.
 
 Components and their instances use a fixed purple (`Palette.component` in `apps/mac/Sources/Screens/Palette.swift`) in the layers panel, the library, and the canvas selection outline. Contrast against the sidebar and canvas backgrounds:
 

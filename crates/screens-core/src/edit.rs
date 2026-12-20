@@ -4,7 +4,7 @@
 
 use crate::breakpoints::{self, BreakpointError, FIXED_FIELDS, system_breakpoints};
 use crate::model::{
-    CHILD_ORDER, Component, Direction, FILL, HUG, Layout, Node, NodeType, NumValue, Screen,
+    CHILD_ORDER, Component, Direction, FILL, HUG, Layout, Modes, Node, NodeType, NumValue, Screen,
     ScreenBreakpoint, token_ref,
 };
 use crate::project::{Project, ProjectError};
@@ -846,6 +846,88 @@ pub fn set_field_at(
     })
 }
 
+/// Sets the mode a collection has on a screen (`node_id` is `None`), or on a
+/// frame or instance and everything in it. `None` as the mode goes back to
+/// inheriting. At a breakpoint it applies from there up.
+pub fn set_mode(
+    project: &mut Project,
+    screen_id: &str,
+    node_id: Option<&str>,
+    collection: &str,
+    mode: Option<&str>,
+    breakpoint: Option<&str>,
+) -> Result<(), EditError> {
+    let mut collection = collection.to_owned();
+    let mut mode = mode.map(str::to_owned);
+    let invalid = |reason: String| EditError::Invalid {
+        field: "modes".into(),
+        reason,
+    };
+    // Clearing works for names the design system no longer has.
+    if let Some(m) = &mode {
+        let named = project
+            .modes
+            .named(&Modes::from([(collection.clone(), m.clone())]))
+            .map_err(invalid)?;
+        for (c, m) in named {
+            (collection, mode) = (c, Some(m));
+        }
+    }
+    if let Some(id) = node_id {
+        check_editable(id)?;
+    }
+    if let Some(bp) = breakpoint {
+        require_in_system(project, bp)?;
+    }
+    with_screen(project, screen_id, |screen| {
+        if let Some(id) = node_id {
+            let node = find(&mut screen.children, id);
+            let node = node.ok_or_else(|| EditError::NoNode(id.to_owned()))?;
+            if !matches!(node.kind, NodeType::Frame | NodeType::Instance) && mode.is_some() {
+                return Err(invalid(format!(
+                    "only screens, frames and instances have modes; put `{id}` in a frame"
+                )));
+            }
+            if breakpoint.is_none() {
+                match mode {
+                    Some(m) => node.modes.insert(collection, m),
+                    None => node.modes.remove(&collection),
+                };
+                return Ok(());
+            }
+        }
+        let Some(bp) = breakpoint else {
+            match mode {
+                Some(m) => screen.modes.insert(collection, m),
+                None => screen.modes.remove(&collection),
+            };
+            return Ok(());
+        };
+        let entry = screen.breakpoints.entry(bp.to_owned()).or_default();
+        let Some(id) = node_id else {
+            match mode {
+                Some(m) => entry.modes.insert(collection, Some(m)),
+                None => entry.modes.remove(&collection),
+            };
+            return Ok(());
+        };
+        let fields = entry.overrides.entry(id.to_owned()).or_default();
+        let modes = fields
+            .entry("modes")
+            .or_insert_with(|| Json::Object(Default::default()));
+        if !modes.is_object() {
+            *modes = Json::Object(Default::default());
+        }
+        let modes = modes.as_object_mut().expect("made an object above");
+        match mode {
+            Some(m) => modes.insert(collection, Json::String(m)),
+            None => modes.remove(&collection),
+        };
+        prune(entry, id);
+        Ok(())
+    })
+}
+
 /// Sets `a.b.c` inside an override map; `null` removes it.
 fn set_path(
     fields: &mut serde_json::Map<String, Json>,
@@ -1490,7 +1572,8 @@ pub fn ungroup_node(
 
 /// The token file a new token at `path` goes into: the file of the existing
 /// token sharing the longest group with it, else the project's first token
-/// file, else `tokens/tokens.tokens.json`. Absolute.
+/// file, else `tokens/tokens.tokens.json`. Absolute. Never a mode's file, as
+/// the token would be missing from the other modes.
 pub fn token_file_for(project: &Project, path: &str) -> std::path::PathBuf {
     let parts: Vec<&str> = path.split('.').collect();
     let shared = |other: &str| {
@@ -1500,25 +1583,26 @@ pub fn token_file_for(project: &Project, path: &str) -> std::path::PathBuf {
             .take_while(|(a, b)| a == *b)
             .count()
     };
-    let best = project
-        .tokens
-        .tokens
-        .values()
+    let everywhere = || -> Box<dyn Iterator<Item = &crate::tokens::Token>> {
+        if project.modes.file.is_some() {
+            Box::new(project.modes.set_tokens())
+        } else {
+            Box::new(project.tokens.tokens.values())
+        }
+    };
+    let best = everywhere()
         .map(|t| (shared(&t.path), t))
         .filter(|(n, _)| *n > 0)
         .max_by_key(|(n, _)| *n);
     if let Some((_, token)) = best {
         return token.file.clone();
     }
-    if let Some(first) = project.manifest.tokens.first() {
+    if let Some(first) = project.manifest.tokens.first()
+        && project.modes.file.is_none()
+    {
         return project.root.join(first);
     }
-    let mut files: Vec<_> = project
-        .tokens
-        .tokens
-        .values()
-        .map(|t| t.file.clone())
-        .collect();
+    let mut files: Vec<_> = everywhere().map(|t| t.file.clone()).collect();
     files.sort();
     files
         .into_iter()
@@ -1608,6 +1692,23 @@ pub fn add_token(
         return Err(invalid(format!("`{path}` is already a group of tokens")));
     }
     let file = token_file_for(project, path);
+    if let Some(resolver) = &project.modes.file
+        && !project.modes.set_tokens().any(|t| t.file == file)
+    {
+        return Err(invalid(format!(
+            "{resolver} has no set with a token file to add it to; add one first"
+        )));
+    }
+    if project
+        .modes
+        .file
+        .as_ref()
+        .is_some_and(|r| crate::modes::tidy(&project.root.join(r)) == file)
+    {
+        return Err(invalid(format!(
+            "`{path}` would go among tokens written inside the resolver file; add it there by hand"
+        )));
+    }
     let mut doc: Json = match std::fs::read_to_string(&file) {
         Ok(text) => {
             serde_json::from_str(&text).map_err(|e| invalid(format!("{}: {e}", file.display())))?
@@ -1642,16 +1743,17 @@ pub fn add_token(
     token.insert("$value".into(), value.clone());
     group.insert(last.to_string(), Json::Object(token));
     project.save_token_file(&file, &doc)?;
-    project.tokens.tokens.insert(
-        path.to_owned(),
-        crate::tokens::Token {
-            path: path.to_owned(),
-            kind: Some(kind.to_owned()),
-            value,
-            description: None,
-            file: file.clone(),
-        },
-    );
+    let token = crate::tokens::Token {
+        path: path.to_owned(),
+        kind: Some(kind.to_owned()),
+        value,
+        description: None,
+        file: file.clone(),
+    };
+    project.modes.insert(&token);
+    std::sync::Arc::make_mut(&mut project.tokens)
+        .tokens
+        .insert(path.to_owned(), token);
     Ok(file)
 }
 

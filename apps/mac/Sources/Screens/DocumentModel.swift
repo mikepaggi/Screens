@@ -26,7 +26,9 @@ enum InspectorTab: String, CaseIterable, Identifiable {
 @MainActor
 final class DocumentModel: ObservableObject {
     @Published private(set) var core: Core?
-    @Published private(set) var project: ProjectInfo?
+    @Published private(set) var project: ProjectInfo? {
+        didSet { dropMissingPreviewModes() }
+    }
     @Published var screenID: String? {
         didSet {
             // Only real screens can be opened on the canvas.
@@ -93,6 +95,12 @@ final class DocumentModel: ObservableObject {
             }
         }
     }
+    /// Token modes the canvas shows in place of the screen's, by collection.
+    /// Only a way of looking at the design: no file has them. `setMode` is
+    /// the edit that changes the design.
+    @Published var previewModes: [String: String] = [:]
+    /// The modes `tokens` has the values of.
+    private var tokenModes: [String: String] = [:]
     /// The frames shown when `showAll` is on, in document points.
     @Published private(set) var board: [BoardFrame] = []
 
@@ -114,6 +122,7 @@ final class DocumentModel: ObservableObject {
             if oldValue != selection {
                 refusal = nil
                 if selection != nil { componentID = nil }
+                updateTokens()
                 announceSelection()
             }
         }
@@ -277,6 +286,7 @@ final class DocumentModel: ObservableObject {
         request["cmd"] = cmd
         request["screen"] = screenID
         if let breakpoint { request["breakpoint"] = breakpoint }
+        if !previewModes.isEmpty { request["modes"] = previewModes }
         return request
     }
 
@@ -328,8 +338,9 @@ final class DocumentModel: ObservableObject {
         guard let core, let request = command("screen") else { reply = nil; board = []; return }
         do {
             reply = try core.call(request, as: ScreenReply.self)
-            board = showAll ? (try core.call(["cmd": "board", "screen": request["screen"] as Any], as: BoardReply.self)).frames : []
+            board = showAll ? (try core.call(boardRequest(request), as: BoardReply.self)).frames : []
             indexSources()
+            updateTokens()
             if let sel = selection, reply?.screen.node(sel) == nil { selection = nil }
             revision += 1
             if fit { fitRequest += 1 }
@@ -338,8 +349,18 @@ final class DocumentModel: ObservableObject {
         }
     }
 
+    private func boardRequest(_ request: [String: Any]) -> [String: Any] {
+        ["cmd": "board", "screen": request["screen"] as Any, "modes": previewModes]
+    }
+
     func loadTokens() {
-        tokens = (try? core?.call(["cmd": "tokens"], as: TokensReply.self))?.tokens ?? []
+        tokenModes = modesShown(on: selection)
+        tokens = (try? core?.call(["cmd": "tokens", "modes": tokenModes], as: TokensReply.self))?.tokens ?? []
+    }
+
+    /// Token pickers show values in the modes the selection is drawn in.
+    private func updateTokens() {
+        if tokenModes != modesShown(on: selection) { loadTokens() }
     }
 
     private func indexSources() {
@@ -369,6 +390,7 @@ final class DocumentModel: ObservableObject {
     /// outside the project, removed when the window closes.
     private func shareStateWithAgents() {
         stateSink = Publishers.CombineLatest4($screenID, $breakpoint, $showAll, $selection)
+            .combineLatest($previewModes)
             .debounce(for: .milliseconds(50), scheduler: RunLoop.main)
             .sink { [weak self] _ in self?.publishState() }
     }
@@ -385,6 +407,7 @@ final class DocumentModel: ObservableObject {
         ]
         if let screenID { request["screen"] = screenID }
         if let breakpoint { request["breakpoint"] = breakpoint }
+        if !previewModes.isEmpty { request["modes"] = previewModes }
         // Sharing is best effort: a full disk must not interrupt editing.
         _ = try? core.call(request)
     }
@@ -497,10 +520,10 @@ final class DocumentModel: ObservableObject {
               let shown = try? core.call(request, as: ScreenReply.self) else { return }
         reply = shown
         if showAll {
-            board = (try? core.call(["cmd": "board", "screen": request["screen"] as Any], as: BoardReply.self))?.frames ?? board
+            board = (try? core.call(boardRequest(request), as: BoardReply.self))?.frames ?? board
         }
         revision += 1
-        let reasons = (shown.rejected ?? []).map(\.message)
+        let reasons = (shown.rejected ?? []).map { inModes($0.message, $0.modes) }
         if !reasons.isEmpty {
             refuse(field, on: node, reasons, pending: true)
         } else if refusal?.pending == true {
@@ -516,7 +539,15 @@ final class DocumentModel: ObservableObject {
         reload()
     }
 
-    private func refuse(_ field: String, on node: String, _ reasons: [String], pending: Bool) {
+    func clearRefusal() { refusal = nil }
+
+    /// Callers show the project again after it changes, so nothing is redrawn here.
+    private func dropMissingPreviewModes() {
+        let valid = previewModesStillThere()
+        if valid != previewModes { previewModes = valid }
+    }
+
+    func refuse(_ field: String, on node: String, _ reasons: [String], pending: Bool) {
         let new = Refusal(node: node, field: field, reasons: reasons, pending: pending)
         guard new != refusal else { return }
         refusal = new

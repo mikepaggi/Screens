@@ -68,6 +68,14 @@ struct ScreensApp: App {
                 Button("Wider Breakpoint") { model.stepBreakpoint(wider: true) }
                     .keyboardShortcut("]", modifiers: [.command, .control])
                     .disabled(model.breakpoint == model.screenBreakpoints.last?.name)
+                Divider()
+                Menu("Preview Mode") { PreviewModeItems(model: model) }
+                    .disabled(model.collections.isEmpty || model.reply == nil)
+                Button("Preview Next Mode") { model.previewNextMode() }
+                    .keyboardShortcut("m", modifiers: [.command, .control])
+                    .disabled(model.collections.isEmpty || model.reply == nil)
+                Button("Stop Previewing Modes") { model.preview(modes: [:]) }
+                    .disabled(model.previewModes.isEmpty)
             }
             CommandMenu("Layer") {
                 Button("Select Tool") { model.tool = .select }
@@ -133,7 +141,9 @@ struct ScreensApp: App {
     private func exportPanel() {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.png]
-        let suffix = model.breakpoint.map { "@\($0)" } ?? ""
+        // The picture shows the modes being previewed, so its name says so.
+        let modes = model.previewModes.sorted { $0.key < $1.key }.map { ".\($0.value)" }.joined()
+        let suffix = (model.breakpoint.map { "@\($0)" } ?? "") + modes
         panel.nameFieldStringValue = "\(model.screenID ?? "screen")\(suffix).png"
         if panel.runModal() == .OK, let url = panel.url { model.exportPNG(to: url) }
     }

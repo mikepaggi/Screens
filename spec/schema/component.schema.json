@@ -244,6 +244,13 @@
             "null"
           ]
         },
+        "modes": {
+          "description": "Token modes for this frame or instance and everything in it, by\ncollection. Collections left out follow the parent.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
         "clip": {
           "description": "Frames clip their children to their bounds unless this is false.",
           "type": [

@@ -7,9 +7,9 @@ use screens_core::a11y::{accessibility_tree, check_screen_in};
 use screens_core::breakpoints::system_breakpoints;
 use screens_core::diagnostic::{Diagnostic, has_errors};
 use screens_core::display::display_list;
-use screens_core::model::Severity;
+use screens_core::model::{Modes, Severity};
 use screens_core::project::{MANIFEST_FILE, to_canonical_json};
-use screens_core::resolve::resolve_screen_at;
+use screens_core::resolve::resolve_screen_in;
 use screens_core::validate::{validate_project_with, validate_screen_with};
 use screens_core::{ColorSpace, Project, SchemaKind, import, json_schema};
 use screens_render::export::{ExportOptions, export};
@@ -49,6 +49,10 @@ enum Command {
         /// Breakpoint to check instead of the base design.
         #[arg(short, long)]
         breakpoint: Option<String>,
+        /// Token mode to show it in, such as `color-mode=dark`; repeat for more
+        /// collections. This changes no file.
+        #[arg(short, long = "mode", value_name = "COLLECTION=MODE")]
+        modes: Vec<String>,
     },
     /// Render a screen to PNG.
     Render {
@@ -56,6 +60,10 @@ enum Command {
         /// Breakpoint to render instead of the base design.
         #[arg(short, long)]
         breakpoint: Option<String>,
+        /// Token mode to show it in, such as `color-mode=dark`; repeat for more
+        /// collections. This changes no file.
+        #[arg(short, long = "mode", value_name = "COLLECTION=MODE")]
+        modes: Vec<String>,
         #[arg(short, long)]
         out: Option<PathBuf>,
         #[arg(long, default_value_t = 2.0)]
@@ -87,9 +95,38 @@ enum Command {
         /// Breakpoint to resolve instead of the base design.
         #[arg(short, long)]
         breakpoint: Option<String>,
+        /// Token mode to show it in, such as `color-mode=dark`; repeat for more
+        /// collections. This changes no file.
+        #[arg(short, long = "mode", value_name = "COLLECTION=MODE")]
+        modes: Vec<String>,
     },
     /// List the design system's breakpoints and the screens that use each.
     Breakpoints,
+    /// List the design system's token collections, such as color mode or
+    /// density, their modes, and the screens that set one.
+    Modes,
+    /// Set the mode a collection has on a screen, or on a frame or instance
+    /// and everything in it. Refused when it would add errors.
+    SetMode {
+        screen: String,
+        /// Such as `color-mode`.
+        collection: String,
+        /// Such as `dark`.
+        #[arg(required_unless_present = "inherit")]
+        mode: Option<String>,
+        /// The frame or instance to set it on; the whole screen if left out.
+        #[arg(short, long)]
+        node: Option<String>,
+        /// Change it from this breakpoint up, and leave narrower layouts alone.
+        #[arg(short, long)]
+        breakpoint: Option<String>,
+        /// Remove the setting, so the mode is inherited again.
+        #[arg(long, conflicts_with = "mode")]
+        inherit: bool,
+        /// Keep the change even if it adds errors.
+        #[arg(long)]
+        force: bool,
+    },
     /// Review comments left on screens, open ones unless --all.
     Comments {
         /// Include resolved comments.
@@ -196,7 +233,12 @@ enum TokensCommand {
     /// Import a DTCG .tokens.json file (Figma, Tokens Studio, Style Dictionary) or CSS custom properties.
     Import { file: PathBuf },
     /// List every token with its type and resolved value.
-    List,
+    List {
+        /// Token mode to resolve them in, such as `color-mode=dark`; repeat for more
+        /// collections. This changes no file.
+        #[arg(short, long = "mode", value_name = "COLLECTION=MODE")]
+        modes: Vec<String>,
+    },
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -223,6 +265,18 @@ fn main() -> ExitCode {
 
 fn open(cli: &Cli) -> Result<Project> {
     Project::open(&cli.project).with_context(|| format!("opening {}", cli.project.display()))
+}
+
+/// Reads `--mode collection=mode` options against the project's collections.
+fn modes_in(project: &Project, options: &[String]) -> Result<Modes> {
+    let mut modes = Modes::new();
+    for o in options {
+        let Some((collection, mode)) = o.split_once('=') else {
+            bail!("`--mode {o}` should be `--mode collection=mode`, such as `color-mode=dark`");
+        };
+        modes.insert(collection.trim().into(), mode.trim().into());
+    }
+    project.modes.named(&modes).map_err(anyhow::Error::msg)
 }
 
 /// Runs an edit through the same guarded commands as the app and MCP, and
@@ -258,6 +312,13 @@ fn print_selection(state: &serde_json::Value) {
         .unwrap_or_else(|| " (base design)".into());
     let name = state["screen"]["name"].as_str().unwrap_or(id);
     println!("Screen: {name} ({id}){at}");
+    if let Some(modes) = state["previewModes"].as_object() {
+        let modes: Vec<String> = modes
+            .iter()
+            .map(|(c, m)| format!("{c}: {}", m.as_str().unwrap_or_default()))
+            .collect();
+        println!("Previewing, not saved: {}", modes.join(", "));
+    }
     match state["selection"].as_array().map(Vec::as_slice) {
         None | Some([]) => println!("Nothing selected"),
         Some(nodes) => {
@@ -346,12 +407,17 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 &validate_project_with(&project, &SkiaRasterRenderer::new()),
             ))
         }
-        Command::A11y { screen, breakpoint } => {
+        Command::A11y {
+            screen,
+            breakpoint,
+            modes,
+        } => {
             let project = open(cli)?;
-            let (resolved, _) = resolve_screen_at(
+            let (resolved, _) = resolve_screen_in(
                 &project,
                 screen,
                 breakpoint.as_deref(),
+                &modes_in(&project, modes)?,
                 &SkiaRasterRenderer::new(),
             )?;
             let tree = accessibility_tree(&resolved);
@@ -384,13 +450,15 @@ fn run(cli: &Cli) -> Result<ExitCode> {
         Command::Render {
             screen,
             breakpoint,
+            modes,
             out,
             scale,
         } => {
             let project = open(cli)?;
+            let modes = modes_in(&project, modes)?;
             let mut renderer = SkiaRasterRenderer::new();
             let (resolved, diags) =
-                resolve_screen_at(&project, screen, breakpoint.as_deref(), &renderer)?;
+                resolve_screen_in(&project, screen, breakpoint.as_deref(), &modes, &renderer)?;
             for d in &diags {
                 eprintln!("{d}");
             }
@@ -400,9 +468,15 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 assets_root: project.root.clone(),
             };
             let png = renderer.render_png(&list, &opts)?;
-            let out = out.clone().unwrap_or_else(|| match breakpoint {
-                Some(bp) => PathBuf::from(format!("{screen}@{bp}.png")),
-                None => PathBuf::from(format!("{screen}.png")),
+            let out = out.clone().unwrap_or_else(|| {
+                let mut name = screen.clone();
+                if let Some(bp) = breakpoint {
+                    name.push_str(&format!("@{bp}"));
+                }
+                for mode in modes.values() {
+                    name.push_str(&format!(".{mode}"));
+                }
+                PathBuf::from(format!("{name}.png"))
             });
             std::fs::write(&out, png).with_context(|| format!("writing {}", out.display()))?;
             if cli.json {
@@ -449,12 +523,17 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             }
             Ok(ExitCode::SUCCESS)
         }
-        Command::Inspect { screen, breakpoint } => {
+        Command::Inspect {
+            screen,
+            breakpoint,
+            modes,
+        } => {
             let project = open(cli)?;
-            let (resolved, diags) = resolve_screen_at(
+            let (resolved, diags) = resolve_screen_in(
                 &project,
                 screen,
                 breakpoint.as_deref(),
+                &modes_in(&project, modes)?,
                 &SkiaRasterRenderer::new(),
             )?;
             print_json(&serde_json::json!({ "screen": resolved, "diagnostics": diags }));
@@ -512,6 +591,68 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             }
             Ok(ExitCode::SUCCESS)
         }
+        Command::Modes => {
+            let project = open(cli)?;
+            let rows: Vec<_> = project
+                .modes
+                .collections
+                .iter()
+                .map(|c| {
+                    let screens: std::collections::BTreeMap<&str, &str> = project
+                        .ordered_screens()
+                        .into_iter()
+                        .filter_map(|s| {
+                            Some((s.doc.id.as_str(), s.doc.modes.get(&c.name)?.as_str()))
+                        })
+                        .collect();
+                    let mut row = serde_json::json!(c);
+                    row["screens"] = serde_json::json!(screens);
+                    row
+                })
+                .collect();
+            if cli.json {
+                print_json(
+                    &serde_json::json!({ "collections": rows, "resolver": project.modes.file }),
+                );
+            } else if rows.is_empty() {
+                println!(
+                    "The design system has no token collections. Add a tokens/<name>.resolver.json to define some."
+                );
+            } else {
+                for (c, r) in project.modes.collections.iter().zip(&rows) {
+                    let modes: Vec<String> = c
+                        .modes
+                        .iter()
+                        .map(|m| {
+                            let default = if *m == c.default { " (default)" } else { "" };
+                            format!("{m}{default}")
+                        })
+                        .collect();
+                    let by_width = if c.by_width {
+                        "  (picked by width)"
+                    } else {
+                        ""
+                    };
+                    println!("{:<16} {}{by_width}", c.name, modes.join(", "));
+                    for (screen, mode) in r["screens"].as_object().into_iter().flatten() {
+                        println!("  {screen} is set to {}", mode.as_str().unwrap_or_default());
+                    }
+                }
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::SetMode {
+            screen,
+            collection,
+            mode,
+            node,
+            breakpoint,
+            inherit: _,
+            force,
+        } => edit(
+            cli,
+            serde_json::json!({ "cmd": "set_mode", "screen": screen, "node": node, "collection": collection, "mode": mode, "breakpoint": breakpoint, "force": force }),
+        ),
         Command::Bench {
             screens,
             layers,
@@ -720,32 +861,34 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             let r = import::import_tokens(file, &cli.project)?;
             if cli.json {
                 print_json(
-                    &serde_json::json!({ "written": r.written, "tokens": r.tokens, "skipped": r.skipped }),
+                    &serde_json::json!({ "written": r.written, "tokens": r.tokens, "skipped": r.skipped, "listedIn": r.listed_in }),
                 );
             } else {
                 println!("Imported {} tokens into {}", r.tokens, r.written.display());
                 for s in &r.skipped {
                     println!("  skipped {s}");
                 }
+                if let Some(resolver) = &r.listed_in {
+                    println!("  added to {}", resolver.display());
+                }
             }
             Ok(ExitCode::SUCCESS)
         }
         Command::Tokens {
-            command: TokensCommand::List,
+            command: TokensCommand::List { modes },
         } => {
             let project = open(cli)?;
+            let tokens = project.tokens_in(&modes_in(&project, modes)?);
             let mut rows = Vec::new();
-            for (path, token) in &project.tokens.tokens {
+            for (path, token) in &tokens.tokens {
                 let mut row = serde_json::json!({ "path": path, "description": token.description });
-                let kind = project
-                    .tokens
+                let kind = tokens
                     .kind_of(path)
                     .ok()
                     .flatten()
                     .unwrap_or_else(|| "?".into());
                 let value = match kind.as_str() {
-                    "color" => project
-                        .tokens
+                    "color" => tokens
                         .space_color(path)
                         .map(|c| {
                             // Hex stays the value for scripts; wider colors add their own form.
@@ -764,13 +907,11 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                             hex
                         })
                         .map_err(|e| e.to_string()),
-                    "dimension" => project
-                        .tokens
+                    "dimension" => tokens
                         .dimension(path)
                         .map(|v| format!("{v}pt"))
                         .map_err(|e| e.to_string()),
-                    _ => project
-                        .tokens
+                    _ => tokens
                         .resolve(path)
                         .map(|(_, v)| v.to_string())
                         .map_err(|e| e.to_string()),
@@ -778,6 +919,11 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 let value = value.unwrap_or_else(|e| format!("error: {e}"));
                 row["type"] = kind.into();
                 row["value"] = value.into();
+                // The modes that change this token.
+                let varies = project.modes.changed_by(path);
+                if !varies.is_empty() {
+                    row["modes"] = serde_json::json!(varies);
+                }
                 rows.push(row);
             }
             let shown: Vec<_> = rows
@@ -788,8 +934,15 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 print_json(&rows);
             } else {
                 for (r, shown) in rows.iter().zip(&shown) {
+                    let varies = match r["modes"].as_object() {
+                        Some(m) => {
+                            let names: Vec<&str> = m.keys().map(String::as_str).collect();
+                            format!("  (varies by {})", names.join(", "))
+                        }
+                        None => String::new(),
+                    };
                     println!(
-                        "{:<36} {:<12} {}",
+                        "{:<36} {:<12} {}{varies}",
                         r["path"].as_str().unwrap(),
                         r["type"].as_str().unwrap(),
                         shown.as_ref().unwrap_or(&r["value"]).as_str().unwrap()

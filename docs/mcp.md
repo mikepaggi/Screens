@@ -39,17 +39,18 @@ Agents that cannot use MCP can call the same operations through the CLI with
 
 | Tool | Parameters | What it does |
 | --- | --- | --- |
-| `screens_project` | none | Breakpoints, screens (and the breakpoints each uses), components (typed props, code bindings). Start here. |
-| `screens_selection` | none | What is open in the Screens app: the screen, the breakpoint and the selected layers, each with its frame after auto layout, its parent and its stored JSON at that breakpoint. `running: false` when the app has no window on the project. See [The app's selection](#the-apps-selection). |
+| `screens_project` | none | Breakpoints, token collections and their modes, screens (and the breakpoints each uses), components (typed props, code bindings). Start here. |
+| `screens_selection` | none | What is open in the Screens app: the screen, the breakpoint, any modes being previewed (`previewModes`) and the selected layers, each with its frame after auto layout, its parent and its stored JSON at that breakpoint. `running: false` when the app has no window on the project. See [The app's selection](#the-apps-selection). |
 | `screens_get_screen` | `screen` | The stored JSON of a screen plus its current diagnostics. |
-| `screens_inspect_screen` | `screen`, `breakpoint`? | The screen resolved: absolute frames after auto layout, token values, expanded instances. |
+| `screens_inspect_screen` | `screen`, `breakpoint`?, `modes`? | The screen resolved: absolute frames after auto layout, token values, expanded instances. |
 | `screens_get_component` | `component` | A component's full document. |
-| `screens_tokens` | none | Every token with its resolved value. |
+| `screens_tokens` | `modes`? | Every token with its resolved value, and the modes that change it. |
 | `screens_validate` | none | Whole-project check: format, tokens, components, code links, accessibility. |
-| `screens_a11y` | `screen`, `breakpoint`? | What VoiceOver announces, in order, and accessibility problems. |
-| `screens_render` | `screen`, `breakpoint`?, `scale`? (0.25 to 3, default 1) | The screen as a PNG image. |
+| `screens_a11y` | `screen`, `breakpoint`?, `modes`? | What VoiceOver announces, in order, and accessibility problems. |
+| `screens_render` | `screen`, `breakpoint`?, `modes`?, `scale`? (0.25 to 3, default 1) | The screen as a PNG image. |
 | `screens_export` | `screens`?, `dir`?, `scale`? (default 2), `breakpoints`? (default true), `a11y`? | Write PNGs of each screen and its breakpoints, plus `index.json`, into `dir` (default `screenshots` in the project). With `a11y`, also reading-order annotated images and Markdown notes. Same as `screens export`. |
 | `screens_set` | `screen`, `node`, `field`, `value`, `breakpoint`?, `force`? | Set one node field (`text`, `fill`, `layout.gap`, `layout.wrap`, `a11y.label`...). `null` removes it. With `breakpoint`, `childOrder` takes a frame's child ids in the order to use there. |
+| `screens_set_mode` | `screen`, `collection`, `mode`, `node`?, `breakpoint`?, `force`? | Save the mode a screen uses, or a frame or instance (`node`) and everything in it. `mode: null` inherits again. |
 | `screens_move` | `screen`, `node`, `dx`, `dy`, `breakpoint`?, `force`? | Move a node by dx/dy (not for nodes placed by auto layout). |
 | `screens_add_node` | `screen`, `node`, `parent`?, `index`?, `breakpoint`?, `force`? | Insert a node tree into a frame or the screen. |
 | `screens_remove_node` | `screen`, `node`, `breakpoint`?, `force`? | Delete a node and its children. |
@@ -81,11 +82,16 @@ from `tools()` in [`crates/screens-mcp/src/lib.rs`](../crates/screens-mcp/src/li
 breakpoint up; adding a node at a breakpoint shows it only from there, and
 removing one hides it. See [Breakpoints](../spec/format-v0.md#breakpoints).
 
+`modes`, such as `{"color-mode": "dark"}`, previews token modes in one reply
+and changes no file. `screens_set_mode` is the edit that makes a design use a
+mode. Diagnostics that only show up in some modes carry them as `modes`. See
+[Collections and modes](../spec/format-v0.md#collections-and-modes).
+
 ## The app's selection
 
 So that "make this bigger" or "fix the spacing here" works with no extra
-context, each open Mac app window shares its screen, breakpoint and selected
-layers in a small JSON file outside the project (nothing lands in git):
+context, each open Mac app window shares its screen, breakpoint, previewed modes
+and selected layers in a small JSON file outside the project (nothing lands in git):
 `~/Library/Application Support/Screens/App State/<project hash>/<window>.json`
 on macOS, `$XDG_STATE_HOME/screens/app-state` elsewhere, or
 `$SCREENS_STATE_DIR` when set. The file is replaced when the selection,

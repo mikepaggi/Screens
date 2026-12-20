@@ -60,27 +60,35 @@ final class Core {
         let data = Data(String(cString: out).utf8)
         if let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any], obj["ok"] as? Bool == false {
             if let reasons = obj["rejected"] as? [[String: Any]] {
-                throw CoreError.rejected(reasons.compactMap { $0["message"] as? String })
+                throw CoreError.rejected(reasons.compactMap { r in
+                    (r["message"] as? String).map { inModes($0, r["modes"] as? [String: String]) }
+                })
             }
             throw CoreError.message(obj["error"] as? String ?? "Unknown error")
         }
         return data
     }
 
-    /// Draws a screen, at a breakpoint when one is given.
-    func render(screen: String, breakpoint: String?, device: MTLDevice, queue: MTLCommandQueue, texture: MTLTexture,
+    /// Draws a screen, at a breakpoint when one is given, previewing `modes`.
+    func render(screen: String, breakpoint: String?, modes: [String: String], device: MTLDevice, queue: MTLCommandQueue, texture: MTLTexture,
                 view: ScreensViewTransform, pasteboard: UInt32) -> Bool {
         let d = Unmanaged.passUnretained(device as AnyObject).toOpaque()
         let q = Unmanaged.passUnretained(queue as AnyObject).toOpaque()
         let t = Unmanaged.passUnretained(texture as AnyObject).toOpaque()
         let (w, h) = (Int32(texture.width), Int32(texture.height))
-        guard let breakpoint else {
-            return screens_render_metal(handle, screen, nil, d, q, t, w, h, view, pasteboard)
-        }
-        return breakpoint.withCString { bp in
-            screens_render_metal(handle, screen, bp, d, q, t, w, h, view, pasteboard)
+        // The bridge turns a nil string into a null pointer.
+        let previewed = modes.isEmpty ? nil : (try? JSONEncoder().encode(modes)).flatMap { String(data: $0, encoding: .utf8) }
+        return withOptionalCString(breakpoint) { bp in
+            withOptionalCString(previewed) { modes in
+                screens_render_metal(handle, screen, bp, modes, d, q, t, w, h, view, pasteboard)
+            }
         }
     }
+}
+
+private func withOptionalCString<R>(_ s: String?, _ body: (UnsafePointer<CChar>?) -> R) -> R {
+    guard let s else { return body(nil) }
+    return s.withCString { body($0) }
 }
 
 enum CoreError: LocalizedError {
@@ -120,6 +128,36 @@ struct BreakpointInfo: Decodable, Identifiable, Hashable {
     }
 }
 
+/// One thing the design system varies, such as color mode or density, with
+/// its modes.
+struct TokenCollection: Decodable, Identifiable, Hashable {
+    let name: String
+    let description: String?
+    let modes: [String]
+    let `default`: String
+    /// Picked by the frame's width, so it can't be set or previewed.
+    let byWidth: Bool?
+    var id: String { name }
+    var title: String { modeTitle(name) }
+}
+
+/// "color-mode" as people read it: "Color mode".
+func modeTitle(_ name: String) -> String {
+    let words = name.replacingOccurrences(of: "-", with: " ").replacingOccurrences(of: "_", with: " ")
+    return words.prefix(1).uppercased() + words.dropFirst()
+}
+
+/// "Color mode: Dark, Density: Compact".
+func modesSummary(_ modes: [String: String]) -> String {
+    modes.sorted { $0.key < $1.key }.map { "\(modeTitle($0.key)): \(modeTitle($0.value))" }.joined(separator: ", ")
+}
+
+/// A problem with the modes it shows up in: "… (Color mode: Dark)".
+func inModes(_ message: String, _ modes: [String: String]?) -> String {
+    guard let modes, !modes.isEmpty else { return message }
+    return "\(message) (\(modesSummary(modes)))"
+}
+
 struct ProjectInfo: Decodable {
     struct ScreenInfo: Decodable, Identifiable, Hashable {
         /// A breakpoint this screen uses, with its frame size.
@@ -156,6 +194,8 @@ struct ProjectInfo: Decodable {
     let name: String
     /// The design system's breakpoints, narrowest first.
     let breakpoints: [BreakpointInfo]
+    /// The design system's token collections, in the order they apply.
+    let collections: [TokenCollection]
     let screens: [ScreenInfo]
     let components: [ComponentInfo]
     /// The project's own canvas colors, when it sets them in `screens.json`.
@@ -390,7 +430,9 @@ struct Diagnostic: Decodable, Identifiable {
     let node: String?
     /// Set when the problem only shows up at one of the screen's breakpoints.
     let breakpoint: String?
-    var id: String { "\(code)|\(node ?? "")|\(breakpoint ?? "")|\(message)" }
+    /// Set when the problem only shows up in some token modes, by collection.
+    let modes: [String: String]?
+    var id: String { "\(code)|\(node ?? "")|\(breakpoint ?? "")|\(modesSummary(modes ?? [:]))|\(message)" }
     var isError: Bool { severity == "error" }
 }
 

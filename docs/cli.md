@@ -45,7 +45,7 @@ Use it in CI.
 
 JSON: `{"ok", "errors", "warnings", "diagnostics": [...]}`.
 
-### `a11y <screen> [-b <breakpoint>]`
+### `a11y <screen> [-b <breakpoint>] [-m <collection>=<mode>]`
 
 Prints what a screen reader announces on the screen, in order, with each
 element's role and name, then the screen's accessibility problems. Exits `1` on
@@ -53,11 +53,16 @@ any error.
 
 JSON: `{"readingOrder": [...], "diagnostics": [...]}`.
 
-### `render <screen> [-b <breakpoint>] [-o <file>] [--scale <n>]`
+### `render <screen> [-b <breakpoint>] [-m <collection>=<mode>] [-o <file>] [--scale <n>]`
 
 Renders the screen to PNG with the CPU renderer. The default file is
-`<screen>.png`, or `<screen>@<breakpoint>.png` at a breakpoint. `--scale`
-defaults to `2`.
+`<screen>.png`, or `<screen>@<breakpoint>.png` at a breakpoint, with any modes
+before the extension (`home@md.dark.png`). `--scale` defaults to `2`.
+
+`-m` (`--mode`) shows the screen in a token mode, such as `-m color-mode=dark`,
+in place of the one it is set to. Repeat it for more collections. It changes no
+file, and works the same on `inspect`, `a11y` and `tokens list`. Frames that
+set a mode themselves keep it. To save a mode, use [`set-mode`](#set-mode-screen-collection-mode---node-id--b-breakpoint---force).
 
 JSON: `{"written": "<file>", "diagnostics": [...]}`.
 
@@ -81,7 +86,7 @@ JSON: the contents of `index.json`, `{"dir": ..., "scale": ..., "images": [...]}
 Each image has `screen`, `name`, `breakpoint`?, `width`, `height`, `image`,
 `diagnostics`?, and with `--a11y`, `a11y: {image, notes, readingOrder, issues}`.
 
-### `inspect <screen> [-b <breakpoint>]`
+### `inspect <screen> [-b <breakpoint>] [-m <collection>=<mode>]`
 
 Prints the screen fully resolved: absolute positions and sizes after auto
 layout, token values and expanded component instances. Always JSON:
@@ -98,6 +103,15 @@ listed and marked as such.
 JSON: `{"breakpoints": [{"name", "token", "minWidth", "description",
 "default", "screens"}], "diagnostics": [...]}`.
 
+### `modes`
+
+Lists the design system's token collections, such as color mode or density,
+their modes, and the screens that set one. See
+[Collections and modes](../spec/format-v0.md#collections-and-modes).
+
+JSON: `{"collections": [{"name", "description"?, "modes", "default",
+"byWidth"?, "screens": {"<screen>": "<mode>"}}], "resolver"}`.
+
 ### `list`
 
 Lists screens and components, with each component's code bindings.
@@ -112,7 +126,7 @@ breakpoint and the selected layers with their position and size. Prints a
 note and exits 0 when the app has no window on the project. Same as the MCP
 tool `screens_selection`; see [The app's selection](mcp.md#the-apps-selection).
 
-JSON: `{"running", "screen": {"id", "name", "file"}, "breakpoint",
+JSON: `{"running", "screen": {"id", "name", "file"}, "breakpoint", "previewModes"?,
 "showingAllBreakpoints", "selection": [{"id", "name", "type", "rect",
 "parent", "node"}], "windows", "missing"?, "otherWindows"?}`, or
 `{"running": false, "message"}`.
@@ -128,6 +142,19 @@ and nothing is written, unless `--force` is given.
 screens set home chips layout.wrap true           # wrap onto new lines
 screens set home chips layout.wrap false -b lg    # one line from lg up
 screens set home hero childOrder '["photo","copy"]' -b md
+```
+
+### `set-mode <screen> <collection> <mode> [--node <id>] [-b <breakpoint>] [--force]`
+
+Saves the mode a whole screen uses, or a frame or instance and everything in
+it. With `-b`, it applies from that breakpoint up. `--inherit`, in place of a
+mode, removes the setting. Refused like `set` when it would add errors, such as
+contrast that fails in the new mode.
+
+```sh
+screens set-mode home color-mode dark
+screens set-mode home color-mode light --node card
+screens set-mode home color-mode --inherit --node card
 ```
 
 ### `reorder-node <screen> <node> <index> [-b <breakpoint>] [--force]`
@@ -167,11 +194,13 @@ Moves a screen to `index` (0 is first) in the project's screen order, saved as
 
 JSON: `{"screens": [ids in order]}`.
 
-### `tokens list`
+### `tokens list [-m <collection>=<mode>]`
 
-Lists every token with its type and resolved value.
+Lists every token with its type and resolved value, in the default modes
+unless `-m` says otherwise, and the collections it varies by.
 
-JSON: an array of `{"path", "type", "value", "description"}`.
+JSON: an array of `{"path", "type", "value", "description", "modes"?}`.
+`modes` lists, by collection, the modes that change the token.
 
 ### `tokens import <file>`
 
@@ -184,7 +213,11 @@ Imports a design system's tokens into `tokens/<name>.tokens.json`:
   `color.brand.primary`. Properties that can't be converted are listed as
   skipped.
 
-JSON: `{"written", "tokens", "skipped"}`.
+In a project with [collections](../spec/format-v0.md#collections-and-modes),
+the file is also added to the resolver file, in the last set before the first
+collection, so its tokens can be used and modes still apply on top.
+
+JSON: `{"written", "tokens", "skipped", "listedIn"}`.
 
 ### `schema <manifest|screen|component>`
 

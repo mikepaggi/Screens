@@ -148,7 +148,7 @@ final class CanvasNSView: NSView {
             pixel_scale: Double(window?.backingScaleFactor ?? 2))
         let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         let pasteboard = model.canvasBackground(dark: dark)
-        if core.render(screen: screen, breakpoint: model.showAll ? "*" : model.breakpoint, device: device, queue: queue, texture: drawable.texture, view: view, pasteboard: pasteboard) {
+        if core.render(screen: screen, breakpoint: model.showAll ? "*" : model.breakpoint, modes: model.previewModes, device: device, queue: queue, texture: drawable.texture, view: view, pasteboard: pasteboard) {
             let buffer = queue.makeCommandBuffer()!
             buffer.commit()
             buffer.waitUntilScheduled()

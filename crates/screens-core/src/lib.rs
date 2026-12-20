@@ -14,6 +14,7 @@ pub mod edit;
 pub mod git;
 pub mod import;
 pub mod model;
+pub mod modes;
 pub mod project;
 pub mod resolve;
 pub mod review;

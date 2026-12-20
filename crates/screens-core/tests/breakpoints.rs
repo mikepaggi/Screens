@@ -278,7 +278,7 @@ fn custom_token_group() {
 #[test]
 fn systems_without_breakpoints_get_defaults() {
     let (_d, mut p) = project(screen(json!({})));
-    p.tokens
+    std::sync::Arc::make_mut(&mut p.tokens)
         .tokens
         .retain(|path, _| !path.starts_with("breakpoint."));
     let (bps, diags) = system_breakpoints(&p);

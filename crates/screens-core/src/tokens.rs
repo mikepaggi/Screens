@@ -129,6 +129,19 @@ impl TokenSet {
         Ok(())
     }
 
+    /// Puts another set's tokens over this one's. A token that leaves out its
+    /// type or description keeps the one it had.
+    pub fn overlay(&mut self, other: &TokenSet) {
+        for (path, token) in &other.tokens {
+            let mut token = token.clone();
+            if let Some(under) = self.tokens.remove(path) {
+                token.kind = token.kind.or(under.kind);
+                token.description = token.description.or(under.description);
+            }
+            self.tokens.insert(path.clone(), token);
+        }
+    }
+
     pub fn get(&self, path: &str) -> Option<&Token> {
         self.tokens.get(path)
     }

@@ -23,6 +23,15 @@ struct ContentView: View {
         return insets
     }
 
+    /// Which breakpoint and modes the canvas shows.
+    private func topBars(compact: Bool) -> some View {
+        HStack(spacing: 8) {
+            BreakpointBar(model: model)
+            if !model.collections.isEmpty { PreviewModeBar(model: model, compact: compact) }
+        }
+        .padding(.horizontal, 8)
+    }
+
     var body: some View {
         NavigationSplitView {
             Sidebar(model: model)
@@ -35,7 +44,13 @@ struct ContentView: View {
                     .ignoresSafeArea()
             }
             .overlay(alignment: .top) {
-                if showsBreakpoints { BreakpointBar(model: model).padding(.top, 12) }
+                if showsBreakpoints {
+                    ViewThatFits(in: .horizontal) {
+                        topBars(compact: false)
+                        topBars(compact: true)
+                    }
+                    .padding(.top, 12)
+                }
             }
             .overlay(alignment: .bottom) {
                 CanvasBottomBars(model: model, canvas: canvas).padding([.horizontal, .bottom], 16)
@@ -364,7 +379,7 @@ private struct RenameSheet: View {
     }
 }
 
-private extension View {
+extension View {
     /// The glass behind the floating bars. Plain glass takes on the canvas
     /// color, which leaves white labels on light gray in dark mode over a white
     /// screen. The tint keeps labels readable over any canvas color.

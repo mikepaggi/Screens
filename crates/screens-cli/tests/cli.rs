@@ -293,3 +293,92 @@ fn set_and_reorder_layers() {
     assert!(!run(&["reorder-node", "home", last]).0);
     assert!(!run(&["reorder-node", "home", last, "--reset"]).0);
 }
+
+#[test]
+fn modes_are_listed_previewed_and_set() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("demo.screens");
+    let p = project.to_str().unwrap();
+    let run = |args: &[&str]| screens().args(["-C", p]).args(args).output().unwrap();
+    let json = |args: &[&str]| -> serde_json::Value {
+        let out = run(args);
+        assert!(out.status.success(), "{args:?}: {out:?}");
+        serde_json::from_slice(&out.stdout).unwrap()
+    };
+    assert!(screens().args(["init", p]).status().unwrap().success());
+    let listed = json(&["modes", "--json"]);
+    assert_eq!(listed["collections"][0]["name"], "color-mode");
+    assert_eq!(listed["collections"][0]["screens"], serde_json::json!({}));
+
+    let file = project.join("screens/home.json");
+    let before = std::fs::read(&file).unwrap();
+    let fill = |args: &[&str]| json(args)["screen"]["background"].clone();
+    let light = fill(&["inspect", "home"]);
+    let dark = fill(&["inspect", "home", "--mode", "color-mode=dark"]);
+    assert_ne!(light, dark);
+    let png = dir.path().join("dark.png");
+    let png = png.to_str().unwrap();
+    assert!(
+        run(&["render", "home", "-m", "color-mode=dark", "-o", png])
+            .status
+            .success()
+    );
+    for bad in ["dark", "color-mode=dim", "theme=dark"] {
+        assert!(
+            !run(&["inspect", "home", "--mode", bad]).status.success(),
+            "{bad}"
+        );
+    }
+    assert_eq!(
+        std::fs::read(&file).unwrap(),
+        before,
+        "previews write nothing"
+    );
+
+    assert!(
+        run(&["set-mode", "home", "color-mode", "dark"])
+            .status
+            .success()
+    );
+    assert_eq!(fill(&["inspect", "home"]), dark);
+    let listed = json(&["modes", "--json"]);
+    assert_eq!(listed["collections"][0]["screens"]["home"], "dark");
+    let card = ["set-mode", "home", "color-mode", "light", "--node", "card"];
+    assert!(run(&card).status.success());
+    assert!(
+        run(&[
+            "set-mode",
+            "home",
+            "color-mode",
+            "--inherit",
+            "--node",
+            "card"
+        ])
+        .status
+        .success()
+    );
+    assert!(
+        run(&["set-mode", "home", "color-mode", "--inherit"])
+            .status
+            .success()
+    );
+    assert_eq!(std::fs::read(&file).unwrap(), before);
+
+    // Imported tokens are added to the resolver, so they can be used.
+    let css = dir.path().join("brand.css");
+    std::fs::write(&css, ":root { --brand-ink: #101010; }").unwrap();
+    assert!(
+        run(&["tokens", "import", css.to_str().unwrap()])
+            .status
+            .success()
+    );
+    let tokens = json(&["tokens", "list", "--json"]);
+    assert!(
+        tokens
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|t| t["path"] == "brand.ink")
+    );
+    assert!(run(&["validate"]).status.success());
+}

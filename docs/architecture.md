@@ -47,6 +47,7 @@ when the others (or git) change it.
 | `model` | The on-disk document types (manifest, screen, node, component). Field order is the order keys are written. |
 | `project` | Loads a project folder, saves files in canonical form. |
 | `tokens` | W3C DTCG tokens: groups, `$type` inheritance, `{alias}` references. |
+| `modes` | Token collections and modes, read from a DTCG resolver file: merges the token layers of one combination of modes, and checks them. |
 | `import` | Imports DTCG files (Figma variables, Tokens Studio, Style Dictionary) and CSS custom properties. |
 | `breakpoints` | Reads breakpoints from the design system's tokens and cascades a screen's per-breakpoint overrides and layer order onto its base design. |
 | `resolve` | Turns a screen into absolute geometry: runs auto layout, resolves tokens and props, expands component instances. Takes a `TextMeasurer` so text is measured with real fonts. |
@@ -102,7 +103,7 @@ commands are in
 
 | Command | Writes | Purpose |
 | --- | --- | --- |
-| `project` | | Name, breakpoints, screens, components, canvas background |
+| `project` | | Name, breakpoints, token collections, screens, components, canvas background |
 | `screen` | | Everything the canvas needs for one screen: resolved tree, document, overrides, reading order, diagnostics |
 | `document`, `component`, `tokens`, `breakpoints` | | Stored documents and token values |
 | `validate`, `a11y` | | Diagnostics and reading order |
@@ -110,6 +111,7 @@ commands are in
 | `board` | | Where each breakpoint's frame sits when all are shown side by side |
 | `render`, `export_png` | | A PNG as base64, or written to a path |
 | `set`, `move`, `add_node`, `remove_node`, `write_screen` | yes | Edits |
+| `set_mode` | yes | Set the `mode` of a token `collection` on a screen, or on a frame or instance (`node`); a null `mode` inherits again |
 | `reorder_node` | yes | Move a layer to `index` among its siblings; at a `breakpoint`, stored as its `childOrder`, and a null `index` removes that |
 | `templates` | | Templates for new screens |
 | `new_screen` | yes | A new screen from a template, at a size |
@@ -140,6 +142,12 @@ commands are in
 Screen commands take an optional `breakpoint`. Edits at a breakpoint are stored
 as overrides that apply from that breakpoint up.
 
+Commands that show a screen or tokens (`screen`, `preview`, `a11y`, `hit`,
+`board`, `tokens`, `render`, `export_png`, `git_compare`, `git_render`) take
+optional `modes`, such as `{"color-mode": "dark"}`, to preview in place of the
+screen's own. The Mac app passes the same to `screens_render_metal`. Nothing
+about a preview is stored; `set_mode` is the edit.
+
 **The write guard.** Every write runs through `Session::guarded`: it records the
 screen's errors, applies the edit, and validates again. If the edit added any
 errors, the file is restored and the command fails with the new diagnostics,
@@ -161,7 +169,10 @@ opens them as a normal project, so the old screen is drawn with the old tokens,
 components and images. The repo's working tree, index and the session's undo
 history are never touched, and the folder is kept until the commit changes.
 Layers are compared after layout, so a change in a component, token or
-breakpoint shows up wherever it has an effect. A screen whose own file is
+breakpoint shows up wherever it has an effect. A change that only
+shows in a token mode the screen isn't set to, such as a new dark color, is
+found by comparing each other mode too, one collection at a time, and listed in
+the screen's `modes`. A screen whose own file is
 unchanged but that looks different is reported as `affected`, with the changed
 files it uses. When either version can't be read, the comparison says so
 instead of reporting every layer as added or removed.
@@ -194,6 +205,7 @@ Rust library as a static library through a system-library target
 | `ContentView.swift` | Window layout, toolbar, and the glass bars over the canvas: breakpoints, tools and zoom |
 | `Sidebar.swift` | Screens and layers |
 | `Inspector.swift` | Properties and checks for the selection |
+| `Modes.swift` | Previewing token modes over the canvas, and setting them in the inspector |
 | `Tokens.swift` | Token swatches and labels used by the pickers |
 | `Git.swift` | The window toolbar's Changes button (branch, lines added and removed) and popover: switch or create a branch, push and pull, changed files with line counts, screens they affect, commit and discard |
 | `Compare.swift` | The comparison opened from the Changes popover: a screen before and after, outlines and a list of the layers that differ, and the JSON diff |

@@ -11,7 +11,7 @@
       "type": "string"
     },
     "tokens": {
-      "description": "Token files relative to the project root. Defaults to every `tokens/*.tokens.json`.",
+      "description": "Token files relative to the project root, or one DTCG resolver file.\nDefaults to the `tokens/*.resolver.json` there is, or else every\n`tokens/*.tokens.json`.",
       "type": "array",
       "items": {
         "type": "string"

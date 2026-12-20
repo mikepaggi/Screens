@@ -17,6 +17,9 @@ struct ScreenChange: Decodable, Identifiable, Equatable {
     let different: Bool
     /// Changed files other than its own that can change how it looks.
     let causes: [String]
+    /// Token modes with changes that don't show in the modes the screen is
+    /// set to, by collection.
+    let modes: [String: [String]]?
     var id: String { path }
 
     var stateTitle: String {
@@ -62,6 +65,8 @@ private struct Comparison: Decodable {
     let screen: ScreenChange
     let layouts: [Layout]
     let breakpoint: String?
+    /// The mode of every collection, for layers that don't set one.
+    let modes: [String: String]?
     let before: Version?
     let after: Version?
     let fields: [FieldChange]
@@ -88,6 +93,7 @@ private struct FieldChange: Decodable, Hashable {
         case "image": "Image"
         case "parent": "Inside"
         case "layout.wrap": "Wrap"
+        case _ where field.hasPrefix("modes."): modeTitle(String(field.dropFirst(6)))
         case "a11y.role": "Role"
         case "a11y.label": "Accessibility label"
         case "a11y.hint": "Accessibility hint"
@@ -181,6 +187,8 @@ struct CompareSheet: View {
     @State private var comparison: Comparison?
     @State private var failure: String?
     @State private var breakpoint: String?
+    /// Token modes to compare in, instead of the ones each version is set to.
+    @State private var modes: [String: String] = [:]
     @State private var selection: String?
     @AppStorage("compareHighlights") private var highlights = true
 
@@ -218,7 +226,7 @@ struct CompareSheet: View {
                     VStack(spacing: 0) {
                         designBar(comparison).padding(.horizontal, 12).padding(.vertical, 8)
                         Divider()
-                        ComparePanes(model: model, comparison: comparison, highlights: highlights, selection: $selection)
+                        ComparePanes(model: model, comparison: comparison, modes: modes, highlights: highlights, selection: $selection)
                     }
                     Divider()
                     LayerChangeList(comparison: comparison, selection: $selection)
@@ -232,6 +240,7 @@ struct CompareSheet: View {
         .onAppear { load(fresh: true) }
         .onChange(of: path) { load(fresh: true) }
         .onChange(of: breakpoint) { load() }
+        .onChange(of: modes) { load() }
         // Edits, an agent's included, and commits made while this is open.
         .onChange(of: model.revision) { load() }
         .onChange(of: model.git) { load() }
@@ -290,6 +299,17 @@ struct CompareSheet: View {
                 }
                 .fixedSize()
             }
+            ForEach(model.collections) { c in
+                Picker(c.title, selection: Binding(
+                    get: { modes[c.name] ?? "" }, set: { modes[c.name] = $0.isEmpty ? nil : $0 })) {
+                    Text("As designed").tag("")
+                    ForEach(c.modes, id: \.self) { mode in
+                        let changed = comparison.screen.modes?[c.name]?.contains(mode) == true
+                        Text(changed ? "\(modeTitle(mode)): changed" : modeTitle(mode)).tag(mode)
+                    }
+                }
+                .fixedSize()
+            }
             Spacer(minLength: 0)
             Toggle("Outline Changes", isOn: $highlights)
                 .help("Outline the layers that are different")
@@ -314,9 +334,15 @@ struct CompareSheet: View {
     /// `fresh` starts on another change: its first layout that is different.
     private func load(fresh: Bool = false) {
         guard let core = model.core else { return }
-        if fresh { selection = nil }
+        if fresh {
+            selection = nil
+            modes = [:]
+        }
+        // A mode can be renamed while this is open.
+        let valid = modes.filter { name, mode in model.collections.contains { $0.name == name && $0.modes.contains(mode) } }
+        if valid != modes { modes = valid }
         func compared(_ bp: String?) throws -> Comparison {
-            var request: [String: Any] = ["cmd": "git_compare", "path": path]
+            var request: [String: Any] = ["cmd": "git_compare", "path": path, "modes": modes]
             if let bp { request["breakpoint"] = bp }
             return try core.call(request, as: Comparison.self)
         }
@@ -334,6 +360,13 @@ struct CompareSheet: View {
                 let first = new.layouts.first { $0.state != .same }?.breakpoint
                 if let first { new = try compared(first) }
                 breakpoint = first
+                // Start in a mode with changes when there is nothing to see
+                // as designed, such as a new color for dark mode.
+                if new.fields.isEmpty, new.layers.isEmpty,
+                   let (name, changed) = (new.screen.modes ?? [:]).min(by: { $0.key < $1.key }), let mode = changed.first {
+                    modes = [name: mode]
+                    new = try compared(first)
+                }
             } else {
                 do { new = try compared(breakpoint) } catch {
                     // The breakpoint is gone from both versions.
@@ -365,6 +398,7 @@ struct CompareSheet: View {
 private struct ComparePanes: View {
     @ObservedObject var model: DocumentModel
     let comparison: Comparison
+    let modes: [String: String]
     let highlights: Bool
     @Binding var selection: String?
     /// Nil fits both versions in the sheet.
@@ -377,7 +411,7 @@ private struct ComparePanes: View {
 
     /// What the two images depend on.
     private struct RenderKey: Equatable {
-        let path: String, breakpoint: String?, scale: CGFloat, commit: String?, revision: Int, git: GitStatus?
+        let path: String, breakpoint: String?, modes: [String: String], scale: CGFloat, commit: String?, revision: Int, git: GitStatus?
     }
 
     var body: some View {
@@ -394,7 +428,7 @@ private struct ComparePanes: View {
             .modifier(KeyboardScrolling(target: selectionCenter(scale: scale), targetID: selection))
             .background(Color(nsColor: .underPageBackgroundColor))
             .overlay(alignment: .bottomTrailing) { zoomControl(scale).padding(12) }
-            .task(id: RenderKey(path: comparison.screen.path, breakpoint: comparison.breakpoint, scale: scale * displayScale,
+            .task(id: RenderKey(path: comparison.screen.path, breakpoint: comparison.breakpoint, modes: modes, scale: scale * displayScale,
                                 commit: comparison.commit, revision: model.revision, git: model.git)) {
                 // Waits out a resize or a run of zoom steps. The last images
                 // stay up meanwhile, stretched to size.
@@ -429,7 +463,7 @@ private struct ComparePanes: View {
             guard let version, version.error == nil else { images[name] = nil; continue }
             // Big enough to read at any zoom without a huge image.
             let capped = min(scale, 6000 / max(version.width, version.height, 1))
-            var request: [String: Any] = ["cmd": "git_render", "path": comparison.screen.path, "version": name, "scale": capped]
+            var request: [String: Any] = ["cmd": "git_render", "path": comparison.screen.path, "version": name, "scale": capped, "modes": modes]
             if let bp = comparison.breakpoint { request["breakpoint"] = bp }
             let reply = try? core.call(request, as: RenderReply.self)
             images[name] = reply.flatMap { Data(base64Encoded: $0.png) }.flatMap(NSImage.init(data:))
@@ -688,6 +722,8 @@ private struct LayerChangeList: View {
         let elsewhere = comparison.layouts.contains { $0.state != .same }
         let text = if unreadable {
             "One version can’t be read, so there are no layers to compare."
+        } else if let modes = comparison.screen.modes, !modes.isEmpty {
+            "Nothing changed here. There are changes in \(modesWithChanges(modes)), which you can choose above."
         } else if elsewhere {
             "This breakpoint is the same. Choose another one to see what is different."
         } else if comparison.screen.state == .affected {
@@ -699,6 +735,13 @@ private struct LayerChangeList: View {
                                       systemImage: unreadable ? "exclamationmark.triangle" : "equal.circle",
                                       description: Text(text))
     }
+}
+
+/// "Color mode: Dark".
+private func modesWithChanges(_ modes: [String: [String]]) -> String {
+    modes.sorted { $0.key < $1.key }
+        .map { "\(modeTitle($0.key)): \($0.value.map(modeTitle).joined(separator: ", "))" }
+        .joined(separator: "; ")
 }
 
 private struct LayerChangeRow: View {

@@ -37,6 +37,13 @@
         }
       ]
     },
+    "modes": {
+      "description": "The token modes the screen uses, by collection, such as\n`\"color-mode\": \"dark\"`. Collections left out use their default.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
     "code": {
       "description": "Where this screen lives in the app's code.",
       "anyOf": [
@@ -219,6 +226,13 @@
             "boolean",
             "null"
           ]
+        },
+        "modes": {
+          "description": "Token modes for this frame or instance and everything in it, by\ncollection. Collections left out follow the parent.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
         },
         "clip": {
           "description": "Frames clip their children to their bounds unless this is false.",
@@ -648,8 +662,18 @@
             "type": "string"
           }
         },
+        "modes": {
+          "description": "Token modes the screen uses from this breakpoint up, by collection.\n`null` goes back to the collection's default.",
+          "type": "object",
+          "additionalProperties": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
         "overrides": {
-          "description": "Node fields that change from this breakpoint up. Nested objects such as\n`layout`, `style`, `props` and `a11y` merge; `null` removes a field.\nOn a frame, `childOrder` lists its children's ids in the order they\nhave from this breakpoint up.",
+          "description": "Node fields that change from this breakpoint up. Nested objects such as\n`layout`, `style`, `props`, `a11y` and `modes` merge; `null` removes a field.\nOn a frame, `childOrder` lists its children's ids in the order they\nhave from this breakpoint up.",
           "type": "object",
           "additionalProperties": {
             "type": "object",

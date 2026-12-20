@@ -4,7 +4,7 @@
 
 use crate::color::Color;
 use crate::colorspace::{ColorSpace, SpaceColor};
-use crate::project::to_canonical_json;
+use crate::project::{Project, rel, to_canonical_json};
 use crate::tokens::TokenSet;
 use serde_json::{Map, Value as Json, json};
 use std::path::{Path, PathBuf};
@@ -15,6 +15,9 @@ pub struct ImportReport {
     pub tokens: usize,
     /// Declarations that could not be converted, with the reason.
     pub skipped: Vec<String>,
+    /// The resolver file the tokens were added to, when the project has token
+    /// collections and did not use the file yet.
+    pub listed_in: Option<PathBuf>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -50,11 +53,59 @@ pub fn import_tokens(src: &Path, project_root: &Path) -> Result<ImportReport, Im
     std::fs::create_dir_all(&dir)?;
     let written = dir.join(format!("{stem}.tokens.json"));
     std::fs::write(&written, to_canonical_json(&doc))?;
+    let listed_in = list_in_resolver(project_root, &written)?;
     Ok(ImportReport {
         written,
         tokens: count,
         skipped,
+        listed_in,
     })
+}
+
+/// With token collections, only files the resolver names load. Adds `file` to
+/// its set of shared tokens: the last one before any collection, so that modes
+/// still apply on top. Without such a set nothing changes, and validation
+/// warns that the file is not used.
+fn list_in_resolver(root: &Path, file: &Path) -> Result<Option<PathBuf>, ImportError> {
+    let project = Project::open(root).map_err(|e| ImportError::Invalid(e.to_string()))?;
+    let file = rel(root, file);
+    let Some(resolver) = &project.modes.file else {
+        return Ok(None);
+    };
+    if !project
+        .load_diagnostics
+        .iter()
+        .any(|d| d.code == "token-unlisted" && d.file.as_ref() == Some(&file))
+    {
+        return Ok(None);
+    }
+    let path = root.join(resolver);
+    let mut doc: Json = serde_json::from_str(&std::fs::read_to_string(&path)?)
+        .map_err(|e| ImportError::Invalid(format!("{resolver}: {e}")))?;
+    let set = doc["resolutionOrder"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map_while(|entry| entry["$ref"].as_str()?.strip_prefix("#/sets/"))
+        .last()
+        .map(|name| format!("/sets/{name}/sources"));
+    // Both are in the project; the resolver's folder may be any of its own.
+    let up = "../".repeat(resolver.matches('/').count());
+    let reference = match resolver.rsplit_once('/') {
+        Some((dir, _)) => file
+            .strip_prefix(&format!("{dir}/"))
+            .map_or(format!("{up}{file}"), str::to_owned),
+        None => file,
+    };
+    let Some(sources) = set
+        .and_then(|s| doc.pointer_mut(&s))
+        .and_then(Json::as_array_mut)
+    else {
+        return Ok(None);
+    };
+    sources.push(json!({ "$ref": reference }));
+    std::fs::write(&path, to_canonical_json(&doc))?;
+    Ok(Some(path))
 }
 
 /// `--color-brand-primary: #0055ff;` becomes `color.brand.primary`.

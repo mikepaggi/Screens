@@ -114,12 +114,13 @@ pub use screens_render::metal::ViewTransform;
 pub const ALL_BREAKPOINTS: &str = "*";
 
 /// Draws a screen, at a breakpoint when `breakpoint` is not NULL, into a Metal
-/// texture. Returns false if it could not draw.
+/// texture. `modes` previews token modes, as the JSON the commands take
+/// (`{"color-mode":"dark"}`), or is NULL. Returns false if it could not draw.
 ///
 /// # Safety
 /// `device`, `queue` and `texture` must be valid Metal objects; the texture
-/// must be BGRA8 and `width` x `height` pixels. `breakpoint` is NULL or a
-/// NUL-terminated string.
+/// must be BGRA8 and `width` x `height` pixels. `breakpoint` and
+/// `modes` are NULL or NUL-terminated strings.
 #[cfg(all(target_os = "macos", feature = "metal"))]
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
@@ -127,6 +128,7 @@ pub unsafe extern "C" fn screens_render_metal(
     handle: *mut ScreensHandle,
     screen: *const c_char,
     breakpoint: *const c_char,
+    modes: *const c_char,
     device: *mut std::ffi::c_void,
     queue: *mut std::ffi::c_void,
     texture: *mut std::ffi::c_void,
@@ -144,6 +146,12 @@ pub unsafe extern "C" fn screens_render_metal(
             .to_string_lossy()
             .into_owned()
     });
+    let modes = (!modes.is_null())
+        .then(|| serde_json::from_slice(unsafe { CStr::from_ptr(modes) }.to_bytes()).ok())
+        .flatten();
+    let Ok(modes) = handle.session.preview_modes(modes.as_ref()) else {
+        return false;
+    };
     if handle.metal.is_none() {
         handle.metal = unsafe { screens_render::metal::MetalRenderer::new(device, queue) };
     }
@@ -153,7 +161,7 @@ pub unsafe extern "C" fn screens_render_metal(
     // "*" draws every layout of the screen side by side.
     let frames: Vec<(screens_core::display::DisplayList, (f64, f64))> =
         if breakpoint.as_deref() == Some(ALL_BREAKPOINTS) {
-            let Ok(board) = handle.session.board(&screen) else {
+            let Ok(board) = handle.session.board(&screen, &modes) else {
                 return false;
             };
             board
@@ -161,7 +169,10 @@ pub unsafe extern "C" fn screens_render_metal(
                 .map(|(f, r)| (screens_core::display::display_list(r), (f.x, f.y)))
                 .collect()
         } else {
-            let Ok((resolved, _)) = handle.session.resolve(&screen, breakpoint.as_deref()) else {
+            let Ok((resolved, _)) = handle
+                .session
+                .resolve(&screen, breakpoint.as_deref(), &modes)
+            else {
                 return false;
             };
             vec![(screens_core::display::display_list(&resolved), (0.0, 0.0))]
@@ -199,7 +210,7 @@ mod tests {
             "/../../examples/starter.screens"
         );
         let dir = tempfile::tempdir().unwrap();
-        for sub in ["", "tokens", "components", "screens"] {
+        for sub in ["", "tokens", "tokens/color-mode", "components", "screens"] {
             let from = Path::new(starter).join(sub);
             std::fs::create_dir_all(dir.path().join(sub)).unwrap();
             for e in std::fs::read_dir(&from).unwrap().flatten() {
@@ -481,6 +492,110 @@ mod tests {
         unsafe { screens_close(h) };
     }
 
+    /// Previewing a mode is a way of looking; setting one is an edit.
+    #[test]
+    fn modes_can_be_previewed_and_set() {
+        use serde_json::json;
+        let dir = starter_copy();
+        let h = open(dir.path());
+        let file = dir.path().join("screens/home.json");
+        let before = std::fs::read(&file).unwrap();
+        let fill = |r: &serde_json::Value| r["screen"]["background"].clone();
+
+        let p = call(h, json!({ "cmd": "project" }));
+        assert_eq!(p["resolver"], "tokens/starter.resolver.json");
+        assert_eq!(p["collections"][0]["name"], "color-mode");
+        assert_eq!(p["collections"][0]["modes"], json!(["light", "dark"]));
+        assert_eq!(p["collections"][0]["default"], "light");
+
+        let light = call(h, json!({ "cmd": "screen", "screen": "home" }));
+        let dark_modes = json!({ "color-mode": "dark" });
+        let dark = call(
+            h,
+            json!({ "cmd": "screen", "screen": "home", "modes": dark_modes }),
+        );
+        assert_ne!(fill(&light), fill(&dark));
+        assert_eq!(dark["document"], light["document"], "nothing is set");
+        assert_eq!(std::fs::read(&file).unwrap(), before, "nor written");
+        assert_eq!(call(h, json!({ "cmd": "undo" }))["ok"], false);
+        for cmd in ["render", "a11y", "board"] {
+            let r = call(
+                h,
+                json!({ "cmd": cmd, "screen": "home", "modes": dark_modes }),
+            );
+            assert_eq!(r["ok"], true, "{cmd}: {r}");
+        }
+        let token = |modes: serde_json::Value| {
+            let r = call(h, json!({ "cmd": "tokens", "modes": modes }));
+            let rows = r["tokens"].as_array().unwrap().clone();
+            rows.into_iter()
+                .find(|t| t["path"] == "color.surface.default")
+                .unwrap()
+        };
+        assert_ne!(
+            token(json!(null))["value"],
+            token(dark_modes.clone())["value"]
+        );
+        assert_eq!(
+            token(json!(null))["modes"],
+            json!({ "color-mode": ["dark"] })
+        );
+        // A typo is an error rather than the default look.
+        for modes in [
+            json!({ "color-mode": "dim" }),
+            json!({ "colour": "dark" }),
+            json!("dark"),
+        ] {
+            let r = call(
+                h,
+                json!({ "cmd": "screen", "screen": "home", "modes": modes }),
+            );
+            assert_eq!(r["ok"], false, "{modes}");
+        }
+
+        let set = |node: serde_json::Value, mode: serde_json::Value| {
+            call(
+                h,
+                json!({ "cmd": "set_mode", "screen": "home", "node": node, "collection": "color-mode", "mode": mode }),
+            )
+        };
+        let r = set(json!(null), json!("dark"));
+        assert_eq!(r["ok"], true, "{r}");
+        let now = call(h, json!({ "cmd": "screen", "screen": "home" }));
+        assert_eq!(fill(&now), fill(&dark));
+        assert_eq!(now["document"]["modes"], dark_modes);
+        assert_eq!(call(h, json!({ "cmd": "undo" }))["ok"], true);
+        assert_eq!(std::fs::read(&file).unwrap(), before);
+        assert_eq!(call(h, json!({ "cmd": "redo" }))["ok"], true);
+        // A light card on the dark screen, then back to inheriting.
+        assert_eq!(set(json!("card"), json!("light"))["ok"], true);
+        assert_eq!(set(json!("card"), json!(null))["ok"], true);
+        assert_eq!(set(json!(null), json!(null))["ok"], true);
+        assert_eq!(std::fs::read(&file).unwrap(), before);
+        assert_eq!(
+            set(json!("title"), json!("dark"))["ok"],
+            false,
+            "text has no modes"
+        );
+        unsafe { screens_close(h) };
+    }
+
+    /// An edit that only fails in a mode nobody is looking at is refused too.
+    #[test]
+    fn edits_are_checked_in_every_mode() {
+        use serde_json::json;
+        let dir = starter_copy();
+        let h = open(dir.path());
+        let r = call(
+            h,
+            json!({ "cmd": "set", "screen": "home", "node": "card-title", "field": "style.color", "value": "{color.neutral.900}" }),
+        );
+        assert_eq!(r["ok"], false, "{r}");
+        assert_eq!(r["rejected"][0]["code"], "a11y-contrast");
+        assert_eq!(r["rejected"][0]["modes"], json!({ "color-mode": "dark" }));
+        unsafe { screens_close(h) };
+    }
+
     #[test]
     fn strict_tokens_can_be_turned_off_to_allow_raw_values() {
         let dir = starter_copy();
@@ -492,6 +607,12 @@ mod tests {
                 serde_json::json!({ "cmd": "set", "screen": "home", "node": "card-title", "field": "style.color", "value": "#123456" }),
             )
         };
+        // A raw color is the same in dark mode, where it would not be readable.
+        let r = call(
+            h,
+            serde_json::json!({ "cmd": "set_mode", "screen": "home", "collection": "color-mode", "mode": "light" }),
+        );
+        assert_eq!(r["ok"], true, "{r}");
         assert_eq!(strict(h), true);
         // The starter only allows tokens, so a raw color is refused.
         let r = raw(h);
