@@ -50,6 +50,8 @@ struct ScreensApp: App {
                 Button("Show Comments") { model.showingComments = true }
                     .keyboardShortcut("c", modifiers: [.command, .shift])
                     .disabled(model.reply == nil)
+                Button("Pull Requests…") { model.openPulls() }
+                    .disabled(model.git?.repo != true)
                 Button("Show Changes") { model.showingGit = true }
                     .keyboardShortcut("g", modifiers: [.command, .option])
                     .disabled(model.core == nil)

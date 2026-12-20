@@ -79,8 +79,8 @@ pub unsafe extern "C" fn screens_call(
     into_c(reply.to_string())
 }
 
-/// Runs one JSON command that uses the network (`git_push`, `git_fetch`) on
-/// the project folder at `path`, and returns the JSON reply. It takes no
+/// Runs one JSON command that uses the network (`git_push`, `git_fetch` or a
+/// `pr_` one) on the project folder at `path`, and returns the JSON reply. It takes no
 /// handle, so it may run on any thread while a handle is in use.
 ///
 /// # Safety
@@ -1631,11 +1631,11 @@ mod tests {
         let r = call(h, json!({ "cmd": "reload_if_changed" }));
         assert_eq!(r["outside"], json!(null), "{r}");
 
-        let sides = json!({ "mine": conflicts["mine"], "theirs": conflicts["theirs"] });
+        let sides = json!({ "before": conflicts["mine"], "after": conflicts["theirs"] });
         let path = "screens/home.json";
         let r = call(
             h,
-            json!({ "cmd": "git_compare", "path": path, "conflict": sides }),
+            json!({ "cmd": "git_compare", "path": path, "commits": sides }),
         );
         let layers = r["layers"].as_array().unwrap();
         let title = layers.iter().find(|l| l["id"] == "title").expect("differs");
@@ -1644,18 +1644,31 @@ mod tests {
         for version in ["before", "after"] {
             let r = call(
                 h,
-                json!({ "cmd": "git_render", "path": path, "version": version, "conflict": sides }),
+                json!({ "cmd": "git_render", "path": path, "version": version, "commits": sides }),
             );
             assert!(r["png"].as_str().is_some_and(|p| p.len() > 100), "{r}");
         }
-        let bad = json!({ "mine": "--output=x", "theirs": conflicts["theirs"] });
+        let bad = json!({ "before": "--output=x", "after": conflicts["theirs"] });
         let r = call(
             h,
-            json!({ "cmd": "git_compare", "path": path, "conflict": bad }),
+            json!({ "cmd": "git_compare", "path": path, "commits": bad }),
         );
         assert_eq!(r["ok"], false);
 
-        let mut resolve = sides.clone();
+        let r = call(h, json!({ "cmd": "git_screens", "commits": sides }));
+        assert_eq!(r["screens"][0]["path"], path, "{r}");
+        assert_eq!(r["files"][0]["path"], path);
+        assert_eq!(
+            (r["files"].as_array().unwrap().len(), &r["others"]),
+            (1, &json!(0))
+        );
+        let r = call(
+            h,
+            json!({ "cmd": "git_diff", "path": path, "commits": sides }),
+        );
+        assert!(r["diff"].as_str().unwrap().contains("Their title"), "{r}");
+
+        let mut resolve = json!({ "mine": conflicts["mine"], "theirs": conflicts["theirs"] });
         let r = call(h, json!({ "cmd": "git_pull", "resolve": resolve }));
         assert_eq!(r["ok"], false, "nothing picked: {r}");
         resolve["choices"] = json!({ path: { "layer:title": "theirs" } });

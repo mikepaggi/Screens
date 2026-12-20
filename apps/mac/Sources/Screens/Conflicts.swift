@@ -70,9 +70,6 @@ struct GitConflicts: Decodable, Identifiable {
 
 /// How the side-by-side panes show the two sides of a conflict.
 struct ConflictPanes {
-    /// What the core needs to find both versions.
-    let commits: [String: String]
-    let upstream: String
     /// The layers there is a choice about, and the side picked for each.
     let picks: [String: ConflictSide?]
 
@@ -98,7 +95,7 @@ struct ConflictPanes {
 struct ConflictSheet: View {
     @ObservedObject var model: DocumentModel
     let conflicts: GitConflicts
-    @State private var size = Self.size(in: NSApp.mainWindow?.frame.size)
+    @State private var size = wideSheetSize()
     @Environment(\.dismiss) private var dismiss
 
     /// The sides picked so far, by file and clash.
@@ -121,11 +118,6 @@ struct ConflictSheet: View {
     private var rows: [Row] { conflicts.files.flatMap { file in file.clashes.map { Row(file: file, clash: $0) } } }
     private var selected: Row? { rows.first { $0.id == selection } }
     private var chosen: Int { rows.filter { choice($0) != nil }.count }
-
-    private static func size(in window: CGSize?) -> CGSize {
-        let window = window ?? CGSize(width: 1000, height: 600)
-        return CGSize(width: min(max(window.width - 100, 900), 1600), height: min(max(window.height - 100, 500), 1100))
-    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -206,21 +198,24 @@ struct ConflictSheet: View {
                     Divider()
                 }
                 ComparePanes(model: model, comparison: comparison, modes: [:], highlights: true,
-                             selection: pickedLayer(in: selected.file), conflict: panes(selected.file))
+                             selection: pickedLayer(in: selected.file), range: range, conflict: panes(selected.file))
             }
         } else if let selected {
             values(selected)
         }
     }
 
-    private var commits: [String: String] { ["mine": conflicts.mine, "theirs": conflicts.theirs] }
+    private var range: CommitRange {
+        CommitRange(before: conflicts.mine, after: conflicts.theirs, titles: ("Yours", "Theirs"),
+                    captions: ("Your commits", conflicts.upstream))
+    }
 
     private func panes(_ file: GitConflicts.File) -> ConflictPanes {
         var picks: [String: ConflictSide?] = [:]
         for clash in file.clashes {
             if let node = clash.node { picks.updateValue(choices[file.path]?[clash.key], forKey: node) }
         }
-        return ConflictPanes(commits: commits, upstream: conflicts.upstream, picks: picks)
+        return ConflictPanes(picks: picks)
     }
 
     /// The selected row as a layer in the design, so a click there picks the
@@ -353,7 +348,7 @@ struct ConflictSheet: View {
             return
         }
         func compared(_ bp: String?) -> Comparison? {
-            var request: [String: Any] = ["cmd": "git_compare", "path": file.path, "conflict": commits]
+            var request: [String: Any] = ["cmd": "git_compare", "path": file.path, "commits": range.request]
             if let bp { request["breakpoint"] = bp }
             return try? core.call(request, as: Comparison.self)
         }

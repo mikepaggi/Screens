@@ -8,7 +8,9 @@ use screens_core::a11y::{accessibility_tree, check_screen_in};
 use screens_core::breakpoints::{screen_at, system_breakpoints};
 use screens_core::display::display_list;
 use screens_core::edit;
-use screens_core::git::{Change as FileDiff, GitError, Repo, Resolution};
+use screens_core::git::{
+    Change as FileDiff, GitError, MergeMethod, NewPull, Pulls, Repo, Resolution, Verdict,
+};
 use screens_core::model::{Modes, Node, Screen, Severity};
 use screens_core::project::Project;
 use screens_core::resolve::{ResolvedScreen, resolve_screen_in};
@@ -20,11 +22,14 @@ use serde_json::{Value as Json, json};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-/// The two commits a conflicting pull would merge.
-struct BothSides {
-    mine: Committed,
-    theirs: Committed,
+/// Two commits being compared: the sides of a conflicting pull, or a pull
+/// request's start and end.
+struct TwoCommits {
+    before: Committed,
+    after: Committed,
     changes: Vec<FileDiff>,
+    /// Changed files in the repo that are not in the project.
+    others: usize,
 }
 
 /// One undo step: every file it wrote, as they were before and after.
@@ -96,21 +101,53 @@ const PREVIEW_KEEPS: &[&str] = &[
     "app_state",
 ];
 
-/// Runs a git command that uses the network, `git_push` or `git_fetch`. These
-/// can take many seconds, so they need no session and can run on any thread
-/// while the app goes on using its own.
+/// Runs a git command that uses the network: a push or fetch, or a `pr_`
+/// command through `gh`. These can take many seconds, so they need no session
+/// and can run on any thread while the app goes on using its own.
 pub fn remote_command(root: &Path, request: &Json) -> Json {
-    let reply = Repo::open(root).and_then(|repo| match request["cmd"].as_str() {
-        Some("git_push") => repo.push().map(|p| json!(p)),
-        Some("git_fetch") => repo.fetch().map(|branch| json!({ "branch": branch })),
-        _ => Err(GitError::Failed("unknown command".into())),
-    });
+    let reply = Repo::open(root).and_then(|repo| remote_reply(&repo, request));
     match reply {
         Ok(mut reply) => {
             reply["ok"] = json!(true);
             reply
         }
         Err(e) => json!({ "ok": false, "error": e.to_string() }),
+    }
+}
+
+fn remote_reply(repo: &Repo, request: &Json) -> Result<Json, GitError> {
+    fn read<T: serde::de::DeserializeOwned>(value: &Json, what: &str) -> Result<T, GitError> {
+        serde_json::from_value(value.clone())
+            .map_err(|e| GitError::Failed(format!("`{what}`: {e}")))
+    }
+    let pulls = Pulls::new(repo);
+    let number = || read::<u64>(&request["number"], "number");
+    let head = || read::<String>(&request["head"], "head");
+    match request["cmd"].as_str() {
+        Some("git_push") => repo.push().map(|p| json!(p)),
+        Some("git_fetch") => repo.fetch().map(|branch| json!({ "branch": branch })),
+        // The open pull requests, or why there are none to read.
+        Some("pr_list") => pulls.list().map(|p| json!(p)),
+        // One pull request with its commits, to look at with `commits`.
+        Some("pr_fetch") => pulls.fetch(number()?).map(|p| json!(p)),
+        // Pushes the current branch first.
+        Some("pr_create") => {
+            let new: NewPull = read(request, "pr_create")?;
+            pulls.create(&new).map(|url| json!({ "url": url }))
+        }
+        // `head` is the commit the person looked at.
+        Some("pr_review") => {
+            let verdict: Verdict = read(&request["verdict"], "verdict")?;
+            let body = request["body"].as_str().unwrap_or_default();
+            pulls.review(number()?, &head()?, verdict, body)?;
+            Ok(json!({}))
+        }
+        Some("pr_merge") => {
+            let method: MergeMethod = read(&request["method"], "method")?;
+            let result = pulls.merge(number()?, &head()?, method)?;
+            Ok(json!({ "result": result }))
+        }
+        _ => Err(GitError::Failed("unknown command".into())),
     }
 }
 
@@ -189,8 +226,8 @@ pub struct Session {
     window: Option<WindowState>,
     /// The project as of the last commit, once a review has needed it.
     committed: Option<Committed>,
-    /// Both sides of the conflicts being reviewed.
-    conflict: Option<BothSides>,
+    /// The last two commits compared.
+    two_commits: Option<TwoCommits>,
     /// The last `git_screens` reply and the state it is for (see
     /// `review_state`), since apps ask again whenever something may have
     /// changed and comparing every screen takes a while.
@@ -226,7 +263,7 @@ impl Session {
             state_dir: app_state::default_state_dir(),
             window: None,
             committed: None,
-            conflict: None,
+            two_commits: None,
             reviewed: None,
         })
     }
@@ -736,7 +773,7 @@ impl Session {
     /// different now.
     fn moved_to_commit(&mut self) -> Result<(), String> {
         self.outside = None;
-        self.conflict = None;
+        self.two_commits = None;
         let before = std::mem::take(&mut self.known);
         self.reload()?;
         let known = &self.known;
@@ -810,43 +847,53 @@ impl Session {
         f(&review, &self.fonts)
     }
 
-    /// Runs `f` on the two sides of a conflicting pull: the commits `mine`
-    /// and `theirs` in `sides`, as `git_conflicts` gave them.
-    fn review_conflict<T>(
+    /// Two full commit hashes from a request, `before` and `after`.
+    fn commit_pair(commits: &Json) -> Result<(String, String), String> {
+        let hash = |key: &str| {
+            let hash = commits[key].as_str().unwrap_or_default();
+            let valid = hash.len() >= 40 && hash.bytes().all(|b| b.is_ascii_hexdigit());
+            let hash = valid.then(|| hash.to_owned());
+            hash.ok_or_else(|| format!("`commits` needs the full commit hash `{key}`"))
+        };
+        Ok((hash("before")?, hash("after")?))
+    }
+
+    /// Runs `f` on two commits compared, instead of the project with the last
+    /// one as [`Session::review`] does.
+    fn review_commits<T>(
         &mut self,
-        sides: &Json,
+        commits: &Json,
         modes: &Modes,
         f: impl FnOnce(&Review, &SkiaRasterRenderer) -> Result<T, String>,
     ) -> Result<T, String> {
-        let hash = |key: &str| {
-            let hash = sides[key].as_str().unwrap_or_default();
-            let valid = hash.len() >= 40 && hash.bytes().all(|b| b.is_ascii_hexdigit());
-            let hash = valid.then(|| hash.to_owned());
-            hash.ok_or_else(|| format!("`conflict` needs the full commit hash `{key}`"))
-        };
-        let (mine, theirs) = (hash("mine")?, hash("theirs")?);
-        let loaded = self.conflict.as_ref().is_some_and(|c| {
-            (c.mine.commit.as_ref(), c.theirs.commit.as_ref()) == (Some(&mine), Some(&theirs))
+        let (before, after) = Self::commit_pair(commits)?;
+        let loaded = self.two_commits.as_ref().is_some_and(|c| {
+            (c.before.commit.as_ref(), c.after.commit.as_ref()) == (Some(&before), Some(&after))
         });
+        let repo = self.repo()?;
+        let err = |e: GitError| e.to_string();
         if !loaded {
-            let repo = self.repo()?;
-            let err = |e: GitError| e.to_string();
-            self.conflict = Some(BothSides {
-                changes: repo.changes_between(&mine, &theirs).map_err(err)?,
-                mine: Committed::at(&repo, Some(mine)).map_err(err)?,
-                theirs: Committed::at(&repo, Some(theirs)).map_err(err)?,
+            let (changes, others) = repo.changes_and_others(&before, &after).map_err(err)?;
+            self.two_commits = Some(TwoCommits {
+                changes,
+                others,
+                before: Committed::at(&repo, Some(before)).map_err(err)?,
+                after: Committed::at(&repo, Some(after)).map_err(err)?,
             });
         }
-        let both = self.conflict.as_ref().expect("just loaded");
+        let two = self.two_commits.as_ref().expect("just loaded");
+        let (before, after) = (&two.before, &two.after);
         let review = Review::commits(
-            &both.mine,
-            &both.theirs,
+            &repo,
+            before,
+            after,
             &self.project,
-            &both.changes,
+            &two.changes,
             &self.fonts,
-        );
-        let error = || both.theirs.error().unwrap_or("there is no project there");
-        let review = review.ok_or_else(|| format!("their version can't be read: {}", error()))?;
+        )
+        .map_err(err)?;
+        let error = || after.error().unwrap_or("there is no project there");
+        let review = review.ok_or_else(|| format!("that version can't be read: {}", error()))?;
         f(&review.in_modes(modes), &self.fonts)
     }
 
@@ -1497,12 +1544,30 @@ impl Session {
                 Err(e) => Ok(json!({ "repo": false, "error": e.to_string() })),
             },
             "git_diff" => {
-                let diff = self.repo()?.diff(s("path")?).map_err(|e| e.to_string())?;
+                let (repo, path) = (self.repo()?, s("path")?);
+                let diff = match req.get("commits") {
+                    Some(commits) => {
+                        let (before, after) = Self::commit_pair(commits)?;
+                        repo.diff_between(&before, &after, path)
+                    }
+                    None => repo.diff(path),
+                };
+                let diff = diff.map_err(|e| e.to_string())?;
                 Ok(json!({ "diff": diff }))
             }
             // Every screen that changed or looks different since the last
             // commit, including those only a token or component changed.
+            // With `commits`, between those, with the changed `files` and how
+            // many `others` in the repo are not the project's.
             "git_screens" => {
+                if let Some(commits) = req.get("commits") {
+                    let screens =
+                        self.review_commits(commits, &Modes::new(), |r, _| Ok(r.screens()))?;
+                    let two = self.two_commits.as_ref().expect("just compared");
+                    return Ok(
+                        json!({ "screens": screens, "files": two.changes, "others": two.others }),
+                    );
+                }
                 let state = self.review_state()?;
                 if let Some((at, reply)) = &self.reviewed
                     && *at == state
@@ -1516,14 +1581,14 @@ impl Session {
             }
             // One screen (by its file's `path`, now or then) at the last
             // commit and now, at `breakpoint` and in `modes`, with the layers
-            // that differ. With `conflict`, the two sides of a pull instead.
+            // that differ. With `commits`, two commits instead.
             "git_compare" => {
                 let (path, modes) = (s("path")?, modes?);
                 let compare = |r: &Review, _: &SkiaRasterRenderer| {
                     r.compare(path, bp).map_err(|e| e.to_string())
                 };
-                let (compared, commit) = match req.get("conflict") {
-                    Some(sides) => (self.review_conflict(sides, &modes, compare)?, None),
+                let (compared, commit) = match req.get("commits") {
+                    Some(commits) => (self.review_commits(commits, &modes, compare)?, None),
                     None => {
                         let compared = self.review(&modes, compare)?;
                         (compared, self.committed_hash())
@@ -1553,8 +1618,8 @@ impl Session {
                         .png(&display_list(&screen), &opts)
                         .map_err(|e| e.to_string())
                 };
-                let png = match req.get("conflict") {
-                    Some(sides) => self.review_conflict(sides, &modes, draw)?,
+                let png = match req.get("commits") {
+                    Some(commits) => self.review_commits(commits, &modes, draw)?,
                     None => self.review(&modes, draw)?,
                 };
                 use base64::Engine;

@@ -176,6 +176,8 @@ final class DocumentModel: ObservableObject {
     @Published var gitScreens: [ScreenChange] = []
     /// What the comparison with the last commit is open on.
     @Published var comparing: CompareTarget?
+    /// Whether the pull requests sheet is open.
+    @Published var showingPulls = false
     /// What to choose between before a pull can finish, while its sheet is open.
     @Published var conflicts: GitConflicts?
     /// The commit message being written. Kept here, as the popover closes
@@ -328,6 +330,7 @@ final class DocumentModel: ObservableObject {
             gitScreens = []
             comparing = nil
             conflicts = nil
+            showingPulls = false
             gitMessage = ""
             UserDefaults.standard.set(url.path, forKey: "lastProject")
             NSDocumentController.shared.noteNewRecentDocumentURL(url)

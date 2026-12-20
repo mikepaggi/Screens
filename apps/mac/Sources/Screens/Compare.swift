@@ -174,16 +174,55 @@ extension DocumentModel {
     }
 }
 
+/// Two commits to compare, in place of the last commit and now.
+struct CommitRange {
+    /// Full hashes, as the core takes them.
+    let before: String, after: String
+    var titles = (before: "Before", after: "After")
+    let captions: (before: String, after: String)
+
+    var request: [String: String] { ["before": before, "after": after] }
+}
+
+/// What two commits have different, from the core's `git_screens`.
+struct RangeChanges: Decodable {
+    let screens: [ScreenChange]
+    let files: [GitStatus.Change]
+    /// Changed files in the repo that aren't part of the project.
+    let others: Int
+}
+
 // MARK: - Sheet
 
-/// A changed screen at the last commit beside how it is now, with the layers
-/// that differ, or a changed file's JSON diff.
+/// Most of the window a sheet opens over, so two screens fit side by side.
+@MainActor func wideSheetSize() -> CGSize {
+    let window = NSApp.mainWindow?.frame.size ?? CGSize(width: 1000, height: 600)
+    return CGSize(width: min(max(window.width - 100, 900), 1600), height: min(max(window.height - 100, 500), 1100))
+}
+
+/// The comparison with the last commit, opened from the changes popover.
 struct CompareSheet: View {
     @ObservedObject var model: DocumentModel
-    @State var path: String
-    /// Most of the window it opens over, so two screens fit side by side.
-    @State private var size = Self.size(in: NSApp.mainWindow?.frame.size)
+    let path: String
+    @State private var size = wideSheetSize()
     @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        CompareBrowser(model: model, path: path, done: { dismiss() })
+            .frame(width: size.width, height: size.height)
+    }
+}
+
+/// A changed screen before and after, with the layers that differ, or a
+/// changed file's JSON diff, and a menu of the other changes.
+struct CompareBrowser: View {
+    @ObservedObject var model: DocumentModel
+    @State var path: String
+    /// Nil compares with the last commit.
+    var range: CommitRange?
+    var changes: RangeChanges?
+    /// Shows a Done button.
+    var done: (() -> Void)?
 
     private enum Mode: String, CaseIterable { case visual = "Design", json = "JSON" }
     @State private var mode = Mode.visual
@@ -203,16 +242,18 @@ struct CompareSheet: View {
     }
 
     private var items: [Item] {
-        let screens = model.gitScreens.map { Item(path: $0.path, title: $0.name) }
-        let files = (model.git?.changes ?? [])
-            .filter { model.screenChange(for: $0.path) == nil }
+        let screens = (changes?.screens ?? model.gitScreens).map { Item(path: $0.path, title: $0.name) }
+        let files = files
+            .filter { screen(for: $0.path) == nil }
             .map { Item(path: $0.path, title: model.gitSpokenTitle($0)) }
         return screens + files
     }
 
-    private static func size(in window: CGSize?) -> CGSize {
-        let window = window ?? CGSize(width: 1000, height: 600)
-        return CGSize(width: min(max(window.width - 100, 900), 1600), height: min(max(window.height - 100, 500), 1100))
+    private var files: [GitStatus.Change] { changes?.files ?? model.git?.changes ?? [] }
+
+    private func screen(for path: String) -> ScreenChange? {
+        guard let changes else { return model.screenChange(for: path) }
+        return changes.screens.first { $0.path == path } ?? changes.screens.first { $0.oldPath == path }
     }
 
     /// Only screens have a design to show.
@@ -229,24 +270,24 @@ struct CompareSheet: View {
                     VStack(spacing: 0) {
                         designBar(comparison).padding(.horizontal, 12).padding(.vertical, 8)
                         Divider()
-                        ComparePanes(model: model, comparison: comparison, modes: modes, highlights: highlights, selection: $selection)
+                        ComparePanes(model: model, comparison: comparison, modes: modes, highlights: highlights, selection: $selection, range: range)
                     }
                     Divider()
                     LayerChangeList(comparison: comparison, selection: $selection)
                         .frame(width: 290)
                 }
             } else {
-                JSONChanges(model: model, path: path, screen: comparison?.screen)
+                JSONChanges(model: model, path: path, screen: comparison?.screen, range: range)
             }
         }
-        .frame(width: size.width, height: size.height)
         .onAppear { load(fresh: true) }
         .onChange(of: path) { load(fresh: true) }
         .onChange(of: breakpoint) { load() }
         .onChange(of: modes) { load() }
         // Edits, an agent's included, and commits made while this is open.
-        .onChange(of: model.revision) { load() }
-        .onChange(of: model.git) { load() }
+        // Two commits stay as they are.
+        .onChange(of: model.revision) { if range == nil { load() } }
+        .onChange(of: model.git) { if range == nil { load() } }
     }
 
     private var header: some View {
@@ -288,8 +329,10 @@ struct CompareSheet: View {
                 .fixedSize()
                 .accessibilityLabel("Show changes as")
             }
-            Button("Done") { dismiss() }
-                .keyboardShortcut(.cancelAction)
+            if let done {
+                Button("Done", action: done)
+                    .keyboardShortcut(.cancelAction)
+            }
         }
     }
 
@@ -347,10 +390,11 @@ struct CompareSheet: View {
         func compared(_ bp: String?) throws -> Comparison {
             var request: [String: Any] = ["cmd": "git_compare", "path": path, "modes": modes]
             if let bp { request["breakpoint"] = bp }
+            if let range { request["commits"] = range.request }
             return try core.call(request, as: Comparison.self)
         }
         // A changed component or token file has no design of its own.
-        let isFile = model.screenChange(for: path) == nil && model.git?.changes.contains { $0.path == path && $0.kind != .screen } == true
+        let isFile = screen(for: path) == nil && files.contains { $0.path == path && $0.kind != .screen }
         guard !isFile else {
             comparison = nil
             failure = nil
@@ -404,6 +448,8 @@ struct ComparePanes: View {
     let modes: [String: String]
     let highlights: Bool
     @Binding var selection: String?
+    /// Nil compares with the last commit.
+    var range: CommitRange?
     /// Set to show the two sides of a pull, mine as `before`.
     var conflict: ConflictPanes?
     /// Nil fits both versions in the sheet.
@@ -416,7 +462,7 @@ struct ComparePanes: View {
 
     /// What the two images depend on.
     private struct RenderKey: Equatable {
-        let path: String, breakpoint: String?, modes: [String: String], scale: CGFloat, commit: String?, revision: Int, git: GitStatus?
+        let path: String, breakpoint: String?, modes: [String: String], scale: CGFloat, commit: String?, range: [String: String]?, revision: Int, git: GitStatus?
     }
 
     var body: some View {
@@ -434,7 +480,7 @@ struct ComparePanes: View {
             .background(Color(nsColor: .underPageBackgroundColor))
             .overlay(alignment: .bottomTrailing) { zoomControl(scale).padding(12) }
             .task(id: RenderKey(path: comparison.screen.path, breakpoint: comparison.breakpoint, modes: modes, scale: scale * displayScale,
-                                commit: comparison.commit, revision: model.revision, git: model.git)) {
+                                commit: comparison.commit, range: range?.request, revision: model.revision, git: model.git)) {
                 // Waits out a resize or a run of zoom steps. The last images
                 // stay up meanwhile, stretched to size.
                 if !images.isEmpty { try? await Task.sleep(for: .milliseconds(80)) }
@@ -470,7 +516,7 @@ struct ComparePanes: View {
             let capped = min(scale, 6000 / max(version.width, version.height, 1))
             var request: [String: Any] = ["cmd": "git_render", "path": comparison.screen.path, "version": name, "scale": capped, "modes": modes]
             if let bp = comparison.breakpoint { request["breakpoint"] = bp }
-            if let conflict { request["conflict"] = conflict.commits }
+            if let range { request["commits"] = range.request }
             let reply = try? core.call(request, as: RenderReply.self)
             images[name] = reply.flatMap { Data(base64Encoded: $0.png) }.flatMap(NSImage.init(data:))
         }
@@ -490,8 +536,8 @@ struct ComparePanes: View {
     private func pane(_ name: String, _ version: Comparison.Version?, scale: CGFloat) -> some View {
         let isBefore = name == "before"
         let size = size(version), shown = CGSize(width: size.width * scale, height: size.height * scale)
-        let title = if conflict != nil { isBefore ? "Yours" : "Theirs" } else { isBefore ? "Before" : "After" }
-        let caption = if let conflict { isBefore ? "Your commits" : conflict.upstream } else {
+        let title = if let range { isBefore ? range.titles.before : range.titles.after } else { isBefore ? "Before" : "After" }
+        let caption = if let range { isBefore ? range.captions.before : range.captions.after } else {
             isBefore ? (comparison.commit.map { "Last commit, \($0)" } ?? "No commits yet") : "Now"
         }
         VStack(alignment: .leading, spacing: 6) {
@@ -564,6 +610,7 @@ struct ComparePanes: View {
 
     private func missing(_ error: String?, isBefore: Bool) -> some View {
         let (title, text): (String, String)
+        let old = range?.captions.before ?? "The last commit"
         if let error {
             let reason = "\(error.prefix(1).uppercased() + error.dropFirst())."
             (title, text) = ("Can’t be read", conflict == nil ? "\(reason) The JSON view shows the file." : reason)
@@ -572,9 +619,9 @@ struct ComparePanes: View {
             (title, text) = ("Not here", isBefore ? "Your version doesn’t have \(what)." : "Their version doesn’t have \(what).")
         } else if comparison.layouts.contains(where: { $0.state != (isBefore ? .added : .removed) }) {
             let bp = comparison.breakpoint ?? "the base design"
-            (title, text) = isBefore ? ("New breakpoint", "The last commit didn’t have \(bp).") : ("Breakpoint removed", "The screen no longer has \(bp).")
+            (title, text) = isBefore ? ("New breakpoint", "\(old) didn’t have \(bp).") : ("Breakpoint removed", "The screen no longer has \(bp).")
         } else {
-            (title, text) = isBefore ? ("New screen", "It wasn’t in the last commit.") : ("Deleted", "The screen is no longer in the project.")
+            (title, text) = isBefore ? ("New screen", "\(old) didn’t have it.") : ("Deleted", "The screen is no longer in the project.")
         }
         return VStack(spacing: 4) {
             Text(title).font(.headline)
@@ -751,7 +798,7 @@ private struct LayerChangeList: View {
         } else if elsewhere {
             "This breakpoint is the same. Choose another one to see what is different."
         } else if comparison.screen.state == .affected {
-            "The screen looks the same as in the last commit."
+            "The screen looks the same as before."
         } else {
             "The design is the same. A change to the file may not show, such as a comment, or a token with the same value."
         }
@@ -850,6 +897,8 @@ private struct JSONChanges: View {
     let path: String
     /// Nil for a file that is not a screen.
     let screen: ScreenChange?
+    /// Nil compares with the last commit.
+    var range: CommitRange?
     @State private var files: [File] = []
 
     private struct File: Identifiable {
@@ -873,7 +922,7 @@ private struct JSONChanges: View {
                         .accessibilityAddTraits(.isHeader)
                     ForEach(file.lines) { DiffLineView(line: $0) }
                 }
-                if files.isEmpty { Text("No changes since the last commit.").foregroundStyle(.secondary) }
+                if files.isEmpty { Text(range == nil ? "No changes since the last commit." : "No changes to show.").foregroundStyle(.secondary) }
             }
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -892,7 +941,9 @@ private struct JSONChanges: View {
         // A rename that isn't staged is two files to git: one gone, one new.
         let own = screen.map { [$0.path, $0.oldPath].compactMap { $0 } } ?? [path]
         files = (own + (screen?.causes ?? [])).compactMap { path in
-            guard let diff = try? core.call(["cmd": "git_diff", "path": path], as: DiffReply.self).diff, !diff.isEmpty else { return nil }
+            var request: [String: Any] = ["cmd": "git_diff", "path": path]
+            if let range { request["commits"] = range.request }
+            guard let diff = try? core.call(request, as: DiffReply.self).diff, !diff.isEmpty else { return nil }
             return File(path: path, lines: DiffLine.parse(diff))
         }
     }

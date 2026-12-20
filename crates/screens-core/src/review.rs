@@ -366,22 +366,24 @@ impl<'a> Review<'a> {
         review
     }
 
-    /// Compares two commits, such as both sides of a merge. `now` is the
+    /// Compares two commits, such as both sides of a merge, or a pull request. `now` is the
     /// project as it is. `None` when `after` has no project that can be read.
     pub fn commits(
+        repo: &Repo,
         before: &'a Committed,
         after: &'a Committed,
         now: &'a Project,
         changes: &'a [Change],
         measurer: &'a dyn TextMeasurer,
-    ) -> Option<Review<'a>> {
-        let project = after.project()?;
+    ) -> Result<Option<Review<'a>>, GitError> {
+        let Some(project) = after.project() else {
+            return Ok(None);
+        };
         let mut review = Review::unpaired(Before::Commit(before), project, changes, measurer);
         review.after_commit = Some(after);
         review.files = now;
-        // Only asking git can fail.
-        review.pairs = review.pair(None).unwrap_or_default();
-        Some(review)
+        review.pairs = review.pair(Some(repo))?;
+        Ok(Some(review))
     }
 
     fn unpaired(

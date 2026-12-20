@@ -62,6 +62,11 @@ commands are in
 | `git_create_branch` | git | Make `branch` from the current commit and switch to it, with any uncommitted changes |
 | `git_fetch`, `git_push` | git | Get the current branch's new commits without changing files, or send its commits (and make the branch on the remote the first time; never forced). These use the network, so they go through `screens_remote_call`, which takes no session and runs on any thread |
 | `git_pull` | git | Bring in what `git_fetch` got, keeping uncommitted changes: merges, or rebases where git is set up to. Changes git calls a conflict are merged by layer, token and field where they go together. It either works completely or changes nothing. When a person has to choose, the reply has `conflicts`: `upstream`, the `mine` and `theirs` commits, and `files` with their `clashes` (each `key`, `kind`, `title`, what `mine` and `theirs` did, and the `fields` that differ). Send the choices as `resolve`: `{"mine", "theirs", "choices": {path: {key: "mine" or "theirs"}}}`. Not an undo step, like `git_switch` |
+| `pr_list` | | The `open` pull requests on GitHub (each `number`, `title`, `body`, `url`, `author`, `mine`, `branch`, `base`, `current`, `fork`, `draft`, `decision`, `checks`, `conflicts`, `head`), the `defaultBranch`, the merge `methods` the repo allows, and whether the person `canMerge`. When they can't be read, `unavailable` says why (`noGh`, `signedOut`, `notGithub` or `noRemote`) and `web` is a page to open instead |
+| `pr_fetch` | | One pull request (`number`) read again as `pull`, with its commits downloaded: `before` (where its branch left the base) and `after`. Changes no files or branches |
+| `pr_create` | git | Push the current branch and open a pull request with `title`, `body`, `base` and `draft`; replies with its `url` |
+| `pr_review` | | Submit a review of `number`: `verdict` (`approve`, `comment` or `requestChanges`) and `body`. Refused unless its last commit is still `head` |
+| `pr_merge` | | Merge `number` on GitHub by `method` (`merge`, `squash` or `rebase`) if its last commit is still `head`. `result` is `merged`, or `queued` when GitHub will do it later |
 
 Screen commands take an optional `breakpoint`. Edits at a breakpoint are stored
 as overrides that apply from that breakpoint up.
@@ -113,8 +118,11 @@ commit's project files to a temporary folder, through an index of its own, and
 opens them as a normal project, so the old screen is drawn with the old tokens,
 components and images. The repo's working tree, index and the session's undo
 history are never touched, and the folder is kept until the commit changes.
-`git_compare` and `git_render` take `conflict` (the `mine` and `theirs` commits
-from `git_pull`) to show the two sides of a pull, mine as `before`.
+`git_screens`, `git_diff`, `git_compare` and `git_render` take `commits` (two
+full hashes, `before` and `after`) to compare those instead: `mine` and
+`theirs` from `git_pull`, or a pull request's from `pr_fetch`. `git_screens` then
+also has the changed project `files`, and how many `others` in the repo are not
+the project's.
 The same comparison runs between two projects in memory for outside changes
 (`Review::between`, and `review::glance` for the short version).
 
@@ -145,3 +153,14 @@ conflict markers. Three things differ from `git merge` in a terminal:
 - Commit hooks don't run. Signing (`commit.gpgsign`) still applies.
 - It needs git 2.38. With an older one, or a conflict in a file outside the
   project folder, the pull is refused and the files are named.
+
+### Pull requests
+
+`core::git::Pulls` runs the person's own `gh`, GitHub's command line tool, so
+Screens has no sign-in or tokens of its own. It looks in the usual install
+folders as well as on `PATH`, which an app opened from the Dock has little of.
+
+The `pr_` commands use the network, so like `git_push` they go through
+`screens_remote_call`. A review or merge names the `head` commit the person
+looked at and is refused if the branch has moved on. A merge never bypasses the
+repo's rules and leaves the branch in place.
