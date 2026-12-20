@@ -35,8 +35,9 @@ struct ScreenChange: Decodable, Identifiable, Equatable {
 
 struct ScreensReply: Decodable { let screens: [ScreenChange] }
 
-/// One screen at the last commit and now, from the core's `git_compare`.
-private struct Comparison: Decodable {
+/// One screen at the last commit and now, or on both sides of a conflicting
+/// pull, from the core's `git_compare`.
+struct Comparison: Decodable {
     struct Layout: Decodable, Hashable {
         enum State: String, Decodable { case added, removed, changed, same }
         let breakpoint: String?
@@ -73,7 +74,7 @@ private struct Comparison: Decodable {
     let layers: [LayerChange]
 }
 
-private struct FieldChange: Decodable, Hashable {
+struct FieldChange: Decodable, Hashable {
     let field: String
     let before: String?
     let after: String?
@@ -92,6 +93,8 @@ private struct FieldChange: Decodable, Hashable {
         case "src": "Image file"
         case "image": "Image"
         case "parent": "Inside"
+        case "order", "childOrder": "Layer order"
+        case _ where field.hasPrefix("breakpoints."): "Breakpoint \(field.dropFirst(12))"
         case "layout.wrap": "Wrap"
         case _ where field.hasPrefix("modes."): modeTitle(String(field.dropFirst(6)))
         case "a11y.role": "Role"
@@ -114,7 +117,7 @@ private struct FieldChange: Decodable, Hashable {
     }
 }
 
-private struct LayerChange: Decodable, Identifiable {
+struct LayerChange: Decodable, Identifiable {
     typealias State = LayerState
     let id: String
     let title: String
@@ -395,12 +398,14 @@ struct CompareSheet: View {
 // MARK: - Before and after
 
 /// Both versions at one scale, in one scroll view, so they stay lined up.
-private struct ComparePanes: View {
+struct ComparePanes: View {
     @ObservedObject var model: DocumentModel
     let comparison: Comparison
     let modes: [String: String]
     let highlights: Bool
     @Binding var selection: String?
+    /// Set to show the two sides of a pull, mine as `before`.
+    var conflict: ConflictPanes?
     /// Nil fits both versions in the sheet.
     @State private var zoom: CGFloat?
     @State private var images: [String: NSImage] = [:]
@@ -465,6 +470,7 @@ private struct ComparePanes: View {
             let capped = min(scale, 6000 / max(version.width, version.height, 1))
             var request: [String: Any] = ["cmd": "git_render", "path": comparison.screen.path, "version": name, "scale": capped, "modes": modes]
             if let bp = comparison.breakpoint { request["breakpoint"] = bp }
+            if let conflict { request["conflict"] = conflict.commits }
             let reply = try? core.call(request, as: RenderReply.self)
             images[name] = reply.flatMap { Data(base64Encoded: $0.png) }.flatMap(NSImage.init(data:))
         }
@@ -473,6 +479,8 @@ private struct ComparePanes: View {
     private func marks(_ name: String) -> [LayerChange] {
         comparison.layers.filter { layer in
             guard (name == "before" ? layer.before : layer.after) != nil else { return false }
+            // Only what there is to choose; the other differences are merged.
+            if let conflict { return conflict.picks[layer.id] != nil }
             // Layers that only made room are outlined when picked.
             return layer.id == selection || (highlights && !layer.layoutOnly)
         }
@@ -482,10 +490,13 @@ private struct ComparePanes: View {
     private func pane(_ name: String, _ version: Comparison.Version?, scale: CGFloat) -> some View {
         let isBefore = name == "before"
         let size = size(version), shown = CGSize(width: size.width * scale, height: size.height * scale)
-        let caption = isBefore ? (comparison.commit.map { "Last commit, \($0)" } ?? "No commits yet") : "Now"
+        let title = if conflict != nil { isBefore ? "Yours" : "Theirs" } else { isBefore ? "Before" : "After" }
+        let caption = if let conflict { isBefore ? "Your commits" : conflict.upstream } else {
+            isBefore ? (comparison.commit.map { "Last commit, \($0)" } ?? "No commits yet") : "Now"
+        }
         VStack(alignment: .leading, spacing: 6) {
             VStack(alignment: .leading, spacing: 1) {
-                Text(isBefore ? "Before" : "After").font(.headline)
+                Text(title).font(.headline)
                 HStack(spacing: 4) {
                     Text(caption)
                     if let files = version?.unreadable, !files.isEmpty {
@@ -512,16 +523,16 @@ private struct ComparePanes: View {
                         }
                     }
                     .shadow(color: .black.opacity(0.18), radius: 6, y: 2)
-                    Outlines(layers: marks, isBefore: isBefore, selection: selection, scale: scale)
+                    Outlines(layers: marks, isBefore: isBefore, selection: selection, scale: scale, conflict: conflict)
                 }
                 .frame(width: shown.width, height: shown.height)
                 .contentShape(.rect)
                 .onTapGesture { pick(at: $0, isBefore: isBefore, scale: scale) }
                 .accessibilityElement(children: .ignore)
                 .accessibilityAddTraits(.isImage)
-                .accessibilityLabel("\(comparison.screen.name), \(isBefore ? "before" : "after")")
+                .accessibilityLabel("\(comparison.screen.name), \(title.lowercased())")
                 .accessibilityValue(marks.isEmpty ? "No layers outlined"
-                                    : "Outlined: \(marks.map { "\($0.title), \($0.state.rawValue)" }.joined(separator: "; "))")
+                                    : "Outlined: \(marks.map { "\($0.title), \(conflict?.spoken($0.id, isMine: isBefore) ?? $0.state.rawValue)" }.joined(separator: "; "))")
             } else {
                 missing(version?.error, isBefore: isBefore)
                     .frame(width: max(shown.width, 160), height: max(shown.height, 120))
@@ -543,6 +554,7 @@ private struct ComparePanes: View {
     private func pick(at point: CGPoint, isBefore: Bool, scale: CGFloat) {
         let p = CGPoint(x: point.x / scale, y: point.y / scale)
         let hit = comparison.layers
+            .filter { conflict == nil || conflict?.picks[$0.id] != nil }
             .compactMap { layer in (isBefore ? layer.before : layer.after).map { (layer.id, $0.cgRect, layer.layoutOnly) } }
             .filter { $0.1.contains(p) }
         let best = (hit.contains { !$0.2 } ? hit.filter { !$0.2 } : hit)
@@ -553,7 +565,11 @@ private struct ComparePanes: View {
     private func missing(_ error: String?, isBefore: Bool) -> some View {
         let (title, text): (String, String)
         if let error {
-            (title, text) = ("Can’t be read", "\(error.prefix(1).uppercased() + error.dropFirst()). The JSON view shows the file.")
+            let reason = "\(error.prefix(1).uppercased() + error.dropFirst())."
+            (title, text) = ("Can’t be read", conflict == nil ? "\(reason) The JSON view shows the file." : reason)
+        } else if conflict != nil {
+            let what = comparison.layouts.contains { $0.state != (isBefore ? .added : .removed) } ? comparison.breakpoint ?? "the base design" : "this screen"
+            (title, text) = ("Not here", isBefore ? "Your version doesn’t have \(what)." : "Their version doesn’t have \(what).")
         } else if comparison.layouts.contains(where: { $0.state != (isBefore ? .added : .removed) }) {
             let bp = comparison.breakpoint ?? "the base design"
             (title, text) = isBefore ? ("New breakpoint", "The last commit didn’t have \(bp).") : ("Breakpoint removed", "The screen no longer has \(bp).")
@@ -606,6 +622,7 @@ private struct Outlines: View {
     let isBefore: Bool
     let selection: String?
     let scale: CGFloat
+    var conflict: ConflictPanes?
     @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
@@ -616,17 +633,18 @@ private struct Outlines: View {
                 let picked = layer.id == selection
                 let width: CGFloat = (picked ? 3 : 1.5) + (contrast == .increased ? 1 : 0)
                 let rect = CGRect(x: r.x * scale, y: r.y * scale, width: r.w * scale, height: r.h * scale).insetBy(dx: -2, dy: -2)
-                let color = layer.state.ink
+                let mark = conflict?.mark(layer.id, isMine: isBefore)
+                let color = mark?.ink ?? layer.state.ink
                 if picked { context.fill(Path(rect), with: .color(color.opacity(0.14))) }
                 context.stroke(Path(rect), with: .color(.white), style: StrokeStyle(lineWidth: width + 2))
-                context.stroke(Path(rect), with: .color(color), style: StrokeStyle(lineWidth: width, dash: layer.state.dash))
+                context.stroke(Path(rect), with: .color(color), style: StrokeStyle(lineWidth: width, dash: mark?.dash ?? layer.state.dash))
                 // Kept inside the design, which clips what is drawn here.
                 let d: CGFloat = 16
                 let badge = CGRect(x: min(max(rect.minX - d / 2, 0), max(size.width - d, 0)),
                                    y: min(max(rect.minY - d / 2, 0), max(size.height - d, 0)), width: d, height: d)
                 context.fill(Path(ellipseIn: badge.insetBy(dx: -1.5, dy: -1.5)), with: .color(.white))
                 context.fill(Path(ellipseIn: badge), with: .color(color))
-                context.draw(Text(Image(systemName: layer.state.symbol)).font(.system(size: 9, weight: .bold)).foregroundStyle(.white),
+                context.draw(Text(Image(systemName: mark?.symbol ?? layer.state.symbol)).font(.system(size: 9, weight: .bold)).foregroundStyle(.white),
                              at: CGPoint(x: badge.midX, y: badge.midY))
             }
         }
@@ -781,7 +799,7 @@ private struct LayerChangeRow: View {
 /// Lets the arrow, Page Up, Page Down, Home and End keys scroll a scroll view
 /// that has more than fits, and gives it a focus ring to show it can. Also
 /// brings `target` to the middle whenever `targetID` changes.
-private struct KeyboardScrolling: ViewModifier {
+struct KeyboardScrolling: ViewModifier {
     var target: CGPoint?
     var targetID: String?
     @State private var position = ScrollPosition()

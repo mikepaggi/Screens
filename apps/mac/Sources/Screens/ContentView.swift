@@ -99,6 +99,9 @@ struct ContentView: View {
         .sheet(item: $model.comparing, onDismiss: { model.showingGit = true }) { target in
             CompareSheet(model: model, path: target.path)
         }
+        .sheet(item: $model.conflicts, onDismiss: { model.showingGit = true }) { conflicts in
+            ConflictSheet(model: model, conflicts: conflicts)
+        }
         .sheet(isPresented: $model.creatingScreen) { NewScreenSheet(model: model) }
         .sheet(item: Binding(get: { model.componentizing.map(RenameTarget.init) }, set: { model.componentizing = $0?.id })) { target in
             CreateComponentSheet(model: model, id: target.id)

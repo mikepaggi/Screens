@@ -1,0 +1,410 @@
+import AppKit
+import SwiftUI
+
+// MARK: - Replies
+
+/// Whose version to keep.
+enum ConflictSide: String, CaseIterable {
+    case mine, theirs
+    var title: String { self == .mine ? "Yours" : "Theirs" }
+    var other: ConflictSide { self == .mine ? .theirs : .mine }
+}
+
+/// What a pull can't decide by itself, from the core's `git_pull`.
+struct GitConflicts: Decodable, Identifiable {
+    struct File: Decodable, Identifiable {
+        /// Relative to the project folder.
+        let path: String
+        let kind: GitStatus.Change.Kind
+        let clashes: [Clash]
+        var id: String { path }
+    }
+
+    /// One thing both sides changed: a layer, a token, a setting or a file.
+    struct Clash: Decodable {
+        enum Kind: String, Decodable { case layer, document, token, value, file }
+        enum Did: String, Decodable { case changed, added, deleted }
+        struct Field: Decodable, Hashable {
+            let field: String
+            let breakpoint: String?
+            let mine: String?
+            let theirs: String?
+
+            var name: String {
+                let name = FieldChange(field: field.hasPrefix("$") ? String(field.dropFirst()) : field, before: nil, after: nil).name
+                return breakpoint.map { "\(name) at \($0)" } ?? name
+            }
+        }
+        let key: String
+        let kind: Kind
+        let node: String?
+        let title: String
+        let mine: Did
+        let theirs: Did
+        let fields: [Field]
+
+        func did(_ side: ConflictSide) -> Did { side == .mine ? mine : theirs }
+
+        /// What happened, when it is more than fields with two values.
+        var note: String? {
+            switch (mine, theirs) {
+            case (.changed, .changed): kind == .file ? "You both changed this file, and it can’t be merged in parts." : nil
+            case (.added, .added): kind == .layer ? "You both added a layer with this id." : "You both added this."
+            case (.deleted, _): "You deleted this. They changed it."
+            case (_, .deleted): "You changed this. They deleted it."
+            default: nil
+            }
+        }
+    }
+
+    let upstream: String
+    /// The commits being merged.
+    let mine: String
+    let theirs: String
+    let files: [File]
+
+    var id: String { mine + theirs }
+    var count: Int { files.reduce(0) { $0 + $1.clashes.count } }
+    var title: String { count == 1 ? "1 conflict to resolve" : "\(count) conflicts to resolve" }
+}
+
+/// How the side-by-side panes show the two sides of a conflict.
+struct ConflictPanes {
+    /// What the core needs to find both versions.
+    let commits: [String: String]
+    let upstream: String
+    /// The layers there is a choice about, and the side picked for each.
+    let picks: [String: ConflictSide?]
+
+    /// Kept, dropped or not chosen yet, told apart by symbol and line as well
+    /// as color.
+    struct Mark { let symbol: String, dash: [CGFloat], ink: Color, spoken: String }
+
+    func mark(_ layer: String, isMine: Bool) -> Mark? {
+        guard let pick = picks[layer] else { return nil }
+        guard let pick else { return Mark(symbol: "questionmark", dash: [2, 2], ink: LayerState.changed.ink, spoken: "not chosen yet") }
+        return (pick == .mine) == isMine
+            ? Mark(symbol: "checkmark", dash: [], ink: LayerState.added.ink, spoken: "kept")
+            : Mark(symbol: "xmark", dash: [7, 4], ink: LayerState.removed.ink, spoken: "not kept")
+    }
+
+    func spoken(_ layer: String, isMine: Bool) -> String? { mark(layer, isMine: isMine)?.spoken }
+}
+
+// MARK: - Sheet
+
+/// Both versions of what a pull can't merge by itself, and a choice for each
+/// layer, token or setting. Nothing in the project changes until Merge.
+struct ConflictSheet: View {
+    @ObservedObject var model: DocumentModel
+    let conflicts: GitConflicts
+    @State private var size = Self.size(in: NSApp.mainWindow?.frame.size)
+    @Environment(\.dismiss) private var dismiss
+
+    /// The sides picked so far, by file and clash.
+    @State private var choices: [String: [String: ConflictSide]] = [:]
+    @State private var selection: Row.ID?
+    @State private var comparison: Comparison?
+    @State private var breakpoint: String?
+    /// Why the last try to merge failed.
+    @State private var failure: String?
+    @FocusState private var listFocused: Bool
+
+    /// One choice to make.
+    private struct Row: Identifiable {
+        struct ID: Hashable { let path: String, key: String }
+        let file: GitConflicts.File
+        let clash: GitConflicts.Clash
+        var id: ID { ID(path: file.path, key: clash.key) }
+    }
+
+    private var rows: [Row] { conflicts.files.flatMap { file in file.clashes.map { Row(file: file, clash: $0) } } }
+    private var selected: Row? { rows.first { $0.id == selection } }
+    private var chosen: Int { rows.filter { choice($0) != nil }.count }
+
+    private static func size(in window: CGSize?) -> CGSize {
+        let window = window ?? CGSize(width: 1000, height: 600)
+        return CGSize(width: min(max(window.width - 100, 900), 1600), height: min(max(window.height - 100, 500), 1100))
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            header.padding(12)
+            if let failure {
+                Label(failure.prefix(1).uppercased() + failure.dropFirst(), systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.red)
+                    .font(.callout)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding([.horizontal, .bottom], 12)
+            }
+            Divider()
+            HStack(spacing: 0) {
+                versions.frame(maxWidth: .infinity, maxHeight: .infinity)
+                Divider()
+                VStack(spacing: 0) {
+                    list
+                    Divider()
+                    allMenu.padding(10)
+                }
+                .frame(width: 340)
+            }
+        }
+        .frame(width: size.width, height: size.height)
+        .onAppear {
+            selection = rows.first?.id
+            listFocused = true
+        }
+        .onChange(of: selection) { old, new in show(newFile: old?.path != new?.path) }
+        .onChange(of: breakpoint) { load() }
+    }
+
+    private var header: some View {
+        HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(conflicts.title).font(.headline)
+                Text("You and \(conflicts.upstream) changed the same things. Everything else is merged for you.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 8)
+            Text("\(chosen) of \(rows.count) chosen")
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
+            Button("Cancel") { dismiss() }
+                .keyboardShortcut(.cancelAction)
+                .help("Leave everything as it is. Pull again to come back to this")
+            Button("Merge") { merge() }
+                .keyboardShortcut(.return, modifiers: .command)
+                .buttonStyle(.borderedProminent)
+                .disabled(chosen < rows.count)
+                .help("Pull with the versions chosen (Cmd-Return)")
+        }
+    }
+
+    // MARK: Versions
+
+    @ViewBuilder
+    private var versions: some View {
+        if let comparison, let selected {
+            VStack(spacing: 0) {
+                if comparison.layouts.count > 1 {
+                    HStack {
+                        Picker("Breakpoint", selection: $breakpoint) {
+                            ForEach(comparison.layouts, id: \.self) { Text($0.title).tag($0.breakpoint) }
+                        }
+                        .fixedSize()
+                        Spacer(minLength: 0)
+                    }
+                    .controlSize(.small)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    Divider()
+                }
+                ComparePanes(model: model, comparison: comparison, modes: [:], highlights: true,
+                             selection: pickedLayer(in: selected.file), conflict: panes(selected.file))
+            }
+        } else if let selected {
+            values(selected)
+        }
+    }
+
+    private var commits: [String: String] { ["mine": conflicts.mine, "theirs": conflicts.theirs] }
+
+    private func panes(_ file: GitConflicts.File) -> ConflictPanes {
+        var picks: [String: ConflictSide?] = [:]
+        for clash in file.clashes {
+            if let node = clash.node { picks.updateValue(choices[file.path]?[clash.key], forKey: node) }
+        }
+        return ConflictPanes(commits: commits, upstream: conflicts.upstream, picks: picks)
+    }
+
+    /// The selected row as a layer in the design, so a click there picks the
+    /// row and the other way around.
+    private func pickedLayer(in file: GitConflicts.File) -> Binding<String?> {
+        Binding(get: { selected?.clash.node }, set: { node in
+            guard let node, let clash = file.clashes.first(where: { $0.node == node }) else { return }
+            selection = Row.ID(path: file.path, key: clash.key)
+        })
+    }
+
+    /// Both versions as text, for what has no design to draw.
+    private func values(_ row: Row) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Text(row.clash.title).font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
+                if let note = row.clash.note { Text(note).foregroundStyle(.secondary) }
+                ForEach(ConflictSide.allCases, id: \.self) { side in
+                    let pick = choice(row)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Label(side == .mine ? "Yours" : "Theirs, \(conflicts.upstream)",
+                              systemImage: pick == nil ? "questionmark.circle" : pick == side ? "checkmark.circle.fill" : "xmark.circle")
+                            .font(.headline)
+                        if row.clash.fields.isEmpty || row.clash.did(side) == .deleted {
+                            Text(row.clash.did(side).rawValue.capitalized).foregroundStyle(.secondary)
+                        } else {
+                            ForEach(row.clash.fields, id: \.self) { field in
+                                Text("\(field.name): \((side == .mine ? field.mine : field.theirs) ?? "none")")
+                                    .font(.system(.body, design: .monospaced))
+                                    .textSelection(.enabled)
+                            }
+                        }
+                    }
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 8))
+                    .accessibilityElement(children: .combine)
+                    .accessibilityValue(pick == nil ? "Not chosen yet" : pick == side ? "Kept" : "Not kept")
+                }
+            }
+            .padding(20)
+        }
+        .modifier(KeyboardScrolling())
+    }
+
+    // MARK: Choices
+
+    private var list: some View {
+        List(selection: $selection) {
+            ForEach(conflicts.files) { file in
+                Section(title(file)) {
+                    ForEach(file.clashes.map { Row(file: file, clash: $0) }) { row in
+                        ConflictRow(clash: row.clash, choice: Binding(get: { choice(row) }, set: { choose($0, row) }))
+                            .tag(row.id)
+                    }
+                }
+            }
+        }
+        .listStyle(.inset)
+        .focused($listFocused)
+        .onKeyPress(.leftArrow) { choose(.mine) }
+        .onKeyPress(.rightArrow) { choose(.theirs) }
+        .accessibilityLabel("Conflicts")
+    }
+
+    private var allMenu: some View {
+        HStack {
+            Text("← yours, → theirs")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .accessibilityLabel("In the list, Left Arrow keeps yours and Right Arrow keeps theirs")
+            Spacer()
+            Menu("Choose All") {
+                ForEach(ConflictSide.allCases, id: \.self) { side in
+                    Button("Keep All of \(side.title)") {
+                        for row in rows { choices[row.file.path, default: [:]][row.clash.key] = side }
+                        model.announce("Keeping \(side.title.lowercased()) for all \(rows.count)")
+                    }
+                }
+            }
+            .fixedSize()
+            .controlSize(.small)
+        }
+    }
+
+    private func title(_ file: GitConflicts.File) -> String {
+        switch file.kind {
+        case .screen: model.project?.screens.first { $0.file == file.path }?.name ?? file.path
+        case .component: (model.project?.components.first { $0.file == file.path }?.name).map { "\($0) component" } ?? file.path
+        default: file.path
+        }
+    }
+
+    private func choice(_ row: Row) -> ConflictSide? { choices[row.file.path]?[row.clash.key] }
+
+    private func choose(_ side: ConflictSide?, _ row: Row) {
+        choices[row.file.path, default: [:]][row.clash.key] = side
+        selection = row.id
+    }
+
+    private func choose(_ side: ConflictSide) -> KeyPress.Result {
+        guard let selected else { return .ignored }
+        choose(side, selected)
+        model.announce("Keeping \(side.title.lowercased()) for \(selected.clash.title). \(chosen) of \(rows.count) chosen")
+        return .handled
+    }
+
+    private func merge() {
+        failure = model.gitResolve(conflicts, choices)
+        if failure == nil { dismiss() }
+    }
+
+    // MARK: Loading
+
+    /// Shows the selected conflict, at the breakpoint it is about.
+    private func show(newFile: Bool) {
+        guard let selected else { return }
+        let fields = selected.clash.fields
+        let at = fields.contains { $0.breakpoint == nil } ? nil : fields.first?.breakpoint
+        if newFile || (at != nil && at != breakpoint) {
+            let same = breakpoint == at
+            breakpoint = at
+            if same { load() }
+        }
+    }
+
+    private func load() {
+        guard let core = model.core, let file = selected?.file, file.kind == .screen else {
+            comparison = nil
+            return
+        }
+        func compared(_ bp: String?) -> Comparison? {
+            var request: [String: Any] = ["cmd": "git_compare", "path": file.path, "conflict": commits]
+            if let bp { request["breakpoint"] = bp }
+            return try? core.call(request, as: Comparison.self)
+        }
+        // A screen that can't be drawn still has its values to choose from.
+        comparison = compared(breakpoint) ?? compared(nil)
+    }
+}
+
+/// One conflict: what it is, both values, and the choice.
+private struct ConflictRow: View {
+    let clash: GitConflicts.Clash
+    @Binding var choice: ConflictSide?
+
+    private var title: String { clash.kind == .document ? "\(clash.title) itself" : clash.title }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Image(systemName: choice == nil ? "questionmark.circle" : "checkmark.circle.fill")
+                    .foregroundStyle(choice == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(Palette.added))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).lineLimit(2)
+                    Group {
+                        if let note = clash.note { Text(note) }
+                        ForEach(clash.fields, id: \.self) { field in
+                            Text("\(field.name): \(field.mine ?? "none") or \(field.theirs ?? "none")")
+                        }
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(title)
+            .accessibilityValue(spoken)
+            Picker("Keep", selection: $choice) {
+                ForEach(ConflictSide.allCases, id: \.self) { Text($0.title).tag(ConflictSide?.some($0)) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .controlSize(.small)
+            .accessibilityLabel("Version of \(title) to keep")
+        }
+        .padding(.vertical, 4)
+        .help(clash.node ?? clash.title)
+    }
+
+    private var spoken: String {
+        let state = choice.map { "Keeping \($0.title.lowercased())" } ?? "Not chosen yet"
+        let fields = clash.fields.map { "\($0.name): yours \($0.mine ?? "none"), theirs \($0.theirs ?? "none")" }
+        return ([state] + [clash.note].compactMap { $0 } + fields).joined(separator: ". ")
+    }
+}

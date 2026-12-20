@@ -138,7 +138,13 @@ private struct BranchesReply: Decodable { let branches: [GitBranch] }
 private struct BranchReply: Decodable { let branch: String }
 private struct PushReply: Decodable { let upstream: String; let commits: Int? }
 private struct FetchReply: Decodable { let branch: String }
-private struct PullReply: Decodable { let upstream: String; let commits: Int }
+private struct PullReply: Decodable {
+    let upstream: String
+    let commits: Int
+    /// Set when there is something to choose first; nothing was pulled then.
+    let conflicts: GitConflicts?
+    var title: String { "Pulled \(commits) commit\(commits == 1 ? "" : "s") from \(upstream)" }
+}
 private struct CommitReply: Decodable { let commit: String }
 private struct DiscardReply: Decodable { let discarded: [String] }
 
@@ -230,8 +236,8 @@ extension DocumentModel {
         }
     }
 
-    /// Brings in the remote's new commits. Uncommitted changes stay; when the
-    /// two can't be combined, nothing changes.
+    /// Brings in the remote's new commits. Uncommitted changes stay. When both
+    /// sides changed the same things, nothing changes and the conflicts open.
     func gitPull() {
         sync(.pulling, failed: "Couldn’t pull") { [weak self] core in
             let fetched = try await Core.remoteCall("git_fetch", at: core.root, as: FetchReply.self)
@@ -243,9 +249,36 @@ extension DocumentModel {
                 throw CoreError.message("the branch changed while pulling; pull again")
             }
             let r = try core.call(["cmd": "git_pull"], as: PullReply.self)
+            if let conflicts = r.conflicts {
+                showingGit = false
+                self.conflicts = conflicts
+                return conflicts.title
+            }
             guard r.commits > 0 else { return "Up to date with \(r.upstream)" }
             showProjectFromDisk()
-            return "Pulled \(r.commits) commit\(r.commits == 1 ? "" : "s") from \(r.upstream)"
+            return r.title
+        }
+    }
+
+    /// Finishes a pull with a side picked for every conflict, by file and by
+    /// clash. Returns why not when nothing was pulled.
+    func gitResolve(_ conflicts: GitConflicts, _ choices: [String: [String: ConflictSide]]) -> String? {
+        guard let core else { return nil }
+        // Pick up an agent's last edit first, so it is its own undo step.
+        pollForChanges()
+        defer { refreshGit() }
+        do {
+            let resolve: [String: Any] = ["mine": conflicts.mine, "theirs": conflicts.theirs,
+                                          "choices": choices.mapValues { $0.mapValues(\.rawValue) }]
+            let r = try core.call(["cmd": "git_pull", "resolve": resolve], as: PullReply.self)
+            gitError = nil
+            gitNote = r.title
+            showProjectFromDisk()
+            announce(r.title)
+            return nil
+        } catch {
+            announce("Couldn’t merge. \(error.localizedDescription)")
+            return error.localizedDescription
         }
     }
 

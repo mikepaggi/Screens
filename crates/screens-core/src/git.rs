@@ -7,8 +7,10 @@
 //! paths in and out are relative to the project folder.
 
 use crate::Manifest;
+use crate::merge::{Choices, Clash, Merged, Versions, merge};
 use crate::project::MANIFEST_FILE;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -152,15 +154,31 @@ pub enum GitError {
     OtherUpstream { branch: String, upstream: String },
     #[error("finish or abort the merge in progress first")]
     MergeInProgress,
-    /// Both sides changed the same lines. The pull was taken back.
+    /// Both sides changed the same things, so a person has to pick. Nothing
+    /// was pulled; see [`Repo::conflicts`].
     #[error(
-        "nothing was pulled: your commits and `{upstream}` change the same parts of {}; pull from a terminal to resolve it",
+        "nothing was pulled: your commits and `{upstream}` change the same parts of {}; choose which version to keep",
         files.join(", ")
     )]
     PullConflict {
         upstream: String,
         files: Vec<String>,
     },
+    /// Conflicts in files the app can't resolve, such as ones outside the
+    /// project folder. Nothing was pulled.
+    #[error(
+        "nothing was pulled: your commits and `{upstream}` change the same parts of {}; pull from a terminal to resolve it",
+        files.join(", ")
+    )]
+    PullBlocked {
+        upstream: String,
+        files: Vec<String>,
+    },
+    /// The choices are for other commits than the ones there are now.
+    #[error("there are new commits since you reviewed the conflicts; pull again")]
+    ConflictsMoved,
+    #[error("choose a version for every conflict first; some are left in {}", .0.join(", "))]
+    Undecided(Vec<String>),
 }
 
 /// What a push sent.
@@ -180,6 +198,70 @@ pub struct Pushed {
 pub struct Pulled {
     pub upstream: String,
     pub commits: u32,
+}
+
+/// What a pull can't decide by itself, from [`Repo::conflicts`].
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Conflicts {
+    pub upstream: String,
+    /// The commits being merged, as full hashes.
+    pub mine: String,
+    pub theirs: String,
+    /// Project files with something to pick, in path order. Files that could
+    /// be merged are left out.
+    pub files: Vec<FileConflict>,
+    /// Files with conflicts that can't be resolved here.
+    pub blocked: Vec<String>,
+}
+
+/// A project file both sides changed in ways that don't go together.
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct FileConflict {
+    /// Relative to the project folder.
+    pub path: String,
+    pub kind: FileKind,
+    pub clashes: Vec<Clash>,
+}
+
+/// A person's picks for [`Conflicts`].
+#[derive(Deserialize, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Resolution {
+    /// The commits the picks were made for.
+    pub mine: String,
+    pub theirs: String,
+    /// By file path, then by [`Clash::key`].
+    #[serde(default)]
+    pub choices: BTreeMap<String, Choices>,
+}
+
+/// The commits a pull would bring in.
+struct Incoming {
+    upstream: String,
+    /// The full ref name, such as `refs/remotes/origin/main`.
+    source: String,
+    mine: String,
+    theirs: String,
+    commits: u32,
+}
+
+/// A file's mode and contents in git.
+#[derive(Clone, Debug)]
+struct Blob {
+    mode: String,
+    hash: String,
+}
+
+/// One conflicted file, merged as far as the picks go.
+struct MergedFile {
+    /// Relative to the repo's top.
+    in_repo: String,
+    /// Relative to the project folder.
+    path: String,
+    mode: String,
+    merged: Merged,
 }
 
 /// The project folder's repo.
@@ -582,40 +664,25 @@ impl Repo {
     /// a pull, with no network. Merges, or rebases where git is set up to.
     /// Uncommitted changes stay. It either works completely or changes
     /// nothing: a conflict is taken back rather than left in the files, which
-    /// would stop the app reading them.
+    /// would stop the app reading them. Where git sees a conflict but the two
+    /// sides changed different layers, fields or tokens, they are merged.
     pub fn pull_fetched(&self) -> Result<Pulled, GitError> {
         let status = self.status()?;
-        let branch = status.branch.ok_or(GitError::NoCurrentBranch)?;
-        let upstream = status
-            .upstream
-            .ok_or(GitError::NoUpstream(branch.clone()))?;
-        if status.behind == 0 {
+        let incoming = self.incoming(&status)?;
+        let upstream = incoming.upstream.clone();
+        if incoming.commits == 0 {
             let commits = 0;
             return Ok(Pulled { upstream, commits });
         }
-        if self.merging()? {
-            return Err(GitError::MergeInProgress);
-        }
-        let text = |b: Vec<u8>| String::from_utf8_lossy(&b).trim().to_owned();
-        let args = ["rev-parse", "--symbolic-full-name", "@{upstream}"];
-        let source = text(self.git(&args)?);
-        if self.in_head(MANIFEST_FILE)?
-            && !self.has_manifest(&format!("{source}:./{MANIFEST_FILE}"))
-        {
-            return Err(GitError::NoProject(upstream));
-        }
-        let before = text(self.git(&["rev-parse", "HEAD"])?);
 
         let mut args = vec!["pull", "--quiet", "--no-edit"];
         // Git asks people with no preference to choose. Merge for them.
+        let branch = status.branch.unwrap_or_default();
         let key = format!("branch.{branch}.rebase");
-        let is_set = |key: &str| -> Result<bool, GitError> {
-            Ok(run(&self.root, &["config", "--get", key])?.status.success())
-        };
-        if !is_set(&key)? && !is_set("pull.rebase")? {
+        if !self.is_set(&key)? && !self.is_set("pull.rebase")? {
             args.push("--no-rebase");
         }
-        args.extend([".", &source]);
+        args.extend([".", &incoming.source]);
         let out = run(&self.root, &args)?;
         if !out.status.success() {
             let unmerged = self.git(&["diff", "--name-only", "--diff-filter=U", "-z"])?;
@@ -626,30 +693,315 @@ impl Repo {
                 // A rebase works on no branch until it is done.
                 self.git(&["rebase", "--abort"])?;
             }
-            return Err(if files.is_empty() {
-                self.refused(&out, &upstream)
+            return if files.is_empty() {
+                Err(self.refused(&out, &upstream))
             } else {
-                GitError::PullConflict { upstream, files }
-            });
+                self.merge_by_parts(&incoming, files)
+            };
         }
         // Git merges lines, not JSON, so a merge with no conflicts can still
         // leave a file that doesn't parse.
         if status.ahead > 0 {
-            let changed = self.git(&["diff", "--name-only", "-z", &before, "HEAD", "--", "."])?;
+            let mine = &incoming.mine;
+            let changed = self.git(&["diff", "--name-only", "-z", mine, "HEAD", "--", "."])?;
             let mut files = self.locals(&changed);
             files.retain(|f| {
-                f.ends_with(".json")
-                    && std::fs::read(self.root.join(f))
-                        .is_ok_and(|b| serde_json::from_slice::<serde_json::Value>(&b).is_err())
+                f.ends_with(".json") && std::fs::read(self.root.join(f)).is_ok_and(|b| !is_json(&b))
             });
             if !files.is_empty() {
-                self.git(&["reset", "--quiet", "--keep", &before])?;
-                return Err(GitError::PullConflict { upstream, files });
+                self.git(&["reset", "--quiet", "--keep", mine])?;
+                return self.merge_by_parts(&incoming, files);
             }
         }
         Ok(Pulled {
             upstream,
             commits: status.behind,
+        })
+    }
+
+    /// Finishes a pull that git could not, when both sides' changes to
+    /// `files` turn out to go together. Otherwise says why not.
+    fn merge_by_parts(&self, incoming: &Incoming, files: Vec<String>) -> Result<Pulled, GitError> {
+        let upstream = incoming.upstream.clone();
+        // A git too old to merge without the working tree can't help.
+        let Ok((tree, merged, blocked)) = self.attempt(incoming, &BTreeMap::new()) else {
+            return Err(GitError::PullBlocked { upstream, files });
+        };
+        if !blocked.is_empty() {
+            let files = blocked;
+            return Err(GitError::PullBlocked { upstream, files });
+        }
+        let clashing = merged.iter().filter(|f| !f.merged.clashes.is_empty());
+        let files: Vec<String> = clashing.map(|f| f.path.clone()).collect();
+        if !files.is_empty() {
+            return Err(GitError::PullConflict { upstream, files });
+        }
+        self.finish(incoming, &tree, &merged)
+    }
+
+    /// What a pull of the commits fetched needs a person to pick, after
+    /// [`Repo::pull_fetched`] says there are conflicts. Reads only.
+    pub fn conflicts(&self) -> Result<Conflicts, GitError> {
+        let incoming = self.incoming(&self.status()?)?;
+        let (_, merged, blocked) = self.attempt(&incoming, &BTreeMap::new())?;
+        Ok(Conflicts {
+            files: merged
+                .into_iter()
+                .filter(|f| !f.merged.clashes.is_empty())
+                .map(|f| FileConflict {
+                    kind: FileKind::of(&f.path),
+                    path: f.path,
+                    clashes: f.merged.clashes,
+                })
+                .collect(),
+            upstream: incoming.upstream,
+            mine: incoming.mine,
+            theirs: incoming.theirs,
+            blocked,
+        })
+    }
+
+    /// Pulls the commits fetched, with a person's picks for the conflicts.
+    /// Makes a merge commit, also where git is set up to rebase: a rebase
+    /// would ask again for every commit. Works completely or changes nothing,
+    /// and never writes conflict markers to the project.
+    pub fn pull_resolved(&self, resolution: &Resolution) -> Result<Pulled, GitError> {
+        let incoming = self.incoming(&self.status()?)?;
+        if (&incoming.mine, &incoming.theirs) != (&resolution.mine, &resolution.theirs) {
+            return Err(GitError::ConflictsMoved);
+        }
+        let (tree, merged, blocked) = self.attempt(&incoming, &resolution.choices)?;
+        if !blocked.is_empty() {
+            return Err(GitError::PullBlocked {
+                upstream: incoming.upstream,
+                files: blocked,
+            });
+        }
+        let undecided = merged.iter().filter(|f| {
+            let choices = resolution.choices.get(&f.path);
+            let decided = |c: &Clash| choices.is_some_and(|all| all.contains_key(&c.key));
+            !f.merged.clashes.iter().all(decided)
+        });
+        let undecided: Vec<String> = undecided.map(|f| f.path.clone()).collect();
+        if !undecided.is_empty() {
+            return Err(GitError::Undecided(undecided));
+        }
+        self.finish(&incoming, &tree, &merged)
+    }
+
+    /// The commits to pull into the current branch, from what is fetched.
+    fn incoming(&self, status: &Status) -> Result<Incoming, GitError> {
+        let branch = status.branch.clone().ok_or(GitError::NoCurrentBranch)?;
+        let upstream = status
+            .upstream
+            .clone()
+            .ok_or(GitError::NoUpstream(branch))?;
+        let text = |args: &[&str]| -> Result<String, GitError> {
+            let out = self.git(args)?;
+            Ok(String::from_utf8_lossy(&out).trim().to_owned())
+        };
+        let source = text(&["rev-parse", "--symbolic-full-name", "@{upstream}"])?;
+        if status.behind > 0 {
+            if self.merging()? {
+                return Err(GitError::MergeInProgress);
+            }
+            if self.in_head(MANIFEST_FILE)?
+                && !self.has_manifest(&format!("{source}:./{MANIFEST_FILE}"))
+            {
+                return Err(GitError::NoProject(upstream));
+            }
+        }
+        Ok(Incoming {
+            mine: text(&["rev-parse", "HEAD"])?,
+            theirs: text(&["rev-parse", &source])?,
+            commits: status.behind,
+            upstream,
+            source,
+        })
+    }
+
+    fn is_set(&self, key: &str) -> Result<bool, GitError> {
+        Ok(run(&self.root, &["config", "--get", key])?.status.success())
+    }
+
+    /// Merges without touching the working tree: git first, then each
+    /// conflicted project file by its parts. Returns git's merged tree, where
+    /// conflicted files have markers; those files merged; and the files with
+    /// conflicts that can't be resolved here.
+    fn attempt(
+        &self,
+        incoming: &Incoming,
+        choices: &BTreeMap<String, Choices>,
+    ) -> Result<(String, Vec<MergedFile>, Vec<String>), GitError> {
+        let Incoming { mine, theirs, .. } = incoming;
+        let args = ["merge-tree", "--write-tree", "--no-messages", "-z"];
+        let out = run(&self.top, &[&args[..], &[mine, theirs]].concat())?;
+        if !matches!(out.status.code(), Some(0 | 1)) {
+            return Err(failed(&out));
+        }
+        let text = String::from_utf8_lossy(&out.stdout);
+        let mut parts = text.split('\0').filter(|p| !p.is_empty());
+        let tree = parts.next().unwrap_or_default().to_owned();
+        // The versions (base, mine, theirs) of each file, by path in the repo.
+        let mut conflicted: BTreeMap<String, [Option<Blob>; 3]> = BTreeMap::new();
+        for part in parts {
+            // `<mode> <hash> <stage>\t<path>`
+            let Some((about, path)) = part.split_once('\t') else {
+                continue;
+            };
+            if let [mode, hash, stage] = about.split(' ').collect::<Vec<_>>()[..]
+                && let Some(i @ 1..=3) = stage.parse::<usize>().ok()
+            {
+                let versions = conflicted.entry(path.to_owned()).or_default();
+                versions[i - 1] = Some(Blob {
+                    mode: mode.into(),
+                    hash: hash.into(),
+                });
+            }
+        }
+        self.add_broken_json(incoming, &tree, &mut conflicted)?;
+
+        let (mut merged, mut blocked) = (Vec::new(), Vec::new());
+        for (in_repo, versions) in &conflicted {
+            let [base, mine, theirs] = versions;
+            // A file, kept by one side at least. Other kinds of conflict are
+            // two files with one name, or one file with two.
+            let mode = mine.as_ref().or(theirs.as_ref()).map(|b| b.mode.clone());
+            let files = versions.iter().flatten().all(|b| b.mode.starts_with("100"));
+            let whole = versions.iter().flatten().count() >= 2;
+            let (Some(path), Some(mode), true) = (self.local(in_repo), mode, files && whole) else {
+                blocked.push(self.local(in_repo).unwrap_or_else(|| in_repo.clone()));
+                continue;
+            };
+            let read = |blob: &Option<Blob>| {
+                let args = |b: &Blob| self.git(&["cat-file", "blob", &b.hash]);
+                blob.as_ref().map(args).transpose()
+            };
+            let (base, mine, theirs) = (read(base)?, read(mine)?, read(theirs)?);
+            let versions = Versions {
+                base: base.as_deref(),
+                mine: mine.as_deref(),
+                theirs: theirs.as_deref(),
+            };
+            let none = Choices::new();
+            let merged_file = merge(&path, versions, choices.get(&path).unwrap_or(&none));
+            merged.push(MergedFile {
+                in_repo: in_repo.clone(),
+                path,
+                mode,
+                merged: merged_file,
+            });
+        }
+        Ok((tree, merged, blocked))
+    }
+
+    /// Git merges lines, not JSON, so files it sees no conflict in can be
+    /// broken. Adds those to `conflicted`.
+    fn add_broken_json(
+        &self,
+        incoming: &Incoming,
+        tree: &str,
+        conflicted: &mut BTreeMap<String, [Option<Blob>; 3]>,
+    ) -> Result<(), GitError> {
+        let Incoming { mine, theirs, .. } = incoming;
+        let changed = |from: &str| -> Result<Vec<String>, GitError> {
+            let args = ["diff", "--name-only", "--no-renames", "-z", from, tree];
+            let out = run(&self.top, &args)?;
+            let text = String::from_utf8_lossy(&out.stdout).into_owned();
+            Ok(text.split('\0').map(str::to_owned).collect())
+        };
+        let from_theirs = changed(theirs)?;
+        let mut base = None;
+        for path in changed(mine)? {
+            if !path.ends_with(".json")
+                || self.local(&path).is_none()
+                || !from_theirs.contains(&path)
+                || conflicted.contains_key(&path)
+            {
+                continue;
+            }
+            let args = ["cat-file", "blob", &format!("{tree}:{path}")];
+            if self.git(&args).is_ok_and(|b| !is_json(&b)) {
+                if base.is_none() {
+                    let out = self.git(&["merge-base", mine, theirs])?;
+                    base = Some(String::from_utf8_lossy(&out).trim().to_owned());
+                }
+                let base = base.as_deref().unwrap_or_default();
+                let mut versions = [None, None, None];
+                for (version, commit) in versions.iter_mut().zip([base, mine, theirs]) {
+                    *version = self.blob(commit, &path)?;
+                }
+                conflicted.insert(path, versions);
+            }
+        }
+        Ok(())
+    }
+
+    /// The file at `path` in the repo, in a commit.
+    fn blob(&self, commit: &str, path: &str) -> Result<Option<Blob>, GitError> {
+        let out = run(&self.top, &["ls-tree", "-z", commit, "--", path])?;
+        let text = String::from_utf8_lossy(&out.stdout);
+        // `<mode> blob <hash>\t<path>`
+        let about = text.split('\t').next().unwrap_or_default();
+        Ok(match about.split(' ').collect::<Vec<_>>()[..] {
+            [mode, "blob", hash] => Some(Blob {
+                mode: mode.into(),
+                hash: hash.into(),
+            }),
+            _ => None,
+        })
+    }
+
+    /// Commits a merge, git's `tree` with `files` in place of its own, and
+    /// moves the branch to it. The files change only at
+    /// the end, in one step git refuses when it would lose uncommitted work.
+    fn finish(
+        &self,
+        incoming: &Incoming,
+        tree: &str,
+        files: &[MergedFile],
+    ) -> Result<Pulled, GitError> {
+        let text = |b: Vec<u8>| String::from_utf8_lossy(&b).trim().to_owned();
+        let index = Checkout::new(self, tree)?;
+        for file in files {
+            let info = match &file.merged.contents {
+                Some(contents) => {
+                    let args = ["hash-object", "-w", "--stdin"];
+                    let hash = text(index.git(&args, Some(contents))?);
+                    format!("{} {hash}\t{}\0", file.mode, file.in_repo)
+                }
+                // Mode 0 takes the file out; the hash can be any.
+                None => format!("0 {}\t{}\0", "0".repeat(tree.len()), file.in_repo),
+            };
+            let args = ["update-index", "-z", "--index-info"];
+            index.git(&args, Some(info.as_bytes()))?;
+        }
+        let tree = text(index.git(&["write-tree"], None)?);
+
+        let Incoming { mine, theirs, .. } = incoming;
+        let kind = match incoming.source.starts_with("refs/remotes/") {
+            true => "remote-tracking branch",
+            false => "branch",
+        };
+        let message = format!("Merge {kind} '{}'", incoming.upstream);
+        let mut args = vec!["commit-tree", "-p", mine, "-p", theirs, "-m", &message];
+        // Unlike a plain commit, this one signs only when told to.
+        let sign = run(
+            &self.root,
+            &["config", "--type=bool", "--get", "commit.gpgsign"],
+        )?;
+        if sign.stdout.starts_with(b"true") {
+            args.push("-S");
+        }
+        args.push(&tree);
+        let commit = text(self.git(&args)?);
+        let out = run(&self.root, &["merge", "--quiet", "--ff-only", &commit])?;
+        if !out.status.success() {
+            return Err(self.refused(&out, &incoming.upstream));
+        }
+        Ok(Pulled {
+            upstream: incoming.upstream.clone(),
+            commits: incoming.commits,
         })
     }
 
@@ -689,6 +1041,33 @@ impl Repo {
         let out = run(&self.root, &["rev-parse", "--quiet", "--verify", "HEAD"])?;
         let hash = String::from_utf8_lossy(&out.stdout).trim().to_owned();
         Ok((out.status.success() && !hash.is_empty()).then_some(hash))
+    }
+
+    /// The project files that are different in two commits. Renames are a
+    /// deleted file and an added one, and lines are not counted.
+    pub fn changes_between(&self, old: &str, new: &str) -> Result<Vec<Change>, GitError> {
+        let args = ["diff", "--name-status", "--no-renames", "-z", old, new];
+        let out = self.git(&[&args[..], &["--", "."]].concat())?;
+        let text = String::from_utf8_lossy(&out);
+        let mut parts = text.split('\0');
+        let mut changes = Vec::new();
+        while let (Some(state), Some(path)) = (parts.next(), parts.next()) {
+            let path = self.local(path).unwrap_or_else(|| path.to_owned());
+            changes.push(Change {
+                kind: FileKind::of(&path),
+                path,
+                old_path: None,
+                state: match state {
+                    "A" => ChangeState::Added,
+                    "D" => ChangeState::Deleted,
+                    _ => ChangeState::Modified,
+                },
+                staged: false,
+                added: 0,
+                removed: 0,
+            });
+        }
+        Ok(changes)
     }
 
     /// Renames between two folders of JSON files, old name then new, found
@@ -982,6 +1361,10 @@ fn failed(out: &Output) -> GitError {
     } else {
         msg
     })
+}
+
+fn is_json(bytes: &[u8]) -> bool {
+    serde_json::from_slice::<serde_json::Value>(bytes).is_ok()
 }
 
 /// Lines in a text file, as git counts them; 0 for binary files.
@@ -1407,6 +1790,173 @@ mod tests {
         assert!(matches!(r, Err(GitError::PullConflict { .. })), "{r:?}");
         let s = b.status().unwrap();
         assert_eq!((s.ahead, s.behind, s.changes.len()), (1, 1, 1));
+    }
+
+    fn screen(title: &str, body: &str) -> String {
+        let text = |id: &str, t: &str| serde_json::json!({ "id": id, "type": "text", "text": t });
+        let doc = serde_json::json!({
+            "format": "screens/0", "id": "home", "name": "Home", "width": 400, "height": 800,
+            "children": [text("title", title), text("body", body)],
+        });
+        doc.to_string() + "\n"
+    }
+
+    /// A path, and its contents at first, on my side and on theirs.
+    type Sides<'a> = (&'a str, &'a str, &'a str, &'a str);
+
+    /// Clones where each side committed its own version of some files.
+    fn diverged(files: &[Sides]) -> (tempfile::TempDir, PathBuf, Repo) {
+        let (dir, a_root, b_root) = clones();
+        let (a, b) = (Repo::open(&a_root).unwrap(), Repo::open(&b_root).unwrap());
+        let write = |root: &Path, pick: fn(&Sides) -> String| {
+            for file in files {
+                fs::write(root.join(file.0), pick(file)).unwrap();
+            }
+        };
+        write(&a_root, |f| f.1.into());
+        sh(&a_root, &["add", "--all"]);
+        sh(&a_root, &["commit", "--quiet", "-m", "Base"]);
+        a.push().unwrap();
+        pull(&b).unwrap();
+        write(&a_root, |f| f.3.into());
+        sh(&a_root, &["commit", "--quiet", "-am", "Theirs"]);
+        a.push().unwrap();
+        write(&b_root, |f| f.2.into());
+        sh(&b_root, &["commit", "--quiet", "-am", "Mine"]);
+        (dir, b_root, b)
+    }
+
+    #[test]
+    fn pull_merges_layers_git_calls_a_conflict() {
+        let (base, mine, theirs) = (screen("A", "B"), screen("Mine", "B"), screen("A", "Theirs"));
+        let (_dir, root, b) = diverged(&[("screens/home.json", &base, &mine, &theirs)]);
+        assert_eq!(pull(&b).unwrap().commits, 1);
+        let home = fs::read_to_string(root.join("screens/home.json")).unwrap();
+        assert!(home.contains("Mine") && home.contains("Theirs"), "{home}");
+        assert!(home.starts_with("{\n  \"format\""), "canonical: {home}");
+        let s = b.status().unwrap();
+        assert_eq!((s.ahead, s.behind, s.changes.len()), (2, 0, 0));
+        b.push().unwrap();
+    }
+
+    #[test]
+    fn conflicts_are_resolved_by_picking() {
+        use crate::merge::Side;
+        let all = |t: &str| screen(t, "B");
+        let (base, mine, theirs) = (all("A"), all("Mine"), all("Theirs"));
+        let (_dir, root, b) = diverged(&[
+            ("screens/home.json", &base, &mine, &theirs),
+            ("notes.md", "a\n", "mine\n", "theirs\n"),
+        ]);
+        // Rebasing would ask once for every commit, so it merges here too.
+        sh(&root, &["config", "pull.rebase", "true"]);
+        assert!(matches!(pull(&b), Err(GitError::PullConflict { .. })));
+        // Uncommitted work elsewhere stays.
+        fs::write(root.join("screens/old.json"), "{}\n").unwrap();
+        let before = b.head().unwrap();
+
+        let conflicts = b.conflicts().unwrap();
+        let paths: Vec<_> = conflicts.files.iter().map(|f| f.path.as_str()).collect();
+        assert_eq!(paths, ["notes.md", "screens/home.json"]);
+        assert_eq!(conflicts.blocked, [""; 0]);
+        let clash = &conflicts.files[1].clashes[0];
+        assert_eq!(
+            (&*clash.key, &*clash.fields[0].field),
+            ("layer:title", "text")
+        );
+
+        let mut resolution = Resolution {
+            mine: conflicts.mine.clone(),
+            theirs: conflicts.theirs.clone(),
+            choices: BTreeMap::from([(
+                "screens/home.json".into(),
+                Choices::from([("layer:title".into(), Side::Theirs)]),
+            )]),
+        };
+        assert_eq!(
+            b.pull_resolved(&resolution),
+            Err(GitError::Undecided(vec!["notes.md".into()]))
+        );
+        let notes = Choices::from([("file".into(), Side::Mine)]);
+        resolution.choices.insert("notes.md".into(), notes);
+        let moved = Resolution {
+            theirs: conflicts.mine,
+            ..resolution.clone()
+        };
+        assert_eq!(b.pull_resolved(&moved), Err(GitError::ConflictsMoved));
+
+        // An uncommitted change it would lose stops it, and nothing changes.
+        fs::write(root.join("screens/home.json"), all("Later")).unwrap();
+        let r = b.pull_resolved(&resolution);
+        assert!(matches!(r, Err(GitError::WouldOverwrite { .. })), "{r:?}");
+        assert_eq!(b.head().unwrap(), before);
+        fs::write(root.join("screens/home.json"), &mine).unwrap();
+
+        assert_eq!(b.pull_resolved(&resolution).unwrap().commits, 1);
+        let home = fs::read_to_string(root.join("screens/home.json")).unwrap();
+        assert!(home.contains("Theirs") && !home.contains("<<<<"), "{home}");
+        assert_eq!(fs::read_to_string(root.join("notes.md")).unwrap(), "mine\n");
+        let s = b.status().unwrap();
+        assert_eq!((s.ahead, s.behind, s.changes.len()), (2, 0, 1));
+        let subject = b.git(&["log", "-1", "--format=%s"]).unwrap();
+        let subject = String::from_utf8(subject).unwrap();
+        assert_eq!(subject, "Merge remote-tracking branch 'origin/main'\n");
+        b.push().unwrap();
+    }
+
+    #[test]
+    fn picking_a_deleted_file() {
+        use crate::merge::Side;
+        for side in [Side::Mine, Side::Theirs] {
+            let (base, theirs) = (screen("A", "B"), screen("Theirs", "B"));
+            let (_dir, a_root, b_root) = clones();
+            let (a, b) = (Repo::open(&a_root).unwrap(), Repo::open(&b_root).unwrap());
+            fs::write(a_root.join("screens/home.json"), &base).unwrap();
+            a.commit("Base").unwrap();
+            a.push().unwrap();
+            pull(&b).unwrap();
+            fs::write(a_root.join("screens/home.json"), &theirs).unwrap();
+            a.commit("Theirs").unwrap();
+            a.push().unwrap();
+            let home = b_root.join("screens/home.json");
+            fs::remove_file(&home).unwrap();
+            b.commit("Mine").unwrap();
+            assert!(matches!(pull(&b), Err(GitError::PullConflict { .. })));
+            let c = b.conflicts().unwrap();
+            let picked = Choices::from([(c.files[0].clashes[0].key.clone(), side)]);
+            b.pull_resolved(&Resolution {
+                mine: c.mine,
+                theirs: c.theirs,
+                choices: BTreeMap::from([(c.files[0].path.clone(), picked)]),
+            })
+            .unwrap();
+            let left = fs::read_to_string(&home).ok();
+            assert_eq!(left, (side == Side::Theirs).then_some(theirs));
+            assert_eq!(b.status().unwrap().changes, []);
+        }
+    }
+
+    #[test]
+    fn conflicts_outside_the_project_are_left_alone() {
+        let (base, mine, theirs) = (screen("A", "B"), screen("M", "B"), screen("T", "B"));
+        let (_dir, root, b) = diverged(&[
+            ("screens/home.json", &base, &mine, &theirs),
+            ("../README.md", "a\n", "mine\n", "theirs\n"),
+        ]);
+        assert_eq!(
+            pull(&b),
+            Err(GitError::PullBlocked {
+                upstream: "origin/main".into(),
+                files: vec!["README.md".into()],
+            })
+        );
+        let c = b.conflicts().unwrap();
+        assert_eq!(c.blocked, ["README.md"]);
+        assert_eq!(b.status().unwrap().changes, []);
+        assert_eq!(
+            fs::read_to_string(root.join("screens/home.json")).unwrap(),
+            mine
+        );
     }
 
     #[test]

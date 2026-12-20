@@ -8,7 +8,7 @@ use screens_core::a11y::{accessibility_tree, check_screen_in};
 use screens_core::breakpoints::{screen_at, system_breakpoints};
 use screens_core::display::display_list;
 use screens_core::edit;
-use screens_core::git::{GitError, Repo};
+use screens_core::git::{Change as FileDiff, GitError, Repo, Resolution};
 use screens_core::model::{Modes, Node, Screen, Severity};
 use screens_core::project::Project;
 use screens_core::resolve::{ResolvedScreen, resolve_screen_in};
@@ -19,6 +19,13 @@ use screens_render::{RenderOptions, Renderer, SkiaRasterRenderer};
 use serde_json::{Value as Json, json};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
+
+/// The two commits a conflicting pull would merge.
+struct BothSides {
+    mine: Committed,
+    theirs: Committed,
+    changes: Vec<FileDiff>,
+}
 
 /// One undo step: every file it wrote, as they were before and after.
 /// `None` means the file did not exist.
@@ -182,6 +189,8 @@ pub struct Session {
     window: Option<WindowState>,
     /// The project as of the last commit, once a review has needed it.
     committed: Option<Committed>,
+    /// Both sides of the conflicts being reviewed.
+    conflict: Option<BothSides>,
     /// The last `git_screens` reply and the state it is for (see
     /// `review_state`), since apps ask again whenever something may have
     /// changed and comparing every screen takes a while.
@@ -217,6 +226,7 @@ impl Session {
             state_dir: app_state::default_state_dir(),
             window: None,
             committed: None,
+            conflict: None,
             reviewed: None,
         })
     }
@@ -726,6 +736,7 @@ impl Session {
     /// different now.
     fn moved_to_commit(&mut self) -> Result<(), String> {
         self.outside = None;
+        self.conflict = None;
         let before = std::mem::take(&mut self.known);
         self.reload()?;
         let known = &self.known;
@@ -797,6 +808,46 @@ impl Session {
             .map_err(|e| e.to_string())?
             .in_modes(modes);
         f(&review, &self.fonts)
+    }
+
+    /// Runs `f` on the two sides of a conflicting pull: the commits `mine`
+    /// and `theirs` in `sides`, as `git_conflicts` gave them.
+    fn review_conflict<T>(
+        &mut self,
+        sides: &Json,
+        modes: &Modes,
+        f: impl FnOnce(&Review, &SkiaRasterRenderer) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let hash = |key: &str| {
+            let hash = sides[key].as_str().unwrap_or_default();
+            let valid = hash.len() >= 40 && hash.bytes().all(|b| b.is_ascii_hexdigit());
+            let hash = valid.then(|| hash.to_owned());
+            hash.ok_or_else(|| format!("`conflict` needs the full commit hash `{key}`"))
+        };
+        let (mine, theirs) = (hash("mine")?, hash("theirs")?);
+        let loaded = self.conflict.as_ref().is_some_and(|c| {
+            (c.mine.commit.as_ref(), c.theirs.commit.as_ref()) == (Some(&mine), Some(&theirs))
+        });
+        if !loaded {
+            let repo = self.repo()?;
+            let err = |e: GitError| e.to_string();
+            self.conflict = Some(BothSides {
+                changes: repo.changes_between(&mine, &theirs).map_err(err)?,
+                mine: Committed::at(&repo, Some(mine)).map_err(err)?,
+                theirs: Committed::at(&repo, Some(theirs)).map_err(err)?,
+            });
+        }
+        let both = self.conflict.as_ref().expect("just loaded");
+        let review = Review::commits(
+            &both.mine,
+            &both.theirs,
+            &self.project,
+            &both.changes,
+            &self.fonts,
+        );
+        let error = || both.theirs.error().unwrap_or("there is no project there");
+        let review = review.ok_or_else(|| format!("their version can't be read: {}", error()))?;
+        f(&review.in_modes(modes), &self.fonts)
     }
 
     fn reload(&mut self) -> Result<(), String> {
@@ -1465,14 +1516,21 @@ impl Session {
             }
             // One screen (by its file's `path`, now or then) at the last
             // commit and now, at `breakpoint` and in `modes`, with the layers
-            // that differ.
+            // that differ. With `conflict`, the two sides of a pull instead.
             "git_compare" => {
                 let (path, modes) = (s("path")?, modes?);
-                let compared = self.review(&modes, |r, _| {
+                let compare = |r: &Review, _: &SkiaRasterRenderer| {
                     r.compare(path, bp).map_err(|e| e.to_string())
-                })?;
+                };
+                let (compared, commit) = match req.get("conflict") {
+                    Some(sides) => (self.review_conflict(sides, &modes, compare)?, None),
+                    None => {
+                        let compared = self.review(&modes, compare)?;
+                        (compared, self.committed_hash())
+                    }
+                };
                 let mut reply = serde_json::to_value(compared).map_err(|e| e.to_string())?;
-                reply["commit"] = json!(self.committed_hash());
+                reply["commit"] = json!(commit);
                 Ok(reply)
             }
             // One side of `git_compare`, `version` "before" or "after", as a
@@ -1485,7 +1543,7 @@ impl Session {
                     other => return Err(format!("unknown version `{other}`")),
                 };
                 let scale = n("scale").unwrap_or(1.0) as f32;
-                let png = self.review(&modes, |r, fonts| {
+                let draw = |r: &Review, fonts: &SkiaRasterRenderer| {
                     let (screen, root) = r.version(path, bp, which).map_err(|e| e.to_string())?;
                     let opts = RenderOptions {
                         scale,
@@ -1494,7 +1552,11 @@ impl Session {
                     fonts
                         .png(&display_list(&screen), &opts)
                         .map_err(|e| e.to_string())
-                })?;
+                };
+                let png = match req.get("conflict") {
+                    Some(sides) => self.review_conflict(sides, &modes, draw)?,
+                    None => self.review(&modes, draw)?,
+                };
                 use base64::Engine;
                 Ok(json!({ "png": base64::engine::general_purpose::STANDARD.encode(png) }))
             }
@@ -1550,9 +1612,26 @@ impl Session {
                 self.moved_to_commit()?;
                 Ok(json!({ "branch": branch }))
             }
-            // Brings in what `git_fetch` got (see `remote_command`).
+            // Brings in what `git_fetch` got (see `remote_command`). When a
+            // person has to pick between the two sides, nothing changes and
+            // the reply has the `conflicts`; send the picks as `resolve`.
             "git_pull" => {
-                let pulled = self.repo()?.pull_fetched().map_err(|e| e.to_string())?;
+                let repo = self.repo()?;
+                let pulled = match req.get("resolve") {
+                    None => repo.pull_fetched(),
+                    Some(picks) => {
+                        let picks: Resolution = serde_json::from_value(picks.clone())
+                            .map_err(|e| format!("`resolve`: {e}"))?;
+                        repo.pull_resolved(&picks)
+                    }
+                };
+                if let Err(GitError::PullConflict { upstream, .. }) = pulled {
+                    let conflicts = repo.conflicts().map_err(|e| e.to_string())?;
+                    return Ok(
+                        json!({ "upstream": upstream, "commits": 0, "conflicts": conflicts }),
+                    );
+                }
+                let pulled = pulled.map_err(|e| e.to_string())?;
                 self.moved_to_commit()?;
                 serde_json::to_value(pulled).map_err(|e| e.to_string())
             }
