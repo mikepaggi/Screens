@@ -281,3 +281,30 @@ fn breakpoint_tools() {
     );
     assert_eq!(r["isError"], true);
 }
+
+#[test]
+fn selection_reads_what_the_app_shows() {
+    let (_tmp, dir) = starter();
+    let state = tempfile::tempdir().unwrap();
+    let mut s = Server::open(&dir).unwrap();
+    s.set_state_dir(Some(state.path().to_path_buf()));
+
+    let r = call(&mut s, "screens_selection", json!({}));
+    assert_eq!(
+        r["isError"], false,
+        "an app that isn't running is not an error"
+    );
+    assert_eq!(r["structuredContent"]["running"], false);
+
+    let mut app = screens_ffi::Session::open(&dir).unwrap();
+    app.set_state_dir(Some(state.path().to_path_buf()));
+    app.handle(&json!({ "cmd": "publish_state", "screen": "home", "breakpoint": "md", "selection": ["card"], "active": true }));
+
+    let r = call(&mut s, "screens_selection", json!({}));
+    let sc = &r["structuredContent"];
+    assert_eq!(sc["running"], true);
+    assert_eq!(sc["screen"]["id"], "home");
+    assert_eq!(sc["breakpoint"], "md");
+    assert_eq!(sc["selection"][0]["id"], "card");
+    assert_eq!(sc["selection"][0]["node"]["type"], "frame");
+}

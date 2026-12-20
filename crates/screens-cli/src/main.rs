@@ -98,6 +98,10 @@ enum Command {
     },
     /// List screens and components.
     List,
+    /// Show what is open in the Screens app on this project: the screen, the
+    /// breakpoint and the selected layers. Exits 0 with nothing to show when
+    /// the app isn't running.
+    Selection,
     /// Move a screen to a position (0 is first) in the project's screen
     /// order, saved in screens.json.
     ReorderScreen { screen: String, index: usize },
@@ -181,6 +185,52 @@ fn main() -> ExitCode {
 
 fn open(cli: &Cli) -> Result<Project> {
     Project::open(&cli.project).with_context(|| format!("opening {}", cli.project.display()))
+}
+
+fn print_selection(state: &serde_json::Value) {
+    if state["running"] != true {
+        println!(
+            "{}",
+            state["message"].as_str().unwrap_or("The app isn't open")
+        );
+        return;
+    }
+    let Some(id) = state["screen"]["id"].as_str() else {
+        println!("No screen open");
+        return;
+    };
+    let at = state["breakpoint"]
+        .as_str()
+        .map(|b| format!(" at {b}"))
+        .unwrap_or_else(|| " (base design)".into());
+    let name = state["screen"]["name"].as_str().unwrap_or(id);
+    println!("Screen: {name} ({id}){at}");
+    match state["selection"].as_array().map(Vec::as_slice) {
+        None | Some([]) => println!("Nothing selected"),
+        Some(nodes) => {
+            println!("Selected:");
+            for n in nodes {
+                let r = &n["rect"];
+                let label = n["name"].as_str().or(n["id"].as_str()).unwrap_or("?");
+                println!(
+                    "  {:<20} {:<9} {label}  at {}, {}  {} × {}",
+                    n["id"].as_str().unwrap_or("?"),
+                    n["type"].as_str().unwrap_or(""),
+                    r["x"],
+                    r["y"],
+                    r["w"],
+                    r["h"],
+                );
+            }
+        }
+    }
+    if let Some(gone) = state["missing"].as_array() {
+        let ids: Vec<&str> = gone.iter().filter_map(|v| v.as_str()).collect();
+        println!("No longer on the screen: {}", ids.join(", "));
+    }
+    if let Some(n) = state["windows"].as_u64().filter(|n| *n > 1) {
+        println!("{} windows open; showing the one used last", n);
+    }
 }
 
 fn print_json(v: &impl serde::Serialize) {
@@ -526,6 +576,16 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 print_json(&serde_json::json!({ "token": token, "file": file }));
             } else {
                 println!("{node}.{field} now uses {{{token}}} (added to {file})");
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Selection => {
+            let session = screens_ffi::Session::open(&cli.project).map_err(anyhow::Error::msg)?;
+            let state = session.app_state_reply();
+            if cli.json {
+                print_json(&state);
+            } else {
+                print_selection(&state);
             }
             Ok(ExitCode::SUCCESS)
         }

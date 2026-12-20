@@ -20,6 +20,9 @@ const PROTOCOL_VERSION_KEY: &str = "io.modelcontextprotocol/protocolVersion";
 const INSTRUCTIONS: &str = "\
 Screens is a design tool whose files are plain JSON in a git repo. Use these tools to read and edit screens.
 Workflow: call screens_project first, then screens_get_screen for the editable document of a screen.
+When a request points at something without naming it (\"make this bigger\", \"fix the spacing here\", \"this screen\"), \
+call screens_selection first: it returns the screen, breakpoint and selected layers open in the Screens app. \
+Edit at that breakpoint. If the app is not running or nothing is selected, ask which layer or screen is meant.
 Use design tokens (`{color.text.primary}`, `{space.md}`) for colors, spacing, radii and type, never raw values: \
 the project may reject raw values. Prefer auto layout frames (`layout`) with `width: \"fill\"` children over absolute \
 positions, and reuse components (`type: \"instance\"`) from screens_project instead of redrawing them.
@@ -58,6 +61,13 @@ pub fn tools() -> Vec<Json> {
         tool(
             "screens_project",
             "Overview of the project: the design system's breakpoints, screens and the breakpoints each one uses, components with their typed props and code bindings (React, SwiftUI...). Start here.",
+            json!({}),
+            &[],
+            true,
+        ),
+        tool(
+            "screens_selection",
+            "What the designer is looking at in the Screens app right now: the open screen, the breakpoint shown (null for the base design) and the selected layers, each with its absolute frame after auto layout (`rect`), its parent and its stored JSON at that breakpoint (`node`). Call it first when a request says \"this\", \"here\" or \"the selected...\". Returns `running: false` when no app window has this project open. With several windows open, the one used last is described and the rest are listed in `otherWindows`.",
             json!({}),
             &[],
             true,
@@ -316,6 +326,12 @@ impl Server {
         })
     }
 
+    /// Reads app windows' shared state from another folder than the
+    /// per-user one (tests).
+    pub fn set_state_dir(&mut self, dir: Option<std::path::PathBuf>) {
+        self.session.set_state_dir(dir);
+    }
+
     fn server_info() -> Json {
         json!({ "name": "screens", "title": "Screens", "version": env!("CARGO_PKG_VERSION") })
     }
@@ -400,6 +416,7 @@ impl Server {
         let mut args = params.get("arguments").cloned().unwrap_or(json!({}));
         let cmd = match name {
             "screens_project" => "project",
+            "screens_selection" => "app_state",
             "screens_get_screen" => "document",
             "screens_inspect_screen" => "screen",
             "screens_get_component" => "component",

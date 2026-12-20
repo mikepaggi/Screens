@@ -105,6 +105,18 @@ Lists screens and components, with each component's code bindings.
 JSON: `{"name", "screens": [...], "components": [...]}`. Screens are in the
 project's screen order.
 
+### `selection`
+
+Shows what is open in the Screens app on this project: the screen, the
+breakpoint and the selected layers with their position and size. Prints a
+note and exits 0 when the app has no window on the project. Same as the MCP
+tool `screens_selection`; see [The app's selection](mcp.md#the-apps-selection).
+
+JSON: `{"running", "screen": {"id", "name", "file"}, "breakpoint",
+"showingAllBreakpoints", "selection": [{"id", "name", "type", "rect",
+"parent", "node"}], "windows", "missing"?, "otherWindows"?}`, or
+`{"running": false, "message"}`.
+
 ### `promote-token <screen> <node> <field> <token> [--breakpoint <name>]`
 
 Turns a raw value into a design token and points the field at it, for

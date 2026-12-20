@@ -561,6 +561,7 @@ dependencies = [
  "anyhow",
  "clap",
  "screens-core",
+ "screens-ffi",
  "screens-mcp",
  "screens-render",
  "serde",
@@ -584,6 +585,7 @@ name = "screens-ffi"
 version = "0.1.0"
 dependencies = [
  "base64",
+ "libc",
  "screens-core",
  "screens-render",
  "serde",

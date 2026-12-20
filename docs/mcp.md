@@ -40,6 +40,7 @@ Agents that cannot use MCP can call the same operations through the CLI with
 | Tool | Parameters | What it does |
 | --- | --- | --- |
 | `screens_project` | none | Breakpoints, screens (and the breakpoints each uses), components (typed props, code bindings). Start here. |
+| `screens_selection` | none | What is open in the Screens app: the screen, the breakpoint and the selected layers, each with its frame after auto layout, its parent and its stored JSON at that breakpoint. `running: false` when the app has no window on the project. See [The app's selection](#the-apps-selection). |
 | `screens_get_screen` | `screen` | The stored JSON of a screen plus its current diagnostics. |
 | `screens_inspect_screen` | `screen`, `breakpoint`? | The screen resolved: absolute frames after auto layout, token values, expanded instances. |
 | `screens_get_component` | `component` | A component's full document. |
@@ -69,7 +70,7 @@ Agents that cannot use MCP can call the same operations through the CLI with
 | `screens_add_breakpoint` | `screen`, `name`, `width`?, `height`?, `force`? | Add one of the design system's breakpoints to a screen, or change its frame size. |
 | `screens_remove_breakpoint` | `screen`, `name`, `force`? | Remove a breakpoint and its overrides from a screen. |
 
-Parameters marked `?` are optional. The read tools (the first eight) are
+Parameters marked `?` are optional. The read tools (the first nine) are
 marked `readOnlyHint`; `screens_remove_node` and `screens_remove_breakpoint`
 are marked `destructiveHint`. The full input schemas come from `tools/list`, or
 from `tools()` in [`crates/screens-mcp/src/lib.rs`](../crates/screens-mcp/src/lib.rs).
@@ -79,6 +80,24 @@ from `tools()` in [`crates/screens-mcp/src/lib.rs`](../crates/screens-mcp/src/li
 `breakpoint`. Edits there are stored as overrides that apply from that
 breakpoint up; adding a node at a breakpoint shows it only from there, and
 removing one hides it. See [Breakpoints](../spec/format-v0.md#breakpoints).
+
+## The app's selection
+
+So that "make this bigger" or "fix the spacing here" works with no extra
+context, each open Mac app window shares its screen, breakpoint and selected
+layers in a small JSON file outside the project (nothing lands in git):
+`~/Library/Application Support/Screens/App State/<project hash>/<window>.json`
+on macOS, `$XDG_STATE_HOME/screens/app-state` elsewhere, or
+`$SCREENS_STATE_DIR` when set. The file is replaced when the selection,
+screen or breakpoint changes, and removed when the window closes; files left
+by an app that quit unexpectedly are ignored.
+
+`screens_selection` (and `screens selection --json`) read it. With several
+windows on the same project, the one the designer used last is described and
+the others are listed in `otherWindows`. Layers that were selected but are no
+longer on the screen (an agent deleted them) are listed in `missing`. The MCP
+instructions tell agents to call it first when a request doesn't name what it
+means.
 
 ## Enforcement
 

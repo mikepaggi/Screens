@@ -188,3 +188,39 @@ fn export_writes_every_layout_with_a11y_notes() {
         .unwrap();
     assert!(!out.status.success());
 }
+
+#[test]
+fn selection_reports_the_app_window() {
+    let example = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../examples/starter.screens"
+    );
+    let state = tempfile::tempdir().unwrap();
+    let run = |json: bool| {
+        let mut cmd = screens();
+        cmd.env("SCREENS_STATE_DIR", state.path())
+            .args(["-C", example, "selection"]);
+        if json {
+            cmd.arg("--json");
+        }
+        let out = cmd.output().unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let r: serde_json::Value = serde_json::from_str(&run(true)).unwrap();
+    assert_eq!(r["running"], false);
+
+    // This test process stands in for the app window.
+    let mut app = screens_ffi::Session::open(std::path::Path::new(example)).unwrap();
+    app.set_state_dir(Some(state.path().to_path_buf()));
+    app.handle(&serde_json::json!({ "cmd": "publish_state", "screen": "home", "selection": ["title"], "active": true }));
+    let r: serde_json::Value = serde_json::from_str(&run(true)).unwrap();
+    assert_eq!(r["selection"][0]["id"], "title");
+    let text = run(false);
+    assert!(text.contains("Screen: "), "{text}");
+    assert!(text.contains("title"), "{text}");
+}

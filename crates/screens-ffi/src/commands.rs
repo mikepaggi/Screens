@@ -1,6 +1,7 @@
 //! The JSON command set. Each request is `{"cmd": "...", ...}`; each reply is
 //! `{"ok": true, ...}` or `{"ok": false, "error": "..."}`.
 
+use crate::app_state::{self, WindowState};
 use screens_core::Diagnostic;
 use screens_core::a11y::{accessibility_tree, check_screen};
 use screens_core::breakpoints::{screen_at, system_breakpoints};
@@ -77,6 +78,8 @@ const PREVIEW_KEEPS: &[&str] = &[
     "reload_if_changed",
     "git_status",
     "git_diff",
+    "publish_state",
+    "app_state",
 ];
 
 /// The errors on one screen of `project`, which writes may not add.
@@ -88,6 +91,23 @@ fn errors_in(project: &Project, screen: &str, fonts: &SkiaRasterRenderer) -> Vec
         .into_iter()
         .filter(|d| d.severity == Severity::Error)
         .collect()
+}
+
+/// A stored node by id, with its parent's id (`None` at the top level).
+fn find_node<'a>(
+    nodes: &'a [Node],
+    id: &str,
+    parent: Option<&'a str>,
+) -> Option<(&'a Node, Option<&'a str>)> {
+    for n in nodes {
+        if n.id == id {
+            return Some((n, parent));
+        }
+        if let Some(found) = find_node(&n.children, id, Some(&n.id)) {
+            return Some(found);
+        }
+    }
+    None
 }
 
 /// Space between frames when every breakpoint is shown at once, in points.
@@ -121,6 +141,18 @@ pub struct Session {
     /// A change shown on the canvas while a person is still typing or
     /// dragging, not yet written. Any write, undo or outside change drops it.
     preview: Option<Project>,
+    /// Where app windows share what they show with agents; see `app_state`.
+    state_dir: Option<PathBuf>,
+    /// What this window last shared, once it has shared anything.
+    window: Option<WindowState>,
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        if let (Some(dir), Some(w)) = (&self.state_dir, &self.window) {
+            app_state::remove(dir, &w.project, &w.window);
+        }
+    }
 }
 
 impl Session {
@@ -137,7 +169,14 @@ impl Session {
             undo: Vec::new(),
             redo: Vec::new(),
             preview: None,
+            state_dir: app_state::default_state_dir(),
+            window: None,
         })
+    }
+
+    /// Shares app state through another folder than the per-user one (tests).
+    pub fn set_state_dir(&mut self, dir: Option<PathBuf>) {
+        self.state_dir = dir;
     }
 
     /// The project as shown: with the edit being previewed, if there is one.
@@ -174,6 +213,87 @@ impl Session {
             "readingOrder": accessibility_tree(&resolved),
             "diagnostics": diagnostics,
         }))
+    }
+
+    /// What the designer is looking at in the app, for agents: the screen,
+    /// breakpoint and selected layers of the window they used last, with each
+    /// layer resolved (position and size after auto layout) and as stored at
+    /// that breakpoint. `running: false` when no app window has the project
+    /// open, which is not an error.
+    pub fn app_state_reply(&self) -> Json {
+        let windows = self
+            .state_dir
+            .as_deref()
+            .map(|d| app_state::read(d, &self.project.root))
+            .unwrap_or_default();
+        let Some(front) = windows.first() else {
+            return json!({
+                "running": false,
+                "message": "The Screens app has no window open on this project, so nothing is selected.",
+            });
+        };
+        let mut reply = json!({
+            "running": true,
+            "windows": windows.len(),
+            "screen": Json::Null,
+            "breakpoint": front.breakpoint,
+            "showingAllBreakpoints": front.show_all,
+            "selection": [],
+        });
+        if let Some(id) = front.screen.as_deref()
+            && let Some(loaded) = self.shown().screen(id)
+        {
+            reply["screen"] = json!({ "id": id, "name": loaded.doc.name, "file": loaded.path });
+            let bp = front.breakpoint.as_deref();
+            let resolved = self.resolve(id, bp).ok().map(|r| r.0);
+            let at = screen_at(self.shown(), id, bp).ok().map(|r| r.0);
+            let mut selected = Vec::new();
+            let mut missing = Vec::new();
+            for node_id in &front.selection {
+                let shown = resolved.as_ref().and_then(|r| {
+                    r.walk()
+                        .into_iter()
+                        .map(|(n, _)| n)
+                        .find(|n| n.id == *node_id)
+                });
+                let Some(shown) = shown else {
+                    missing.push(node_id.clone());
+                    continue;
+                };
+                let mut item = json!({
+                    "id": node_id,
+                    "name": shown.name,
+                    "type": shown.kind,
+                    "rect": shown.rect,
+                });
+                if let Some(c) = &shown.component {
+                    item["component"] = json!(c);
+                }
+                if let Some((node, parent)) = at
+                    .as_ref()
+                    .and_then(|a| find_node(&a.screen.children, node_id, None))
+                {
+                    item["parent"] = json!(parent);
+                    item["node"] = json!(node);
+                }
+                selected.push(item);
+            }
+            reply["selection"] = json!(selected);
+            if !missing.is_empty() {
+                reply["missing"] = json!(missing);
+            }
+        } else if let Some(id) = &front.screen {
+            reply["missing"] = json!([id]);
+        }
+        if windows.len() > 1 {
+            reply["otherWindows"] = json!(
+                windows[1..]
+                    .iter()
+                    .map(|w| json!({ "screen": w.screen, "breakpoint": w.breakpoint, "selection": w.selection }))
+                    .collect::<Vec<_>>()
+            );
+        }
+        reply
     }
 
     /// Every layout of a screen side by side, base design first, then its
@@ -453,6 +573,50 @@ impl Session {
         // Writes that add validation errors are rolled back unless `force` is set.
         let force = req.get("force").and_then(Json::as_bool).unwrap_or(false);
         match cmd {
+            // The app shares what this window shows, for agents to read with
+            // `app_state`. Send it whenever the screen, breakpoint or
+            // selection changes, with `active` when the window becomes key.
+            "publish_state" => {
+                let Some(dir) = self.state_dir.clone() else {
+                    return Ok(json!({ "published": false }));
+                };
+                let text = |key: &str| req.get(key).and_then(Json::as_str).map(str::to_owned);
+                let selection: Vec<String> = req
+                    .get("selection")
+                    .and_then(Json::as_array)
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(|v| v.as_str().map(str::to_owned))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let now = app_state::now_ms();
+                let active = req.get("active").and_then(Json::as_bool).unwrap_or(false);
+                let previous = self.window.take();
+                let state = WindowState {
+                    version: app_state::STATE_VERSION,
+                    project: self.project.root.clone(),
+                    pid: std::process::id(),
+                    window: previous
+                        .as_ref()
+                        .map(|w| w.window.clone())
+                        .unwrap_or_else(app_state::new_window_id),
+                    active_at: match (&previous, active) {
+                        (Some(w), false) => w.active_at,
+                        _ => now,
+                    },
+                    updated_at: now,
+                    screen: text("screen"),
+                    breakpoint: text("breakpoint"),
+                    show_all: req.get("showAll").and_then(Json::as_bool).unwrap_or(false),
+                    selection,
+                };
+                let result = app_state::write(&dir, &state);
+                self.window = Some(state);
+                result.map_err(|e| format!("could not share app state: {e}"))?;
+                Ok(json!({ "published": true }))
+            }
+            "app_state" => Ok(self.app_state_reply()),
             "project" => {
                 let p = &self.project;
                 let (system, _) = system_breakpoints(p);

@@ -279,6 +279,7 @@ final class DocumentModel: ObservableObject {
             reload(fit: true)
             refreshGit()
             startWatching()
+            shareStateWithAgents()
         } catch {
             report(error, "Couldn’t open the project")
         }
@@ -321,6 +322,34 @@ final class DocumentModel: ObservableObject {
     }
 
     /// Agents, the CLI and git edit the same files; pick their changes up.
+    private var stateSink: AnyCancellable?
+
+    /// Shares the screen, breakpoint and selection with agents (MCP
+    /// `screens_selection`, `screens selection`) whenever they change, so "make
+    /// this bigger" needs no extra context. The core writes a small file
+    /// outside the project, removed when the window closes.
+    private func shareStateWithAgents() {
+        stateSink = Publishers.CombineLatest4($screenID, $breakpoint, $showAll, $selection)
+            .debounce(for: .milliseconds(50), scheduler: RunLoop.main)
+            .sink { [weak self] _ in self?.publishState() }
+    }
+
+    /// `active` marks this as the window the designer is using, when it
+    /// becomes key, so agents read the front window when several are open.
+    func publishState(active: Bool = false) {
+        guard let core else { return }
+        var request: [String: Any] = [
+            "cmd": "publish_state",
+            "showAll": showAll,
+            "selection": selection.map { [$0] } ?? [],
+            "active": active,
+        ]
+        if let screenID { request["screen"] = screenID }
+        if let breakpoint { request["breakpoint"] = breakpoint }
+        // Sharing is best effort: a full disk must not interrupt editing.
+        _ = try? core.call(request)
+    }
+
     private func startWatching() {
         timer?.invalidate()
         timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
