@@ -955,4 +955,64 @@ mod tests {
         assert_eq!(r["error"], "nothing to commit");
         unsafe { screens_close(h) };
     }
+
+    #[test]
+    fn git_switch_is_not_an_undo_step() {
+        use serde_json::json;
+        let dir = starter_copy();
+        let git = |args: &[&str]| {
+            let mut git = std::process::Command::new("git");
+            let ok = git.arg("-C").arg(dir.path()).args(args).status();
+            assert!(ok.unwrap().success(), "git {args:?}");
+        };
+        git(&["init", "--quiet", "--initial-branch=main"]);
+        git(&["config", "user.name", "Test"]);
+        git(&["config", "user.email", "test@example.com"]);
+        git(&["config", "commit.gpgsign", "false"]);
+        git(&["add", "."]);
+        git(&["commit", "--quiet", "-m", "start"]);
+        let h = open(dir.path());
+        let radius = |value: u32| {
+            let r = call(
+                h,
+                json!({ "cmd": "set", "screen": "home", "node": "card", "field": "radius", "value": value, "force": true }),
+            );
+            assert_eq!(r["ok"], true, "{r}");
+        };
+        let home = || std::fs::read_to_string(dir.path().join("screens/home.json")).unwrap();
+        let start = home();
+
+        // An edit made before the branch can still be undone on it.
+        radius(13);
+        let r = call(h, json!({ "cmd": "git_create_branch", "branch": "agent" }));
+        assert_eq!(r["branch"], "agent", "{r}");
+        assert_eq!(call(h, json!({ "cmd": "undo" }))["ok"], true);
+        assert_eq!(home(), start);
+
+        radius(14);
+        call(h, json!({ "cmd": "git_commit", "message": "Round" }));
+        let r = call(h, json!({ "cmd": "git_switch", "branch": "main" }));
+        assert_eq!(r["branch"], "main", "{r}");
+        assert_eq!(home(), start);
+        assert_eq!(
+            call(h, json!({ "cmd": "reload_if_changed" }))["changed"],
+            false
+        );
+        // Neither the switch nor the edit on the other branch can be undone.
+        assert_eq!(
+            call(h, json!({ "cmd": "undo" }))["error"],
+            "nothing to undo"
+        );
+        assert_eq!(home(), start);
+
+        let r = call(h, json!({ "cmd": "git_branches" }));
+        assert_eq!(r["branches"].as_array().unwrap().len(), 2, "{r}");
+        // A refused switch leaves the edit and its undo step alone.
+        radius(15);
+        let r = call(h, json!({ "cmd": "git_switch", "branch": "agent" }));
+        assert_eq!(r["ok"], false, "{r}");
+        assert!(r["error"].as_str().unwrap().contains("screens/home.json"));
+        assert_eq!(call(h, json!({ "cmd": "undo" }))["ok"], true);
+        unsafe { screens_close(h) };
+    }
 }

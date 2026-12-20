@@ -154,8 +154,10 @@ final class DocumentModel: ObservableObject {
 
     /// The project folder's git state; nil until read.
     @Published var git: GitStatus?
+    /// Branches to switch to, read while the changes popover is open.
+    @Published var gitBranches: [GitBranch] = []
     @Published var showingGit = false
-    /// Why the last commit or discard failed, shown in the changes popover.
+    /// Why the last git action failed, shown in the changes popover.
     @Published var gitError: String?
 
     var selectedNode: DocNode? { selection.flatMap { reply?.screen.node($0) } }
@@ -372,6 +374,13 @@ final class DocumentModel: ObservableObject {
         if !quiet, let change = r.outside {
             announce("\(change.summary) changed outside the app. Undo to revert it.", priority: .medium)
         }
+        showProjectFromDisk()
+    }
+
+    /// Shows the project again after its files changed as a whole, keeping
+    /// the screen and breakpoint when they are still there.
+    func showProjectFromDisk() {
+        guard let core else { return }
         project = try? core.call(["cmd": "project"], as: ProjectInfo.self)
         loadTokens()
         if let id = screenID, project?.screens.contains(where: { $0.id == id }) != true {

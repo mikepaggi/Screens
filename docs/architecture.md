@@ -124,6 +124,9 @@ commands are in
 | `git_diff` | | One changed file (`path`) as a unified diff against the last commit |
 | `git_commit` | git | Commit every change in the project folder, and nothing outside it, with `message`; replies with the short `commit` hash |
 | `git_discard` | yes | Put `paths` (or, without it, every changed file) back as they are in the last commit; new files are deleted. Picked up by `reload_if_changed` as an outside change, so undo brings the changes back |
+| `git_branches` | | Local `branches`, and remote ones with no local branch (each `name`, `current`, `remote`, `worktree`?), most recently committed to first |
+| `git_switch` | git | Switch to `branch`, keeping uncommitted changes; refused when that would lose some, or when the project is not on that branch. Not an undo step: undo steps on files the switch changed are dropped |
+| `git_create_branch` | git | Make `branch` from the current commit and switch to it, with any uncommitted changes |
 
 Screen commands take an optional `breakpoint`. Edits at a breakpoint are stored
 as overrides that apply from that breakpoint up.
@@ -170,7 +173,7 @@ Rust library as a static library through a system-library target
 | `Sidebar.swift` | Screens and layers |
 | `Inspector.swift` | Properties and checks for the selection |
 | `Tokens.swift` | Token swatches and labels used by the pickers |
-| `Git.swift` | The window toolbar's Changes button (branch, lines added and removed) and popover: changed files with line counts, commit and discard |
+| `Git.swift` | The window toolbar's Changes button (branch, lines added and removed) and popover: switch or create a branch, changed files with line counts, commit and discard |
 | `ScreensApp.swift` | App entry point, menus and commands |
 
 The app holds no design logic of its own. If a feature could also be useful to

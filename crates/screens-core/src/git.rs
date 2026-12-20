@@ -1,11 +1,13 @@
-//! The project's git state, for reviewing, committing and discarding changes
-//! without leaving the app.
+//! The project's git state, for reviewing, committing and discarding changes,
+//! and switching branches, without leaving the app.
 //!
 //! This runs the person's own `git`, so their identity, credentials, hooks
 //! and signing settings apply just as they do in a terminal. Everything is
 //! limited to the project folder, which may be a subfolder of a larger repo:
 //! paths in and out are relative to the project folder.
 
+use crate::Manifest;
+use crate::project::MANIFEST_FILE;
 use serde::Serialize;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Output};
@@ -28,6 +30,22 @@ pub struct Status {
     /// Lines added and removed across every change.
     pub added: u32,
     pub removed: u32,
+}
+
+/// A branch the project can switch to.
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Branch {
+    /// `main`, or `origin/main` for one that is only on a remote.
+    pub name: String,
+    /// True for the branch checked out now.
+    pub current: bool,
+    /// Only on a remote; switching to it makes a local branch that tracks it.
+    pub remote: bool,
+    /// Where else the branch is checked out (another git worktree). Git
+    /// refuses to switch to it here.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub worktree: Option<String>,
 }
 
 /// One changed file.
@@ -102,6 +120,18 @@ pub enum GitError {
     NothingToCommit,
     #[error("write a commit message first")]
     EmptyMessage,
+    #[error("`{0}` can't be used as a branch name")]
+    BadBranchName(String),
+    #[error("there is no branch `{0}`")]
+    NoBranch(String),
+    #[error("this project is not on the branch `{0}`, or its screens.json there can't be read")]
+    NoProject(String),
+    /// Files with changes that switching would lose.
+    #[error(
+        "commit or discard your changes first; these files are different on `{branch}`: {}",
+        files.join(", ")
+    )]
+    WouldOverwrite { branch: String, files: Vec<String> },
 }
 
 /// The project folder's repo.
@@ -335,6 +365,121 @@ impl Repo {
         Ok(picked.iter().map(|c| c.path.clone()).collect())
     }
 
+    /// The branches the project can be on, most recently committed to first.
+    /// A remote's branch is listed only while there is no local one of the
+    /// same name. Nothing is fetched.
+    pub fn branches(&self) -> Result<Vec<Branch>, GitError> {
+        let out = self.git(&["symbolic-ref", "--quiet", "HEAD"]);
+        let head = out.map_or_else(
+            |_| String::new(), // A commit is checked out on its own.
+            |b| String::from_utf8_lossy(&b).trim().to_owned(),
+        );
+        let out = self.git(&[
+            "for-each-ref",
+            "--sort=-committerdate",
+            "--format=%(refname)%00%(symref)%00%(worktreepath)",
+            "refs/heads",
+            "refs/remotes",
+        ])?;
+        let text = String::from_utf8_lossy(&out);
+        let mut branches = Vec::new();
+        let mut remotes = Vec::new();
+        for line in text.lines() {
+            let mut fields = line.split('\0');
+            let (refname, symref, worktree) = (
+                fields.next().unwrap_or(""),
+                fields.next().unwrap_or(""),
+                fields.next().unwrap_or(""),
+            );
+            if let Some(name) = refname.strip_prefix("refs/heads/") {
+                let current = refname == head;
+                branches.push(Branch {
+                    name: name.into(),
+                    current,
+                    remote: false,
+                    worktree: (!current && !worktree.is_empty()).then(|| worktree.into()),
+                });
+            } else if let Some(name) = refname.strip_prefix("refs/remotes/")
+                // `origin/HEAD` only points at another branch.
+                && symref.is_empty()
+            {
+                remotes.push(Branch {
+                    name: name.into(),
+                    current: false,
+                    remote: true,
+                    worktree: None,
+                });
+            }
+        }
+        remotes.retain(|r| !branches.iter().any(|b| b.name == without_remote(&r.name)));
+        branches.extend(remotes);
+        Ok(branches)
+    }
+
+    /// Switches the whole repo to a branch from [`Repo::branches`], and
+    /// replies with the local branch's name. Uncommitted changes come along;
+    /// when that would lose some of them, nothing changes and the reply is
+    /// [`GitError::WouldOverwrite`].
+    pub fn switch(&self, name: &str) -> Result<String, GitError> {
+        let branch = self
+            .branches()?
+            .into_iter()
+            .find(|b| b.name == name)
+            .ok_or_else(|| GitError::NoBranch(name.into()))?;
+        // Switching to a branch without the project would take its folder
+        // away from under the app. An uncommitted project comes along.
+        if self.in_head(MANIFEST_FILE)? {
+            let kind = if branch.remote { "remotes" } else { "heads" };
+            let spec = format!("refs/{kind}/{name}:./{MANIFEST_FILE}");
+            let readable = self
+                .git(&["show", &spec])
+                .is_ok_and(|b| serde_json::from_slice::<Manifest>(&b).is_ok());
+            if !readable {
+                return Err(GitError::NoProject(name.into()));
+            }
+        }
+        let local = if branch.remote {
+            without_remote(name)
+        } else {
+            name
+        };
+        let out = if branch.remote {
+            let args = ["switch", "--quiet", "--create", local, "--track", name];
+            run(&self.root, &args)?
+        } else {
+            run(&self.root, &["switch", "--quiet", "--no-guess", local])?
+        };
+        if out.status.success() {
+            return Ok(local.to_owned());
+        }
+        // Git indents the files it would overwrite with a tab.
+        let files: Vec<String> = String::from_utf8_lossy(&out.stderr)
+            .lines()
+            .filter_map(|l| l.strip_prefix('\t'))
+            .map(|f| self.local(f).unwrap_or_else(|| f.to_owned()))
+            .collect();
+        if files.is_empty() {
+            return Err(failed(&out));
+        }
+        Err(GitError::WouldOverwrite {
+            branch: name.into(),
+            files,
+        })
+    }
+
+    /// Makes a branch from the current commit and switches to it. No files
+    /// change, so uncommitted changes come along.
+    pub fn create_branch(&self, name: &str) -> Result<(), GitError> {
+        let name = name.trim();
+        // `--branch` expands shorthands such as `@{-1}`, which are not names.
+        let out = run(&self.root, &["check-ref-format", "--branch", name])?;
+        if !out.status.success() || String::from_utf8_lossy(&out.stdout).trim() != name {
+            return Err(GitError::BadBranchName(name.into()));
+        }
+        self.git(&["switch", "--quiet", "--create", name])?;
+        Ok(())
+    }
+
     /// The change to one file as a unified diff against the last commit.
     pub fn diff(&self, path: &str) -> Result<String, GitError> {
         check_path(path)?;
@@ -410,6 +555,11 @@ fn run(dir: &Path, args: &[&str]) -> Result<Output, GitError> {
         .map_err(|e| GitError::NoGit(e.to_string()))
 }
 
+/// `feature/x` for `origin/feature/x`.
+fn without_remote(name: &str) -> &str {
+    name.split_once('/').map_or(name, |(_, n)| n)
+}
+
 fn failed(out: &Output) -> GitError {
     let err = String::from_utf8_lossy(&out.stderr);
     let msg = err
@@ -467,7 +617,8 @@ mod tests {
         sh(top, &["config", "commit.gpgsign", "false"]);
         let root = top.join("design");
         fs::create_dir_all(root.join("screens")).unwrap();
-        fs::write(root.join("screens.json"), "{}\n").unwrap();
+        let manifest = "{\"format\":\"screens/0\",\"name\":\"Test\"}\n";
+        fs::write(root.join("screens.json"), manifest).unwrap();
         fs::write(root.join("screens/home.json"), "{\"a\":1}\n").unwrap();
         fs::write(root.join("screens/old.json"), "{\"old\":true}\n").unwrap();
         fs::write(top.join("README.md"), "hi\n").unwrap();
@@ -600,6 +751,124 @@ mod tests {
     }
 
     #[test]
+    fn create_and_switch_branches() {
+        let (_dir, root) = repo();
+        let repo = Repo::open(&root).unwrap();
+        let home = root.join("screens/home.json");
+        let names = |repo: &Repo| -> Vec<(String, bool)> {
+            let all = repo.branches().unwrap().into_iter();
+            let mut all: Vec<_> = all.map(|b| (b.name, b.current)).collect();
+            all.sort();
+            all
+        };
+        assert_eq!(names(&repo), [("main".into(), true)]);
+
+        // Uncommitted changes come along to a new branch.
+        fs::write(&home, "{\"a\":2}\n").unwrap();
+        repo.create_branch("agent/home").unwrap();
+        assert_eq!(
+            names(&repo),
+            [("agent/home".into(), true), ("main".into(), false)]
+        );
+        assert_eq!(repo.status().unwrap().changes.len(), 1);
+        repo.commit("Change home").unwrap();
+
+        assert_eq!(repo.switch("main").unwrap(), "main");
+        assert_eq!(fs::read_to_string(&home).unwrap(), "{\"a\":1}\n");
+
+        // A change that is the same file on both branches comes along.
+        fs::write(root.join("screens/old.json"), "{}\n").unwrap();
+        repo.switch("agent/home").unwrap();
+        assert_eq!(repo.status().unwrap().changes[0].path, "screens/old.json");
+        repo.switch("main").unwrap();
+
+        // One that would be lost stops the switch, and is kept.
+        fs::write(&home, "{\"a\":3}\n").unwrap();
+        assert_eq!(
+            repo.switch("agent/home"),
+            Err(GitError::WouldOverwrite {
+                branch: "agent/home".into(),
+                files: vec!["screens/home.json".into()],
+            })
+        );
+        assert_eq!(repo.status().unwrap().branch.as_deref(), Some("main"));
+        assert_eq!(fs::read_to_string(&home).unwrap(), "{\"a\":3}\n");
+    }
+
+    #[test]
+    fn refuses_bad_branch_names() {
+        let (_dir, root) = repo();
+        let repo = Repo::open(&root).unwrap();
+        repo.create_branch("other").unwrap();
+        for name in ["", "two words", "-f", "a..b", "@{-1}", "HEAD"] {
+            assert_eq!(
+                repo.create_branch(name),
+                Err(GitError::BadBranchName(name.into()))
+            );
+        }
+        assert!(matches!(
+            repo.create_branch("main"),
+            Err(GitError::Failed(_))
+        ));
+        assert_eq!(
+            repo.switch("missing"),
+            Err(GitError::NoBranch("missing".into()))
+        );
+        assert_eq!(
+            repo.switch("--detach"),
+            Err(GitError::NoBranch("--detach".into()))
+        );
+    }
+
+    #[test]
+    fn refuses_a_branch_without_the_project() {
+        let (dir, root) = repo();
+        sh(dir.path(), &["switch", "--quiet", "--create", "bare"]);
+        sh(dir.path(), &["rm", "--quiet", "-r", "design"]);
+        sh(dir.path(), &["commit", "--quiet", "-m", "gone"]);
+        sh(dir.path(), &["switch", "--quiet", "main"]);
+        let repo = Repo::open(&root).unwrap();
+        assert_eq!(repo.switch("bare"), Err(GitError::NoProject("bare".into())));
+        assert!(root.join("screens.json").exists());
+    }
+
+    #[test]
+    fn remote_branches_and_worktrees() {
+        let (dir, root) = repo();
+        sh(dir.path(), &["branch", "feature/x"]);
+        sh(dir.path(), &["branch", "busy"]);
+        let copies = tempfile::tempdir().unwrap();
+        let clone = copies.path().join("clone");
+        let clone_arg = clone.to_str().unwrap();
+        let top = dir.path().to_str().unwrap();
+        sh(dir.path(), &["clone", "--quiet", top, clone_arg]);
+
+        let repo = Repo::open(&clone.join("design")).unwrap();
+        let all = repo.branches().unwrap();
+        // `origin/main` has a local branch, and `origin/HEAD` is not one.
+        let mut remote: Vec<_> = all.iter().filter(|b| b.remote).map(|b| &*b.name).collect();
+        remote.sort_unstable();
+        assert_eq!(remote, ["origin/busy", "origin/feature/x"]);
+        assert_eq!(repo.switch("origin/feature/x").unwrap(), "feature/x");
+        let s = repo.status().unwrap();
+        assert_eq!(s.branch.as_deref(), Some("feature/x"));
+        assert_eq!(s.upstream.as_deref(), Some("origin/feature/x"));
+
+        let tree = copies.path().join("tree");
+        sh(
+            dir.path(),
+            &["worktree", "add", "--quiet", tree.to_str().unwrap(), "busy"],
+        );
+        let repo = Repo::open(&root).unwrap();
+        let all = repo.branches().unwrap();
+        let busy = all.iter().find(|b| b.name == "busy").unwrap();
+        assert!(busy.worktree.as_deref().unwrap().ends_with("tree"));
+        let main = all.iter().find(|b| b.name == "main").unwrap();
+        assert!(main.current && main.worktree.is_none());
+        assert!(matches!(repo.switch("busy"), Err(GitError::Failed(_))));
+    }
+
+    #[test]
     fn before_the_first_commit() {
         let dir = tempfile::tempdir().unwrap();
         sh(dir.path(), &["init", "--quiet"]);
@@ -612,6 +881,9 @@ mod tests {
         assert!(s.initial);
         assert_eq!(s.changes[0].state, ChangeState::Added);
         assert_eq!((s.added, s.removed), (1, 0));
+        assert_eq!(repo.branches().unwrap(), []);
+        repo.create_branch("design").unwrap();
+        assert_eq!(repo.status().unwrap().branch.as_deref(), Some("design"));
         assert!(repo.diff("screens.json").unwrap().contains("+{}"));
         repo.commit("First").unwrap();
         assert!(!repo.status().unwrap().initial);

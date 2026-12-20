@@ -78,6 +78,7 @@ const PREVIEW_KEEPS: &[&str] = &[
     "reload_if_changed",
     "git_status",
     "git_diff",
+    "git_branches",
     "publish_state",
     "app_state",
 ];
@@ -518,6 +519,30 @@ impl Session {
         }
         self.reload()?;
         Ok(reply)
+    }
+
+    /// Reads the project again after a branch switch. Switching is not an
+    /// edit, so it is no undo step: undoing it would write one branch's files
+    /// into another. Earlier steps stay, except those on files that are
+    /// different on this branch.
+    fn switched_branch(&mut self) -> Result<(), String> {
+        let before = std::mem::take(&mut self.known);
+        self.reload()?;
+        let known = &self.known;
+        let keep = |c: &Change| {
+            let on = |files: &[(PathBuf, Vec<u8>)], path: &PathBuf| {
+                files
+                    .iter()
+                    .find(|(p, _)| p == path)
+                    .map(|(_, b)| b.clone())
+            };
+            c.files
+                .iter()
+                .all(|f| on(&before, &f.path) == on(known, &f.path))
+        };
+        self.undo.retain(keep);
+        self.redo.retain(keep);
+        Ok(())
     }
 
     fn repo(&self) -> Result<Repo, String> {
@@ -1137,6 +1162,29 @@ impl Session {
                     .discard(paths.as_deref())
                     .map_err(|e| e.to_string())?;
                 Ok(json!({ "discarded": discarded }))
+            }
+            // Branches to switch to, most recently committed to first.
+            "git_branches" => {
+                let branches = self.repo()?.branches().map_err(|e| e.to_string())?;
+                Ok(json!({ "branches": branches }))
+            }
+            // Both reload the project here, so a switch is not picked up as
+            // an outside change.
+            "git_switch" => {
+                let branch = self
+                    .repo()?
+                    .switch(s("branch")?)
+                    .map_err(|e| e.to_string())?;
+                self.switched_branch()?;
+                Ok(json!({ "branch": branch }))
+            }
+            "git_create_branch" => {
+                let branch = s("branch")?.trim();
+                self.repo()?
+                    .create_branch(branch)
+                    .map_err(|e| e.to_string())?;
+                self.switched_branch()?;
+                Ok(json!({ "branch": branch }))
             }
             "export_png" => {
                 let id = s("screen")?;
