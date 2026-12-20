@@ -58,6 +58,8 @@ struct ContentView: View {
                 .help("New Screen (⌘N)")
                 .disabled(model.project == nil)
             }
+            ToolbarItem(placement: .primaryAction) { GitToolbarButton(model: model) }
+            ToolbarSpacer(.fixed, placement: .primaryAction)
             ToolbarItem(placement: .primaryAction) { ZoomControl(canvas: canvas) }
             ToolbarSpacer(.fixed, placement: .primaryAction)
             ToolbarItem(placement: .primaryAction) {

@@ -28,6 +28,23 @@ enum Palette {
     }
 }
 
+extension Palette {
+    /// Lines added and removed in git changes. Always beside a `+` or `−`
+    /// sign, so color is never the only cue. Each keeps at least 4.5:1
+    /// against the window background of its appearance.
+    static let added = Color(nsColor: dynamic("gitAdded", light: (0x11, 0x6F, 0x2C), dark: (0x3F, 0xB9, 0x50)))
+    static let removed = Color(nsColor: dynamic("gitRemoved", light: (0xB8, 0x1E, 0x29), dark: (0xFF, 0x7B, 0x72)))
+
+    private static func dynamic(_ name: String, light: (Int, Int, Int), dark: (Int, Int, Int)) -> NSColor {
+        func color(_ c: (Int, Int, Int)) -> NSColor {
+            NSColor(srgbRed: CGFloat(c.0) / 255, green: CGFloat(c.1) / 255, blue: CGFloat(c.2) / 255, alpha: 1)
+        }
+        return NSColor(name: NSColor.Name(name)) { appearance in
+            appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? color(dark) : color(light)
+        }
+    }
+}
+
 extension Color {
     static var component: Color { Color(nsColor: Palette.component) }
 }

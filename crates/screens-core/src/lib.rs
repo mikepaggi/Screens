@@ -10,6 +10,7 @@ pub mod colorspace;
 pub mod diagnostic;
 pub mod display;
 pub mod edit;
+pub mod git;
 pub mod import;
 pub mod model;
 pub mod project;

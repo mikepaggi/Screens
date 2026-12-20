@@ -1,0 +1,437 @@
+import AppKit
+import SwiftUI
+
+// MARK: - Replies
+
+/// The project folder's git state, from the core's `git_status`.
+struct GitStatus: Decodable, Equatable {
+    struct Change: Decodable, Identifiable, Hashable {
+        enum State: String, Decodable { case modified, added, deleted, renamed, conflicted }
+        enum Kind: String, Decodable { case project, screen, component, tokens, template, other }
+        let path: String
+        let oldPath: String?
+        let state: State
+        let kind: Kind
+        let staged: Bool
+        let added: Int
+        let removed: Int
+        var id: String { path }
+
+        /// "3 lines added, 1 removed", for VoiceOver.
+        var linesTitle: String { GitStatus.linesTitle(added, removed) }
+
+        /// The file's name without folder or `.json`, such as `home`.
+        var name: String {
+            let file = (path as NSString).lastPathComponent
+            return file.replacingOccurrences(of: ".tokens.json", with: "").replacingOccurrences(of: ".json", with: "")
+        }
+
+        /// What the file is, for people: "Screen home", "Project settings".
+        var title: String {
+            switch kind {
+            case .project: "Project settings"
+            case .screen: "Screen \(name)"
+            case .component: "Component \(name)"
+            case .tokens: "Tokens \(name)"
+            case .template: "Template \(name)"
+            case .other: (path as NSString).lastPathComponent
+            }
+        }
+
+        /// The change in words, which VoiceOver reads and the row shows
+        /// beside its symbol, so the state never relies on color.
+        var stateTitle: String {
+            switch state {
+            case .modified: "Modified"
+            case .added: "New"
+            case .deleted: "Deleted"
+            case .renamed: "Renamed"
+            case .conflicted: "Conflict"
+            }
+        }
+    }
+
+    let repo: Bool
+    let error: String?
+    let branch: String?
+    let upstream: String?
+    let ahead: Int
+    let behind: Int
+    let initial: Bool
+    let changes: [Change]
+    /// Lines added and removed across every change.
+    let added: Int
+    let removed: Int
+
+    private enum Keys: String, CodingKey { case repo, error, branch, upstream, ahead, behind, initial, changes, added, removed }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Keys.self)
+        repo = try c.decode(Bool.self, forKey: .repo)
+        error = try c.decodeIfPresent(String.self, forKey: .error)
+        branch = try c.decodeIfPresent(String.self, forKey: .branch)
+        upstream = try c.decodeIfPresent(String.self, forKey: .upstream)
+        ahead = try c.decodeIfPresent(Int.self, forKey: .ahead) ?? 0
+        behind = try c.decodeIfPresent(Int.self, forKey: .behind) ?? 0
+        initial = try c.decodeIfPresent(Bool.self, forKey: .initial) ?? false
+        changes = try c.decodeIfPresent([Change].self, forKey: .changes) ?? []
+        added = try c.decodeIfPresent(Int.self, forKey: .added) ?? 0
+        removed = try c.decodeIfPresent(Int.self, forKey: .removed) ?? 0
+    }
+
+    static func linesTitle(_ added: Int, _ removed: Int) -> String {
+        func lines(_ n: Int) -> String { n == 1 ? "1 line" : "\(n) lines" }
+        switch (added, removed) {
+        case (0, 0): return "No line changes"
+        case (_, 0): return "\(lines(added)) added"
+        case (0, _): return "\(lines(removed)) removed"
+        default: return "\(lines(added)) added, \(removed) removed"
+        }
+    }
+
+    /// "main", or "No branch" when a commit is checked out on its own.
+    var branchTitle: String { branch ?? "No branch" }
+
+    /// "3 changed files", "No changes".
+    var changesTitle: String {
+        switch changes.count {
+        case 0: "No changes"
+        case 1: "1 changed file"
+        default: "\(changes.count) changed files"
+        }
+    }
+
+    /// "2 to push, 1 to pull", or nil when in step with the upstream.
+    var syncTitle: String? {
+        guard upstream != nil else { return branch == nil ? nil : "Not pushed to a remote yet" }
+        var parts: [String] = []
+        if ahead > 0 { parts.append("\(ahead) commit\(ahead == 1 ? "" : "s") to push") }
+        if behind > 0 { parts.append("\(behind) to pull") }
+        return parts.isEmpty ? nil : parts.joined(separator: ", ")
+    }
+}
+
+private struct CommitReply: Decodable { let commit: String }
+private struct DiscardReply: Decodable { let discarded: [String] }
+
+// MARK: - Model
+
+extension DocumentModel {
+    /// A changed file's name as the sidebar shows it, such as "Home" for
+    /// `screens/home.json`. A screen or component that is gone (deleted, or
+    /// not loaded) falls back to its file name.
+    func gitTitle(_ change: GitStatus.Change) -> String {
+        switch change.kind {
+        case .screen:
+            return project?.screens.first { $0.file == change.path }?.name ?? change.name
+        case .component:
+            return project?.components.first { $0.file == change.path }?.name ?? change.name
+        default:
+            return change.title
+        }
+    }
+
+    /// The name with what kind of file it is, for VoiceOver and dialogs:
+    /// "Home screen", "Button component".
+    func gitSpokenTitle(_ change: GitStatus.Change) -> String {
+        switch change.kind {
+        case .screen: "\(gitTitle(change)) screen"
+        case .component: "\(gitTitle(change)) component"
+        default: gitTitle(change)
+        }
+    }
+
+    /// Reads the repo's state again. Cheap enough to run on each outside
+    /// change and when the changes popover opens.
+    func refreshGit() {
+        guard let core else { git = nil; return }
+        let new = try? core.call(["cmd": "git_status"], as: GitStatus.self)
+        if new != git { git = new }
+    }
+
+    /// Commits every change in the project folder. Returns false, with the
+    /// reason in `gitError`, when git refuses.
+    @discardableResult
+    func gitCommit(_ message: String) -> Bool {
+        guard let core else { return false }
+        do {
+            let r = try core.call(["cmd": "git_commit", "message": message], as: CommitReply.self)
+            gitError = nil
+            refreshGit()
+            let subject = message.split(separator: "\n").first.map(String.init) ?? message
+            announce("Committed \(r.commit): \(subject)")
+            return true
+        } catch {
+            gitError = error.localizedDescription
+            announce("Commit failed. \(error.localizedDescription)")
+            return false
+        }
+    }
+
+    /// Puts files back as they are in the last commit; nil discards every change.
+    func gitDiscard(_ paths: [String]?) {
+        guard let core else { return }
+        do {
+            var request: [String: Any] = ["cmd": "git_discard"]
+            if let paths { request["paths"] = paths }
+            // Named before the discard, while the screen is still listed.
+            let names = Dictionary(uniqueKeysWithValues: (git?.changes ?? []).map { ($0.path, gitSpokenTitle($0)) })
+            let r = try core.call(request, as: DiscardReply.self)
+            gitError = nil
+            // Picked up like an agent's edit: shown, and one undo step.
+            pollForChanges(quiet: true)
+            refreshGit()
+            let what = r.discarded.count == 1 ? "changes to \(names[r.discarded[0]] ?? r.discarded[0])" : "\(r.discarded.count) changes"
+            announce("Discarded \(what). Undo to bring them back.")
+        } catch {
+            gitError = error.localizedDescription
+            announce("Couldn’t discard. \(error.localizedDescription)")
+        }
+    }
+}
+
+// MARK: - Views
+
+/// The window toolbar's git button: the branch, and how many files have
+/// changed. Opens the changes popover.
+struct GitToolbarButton: View {
+    @ObservedObject var model: DocumentModel
+
+    private var count: Int { model.git?.changes.count ?? 0 }
+
+    var body: some View {
+        Button { model.showingGit.toggle() } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "arrow.triangle.branch")
+                if let git = model.git, git.repo {
+                    Text(git.branchTitle).lineLimit(1)
+                    if count > 0 { LineCounts(added: git.added, removed: git.removed) }
+                }
+            }
+            .padding(.horizontal, 4)
+        }
+        .help("Changes (Option-Cmd-G): review, commit or discard changes in git")
+        .accessibilityLabel("Changes")
+        .accessibilityValue(accessibilityValue)
+        .popover(isPresented: $model.showingGit, arrowEdge: .bottom) {
+            GitPopover(model: model)
+        }
+        .disabled(model.project == nil)
+    }
+
+    private var accessibilityValue: String {
+        guard let git = model.git, git.repo else { return "Not in a git repository" }
+        guard !git.changes.isEmpty else { return "\(git.branchTitle), no changes" }
+        return "\(git.branchTitle), \(git.changesTitle), \(GitStatus.linesTitle(git.added, git.removed))"
+    }
+}
+
+/// Changes in the project folder since the last commit, with a commit
+/// message field and discard buttons.
+struct GitPopover: View {
+    @ObservedObject var model: DocumentModel
+    @State private var message = ""
+    @State private var confirmDiscard: DiscardTarget?
+    @FocusState private var messageFocused: Bool
+
+    /// One file, or every change.
+    private struct DiscardTarget: Identifiable {
+        let change: GitStatus.Change?
+        var id: String { change?.path ?? "*" }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if let git = model.git, git.repo {
+                header(git)
+                Divider()
+                if git.changes.isEmpty {
+                    Text(git.initial ? "No files yet." : "No changes. Everything is committed.")
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, minHeight: 60)
+                } else {
+                    changeList(git)
+                    commitBox(git)
+                }
+            } else {
+                notARepo
+            }
+            if let error = model.gitError {
+                Label(error, systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.red)
+                    .font(.callout)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(14)
+        .frame(width: 400)
+        .onAppear {
+            model.gitError = nil
+            model.refreshGit()
+            messageFocused = !(model.git?.changes.isEmpty ?? true)
+        }
+        .confirmationDialog(confirmTitle, isPresented: Binding(get: { confirmDiscard != nil }, set: { if !$0 { confirmDiscard = nil } }),
+                            presenting: confirmDiscard) { target in
+            Button(target.change == nil ? "Discard All" : "Discard", role: .destructive) {
+                model.gitDiscard(target.change.map { [$0.path] })
+                if model.git?.changes.isEmpty ?? true { message = "" }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { target in
+            Text(target.change?.state == .added
+                 ? "The new file is deleted. Undo (⌘Z) brings it back."
+                 : target.change == nil
+                 ? "Every file goes back to how it was in the last commit, and new files are deleted. Undo (⌘Z) brings the changes back."
+                 : "The file goes back to how it was in the last commit. Undo (⌘Z) brings the changes back.")
+        }
+    }
+
+    private var confirmTitle: String {
+        guard let target = confirmDiscard else { return "" }
+        if let change = target.change { return "Discard changes to \(model.gitSpokenTitle(change))?" }
+        return "Discard all \(model.git?.changes.count ?? 0) changes?"
+    }
+
+    private func header(_ git: GitStatus) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Label(git.branchTitle, systemImage: "arrow.triangle.branch")
+                .font(.headline)
+            Spacer()
+            if let sync = git.syncTitle {
+                Text(sync).font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func changeList(_ git: GitStatus) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(git.changesTitle).font(.subheadline.weight(.semibold))
+                Spacer()
+                Button("Discard All…") { confirmDiscard = DiscardTarget(change: nil) }
+                    .controlSize(.small)
+                    .help("Put every file back as it was in the last commit")
+            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(git.changes) { change in
+                        ChangeRow(model: model, change: change) {
+                            confirmDiscard = DiscardTarget(change: change)
+                        }
+                    }
+                }
+            }
+            .frame(maxHeight: 260)
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Changed files")
+        }
+    }
+
+    private func commitBox(_ git: GitStatus) -> some View {
+        VStack(alignment: .trailing, spacing: 8) {
+            TextField("Commit message", text: $message, prompt: Text("Describe the change"), axis: .vertical)
+                .lineLimit(2...6)
+                .textFieldStyle(.roundedBorder)
+                .focused($messageFocused)
+                .accessibilityLabel("Commit message")
+            Button {
+                if model.gitCommit(message) { message = "" }
+            } label: {
+                Text(git.changes.count == 1 ? "Commit 1 File" : "Commit \(git.changes.count) Files")
+            }
+            .keyboardShortcut(.return, modifiers: .command)
+            .buttonStyle(.borderedProminent)
+            .disabled(message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            .help("Commit every change in this project (Cmd-Return)")
+        }
+    }
+
+    private var notARepo: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Not in a git repository").font(.headline)
+            Text(model.git?.error ?? "Put the project folder in a git repository to review, commit and discard changes here.")
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// One changed file: what changed, how many lines, and discard.
+private struct ChangeRow: View {
+    @ObservedObject var model: DocumentModel
+    let change: GitStatus.Change
+    let discard: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 8) {
+                StateBadge(state: change.state)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(model.gitTitle(change)).lineLimit(1)
+                    Text(change.oldPath.map { "\($0) → \(change.path)" } ?? change.path)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                Spacer(minLength: 0)
+                LineCounts(added: change.added, removed: change.removed)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(model.gitSpokenTitle(change)), \(change.stateTitle)")
+            .accessibilityValue(change.linesTitle)
+            Button(action: discard) {
+                Image(systemName: "arrow.uturn.backward")
+            }
+            .buttonStyle(.borderless)
+            .help("Discard changes to \(model.gitSpokenTitle(change))")
+            .accessibilityLabel("Discard changes to \(model.gitSpokenTitle(change))")
+        }
+        .padding(.vertical, 3)
+        .contextMenu {
+            Button("Discard Changes…", action: discard)
+            Divider()
+            Button("Reveal in Finder") {
+                model.core.map { NSWorkspace.shared.activateFileViewerSelecting([$0.root.appendingPathComponent(change.path)]) }
+            }
+            .disabled(change.state == .deleted)
+        }
+    }
+}
+
+/// "+12 −3": lines added and removed, marked by sign as well as color.
+/// VoiceOver reads the counts from the row or button that holds them.
+struct LineCounts: View {
+    let added: Int
+    let removed: Int
+
+    var body: some View {
+        HStack(spacing: 4) {
+            if added > 0 || removed == 0 { Text("+\(added)").foregroundStyle(Palette.added) }
+            if removed > 0 { Text("−\(removed)").foregroundStyle(Palette.removed) }
+        }
+        .font(.caption.monospacedDigit().weight(.semibold))
+        .accessibilityHidden(true)
+    }
+}
+
+/// The change's symbol, in a color that only adds to it: the row's text
+/// says what the change is.
+private struct StateBadge: View {
+    let state: GitStatus.Change.State
+
+    var body: some View {
+        let (symbol, color): (String, Color) = switch state {
+        case .modified: ("pencil.circle.fill", .orange)
+        case .added: ("plus.circle.fill", Palette.added)
+        case .deleted: ("minus.circle.fill", Palette.removed)
+        case .renamed: ("arrow.right.circle.fill", .blue)
+        case .conflicted: ("exclamationmark.triangle.fill", .yellow)
+        }
+        Image(systemName: symbol)
+            .foregroundStyle(color)
+            .accessibilityHidden(true)
+    }
+}
