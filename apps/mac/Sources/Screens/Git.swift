@@ -137,10 +137,11 @@ extension DocumentModel {
             if let paths { request["paths"] = paths }
             let r = try core.call(request, as: DiscardReply.self)
             gitError = nil
-            // Show the files as they are now, the same way as an agent's edit.
-            pollForChanges()
+            // Picked up like an agent's edit: shown, and one undo step.
+            pollForChanges(quiet: true)
             refreshGit()
-            announce(r.discarded.count == 1 ? "Discarded changes to \(r.discarded[0])" : "Discarded \(r.discarded.count) changes")
+            let what = r.discarded.count == 1 ? "changes to \(r.discarded[0])" : "\(r.discarded.count) changes"
+            announce("Discarded \(what). Undo to bring them back.")
         } catch {
             gitError = error.localizedDescription
             announce("Couldn’t discard. \(error.localizedDescription)")
@@ -244,10 +245,10 @@ struct GitPopover: View {
             Button("Cancel", role: .cancel) {}
         } message: { target in
             Text(target.change?.state == .added
-                 ? "The new file is deleted. This can’t be undone."
+                 ? "The new file is deleted. Undo (⌘Z) brings it back."
                  : target.change == nil
-                 ? "Every file goes back to how it was in the last commit, and new files are deleted. This can’t be undone."
-                 : "The file goes back to how it was in the last commit. This can’t be undone.")
+                 ? "Every file goes back to how it was in the last commit, and new files are deleted. Undo (⌘Z) brings the changes back."
+                 : "The file goes back to how it was in the last commit. Undo (⌘Z) brings the changes back.")
         }
     }
 

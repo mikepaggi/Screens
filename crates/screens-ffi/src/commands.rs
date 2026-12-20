@@ -17,10 +17,31 @@ use serde_json::{Value as Json, json};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-/// One saved change to a screen file. `None` means the file did not exist.
 /// One undo step: every file it wrote, as they were before and after.
+/// `None` means the file did not exist.
 struct Change {
     files: Vec<FileChange>,
+    /// Made outside the app (an agent, the CLI, git) and picked up from disk.
+    outside: bool,
+}
+
+impl Change {
+    /// What undo and redo replies tell apps about this step, so they can say
+    /// what was undone.
+    fn describe(&self, root: &Path) -> Json {
+        let files: Vec<String> = self
+            .files
+            .iter()
+            .map(|f| {
+                f.path
+                    .strip_prefix(root)
+                    .unwrap_or(&f.path)
+                    .to_string_lossy()
+                    .replace('\\', "/")
+            })
+            .collect();
+        json!({ "outside": self.outside, "files": files })
+    }
 }
 
 struct FileChange {
@@ -90,6 +111,9 @@ pub struct Session {
     pub project: Project,
     pub fonts: SkiaRasterRenderer,
     fingerprint: u64,
+    /// Every project file as this session last saw it, so a change made
+    /// outside the app can be recorded as an undo step.
+    known: Vec<(PathBuf, Vec<u8>)>,
     /// Why the last edit was refused, for apps to show in their own words.
     rejected: Vec<Diagnostic>,
     undo: Vec<Change>,
@@ -103,10 +127,12 @@ impl Session {
     pub fn open(path: &Path) -> Result<Session, String> {
         let project = Project::open(path).map_err(|e| e.to_string())?;
         let fingerprint = fingerprint(&project.root);
+        let known = snapshot(&project.root);
         Ok(Session {
             project,
             fonts: SkiaRasterRenderer::new(),
             fingerprint,
+            known,
             rejected: Vec::new(),
             undo: Vec::new(),
             redo: Vec::new(),
@@ -260,16 +286,78 @@ impl Session {
                 })
             })
             .collect();
-        if !files.is_empty() {
-            self.redo.clear();
-            self.undo.push(Change { files });
-            if self.undo.len() > MAX_UNDO {
-                self.undo.remove(0);
-            }
-        }
-        self.fingerprint = fingerprint(&self.project.root);
+        self.record(Change {
+            files,
+            outside: false,
+        });
+        self.synced();
         let diagnostics = validate_screen_with(&self.project, screen, &self.fonts);
         Ok(json!({ "diagnostics": diagnostics }))
+    }
+
+    /// Adds a step to the undo history. A new step ends what could be redone.
+    fn record(&mut self, change: Change) {
+        if change.files.is_empty() {
+            return;
+        }
+        self.redo.clear();
+        self.undo.push(change);
+        if self.undo.len() > MAX_UNDO {
+            self.undo.remove(0);
+        }
+    }
+
+    /// Notes that the files on disk are what this session expects, after it
+    /// wrote them itself.
+    fn synced(&mut self) {
+        self.fingerprint = fingerprint(&self.project.root);
+        self.known = snapshot(&self.project.root);
+    }
+
+    /// Picks up files changed outside the app (an agent over MCP, the CLI,
+    /// git) since this session last looked, and records the change as one
+    /// undo step, so it can be undone like any other edit and the history
+    /// before it still applies. Returns `None` when nothing changed, else
+    /// the recorded step's description (null when no file's bytes changed).
+    fn absorb_outside_changes(&mut self) -> Result<Option<Json>, String> {
+        let now = fingerprint(&self.project.root);
+        if now == self.fingerprint {
+            return Ok(None);
+        }
+        let disk = snapshot(&self.project.root);
+        let mut files = Vec::new();
+        for (path, before) in &self.known {
+            let after = disk.iter().find(|(p, _)| p == path).map(|(_, b)| b);
+            if after != Some(before) {
+                files.push(FileChange {
+                    path: path.clone(),
+                    before: Some(before.clone()),
+                    after: after.cloned(),
+                });
+            }
+        }
+        for (path, after) in &disk {
+            if !self.known.iter().any(|(p, _)| p == path) {
+                files.push(FileChange {
+                    path: path.clone(),
+                    before: None,
+                    after: Some(after.clone()),
+                });
+            }
+        }
+        let change = Change {
+            files,
+            outside: true,
+        };
+        let described = if change.files.is_empty() {
+            Json::Null
+        } else {
+            change.describe(&self.project.root)
+        };
+        self.record(change);
+        self.preview = None;
+        self.reload()?;
+        Ok(Some(described))
     }
 
     /// Undoes or redoes this session's last edit. If an agent, the CLI or git
@@ -302,13 +390,14 @@ impl Session {
         for f in &change.files {
             restore(&f.path, pick(f, back).1).map_err(|e| e.to_string())?;
         }
+        let reply = change.describe(&self.project.root);
         if back {
             self.redo.push(change);
         } else {
             self.undo.push(change);
         }
         self.reload()?;
-        Ok(json!({}))
+        Ok(reply)
     }
 
     fn repo(&self) -> Result<Repo, String> {
@@ -317,7 +406,7 @@ impl Session {
 
     fn reload(&mut self) -> Result<(), String> {
         self.project = Project::open(&self.project.root).map_err(|e| e.to_string())?;
-        self.fingerprint = fingerprint(&self.project.root);
+        self.synced();
         Ok(())
     }
 
@@ -328,6 +417,11 @@ impl Session {
         let cmd = request.get("cmd").and_then(Json::as_str).unwrap_or("");
         if !PREVIEW_KEEPS.contains(&cmd) {
             self.preview = None;
+            // A write or undo starts from what is on disk, so an outside
+            // change made since the last poll is its own undo step first.
+            if let Err(error) = self.absorb_outside_changes() {
+                return json!({ "ok": false, "error": error });
+            }
         }
         match self.dispatch(request) {
             Ok(mut reply) => {
@@ -703,7 +797,7 @@ impl Session {
                     canvas.background = color;
                 }
                 self.project.save_manifest().map_err(|e| e.to_string())?;
-                self.fingerprint = fingerprint(&self.project.root);
+                self.synced();
                 Ok(json!({}))
             }
             // A CSS color as the sRGB hex the canvas draws, for swatches.
@@ -733,7 +827,7 @@ impl Session {
                     .ok_or("`on` must be true or false")?;
                 self.project.manifest.rules.strict_tokens = on;
                 self.project.save_manifest().map_err(|e| e.to_string())?;
-                self.fingerprint = fingerprint(&self.project.root);
+                self.synced();
                 Ok(json!({}))
             }
             "undo" => self.step_history(true),
@@ -783,14 +877,13 @@ impl Session {
                 Ok(json!({ "tokens": rows }))
             }
             // Picks up edits made by agents, the CLI or git.
+            // Picks up outside changes; each becomes one undo step. `outside`
+            // describes it (its files) when one was recorded.
             "reload_if_changed" => {
-                let now = fingerprint(&self.project.root);
-                let changed = now != self.fingerprint;
-                if changed {
-                    self.preview = None;
-                    self.reload()?;
-                }
-                Ok(json!({ "changed": changed }))
+                let outside = self.absorb_outside_changes()?;
+                Ok(
+                    json!({ "changed": outside.is_some(), "outside": outside.unwrap_or(Json::Null) }),
+                )
             }
             // A PNG for agents to look at, returned as base64.
             "render" => {
@@ -903,9 +996,38 @@ impl Session {
 }
 
 /// Changes whenever a project file is added, removed or modified.
+/// Folders whose files are part of the design, beside `screens.json`.
+const DESIGN_DIRS: &[&str] = &["screens", "components", "tokens", "templates"];
+
+/// The design's JSON files and their bytes: what an outside change can be
+/// undone over. Other JSON the fingerprint watches (such as an export's
+/// `index.json`) still reloads the project, but is not an undo step.
+fn snapshot(root: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+    project_files(root)
+        .into_iter()
+        .filter(|(path, _, _)| {
+            let rel = path.strip_prefix(root).unwrap_or(path);
+            let mut parts = rel.components();
+            match (parts.next(), parts.next()) {
+                (Some(_), None) => true,
+                (Some(dir), Some(_)) => DESIGN_DIRS.iter().any(|d| dir.as_os_str() == *d),
+                _ => false,
+            }
+        })
+        .filter_map(|(path, _, _)| std::fs::read(&path).ok().map(|b| (path, b)))
+        .collect()
+}
+
 fn fingerprint(root: &Path) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
+    project_files(root).hash(&mut h);
+    h.finish()
+}
+
+/// The JSON files in a project folder and one or two levels below it, sorted,
+/// with when each was last modified and its size.
+fn project_files(root: &Path) -> Vec<(PathBuf, SystemTime, u64)> {
     let mut stack = vec![root.to_path_buf()];
     let mut entries = Vec::new();
     while let Some(dir) = stack.pop() {
@@ -934,8 +1056,7 @@ fn fingerprint(root: &Path) -> u64 {
         }
     }
     entries.sort();
-    entries.hash(&mut h);
-    h.finish()
+    entries
 }
 
 /// What the token picker needs to show a color in any format: the authored

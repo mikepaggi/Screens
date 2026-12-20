@@ -118,12 +118,12 @@ commands are in
 | `reorder_screen` | yes | Move a screen to `index` in the screen order in `screens.json`; an undo step |
 | `set_strict_tokens` | yes | Turn the `strictTokens` rule `on` or off in `screens.json`; not an undo step |
 | `parse_color` | no | A CSS color (`css`) as the sRGB `hex` the canvas draws |
-| `undo`, `redo` | yes | Step through this session's edits |
-| `reload_if_changed` | | Reload if any project file changed on disk |
+| `undo`, `redo` | yes | Step through this session's edits and the outside changes it picked up; replies with `outside` (whether the step was an outside change) and `files` |
+| `reload_if_changed` | | Reload if any project file changed on disk. A change made outside the app (an agent, the CLI, git) becomes one undo step, and earlier steps still undo after it; `outside` lists its `files`, or is null |
 | `git_status` | | The project folder's git state: `branch`, `upstream`, `ahead`, `behind`, and `changes` (each `path`, `oldPath`?, `state`, `kind`, `staged`). `repo` is false outside a repo |
 | `git_diff` | | One changed file (`path`) as a unified diff against the last commit |
 | `git_commit` | git | Commit every change in the project folder, and nothing outside it, with `message`; replies with the short `commit` hash |
-| `git_discard` | yes | Put `paths` (or, without it, every changed file) back as they are in the last commit; new files are deleted. Not an undo step |
+| `git_discard` | yes | Put `paths` (or, without it, every changed file) back as they are in the last commit; new files are deleted. Picked up by `reload_if_changed` as an outside change, so undo brings the changes back |
 
 Screen commands take an optional `breakpoint`. Edits at a breakpoint are stored
 as overrides that apply from that breakpoint up.

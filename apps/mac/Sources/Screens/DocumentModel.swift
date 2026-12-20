@@ -328,7 +328,9 @@ final class DocumentModel: ObservableObject {
         }
     }
 
-    func pollForChanges() {
+    /// `quiet` skips the outside-change announcement, for callers that say
+    /// what happened themselves.
+    func pollForChanges(quiet: Bool = false) {
         guard let core else { return }
         ticks += 1
         // Git: after edits, and every 10 seconds for commits made elsewhere.
@@ -337,6 +339,10 @@ final class DocumentModel: ObservableObject {
             refreshGit()
         }
         guard let r = try? core.call(["cmd": "reload_if_changed"], as: ChangedReply.self), r.changed else { return }
+        // The change is one undo step; say so without interrupting VoiceOver.
+        if !quiet, let change = r.outside {
+            announce("\(change.summary) changed outside the app. Undo to revert it.", priority: .medium)
+        }
         project = try? core.call(["cmd": "project"], as: ProjectInfo.self)
         loadTokens()
         if let id = screenID, project?.screens.contains(where: { $0.id == id }) != true {
@@ -556,17 +562,24 @@ final class DocumentModel: ObservableObject {
         }
     }
 
-    func undo() { step("undo", "Undone") }
-    func redo() { step("redo", "Redone") }
+    func undo() { step("undo", "Undone", "Undid") }
+    func redo() { step("redo", "Redone", "Redid") }
 
-    private func step(_ command: String, _ done: String) {
+    private func step(_ command: String, _ done: String, _ verb: String) {
         guard let core else { return }
         do {
-            try core.call(["cmd": command])
+            let reply = try core.call(["cmd": command])
             reload()
             // Undo can change the project too, such as the screen order.
             refreshProject()
-            announce(done)
+            // Name an agent's or git's change, so it is clear whose edit went.
+            if reply["outside"] as? Bool == true {
+                let files = reply["files"] as? [String] ?? []
+                let summary = OutsideChange(outside: true, files: files).summary
+                announce("\(verb) outside change to \(summary)")
+            } else {
+                announce(done)
+            }
         } catch {
             NSSound.beep()
             announce(error.localizedDescription)
@@ -665,11 +678,11 @@ final class DocumentModel: ObservableObject {
         announce("Selected \(name), \(role)")
     }
 
-    func announce(_ message: String) {
+    func announce(_ message: String, priority: NSAccessibilityPriorityLevel = .high) {
         NSAccessibility.post(
             element: NSApp.mainWindow as Any,
             notification: .announcementRequested,
-            userInfo: [.announcement: message, .priority: NSAccessibilityPriorityLevel.high.rawValue]
+            userInfo: [.announcement: message, .priority: priority.rawValue]
         )
     }
 }
