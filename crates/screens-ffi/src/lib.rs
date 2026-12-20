@@ -1775,7 +1775,7 @@ mod tests {
         // A token every screen uses.
         let tokens = dir.path().join("tokens/base.tokens.json");
         let text = std::fs::read_to_string(&tokens).unwrap();
-        std::fs::write(&tokens, text.replace("0.0941", "0.5")).unwrap();
+        std::fs::write(&tokens, text.replace("0.2101", "0.5")).unwrap();
         call(h, json!({ "cmd": "reload_if_changed" }));
         let r = call(h, json!({ "cmd": "git_screens" }));
         assert_eq!(r["screens"].as_array().unwrap().len(), 3, "{r}");
