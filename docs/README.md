@@ -3,6 +3,8 @@
 - [Building and testing](building.md): setup on macOS, Linux and Windows.
 - [Architecture](architecture.md): how the core, renderer, C interface, MCP
   server, CLI and Mac app fit together.
+- [C interface and commands](ffi.md): every JSON command, the write guard, undo,
+  outside changes and git.
 - [File format](../spec/format-v0.md): the specification for every file in a
   project, with [JSON Schemas](../spec/schema/).
 - [CLI reference](cli.md): every `screens` command.

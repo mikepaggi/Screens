@@ -16,6 +16,7 @@ references:
 | --- | --- |
 | [docs/building.md](docs/building.md) | Building and testing on macOS, Linux and Windows |
 | [docs/architecture.md](docs/architecture.md) | How the crates and the Mac app fit together |
+| [docs/ffi.md](docs/ffi.md) | The JSON commands behind every editor, undo, outside changes and git |
 | [spec/format-v0.md](spec/format-v0.md) | The file format, the source of truth for every file kind |
 | [docs/cli.md](docs/cli.md) | Every `screens` command, its flags and exit codes |
 | [docs/mcp.md](docs/mcp.md) | The MCP server and each tool's parameters |
