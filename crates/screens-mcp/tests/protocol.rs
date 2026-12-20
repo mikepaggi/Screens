@@ -431,7 +431,10 @@ fn modes_can_be_listed_previewed_and_set() {
         "screens_inspect_screen",
         json!({ "screen": "home", "modes": dark }),
     );
-    assert_eq!(seen["structuredContent"]["screen"]["modes"], dark);
+    assert_eq!(
+        seen["structuredContent"]["screen"]["modes"],
+        json!({ "color-mode": "dark", "density": "comfortable" })
+    );
     assert_eq!(
         std::fs::read(&file).unwrap(),
         before,
