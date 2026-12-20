@@ -110,6 +110,19 @@ struct GitStatus: Decodable, Equatable {
     }
 }
 
+/// A branch the project can switch to, from the core's `git_branches`.
+struct GitBranch: Decodable, Identifiable, Hashable {
+    /// `main`, or `origin/main` for one that is only on a remote.
+    let name: String
+    let current: Bool
+    let remote: Bool
+    /// The other git worktree that has it checked out; git allows only one.
+    let worktree: String?
+    var id: String { name }
+}
+
+private struct BranchesReply: Decodable { let branches: [GitBranch] }
+private struct BranchReply: Decodable { let branch: String }
 private struct CommitReply: Decodable { let commit: String }
 private struct DiscardReply: Decodable { let discarded: [String] }
 
@@ -146,6 +159,41 @@ extension DocumentModel {
         guard let core else { git = nil; return }
         let new = try? core.call(["cmd": "git_status"], as: GitStatus.self)
         if new != git { git = new }
+        guard showingGit, new?.repo == true else { return }
+        let branches = (try? core.call(["cmd": "git_branches"], as: BranchesReply.self))?.branches ?? []
+        if branches != gitBranches { gitBranches = branches }
+    }
+
+    /// Switches to a branch, with any uncommitted changes. When git refuses,
+    /// nothing changes and the reason is in `gitError`.
+    func gitSwitch(to branch: String) {
+        changeBranch(["cmd": "git_switch", "branch": branch], done: "Switched to", failed: "Couldn’t switch branch")
+    }
+
+    /// Makes a branch from the current commit and switches to it. Returns
+    /// false, with the reason in `gitError`, when git refuses.
+    func gitCreateBranch(_ name: String) -> Bool {
+        changeBranch(["cmd": "git_create_branch", "branch": name], done: "Created and switched to",
+                     failed: "Couldn’t create the branch")
+    }
+
+    @discardableResult
+    private func changeBranch(_ request: [String: Any], done: String, failed: String) -> Bool {
+        guard let core else { return false }
+        // Pick up an agent's last edit first, so it is announced as its own.
+        pollForChanges()
+        defer { refreshGit() }
+        do {
+            let r = try core.call(request, as: BranchReply.self)
+            gitError = nil
+            showProjectFromDisk()
+            announce("\(done) \(r.branch)")
+            return true
+        } catch {
+            gitError = error.localizedDescription
+            announce("\(failed). \(error.localizedDescription)")
+            return false
+        }
     }
 
     /// Commits every change in the project folder. Returns false, with the
@@ -209,7 +257,7 @@ struct GitToolbarButton: View {
             }
             .padding(.horizontal, 4)
         }
-        .help("Changes (Option-Cmd-G): review, commit or discard changes in git")
+        .help("Changes (Option-Cmd-G): review, commit or discard changes, or switch branch")
         .accessibilityLabel("Changes")
         .accessibilityValue(accessibilityValue)
         .popover(isPresented: $model.showingGit, arrowEdge: .bottom) {
@@ -225,13 +273,17 @@ struct GitToolbarButton: View {
     }
 }
 
-/// Changes in the project folder since the last commit, with a commit
-/// message field and discard buttons.
+/// The branch, with a menu to switch or make one, and changes in the project
+/// folder since the last commit, with a commit message field and discard
+/// buttons.
 struct GitPopover: View {
     @ObservedObject var model: DocumentModel
     @State private var message = ""
     @State private var confirmDiscard: DiscardTarget?
+    /// The new branch's name while its field is shown, else nil.
+    @State private var newBranch: String?
     @FocusState private var messageFocused: Bool
+    @FocusState private var branchFocused: Bool
 
     /// One file, or every change.
     private struct DiscardTarget: Identifiable {
@@ -243,6 +295,7 @@ struct GitPopover: View {
         VStack(alignment: .leading, spacing: 10) {
             if let git = model.git, git.repo {
                 header(git)
+                if newBranch != nil { newBranchForm(git) }
                 Divider()
                 if git.changes.isEmpty {
                     Text(git.initial ? "No files yet." : "No changes. Everything is committed.")
@@ -256,7 +309,7 @@ struct GitPopover: View {
                 notARepo
             }
             if let error = model.gitError {
-                Label(error, systemImage: "exclamationmark.triangle")
+                Label(error.prefix(1).uppercased() + error.dropFirst(), systemImage: "exclamationmark.triangle")
                     .foregroundStyle(.red)
                     .font(.callout)
                     .textSelection(.enabled)
@@ -294,14 +347,105 @@ struct GitPopover: View {
 
     private func header(_ git: GitStatus) -> some View {
         HStack(alignment: .firstTextBaseline) {
-            Label(git.branchTitle, systemImage: "arrow.triangle.branch")
-                .font(.headline)
+            branchMenu(git)
             Spacer()
             if let sync = git.syncTitle {
                 Text(sync).font(.caption).foregroundStyle(.secondary)
             }
         }
-        .accessibilityElement(children: .combine)
+    }
+
+    /// The current branch, as a menu of branches to switch to.
+    private func branchMenu(_ git: GitStatus) -> some View {
+        let local = model.gitBranches.filter { !$0.remote }
+        let remote = model.gitBranches.filter(\.remote)
+        return Menu {
+            Button("New Branch…", systemImage: "plus") {
+                model.gitError = nil
+                newBranch = ""
+            }
+            if !local.isEmpty {
+                Section("Switch Branch") {
+                    ForEach(local) { branch in
+                        Toggle(isOn: Binding(get: { branch.current }, set: { _ in
+                            if !branch.current { switchBranch(branch) }
+                        })) {
+                            Text(branch.name)
+                            if branch.worktree != nil { Text("Open in another worktree") }
+                        }
+                        .disabled(branch.worktree != nil)
+                    }
+                }
+            }
+            if !remote.isEmpty {
+                Menu("Remote Branches") {
+                    ForEach(remote) { branch in
+                        Button(branch.name) { switchBranch(branch) }
+                    }
+                }
+            }
+        } label: {
+            Label(git.branchTitle, systemImage: "arrow.triangle.branch")
+                .labelStyle(.titleAndIcon)
+                .lineLimit(1)
+                .truncationMode(.middle)
+        }
+        .font(.headline)
+        .fixedSize(horizontal: git.branchTitle.count < 30, vertical: true)
+        .help("Switch to another branch, or make a new one")
+        .accessibilityLabel("Branch")
+        .accessibilityValue(git.branchTitle)
+    }
+
+    private func switchBranch(_ branch: GitBranch) {
+        newBranch = nil
+        model.gitSwitch(to: branch.name)
+    }
+
+    private func newBranchForm(_ git: GitStatus) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                TextField("New branch name", text: Binding(
+                    get: { newBranch ?? "" },
+                    set: { if newBranch != nil { newBranch = $0 } }
+                ), prompt: Text("New branch name"))
+                .textFieldStyle(.roundedBorder)
+                .focused($branchFocused)
+                .onSubmit(createBranch)
+                // Escape closes the field, not the whole popover.
+                .onExitCommand { newBranch = nil }
+                .accessibilityLabel("New branch name")
+                Button("Cancel") { newBranch = nil }
+                    .keyboardShortcut(.cancelAction)
+                Button("Create", action: createBranch)
+                    .buttonStyle(.borderedProminent)
+                    .disabled(newBranchName.isEmpty)
+                    .help("Create the branch and switch to it")
+            }
+            Text(newBranchNote(git))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .onAppear { branchFocused = true }
+    }
+
+    /// The name typed, with dashes for spaces, which branch names can't have.
+    private var newBranchName: String {
+        (newBranch ?? "").split(whereSeparator: \.isWhitespace).joined(separator: "-")
+    }
+
+    private func newBranchNote(_ git: GitStatus) -> String {
+        let name = newBranchName
+        let start = git.branch ?? "the current commit"
+        // Say the name when it is not what was typed.
+        let note = name == newBranch || name.isEmpty ? "Starts from \(start)." : "Creates \(name), starting from \(start)."
+        return git.changes.isEmpty ? note : "\(note) Your uncommitted changes come along."
+    }
+
+    private func createBranch() {
+        guard !newBranchName.isEmpty else { return }
+        if model.gitCreateBranch(newBranchName) { newBranch = nil }
     }
 
     private func changeList(_ git: GitStatus) -> some View {
