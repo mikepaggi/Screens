@@ -161,12 +161,20 @@
     "border": {
       "$extensions": {
         "io.github.mikepaggi.screens.scopes": [
-          "stroke",
-          "fill"
+          "stroke"
         ]
       },
       "default": {
         "$value": "{color.neutral.200}"
+      }
+    },
+    "divider": {
+      "$value": "{color.border.default}",
+      "$description": "Lines drawn as filled layers, such as list dividers.",
+      "$extensions": {
+        "io.github.mikepaggi.screens.scopes": [
+          "fill"
+        ]
       }
     },
     "text": {
@@ -284,8 +292,7 @@
       "$type": "dimension",
       "$extensions": {
         "io.github.mikepaggi.screens.scopes": [
-          "strokeWidth",
-          "size"
+          "strokeWidth"
         ]
       },
       "default": {
@@ -294,6 +301,18 @@
           "unit": "px"
         }
       }
+    }
+  },
+  "size": {
+    "$type": "dimension",
+    "$extensions": {
+      "io.github.mikepaggi.screens.scopes": [
+        "size"
+      ]
+    },
+    "divider": {
+      "$value": "{border.width.default}",
+      "$description": "Height of a divider."
     }
   },
   "font": {

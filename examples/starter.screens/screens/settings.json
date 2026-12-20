@@ -100,8 +100,8 @@
                       "id": "divider-account-1",
                       "type": "rect",
                       "width": "fill",
-                      "height": "{border.width.default}",
-                      "fill": "{color.border.default}",
+                      "height": "{size.divider}",
+                      "fill": "{color.divider}",
                       "a11y": {
                         "hidden": true
                       }
@@ -173,8 +173,8 @@
                       "id": "divider-app-1",
                       "type": "rect",
                       "width": "fill",
-                      "height": "{border.width.default}",
-                      "fill": "{color.border.default}",
+                      "height": "{size.divider}",
+                      "fill": "{color.divider}",
                       "a11y": {
                         "hidden": true
                       }
@@ -193,8 +193,8 @@
                       "id": "divider-app-2",
                       "type": "rect",
                       "width": "fill",
-                      "height": "{border.width.default}",
-                      "fill": "{color.border.default}",
+                      "height": "{size.divider}",
+                      "fill": "{color.divider}",
                       "a11y": {
                         "hidden": true
                       }
