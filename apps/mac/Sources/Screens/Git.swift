@@ -183,7 +183,7 @@ extension DocumentModel {
         guard let core else { git = nil; return }
         let new = try? core.call(["cmd": "git_status"], as: GitStatus.self)
         if new != git { git = new }
-        guard showingGit || comparing != nil, new?.repo == true else { return }
+        guard showingGit || showingPulls || comparing != nil, new?.repo == true else { return }
         let screens = (try? core.call(["cmd": "git_screens"], as: ScreensReply.self))?.screens ?? []
         if screens != gitScreens { gitScreens = screens }
         let branches = (try? core.call(["cmd": "git_branches"], as: BranchesReply.self))?.branches ?? []
@@ -409,6 +409,12 @@ struct GitPopover: View {
                 branchMenu(git)
                     .disabled(model.gitSync != nil)
                 if git.branch != nil, !git.initial { syncRow(git) }
+                if git.upstream != nil || git.remote != nil {
+                    Button("Pull Requests…", systemImage: "arrow.triangle.pull") { model.openPulls() }
+                        .controlSize(.small)
+                        .disabled(model.gitSync != nil)
+                        .help("Open a pull request from this branch, or review one")
+                }
                 if newBranch != nil { newBranchForm(git) }
                 Divider()
                 if git.changes.isEmpty {

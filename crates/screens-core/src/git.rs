@@ -14,6 +14,9 @@ use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Output};
 
+mod pulls;
+pub use pulls::*;
+
 /// The repo's state as seen from the project folder.
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -179,6 +182,12 @@ pub enum GitError {
     ConflictsMoved,
     #[error("choose a version for every conflict first; some are left in {}", .0.join(", "))]
     Undecided(Vec<String>),
+    #[error("GitHub's command line tool, `gh`, is not installed")]
+    NoGh,
+    #[error("`gh` is not signed in; run `gh auth login` in a terminal")]
+    GhSignedOut,
+    #[error("pull request #{0} has new commits since you opened it; look at them first")]
+    PullMoved(u64),
 }
 
 /// What a push sent.
@@ -1387,11 +1396,11 @@ fn check_path(path: &str) -> Result<(), GitError> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::fs;
 
-    fn sh(dir: &Path, args: &[&str]) {
+    pub(super) fn sh(dir: &Path, args: &[&str]) {
         let out = run(dir, args).unwrap();
         assert!(out.status.success(), "{:?}", failed(&out));
     }
@@ -1658,7 +1667,7 @@ mod tests {
     }
 
     /// Two clones of one bare remote, each with the project in `design/`.
-    fn clones() -> (tempfile::TempDir, PathBuf, PathBuf) {
+    pub(super) fn clones() -> (tempfile::TempDir, PathBuf, PathBuf) {
         let (first, _) = repo();
         let dir = tempfile::tempdir().unwrap();
         let path = |name: &str| dir.path().join(name).to_str().unwrap().to_owned();

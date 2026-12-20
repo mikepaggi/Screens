@@ -40,13 +40,16 @@ final class Core {
         return try Self.reply(screens_call(handle, text))
     }
 
-    /// Runs a command that uses the network (`git_push`, `git_fetch`) on a
-    /// background thread, leaving this core free for the app meanwhile.
-    static func remoteCall<T: Decodable & Sendable>(_ command: String, at root: URL, as type: T.Type) async throws -> T {
-        try await withCheckedThrowingContinuation { done in
+    /// Runs a command that uses the network (`git_push`, `git_fetch` or a
+    /// `pr_` one) on a background thread, leaving this core free for the app
+    /// meanwhile.
+    static func remoteCall<T: Decodable & Sendable>(_ command: String, _ arguments: [String: Any] = [:], at root: URL, as type: T.Type) async throws -> T {
+        let request = arguments.merging(["cmd": command]) { $1 }
+        let text = String(decoding: try JSONSerialization.data(withJSONObject: request), as: UTF8.self)
+        return try await withCheckedThrowingContinuation { done in
             DispatchQueue.global(qos: .userInitiated).async {
                 done.resume(with: Result {
-                    let data = try reply(screens_remote_call(root.path, #"{"cmd":"\#(command)"}"#))
+                    let data = try reply(screens_remote_call(root.path, text))
                     return try JSONDecoder().decode(T.self, from: data)
                 })
             }
