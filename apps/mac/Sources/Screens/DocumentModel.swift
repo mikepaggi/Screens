@@ -245,6 +245,26 @@ final class DocumentModel: ObservableObject {
         }
     }
 
+    /// Whether the breakpoint shown puts the top-level layers in an order of
+    /// its own. A frame's is one of its overrides.
+    var reordersScreen: Bool {
+        guard let breakpoint else { return false }
+        return reply?.document["breakpoints.\(breakpoint).childOrder"]?.array?.isEmpty == false
+    }
+
+    /// Puts the top-level layers back in the order narrower layouts have.
+    func resetScreenOrder() {
+        guard let breakpoint, let id = reply?.document["children"]?.array?.first?["id"]?.string,
+              let core, let request = command("reorder_node", ["node": id, "index": NSNull()]) else { return }
+        do {
+            try core.call(request)
+            reload()
+            announce("Reset layer order at \(breakpoint)")
+        } catch {
+            report(error, "Couldn’t reset the layer order")
+        }
+    }
+
     /// Layers hidden by the breakpoint shown, which the canvas cannot show.
     var hiddenHere: [String] {
         (reply?.overrides ?? [:]).filter { $0.value["visible"]?.bool == false }.keys.sorted()
@@ -558,7 +578,9 @@ final class DocumentModel: ObservableObject {
         }
 
         request["parent"] = parent?.id
-        if inLayout, rect != nil, let parent { request["index"] = insertionIndex(in: parent, at: anchor) }
+        if inLayout, rect != nil, let parent, let slot = flowSlot(among: parent.children, in: parent.id, at: anchor) {
+            request["index"] = storedIndex(in: parent.id, place: slot.index)
+        }
         var failure: Error?
         for variant in variants {
             request["node"] = variant
@@ -581,9 +603,17 @@ final class DocumentModel: ObservableObject {
         return id.flatMap { reply?.screen.node($0) }
     }
 
-    private func insertionIndex(in frame: DocNode, at p: CGPoint) -> Int {
-        let row = sources[frame.id]?["layout.direction"]?.string == "row"
-        return frame.children.filter { row ? $0.rect.cgRect.midX < p.x : $0.rect.cgRect.midY < p.y }.count
+    /// Where a point falls among some layers of an auto layout frame: a place
+    /// in `layers`, and a line in the gap. Nil when none of them is in the flow.
+    func flowSlot(among layers: [DocNode], in frame: String, at p: CGPoint) -> (index: Int, line: CGRect)? {
+        let placed = layers.enumerated().filter { isPlacedByLayout($0.element.id) }
+        let layout = sources[frame]?["layout"]
+        guard let slot = FlowSlot(at: p, among: placed.map(\.element.rect.cgRect),
+                                  row: layout?["direction"]?.string == "row",
+                                  wraps: layout?["wrap"]?.bool == true) else { return nil }
+        // Layers outside the flow can sit between the ones in it.
+        let index = slot.index < placed.count ? placed[slot.index].offset : placed[slot.index - 1].offset + 1
+        return (index, slot.line)
     }
 
     func newID(_ base: String) -> String {

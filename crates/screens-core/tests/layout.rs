@@ -266,3 +266,273 @@ fn adding_auto_layout_makes_a_frame_hug_its_layers() {
 
     assert!(edit::add_auto_layout_at(&mut p, "s", "a", Direction::Row, None).is_err());
 }
+
+// MARK: Wrapping
+
+fn chip(id: &str, w: impl Into<Value>, h: impl Into<Value>) -> Value {
+    json!({ "id": id, "type": "rect", "width": w.into(), "height": h.into() })
+}
+
+/// A frame at 0, 0 that wraps, with `fields` and `layout` merged in.
+fn wrapping(direction: &str, fields: Value, layout: Value, children: Value) -> Value {
+    let mut f = json!({ "id": "f", "type": "frame", "layout": { "direction": direction, "wrap": true, "gap": 10 }, "children": children });
+    for (k, v) in layout.as_object().unwrap() {
+        f["layout"][k] = v.clone();
+    }
+    for (k, v) in fields.as_object().unwrap() {
+        f[k] = v.clone();
+    }
+    f
+}
+
+#[test]
+fn a_row_wraps_and_hugs_its_lines() {
+    let chips = json!([
+        chip("a", 100, 20),
+        chip("b", 100, 40),
+        chip("c", 100, 30),
+        chip("d", 50, 10)
+    ]);
+    let (_d, p) = project_with(json!([wrapping(
+        "row",
+        json!({ "width": 236 }),
+        json!({ "padding": 8 }),
+        chips
+    )]));
+    let r_ = rects(&p);
+    // 220 wide inside: two chips and a gap are 210. The gap is also between lines.
+    assert_eq!(r_["a"], r(8.0, 8.0, 100.0, 20.0));
+    assert_eq!(r_["b"], r(118.0, 8.0, 100.0, 40.0));
+    assert_eq!(r_["c"], r(8.0, 58.0, 100.0, 30.0));
+    assert_eq!(r_["d"], r(118.0, 58.0, 50.0, 10.0));
+    // 8 + 40 + 10 + 30 + 8 tall.
+    assert_eq!(r_["f"], r(0.0, 0.0, 236.0, 96.0));
+}
+
+#[test]
+fn children_that_fit_exactly_stay_on_one_line() {
+    // Hugging, 0.1 + 0.2 style sums must not push the last one down.
+    let (_d, p) = project_with(json!([wrapping(
+        "row",
+        json!({}),
+        json!({ "gap": 0.1, "padding": 0.7 }),
+        json!([
+            chip("a", 33.3, 20),
+            chip("b", 33.3, 20),
+            chip("c", 33.3, 20)
+        ])
+    )]));
+    let r_ = rects(&p);
+    assert_eq!((r_["a"].y, r_["c"].y), (0.7, 0.7));
+}
+
+#[test]
+fn align_and_justify_work_on_each_line() {
+    let chips = json!([chip("a", 60, 20), chip("b", 60, 40), chip("c", 60, 20)]);
+    let at = |layout: Value| {
+        let (_d, p) = project_with(json!([wrapping(
+            "row",
+            json!({ "width": 150 }),
+            layout,
+            chips.clone()
+        )]));
+        let r_ = rects(&p);
+        ["a", "b", "c"].map(|id| (r_[id].x, r_[id].y))
+    };
+    assert_eq!(
+        at(json!({ "align": "center", "justify": "center" })),
+        [(10.0, 10.0), (80.0, 0.0), (45.0, 50.0)]
+    );
+    assert_eq!(
+        at(json!({ "align": "end", "justify": "end" })),
+        [(20.0, 20.0), (90.0, 0.0), (90.0, 50.0)]
+    );
+    // A line with one child has nothing to space.
+    assert_eq!(
+        at(json!({ "justify": "space-between" })),
+        [(0.0, 0.0), (90.0, 0.0), (0.0, 50.0)]
+    );
+}
+
+/// A taller frame gives its lines equal shares of what is left, and children
+/// that stretch take their line, not the frame (CSS `align-content: normal`).
+#[test]
+fn lines_share_spare_height_and_stretch_fills_the_line() {
+    let chips = json!([
+        chip("a", 60, 20),
+        { "id": "b", "type": "rect", "width": 60, "height": "fill" },
+        chip("c", 60, 10)
+    ]);
+    let (_d, p) = project_with(json!([wrapping(
+        "row",
+        json!({ "width": 150, "height": 100 }),
+        json!({}),
+        chips.clone()
+    )]));
+    let r_ = rects(&p);
+    // 100 - 20 - 10 - 10 = 60 spare: lines are 50 and 40.
+    assert_eq!(r_["b"], r(70.0, 0.0, 60.0, 50.0));
+    assert_eq!(r_["c"], r(0.0, 60.0, 60.0, 10.0));
+    // Hugging, the line is as tall as its tallest child.
+    let (_d, p) = project_with(json!([wrapping(
+        "row",
+        json!({ "width": 150 }),
+        json!({ "align": "stretch" }),
+        chips
+    )]));
+    let r_ = rects(&p);
+    assert_eq!((r_["b"].h, r_["f"].h), (20.0, 40.0));
+}
+
+/// With everything on one line, turning wrapping on changes nothing.
+#[test]
+fn one_line_is_the_same_with_and_without_wrap() {
+    for (align, justify) in [
+        ("start", "start"),
+        ("center", "end"),
+        ("end", "center"),
+        ("stretch", "space-between"),
+    ] {
+        for direction in ["row", "column"] {
+            let at = |wrap: bool| {
+                let (_d, p) = project_with(json!([wrapping(
+                    direction,
+                    json!({ "width": 300, "height": 200 }),
+                    json!({ "wrap": wrap, "align": align, "justify": justify, "padding": 5 }),
+                    json!([
+                        chip("a", 60, 20),
+                        text("t", "Hello"),
+                        chip("b", "fill", "fill")
+                    ])
+                )]));
+                rects(&p)
+            };
+            let (on, off) = (at(true), at(false));
+            for id in ["a", "t", "b"] {
+                let (a, b) = (on[id], off[id]);
+                // A rect that fills has no size of its own to grow from.
+                let same = [(a.x, b.x), (a.y, b.y), (a.w, b.w), (a.h, b.h)];
+                assert!(
+                    same.iter().all(|(a, b)| (a - b).abs() < 0.001),
+                    "{id} in a {direction}, {align} {justify}: {a:?} {b:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn fill_children_count_at_their_own_size_then_grow() {
+    let mut a = text("a", "ten chars!"); // 88 wide
+    let mut b = text("b", "five!"); // 44 wide
+    let mut c = text("c", "ten chars!");
+    for t in [&mut a, &mut b, &mut c] {
+        t["width"] = json!("fill");
+    }
+    let (_d, p) = project_with(json!([wrapping(
+        "row",
+        json!({ "width": 162 }),
+        json!({}),
+        json!([a, b, c])
+    )]));
+    let r_ = rects(&p);
+    // 162 - 88 - 10 - 44 = 20 to share on the first line.
+    assert_eq!(r_["a"], r(0.0, 0.0, 98.0, 20.0));
+    assert_eq!(r_["b"], r(108.0, 0.0, 54.0, 20.0));
+    assert_eq!(r_["c"], r(0.0, 30.0, 162.0, 20.0));
+}
+
+/// Text too long for a line gets one of its own and breaks there.
+#[test]
+fn a_child_wider_than_the_frame_gets_its_own_line() {
+    let (_d, p) = project_with(json!([wrapping(
+        "row",
+        json!({ "width": 100 }),
+        json!({}),
+        json!([
+            chip("a", 20, 20),
+            text("t", "seventeen letters"),
+            chip("b", 20, 20),
+            chip("wide", 140, 20)
+        ])
+    )]));
+    let r_ = rects(&p);
+    assert_eq!(r_["t"], r(0.0, 30.0, 100.0, 40.0));
+    assert_eq!(r_["b"], r(0.0, 80.0, 20.0, 20.0));
+    // A fixed size is kept, and overflows as it does without wrapping.
+    assert_eq!(r_["wide"], r(0.0, 110.0, 140.0, 20.0));
+}
+
+/// A frame that hugs is as wide as one line, up to the room its parent has.
+#[test]
+fn a_hugging_row_wraps_at_its_parents_width() {
+    let chips = json!([chip("a", 80, 20), chip("b", 80, 20), chip("c", 80, 20)]);
+    let inside = |width: u32| {
+        let (_d, p) = project_with(json!([{
+            "id": "col", "type": "frame", "width": width, "layout": { "direction": "column" },
+            "children": [wrapping("row", json!({}), json!({}), chips.clone()), chip("after", 10, 10)]
+        }]));
+        let r_ = rects(&p);
+        (r_["f"], r_["after"].y)
+    };
+    assert_eq!(inside(300), (r(0.0, 0.0, 260.0, 20.0), 20.0));
+    assert_eq!(inside(200), (r(0.0, 0.0, 200.0, 50.0), 50.0));
+    // Nothing limits a frame outside auto layout, so it stays one line.
+    let (_d, p) = project_with(json!([wrapping("row", json!({}), json!({}), chips)]));
+    assert_eq!(rects(&p)["f"], r(0.0, 0.0, 260.0, 20.0));
+}
+
+#[test]
+fn a_column_wraps_at_its_height() {
+    let chips = json!([chip("a", 40, 50), chip("b", 60, 50), chip("c", 30, 50)]);
+    let (_d, p) = project_with(json!([wrapping(
+        "column",
+        json!({ "height": 120 }),
+        json!({}),
+        chips.clone()
+    )]));
+    let r_ = rects(&p);
+    assert_eq!(r_["b"], r(0.0, 60.0, 60.0, 50.0));
+    assert_eq!(r_["c"], r(70.0, 0.0, 30.0, 50.0));
+    assert_eq!(r_["f"], r(0.0, 0.0, 100.0, 120.0));
+    // With no height set there is nothing to run out of.
+    let (_d, p) = project_with(json!([wrapping("column", json!({}), json!({}), chips)]));
+    assert_eq!(rects(&p)["f"], r(0.0, 0.0, 60.0, 170.0));
+}
+
+#[test]
+fn absolute_children_stay_out_of_the_lines() {
+    let (_d, p) = project_with(json!([wrapping(
+        "row",
+        json!({ "width": 100 }),
+        json!({}),
+        json!([
+            chip("a", 60, 20),
+            { "id": "badge", "type": "rect", "absolute": true, "x": 90, "y": 5, "width": 60, "height": 60 },
+            chip("b", 60, 20)
+        ])
+    )]));
+    let r_ = rects(&p);
+    assert_eq!(r_["badge"], r(90.0, 5.0, 60.0, 60.0));
+    assert_eq!(r_["b"], r(0.0, 30.0, 60.0, 20.0));
+    assert_eq!(r_["f"].h, 50.0);
+}
+
+#[test]
+fn wrap_is_set_like_any_field() {
+    let (_d, mut p) = project_with(json!([wrapping(
+        "row",
+        json!({ "width": 100 }),
+        json!({ "wrap": false }),
+        json!([chip("a", 60, 20), chip("b", 60, 20)])
+    )]));
+    assert_eq!(rects(&p)["b"].y, 0.0);
+    edit::set_field(&mut p, "s", "f", "layout.wrap", json!(true)).unwrap();
+    assert_eq!(rects(&p)["b"].y, 30.0);
+    let text = std::fs::read_to_string(p.root.join("screens/s.json")).unwrap();
+    assert!(
+        text.contains("\"direction\": \"row\",\n        \"wrap\": true,\n        \"gap\": 10"),
+        "{text}"
+    );
+    assert!(edit::set_field(&mut p, "s", "f", "layout.wrap", json!("yes")).is_err());
+}

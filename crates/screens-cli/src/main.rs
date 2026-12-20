@@ -3,14 +3,14 @@
 
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand, ValueEnum};
-use screens_core::a11y::{accessibility_tree, check_screen};
+use screens_core::a11y::{accessibility_tree, check_screen_in};
 use screens_core::breakpoints::system_breakpoints;
 use screens_core::diagnostic::{Diagnostic, has_errors};
 use screens_core::display::display_list;
 use screens_core::model::Severity;
 use screens_core::project::{MANIFEST_FILE, to_canonical_json};
 use screens_core::resolve::resolve_screen_at;
-use screens_core::validate::validate_project_with;
+use screens_core::validate::{validate_project_with, validate_screen_with};
 use screens_core::{ColorSpace, Project, SchemaKind, import, json_schema};
 use screens_render::export::{ExportOptions, export};
 use screens_render::{RenderOptions, Renderer, SkiaRasterRenderer};
@@ -102,6 +102,44 @@ enum Command {
     /// breakpoint and the selected layers. Exits 0 with nothing to show when
     /// the app isn't running.
     Selection,
+    /// Set one field of a layer, in the base design or from a breakpoint up.
+    /// Refused when it would add errors, such as failing contrast.
+    Set {
+        screen: String,
+        node: String,
+        /// Such as `text`, `layout.wrap`, `layout.gap` or, at a breakpoint,
+        /// `childOrder`.
+        field: String,
+        /// JSON, such as `true`, `16` or `["b","a"]`; anything else is taken
+        /// as text. `null` removes the field, or a breakpoint's override.
+        #[arg(allow_hyphen_values = true)]
+        value: String,
+        /// Change it from this breakpoint up, and leave narrower layouts alone.
+        #[arg(short, long)]
+        breakpoint: Option<String>,
+        /// Keep the change even if it adds errors.
+        #[arg(long)]
+        force: bool,
+    },
+    /// Move a layer to a position (0 is first) among its siblings, which is
+    /// their auto layout, drawing and reading order.
+    ReorderNode {
+        screen: String,
+        node: String,
+        #[arg(required_unless_present = "reset")]
+        index: Option<usize>,
+        /// Change the order from this breakpoint up, and leave narrower
+        /// layouts alone.
+        #[arg(short, long)]
+        breakpoint: Option<String>,
+        /// Put the layer and its siblings back in the order narrower layouts
+        /// have.
+        #[arg(long, requires = "breakpoint", conflicts_with = "index")]
+        reset: bool,
+        /// Keep the change even if it adds errors.
+        #[arg(long)]
+        force: bool,
+    },
     /// Move a screen to a position (0 is first) in the project's screen
     /// order, saved in screens.json.
     ReorderScreen { screen: String, index: usize },
@@ -185,6 +223,21 @@ fn main() -> ExitCode {
 
 fn open(cli: &Cli) -> Result<Project> {
     Project::open(&cli.project).with_context(|| format!("opening {}", cli.project.display()))
+}
+
+/// Runs an edit through the same guarded commands as the app and MCP, and
+/// reports what is left to fix on the screen.
+fn edit(cli: &Cli, request: serde_json::Value) -> Result<ExitCode> {
+    let mut session = screens_ffi::Session::open(&cli.project).map_err(anyhow::Error::msg)?;
+    let reply = session.handle(&request);
+    if reply["ok"] != true {
+        bail!("{}", reply["error"].as_str().unwrap_or("failed"));
+    }
+    let screen = request["screen"].as_str().unwrap_or_default();
+    let diags = validate_screen_with(&session.project, screen, &session.fonts);
+    report(cli, &diags);
+    // The edit is saved, whatever was already wrong on the screen.
+    Ok(ExitCode::SUCCESS)
 }
 
 fn print_selection(state: &serde_json::Value) {
@@ -302,7 +355,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 &SkiaRasterRenderer::new(),
             )?;
             let tree = accessibility_tree(&resolved);
-            let diags = check_screen(&resolved, &project.manifest.rules);
+            let diags = check_screen_in(&project, &resolved);
             if cli.json {
                 print_json(&serde_json::json!({ "readingOrder": tree, "diagnostics": diags }));
                 return Ok(if has_errors(&diags) {
@@ -540,6 +593,32 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             }
             Ok(ExitCode::SUCCESS)
         }
+        Command::Set {
+            screen,
+            node,
+            field,
+            value,
+            breakpoint,
+            force,
+        } => {
+            let value = serde_json::from_str(value)
+                .unwrap_or_else(|_| serde_json::Value::String(value.clone()));
+            edit(
+                cli,
+                serde_json::json!({ "cmd": "set", "screen": screen, "node": node, "field": field, "value": value, "breakpoint": breakpoint, "force": force }),
+            )
+        }
+        Command::ReorderNode {
+            screen,
+            node,
+            index,
+            breakpoint,
+            force,
+            reset: _,
+        } => edit(
+            cli,
+            serde_json::json!({ "cmd": "reorder_node", "screen": screen, "node": node, "index": index, "breakpoint": breakpoint, "force": force }),
+        ),
         Command::ReorderScreen { screen, index } => {
             let mut project = open(cli)?;
             screens_core::edit::reorder_screen(&mut project, screen, *index)?;

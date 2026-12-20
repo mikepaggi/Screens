@@ -30,7 +30,7 @@ Every edit is validated; an edit that adds errors (including accessibility failu
 image labels or unnamed buttons) is rolled back and the errors are returned. Fix them and retry.
 Use screens_render to see your result, and screens_a11y to hear what VoiceOver would read. \
 When asked for screenshots for review or handoff, use screens_export (with `a11y` for accessibility review).
-Breakpoints come from the design system (screens_project lists them). A screen's base design is its narrowest layout; pass `breakpoint` to the read and edit tools to work on a wider one. Edits at a breakpoint are stored as overrides that apply from that breakpoint up (mobile-first, like CSS min-width), so change only what differs there, such as `layout.direction`, sizes, or `visible` to show and hide layers.";
+Breakpoints come from the design system (screens_project lists them). A screen's base design is its narrowest layout; pass `breakpoint` to the read and edit tools to work on a wider one. Edits at a breakpoint are stored as overrides that apply from that breakpoint up (mobile-first, like CSS min-width), so change only what differs there, such as `layout.direction`, `layout.wrap`, sizes, `visible` to show and hide layers, or their order (screens_reorder_node, or `childOrder` on a frame).";
 
 pub struct Server {
     session: Session,
@@ -136,7 +136,7 @@ pub fn tools() -> Vec<Json> {
         ),
         tool(
             "screens_set",
-            "Set one field of a node, e.g. `fill`, `text`, `width` (number, `hug` or `fill`), `layout.gap`, `style.color`, `a11y.label`. Dotted paths set nested fields; null removes the field (at a breakpoint, null removes the override so the field is inherited again).",
+            "Set one field of a node, e.g. `fill`, `text`, `width` (number, `hug` or `fill`), `layout.gap`, `layout.wrap` (true lets children flow onto new lines), `style.color`, `a11y.label`. Dotted paths set nested fields; null removes the field (at a breakpoint, null removes the override so the field is inherited again). With `breakpoint`, `childOrder` on a frame sets the order of its children from there up, as a list of their ids.",
             json!({ "screen": screen, "node": node, "field": { "type": "string" }, "value": { "description": "Any JSON value, or null to remove" }, "breakpoint": bp_edit, "force": force }),
             &["screen", "node", "field", "value"],
             false,
@@ -171,8 +171,8 @@ pub fn tools() -> Vec<Json> {
         ),
         tool(
             "screens_reorder_node",
-            "Move a node to a new position among its siblings. Index 0 is the back: later siblings draw on top and come later in auto layout and reading order. The order is shared by every breakpoint.",
-            json!({ "screen": screen, "node": node, "index": { "type": "integer", "minimum": 0, "description": "New position among its siblings" }, "force": force }),
+            "Move a node to a new position among its siblings. Index 0 is the back: later siblings draw on top and come later in auto layout and reading order. With `breakpoint`, the order changes only from that breakpoint up; without it, the base order changes, which breakpoints without an order of their own have too.",
+            json!({ "screen": screen, "node": node, "index": { "type": ["integer", "null"], "minimum": 0, "description": "New position among its siblings, hidden ones included, as ordered at the breakpoint. With `breakpoint`, null puts all of them back in the narrower layout's order" }, "breakpoint": bp_edit, "force": force }),
             &["screen", "node", "index"],
             false,
         ),
@@ -185,7 +185,7 @@ pub fn tools() -> Vec<Json> {
         ),
         tool(
             "screens_add_auto_layout",
-            "Make a frame an auto layout stack. A frame that holds layers switches fixed widths and heights to `hug`, so it grows and shrinks with its content; `fill` sizes stay, and an empty frame keeps its size. Tune it afterwards with screens_set (`layout.gap`, `layout.padding`, `layout.align`, `layout.justify`).",
+            "Make a frame an auto layout stack. A frame that holds layers switches fixed widths and heights to `hug`, so it grows and shrinks with its content; `fill` sizes stay, and an empty frame keeps its size. Tune it afterwards with screens_set (`layout.gap`, `layout.padding`, `layout.align`, `layout.justify`, `layout.wrap`).",
             json!({ "screen": screen, "node": node, "direction": { "type": "string", "enum": ["row", "column"], "description": "Default `column`" }, "breakpoint": bp_edit, "force": force }),
             &["screen", "node"],
             false,

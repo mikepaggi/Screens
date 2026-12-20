@@ -320,13 +320,21 @@
       ]
     },
     "Layout": {
-      "description": "Single-line flex layout. Maps to `display: flex` in CSS, `HStack`/`VStack`\nin SwiftUI and `Row`/`Column` in Compose.",
+      "description": "Flex layout. Maps to `display: flex` in CSS, `HStack`/`VStack` in SwiftUI\nand `Row`/`Column` in Compose.",
       "type": "object",
       "properties": {
         "direction": {
           "$ref": "#/$defs/Direction"
         },
+        "wrap": {
+          "description": "Children that do not fit flow onto new lines (CSS `flex-wrap: wrap`).\nDefault `false`.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "gap": {
+          "description": "Space between children, and between lines when they wrap.",
           "anyOf": [
             {
               "$ref": "#/$defs/NumValue"
@@ -633,8 +641,15 @@
           ],
           "format": "double"
         },
+        "childOrder": {
+          "description": "The order of the screen's top-level layers from this breakpoint up, as\ntheir ids. Layers not listed keep their place (see [`CHILD_ORDER`]).",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "overrides": {
-          "description": "Node fields that change from this breakpoint up. Nested objects such as\n`layout`, `style`, `props` and `a11y` merge; `null` removes a field.",
+          "description": "Node fields that change from this breakpoint up. Nested objects such as\n`layout`, `style`, `props` and `a11y` merge; `null` removes a field.\nOn a frame, `childOrder` lists its children's ids in the order they\nhave from this breakpoint up.",
           "type": "object",
           "additionalProperties": {
             "type": "object",

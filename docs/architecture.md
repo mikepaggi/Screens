@@ -48,7 +48,7 @@ when the others (or git) change it.
 | `project` | Loads a project folder, saves files in canonical form. |
 | `tokens` | W3C DTCG tokens: groups, `$type` inheritance, `{alias}` references. |
 | `import` | Imports DTCG files (Figma variables, Tokens Studio, Style Dictionary) and CSS custom properties. |
-| `breakpoints` | Reads breakpoints from the design system's tokens and cascades a screen's per-breakpoint overrides onto its base design. |
+| `breakpoints` | Reads breakpoints from the design system's tokens and cascades a screen's per-breakpoint overrides and layer order onto its base design. |
 | `resolve` | Turns a screen into absolute geometry: runs auto layout, resolves tokens and props, expands component instances. Takes a `TextMeasurer` so text is measured with real fonts. |
 | `display` | Flattens a resolved screen into a `DisplayList` of draw operations. Every renderer draws from this. |
 | `edit` | Edits used by every front end: set a field, move, insert, remove, write a screen, add or remove a breakpoint. Edits write files but do not validate; the caller does. |
@@ -110,6 +110,7 @@ commands are in
 | `board` | | Where each breakpoint's frame sits when all are shown side by side |
 | `render`, `export_png` | | A PNG as base64, or written to a path |
 | `set`, `move`, `add_node`, `remove_node`, `write_screen` | yes | Edits |
+| `reorder_node` | yes | Move a layer to `index` among its siblings; at a `breakpoint`, stored as its `childOrder`, and a null `index` removes that |
 | `templates` | | Templates for new screens |
 | `new_screen` | yes | A new screen from a template, at a size |
 | `add_breakpoint`, `remove_breakpoint` | yes | Breakpoints on a screen |
@@ -175,7 +176,8 @@ before each call. It speaks both the `initialize` handshake and the stateless
 ### screens-cli
 
 The `screens` command, built with `clap`. It calls the core and the raster
-renderer directly, and `screens-mcp` for `screens mcp`. See [cli.md](cli.md).
+renderer directly, the same session as the app for `set` and `reorder-node` (so
+an edit that adds errors is refused), and `screens-mcp` for `screens mcp`. See [cli.md](cli.md).
 
 ## The Mac app
 
@@ -188,6 +190,7 @@ Rust library as a static library through a system-library target
 | `Core.swift` | Wraps the C interface: opens the project, sends commands, decodes replies |
 | `DocumentModel.swift` | App state: the open screen, selection, breakpoint, tools. Polls `reload_if_changed` every half second to show outside edits |
 | `CanvasView.swift` | The canvas: a `CAMetalLayer` drawn by `screens_render_metal`, plus pointer, keyboard and VoiceOver handling |
+| `FlowSlot.swift` | Where a layer dragged over an auto layout frame drops, including between the lines of a wrapping one |
 | `ContentView.swift` | Window layout, toolbar, and the glass bars over the canvas: breakpoints, tools and zoom |
 | `Sidebar.swift` | Screens and layers |
 | `Inspector.swift` | Properties and checks for the selection |

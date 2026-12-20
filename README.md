@@ -70,6 +70,8 @@ apps/mac/build.sh run path/to/my.screens
 - Drag screens in the sidebar, or right-click one for Move Up / Down / to Top /
   to Bottom, to put them in flow order. The order is saved in `screens.json`;
   files are not renamed.
+- Turn on Wrap in the inspector to let an auto layout frame's layers flow onto
+  new lines when they don't fit, in the base design or from a breakpoint up.
 - Right-click (or Control-click) a layer on the canvas or in the layers panel
   for quick actions: cut, copy, paste, duplicate (Cmd-D), delete, group
   (Cmd-G), ungroup (Shift-Cmd-G), add auto layout (Option-Cmd-A), bring
@@ -83,7 +85,8 @@ apps/mac/build.sh run path/to/my.screens
 - Breakpoints: the bar floating over the top of the canvas switches between a screen's base
   design and the breakpoints from the design system's tokens, and adds or
   removes them. Edits at a breakpoint apply from that width up; Delete there
-  hides the layer instead. Control-Cmd-[ and ] step narrower and wider.
+  hides the layer instead, and reordering layers there (by dragging, or Cmd-]
+  and Cmd-[) leaves narrower layouts as they were. Control-Cmd-[ and ] step narrower and wider.
   Show All (Option-Cmd-B) lays the base design and every breakpoint side by
   side; click a frame to edit it.
 - Click to select, drag to move, scroll to pan, pinch or Cmd-scroll to zoom.

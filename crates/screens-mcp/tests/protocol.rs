@@ -308,3 +308,82 @@ fn selection_reads_what_the_app_shows() {
     assert_eq!(sc["selection"][0]["id"], "card");
     assert_eq!(sc["selection"][0]["node"]["type"], "frame");
 }
+
+/// Wrapping and child order per breakpoint, as an agent sets and reads them.
+#[test]
+fn wrap_and_child_order_at_a_breakpoint() {
+    let (_tmp, dir) = starter();
+    let mut s = Server::open(&dir).unwrap();
+    let chip = |id: &str| json!({ "id": id, "type": "rect", "width": 40, "height": 40 });
+    let row = json!({
+        "id": "row", "type": "frame", "width": 100, "layout": { "direction": "row" },
+        "children": [chip("x"), chip("y"), chip("z")]
+    });
+    let mut ok = |tool: &str, args: Json| {
+        let r = call(&mut s, tool, args);
+        assert_eq!(r["isError"], false, "{r}");
+        r["structuredContent"].clone()
+    };
+    ok("screens_add_node", json!({ "screen": "home", "node": row }));
+    ok(
+        "screens_set",
+        json!({ "screen": "home", "node": "row", "field": "layout.wrap", "value": true, "breakpoint": "md" }),
+    );
+    ok(
+        "screens_reorder_node",
+        json!({ "screen": "home", "node": "z", "index": 0, "breakpoint": "md" }),
+    );
+    let doc = ok("screens_get_screen", json!({ "screen": "home" }));
+    assert_eq!(
+        doc["document"]["breakpoints"]["md"]["overrides"]["row"],
+        json!({ "childOrder": ["z", "x", "y"], "layout": { "wrap": true } })
+    );
+    let mut rows = |bp: Option<&str>| {
+        let r = ok(
+            "screens_inspect_screen",
+            json!({ "screen": "home", "breakpoint": bp }),
+        );
+        let top = r["screen"]["children"].as_array().unwrap().clone();
+        let row = top.into_iter().find(|n| n["id"] == "row").unwrap();
+        let kids = row["children"].as_array().unwrap().iter();
+        kids.map(|n| {
+            (
+                n["id"].as_str().unwrap().to_owned(),
+                n["rect"]["y"] == row["rect"]["y"],
+            )
+        })
+        .collect::<Vec<_>>()
+    };
+    let is = |v: &[(&str, bool)]| {
+        v.iter()
+            .map(|(a, b)| (a.to_string(), *b))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(rows(None), is(&[("x", true), ("y", true), ("z", true)]));
+    assert_eq!(
+        rows(Some("md")),
+        is(&[("z", true), ("x", true), ("y", false)])
+    );
+    // `childOrder` sets it whole, and null goes back.
+    ok(
+        "screens_set",
+        json!({ "screen": "home", "node": "row", "field": "childOrder", "value": ["y", "x", "z"], "breakpoint": "md" }),
+    );
+    let r = call(
+        &mut s,
+        "screens_set",
+        json!({ "screen": "home", "node": "row", "field": "childOrder", "value": ["nope"], "breakpoint": "md" }),
+    );
+    assert_eq!(r["isError"], true, "{r}");
+    let r = call(
+        &mut s,
+        "screens_reorder_node",
+        json!({ "screen": "home", "node": "z", "index": null, "breakpoint": "md" }),
+    );
+    assert_eq!(r["isError"], false, "{r}");
+    let doc = call(&mut s, "screens_get_screen", json!({ "screen": "home" }));
+    assert_eq!(
+        doc["structuredContent"]["document"]["breakpoints"]["md"]["overrides"]["row"],
+        json!({ "layout": { "wrap": true } })
+    );
+}

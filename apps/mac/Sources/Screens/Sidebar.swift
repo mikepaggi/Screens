@@ -106,7 +106,8 @@ struct Sidebar: View {
 
     /// Drag reordering in the layers list. A layer moves among its siblings
     /// only, which is also its auto layout and reading order; drops into
-    /// another group are ignored. From the keyboard, Bring Forward and Send
+    /// another group are ignored. At a breakpoint, the order changes from
+    /// there up. From the keyboard, Bring Forward and Send
     /// Backward (Cmd-] and Cmd-[) do the same.
     private func move(_ from: IndexSet, _ to: Int, in visible: [(node: DocNode, depth: Int)]) {
         guard from.count == 1, let i = from.first, let index = Sidebar.siblingIndex(
@@ -114,7 +115,7 @@ struct Sidebar: View {
             parents: visible.map { model.parents[$0.node.id] })
         else { return }
         let id = visible[i].node.id
-        guard model.position(of: id)?.index != index else { return }
+        guard model.shownPosition(of: id)?.index != index else { return }
         model.reorder(id, to: index, "Moved \(visible[i].node.displayName)")
     }
 

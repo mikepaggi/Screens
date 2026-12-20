@@ -370,26 +370,12 @@ final class CanvasNSView: NSView {
     }
 
     /// Where a layer placed by auto layout would land if dropped at `p` (in
-    /// the edited frame's coordinates): its index among the other siblings,
-    /// and a line in the gap it would take.
+    /// the edited frame's coordinates): its place among the other siblings
+    /// shown, and a line in the gap it would take.
     private func reorderSlot(for id: String, at p: CGPoint) -> (index: Int, line: CGRect)? {
         guard let model, let parent = model.parents[id],
               let siblings = model.reply?.screen.node(parent)?.children else { return nil }
-        let row = model.sources[parent]?["layout.direction"]?.string == "row"
-        let others = siblings.filter { $0.id != id }
-        let placed = others.enumerated().filter { model.isPlacedByLayout($0.element.id) }
-        guard let last = placed.last else { return nil }
-        let pos = row ? p.x : p.y
-        if let next = placed.first(where: { pos < (row ? $0.element.rect.cgRect.midX : $0.element.rect.cgRect.midY) }) {
-            let r = next.element.rect.cgRect
-            let line = row ? CGRect(x: r.minX - 2, y: r.minY, width: 0, height: r.height)
-                           : CGRect(x: r.minX, y: r.minY - 2, width: r.width, height: 0)
-            return (next.offset, line)
-        }
-        let r = last.element.rect.cgRect
-        let line = row ? CGRect(x: r.maxX + 2, y: r.minY, width: 0, height: r.height)
-                       : CGRect(x: r.minX, y: r.maxY + 2, width: r.width, height: 0)
-        return (last.offset + 1, line)
+        return model.flowSlot(among: siblings.filter { $0.id != id }, in: parent, at: p)
     }
 
     private func showDropLine(_ line: CGRect?) {
@@ -514,7 +500,7 @@ final class CanvasNSView: NSView {
             dragDelta = .zero
             showDropLine(nil)
             updateOverlay()
-            if let model, let id = model.selection, let target, model.position(of: id)?.index != target {
+            if let model, let id = model.selection, let target, model.shownPosition(of: id)?.index != target {
                 let name = model.selectedNode?.displayName ?? "layer"
                 model.reorder(id, to: target, "Moved \(name)")
             }

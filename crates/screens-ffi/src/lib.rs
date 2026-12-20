@@ -641,6 +641,87 @@ mod tests {
         unsafe { screens_close(h) };
     }
 
+    /// Reordering at a breakpoint and in the base are separate edits, each
+    /// one undo step, and Show All has every layout's own order.
+    #[test]
+    fn reordering_at_a_breakpoint_undoes() {
+        let dir = starter_copy();
+        let h = open(dir.path());
+        let chip =
+            |id: &str| serde_json::json!({ "id": id, "type": "rect", "width": 40, "height": 40 });
+        let node = serde_json::json!({
+            "id": "row", "type": "frame", "layout": { "direction": "row", "wrap": true },
+            "children": [chip("x"), chip("y"), chip("z")]
+        });
+        let add = call(
+            h,
+            serde_json::json!({ "cmd": "add_node", "screen": "home", "node": node }),
+        );
+        assert_eq!(add["ok"], true, "{add}");
+        let order = |bp: Option<&str>| {
+            let r = call(
+                h,
+                serde_json::json!({ "cmd": "screen", "screen": "home", "breakpoint": bp }),
+            );
+            let top = r["screen"]["children"].as_array().unwrap();
+            let row = top.iter().find(|n| n["id"] == "row").unwrap();
+            assert_eq!(row["layoutWrap"], true);
+            let ids = row["children"].as_array().unwrap().iter();
+            ids.map(|n| n["id"].as_str().unwrap().to_owned())
+                .collect::<String>()
+        };
+        let mv = |index: Json, bp: Option<&str>| {
+            call(
+                h,
+                serde_json::json!({ "cmd": "reorder_node", "screen": "home", "node": "z", "index": index, "breakpoint": bp }),
+            )
+        };
+        use serde_json::{Value as Json, json};
+        assert_eq!(mv(json!(0), Some("md"))["ok"], true);
+        assert_eq!(mv(json!(1), None)["ok"], true);
+        let all = || (order(None), order(Some("md")), order(Some("lg")));
+        let want = |a: &str, b: &str, c: &str| (a.to_owned(), b.to_owned(), c.to_owned());
+        assert_eq!(all(), want("xzy", "zxy", "zxy"));
+        call(h, json!({ "cmd": "undo" }));
+        assert_eq!(all(), want("xyz", "zxy", "zxy"));
+        call(h, json!({ "cmd": "undo" }));
+        assert_eq!(all(), want("xyz", "xyz", "xyz"));
+        call(h, json!({ "cmd": "redo" }));
+        assert_eq!(all(), want("xyz", "zxy", "zxy"));
+        assert_eq!(mv(Json::Null, Some("md"))["ok"], true);
+        assert_eq!(all(), want("xyz", "xyz", "xyz"));
+        for (index, bp) in [(Json::Null, None), (json!("first"), Some("md"))] {
+            assert_eq!(mv(index, bp)["ok"], false);
+        }
+        unsafe { screens_close(h) };
+    }
+
+    /// Deleting a layer takes what breakpoints change on it along, rather
+    /// than being refused for leaving that behind.
+    #[test]
+    fn deleting_a_layer_that_breakpoints_change() {
+        let dir = starter_copy();
+        let h = open(dir.path());
+        let doc = || {
+            call(
+                h,
+                serde_json::json!({ "cmd": "document", "screen": "home" }),
+            )
+        };
+        let set = call(
+            h,
+            serde_json::json!({ "cmd": "set", "screen": "home", "node": "title", "field": "x", "value": 9, "breakpoint": "md" }),
+        );
+        assert_eq!(set["ok"], true, "{set}");
+        let r = call(
+            h,
+            serde_json::json!({ "cmd": "remove_node", "screen": "home", "node": "title" }),
+        );
+        assert_eq!(r["ok"], true, "{r}");
+        assert!(doc()["document"]["breakpoints"]["md"]["overrides"]["title"].is_null());
+        unsafe { screens_close(h) };
+    }
+
     #[test]
     fn adding_auto_layout_is_one_undo_step() {
         let dir = starter_copy();

@@ -106,9 +106,17 @@ private struct BreakpointSection: View {
                   systemImage: "rectangle.split.3x1")
                 .foregroundStyle(.secondary)
             if let node = model.selection, let fields = model.reply?.overrides[node]?.object, !fields.isEmpty {
-                LabeledContent("Changed here", value: fields.keys.sorted().joined(separator: ", "))
+                LabeledContent("Changed here", value: fields.keys.sorted()
+                    .map { $0 == "childOrder" ? "layer order" : $0 }.joined(separator: ", "))
                 Button("Reset Layer to Narrower Layout") { model.resetOverrides(on: node) }
                     .help("Remove this breakpoint’s changes to the layer")
+            }
+            if model.reordersScreen {
+                LabeledContent("Screen’s layer order") {
+                    Button("Reset") { model.resetScreenOrder() }
+                        .accessibilityLabel("Reset the screen’s layer order")
+                }
+                .help("This breakpoint orders the screen’s top-level layers differently. Reset to use the narrower layout’s order.")
             }
             ForEach(model.hiddenHere, id: \.self) { id in
                 LabeledContent {
@@ -266,9 +274,29 @@ private struct DesignSections: View {
                     Text("Row").tag("row")
                     Text("Column").tag("column")
                 }
+                wrap
                 token("Gap", "layout.gap", type: "dimension", preferred: ["space", "spacing"])
                 token("Padding", "layout.padding", type: "dimension", preferred: ["space", "spacing"])
             }
+        }
+    }
+
+    /// Off is the default, so the base design leaves it out. A breakpoint says
+    /// so, as a narrower layout may have it on.
+    @ViewBuilder private var wrap: some View {
+        let column = source["layout.direction"]?.string != "row"
+        let what = column ? "Layers that don’t fit the height flow into a new column"
+                          : "Layers that don’t fit the width flow onto a new line"
+        let on = source["layout.wrap"]?.bool ?? false
+        Toggle("Wrap", isOn: Binding(
+            get: { on },
+            set: { model.set("layout.wrap", $0 ? true : model.breakpoint == nil ? nil : false, on: node.id) }))
+            .help(what)
+            .accessibilityHint(what)
+        if on, column, source["height"] == nil || source["height"]?.string == "hug" {
+            Text("This column hugs its height, so it never runs out of room. Give it a height to wrap.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
     }
 

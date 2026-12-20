@@ -111,13 +111,12 @@ pub fn validate_screen_with(
     }
     if let Some((resolved, resolve_diags)) = resolve_screen_with(project, screen_id, measurer) {
         diags.extend(resolve_diags);
-        diags.extend(a11y::check_screen(&resolved, &project.manifest.rules));
+        diags.extend(a11y::check_screen_in(project, &resolved));
     }
     diags.extend(breakpoints::check_screen(project, screen, file));
 
     // Each breakpoint is a layout of its own: check it the same way, and
     // report only what the base design does not already show.
-    let rules = &project.manifest.rules;
     let base: Vec<Diagnostic> = diags.clone();
     for name in screen.breakpoints.keys() {
         let Ok((resolved, resolve_diags)) =
@@ -133,7 +132,7 @@ pub fn validate_screen_with(
             }
         }
         found.extend(resolve_diags);
-        found.extend(a11y::check_screen(&resolved, rules));
+        found.extend(a11y::check_screen_in(project, &resolved));
         for mut d in found {
             if base.iter().any(|b| same_problem(b, &d)) {
                 continue;

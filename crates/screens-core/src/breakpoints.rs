@@ -9,7 +9,7 @@
 //! or below the frame width, narrowest first: CSS `min-width` media queries.
 
 use crate::diagnostic::Diagnostic;
-use crate::model::{Node, Screen};
+use crate::model::{CHILD_ORDER, Node, Screen};
 use crate::project::Project;
 use serde::Serialize;
 use serde_json::{Map, Value as Json};
@@ -109,6 +109,17 @@ pub struct ScreenAt {
     pub breakpoint: Option<Breakpoint>,
     /// Breakpoints whose overrides were applied, narrowest first.
     pub applied: Vec<String>,
+    /// Frames whose children have an order set at one of those breakpoints.
+    pub reordered: Vec<Reordered>,
+}
+
+/// A frame whose children a breakpoint puts in an order of its own.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Reordered {
+    /// `None` for the screen's top-level layers.
+    pub parent: Option<String>,
+    /// The widest breakpoint applied that sets the order.
+    pub breakpoint: String,
 }
 
 #[derive(Debug, thiserror::Error, PartialEq)]
@@ -141,6 +152,7 @@ pub fn screen_at(
                 screen: base.clone(),
                 breakpoint: None,
                 applied: Vec::new(),
+                reordered: Vec::new(),
             },
             Vec::new(),
         ));
@@ -170,6 +182,7 @@ pub fn screen_at(
         .collect();
 
     let mut diags = Vec::new();
+    let mut reordered: Vec<Reordered> = Vec::new();
     let mut tree = Json::Array(
         base.children
             .iter()
@@ -177,14 +190,62 @@ pub fn screen_at(
             .collect(),
     );
     for b in &applied {
-        for (node_id, fields) in &base.breakpoints[&b.name].overrides {
+        let mut reorder = |list: &mut Vec<Json>, parent: Option<&str>, order: &[String]| {
+            let ids: Vec<String> = list.iter().map(json_id).collect();
+            if let Some(problem) = order_problem(&ids, order) {
+                let mut d = Diagnostic::warning("breakpoint-order", problem).at_breakpoint(&b.name);
+                d.node = parent.map(str::to_owned);
+                diags.push(d);
+            }
+            apply_order(list, order, json_id);
+            reordered.retain(|r| r.parent.as_deref() != parent);
+            reordered.push(Reordered {
+                parent: parent.map(str::to_owned),
+                breakpoint: b.name.clone(),
+            });
+        };
+        let entry = &base.breakpoints[&b.name];
+        if !entry.child_order.is_empty() {
+            let top = tree.as_array_mut().expect("the tree is a list");
+            reorder(top, None, &entry.child_order);
+        }
+        // Orders that can't be read are reported with the other fields.
+        for (node_id, fields) in &entry.overrides {
+            if let Some(order) = fields.get(CHILD_ORDER).and_then(id_list)
+                && let Some(node) = find_json(&mut tree, node_id)
+            {
+                match node.get_mut("children").and_then(Json::as_array_mut) {
+                    Some(list) => reorder(list, Some(node_id), &order),
+                    None => reorder(&mut Vec::new(), Some(node_id), &order),
+                }
+            }
+        }
+        for (node_id, fields) in &entry.overrides {
             let mut fields = fields.clone();
+            if let Some(order) = fields.remove(CHILD_ORDER)
+                && !order.is_null()
+                && id_list(&order).is_none()
+            {
+                diags.push(
+                    Diagnostic::error(
+                        "breakpoint-order",
+                        format!("`{CHILD_ORDER}` must be a list of layer ids"),
+                    )
+                    .at_node(node_id)
+                    .at_breakpoint(&b.name),
+                );
+            }
             for fixed in FIXED_FIELDS {
                 if fields.remove(fixed).is_some() {
+                    let hint = if fixed == "children" {
+                        format!("; use `{CHILD_ORDER}` to reorder them, or `visible` on a child")
+                    } else {
+                        String::new()
+                    };
                     diags.push(
                         Diagnostic::error(
                             "breakpoint-field",
-                            format!("`{fixed}` cannot change at a breakpoint"),
+                            format!("`{fixed}` cannot change at a breakpoint{hint}"),
                         )
                         .at_node(node_id)
                         .at_breakpoint(&b.name),
@@ -207,7 +268,8 @@ pub fn screen_at(
         unreachable!()
     };
     let mut children = Vec::with_capacity(items.len());
-    for (item, original) in items.into_iter().zip(&base.children) {
+    for item in items {
+        let id = json_id(&item);
         match serde_json::from_value::<Node>(item) {
             Ok(n) => children.push(n),
             Err(e) => {
@@ -216,10 +278,10 @@ pub fn screen_at(
                         "bad-field",
                         format!("breakpoint `{name}` makes a node invalid: {e}"),
                     )
-                    .at_node(&original.id)
+                    .at_node(&id)
                     .at_breakpoint(name),
                 );
-                children.push(original.clone());
+                children.extend(base.children.iter().find(|n| n.id == id).cloned());
             }
         }
     }
@@ -232,10 +294,96 @@ pub fn screen_at(
         ScreenAt {
             screen,
             applied: applied.iter().map(|b| b.name.clone()).collect(),
+            reordered,
             breakpoint: Some(bp),
         },
         diags,
     ))
+}
+
+/// Puts `items` in the order a breakpoint lists. The list can be out of date,
+/// since layers come and go in the base design after it was written:
+///
+/// - An id that is not (or no longer) there is skipped.
+/// - A layer that is not listed stays after the sibling it follows in the
+///   order it had, or first when it was first. When nothing listed comes
+///   after it, it stays at the end.
+pub fn apply_order<T>(items: &mut Vec<T>, order: &[String], id: impl Fn(&T) -> String) {
+    let mut rest: Vec<(String, Option<T>)> = items
+        .drain(..)
+        .map(|item| (id(&item), Some(item)))
+        .collect();
+    let listed: Vec<bool> = rest.iter().map(|(id, _)| order.contains(id)).collect();
+    let last = listed.iter().rposition(|l| *l).unwrap_or(0);
+    let mut out: Vec<(usize, T)> = Vec::with_capacity(rest.len());
+    for wanted in order {
+        let found = rest.iter_mut().enumerate();
+        if let Some((i, (_, item))) = found.into_iter().find(|(_, (id, _))| id == wanted)
+            && let Some(item) = item.take()
+        {
+            out.push((i, item));
+        }
+    }
+    for (i, (_, item)) in rest.into_iter().enumerate() {
+        let Some(item) = item else { continue };
+        let at = if i > last {
+            out.len()
+        } else {
+            // Every earlier layer is placed by now.
+            out.iter()
+                .position(|(j, _)| j + 1 == i)
+                .map_or(0, |p| p + 1)
+        };
+        out.insert(at, (i, item));
+    }
+    items.extend(out.into_iter().map(|(_, item)| item));
+}
+
+/// What is out of date in an order, if anything.
+fn order_problem(ids: &[String], order: &[String]) -> Option<String> {
+    let quote = |ids: Vec<&String>| {
+        let quoted: Vec<String> = ids.iter().map(|id| format!("`{id}`")).collect();
+        quoted.join(", ")
+    };
+    let gone: Vec<&String> = order.iter().filter(|id| !ids.contains(id)).collect();
+    if !gone.is_empty() {
+        return Some(format!(
+            "`{CHILD_ORDER}` lists {}, which {} not among the layers it orders",
+            quote(gone.clone()),
+            if gone.len() == 1 { "is" } else { "are" }
+        ));
+    }
+    let twice: Vec<&String> = order
+        .iter()
+        .enumerate()
+        .filter(|(i, id)| order[..*i].contains(id))
+        .map(|(_, id)| id)
+        .collect();
+    (!twice.is_empty()).then(|| format!("`{CHILD_ORDER}` lists {} twice", quote(twice)))
+}
+
+/// A `childOrder` value as ids, or `None` when it is not a list of strings.
+pub fn id_list(value: &Json) -> Option<Vec<String>> {
+    let items = value.as_array()?;
+    items
+        .iter()
+        .map(|v| v.as_str().map(str::to_owned))
+        .collect()
+}
+
+fn json_id(node: &Json) -> String {
+    node["id"].as_str().unwrap_or_default().to_owned()
+}
+
+fn find_json<'a>(tree: &'a mut Json, id: &str) -> Option<&'a mut Json> {
+    if tree.get("id").and_then(Json::as_str) == Some(id) {
+        return Some(tree);
+    }
+    let children = match tree {
+        Json::Array(items) => items,
+        node => node.get_mut("children")?.as_array_mut()?,
+    };
+    children.iter_mut().find_map(|c| find_json(c, id))
 }
 
 /// Merges `fields` into the node with `node_id` anywhere in `tree` (a node or a

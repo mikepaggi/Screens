@@ -224,3 +224,72 @@ fn selection_reports_the_app_window() {
     assert!(text.contains("Screen: "), "{text}");
     assert!(text.contains("title"), "{text}");
 }
+
+#[test]
+fn set_and_reorder_layers() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("demo.screens");
+    let p = project.to_str().unwrap();
+    assert!(screens().args(["init", p]).status().unwrap().success());
+    let file = project.join("screens/home.json");
+    let doc =
+        || -> serde_json::Value { serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap() };
+    let run = |args: &[&str]| {
+        let out = screens().args(["-C", p]).args(args).output().unwrap();
+        let text = [out.stdout, out.stderr].concat();
+        (out.status.success(), String::from_utf8(text).unwrap())
+    };
+    let frame = |d: &serde_json::Value| {
+        fn go(nodes: &serde_json::Value) -> Option<serde_json::Value> {
+            nodes.as_array()?.iter().find_map(|n| {
+                let kids = n["children"].as_array().map_or(0, Vec::len);
+                let found = n["layout"].is_object() && kids > 1;
+                if found {
+                    Some(n.clone())
+                } else {
+                    go(&n["children"])
+                }
+            })
+        }
+        go(&d["children"]).expect("the starter has a frame with auto layout")
+    };
+    let before = frame(&doc());
+    let id = before["id"].as_str().unwrap();
+    let kids: Vec<&str> = before["children"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|n| n["id"].as_str().unwrap())
+        .collect();
+
+    let (ok, out) = run(&["set", "home", id, "layout.wrap", "true"]);
+    assert!(ok, "{out}");
+    assert_eq!(frame(&doc())["layout"]["wrap"], true);
+
+    let last = kids[kids.len() - 1];
+    let (ok, out) = run(&["reorder-node", "home", last, "0", "-b", "md"]);
+    assert!(ok, "{out}");
+    let order = || doc()["breakpoints"]["md"]["overrides"][id]["childOrder"].clone();
+    assert_eq!(order()[0], last);
+    assert_eq!(frame(&doc())["children"], before["children"]);
+    let (ok, out) = run(&["reorder-node", "home", last, "--reset", "-b", "md"]);
+    assert!(ok, "{out}");
+    assert!(order().is_null());
+    let (ok, out) = run(&["reorder-node", "home", last, "0"]);
+    assert!(ok, "{out}");
+    assert_eq!(frame(&doc())["children"][0]["id"], last);
+
+    // Text needs no quotes, and an edit that adds errors is refused.
+    let saved = std::fs::read(&file).unwrap();
+    let (ok, out) = run(&[
+        "set",
+        "home",
+        "title",
+        "style.color",
+        "{color.surface.default}",
+    ]);
+    assert!(!ok && out.contains("contrast"), "{out}");
+    assert_eq!(std::fs::read(&file).unwrap(), saved);
+    assert!(!run(&["reorder-node", "home", last]).0);
+    assert!(!run(&["reorder-node", "home", last, "--reset"]).0);
+}

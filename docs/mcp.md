@@ -49,11 +49,11 @@ Agents that cannot use MCP can call the same operations through the CLI with
 | `screens_a11y` | `screen`, `breakpoint`? | What VoiceOver announces, in order, and accessibility problems. |
 | `screens_render` | `screen`, `breakpoint`?, `scale`? (0.25 to 3, default 1) | The screen as a PNG image. |
 | `screens_export` | `screens`?, `dir`?, `scale`? (default 2), `breakpoints`? (default true), `a11y`? | Write PNGs of each screen and its breakpoints, plus `index.json`, into `dir` (default `screenshots` in the project). With `a11y`, also reading-order annotated images and Markdown notes. Same as `screens export`. |
-| `screens_set` | `screen`, `node`, `field`, `value`, `breakpoint`?, `force`? | Set one node field (`text`, `fill`, `layout.gap`, `a11y.label`...). `null` removes it. |
+| `screens_set` | `screen`, `node`, `field`, `value`, `breakpoint`?, `force`? | Set one node field (`text`, `fill`, `layout.gap`, `layout.wrap`, `a11y.label`...). `null` removes it. With `breakpoint`, `childOrder` takes a frame's child ids in the order to use there. |
 | `screens_move` | `screen`, `node`, `dx`, `dy`, `breakpoint`?, `force`? | Move a node by dx/dy (not for nodes placed by auto layout). |
 | `screens_add_node` | `screen`, `node`, `parent`?, `index`?, `breakpoint`?, `force`? | Insert a node tree into a frame or the screen. |
 | `screens_remove_node` | `screen`, `node`, `breakpoint`?, `force`? | Delete a node and its children. |
-| `screens_reorder_node` | `screen`, `node`, `index`, `force`? | Move a node among its siblings (draw order, auto layout order, reading order). |
+| `screens_reorder_node` | `screen`, `node`, `index`, `breakpoint`?, `force`? | Move a node among its siblings (draw order, auto layout order, reading order). With `breakpoint`, only from there up; `index: null` then goes back to the narrower layouts' order. |
 | `screens_group` | `screen`, `nodes`, `id`, `force`? | Wrap sibling nodes in a new frame that hugs them. |
 | `screens_add_auto_layout` | `screen`, `node`, `direction`?, `breakpoint`?, `force`? | Make a frame an auto layout stack that hugs its layers. |
 | `screens_ungroup` | `screen`, `node`, `force`? | Replace a frame with its children, keeping where they are drawn. |

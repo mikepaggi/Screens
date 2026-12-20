@@ -58,6 +58,9 @@ pub struct ResolvedNode {
     /// Opacity including all ancestors.
     pub opacity: f32,
     pub clip: bool,
+    /// An auto layout frame whose children flow onto new lines.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub layout_wrap: bool,
     pub text: Option<ResolvedText>,
     pub src: Option<String>,
     pub a11y: A11y,
@@ -425,9 +428,19 @@ fn intrinsic_inner(
                 .iter()
                 .filter(|c| c.absolute != Some(true))
                 .collect();
-            let gaps = gap * flow.len().saturating_sub(1) as f64;
-            let w = match (wd, avail_w) {
-                (Dim::Fixed(v), _) | (Dim::Fill, Some(v)) => v,
+            let gaps = |count: usize| gap * count.saturating_sub(1) as f64;
+            // Lines side by side, each as wide as its widest child.
+            let across =
+                |lines: &[Line]| lines.iter().map(|l| l.cross).sum::<f64>() + gaps(lines.len());
+            let w = match (wd, avail_w, hd) {
+                (Dim::Fixed(v), ..) | (Dim::Fill, Some(v), _) => v,
+                (_, _, Dim::Fixed(h)) if !row && wraps(&layout) => {
+                    // Columns next to each other, as many as the height needs.
+                    let inner_avail = avail_w.map_or(f64::INFINITY, |a| a - pl - pr);
+                    let inner_h = (h - pt - pb).max(0.0);
+                    let lines = size_children(ctx, n, &layout, inner_avail, Some(inner_h));
+                    across(&lines) + pl + pr
+                }
                 _ => {
                     // Hugging: the content's natural width.
                     let inner_avail = avail_w.map(|a| a - pl - pr);
@@ -435,7 +448,12 @@ fn intrinsic_inner(
                         .iter()
                         .map(|c| intrinsic(ctx, c, if row { None } else { inner_avail }, None).0);
                     let content = if row {
-                        widths.sum::<f64>() + gaps
+                        let one_line = widths.sum::<f64>() + gaps(flow.len());
+                        match inner_avail {
+                            // No wider than there is room for, then wrap.
+                            Some(a) if wraps(&layout) => one_line.min(a.max(0.0)),
+                            _ => one_line,
+                        }
                     } else {
                         widths.fold(0.0, f64::max)
                     };
@@ -447,11 +465,13 @@ fn intrinsic_inner(
                 _ => {
                     // Heights depend on the widths the layout hands out, so
                     // size the children the way placing them will.
-                    let items = size_children(ctx, n, &layout, (w - pl - pr).max(0.0), None);
+                    let lines = size_children(ctx, n, &layout, (w - pl - pr).max(0.0), None);
                     let content = if row {
-                        items.iter().map(|i| i.cross).fold(0.0, f64::max)
+                        across(&lines)
                     } else {
-                        items.iter().map(|i| i.main).sum::<f64>() + gaps
+                        // With no height to run out of, a column is one line.
+                        let items = lines.iter().flat_map(|l| &l.items);
+                        items.map(|i| i.main).sum::<f64>() + gaps(flow.len())
                     };
                     content + pt + pb
                 }
@@ -490,23 +510,47 @@ struct Item {
     index: usize,
     main: f64,
     cross: f64,
+    /// Takes a share of the free space on the main axis.
     fill: bool,
+    /// Takes the whole cross size of its line.
+    stretch: bool,
+}
+
+/// Children next to each other on the main axis. A layout that does not wrap
+/// has one line.
+struct Line {
+    items: Vec<Item>,
+    /// The cross size of its largest child.
+    cross: f64,
+}
+
+/// Layout sums can be off in the last bits. A child that misses the end of
+/// the line by less than this still fits, so a frame that hugs its children
+/// never wraps them.
+const WRAP_SLACK: f64 = 0.01;
+
+fn wraps(layout: &Layout) -> bool {
+    layout.wrap == Some(true)
 }
 
 /// Sizes a layout frame's flow children for a content box `inner_w` wide and
-/// `inner_h` tall. `inner_h` is `None` while the frame's height hugs its
-/// content: fill and stretch children then take their own height. Measuring
-/// and placing both use this, so a frame is always as big as what it holds.
+/// `inner_h` tall, on the lines they go on. `inner_h` is `None` while the
+/// frame's height hugs its content: fill and stretch children then take their
+/// own height. Measuring and placing both use this, so a frame is always as
+/// big as what it holds.
 fn size_children(
     ctx: &mut Ctx,
     n: &Node,
     layout: &Layout,
     inner_w: f64,
     inner_h: Option<f64>,
-) -> Vec<Item> {
+) -> Vec<Line> {
     let gap = ctx.gap(n, layout);
     let row = layout.direction == Direction::Row;
     let align = layout.align.unwrap_or_default();
+    let inner_main = if row { Some(inner_w) } else { inner_h };
+    // The length children wrap at, if they do.
+    let wrap_at = inner_main.filter(|_| wraps(layout));
     let mut items = Vec::new();
     ctx.quiet += 1;
     for (index, c) in n.children.iter().enumerate() {
@@ -518,67 +562,95 @@ fn size_children(
         let (main_dim, cross_dim) = if row { (wd, hd) } else { (hd, wd) };
         let stretch = cross_dim == Dim::Fill
             || (align == Align::Stretch && !matches!(cross_dim, Dim::Fixed(_)));
-        if row {
+        // The child's own width when it hugs or fills a wrapping layout: its
+        // content's, but no wider than the frame.
+        let own_width = |ctx: &mut Ctx| match wd {
+            Dim::Fill => intrinsic(ctx, c, None, None).0.min(inner_w),
+            _ => intrinsic(ctx, c, Some(inner_w), None).0,
+        };
+        let fill = main_dim == Dim::Fill && inner_main.is_some();
+        let (main, cross) = if row {
             // Main axis is width; height may depend on it, so it is settled below.
             let main = match main_dim {
                 Dim::Fixed(v) => v,
+                _ if wrap_at.is_some() => own_width(ctx),
                 Dim::Hug => intrinsic(ctx, c, None, None).0,
                 Dim::Fill => f64::NAN,
             };
             let cross = match inner_h {
-                Some(h) if stretch => h,
+                Some(h) if stretch && wrap_at.is_none() => h,
                 _ => f64::NAN,
             };
-            items.push(Item {
-                index,
-                main,
-                cross,
-                fill: main_dim == Dim::Fill,
-            });
+            (main, cross)
         } else {
             let cross = match cross_dim {
                 Dim::Fixed(v) => v,
+                _ if wrap_at.is_some() => own_width(ctx),
                 _ if stretch => inner_w,
                 _ => intrinsic(ctx, c, Some(inner_w), None).0,
             };
-            let fill = main_dim == Dim::Fill && inner_h.is_some();
             let main = match main_dim {
                 Dim::Fixed(v) => v,
-                _ if fill => f64::NAN,
-                // Hugging, or filling a column that hugs: its own height.
+                _ if fill && wrap_at.is_none() => f64::NAN,
+                // Hugging, or filling a column that hugs or wraps: its own height.
                 _ => intrinsic(ctx, c, Some(inner_w), Some(cross)).1,
             };
-            items.push(Item {
-                index,
-                main,
-                cross,
-                fill,
-            });
+            (main, cross)
+        };
+        items.push(Item {
+            index,
+            main,
+            cross,
+            fill,
+            stretch,
+        });
+    }
+
+    let mut lines: Vec<Vec<Item>> = vec![Vec::new()];
+    let mut used = 0.0;
+    for item in items {
+        let line = lines.last_mut().expect("there is always a line");
+        if let Some(end) = wrap_at
+            && !line.is_empty()
+            && used + gap + item.main > end + WRAP_SLACK
+        {
+            used = item.main;
+            lines.push(vec![item]);
+        } else {
+            used += item.main + if line.is_empty() { 0.0 } else { gap };
+            line.push(item);
         }
     }
 
-    let inner_main = if row { Some(inner_w) } else { inner_h };
-    let gaps = gap * items.len().saturating_sub(1) as f64;
-    let fixed: f64 = items.iter().filter(|i| !i.fill).map(|i| i.main).sum();
-    let fills = items.iter().filter(|i| i.fill).count();
-    let share = match inner_main {
-        Some(m) if fills > 0 => ((m - fixed - gaps) / fills as f64).max(0.0),
-        _ => 0.0,
-    };
-    for item in &mut items {
-        if item.fill {
-            item.main = share;
+    let mut out = Vec::with_capacity(lines.len());
+    for mut items in lines {
+        let gaps = gap * items.len().saturating_sub(1) as f64;
+        // In a wrapping layout, fill children grow from their own size. In
+        // one line they share all that the others leave.
+        let taken = items.iter().filter(|i| !i.fill || wrap_at.is_some());
+        let taken: f64 = taken.map(|i| i.main).sum();
+        let fills = items.iter().filter(|i| i.fill).count();
+        let share = match inner_main {
+            Some(m) if fills > 0 => ((m - taken - gaps) / fills as f64).max(0.0),
+            _ => 0.0,
+        };
+        for item in &mut items {
+            if item.fill {
+                item.main = share + if wrap_at.is_some() { item.main } else { 0.0 };
+            }
+            if item.cross.is_nan() {
+                let c = &n.children[item.index];
+                item.cross = match ctx.dim(&c.height, c, "height") {
+                    Dim::Fixed(v) => v,
+                    _ => intrinsic(ctx, c, Some(item.main), Some(item.main)).1,
+                };
+            }
         }
-        if item.cross.is_nan() {
-            let c = &n.children[item.index];
-            item.cross = match ctx.dim(&c.height, c, "height") {
-                Dim::Fixed(v) => v,
-                _ => intrinsic(ctx, c, Some(item.main), Some(item.main)).1,
-            };
-        }
+        let cross = items.iter().map(|i| i.cross).fold(0.0, f64::max);
+        out.push(Line { items, cross });
     }
     ctx.quiet -= 1;
-    items
+    out
 }
 
 /// Positions a layout frame's children inside `rect`. Absolute children get `None`.
@@ -598,49 +670,71 @@ fn place_children(ctx: &mut Ctx, n: &Node, layout: &Layout, rect: Rect) -> Vec<O
         (inner.h, inner.w)
     };
     let align = layout.align.unwrap_or_default();
-    let items = size_children(ctx, n, layout, inner.w, Some(inner.h));
-    let count = items.len();
-    let gaps = gap * count.saturating_sub(1) as f64;
-    let fills = items.iter().filter(|i| i.fill).count();
-
-    let used: f64 = items.iter().map(|i| i.main).sum::<f64>() + gaps;
-    let free = if fills > 0 {
-        0.0
+    let lines = size_children(ctx, n, layout, inner.w, Some(inner.h));
+    // Wrapped lines share the cross space they leave, as CSS does by default
+    // (`align-content: normal`). Without wrapping, the line has all of it.
+    let spare = if wraps(layout) {
+        let used: f64 = lines.iter().map(|l| l.cross).sum();
+        let gaps = gap * (lines.len() - 1) as f64;
+        Some(((inner_cross - used - gaps) / lines.len() as f64).max(0.0))
     } else {
-        (inner_main - used).max(0.0)
-    };
-    let (mut pos, spacing) = match layout.justify.unwrap_or_default() {
-        Justify::Start => (0.0, gap),
-        Justify::Center => (free / 2.0, gap),
-        Justify::End => (free, gap),
-        Justify::SpaceBetween if count > 1 => (0.0, gap + free / (count - 1) as f64),
-        Justify::SpaceBetween => (0.0, gap),
+        None
     };
 
     let mut out = vec![None; n.children.len()];
-    for item in items {
-        let main = item.main;
-        let cross_pos = match align {
-            Align::Start | Align::Stretch => 0.0,
-            Align::Center => (inner_cross - item.cross) / 2.0,
-            Align::End => inner_cross - item.cross,
-        };
-        out[item.index] = Some(if row {
-            Rect {
-                x: inner.x + pos,
-                y: inner.y + cross_pos,
-                w: main,
-                h: item.cross,
-            }
+    let mut line_pos = 0.0;
+    for line in lines {
+        let line_cross = spare.map_or(inner_cross, |s| line.cross + s);
+        let items = line.items;
+        let count = items.len();
+        let gaps = gap * count.saturating_sub(1) as f64;
+        let fills = items.iter().filter(|i| i.fill).count();
+
+        let used: f64 = items.iter().map(|i| i.main).sum::<f64>() + gaps;
+        let free = if fills > 0 {
+            0.0
         } else {
-            Rect {
-                x: inner.x + cross_pos,
-                y: inner.y + pos,
-                w: item.cross,
-                h: main,
-            }
-        });
-        pos += main + spacing;
+            (inner_main - used).max(0.0)
+        };
+        let (mut pos, spacing) = match layout.justify.unwrap_or_default() {
+            Justify::Start => (0.0, gap),
+            Justify::Center => (free / 2.0, gap),
+            Justify::End => (free, gap),
+            Justify::SpaceBetween if count > 1 => (0.0, gap + free / (count - 1) as f64),
+            Justify::SpaceBetween => (0.0, gap),
+        };
+
+        for item in items {
+            let main = item.main;
+            let cross = if item.stretch && wraps(layout) {
+                line_cross
+            } else {
+                item.cross
+            };
+            let cross_pos = line_pos
+                + match align {
+                    Align::Start | Align::Stretch => 0.0,
+                    Align::Center => (line_cross - cross) / 2.0,
+                    Align::End => line_cross - cross,
+                };
+            out[item.index] = Some(if row {
+                Rect {
+                    x: inner.x + pos,
+                    y: inner.y + cross_pos,
+                    w: main,
+                    h: cross,
+                }
+            } else {
+                Rect {
+                    x: inner.x + cross_pos,
+                    y: inner.y + pos,
+                    w: cross,
+                    h: main,
+                }
+            });
+            pos += main + spacing;
+        }
+        line_pos += line_cross + gap;
     }
     out
 }
@@ -717,6 +811,7 @@ fn resolve_node(
         stroke,
         opacity,
         clip: node.kind == NodeType::Frame && node.clip.unwrap_or(true),
+        layout_wrap: node.layout.as_ref().is_some_and(wraps),
         text,
         src: node.src.clone(),
         a11y,
@@ -815,6 +910,7 @@ fn placeholder(ctx: &mut Ctx, node: &Node, id: String, ox: f64, oy: f64) -> Reso
         stroke: Some((Color::MISSING, 2.0)),
         opacity: 1.0,
         clip: false,
+        layout_wrap: false,
         text: None,
         src: None,
         a11y: A11y {

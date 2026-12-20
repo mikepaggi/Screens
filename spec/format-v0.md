@@ -1,6 +1,7 @@
 # Screens format v0
 
-Status: draft, December 2026 (v0.1 adds auto layout, v0.2 breakpoints). Format id: `screens/0`.
+Status: draft, December 2026 (v0.1 adds auto layout, v0.2 breakpoints, v0.3
+wrapping and layer order per breakpoint). Format id: `screens/0`.
 
 A Screens project is a folder of JSON files that people, agents and code all
 read the same way. It is designed to sit inside an app's repository, next to the
@@ -161,7 +162,7 @@ Text `style`: `typography` (a typography token), then optional overrides
 
 ## Auto layout
 
-A frame with `layout` places its children in a single row or column, like CSS
+A frame with `layout` places its children in a row or column, like CSS
 flexbox. Designs built this way read the same as the code that builds them.
 
 ```json
@@ -179,7 +180,8 @@ flexbox. Designs built this way read the same as the code that builds them.
 | Field | Values | CSS | SwiftUI |
 | --- | --- | --- | --- |
 | `direction` | `row`, `column` | `flex-direction` | `HStack` / `VStack` |
-| `gap` | number or token | `gap` | `spacing:` |
+| `wrap` | `true`, `false` (default): children that do not fit start a new line | `flex-wrap: wrap` | a custom `Layout`, or a lazy grid |
+| `gap` | number or token: between children, and between lines when wrapping | `gap` | `spacing:` |
 | `padding` | number, token, or `{ top, right, bottom, left }` | `padding` | `.padding()` |
 | `align` | `start`, `center`, `end`, `stretch` (cross axis) | `align-items` | stack `alignment:` |
 | `justify` | `start`, `center`, `end`, `space-between` (main axis) | `justify-content` | `Spacer()` placement |
@@ -196,6 +198,36 @@ Rules:
 - `fill` outside an auto layout parent is a warning and acts as `hug`.
 - Layout uses the same text measurement as the renderer, so the canvas, the
   CLI and agents agree on every position. `screens inspect` shows the results.
+
+Wrapping (`wrap: true`) follows CSS `flex-wrap: wrap`:
+
+- A row starts a new line when the next child, with the gap before it, does not
+  fit the width inside the padding. The order is always first to last, line by
+  line, so the reading order does not change. A child wider than a line gets a
+  line of its own: a hugging one is limited to the line's width, so its text
+  wraps, and one with a fixed size keeps it and overflows.
+- `gap` applies along each line and between lines.
+- `justify` places the children of each line separately. `space-between` leaves
+  a line of one child at the start.
+- A line is as tall as its tallest child, and `align` works within the line:
+  `center` centers a child on its line, and `stretch` or a cross axis `fill`
+  makes it as tall as the line. When the frame is taller than its lines need,
+  the lines share the extra height equally (CSS `align-content: normal`).
+- `fill` children on the main axis count at their content's width when lines
+  are broken. The space left on a line is then split equally between that
+  line's fill children (CSS `flex: 1 1 auto`).
+- A hugging height is the height of all lines plus the gaps between them. A
+  hugging width is the width of one line holding everything, but no more than
+  the parent allows (CSS `fit-content`). Directly on the screen, in a plain
+  frame, or in a row that does not wrap, nothing limits it, so it stays on one
+  line. Give it a width or `fill` to wrap there.
+- A column wraps the same way into more columns, when its height is limited.
+  A column that hugs its height never runs out of room, so it stays one column.
+  A column with a fixed height that hugs its width is as wide as all its
+  columns; with any other height, set the width too, as a hugging width is
+  measured for one column.
+- `wrap` can be turned on or off from a breakpoint up like any layout field:
+  `"layout": { "wrap": false }`.
 
 ## Breakpoints
 
@@ -242,6 +274,7 @@ fields that change there:
 | --- | --- |
 | `width` | Frame width to design at. Default: the breakpoint's minimum width |
 | `height` | Frame height. Default: the base design's height |
+| `childOrder` | Ids of the screen's top-level nodes, in the order to use from here up. See [Layer order](#layer-order) |
 | `overrides` | Node id to the fields that change. Nested objects (`layout`, `style`, `props`, `a11y`) merge; `null` removes a field |
 
 Rules:
@@ -252,14 +285,54 @@ Rules:
   Tailwind's `md:` prefixes and SwiftUI size classes are usually written, so
   the design reads like the code that implements it.
 - The node tree is shared. Show or hide layers per breakpoint with `visible`;
-  `id`, `type` and `children` cannot change.
+  `id`, `type` and `children` cannot change. What can change is the order of a
+  frame's children, with `childOrder`.
 - Every breakpoint is validated like the base design: tokens, components,
   contrast, target sizes, headings. Problems found only at a breakpoint carry
   its name (`"breakpoint": "lg"`, `@lg` in text output).
 - Editing tools take a breakpoint. An edit there is stored as an override;
   setting a field to `null` at a breakpoint removes the override. Adding a
   node at a breakpoint adds it to the base design hidden and shows it from
-  that breakpoint up; deleting one there hides it.
+  that breakpoint up; deleting one there hides it. Deleting a node in the base
+  design also removes its overrides, and its id from every `childOrder`.
+
+### Layer order
+
+The base order of a frame's children is the order of `children`. From a
+breakpoint up, `childOrder` in the frame's overrides puts them in another
+order. It lists child ids. For the screen's top-level nodes it sits on the
+breakpoint itself:
+
+```json
+"md": {
+  "childOrder": ["nav", "page"],
+  "overrides": {
+    "hero": { "layout": { "direction": "row" }, "childOrder": ["photo", "copy"] }
+  }
+}
+```
+
+The nodes themselves are written once, in the base design, so only ids are
+repeated. Moving one layer shows in git as one line removed and one added.
+
+- It is mobile-first like every override: a wider breakpoint starts from the
+  order the narrower ones give, and its own `childOrder` applies to that.
+  `null`, or leaving it out, keeps the narrower order.
+- The order is the auto layout order, the drawing order (last on top) and the
+  reading order, exactly as the order of `children` is.
+- Every child should be listed, and editing tools always write the full list.
+  A list that has fallen behind the base design still works:
+  - **A child added in base** and not listed stays next to the sibling it
+    follows in the inherited order. It comes first if it was first there, and
+    last if every child after it in that order is also unlisted.
+  - **A child removed in base, or moved to another frame,** is skipped where it
+    was listed, with the warning `breakpoint-order`. Editing tools remove the id
+    for you.
+  - **Children reordered in base** do not affect a breakpoint that lists them.
+    It keeps its own order, as it keeps any value it overrides.
+- Hidden children keep their place in the list, and come back there when shown.
+- `childOrder` is not a node field: the base design and component variants
+  reorder `children` instead.
 
 ## Comments
 
@@ -356,7 +429,7 @@ code see the same semantics.
 | `hint` | Extra description read after the name |
 | `hidden` | Decorative: hidden from assistive technology and exempt from checks |
 | `level` | Heading level 1–6 |
-| `order` | Reading and focus order; lower first. Unordered nodes follow layer order, after ordered ones |
+| `order` | Reading and focus order; lower first. Unordered nodes follow layer order, after ordered ones. Prefer putting the layers in the right order, and see [Reading order at breakpoints](#reading-order-at-breakpoints) |
 
 `screens a11y <screen>` prints the reading order a screen reader would follow.
 `screens validate` runs these checks:
@@ -370,6 +443,23 @@ code see the same semantics.
 | `a11y-target-size` | Error under 24×24pt; warning under `minTouchTarget` | WCAG 2.5.8, Apple HIG |
 | `a11y-font-size` | Text smaller than `minFontSize` | Readability |
 | `a11y-no-heading`, `a11y-heading-order`, `a11y-heading-level` | Heading structure | WCAG 1.3.1, 2.4.6 |
+| `a11y-reading-order` | Warning: layers reordered at a breakpoint are read in another order than shown, because of an `order` set for a narrower layout | WCAG 1.3.2, 2.4.3 |
+
+### Reading order at breakpoints
+
+VoiceOver and keyboard focus follow the order of the layers at the breakpoint
+shown, so `childOrder` changes what is seen and what is read together. Wrapping
+never changes the reading order.
+
+An explicit `a11y.order` still wins. One set in the base design was chosen for
+the base order, so where a breakpoint reorders the same layers it can make them
+read differently than they look. `a11y-reading-order` warns about that. Fix it
+by removing `a11y.order`, or set `a11y.order` at that breakpoint to say what the
+reading order there should be.
+
+In code, move the elements in the source (or render them in another order at
+that size). CSS `order` and `row-reverse` only move them on screen, and leave
+focus and screen readers in the old order.
 
 ## Diagnostics
 
@@ -377,9 +467,10 @@ Every problem has a stable `code`, a `severity`, the `file` and the `node`.
 Breakpoint codes: `unknown-breakpoint` (not in the design system),
 `breakpoint-node` (override for a node that does not exist), `breakpoint-field`
 (`id`, `type` or `children` overridden), `breakpoint-token` (a breakpoint token
-that is not a dimension), and the warnings `breakpoint-width` (frame narrower
-than where the breakpoint starts) and `breakpoint-base` (base design as wide
-as a breakpoint it uses).
+that is not a dimension), `breakpoint-order` (a `childOrder` that is not a list
+of ids; a warning when it lists an id that is not a child, or lists one twice), and the warnings `breakpoint-width` (frame
+narrower than where the breakpoint starts) and `breakpoint-base` (base design as
+wide as a breakpoint it uses).
 Other codes: `layout`, `parse`, `format-version`, `file-name`, `duplicate-id`, `bad-id`,
 `missing-field`, `children`, `bad-value`, `bad-field`, `token`, `token-file`,
 `raw-value`, `unknown-component`, `unknown-prop`, `missing-prop`, `bad-prop`,
@@ -389,7 +480,7 @@ a screen, or lists one twice).
 
 ## Planned for v0.x
 
-- Wrapping rows, min/max sizes and anchoring to the parent's edges.
+- Min/max sizes and anchoring to the parent's edges.
 - Themes and modes through the DTCG resolver module.
 - Shadows, gradients, borders and blur as DTCG composite tokens.
 - Component slots, and component states (hover, pressed, disabled, focus) with

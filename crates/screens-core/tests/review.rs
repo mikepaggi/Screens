@@ -641,3 +641,48 @@ fn reviewing_changes_nothing() {
         assert!(b == a, "{} changed", b.0.display());
     }
 }
+
+/// Reordering at a breakpoint is one move there, and nothing anywhere else.
+#[test]
+fn breakpoint_order_and_wrap_changes() {
+    let (_dir, root) = repo();
+    edit(&root, "screens/home.json", |s| {
+        let box_ = |id: &str| json!({ "id": id, "type": "rect", "width": 60, "height": 20, "fill": "#ff0000" });
+        s["children"].as_array_mut().unwrap().push(json!({
+            "id": "chips", "type": "frame", "y": 300, "width": 150, "layout": { "direction": "row" },
+            "children": [box_("x"), box_("y"), box_("z")]
+        }));
+    });
+    git(&root, &["add", "-A"]);
+    git(&root, &["commit", "-qm", "chips"]);
+
+    edit(&root, "screens/home.json", |s| {
+        s["breakpoints"]["md"]["overrides"]["chips"] = json!({ "childOrder": ["z", "x", "y"] });
+    });
+    let c = compared(&root, "screens/home.json", Some("md"));
+    let states: Vec<_> = c.layouts.iter().map(|l| l.state).collect();
+    assert_eq!(states, [LayoutState::Same, LayoutState::Changed]);
+    let z = c.layers.iter().find(|l| l.id == "z").unwrap();
+    assert_eq!(fields(z)[0], ("order", "3", "1"));
+    assert!(!z.layout_only);
+    assert!(
+        c.layers
+            .iter()
+            .filter(|l| l.id != "z")
+            .all(|l| l.layout_only)
+    );
+
+    edit(&root, "screens/home.json", |s| {
+        s["breakpoints"]["md"]["overrides"]["chips"] = json!({ "layout": { "wrap": true } });
+    });
+    let c = compared(&root, "screens/home.json", Some("md"));
+    let chips = c.layers.iter().find(|l| l.id == "chips").unwrap();
+    assert_eq!(fields(chips)[0], ("layout.wrap", "no", "yes"));
+    assert!(!chips.layout_only);
+    assert!(
+        c.layers
+            .iter()
+            .filter(|l| l.id != "chips")
+            .all(|l| l.layout_only)
+    );
+}
