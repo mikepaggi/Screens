@@ -38,6 +38,8 @@ screens -C demo.screens render home       # writes home.png at 2x
 screens -C demo.screens inspect home      # fully resolved JSON for agents
 screens -C demo.screens breakpoints       # the design system's breakpoints
 screens -C demo.screens render home -b lg # a screen at a breakpoint
+screens -C demo.screens export --a11y     # every screen and breakpoint, with
+                                          # reading-order review images
 screens -C demo.screens tokens import ~/Downloads/figma-variables.tokens.json
 screens -C demo.screens tokens import brand.css
 screens -C demo.screens fmt --check       # canonical formatting, for CI

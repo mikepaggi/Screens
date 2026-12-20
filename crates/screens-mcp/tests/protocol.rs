@@ -109,6 +109,30 @@ fn read_tools() {
 }
 
 #[test]
+fn export_writes_screenshots_inside_the_project() {
+    let (_tmp, dir) = starter();
+    let mut s = Server::open(&dir).unwrap();
+    let r = call(
+        &mut s,
+        "screens_export",
+        json!({ "screens": ["settings"], "breakpoints": false, "a11y": true, "scale": 1 }),
+    );
+    assert_eq!(r["isError"], false, "{r}");
+    let images = r["structuredContent"]["images"].as_array().unwrap();
+    assert_eq!(images.len(), 1);
+    let shots = dir.join("screenshots");
+    assert!(shots.join("settings.png").is_file());
+    assert!(shots.join("settings.a11y.png").is_file());
+    assert!(shots.join("settings.a11y.md").is_file());
+    assert!(shots.join("index.json").is_file());
+    // The project still opens and validates with the screenshots in it.
+    let r = call(&mut s, "screens_validate", json!({}));
+    assert_eq!(r["isError"], false);
+    let r = call(&mut s, "screens_export", json!({ "screens": ["missing"] }));
+    assert_eq!(r["isError"], true);
+}
+
+#[test]
 fn edits_are_saved_and_bad_edits_rolled_back() {
     let (_tmp, dir) = starter();
     let mut s = Server::open(&dir).unwrap();

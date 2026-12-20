@@ -1,0 +1,255 @@
+//! Screenshots of a whole project for review and handoff: every screen at its
+//! base design and each breakpoint it defines, optionally with an
+//! accessibility-annotated copy and reading-order notes, plus an `index.json`
+//! that lists what was written. The CLI's `screens export` and the MCP
+//! `screens_export` tool both use this.
+
+use crate::{RenderError, RenderOptions, Renderer, SkiaRasterRenderer};
+use screens_core::a11y::{A11yEntry, accessibility_tree, check_screen};
+use screens_core::breakpoints::system_breakpoints;
+use screens_core::diagnostic::Diagnostic;
+use screens_core::display::{a11y_annotations, display_list};
+use screens_core::project::Project;
+use screens_core::resolve::resolve_screen_at;
+use serde::Serialize;
+use std::path::{Path, PathBuf};
+
+/// Name of the file listing every exported image.
+pub const INDEX_FILE: &str = "index.json";
+
+#[derive(Clone, Debug)]
+pub struct ExportOptions {
+    /// Folder to write into; created if missing.
+    pub dir: PathBuf,
+    /// Screen ids to export, in this order; empty exports every screen in the
+    /// project's screen order.
+    pub screens: Vec<String>,
+    /// Pixel density: 1.0 = one pixel per point, 2.0 = Retina.
+    pub scale: f32,
+    /// Also export each breakpoint a screen defines, not just its base design.
+    pub breakpoints: bool,
+    /// Also write `<name>.a11y.png` (reading-order outlines and badges) and
+    /// `<name>.a11y.md` (what a screen reader announces, and the issues).
+    pub a11y: bool,
+}
+
+impl Default for ExportOptions {
+    fn default() -> Self {
+        ExportOptions {
+            dir: PathBuf::from("screenshots"),
+            screens: Vec::new(),
+            scale: 2.0,
+            breakpoints: true,
+            a11y: false,
+        }
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum ExportError {
+    #[error("screen `{0}` does not exist")]
+    NoScreen(String),
+    #[error("{0}")]
+    Breakpoint(#[from] screens_core::breakpoints::BreakpointError),
+    #[error(transparent)]
+    Render(#[from] RenderError),
+    #[error("writing {path}: {source}")]
+    Io {
+        path: PathBuf,
+        source: std::io::Error,
+    },
+}
+
+/// One exported layout of a screen. Paths are relative to the export folder.
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportedImage {
+    pub screen: String,
+    pub name: String,
+    /// `None` for the base design.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub breakpoint: Option<String>,
+    /// Size in points; the image is this times the scale in pixels.
+    pub width: f64,
+    pub height: f64,
+    pub image: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub a11y: Option<ExportedA11y>,
+    /// Problems found while resolving this layout (tokens, layout).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub diagnostics: Vec<Diagnostic>,
+}
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportedA11y {
+    pub image: String,
+    pub notes: String,
+    pub reading_order: Vec<A11yEntry>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub issues: Vec<Diagnostic>,
+}
+
+/// What `index.json` holds.
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportReport {
+    /// The export folder.
+    pub dir: PathBuf,
+    pub scale: f32,
+    pub images: Vec<ExportedImage>,
+}
+
+/// Renders the screens `opts` names into `opts.dir`, and writes `index.json`.
+pub fn export(
+    project: &Project,
+    renderer: &mut SkiaRasterRenderer,
+    opts: &ExportOptions,
+) -> Result<ExportReport, ExportError> {
+    let ids = if opts.screens.is_empty() {
+        project.screen_order()
+    } else {
+        for id in &opts.screens {
+            if !project.screens.contains_key(id) {
+                return Err(ExportError::NoScreen(id.clone()));
+            }
+        }
+        opts.screens.clone()
+    };
+    let io = |path: &Path| {
+        let path = path.to_path_buf();
+        move |source| ExportError::Io { path, source }
+    };
+    std::fs::create_dir_all(&opts.dir).map_err(io(&opts.dir))?;
+    // Narrowest first, the order the design system defines them in.
+    let (system, _) = system_breakpoints(project);
+    let render_opts = RenderOptions {
+        scale: opts.scale,
+        assets_root: project.root.clone(),
+    };
+    let mut images = Vec::new();
+    for id in &ids {
+        let screen = &project.screens[id].doc;
+        let mut layouts: Vec<Option<String>> = vec![None];
+        if opts.breakpoints {
+            layouts.extend(
+                system
+                    .iter()
+                    .filter(|b| screen.breakpoints.contains_key(&b.name))
+                    .map(|b| Some(b.name.clone())),
+            );
+        }
+        for bp in layouts {
+            let (resolved, diagnostics) =
+                resolve_screen_at(project, id, bp.as_deref(), &*renderer)?;
+            let stem = match &bp {
+                Some(bp) => format!("{id}@{bp}"),
+                None => id.clone(),
+            };
+            let mut list = display_list(&resolved);
+            let image = format!("{stem}.png");
+            let path = opts.dir.join(&image);
+            let png = renderer.render_png(&list, &render_opts)?;
+            std::fs::write(&path, png).map_err(io(&path))?;
+            let a11y = if opts.a11y {
+                let order = accessibility_tree(&resolved);
+                let issues = check_screen(&resolved, &project.manifest.rules);
+                list.ops.extend(a11y_annotations(&resolved, &order));
+                let a11y_image = format!("{stem}.a11y.png");
+                let path = opts.dir.join(&a11y_image);
+                let png = renderer.render_png(&list, &render_opts)?;
+                std::fs::write(&path, png).map_err(io(&path))?;
+                let notes = format!("{stem}.a11y.md");
+                let path = opts.dir.join(&notes);
+                let title = match &bp {
+                    Some(bp) => format!("{} at {bp}", resolved.name),
+                    None => resolved.name.clone(),
+                };
+                let md = a11y_notes(&title, &image, &a11y_image, &order, &issues);
+                std::fs::write(&path, md).map_err(io(&path))?;
+                Some(ExportedA11y {
+                    image: a11y_image,
+                    notes,
+                    reading_order: order,
+                    issues,
+                })
+            } else {
+                None
+            };
+            images.push(ExportedImage {
+                screen: id.clone(),
+                name: resolved.name.clone(),
+                breakpoint: bp,
+                width: resolved.width,
+                height: resolved.height,
+                image,
+                a11y,
+                diagnostics,
+            });
+        }
+    }
+    let report = ExportReport {
+        dir: opts.dir.clone(),
+        scale: opts.scale,
+        images,
+    };
+    let path = opts.dir.join(INDEX_FILE);
+    let json = serde_json::to_string_pretty(&report).expect("the report serializes");
+    std::fs::write(&path, json + "\n").map_err(io(&path))?;
+    Ok(report)
+}
+
+/// Markdown for a reviewer: the annotated image, then what a screen reader
+/// announces at each badge number, then the accessibility issues.
+pub fn a11y_notes(
+    title: &str,
+    image: &str,
+    a11y_image: &str,
+    order: &[A11yEntry],
+    issues: &[Diagnostic],
+) -> String {
+    let cell = |s: &str| s.replace('|', "\\|").replace('\n', " ");
+    let mut md = format!("# {title}: accessibility review\n\n");
+    md.push_str(&format!(
+        "![{} with each element a screen reader announces outlined and numbered in reading order]({a11y_image})\n\n",
+        cell(title)
+    ));
+    md.push_str(&format!("Without annotations: [{image}]({image})\n\n"));
+    md.push_str("## Reading order\n\n");
+    if order.is_empty() {
+        md.push_str("A screen reader announces nothing on this screen.\n\n");
+    } else {
+        md.push_str("| # | Role | Name | Hint | Layer |\n| --- | --- | --- | --- | --- |\n");
+        for (i, e) in order.iter().enumerate() {
+            let role = serde_json::to_value(e.role)
+                .ok()
+                .and_then(|v| v.as_str().map(str::to_owned))
+                .unwrap_or_default();
+            let role = match e.level {
+                Some(level) => format!("{role} (level {level})"),
+                None => role,
+            };
+            let name = if e.name.is_empty() {
+                "(no name)".to_owned()
+            } else {
+                cell(&e.name)
+            };
+            md.push_str(&format!(
+                "| {} | {role} | {name} | {} | `{}` |\n",
+                i + 1,
+                cell(e.hint.as_deref().unwrap_or("")),
+                e.node
+            ));
+        }
+        md.push('\n');
+    }
+    md.push_str("## Issues\n\n");
+    if issues.is_empty() {
+        md.push_str("No accessibility issues found.\n");
+    } else {
+        for d in issues {
+            md.push_str(&format!("- {}\n", cell(&d.to_string())));
+        }
+    }
+    md
+}
