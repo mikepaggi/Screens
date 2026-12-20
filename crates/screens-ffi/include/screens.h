@@ -23,6 +23,11 @@ void screens_close(ScreensHandle *handle);
 char *screens_call(ScreensHandle *handle, const char *request_json);
 void screens_string_free(char *s);
 
+// Runs a command that uses the network ("git_push", "git_fetch") on the
+// project folder at path. Takes no handle, so it may run on any thread while
+// one is in use. Free the reply.
+char *screens_remote_call(const char *path, const char *request_json);
+
 // Draws a screen into a BGRA8 Metal texture, at a breakpoint unless
 // breakpoint is NULL. "*" draws every layout side by side, placed as the
 // "board" command reports. Pointers are id<MTLDevice>, id<MTLCommandQueue> and

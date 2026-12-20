@@ -37,7 +37,25 @@ final class Core {
     private func callData(_ request: [String: Any]) throws -> Data {
         let json = try JSONSerialization.data(withJSONObject: request)
         let text = String(decoding: json, as: UTF8.self)
-        guard let out = screens_call(handle, text) else { throw CoreError.message("No reply") }
+        return try Self.reply(screens_call(handle, text))
+    }
+
+    /// Runs a command that uses the network (`git_push`, `git_fetch`) on a
+    /// background thread, leaving this core free for the app meanwhile.
+    static func remoteCall<T: Decodable & Sendable>(_ command: String, at root: URL, as type: T.Type) async throws -> T {
+        try await withCheckedThrowingContinuation { done in
+            DispatchQueue.global(qos: .userInitiated).async {
+                done.resume(with: Result {
+                    let data = try reply(screens_remote_call(root.path, #"{"cmd":"\#(command)"}"#))
+                    return try JSONDecoder().decode(T.self, from: data)
+                })
+            }
+        }
+    }
+
+    /// Takes a reply from the core, throwing its error when it has one.
+    private static func reply(_ out: UnsafeMutablePointer<CChar>?) throws -> Data {
+        guard let out else { throw CoreError.message("No reply") }
         defer { screens_string_free(out) }
         let data = Data(String(cString: out).utf8)
         if let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any], obj["ok"] as? Bool == false {

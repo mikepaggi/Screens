@@ -159,6 +159,10 @@ final class DocumentModel: ObservableObject {
     @Published var showingGit = false
     /// Why the last git action failed, shown in the changes popover.
     @Published var gitError: String?
+    /// The push or pull under way, which can take a while.
+    @Published var gitSync: GitSync?
+    /// How the last push or pull went, shown in the changes popover.
+    @Published var gitNote: String?
 
     var selectedNode: DocNode? { selection.flatMap { reply?.screen.node($0) } }
 
