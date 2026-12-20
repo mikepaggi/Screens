@@ -522,6 +522,28 @@ impl Session {
                     edit::create_component(p, screen, node, id, name).map_err(|e| e.to_string())
                 })
             }
+            // Turns a layer's raw color or size into a new design token and
+            // points the field at it: one undo step over the screen and the
+            // token file.
+            "promote_to_token" => {
+                let (screen, node, field, token) =
+                    (s("screen")?, s("node")?, s("field")?, s("token")?);
+                let file = edit::token_file_for(&self.project, token);
+                let mut reply =
+                    self.guarded_files(screen, std::slice::from_ref(&file), force, |p| {
+                        edit::promote_to_token(p, screen, node, field, token, bp)
+                            .map(|_| ())
+                            .map_err(|e| e.to_string())
+                    })?;
+                let rel = file
+                    .strip_prefix(&self.project.root)
+                    .unwrap_or(&file)
+                    .to_string_lossy()
+                    .replace('\\', "/");
+                reply["file"] = json!(rel);
+                reply["reference"] = json!(format!("{{{token}}}"));
+                Ok(reply)
+            }
             // Comments are part of the screen document, so they share its
             // undo history. `node` or `x`/`y` pin it; `author` is optional.
             "add_comment" => {

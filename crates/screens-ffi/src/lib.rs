@@ -208,6 +208,53 @@ mod tests {
     }
 
     #[test]
+    fn promote_to_token_is_one_undo_step() {
+        let dir = starter_copy();
+        let h = open(dir.path());
+        let tokens = dir.path().join("tokens/base.tokens.json");
+        let before = std::fs::read_to_string(&tokens).unwrap();
+        let r = call(
+            h,
+            serde_json::json!({ "cmd": "set", "screen": "home", "node": "card", "field": "radius", "value": 14, "force": true }),
+        );
+        assert_eq!(r["ok"], true, "{r}");
+        let r = call(
+            h,
+            serde_json::json!({ "cmd": "promote_to_token", "screen": "home", "node": "card", "field": "radius", "token": "radius.card" }),
+        );
+        assert_eq!(r["ok"], true, "{r}");
+        assert_eq!(r["file"], "tokens/base.tokens.json");
+        assert_eq!(r["reference"], "{radius.card}");
+        let list = call(h, serde_json::json!({ "cmd": "tokens" })).to_string();
+        assert!(list.contains("radius.card"), "{list}");
+        let doc = call(
+            h,
+            serde_json::json!({ "cmd": "document", "screen": "home" }),
+        );
+        assert!(doc["document"].to_string().contains("{radius.card}"));
+
+        // A token reference can't be promoted again.
+        let again = call(
+            h,
+            serde_json::json!({ "cmd": "promote_to_token", "screen": "home", "node": "card", "field": "radius", "token": "radius.other" }),
+        );
+        assert_eq!(again["ok"], false);
+
+        // One undo puts back both the raw value and the token file.
+        let u = call(h, serde_json::json!({ "cmd": "undo" }));
+        assert_eq!(u["ok"], true, "{u}");
+        assert_eq!(std::fs::read_to_string(&tokens).unwrap(), before);
+        let doc = call(
+            h,
+            serde_json::json!({ "cmd": "document", "screen": "home" }),
+        );
+        assert!(!doc["document"].to_string().contains("{radius.card}"));
+        let list = call(h, serde_json::json!({ "cmd": "tokens" })).to_string();
+        assert!(!list.contains("radius.card"), "{list}");
+        unsafe { screens_close(h) };
+    }
+
+    #[test]
     fn create_component_is_one_undo_step() {
         let dir = starter_copy();
         let h = open(dir.path());

@@ -62,6 +62,7 @@ Agents that cannot use MCP can call the same operations through the CLI with
 | `screens_resolve_comment` | `screen`, `comment`, `resolved`? | Mark a comment done (or reopen it). |
 | `screens_create_component` | `screen`, `node`, `id`, `name`, `force`? | Turn a layer into a new component and put an instance in its place; texts become props. |
 | `screens_write_screen` | `document`, `force`? | Create or replace a whole screen from its document. |
+| `screens_promote_to_token` | `screen`, `node`, `field`, `token`, `breakpoint`?, `force`? | Turn a raw color or size into a new design token and use it in the field. The token joins the file and group of its nearest neighbors. |
 | `screens_reorder_screen` | `screen`, `index` | Move a screen in the project's screen order (`screens` in screens.json). |
 | `screens_add_breakpoint` | `screen`, `name`, `width`?, `height`?, `force`? | Add one of the design system's breakpoints to a screen, or change its frame size. |
 | `screens_remove_breakpoint` | `screen`, `name`, `force`? | Remove a breakpoint and its overrides from a screen. |

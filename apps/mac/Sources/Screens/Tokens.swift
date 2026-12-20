@@ -117,6 +117,9 @@ struct TokenPicker: View {
     var strict = false
     /// Turns `strictTokens` off so raw values can be saved.
     var allowRaw: (() -> Void)?
+    /// Saves the raw value as a new token at a path and uses it here;
+    /// returns why it failed, or nil once saved.
+    var promote: ((String) -> String?)?
     let choose: (String?) -> Void
 
     @State private var open = false
@@ -220,8 +223,16 @@ struct TokenPicker: View {
                 Divider()
                 rawEditor.padding(12)
             }
+            if isRaw, let promote, type == "color" || type == "dimension" {
+                Divider()
+                PromoteTokenField(title: title, suggested: suggestedToken, promote: promote) {
+                    open = false
+                    previewing = false
+                }
+                .padding(12)
+            }
         }
-        .frame(width: 320, height: 340)
+        .frame(width: 320, height: isRaw && promote != nil ? 420 : 340)
         .onHover { inside in if !inside { endPreview() } }
         .onDisappear {
             query = ""
@@ -255,6 +266,21 @@ struct TokenPicker: View {
             previewing = true
             preview(reference)
         }
+    }
+
+    /// A name for a new token: in the first group the list shows for this
+    /// field (such as `color.surface`), else under the type.
+    private var suggestedToken: String {
+        let groups = TokenGroup.make(tokens.filter { $0.type == type }, preferred: preferred)
+        let group = groups.first?.name ?? (type == "color" ? "color" : preferred.first ?? "size")
+        let base = group.isEmpty ? type : group
+        var name = "\(base).new"
+        var n = 2
+        while tokens.contains(where: { $0.path == name }) {
+            name = "\(base).new-\(n)"
+            n += 1
+        }
+        return name
     }
 
     /// A raw value: a color well and CSS text for colors, points for sizes.

@@ -175,6 +175,23 @@ impl Project {
         Ok(path)
     }
 
+    /// Writes a DTCG token file (an absolute path inside the project) in
+    /// canonical form, keeping its key order. A detached project writes nothing.
+    pub fn save_token_file(
+        &self,
+        path: &Path,
+        doc: &serde_json::Value,
+    ) -> Result<(), ProjectError> {
+        if self.detached {
+            return Ok(());
+        }
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        std::fs::write(path, to_canonical_json(doc))?;
+        Ok(())
+    }
+
     /// Writes a screen to `screens/<id>.json` in canonical form. A detached
     /// project writes nothing and returns the path it would have written.
     pub fn save_screen(&self, screen: &Screen) -> Result<PathBuf, ProjectError> {

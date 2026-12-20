@@ -187,6 +187,20 @@ pub fn tools() -> Vec<Json> {
             false,
         ),
         tool(
+            "screens_promote_to_token",
+            "Turn a layer's raw color or size into a new design token and point the field at it, e.g. a raw `fill` of `#2457f5` becomes `{color.brand.primary}`. The token goes into the token file and group of its nearest neighbors, as a DTCG color (or dimension in px, or number for opacity). At a breakpoint, a value the breakpoint overrides is promoted there; otherwise the base value is.",
+            json!({
+                "screen": screen,
+                "node": node,
+                "field": { "type": "string", "description": "A field holding a raw value, e.g. `fill`, `radius`, `layout.gap`" },
+                "token": { "type": "string", "description": "New token path, e.g. `color.brand.primary`; must not exist yet" },
+                "breakpoint": bp_edit,
+                "force": force
+            }),
+            &["screen", "node", "field", "token"],
+            false,
+        ),
+        tool(
             "screens_comments",
             "Review comments people left on screens, open ones only unless `all`. Each has its screen, id, text, and the layer (`node`) or point it is pinned to. Each may have `replies`, its thread. Act on them, answer with screens_reply_comment, then mark each done with screens_resolve_comment.",
             json!({ "screen": { "type": "string", "description": "Only this screen" }, "all": { "type": "boolean", "description": "Include resolved comments" } }),
@@ -394,6 +408,7 @@ impl Server {
             "screens_resolve_comment" => "resolve_comment",
             "screens_reply_comment" => "reply_comment",
             "screens_create_component" => "create_component",
+            "screens_promote_to_token" => "promote_to_token",
             "screens_reorder_screen" => "reorder_screen",
             "screens_write_screen" => "write_screen",
             "screens_add_breakpoint" => "add_breakpoint",

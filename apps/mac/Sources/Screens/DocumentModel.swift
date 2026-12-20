@@ -284,7 +284,7 @@ final class DocumentModel: ObservableObject {
         }
     }
 
-    private func loadTokens() {
+    func loadTokens() {
         tokens = (try? core?.call(["cmd": "tokens"], as: TokensReply.self))?.tokens ?? []
     }
 
