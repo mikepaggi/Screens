@@ -1743,11 +1743,19 @@ pub fn add_token(
     token.insert("$value".into(), value.clone());
     group.insert(last.to_string(), Json::Object(token));
     project.save_token_file(&file, &doc)?;
+    // It takes the scopes of the group it lands in.
+    let mut written = crate::tokens::TokenSet::default();
+    let scopes = written
+        .add_document(&doc, &file)
+        .ok()
+        .and_then(|_| written.tokens.remove(path))
+        .and_then(|t| t.scopes);
     let token = crate::tokens::Token {
         path: path.to_owned(),
         kind: Some(kind.to_owned()),
         value,
         description: None,
+        scopes,
         file: file.clone(),
     };
     project.modes.insert(&token);

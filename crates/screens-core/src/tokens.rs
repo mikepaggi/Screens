@@ -1,6 +1,9 @@
 //! Design tokens in the W3C DTCG format (2025.10): groups, `$type` inheritance,
 //! `{alias}` references and the color, dimension, fontWeight, fontFamily,
 //! number and typography types.
+//!
+//! Scopes, which say which fields a token is offered for, are Screens' own
+//! `$extensions` key ([`SCOPES_KEY`]): DTCG has no standard way to say it.
 
 use crate::color::Color;
 use crate::colorspace::{ColorSpace, SpaceColor};
@@ -15,7 +18,123 @@ pub struct Token {
     pub kind: Option<String>,
     pub value: Json,
     pub description: Option<String>,
+    /// The fields the token is meant for (see [`SCOPES`]), from its own
+    /// [`SCOPES_KEY`] or its nearest group's. `None` means every field of its
+    /// type; an empty list means none (an alias target only).
+    pub scopes: Option<Vec<String>>,
     pub file: PathBuf,
+}
+
+/// The `$extensions` key that holds a token's or group's scopes. Reverse
+/// domain notation, as DTCG recommends, after the app's bundle identifier.
+pub const SCOPES_KEY: &str = "io.github.mikepaggi.screens.scopes";
+
+/// One kind of field a token can be scoped to.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Scope {
+    pub name: &'static str,
+    /// The `$type` a token needs to be offered here.
+    pub kind: &'static str,
+    /// The fields it covers, as the format names them.
+    pub fields: &'static [&'static str],
+    /// The Figma variable scopes that mean it, for `screens tokens import`.
+    pub figma: &'static [&'static str],
+}
+
+/// Every scope, in the order the inspector shows the fields.
+pub const SCOPES: &[Scope] = &[
+    Scope {
+        name: "fill",
+        kind: "color",
+        fields: &["fill"],
+        figma: &["FRAME_FILL", "SHAPE_FILL", "ALL_FILLS"],
+    },
+    Scope {
+        name: "stroke",
+        kind: "color",
+        fields: &["stroke"],
+        figma: &["STROKE_COLOR"],
+    },
+    Scope {
+        name: "text",
+        kind: "color",
+        fields: &["style.color"],
+        figma: &["TEXT_FILL", "ALL_FILLS"],
+    },
+    Scope {
+        name: "radius",
+        kind: "dimension",
+        fields: &["radius"],
+        figma: &["CORNER_RADIUS"],
+    },
+    Scope {
+        name: "strokeWidth",
+        kind: "dimension",
+        fields: &["strokeWidth"],
+        figma: &["STROKE_FLOAT"],
+    },
+    Scope {
+        name: "gap",
+        kind: "dimension",
+        fields: &["layout.gap"],
+        figma: &["GAP"],
+    },
+    Scope {
+        name: "padding",
+        kind: "dimension",
+        fields: &["layout.padding"],
+        figma: &["GAP"],
+    },
+    Scope {
+        name: "size",
+        kind: "dimension",
+        fields: &["width", "height"],
+        figma: &["WIDTH_HEIGHT"],
+    },
+    Scope {
+        name: "fontSize",
+        kind: "dimension",
+        fields: &["style.fontSize"],
+        figma: &["FONT_SIZE"],
+    },
+    Scope {
+        name: "lineHeight",
+        kind: "number",
+        fields: &["style.lineHeight"],
+        figma: &["LINE_HEIGHT"],
+    },
+];
+
+/// The scope a field belongs to. Padding sides (`layout.padding.top`) count
+/// as `layout.padding`.
+pub fn field_scope(field: &str) -> Option<&'static Scope> {
+    let field = field
+        .strip_prefix("layout.padding.")
+        .map_or(field, |_| "layout.padding");
+    SCOPES.iter().find(|s| s.fields.contains(&field))
+}
+
+/// Reads [`SCOPES_KEY`] from a token's or group's `$extensions`.
+fn read_scopes(obj: &Map<String, Json>) -> Result<Option<Vec<String>>, String> {
+    let Some(value) = obj.get("$extensions").and_then(|e| e.get(SCOPES_KEY)) else {
+        return Ok(None);
+    };
+    value
+        .as_array()
+        .and_then(|list| list.iter().map(|s| s.as_str().map(str::to_owned)).collect())
+        .map(Some)
+        .ok_or_else(|| format!("`{SCOPES_KEY}` must be a list of scope names"))
+}
+
+impl Token {
+    /// Whether the token is meant for a field. Fields without a scope, such
+    /// as `x`, take any token.
+    pub fn fits(&self, field: &str) -> bool {
+        match (&self.scopes, field_scope(field)) {
+            (Some(scopes), Some(scope)) => scopes.iter().any(|s| s == scope.name),
+            _ => true,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -61,7 +180,7 @@ impl TokenSet {
             )));
         };
         let before = self.tokens.len();
-        self.walk(root, "", None, file)?;
+        self.walk(root, "", None, None, file)?;
         Ok(self.tokens.len().saturating_sub(before))
     }
 
@@ -78,9 +197,20 @@ impl TokenSet {
         group: &Map<String, Json>,
         prefix: &str,
         inherited: Option<&str>,
+        inherited_scopes: Option<&Vec<String>>,
         file: &Path,
     ) -> Result<(), TokenError> {
         let group_type = group.get("$type").and_then(Json::as_str).or(inherited);
+        let bad = |path: &str, e: String| {
+            let at = if path.is_empty() {
+                String::new()
+            } else {
+                format!(" `{path}`:")
+            };
+            TokenError::Parse(format!("{}:{at} {e}", file.display()))
+        };
+        let own_scopes = read_scopes(group).map_err(|e| bad(prefix, e))?;
+        let group_scopes = own_scopes.as_ref().or(inherited_scopes);
         for (key, child) in group {
             if key.starts_with('$') {
                 continue;
@@ -112,6 +242,9 @@ impl TokenSet {
                     .get("$description")
                     .and_then(Json::as_str)
                     .map(str::to_owned);
+                let scopes = read_scopes(obj)
+                    .map_err(|e| bad(&path, e))?
+                    .or_else(|| group_scopes.cloned());
                 self.tokens.insert(
                     path.clone(),
                     Token {
@@ -119,24 +252,27 @@ impl TokenSet {
                         kind,
                         value: value.clone(),
                         description,
+                        scopes,
                         file: file.to_path_buf(),
                     },
                 );
             } else {
-                self.walk(obj, &path, group_type, file)?;
+                self.walk(obj, &path, group_type, group_scopes, file)?;
             }
         }
         Ok(())
     }
 
     /// Puts another set's tokens over this one's. A token that leaves out its
-    /// type or description keeps the one it had.
+    /// type or description keeps the one it had. Scopes always stay as they
+    /// were where the token was first defined: a mode can't change them.
     pub fn overlay(&mut self, other: &TokenSet) {
         for (path, token) in &other.tokens {
             let mut token = token.clone();
             if let Some(under) = self.tokens.remove(path) {
                 token.kind = token.kind.or(under.kind);
                 token.description = token.description.or(under.description);
+                token.scopes = under.scopes;
             }
             self.tokens.insert(path.clone(), token);
         }
@@ -144,6 +280,35 @@ impl TokenSet {
 
     pub fn get(&self, path: &str) -> Option<&Token> {
         self.tokens.get(path)
+    }
+
+    /// The fields a token is offered for: those of its type that its scopes
+    /// allow, in [`SCOPES`] order. Untyped tokens fit no field.
+    pub fn fields_for(&self, path: &str) -> Vec<&'static str> {
+        let (Some(token), Ok(Some(kind))) = (self.get(path), self.kind_of(path)) else {
+            return Vec::new();
+        };
+        SCOPES
+            .iter()
+            .filter(|s| s.kind == kind)
+            .flat_map(|s| s.fields.iter().copied())
+            .filter(|f| token.fits(f))
+            .collect()
+    }
+
+    /// The tokens a picker for `field` offers, in path order with those
+    /// scoped to it first. `None` when the field takes no tokens by scope
+    /// (layout geometry like `x`).
+    pub fn for_field(&self, field: &str) -> Option<Vec<&Token>> {
+        let scope = field_scope(field)?;
+        let mut found: Vec<&Token> = self
+            .tokens
+            .values()
+            .filter(|t| t.fits(field))
+            .filter(|t| self.kind_of(&t.path).ok().flatten().as_deref() == Some(scope.kind))
+            .collect();
+        found.sort_by_key(|t| t.scopes.is_none());
+        Some(found)
     }
 
     /// Follows aliases until a concrete value, returning the final token and its value.

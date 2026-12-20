@@ -238,6 +238,10 @@ enum TokensCommand {
         /// collections. This changes no file.
         #[arg(short, long = "mode", value_name = "COLLECTION=MODE")]
         modes: Vec<String>,
+        /// Only the tokens meant for this field, such as `radius` or
+        /// `layout.gap`, those scoped to it first.
+        #[arg(long)]
+        field: Option<String>,
     },
 }
 
@@ -875,13 +879,30 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         Command::Tokens {
-            command: TokensCommand::List { modes },
+            command: TokensCommand::List { modes, field },
         } => {
             let project = open(cli)?;
             let tokens = project.tokens_in(&modes_in(&project, modes)?);
+            let listed: Vec<&screens_core::tokens::Token> = match field {
+                None => tokens.tokens.values().collect(),
+                Some(field) => tokens.for_field(field).ok_or_else(|| {
+                    let fields: Vec<&str> = screens_core::tokens::SCOPES
+                        .iter()
+                        .flat_map(|s| s.fields.iter().copied())
+                        .collect();
+                    anyhow::anyhow!(
+                        "`{field}` takes no scoped tokens; fields are {}",
+                        fields.join(", ")
+                    )
+                })?,
+            };
             let mut rows = Vec::new();
-            for (path, token) in &tokens.tokens {
+            for token in listed {
+                let path = &token.path;
                 let mut row = serde_json::json!({ "path": path, "description": token.description });
+                if let Some(scopes) = &token.scopes {
+                    row["scopes"] = serde_json::json!(scopes);
+                }
                 let kind = tokens
                     .kind_of(path)
                     .ok()

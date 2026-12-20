@@ -1,7 +1,8 @@
 # Screens format v0
 
 Status: draft, December 2026 (v0.1 adds auto layout, v0.2 breakpoints, v0.3
-wrapping and layer order per breakpoint, v0.4 token collections and modes). Format id: `screens/0`.
+wrapping and layer order per breakpoint, v0.4 token collections and modes, v0.5
+token scopes). Format id: `screens/0`.
 
 A Screens project is a folder of JSON files that people, agents and code all
 read the same way. It is designed to sit inside an app's repository, next to the
@@ -116,6 +117,62 @@ stays OKLCH), adding a `hex` fallback.
 
 Not yet in v0: shadows, gradients, borders, transitions.
 
+#### Scopes
+
+DTCG gives every size the one type `dimension`, so `$type` alone can't tell a
+radius from a gap, and DTCG forbids reading meaning from group names. A
+token's **scopes** say which fields it is meant for. They are a Screens
+`$extensions` key, which other tools keep as DTCG requires:
+
+```json
+"radius": {
+  "$type": "dimension",
+  "$extensions": { "io.github.mikepaggi.screens.scopes": ["radius"] },
+  "md": { "$value": "{size.2}" }
+},
+"size": {
+  "$type": "dimension",
+  "$extensions": { "io.github.mikepaggi.screens.scopes": [] },
+  "2": { "$value": { "value": 8, "unit": "px" } }
+}
+```
+
+- The value is a list of scope names. A group's scopes apply to every token
+  in it, like `$type`; the nearest group wins, and a token's own replace them.
+- **No scopes** (the default): the token suits every field of its type.
+  Projects without scopes work as before.
+- **`[]`**: no field. The token is still an alias target, which suits
+  primitives such as a color palette.
+- **Aliases don't pass scopes on.** `radius.md` above is meant for radii even
+  though it points at `size.2`.
+- Pickers in the app, `screens tokens list --field` and the MCP
+  `screens_tokens` tool offer only the tokens meant for a field, those whose
+  file scopes them to it first. Using a token in another field is the warning
+  `token-scope`; it still resolves.
+
+| Scope | Type | Fields | Figma scopes (on import) |
+| --- | --- | --- | --- |
+| `fill` | `color` | `fill` | `FRAME_FILL`, `SHAPE_FILL`, `ALL_FILLS` |
+| `stroke` | `color` | `stroke` | `STROKE_COLOR` |
+| `text` | `color` | text `style.color` | `TEXT_FILL`, `ALL_FILLS` |
+| `radius` | `dimension` | `radius` | `CORNER_RADIUS` |
+| `strokeWidth` | `dimension` | `strokeWidth` | `STROKE_FLOAT` |
+| `gap` | `dimension` | `layout.gap` | `GAP` |
+| `padding` | `dimension` | `layout.padding` and its sides | `GAP` |
+| `size` | `dimension` | `width`, `height` | `WIDTH_HEIGHT` |
+| `fontSize` | `dimension` | text `style.fontSize` | `FONT_SIZE` |
+| `lineHeight` | `number` | text `style.lineHeight` | `LINE_HEIGHT` |
+
+Other fields, such as `x` and `y`, and token types with fields of their own
+(`typography`, `fontFamily`, `fontWeight`) take no scopes. An unknown scope
+name is the warning `token-scope`, since it would hide the token.
+
+`screens tokens import` writes scopes from what the source already says:
+Figma's `com.figma.scopes` (or `com.figma` → `scopes`; `ALL_SCOPES` means
+none), and in a Tailwind `@theme` the namespaces `--spacing-*` (`gap`,
+`padding`, `size`), `--radius-*`, `--container-*` (`size`), `--text-*`
+(`fontSize`), `--leading-*` (`lineHeight`) and `--breakpoint-*` (`[]`).
+
 ## Collections and modes
 
 A **collection** is one thing a design system varies, such as color mode,
@@ -194,6 +251,9 @@ So:
   it is used without a value.
 - A mode may leave out `$type`; the token keeps the type it had. Giving it
   another type is the error `mode-type`.
+- A token's [scopes](#scopes) are always those it has where it is first
+  defined. A mode that leaves them out keeps them; one that gives others is
+  the warning `mode-scope`, and they are ignored.
 
 Screens requires a `default` for every modifier, which DTCG only recommends,
 because a screen has to show something before anyone picks a mode.
@@ -644,7 +704,9 @@ wide as a breakpoint it uses).
 Mode codes: `resolver` (the resolver file cannot be read as written;
 a warning when it has a modifier that is not in `resolutionOrder`),
 `unknown-collection`, `unknown-mode`, `mode-type`, `mode-breakpoint`, and the
-warnings `mode-missing` and `token-unlisted`.
+warnings `mode-missing`, `mode-scope` and `token-unlisted`.
+Scope code: the warning `token-scope` (a token used in a field its scopes
+leave out, or a scope name no field has).
 Other codes: `layout`, `parse`, `format-version`, `file-name`, `duplicate-id`, `bad-id`,
 `missing-field`, `children`, `bad-value`, `bad-field`, `token`, `token-file`,
 `raw-value`, `unknown-component`, `unknown-prop`, `missing-prop`, `bad-prop`,
@@ -655,7 +717,7 @@ a screen, or lists one twice).
 ## Planned for v0.x
 
 - Min/max sizes and anchoring to the parent's edges.
-- Tokens scoped to parts of the interface, and an editor for collections.
+- An editor for collections, and for token scopes.
 - Exporting every mode of a screen at once.
 - Shadows, gradients, borders and blur as DTCG composite tokens.
 - Component slots, and component states (hover, pressed, disabled, focus) with

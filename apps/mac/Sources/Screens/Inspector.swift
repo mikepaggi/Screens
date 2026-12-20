@@ -256,16 +256,16 @@ private struct DesignSections: View {
         if node.kind == "text" {
             Section("Type") {
                 token("Style", "style.typography", type: "typography")
-                token("Color", "style.color", type: "color", preferred: ["text"])
+                token("Color", "style.color", type: "color")
             }
         } else if component == nil {
             Section("Appearance") {
-                if node.kind != "image" { token("Fill", "fill", type: "color", preferred: ["surface", "accent"]) }
-                token("Stroke", "stroke", type: "color", preferred: ["border"])
+                if node.kind != "image" { token("Fill", "fill", type: "color") }
+                token("Stroke", "stroke", type: "color")
                 if source["stroke"] != nil {
-                    token("Stroke width", "strokeWidth", type: "dimension", preferred: ["border", "stroke"])
+                    token("Stroke width", "strokeWidth", type: "dimension")
                 }
-                if node.kind != "ellipse" { token("Corner radius", "radius", type: "dimension", preferred: ["radius"]) }
+                if node.kind != "ellipse" { token("Corner radius", "radius", type: "dimension") }
             }
         }
         if node.kind == "frame" || component != nil { ModesSection(model: model, node: node.id) }
@@ -279,8 +279,8 @@ private struct DesignSections: View {
                     Text("Column").tag("column")
                 }
                 wrap
-                token("Gap", "layout.gap", type: "dimension", preferred: ["space", "spacing"])
-                token("Padding", "layout.padding", type: "dimension", preferred: ["space", "spacing"])
+                token("Gap", "layout.gap", type: "dimension")
+                token("Padding", "layout.padding", type: "dimension")
             }
         }
     }
@@ -304,8 +304,8 @@ private struct DesignSections: View {
         }
     }
 
-    private func token(_ title: String, _ field: String, type: String, preferred: [String] = []) -> some View {
-        TokenPicker(title: title, type: type, preferred: preferred, current: source[field], tokens: model.tokens,
+    private func token(_ title: String, _ field: String, type: String) -> some View {
+        TokenPicker(title: title, field: field, type: type, current: source[field], tokens: model.tokens,
                     preview: preview(field),
                     chooseRaw: { [model, id = node.id] value in _ = model.set(field, value, on: id) },
                     previewRaw: { [model, id = node.id] value in

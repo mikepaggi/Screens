@@ -109,6 +109,24 @@ fn read_tools() {
 }
 
 #[test]
+fn tokens_for_a_field() {
+    let (_tmp, dir) = starter();
+    let mut s = Server::open(&dir).unwrap();
+    let r = call(&mut s, "screens_tokens", json!({ "field": "layout.gap" }));
+    assert_eq!(r["isError"], false, "{r}");
+    let tokens = r["structuredContent"]["tokens"].as_array().unwrap();
+    assert!(!tokens.is_empty());
+    assert!(
+        tokens
+            .iter()
+            .all(|t| t["path"].as_str().unwrap().starts_with("space.")),
+        "{r}"
+    );
+    let r = call(&mut s, "screens_tokens", json!({ "field": "x" }));
+    assert_eq!(r["isError"], true, "{r}");
+}
+
+#[test]
 fn export_writes_screenshots_inside_the_project() {
     let (_tmp, dir) = starter();
     let mut s = Server::open(&dir).unwrap();

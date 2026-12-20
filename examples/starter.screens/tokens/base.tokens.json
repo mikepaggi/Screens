@@ -2,6 +2,9 @@
   "color": {
     "$type": "color",
     "neutral": {
+      "$extensions": {
+        "io.github.mikepaggi.screens.scopes": []
+      },
       "0": {
         "$value": {
           "colorSpace": "oklch",
@@ -92,6 +95,9 @@
       }
     },
     "blue": {
+      "$extensions": {
+        "io.github.mikepaggi.screens.scopes": []
+      },
       "300": {
         "$value": {
           "colorSpace": "oklch",
@@ -138,6 +144,11 @@
       }
     },
     "surface": {
+      "$extensions": {
+        "io.github.mikepaggi.screens.scopes": [
+          "fill"
+        ]
+      },
       "default": {
         "$value": "{color.neutral.0}",
         "$description": "Page background"
@@ -148,11 +159,22 @@
       }
     },
     "border": {
+      "$extensions": {
+        "io.github.mikepaggi.screens.scopes": [
+          "stroke",
+          "fill"
+        ]
+      },
       "default": {
         "$value": "{color.neutral.200}"
       }
     },
     "text": {
+      "$extensions": {
+        "io.github.mikepaggi.screens.scopes": [
+          "text"
+        ]
+      },
       "primary": {
         "$value": "{color.neutral.900}"
       },
@@ -164,6 +186,12 @@
       }
     },
     "accent": {
+      "$extensions": {
+        "io.github.mikepaggi.screens.scopes": [
+          "fill",
+          "text"
+        ]
+      },
       "default": {
         "$value": "{color.blue.600}",
         "$description": "Primary actions"
@@ -175,6 +203,12 @@
   },
   "space": {
     "$type": "dimension",
+    "$extensions": {
+      "io.github.mikepaggi.screens.scopes": [
+        "gap",
+        "padding"
+      ]
+    },
     "xs": {
       "$value": {
         "value": 4,
@@ -221,6 +255,11 @@
   },
   "radius": {
     "$type": "dimension",
+    "$extensions": {
+      "io.github.mikepaggi.screens.scopes": [
+        "radius"
+      ]
+    },
     "sm": {
       "$value": {
         "value": 6,
@@ -243,6 +282,12 @@
   "border": {
     "width": {
       "$type": "dimension",
+      "$extensions": {
+        "io.github.mikepaggi.screens.scopes": [
+          "strokeWidth",
+          "size"
+        ]
+      },
       "default": {
         "$value": {
           "value": 1,
@@ -325,6 +370,9 @@
   "breakpoint": {
     "$type": "dimension",
     "$description": "Minimum widths where layouts change, mobile-first (CSS min-width).",
+    "$extensions": {
+      "io.github.mikepaggi.screens.scopes": []
+    },
     "md": {
       "$value": {
         "value": 768,

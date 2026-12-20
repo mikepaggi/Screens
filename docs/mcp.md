@@ -44,7 +44,7 @@ Agents that cannot use MCP can call the same operations through the CLI with
 | `screens_get_screen` | `screen` | The stored JSON of a screen plus its current diagnostics. |
 | `screens_inspect_screen` | `screen`, `breakpoint`?, `modes`? | The screen resolved: absolute frames after auto layout, token values, expanded instances. |
 | `screens_get_component` | `component` | A component's full document. |
-| `screens_tokens` | `modes`? | Every token with its resolved value, and the modes that change it. |
+| `screens_tokens` | `modes`?, `field`? | Every token with its resolved value, the `fields` it is meant for, and the modes that change it. With `field`, only the tokens meant for that field. |
 | `screens_validate` | none | Whole-project check: format, tokens, components, code links, accessibility. |
 | `screens_a11y` | `screen`, `breakpoint`?, `modes`? | What VoiceOver announces, in order, and accessibility problems. |
 | `screens_render` | `screen`, `breakpoint`?, `modes`?, `scale`? (0.25 to 3, default 1) | The screen as a PNG image. |
