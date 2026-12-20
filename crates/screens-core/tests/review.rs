@@ -1,0 +1,643 @@
+//! Comparing screens layer by layer, and with the last commit.
+
+use screens_core::Project;
+use screens_core::diff::{LayerChange, LayerState, ScreenDiff, compare};
+use screens_core::git::Repo;
+use screens_core::resolve::{EstimateMeasurer, resolve_screen};
+use screens_core::review::{
+    Committed, Comparison, LayoutState, Review, ReviewError, ScreenChange, ScreenState, Which,
+};
+use serde_json::{Value, json};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+// MARK: Layers
+
+fn write(root: &Path, path: &str, text: impl ToString) {
+    let file = root.join(path);
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(file, text.to_string()).unwrap();
+}
+
+fn screen(id: &str, children: Value) -> Value {
+    json!({ "format": "screens/0", "id": id, "name": id, "width": 400, "height": 800, "children": children })
+}
+
+fn rect(id: &str, y: f64) -> Value {
+    json!({ "id": id, "type": "rect", "x": 0, "y": y, "width": 10, "height": 10, "fill": "#ff0000" })
+}
+
+fn text(id: &str, s: &str) -> Value {
+    json!({ "id": id, "type": "text", "text": s })
+}
+
+fn column(id: &str, children: Value) -> Value {
+    json!({ "id": id, "type": "frame", "x": 0, "y": 0, "layout": { "direction": "column" }, "children": children })
+}
+
+fn diff(before: Value, after: Value) -> ScreenDiff {
+    let resolved = |children: Value| {
+        let dir = tempfile::tempdir().unwrap();
+        write(
+            dir.path(),
+            "screens.json",
+            json!({ "format": "screens/0", "name": "T" }),
+        );
+        write(dir.path(), "screens/s.json", screen("s", children));
+        let project = Project::open(dir.path()).unwrap();
+        resolve_screen(&project, "s").unwrap().0
+    };
+    compare(&resolved(before), &resolved(after))
+}
+
+fn ids(layers: &[LayerChange]) -> Vec<(&str, LayerState)> {
+    layers.iter().map(|l| (l.id.as_str(), l.state)).collect()
+}
+
+fn fields(layer: &LayerChange) -> Vec<(&str, &str, &str)> {
+    let s = |v: &'_ Option<String>| v.clone().unwrap_or_default().leak() as &str;
+    layer
+        .fields
+        .iter()
+        .map(|f| (f.field.as_str(), s(&f.before), s(&f.after)))
+        .collect()
+}
+
+#[test]
+fn the_same_screen_has_no_changes() {
+    let layers = json!([rect("a", 0.0), column("c", json!([text("t", "Hi")]))]);
+    assert!(diff(layers.clone(), layers).is_empty());
+}
+
+#[test]
+fn added_changed_and_removed_layers() {
+    let mut b = rect("b", 20.0);
+    b["fill"] = json!("#00ff00");
+    b["name"] = json!("Bar");
+    let d = diff(
+        json!([rect("a", 0.0), rect("b", 20.0)]),
+        json!([b, rect("c", 40.0)]),
+    );
+    assert_eq!(
+        ids(&d.layers),
+        [
+            ("b", LayerState::Changed),
+            ("c", LayerState::Added),
+            ("a", LayerState::Removed)
+        ]
+    );
+    assert_eq!(
+        fields(&d.layers[0]),
+        [("name", "", "Bar"), ("fill", "#ff0000", "#00ff00")]
+    );
+    assert_eq!(d.layers[0].title, "Bar");
+    assert!(d.layers[1].before.is_none() && d.layers[2].after.is_none());
+}
+
+/// A layer that comes or goes stands for everything in it.
+#[test]
+fn a_group_is_one_change() {
+    let d = diff(
+        json!([]),
+        json!([column(
+            "c",
+            json!([text("x", "X"), column("d", json!([text("y", "Y")]))])
+        )]),
+    );
+    assert_eq!(ids(&d.layers), [("c", LayerState::Added)]);
+    assert_eq!(d.layers[0].contains, 3);
+
+    // Wrapping an existing layer keeps it a match.
+    let d = diff(
+        json!([rect("a", 5.0)]),
+        json!([column("c", json!([rect("a", 5.0)]))]),
+    );
+    assert_eq!(
+        ids(&d.layers),
+        [("c", LayerState::Added), ("a", LayerState::Changed)]
+    );
+    assert_eq!(d.layers[0].contains, 0);
+    assert_eq!(d.layers[1].fields[0].field, "parent");
+}
+
+/// Moving a parent is one change, and what auto layout pushes along is
+/// marked as such.
+#[test]
+fn layout_changes_are_told_apart() {
+    let col = |y: f64, children: Value| {
+        let mut c = column("c", children);
+        c["y"] = json!(y);
+        c
+    };
+    let d = diff(
+        json!([col(0.0, json!([text("t", "Hi")]))]),
+        json!([col(30.0, json!([text("t", "Hi")]))]),
+    );
+    assert_eq!(ids(&d.layers), [("c", LayerState::Changed)]);
+    assert_eq!(fields(&d.layers[0]), [("position", "0, 0", "0, 30")]);
+    assert!(d.layers[0].layout_only);
+
+    let d = diff(
+        json!([col(0.0, json!([text("t", "Hi")]))]),
+        json!([col(0.0, json!([text("new", "Hi"), text("t", "Yo")]))]),
+    );
+    let t = d.layers.iter().find(|l| l.id == "t").unwrap();
+    assert!(!t.layout_only);
+    assert_eq!(
+        fields(t),
+        [("text", "Hi", "Yo"), ("position", "0, 0", "0, 20")]
+    );
+    let c = d.layers.iter().find(|l| l.id == "c").unwrap();
+    assert!(c.layout_only, "{c:?}");
+}
+
+#[test]
+fn reordering_is_one_move() {
+    let d = diff(
+        json!([
+            rect("a", 0.0),
+            rect("b", 0.0),
+            rect("c", 0.0),
+            rect("d", 0.0)
+        ]),
+        json!([
+            rect("b", 0.0),
+            rect("c", 0.0),
+            rect("d", 0.0),
+            rect("a", 0.0)
+        ]),
+    );
+    assert_eq!(ids(&d.layers), [("a", LayerState::Changed)]);
+    assert_eq!(fields(&d.layers[0]), [("order", "1", "4")]);
+    // Taking one out does not reorder the rest.
+    let d = diff(
+        json!([rect("a", 0.0), rect("b", 0.0), rect("c", 0.0)]),
+        json!([rect("b", 0.0), rect("c", 0.0)]),
+    );
+    assert_eq!(ids(&d.layers), [("a", LayerState::Removed)]);
+}
+
+#[test]
+fn fading_a_group_is_one_change() {
+    let group = |opacity: f64| {
+        let mut c = column("c", json!([text("t", "Hi")]));
+        c["opacity"] = json!(opacity);
+        json!([c])
+    };
+    let d = diff(group(1.0), group(0.5));
+    assert_eq!(ids(&d.layers), [("c", LayerState::Changed)]);
+    assert_eq!(fields(&d.layers[0]), [("opacity", "100%", "50%")]);
+}
+
+#[test]
+fn accessibility_changes_count() {
+    let mut named = rect("a", 0.0);
+    named["a11y"] = json!({ "role": "button", "label": "Close" });
+    let d = diff(json!([rect("a", 0.0)]), json!([named]));
+    assert_eq!(
+        fields(&d.layers[0]),
+        [("a11y.role", "", "button"), ("a11y.label", "", "Close")]
+    );
+}
+
+// MARK: Against the last commit
+
+fn git(dir: &Path, args: &[&str]) -> String {
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(["-c", "user.name=Test", "-c", "user.email=test@example.com"])
+        .args(["-c", "commit.gpgsign=false"])
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
+fn tokens(accent: &str) -> Value {
+    json!({
+        "color": { "$type": "color", "accent": { "$value": accent }, "same": { "$value": accent } },
+        "breakpoint": { "$type": "dimension", "md": { "$value": { "value": 768, "unit": "px" } } }
+    })
+}
+
+fn button(radius: u32) -> Value {
+    json!({
+        "format": "screens/0", "id": "button", "name": "Button",
+        "root": { "id": "button", "type": "frame", "width": 100, "height": 40, "fill": "#eeeeee", "radius": radius }
+    })
+}
+
+/// A project in `design/`, inside a bigger repo. `home` uses the accent
+/// token, `about` the button, and `plain` neither.
+fn files(root: &Path) {
+    write(
+        root,
+        "screens.json",
+        json!({ "format": "screens/0", "name": "T" }),
+    );
+    write(root, "tokens/base.tokens.json", tokens("#0000ff"));
+    write(root, "components/button.json", button(4));
+    let mut dot = rect("dot", 0.0);
+    dot["fill"] = json!("{color.accent}");
+    let mut home = screen("home", json!([dot, text("title", "Hello")]));
+    home["breakpoints"] = json!({ "md": { "overrides": { "title": { "x": 50 } } } });
+    write(root, "screens/home.json", format!("{home:#}\n"));
+    let cta = json!({ "id": "cta", "type": "instance", "component": "button" });
+    write(root, "screens/about.json", screen("about", json!([cta])));
+    write(
+        root,
+        "screens/plain.json",
+        screen("plain", json!([rect("r", 0.0)])),
+    );
+}
+
+fn repo() -> (tempfile::TempDir, PathBuf) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("design");
+    files(&root);
+    write(dir.path(), "README.md", "hi\n");
+    git(dir.path(), &["init", "--quiet", "--initial-branch=main"]);
+    git(dir.path(), &["add", "."]);
+    git(dir.path(), &["commit", "--quiet", "-m", "start"]);
+    (dir, root)
+}
+
+fn edit(root: &Path, path: &str, f: impl FnOnce(&mut Value)) {
+    let text = std::fs::read_to_string(root.join(path)).unwrap();
+    let mut doc: Value = serde_json::from_str(&text).unwrap();
+    f(&mut doc);
+    // Git tells how alike files are by their lines.
+    write(root, path, format!("{doc:#}\n"));
+}
+
+fn review<T>(root: &Path, f: impl FnOnce(&Review) -> T) -> T {
+    let repo = Repo::open(root).unwrap();
+    let committed = Committed::load(&repo).unwrap();
+    let project = Project::open(root).unwrap();
+    let status = repo.status().unwrap();
+    f(&Review::new(&repo, &committed, &project, &status, &EstimateMeasurer).unwrap())
+}
+
+fn screens(root: &Path) -> Vec<ScreenChange> {
+    review(root, |r| r.screens())
+}
+
+fn compared(root: &Path, path: &str, bp: Option<&str>) -> Comparison {
+    review(root, |r| r.compare(path, bp).unwrap())
+}
+
+#[test]
+fn an_edited_screen() {
+    let (_dir, root) = repo();
+    assert_eq!(screens(&root), []);
+    edit(&root, "screens/home.json", |s| {
+        s["children"][1]["text"] = json!("Hi there");
+    });
+    let list = screens(&root);
+    assert_eq!(list.len(), 1);
+    assert_eq!(
+        (list[0].path.as_str(), list[0].state, list[0].layers.changed),
+        ("screens/home.json", ScreenState::Modified, 1)
+    );
+    let c = compared(&root, "screens/home.json", Some("md"));
+    assert_eq!(c.after.unwrap().width, 768.0);
+    assert_eq!(c.layers[0].before.unwrap().x, 50.0);
+    assert_eq!(fields(&c.layers[0])[0], ("text", "Hello", "Hi there"));
+}
+
+/// The before side uses the tokens and components of its own commit, and the
+/// screens they change are listed although their files did not change.
+#[test]
+fn a_token_or_component_change_lists_the_screens_it_affects() {
+    let (_dir, root) = repo();
+    write(&root, "tokens/base.tokens.json", tokens("#ff00ff"));
+    let list = screens(&root);
+    assert_eq!(list.len(), 1, "{list:#?}");
+    assert_eq!(list[0].path, "screens/home.json");
+    assert_eq!(list[0].state, ScreenState::Affected);
+    assert_eq!(list[0].causes, ["tokens/base.tokens.json"]);
+    let c = compared(&root, "screens/home.json", None);
+    assert_eq!(fields(&c.layers[0]), [("fill", "#0000ff", "#ff00ff")]);
+
+    write(&root, "components/button.json", button(20));
+    let list = screens(&root);
+    let got: Vec<_> = list.iter().map(|s| s.path.as_str()).collect();
+    assert_eq!(got, ["screens/about.json", "screens/home.json"]);
+    assert_eq!(
+        list[0].causes,
+        ["components/button.json", "tokens/base.tokens.json"]
+    );
+    assert_eq!(list[1].causes, ["tokens/base.tokens.json"]);
+}
+
+#[test]
+fn a_change_that_does_not_show() {
+    let (_dir, root) = repo();
+    edit(&root, "screens/home.json", |s| {
+        s["children"][0]["fill"] = json!("{color.same}");
+        s["comments"] = json!([{ "id": "c1", "text": "Nice" }]);
+    });
+    let list = screens(&root);
+    assert_eq!(list.len(), 1);
+    assert!(!list[0].different);
+    assert!(compared(&root, "screens/home.json", None).layers.is_empty());
+}
+
+#[test]
+fn new_and_deleted_screens() {
+    let (_dir, root) = repo();
+    write(
+        &root,
+        "screens/new.json",
+        screen("new", json!([text("only-here", "New")])),
+    );
+    std::fs::remove_file(root.join("screens/plain.json")).unwrap();
+    let list = screens(&root);
+    let got: Vec<_> = list.iter().map(|s| (s.path.as_str(), s.state)).collect();
+    assert_eq!(
+        got,
+        [
+            ("screens/new.json", ScreenState::Added),
+            ("screens/plain.json", ScreenState::Deleted)
+        ]
+    );
+    let c = compared(&root, "screens/new.json", None);
+    assert!(c.before.is_none());
+    assert_eq!(ids(&c.layers), [("only-here", LayerState::Added)]);
+    let c = compared(&root, "screens/plain.json", None);
+    assert!(c.after.is_none());
+    assert_eq!(c.before.unwrap().width, 400.0);
+    assert_eq!(ids(&c.layers), [("r", LayerState::Removed)]);
+    let gone = review(&root, |r| r.compare("screens/never.json", None));
+    assert_eq!(
+        gone,
+        Err(ReviewError::NoScreen("screens/never.json".into()))
+    );
+}
+
+#[test]
+fn renamed_screens_are_compared_with_themselves() {
+    let rename = |root: &Path, id: &str| {
+        std::fs::rename(
+            root.join("screens/home.json"),
+            root.join("screens/start.json"),
+        )
+        .unwrap();
+        edit(root, "screens/start.json", |s| {
+            s["id"] = json!(id);
+            s["children"][1]["text"] = json!("Hi");
+        });
+    };
+    let check = |root: &Path| {
+        let list = screens(root);
+        assert_eq!(list.len(), 1, "{list:#?}");
+        assert_eq!(list[0].state, ScreenState::Renamed);
+        assert_eq!(list[0].path, "screens/start.json");
+        assert_eq!(list[0].old_path.as_deref(), Some("screens/home.json"));
+        assert_eq!(list[0].layers.changed, 1);
+        // Either path finds it.
+        compared(root, "screens/home.json", None);
+    };
+    // Same id; another id, which git has to find; and staged.
+    let (_dir, root) = repo();
+    rename(&root, "home");
+    check(&root);
+    let (_dir, root) = repo();
+    rename(&root, "start");
+    check(&root);
+    git(&root, &["add", "--all"]);
+    check(&root);
+}
+
+#[test]
+fn before_the_first_commit_every_screen_is_new() {
+    let dir = tempfile::tempdir().unwrap();
+    files(dir.path());
+    git(dir.path(), &["init", "--quiet"]);
+    let list = screens(dir.path());
+    assert_eq!(list.len(), 3);
+    assert!(list.iter().all(|s| s.state == ScreenState::Added));
+    assert!(
+        compared(dir.path(), "screens/home.json", None)
+            .before
+            .is_none()
+    );
+
+    // The same in a repo whose commits don't have the project yet.
+    write(dir.path(), "README.md", "hi");
+    git(dir.path(), &["add", "README.md"]);
+    git(dir.path(), &["commit", "--quiet", "-m", "start"]);
+    let list = screens(dir.path());
+    assert!(list.len() == 3 && list.iter().all(|s| s.state == ScreenState::Added));
+}
+
+#[test]
+fn an_old_version_that_does_not_parse() {
+    let (_dir, root) = repo();
+    let good = std::fs::read_to_string(root.join("screens/home.json")).unwrap();
+    write(&root, "screens/home.json", "{ \"format\": ");
+    git(&root, &["commit", "--quiet", "-am", "break home"]);
+    write(&root, "screens/home.json", good);
+    let list = screens(&root);
+    assert_eq!(list.len(), 1);
+    assert!(list[0].different);
+    let c = compared(&root, "screens/home.json", None);
+    assert!(c.before.unwrap().error.is_some());
+    assert!(c.after.unwrap().error.is_none());
+    // Not every layer as added: nobody knows.
+    assert!(c.layers.is_empty());
+    let drawn = review(&root, |r| {
+        r.version("screens/home.json", None, Which::Before)
+            .map(|_| ())
+    });
+    assert!(matches!(drawn, Err(ReviewError::Unreadable(_))));
+
+    // And the other way around.
+    git(&root, &["commit", "--quiet", "-am", "fix home"]);
+    write(&root, "screens/home.json", "nope");
+    let c = compared(&root, "screens/home.json", None);
+    assert!(c.before.unwrap().error.is_none());
+    assert!(c.after.unwrap().error.is_some());
+}
+
+#[test]
+fn an_old_manifest_or_component_that_does_not_parse() {
+    let (_dir, root) = repo();
+    let manifest = std::fs::read_to_string(root.join("screens.json")).unwrap();
+    write(&root, "screens.json", "{");
+    git(&root, &["commit", "--quiet", "-am", "break manifest"]);
+    write(&root, "screens.json", &manifest);
+    edit(&root, "screens/home.json", |s| s["name"] = json!("Home"));
+    let c = compared(&root, "screens/home.json", None);
+    assert_eq!(c.screen.state, ScreenState::Modified);
+    assert!(c.before.unwrap().error.unwrap().contains("screens.json"));
+
+    write(&root, "components/button.json", "{");
+    git(&root, &["commit", "--quiet", "-am", "break button"]);
+    write(&root, "components/button.json", button(4));
+    let c = compared(&root, "screens/about.json", None);
+    assert_eq!(c.before.unwrap().unreadable, ["components/button.json"]);
+    assert_eq!(c.screen.causes, ["components/button.json"]);
+}
+
+#[test]
+fn breakpoints_that_come_and_go() {
+    let (_dir, root) = repo();
+    edit(&root, "screens/home.json", |s| {
+        s["breakpoints"] = json!({ "lg": {} });
+    });
+    edit(&root, "tokens/base.tokens.json", |t| {
+        t["breakpoint"]["lg"] = json!({ "$value": { "value": 1024, "unit": "px" } });
+    });
+    let c = compared(&root, "screens/home.json", Some("md"));
+    let got: Vec<_> = c
+        .layouts
+        .iter()
+        .map(|l| (l.breakpoint.as_deref(), l.state))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            (None, LayoutState::Same),
+            (Some("md"), LayoutState::Removed),
+            (Some("lg"), LayoutState::Added)
+        ]
+    );
+    assert!(c.before.is_some() && c.after.is_none());
+    let none = review(&root, |r| r.compare("screens/home.json", Some("xl")));
+    assert!(matches!(none, Err(ReviewError::NoVersion(_))));
+}
+
+/// Hiding a layer at a breakpoint takes it out of the picture, not the file.
+#[test]
+fn hidden_layers_are_not_called_gone() {
+    let (_dir, root) = repo();
+    edit(&root, "screens/home.json", |s| {
+        s["breakpoints"]["md"]["overrides"]["title"] = json!({ "visible": false });
+    });
+    let c = compared(&root, "screens/home.json", Some("md"));
+    assert_eq!(ids(&c.layers), [("title", LayerState::Removed)]);
+    assert!(c.layers[0].hidden);
+    assert!(compared(&root, "screens/home.json", None).layers.is_empty());
+}
+
+#[test]
+fn images_are_the_commits_own() {
+    let (_dir, root) = repo();
+    let image = |src: &str| json!({ "id": src, "type": "image", "src": src, "x": 0, "y": 0, "width": 9, "height": 9 });
+    write(&root, "assets/photo.png", "old");
+    write(&root, "assets/ignored.png", "local");
+    write(&root, ".gitignore", "assets/ignored.png\n");
+    write(
+        &root,
+        "screens/plain.json",
+        screen(
+            "plain",
+            json!([image("assets/photo.png"), image("assets/ignored.png")]),
+        ),
+    );
+    git(&root, &["add", "."]);
+    git(&root, &["commit", "--quiet", "-m", "images"]);
+    write(&root, "assets/photo.png", "new");
+    let list = screens(&root);
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0].state, ScreenState::Affected);
+    assert_eq!(list[0].causes, ["assets/photo.png"]);
+    review(&root, |r| {
+        let c = r.compare("screens/plain.json", None).unwrap();
+        assert_eq!(c.layers[0].fields[0].field, "image");
+        let (_, old) = r
+            .version("screens/plain.json", None, Which::Before)
+            .unwrap();
+        let read = |p: &str| std::fs::read_to_string(old.join(p)).unwrap();
+        assert_eq!(read("assets/photo.png"), "old");
+        // Git has no older version of this one.
+        assert_eq!(read("assets/ignored.png"), "local");
+    });
+}
+
+/// A token file the manifest takes from elsewhere in the repo.
+#[test]
+fn tokens_outside_the_project_folder() {
+    let (dir, root) = repo();
+    write(dir.path(), "shared/t.tokens.json", tokens("#0000ff"));
+    let manifest = |files: Value| json!({ "format": "screens/0", "name": "T", "tokens": files });
+    write(
+        &root,
+        "screens.json",
+        manifest(json!(["../shared/t.tokens.json"])),
+    );
+    git(dir.path(), &["add", "."]);
+    git(dir.path(), &["commit", "--quiet", "-m", "share tokens"]);
+    write(dir.path(), "shared/t.tokens.json", tokens("#00ff00"));
+    let list = screens(&root);
+    assert_eq!(list.len(), 1, "{list:#?}");
+    let c = compared(&root, "screens/home.json", None);
+    assert_eq!(fields(&c.layers[0]), [("fill", "#0000ff", "#00ff00")]);
+}
+
+/// Looking leaves the index, the files and the repo's folder as they were.
+#[test]
+fn reviewing_changes_nothing() {
+    let (dir, root) = repo();
+    // Settings that would have git write more than asked.
+    git(dir.path(), &["config", "core.splitIndex", "true"]);
+    let hook = dir.path().join(".git/hooks/post-index-change");
+    let ran = dir.path().join("hook-ran");
+    write(
+        dir.path(),
+        ".git/hooks/post-index-change",
+        format!("#!/bin/sh\ntouch '{}'\n", ran.display()),
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    edit(&root, "screens/home.json", |s| s["name"] = json!("Staged"));
+    git(dir.path(), &["add", "."]);
+    let _ = std::fs::remove_file(&ran);
+    edit(&root, "screens/home.json", |s| {
+        s["name"] = json!("Not staged")
+    });
+    write(&root, "screens/new.json", screen("new", json!([])));
+
+    fn snapshot(dir: &Path, out: &mut Vec<(PathBuf, Vec<u8>, std::time::SystemTime)>) {
+        for e in std::fs::read_dir(dir).unwrap().flatten() {
+            let path = e.path();
+            if path.is_dir() {
+                out.push((path.clone(), Vec::new(), std::time::UNIX_EPOCH));
+                snapshot(&path, out);
+            } else {
+                let mut at = e.metadata().unwrap().modified().unwrap();
+                // Any `git status` marks a shared index as still in use.
+                if e.file_name().to_string_lossy().starts_with("sharedindex") {
+                    at = std::time::UNIX_EPOCH;
+                }
+                out.push((path.clone(), std::fs::read(&path).unwrap(), at));
+            }
+        }
+        out.sort();
+    }
+    let (mut before, mut after) = (Vec::new(), Vec::new());
+    snapshot(dir.path(), &mut before);
+    review(&root, |r| {
+        assert_eq!(r.screens().len(), 2);
+        r.compare("screens/home.json", Some("md")).unwrap();
+        r.version("screens/home.json", None, Which::Before).unwrap();
+    });
+    snapshot(dir.path(), &mut after);
+    let names = |s: &[(PathBuf, Vec<u8>, std::time::SystemTime)]| {
+        s.iter().map(|f| f.0.clone()).collect::<Vec<_>>()
+    };
+    assert_eq!(names(&before), names(&after));
+    for (b, a) in before.iter().zip(&after) {
+        assert!(b == a, "{} changed", b.0.display());
+    }
+}

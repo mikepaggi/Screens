@@ -11,6 +11,7 @@ use screens_core::git::{GitError, Repo};
 use screens_core::model::{Node, Screen, Severity};
 use screens_core::project::Project;
 use screens_core::resolve::{ResolvedScreen, resolve_screen_at};
+use screens_core::review::{Committed, Review, Which};
 use screens_core::validate::{validate_project_with, validate_screen_with};
 use screens_render::export::{ExportOptions, export};
 use screens_render::{RenderOptions, Renderer, SkiaRasterRenderer};
@@ -78,6 +79,9 @@ const PREVIEW_KEEPS: &[&str] = &[
     "reload_if_changed",
     "git_status",
     "git_diff",
+    "git_screens",
+    "git_compare",
+    "git_render",
     "git_branches",
     "publish_state",
     "app_state",
@@ -164,6 +168,12 @@ pub struct Session {
     state_dir: Option<PathBuf>,
     /// What this window last shared, once it has shared anything.
     window: Option<WindowState>,
+    /// The project as of the last commit, once a review has needed it.
+    committed: Option<Committed>,
+    /// The last `git_screens` reply and the state it is for (see
+    /// `review_state`), since apps ask again whenever something may have
+    /// changed and comparing every screen takes a while.
+    reviewed: Option<(u64, Json)>,
 }
 
 impl Drop for Session {
@@ -190,6 +200,8 @@ impl Session {
             preview: None,
             state_dir: app_state::default_state_dir(),
             window: None,
+            committed: None,
+            reviewed: None,
         })
     }
 
@@ -565,6 +577,53 @@ impl Session {
 
     fn repo(&self) -> Result<Repo, String> {
         Repo::open(&self.project.root).map_err(|e| e.to_string())
+    }
+
+    /// Makes sure `committed` is the last commit.
+    fn load_committed(&mut self, repo: &Repo) -> Result<(), String> {
+        let head = repo.head().map_err(|e| e.to_string())?;
+        if self.committed.as_ref().is_none_or(|c| c.commit != head) {
+            self.committed = Some(Committed::load(repo).map_err(|e| e.to_string())?);
+        }
+        Ok(())
+    }
+
+    /// The short hash of the commit a review compares with, or `None` before
+    /// the first one.
+    fn committed_hash(&self) -> Option<&str> {
+        let commit = self.committed.as_ref()?.commit.as_deref()?;
+        Some(commit.get(..7).unwrap_or(commit))
+    }
+
+    /// Changes whenever what `git_screens` says could: with the last commit,
+    /// the project as loaded, and the changed files git lists, which include
+    /// images.
+    fn review_state(&self) -> Result<u64, String> {
+        use std::hash::{Hash, Hasher};
+        let repo = self.repo()?;
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        repo.head().map_err(|e| e.to_string())?.hash(&mut h);
+        self.fingerprint.hash(&mut h);
+        for c in repo.status().map_err(|e| e.to_string())?.changes {
+            let meta = std::fs::metadata(self.project.root.join(&c.path)).ok();
+            let at = meta.map(|m| (m.len(), m.modified().ok()));
+            (c.path, c.old_path, at).hash(&mut h);
+        }
+        Ok(h.finish())
+    }
+
+    /// Runs `f` on the project compared with the last commit.
+    fn review<T>(
+        &mut self,
+        f: impl FnOnce(&Review, &SkiaRasterRenderer) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let repo = self.repo()?;
+        self.load_committed(&repo)?;
+        let committed = self.committed.as_ref().expect("just loaded");
+        let status = repo.status().map_err(|e| e.to_string())?;
+        let review = Review::new(&repo, committed, &self.project, &status, &self.fonts)
+            .map_err(|e| e.to_string())?;
+        f(&review, &self.fonts)
     }
 
     fn reload(&mut self) -> Result<(), String> {
@@ -1155,6 +1214,53 @@ impl Session {
             "git_diff" => {
                 let diff = self.repo()?.diff(s("path")?).map_err(|e| e.to_string())?;
                 Ok(json!({ "diff": diff }))
+            }
+            // Every screen that changed or looks different since the last
+            // commit, including those only a token or component changed.
+            "git_screens" => {
+                let state = self.review_state()?;
+                if let Some((at, reply)) = &self.reviewed
+                    && *at == state
+                {
+                    return Ok(reply.clone());
+                }
+                let screens = self.review(|r, _| Ok(r.screens()))?;
+                let reply = json!({ "commit": self.committed_hash(), "screens": screens });
+                self.reviewed = Some((state, reply.clone()));
+                Ok(reply)
+            }
+            // One screen (by its file's `path`, now or then) at the last
+            // commit and now, at `breakpoint`, with the layers that differ.
+            "git_compare" => {
+                let path = s("path")?;
+                let compared =
+                    self.review(|r, _| r.compare(path, bp).map_err(|e| e.to_string()))?;
+                let mut reply = serde_json::to_value(compared).map_err(|e| e.to_string())?;
+                reply["commit"] = json!(self.committed_hash());
+                Ok(reply)
+            }
+            // One side of `git_compare`, `version` "before" or "after", as a
+            // PNG in base64.
+            "git_render" => {
+                let path = s("path")?;
+                let which = match s("version")? {
+                    "before" => Which::Before,
+                    "after" => Which::After,
+                    other => return Err(format!("unknown version `{other}`")),
+                };
+                let scale = n("scale").unwrap_or(1.0) as f32;
+                let png = self.review(|r, fonts| {
+                    let (screen, root) = r.version(path, bp, which).map_err(|e| e.to_string())?;
+                    let opts = RenderOptions {
+                        scale,
+                        assets_root: root.to_path_buf(),
+                    };
+                    fonts
+                        .png(&display_list(&screen), &opts)
+                        .map_err(|e| e.to_string())
+                })?;
+                use base64::Engine;
+                Ok(json!({ "png": base64::engine::general_purpose::STANDARD.encode(png) }))
             }
             // Commits every change in the project folder.
             "git_commit" => {

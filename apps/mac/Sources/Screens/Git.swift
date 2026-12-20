@@ -146,12 +146,14 @@ private struct DiscardReply: Decodable { let discarded: [String] }
 
 extension DocumentModel {
     /// A changed file's name as the sidebar shows it, such as "Home" for
-    /// `screens/home.json`. A screen or component that is gone (deleted, or
-    /// not loaded) falls back to its file name.
+    /// `screens/home.json`. A deleted screen keeps the name it had at the last
+    /// commit; anything else that isn't loaded falls back to its file name.
     func gitTitle(_ change: GitStatus.Change) -> String {
         switch change.kind {
         case .screen:
-            return project?.screens.first { $0.file == change.path }?.name ?? change.name
+            return project?.screens.first { $0.file == change.path }?.name
+                ?? gitScreens.first { $0.path == change.path }?.name
+                ?? change.name
         case .component:
             return project?.components.first { $0.file == change.path }?.name ?? change.name
         default:
@@ -175,7 +177,9 @@ extension DocumentModel {
         guard let core else { git = nil; return }
         let new = try? core.call(["cmd": "git_status"], as: GitStatus.self)
         if new != git { git = new }
-        guard showingGit, new?.repo == true else { return }
+        guard showingGit || comparing != nil, new?.repo == true else { return }
+        let screens = (try? core.call(["cmd": "git_screens"], as: ScreensReply.self))?.screens ?? []
+        if screens != gitScreens { gitScreens = screens }
         let branches = (try? core.call(["cmd": "git_branches"], as: BranchesReply.self))?.branches ?? []
         if branches != gitBranches { gitBranches = branches }
     }
@@ -353,7 +357,6 @@ struct GitToolbarButton: View {
 /// buttons.
 struct GitPopover: View {
     @ObservedObject var model: DocumentModel
-    @State private var message = ""
     @State private var confirmDiscard: DiscardTarget?
     /// The new branch's name while its field is shown, else nil.
     @State private var newBranch: String?
@@ -409,7 +412,7 @@ struct GitPopover: View {
                             presenting: confirmDiscard) { target in
             Button(target.change == nil ? "Discard All" : "Discard", role: .destructive) {
                 model.gitDiscard(target.change.map { [$0.path] })
-                if model.git?.changes.isEmpty ?? true { message = "" }
+                if model.git?.changes.isEmpty ?? true { model.gitMessage = "" }
             }
             Button("Cancel", role: .cancel) {}
         } message: { target in
@@ -565,6 +568,13 @@ struct GitPopover: View {
                             confirmDiscard = DiscardTarget(change: change)
                         }
                     }
+                    if !model.affectedScreens.isEmpty {
+                        Text("Also look different")
+                            .font(.subheadline.weight(.semibold))
+                            .padding(.top, 8)
+                            .accessibilityAddTraits(.isHeader)
+                        ForEach(model.affectedScreens) { AffectedRow(model: model, screen: $0) }
+                    }
                 }
             }
             .frame(maxHeight: 260)
@@ -578,19 +588,19 @@ struct GitPopover: View {
 
     private func commitBox(_ git: GitStatus) -> some View {
         VStack(alignment: .trailing, spacing: 8) {
-            TextField("Commit message", text: $message, prompt: Text("Describe the change"), axis: .vertical)
+            TextField("Commit message", text: $model.gitMessage, prompt: Text("Describe the change"), axis: .vertical)
                 .lineLimit(2...6)
                 .textFieldStyle(.roundedBorder)
                 .focused($messageFocused)
                 .accessibilityLabel("Commit message")
             Button {
-                if model.gitCommit(message) { message = "" }
+                if model.gitCommit(model.gitMessage) { model.gitMessage = "" }
             } label: {
                 Text(git.changes.count == 1 ? "Commit 1 File" : "Commit \(git.changes.count) Files")
             }
             .keyboardShortcut(.return, modifiers: .command)
             .buttonStyle(.borderedProminent)
-            .disabled(message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            .disabled(model.gitMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             .help("Commit every change in this project (Cmd-Return)")
         }
     }
@@ -606,7 +616,8 @@ struct GitPopover: View {
     }
 }
 
-/// One changed file: what changed, how many lines, and discard.
+/// One changed file: what changed, how many lines, and discard. Opens the
+/// comparison with the last commit.
 private struct ChangeRow: View {
     @ObservedObject var model: DocumentModel
     let change: GitStatus.Change
@@ -614,22 +625,28 @@ private struct ChangeRow: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            HStack(spacing: 8) {
-                StateBadge(state: change.state)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(model.gitTitle(change)).lineLimit(1)
-                    Text(change.oldPath.map { "\($0) → \(change.path)" } ?? change.path)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
+            Button { model.compare(model.screenChange(for: change.path)?.path ?? change.path) } label: {
+                HStack(spacing: 8) {
+                    StateBadge(state: change.state)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(model.gitTitle(change)).lineLimit(1)
+                        Text(change.oldPath.map { "\($0) → \(change.path)" } ?? change.path)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                    Spacer(minLength: 0)
+                    LineCounts(added: change.added, removed: change.removed)
+                    OpenChevron()
                 }
-                Spacer(minLength: 0)
-                LineCounts(added: change.added, removed: change.removed)
+                .contentShape(.rect)
             }
-            .accessibilityElement(children: .ignore)
+            .buttonStyle(.plain)
+            .help(compareTitle)
             .accessibilityLabel("\(model.gitSpokenTitle(change)), \(change.stateTitle)")
             .accessibilityValue(change.linesTitle)
+            .accessibilityHint(compareTitle)
             Button(action: discard) {
                 Image(systemName: "arrow.uturn.backward")
             }
@@ -639,6 +656,7 @@ private struct ChangeRow: View {
         }
         .padding(.vertical, 3)
         .contextMenu {
+            Button("Compare with Last Commit") { model.compare(model.screenChange(for: change.path)?.path ?? change.path) }
             Button("Discard Changes…", action: discard)
             Divider()
             Button("Reveal in Finder") {
@@ -646,6 +664,54 @@ private struct ChangeRow: View {
             }
             .disabled(change.state == .deleted)
         }
+    }
+}
+
+private extension ChangeRow {
+    var compareTitle: String {
+        change.kind == .screen ? "Shows it before and after" : "Shows what changed in the file"
+    }
+}
+
+/// A screen that looks different because of a token, component or image.
+private struct AffectedRow: View {
+    @ObservedObject var model: DocumentModel
+    let screen: ScreenChange
+
+    var body: some View {
+        Button { model.compare(screen.path) } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "circle.lefthalf.filled")
+                    .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(screen.name).lineLimit(1)
+                    Text("Uses \(model.causesTitle(screen))")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+                Spacer(minLength: 0)
+                OpenChevron()
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .padding(.vertical, 3)
+        .help("Its file didn’t change, but it uses \(model.causesTitle(screen)), which did")
+        .accessibilityLabel("\(screen.name) screen, looks different")
+        .accessibilityValue("Uses \(model.causesTitle(screen))")
+        .accessibilityHint("Shows it before and after")
+    }
+}
+
+/// Says that a row opens something.
+private struct OpenChevron: View {
+    var body: some View {
+        Image(systemName: "chevron.right")
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .accessibilityHidden(true)
     }
 }
 

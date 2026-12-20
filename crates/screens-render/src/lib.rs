@@ -118,6 +118,22 @@ impl SkiaRasterRenderer {
         canvas.restore();
     }
 
+    /// [`Renderer::render_png`], for callers that share the renderer.
+    pub fn png(&self, list: &DisplayList, opts: &RenderOptions) -> Result<Vec<u8>, RenderError> {
+        let w = (list.width as f32 * opts.scale).ceil() as i32;
+        let h = (list.height as f32 * opts.scale).ceil() as i32;
+        let mut surface = surfaces::raster_n32_premul((w, h)).ok_or(RenderError::Surface(w, h))?;
+        let canvas = surface.canvas();
+        canvas.clear(Color4f::new(0.0, 0.0, 0.0, 0.0));
+        canvas.scale((opts.scale, opts.scale));
+        self.paint_screen(canvas, list, &opts.assets_root);
+        let image = surface.image_snapshot();
+        let data = image
+            .encode(None, EncodedImageFormat::PNG, None)
+            .ok_or(RenderError::Encode)?;
+        Ok(data.as_bytes().to_vec())
+    }
+
     fn draw_ops(
         &self,
         canvas: &skia_safe::Canvas,
@@ -217,18 +233,7 @@ impl Renderer for SkiaRasterRenderer {
         list: &DisplayList,
         opts: &RenderOptions,
     ) -> Result<Vec<u8>, RenderError> {
-        let w = (list.width as f32 * opts.scale).ceil() as i32;
-        let h = (list.height as f32 * opts.scale).ceil() as i32;
-        let mut surface = surfaces::raster_n32_premul((w, h)).ok_or(RenderError::Surface(w, h))?;
-        let canvas = surface.canvas();
-        canvas.clear(Color4f::new(0.0, 0.0, 0.0, 0.0));
-        canvas.scale((opts.scale, opts.scale));
-        self.paint_screen(canvas, list, &opts.assets_root);
-        let image = surface.image_snapshot();
-        let data = image
-            .encode(None, EncodedImageFormat::PNG, None)
-            .ok_or(RenderError::Encode)?;
-        Ok(data.as_bytes().to_vec())
+        self.png(list, opts)
     }
 }
 
