@@ -1,0 +1,33 @@
+# Screens
+
+Canvas-first design tool over JSON files in git. One Rust core; the Mac app, CLI and MCP server are thin front ends.
+
+This file is only a router. Load the one row that matches the task, and nothing up front. Don't add detail here: put it in the linked doc and, if needed, add a row.
+
+| Task | Read | Code |
+| --- | --- | --- |
+| Which crate or file owns something | `docs/architecture.md` | |
+| Add a field, node type, edit or check | `docs/architecture.md` § Adding something | `crates/screens-core/src/` |
+| File format | `spec/format-v0.md`, matching section only; `CONTRIBUTING.md` § Changing the file format | `crates/screens-core/src/model.rs`, `spec/schema/` |
+| JSON commands, undo, outside changes, git | `docs/ffi.md`, matching section only | `crates/screens-ffi/src/` |
+| MCP tools | `docs/mcp.md` § Adding a tool | `crates/screens-mcp/src/lib.rs` |
+| CLI | `docs/cli.md`, that command's section | `crates/screens-cli/src/main.rs` |
+| Rendering, export | `docs/architecture.md` § screens-render | `crates/screens-render/src/` |
+| Mac app | `docs/architecture.md` § The Mac app; `CONTRIBUTING.md` § Accessibility | `apps/mac/Sources/Screens/` |
+| App colors, icon, screenshots | `docs/design/README.md` | `apps/mac/Sources/Screens/Palette.swift` |
+| Build or platform setup | `docs/building.md` | `apps/mac/build.sh` |
+| Tests: where they go | `CONTRIBUTING.md` § Tests | |
+| Commit or pull request | `CONTRIBUTING.md` § Workflow, § Checks; `.github/pull_request_template.md` | |
+
+## Reading cheaply
+
+- One section of a doc: `grep -n '^#' FILE`, then read only that line range.
+- Many source files run 500 to 2,000 lines: grep for the symbol, then read around it.
+- Skip `target/`, `apps/mac/.build/`, `.claude/worktrees/` (copies of this repo), `Cargo.lock`, and `docs/design/*.png` unless the task is about them.
+- While iterating, test one crate (`cargo test -q -p screens-core NAME`). Run the full checks once, at the end.
+
+## Always true
+
+- Logic an agent or the CLI could use goes in Rust, not Swift.
+- Project file edits go through `Session::guarded`; never add a write that skips validation.
+- Behavior changes update the matching doc in the same change.
