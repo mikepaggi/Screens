@@ -462,20 +462,20 @@ final class CanvasNSView: NSView {
         if bounds.contains(p) { toolCursor.set() }
     }
 
-    /// A black speech bubble with a white outline, so it shows on light and
-    /// dark surfaces alike, pointing from its bottom-left corner.
+    /// A white speech bubble with a thin black outline, so it shows on light
+    /// and dark surfaces alike, pointing with the tip of its tail.
     static let commentCursor: NSCursor = {
         func symbol(_ color: NSColor) -> NSImage? {
             NSImage(systemSymbolName: "bubble.left.fill", accessibilityDescription: "Comment")?
                 .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 18, weight: .regular)
                     .applying(.init(paletteColors: [color])))
         }
-        guard let body = symbol(.black), let outline = symbol(.white) else { return .crosshair }
-        let stroke: CGFloat = 1.5, pad: CGFloat = 2
+        guard let body = symbol(.white), let outline = symbol(.black) else { return .crosshair }
+        let stroke: CGFloat = 1, pad: CGFloat = 2
         let size = NSSize(width: body.size.width + pad * 2, height: body.size.height + pad * 2)
         let image = NSImage(size: size, flipped: false) { _ in
             let origin = CGPoint(x: pad, y: pad)
-            // The outline: the bubble in white, nudged all the way around.
+            // The outline: the bubble in black, nudged all the way around.
             for i in 0..<16 {
                 let a = CGFloat(i) / 16 * 2 * .pi
                 outline.draw(at: CGPoint(x: origin.x + cos(a) * stroke, y: origin.y + sin(a) * stroke),
@@ -484,7 +484,8 @@ final class CanvasNSView: NSView {
             body.draw(at: origin, from: .zero, operation: .sourceOver, fraction: 1)
             return true
         }
-        return NSCursor(image: image, hotSpot: NSPoint(x: pad + 1, y: size.height - pad - 1))
+        // The tip of the bubble's tail, which sits in from the symbol's left edge.
+        return NSCursor(image: image, hotSpot: NSPoint(x: pad + 7, y: size.height - pad - 1))
     }()
 
     override func mouseUp(with event: NSEvent) {
