@@ -350,11 +350,9 @@ impl Session {
             "showingAllBreakpoints": front.show_all,
             "selection": [],
         });
-        // Modes the window previews, which no file says.
-        let modes = self.shown().modes.named(&front.modes).unwrap_or_default();
-        if !modes.is_empty() {
-            reply["previewModes"] = json!(modes);
-        }
+        // The modes a window shows are the designer's view, like light or
+        // dark on their own Mac, so agents work in the design's own.
+        let modes = Modes::new();
         if let Some(id) = front.screen.as_deref()
             && let Some(loaded) = self.shown().screen(id)
         {
@@ -988,7 +986,6 @@ impl Session {
                     updated_at: now,
                     screen: text("screen"),
                     breakpoint: text("breakpoint"),
-                    modes: modes.unwrap_or_default(),
                     show_all: req.get("showAll").and_then(Json::as_bool).unwrap_or(false),
                     selection,
                 };

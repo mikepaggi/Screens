@@ -211,7 +211,14 @@ mod tests {
             "/../../examples/starter.screens"
         );
         let dir = tempfile::tempdir().unwrap();
-        for sub in ["", "tokens", "tokens/color-mode", "components", "screens"] {
+        for sub in [
+            "",
+            "tokens",
+            "tokens/color-mode",
+            "tokens/density",
+            "components",
+            "screens",
+        ] {
             let from = Path::new(starter).join(sub);
             std::fs::create_dir_all(dir.path().join(sub)).unwrap();
             for e in std::fs::read_dir(&from).unwrap().flatten() {

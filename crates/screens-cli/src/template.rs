@@ -21,6 +21,10 @@ const FILES: &[(&str, &str)] = &[
         include_str!("../../../examples/starter.screens/tokens/color-mode/dark.tokens.json"),
     ),
     (
+        "tokens/density/compact.tokens.json",
+        include_str!("../../../examples/starter.screens/tokens/density/compact.tokens.json"),
+    ),
+    (
         "components/button.json",
         include_str!("../../../examples/starter.screens/components/button.json"),
     ),

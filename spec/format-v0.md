@@ -296,8 +296,10 @@ out has no effect. `$extensions` are ignored and kept.
 "breakpoints": { "lg": { "modes": { "density": "comfortable" } } }
 ```
 
-Previewing is not setting. Tools can show a screen in other modes (the mode
-menu on the canvas, `--mode`, or `modes` over MCP). It replaces the modes the
+Previewing is not setting. Color mode and density are usually chosen by the
+people using the product, so a screen rarely sets them: it shows each
+collection's `default` and is checked in every mode. Tools can show a screen
+in other modes (View on the app's Design tab, `--mode`, or `modes` over MCP). It replaces the modes the
 *screen* uses, for that view only, and writes nothing. Frames that set a mode
 themselves keep it, as they do in the product.
 

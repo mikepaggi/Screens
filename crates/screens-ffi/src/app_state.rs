@@ -11,7 +11,6 @@
 //! named by a hash of its path, holding one file per window. A window removes
 //! its file when it closes; files left by a process that is gone are ignored.
 
-use screens_core::model::Modes;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -35,9 +34,6 @@ pub struct WindowState {
     /// `None` for the base design.
     #[serde(default)]
     pub breakpoint: Option<String>,
-    /// Token modes previewed instead of the screen's own, by collection.
-    #[serde(default, skip_serializing_if = "Modes::is_empty")]
-    pub modes: Modes,
     /// Every breakpoint is shown side by side; `breakpoint` takes edits.
     #[serde(default)]
     pub show_all: bool,
@@ -187,7 +183,6 @@ mod tests {
             updated_at: active_at,
             screen: Some("home".into()),
             breakpoint: None,
-            modes: Modes::new(),
             show_all: false,
             selection: vec!["title".into()],
         }

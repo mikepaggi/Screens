@@ -75,7 +75,8 @@ Commands that show a screen or tokens (`screen`, `preview`, `a11y`, `hit`,
 `board`, `tokens`, `render`, `export_png`, `git_compare`, `git_render`) take
 optional `modes`, such as `{"color-mode": "dark"}`, to preview in place of the
 screen's own. The Mac app passes the same to `screens_render_metal`. Nothing
-about a preview is stored; `set_mode` is the edit.
+about a preview is stored; `set_mode` is the edit. `publish_state` ignores
+`modes`: what the designer views is not shared with agents.
 
 ## The write guard
 

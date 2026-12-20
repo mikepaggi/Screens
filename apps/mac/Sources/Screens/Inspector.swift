@@ -34,7 +34,7 @@ struct Inspector: View {
                 LabeledContent("Size", value: "\(formatted(screen.width)) × \(formatted(screen.height))")
             }
             if let refusal = model.refusal, refusal.node.isEmpty { RefusalSection(refusal: refusal) }
-            ModesSection(model: model, node: nil)
+            ViewModesSection(model: model)
             CanvasSection(model: model)
             hint
         }
