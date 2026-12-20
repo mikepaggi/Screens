@@ -8,6 +8,7 @@ pub mod breakpoints;
 pub mod color;
 pub mod colorspace;
 pub mod diagnostic;
+pub mod diff;
 pub mod display;
 pub mod edit;
 pub mod git;
@@ -15,6 +16,7 @@ pub mod import;
 pub mod model;
 pub mod project;
 pub mod resolve;
+pub mod review;
 pub mod tokens;
 pub mod validate;
 

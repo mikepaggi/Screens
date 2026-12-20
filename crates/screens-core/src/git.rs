@@ -684,6 +684,43 @@ impl Repo {
         Ok(String::from_utf8_lossy(&out).into_owned())
     }
 
+    /// The last commit's full hash, or `None` before the first commit.
+    pub fn head(&self) -> Result<Option<String>, GitError> {
+        let out = run(&self.root, &["rev-parse", "--quiet", "--verify", "HEAD"])?;
+        let hash = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+        Ok((out.status.success() && !hash.is_empty()).then_some(hash))
+    }
+
+    /// Renames between two folders of JSON files, old name then new, found
+    /// the way git finds them in a commit. Git's own status only reports
+    /// renames that are staged, which an app or agent rarely does.
+    pub fn renames(&self, old: &Path, new: &Path) -> Result<Vec<(String, String)>, GitError> {
+        let (old, new) = (old.to_string_lossy(), new.to_string_lossy());
+        let args = [
+            "diff",
+            "--no-index",
+            "--name-status",
+            "-M",
+            "-z",
+            "--diff-filter=R",
+        ];
+        let out = run(&self.root, &[&args[..], &["--", &*old, &*new]].concat())?;
+        // `--no-index` exits with 1 when the files differ.
+        if out.status.code().is_none_or(|c| c > 1) {
+            return Err(failed(&out));
+        }
+        let text = String::from_utf8_lossy(&out.stdout);
+        let mut fields = text.split('\0');
+        let name = |path: Option<&str>| path?.rsplit('/').next().map(str::to_owned);
+        let mut renames = Vec::new();
+        while fields.next().is_some_and(|status| status.starts_with('R')) {
+            if let (Some(old), Some(new)) = (name(fields.next()), name(fields.next())) {
+                renames.push((old, new));
+            }
+        }
+        Ok(renames)
+    }
+
     fn in_head(&self, path: &str) -> Result<bool, GitError> {
         let spec = format!("HEAD:./{path}");
         Ok(run(&self.root, &["cat-file", "-e", &spec])?
@@ -781,20 +818,136 @@ impl Repo {
     }
 }
 
+/// Files of one commit, written to a temporary folder that goes away with
+/// this value. The repo's working tree and index are not touched: git keeps
+/// track of these files in an index of their own, beside them.
+pub struct Checkout {
+    dir: tempfile::TempDir,
+    top: PathBuf,
+    /// The project folder relative to the repo's top, as in [`Repo`].
+    prefix: String,
+    commit: String,
+}
+
+impl Checkout {
+    pub fn new(repo: &Repo, commit: &str) -> Result<Checkout, GitError> {
+        let dir = tempfile::tempdir().map_err(|e| GitError::Failed(e.to_string()))?;
+        let checkout = Checkout {
+            dir,
+            top: repo.top.clone(),
+            prefix: repo.prefix.clone(),
+            commit: commit.into(),
+        };
+        checkout.git(&["read-tree", commit], None)?;
+        Ok(checkout)
+    }
+
+    /// The project folder as of the commit. It holds only what was asked for
+    /// with [`Checkout::write`], and may not exist.
+    pub fn root(&self) -> PathBuf {
+        self.files().join(&self.prefix)
+    }
+
+    /// The commit's files at `paths`, files or folders relative to the
+    /// project folder. Paths it doesn't have are left out.
+    pub fn list(&self, paths: &[String]) -> Result<Vec<String>, GitError> {
+        let paths: Vec<String> = paths.iter().filter_map(|p| self.in_repo(p)).collect();
+        if paths.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut args = vec!["ls-tree", "-r", "-z", "--name-only", "--full-tree"];
+        args.extend([self.commit.as_str(), "--"]);
+        args.extend(paths.iter().map(String::as_str));
+        let out = self.git(&args, None)?;
+        Ok(String::from_utf8_lossy(&out)
+            .split('\0')
+            .filter(|p| !p.is_empty())
+            .map(str::to_owned)
+            .collect())
+    }
+
+    /// Writes files that [`Checkout::list`] named, converted as git would
+    /// for the working tree (line endings, LFS).
+    pub fn write(&self, files: &[String]) -> Result<(), GitError> {
+        if files.is_empty() {
+            return Ok(());
+        }
+        let prefix = format!("--prefix={}/", self.files().display());
+        let args = ["checkout-index", "--quiet", "--force", "-z", "--stdin"];
+        let names = files.join("\0");
+        self.git(&[&args[..], &[&prefix]].concat(), Some(names.as_bytes()))?;
+        Ok(())
+    }
+
+    fn files(&self) -> PathBuf {
+        self.dir.path().join("files")
+    }
+
+    /// A path from the project folder, relative to the repo's top. `None`
+    /// when it leaves the repo.
+    fn in_repo(&self, path: &str) -> Option<String> {
+        let mut parts: Vec<&str> = self.prefix.split('/').filter(|p| !p.is_empty()).collect();
+        for part in Path::new(path).components() {
+            match part {
+                Component::Normal(p) => parts.push(p.to_str()?),
+                Component::CurDir => {}
+                Component::ParentDir => {
+                    parts.pop()?;
+                }
+                _ => return None,
+            }
+        }
+        (!parts.is_empty()).then(|| parts.join("/"))
+    }
+
+    fn git(&self, args: &[&str], input: Option<&[u8]>) -> Result<Vec<u8>, GitError> {
+        let mut command = command(&self.top);
+        command
+            .env("GIT_INDEX_FILE", self.dir.path().join("index"))
+            // Writing an index can run a hook, and these settings would have
+            // git keep parts of it in the repo, or watch the working tree.
+            .args(["-c", "core.hooksPath=/dev/null"])
+            .args(["-c", "core.splitIndex=false"])
+            .args(["-c", "core.fsmonitor=false"])
+            .args(args);
+        if let Some(input) = input {
+            // From a file, not a pipe, so neither side can wait on the other.
+            let io = |e: std::io::Error| GitError::Failed(e.to_string());
+            let path = self.dir.path().join("input");
+            std::fs::write(&path, input).map_err(io)?;
+            command.stdin(std::fs::File::open(&path).map_err(io)?);
+        }
+        let out = command
+            .output()
+            .map_err(|e| GitError::NoGit(e.to_string()))?;
+        if out.status.success() {
+            Ok(out.stdout)
+        } else {
+            Err(failed(&out))
+        }
+    }
+}
+
 fn run(dir: &Path, args: &[&str]) -> Result<Output, GitError> {
-    Command::new("git")
+    command(dir)
+        .args(args)
+        .output()
+        .map_err(|e| GitError::NoGit(e.to_string()))
+}
+
+fn command(dir: &Path) -> Command {
+    let mut command = Command::new("git");
+    command
         .arg("-C")
         .arg(dir)
         // Paths from the app are file names, never patterns.
         .arg("--literal-pathspecs")
-        .args(args)
         // Never wait on a password prompt nobody can see, and don't take
         // locks a status check doesn't need, so agents using git at the
         // same time aren't blocked.
         .env("GIT_TERMINAL_PROMPT", "0")
-        .env("GIT_OPTIONAL_LOCKS", "0")
-        .output()
-        .map_err(|e| GitError::NoGit(e.to_string()))
+        .env("GIT_OPTIONAL_LOCKS", "0");
+    command
 }
 
 /// `feature/x` for `origin/feature/x`.

@@ -35,6 +35,9 @@ extension Palette {
     static let added = Color(nsColor: dynamic("gitAdded", light: (0x11, 0x6F, 0x2C), dark: (0x3F, 0xB9, 0x50)))
     static let removed = Color(nsColor: dynamic("gitRemoved", light: (0xB8, 0x1E, 0x29), dark: (0xFF, 0x7B, 0x72)))
 
+    /// A layer that is different from the last commit, beside a pencil.
+    static let changed = Color(nsColor: dynamic("gitChanged", light: (0x0B, 0x57, 0xD0), dark: (0x7C, 0xB0, 0xFF)))
+
     private static func dynamic(_ name: String, light: (Int, Int, Int), dark: (Int, Int, Int)) -> NSColor {
         func color(_ c: (Int, Int, Int)) -> NSColor {
             NSColor(srgbRed: CGFloat(c.0) / 255, green: CGFloat(c.1) / 255, blue: CGFloat(c.2) / 255, alpha: 1)

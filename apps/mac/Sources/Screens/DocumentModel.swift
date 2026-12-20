@@ -159,6 +159,14 @@ final class DocumentModel: ObservableObject {
     /// Branches to switch to, read while the changes popover is open.
     @Published var gitBranches: [GitBranch] = []
     @Published var showingGit = false
+    /// Screens that changed or look different since the last commit, read
+    /// while the changes popover or the comparison is open.
+    @Published var gitScreens: [ScreenChange] = []
+    /// What the comparison with the last commit is open on.
+    @Published var comparing: CompareTarget?
+    /// The commit message being written. Kept here, as the popover closes
+    /// while a change is being compared.
+    @Published var gitMessage = ""
     /// Why the last git action failed, shown in the changes popover.
     @Published var gitError: String?
     /// The push or pull under way, which can take a while.
@@ -281,6 +289,9 @@ final class DocumentModel: ObservableObject {
             self.core = core
             project = try core.call(["cmd": "project"], as: ProjectInfo.self)
             loadTokens()
+            gitScreens = []
+            comparing = nil
+            gitMessage = ""
             UserDefaults.standard.set(url.path, forKey: "lastProject")
             NSDocumentController.shared.noteNewRecentDocumentURL(url)
             screenID = project?.screens.first?.id

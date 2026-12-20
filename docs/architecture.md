@@ -55,6 +55,9 @@ when the others (or git) change it.
 | `validate` | Whole-project validation: structure, design-system rules, code links and accessibility. |
 | `a11y` | WCAG 2.2 checks and the accessibility tree a screen reader would see. |
 | `color` | sRGB colors, hex parsing and contrast math. |
+| `diff` | Compares two resolved screens layer by layer, matched by id: added, removed and changed layers with the old and new value of each field, and which ones only moved to make room. Knows nothing about git, so it works for any two versions |
+| `git` | Runs the person's own `git`: status, diffs, commits, branches, remotes, and a temporary checkout of the project at a commit. |
+| `review` | The project against its last commit: which screens look different and why, each version of a screen, and its layers through `diff`. |
 | `diagnostic` | The `Diagnostic` type: stable `code`, severity, file and node. |
 
 The pipeline for showing a screen is always the same:
@@ -122,6 +125,9 @@ commands are in
 | `reload_if_changed` | | Reload if any project file changed on disk. A change made outside the app (an agent, the CLI, git) becomes one undo step, and earlier steps still undo after it; `outside` lists its `files`, or is null |
 | `git_status` | | The project folder's git state: `branch`, `upstream`, `remote` (where a first push goes, without an upstream), `ahead`, `behind`, `added` and `removed` lines, and `changes` (each `path`, `oldPath`?, `state`, `kind`, `staged`, `added`, `removed`). `repo` is false outside a repo |
 | `git_diff` | | One changed file (`path`) as a unified diff against the last commit |
+| `git_screens` | | Screens that look different from the last commit: `commit` and `screens` (each `path`, `oldPath`?, `name`, `state`, how many `layers` differ, and whether the design is `different` at all). `affected` ones have an unchanged file but look different; `causes` lists the changed components, tokens and images they use |
+| `git_compare` | | One screen (`path`) against the last commit: its `layouts` (the base design and each breakpoint, and whether it is the same), and, at `breakpoint`, both versions' sizes or errors, the screen's own changed `fields`, and the `layers` that differ with where each one is in `before` and `after` |
+| `git_render` | | A PNG (base64) of a screen (`path`) as `version` `before` (the last commit) or `after` (now), at `breakpoint` and `scale` |
 | `git_commit` | git | Commit every change in the project folder, and nothing outside it, with `message`; replies with the short `commit` hash |
 | `git_discard` | yes | Put `paths` (or, without it, every changed file) back as they are in the last commit; new files are deleted. Picked up by `reload_if_changed` as an outside change, so undo brings the changes back |
 | `git_branches` | | Local `branches`, and remote ones with no local branch (each `name`, `current`, `remote`, `worktree`?), most recently committed to first |
@@ -147,6 +153,17 @@ alone rather than overwrite that work.
 credentials, hooks and signing apply) and limits everything to the project
 folder, which can be a subfolder of a bigger repo. Paths in and out are
 relative to the project folder.
+
+`core::review` shows how a screen looked at the last commit. It writes that
+commit's project files to a temporary folder, through an index of its own, and
+opens them as a normal project, so the old screen is drawn with the old tokens,
+components and images. The repo's working tree, index and the session's undo
+history are never touched, and the folder is kept until the commit changes.
+Layers are compared after layout, so a change in a component, token or
+breakpoint shows up wherever it has an effect. A screen whose own file is
+unchanged but that looks different is reported as `affected`, with the changed
+files it uses. When either version can't be read, the comparison says so
+instead of reporting every layer as added or removed.
 
 ### screens-mcp
 
@@ -175,7 +192,8 @@ Rust library as a static library through a system-library target
 | `Sidebar.swift` | Screens and layers |
 | `Inspector.swift` | Properties and checks for the selection |
 | `Tokens.swift` | Token swatches and labels used by the pickers |
-| `Git.swift` | The window toolbar's Changes button (branch, lines added and removed) and popover: switch or create a branch, push and pull, changed files with line counts, commit and discard |
+| `Git.swift` | The window toolbar's Changes button (branch, lines added and removed) and popover: switch or create a branch, push and pull, changed files with line counts, screens they affect, commit and discard |
+| `Compare.swift` | The comparison opened from the Changes popover: a screen before and after, outlines and a list of the layers that differ, and the JSON diff |
 | `ScreensApp.swift` | App entry point, menus and commands |
 
 The app holds no design logic of its own. If a feature could also be useful to

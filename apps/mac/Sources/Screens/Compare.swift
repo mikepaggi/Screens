@@ -1,0 +1,894 @@
+import AppKit
+import SwiftUI
+
+// MARK: - Replies
+
+/// A screen that changed or looks different since the last commit, from the
+/// core's `git_screens`.
+struct ScreenChange: Decodable, Identifiable, Equatable {
+    enum State: String, Decodable { case added, deleted, renamed, modified, affected }
+    struct Counts: Decodable, Equatable { let added: Int, changed: Int, removed: Int }
+    let path: String
+    let oldPath: String?
+    let name: String
+    let state: State
+    let layers: Counts
+    /// False when the file changed but nothing in the design did.
+    let different: Bool
+    /// Changed files other than its own that can change how it looks.
+    let causes: [String]
+    var id: String { path }
+
+    var stateTitle: String {
+        switch state {
+        case .added: "New screen"
+        case .deleted: "Deleted screen"
+        case .renamed: "Renamed"
+        case .modified: "Modified"
+        case .affected: "Looks different"
+        }
+    }
+}
+
+struct ScreensReply: Decodable { let screens: [ScreenChange] }
+
+/// One screen at the last commit and now, from the core's `git_compare`.
+private struct Comparison: Decodable {
+    struct Layout: Decodable, Hashable {
+        enum State: String, Decodable { case added, removed, changed, same }
+        let breakpoint: String?
+        let minWidth: Double?
+        let state: State
+
+        /// "md, 768 pt and wider: changed".
+        var title: String {
+            let name = breakpoint.map { bp in minWidth.map { "\(bp), \(formatted($0)) pt and wider" } ?? bp } ?? "Base design"
+            return switch state {
+            case .added: "\(name): new"
+            case .removed: "\(name): removed"
+            case .changed: "\(name): changed"
+            case .same: "\(name): same"
+            }
+        }
+    }
+    struct Version: Decodable {
+        let width: Double
+        let height: Double
+        let error: String?
+        let unreadable: [String]
+        var size: CGSize { CGSize(width: width, height: height) }
+    }
+    let commit: String?
+    let screen: ScreenChange
+    let layouts: [Layout]
+    let breakpoint: String?
+    let before: Version?
+    let after: Version?
+    let fields: [FieldChange]
+    let layers: [LayerChange]
+}
+
+private struct FieldChange: Decodable, Hashable {
+    let field: String
+    let before: String?
+    let after: String?
+
+    var name: String {
+        switch field {
+        case "style.fontFamily": "Font"
+        case "style.fontSize": "Font size"
+        case "style.fontWeight": "Font weight"
+        case "style.lineHeight": "Line height"
+        case "style.color": "Text color"
+        case "style.align": "Text alignment"
+        case "strokeWidth": "Stroke width"
+        case "radius": "Corner radius"
+        case "clip": "Clips content"
+        case "src": "Image file"
+        case "image": "Image"
+        case "parent": "Inside"
+        case "a11y.role": "Role"
+        case "a11y.label": "Accessibility label"
+        case "a11y.hint": "Accessibility hint"
+        case "a11y.hidden": "Hidden from VoiceOver"
+        case "a11y.level": "Heading level"
+        case "a11y.order": "Reading order"
+        default: field.prefix(1).uppercased() + field.dropFirst()
+        }
+    }
+
+    /// "Fill: #ffffff → #000000".
+    var summary: String {
+        field == "image" ? "The image file changed" : "\(name): \(before ?? "none") → \(after ?? "none")"
+    }
+
+    var spoken: String {
+        field == "image" ? "the image file changed" : "\(name) from \(before ?? "none") to \(after ?? "none")"
+    }
+}
+
+private struct LayerChange: Decodable, Identifiable {
+    enum State: String, Decodable { case added, changed, removed }
+    let id: String
+    let title: String
+    let component: String?
+    let state: State
+    let before: DocRect?
+    let after: DocRect?
+    let contains: Int
+    let hidden: Bool
+    let layoutOnly: Bool
+    let fields: [FieldChange]
+
+    /// What happened besides the fields: "Hidden, with 3 layers inside".
+    var note: String? {
+        var parts: [String] = []
+        if hidden { parts.append(state == .added ? "Was hidden, now shown" : "Still in the file, now hidden") }
+        if contains > 0 { parts.append("With \(contains) layer\(contains == 1 ? "" : "s") inside") }
+        return parts.isEmpty ? nil : parts.joined(separator: ". ")
+    }
+}
+
+private struct RenderReply: Decodable { let png: String }
+private struct DiffReply: Decodable { let diff: String }
+
+// MARK: - Model
+
+/// What the comparison sheet opens on: a changed file or an affected screen.
+struct CompareTarget: Identifiable {
+    let path: String
+    var id: String { path }
+}
+
+extension DocumentModel {
+    /// Opens the comparison with the last commit, in place of the popover.
+    func compare(_ path: String) {
+        showingGit = false
+        comparing = CompareTarget(path: path)
+    }
+
+    /// The screen to compare for a changed file. A rename git only sees once
+    /// it is staged is listed as two files, and both open the one screen.
+    func screenChange(for path: String) -> ScreenChange? {
+        gitScreens.first { $0.path == path } ?? gitScreens.first { $0.oldPath == path }
+    }
+
+    /// Screens whose own file did not change but that look different.
+    var affectedScreens: [ScreenChange] { gitScreens.filter { $0.state == .affected } }
+
+    /// "Button component, Tokens base".
+    func causesTitle(_ screen: ScreenChange) -> String {
+        screen.causes.map { path in
+            git?.changes.first { $0.path == path }.map(gitSpokenTitle) ?? path
+        }.joined(separator: ", ")
+    }
+}
+
+// MARK: - Sheet
+
+/// A changed screen at the last commit beside how it is now, with the layers
+/// that differ, or a changed file's JSON diff.
+struct CompareSheet: View {
+    @ObservedObject var model: DocumentModel
+    @State var path: String
+    /// Most of the window it opens over, so two screens fit side by side.
+    @State private var size = Self.size(in: NSApp.mainWindow?.frame.size)
+    @Environment(\.dismiss) private var dismiss
+
+    private enum Mode: String, CaseIterable { case visual = "Design", json = "JSON" }
+    @State private var mode = Mode.visual
+    @State private var comparison: Comparison?
+    @State private var failure: String?
+    @State private var breakpoint: String?
+    @State private var selection: String?
+    @AppStorage("compareHighlights") private var highlights = true
+
+    /// One thing to review. Screens come first, as the sidebar orders them.
+    private struct Item: Identifiable {
+        let path: String
+        let title: String
+        var id: String { path }
+    }
+
+    private var items: [Item] {
+        let screens = model.gitScreens.map { Item(path: $0.path, title: $0.name) }
+        let files = (model.git?.changes ?? [])
+            .filter { model.screenChange(for: $0.path) == nil }
+            .map { Item(path: $0.path, title: model.gitSpokenTitle($0)) }
+        return screens + files
+    }
+
+    private static func size(in window: CGSize?) -> CGSize {
+        let window = window ?? CGSize(width: 1000, height: 600)
+        return CGSize(width: min(max(window.width - 100, 900), 1600), height: min(max(window.height - 100, 500), 1100))
+    }
+
+    /// Only screens have a design to show.
+    private var isScreen: Bool { comparison != nil }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            header.padding(12)
+            Divider()
+            if let failure {
+                message("Can’t compare", failure, symbol: "exclamationmark.triangle")
+            } else if let comparison, mode == .visual {
+                HStack(spacing: 0) {
+                    VStack(spacing: 0) {
+                        designBar(comparison).padding(.horizontal, 12).padding(.vertical, 8)
+                        Divider()
+                        ComparePanes(model: model, comparison: comparison, highlights: highlights, selection: $selection)
+                    }
+                    Divider()
+                    LayerChangeList(comparison: comparison, selection: $selection)
+                        .frame(width: 290)
+                }
+            } else {
+                JSONChanges(model: model, path: path, screen: comparison?.screen)
+            }
+        }
+        .frame(width: size.width, height: size.height)
+        .onAppear { load(fresh: true) }
+        .onChange(of: path) { load(fresh: true) }
+        .onChange(of: breakpoint) { load() }
+        // Edits, an agent's included, and commits made while this is open.
+        .onChange(of: model.revision) { load() }
+        .onChange(of: model.git) { load() }
+    }
+
+    private var header: some View {
+        HStack(spacing: 10) {
+            ControlGroup {
+                Button { step(-1) } label: { Label("Previous Change", systemImage: "chevron.left") }
+                    .keyboardShortcut("[")
+                    .help("Previous change (⌘[)")
+                    .disabled(items.first?.path == path)
+                Button { step(1) } label: { Label("Next Change", systemImage: "chevron.right") }
+                    .keyboardShortcut("]")
+                    .help("Next change (⌘])")
+                    .disabled(items.last?.path == path)
+            }
+            .labelStyle(.iconOnly)
+            .fixedSize()
+            Picker("Change", selection: $path) {
+                ForEach(items) { Text($0.title).tag($0.path) }
+                // Committed or put back while this is open.
+                if !items.contains(where: { $0.path == path }) {
+                    Text(comparison?.screen.name ?? path).tag(path)
+                }
+            }
+            .labelsHidden()
+            .fixedSize()
+            .accessibilityLabel("Change to review")
+            if let comparison {
+                Text(summary(comparison))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 8)
+            if isScreen {
+                Picker("Show", selection: $mode) {
+                    ForEach(Mode.allCases, id: \.self) { Text($0.rawValue) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
+                .accessibilityLabel("Show changes as")
+            }
+            Button("Done") { dismiss() }
+                .keyboardShortcut(.cancelAction)
+        }
+    }
+
+    /// What the design view shows: which breakpoint, and the outlines.
+    private func designBar(_ comparison: Comparison) -> some View {
+        HStack(spacing: 10) {
+            if comparison.layouts.count > 1 {
+                Picker("Breakpoint", selection: $breakpoint) {
+                    ForEach(comparison.layouts, id: \.self) { Text($0.title).tag($0.breakpoint) }
+                }
+                .fixedSize()
+            }
+            Spacer(minLength: 0)
+            Toggle("Outline Changes", isOn: $highlights)
+                .help("Outline the layers that are different")
+        }
+        .controlSize(.small)
+    }
+
+    /// "Modified · 2 changed, 1 added", for the breakpoint shown.
+    private func summary(_ c: Comparison) -> String {
+        let counts = [("changed", LayerChange.State.changed), ("added", .added), ("removed", .removed)].compactMap { word, state in
+            let n = c.layers.filter { $0.state == state }.count
+            return n == 0 ? nil : "\(n) \(word)"
+        }
+        return ([c.screen.stateTitle] + (counts.isEmpty ? [] : [counts.joined(separator: ", ")])).joined(separator: " · ")
+    }
+
+    private func step(_ by: Int) {
+        guard let i = items.firstIndex(where: { $0.path == path }), items.indices.contains(i + by) else { return }
+        path = items[i + by].path
+    }
+
+    /// `fresh` starts on another change: its first layout that is different.
+    private func load(fresh: Bool = false) {
+        guard let core = model.core else { return }
+        if fresh { selection = nil }
+        func compared(_ bp: String?) throws -> Comparison {
+            var request: [String: Any] = ["cmd": "git_compare", "path": path]
+            if let bp { request["breakpoint"] = bp }
+            return try core.call(request, as: Comparison.self)
+        }
+        // A changed component or token file has no design of its own.
+        let isFile = model.screenChange(for: path) == nil && model.git?.changes.contains { $0.path == path && $0.kind != .screen } == true
+        guard !isFile else {
+            comparison = nil
+            failure = nil
+            return
+        }
+        do {
+            var new: Comparison
+            if fresh {
+                new = try compared(nil)
+                let first = new.layouts.first { $0.state != .same }?.breakpoint
+                if let first { new = try compared(first) }
+                breakpoint = first
+            } else {
+                do { new = try compared(breakpoint) } catch {
+                    // The breakpoint is gone from both versions.
+                    new = try compared(nil)
+                    breakpoint = nil
+                }
+            }
+            let before = comparison.map(summary)
+            comparison = new
+            failure = nil
+            if let selection, !new.layers.contains(where: { $0.id == selection }) { self.selection = nil }
+            let now = summary(new)
+            if fresh || now != before { model.announce("\(new.screen.name), \(now)") }
+        } catch {
+            comparison = nil
+            failure = error.localizedDescription
+        }
+    }
+
+    private func message(_ title: String, _ text: String, symbol: String) -> some View {
+        ContentUnavailableView(title, systemImage: symbol, description: Text(text))
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+// MARK: - Before and after
+
+/// Both versions at one scale, in one scroll view, so they stay lined up.
+private struct ComparePanes: View {
+    @ObservedObject var model: DocumentModel
+    let comparison: Comparison
+    let highlights: Bool
+    @Binding var selection: String?
+    /// Nil fits both versions in the sheet.
+    @State private var zoom: CGFloat?
+    @State private var images: [String: NSImage] = [:]
+    @Environment(\.displayScale) private var displayScale
+
+    private static let gap: CGFloat = 32
+    private static let headingHeight: CGFloat = 44
+
+    /// What the two images depend on.
+    private struct RenderKey: Equatable {
+        let path: String, breakpoint: String?, scale: CGFloat, commit: String?, revision: Int, git: GitStatus?
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            let scale = zoom ?? fit(in: geo.size)
+            ScrollView([.horizontal, .vertical]) {
+                HStack(alignment: .top, spacing: Self.gap) {
+                    pane("before", comparison.before, scale: scale)
+                    pane("after", comparison.after, scale: scale)
+                }
+                .padding(Self.gap)
+                .frame(minWidth: geo.size.width, minHeight: geo.size.height)
+            }
+            .modifier(KeyboardScrolling(target: selectionCenter(scale: scale), targetID: selection))
+            .background(Color(nsColor: .underPageBackgroundColor))
+            .overlay(alignment: .bottomTrailing) { zoomControl(scale).padding(12) }
+            .task(id: RenderKey(path: comparison.screen.path, breakpoint: comparison.breakpoint, scale: scale * displayScale,
+                                commit: comparison.commit, revision: model.revision, git: model.git)) {
+                // Waits out a resize or a run of zoom steps. The last images
+                // stay up meanwhile, stretched to size.
+                if !images.isEmpty { try? await Task.sleep(for: .milliseconds(80)) }
+                if !Task.isCancelled { render(scale: scale * displayScale) }
+            }
+        }
+        .onChange(of: comparison.screen.path) { zoom = nil }
+    }
+
+    private var largest: CGSize {
+        let sizes = [comparison.before, comparison.after].compactMap { $0?.size }
+        return CGSize(width: max(sizes.map(\.width).max() ?? 0, 1), height: max(sizes.map(\.height).max() ?? 0, 1))
+    }
+
+    /// A version that can't be drawn takes as much room as the other.
+    private func size(_ version: Comparison.Version?) -> CGSize {
+        guard let version, version.error == nil else { return largest.width > 1 ? largest : CGSize(width: 390, height: 600) }
+        return version.size
+    }
+
+    private func fit(in area: CGSize) -> CGFloat {
+        let (b, a) = (size(comparison.before), size(comparison.after))
+        let width = (area.width - 3 * Self.gap) / (b.width + a.width)
+        let height = (area.height - 2 * Self.gap - Self.headingHeight) / max(b.height, a.height)
+        return min(max(min(width, height), 0.05), 1)
+    }
+
+    private func render(scale: CGFloat) {
+        guard let core = model.core else { return }
+        for (name, version) in [("before", comparison.before), ("after", comparison.after)] {
+            guard let version, version.error == nil else { images[name] = nil; continue }
+            // Big enough to read at any zoom without a huge image.
+            let capped = min(scale, 6000 / max(version.width, version.height, 1))
+            var request: [String: Any] = ["cmd": "git_render", "path": comparison.screen.path, "version": name, "scale": capped]
+            if let bp = comparison.breakpoint { request["breakpoint"] = bp }
+            let reply = try? core.call(request, as: RenderReply.self)
+            images[name] = reply.flatMap { Data(base64Encoded: $0.png) }.flatMap(NSImage.init(data:))
+        }
+    }
+
+    private func marks(_ name: String) -> [LayerChange] {
+        comparison.layers.filter { layer in
+            guard (name == "before" ? layer.before : layer.after) != nil else { return false }
+            // Layers that only made room are outlined when picked.
+            return layer.id == selection || (highlights && !layer.layoutOnly)
+        }
+    }
+
+    @ViewBuilder
+    private func pane(_ name: String, _ version: Comparison.Version?, scale: CGFloat) -> some View {
+        let isBefore = name == "before"
+        let size = size(version), shown = CGSize(width: size.width * scale, height: size.height * scale)
+        let caption = isBefore ? (comparison.commit.map { "Last commit, \($0)" } ?? "No commits yet") : "Now"
+        VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(isBefore ? "Before" : "After").font(.headline)
+                HStack(spacing: 4) {
+                    Text(caption)
+                    if let files = version?.unreadable, !files.isEmpty {
+                        Label("\(files.count) unreadable file\(files.count == 1 ? "" : "s")", systemImage: "exclamationmark.triangle")
+                            .help("Parts may be missing, as these files can’t be read: \(files.joined(separator: ", "))")
+                            .accessibilityLabel("Parts may be missing, as these files can’t be read: \(files.joined(separator: ", "))")
+                    }
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+            }
+            .frame(height: Self.headingHeight - 6, alignment: .topLeading)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+            if let version, version.error == nil {
+                let marks = marks(name)
+                ZStack(alignment: .topLeading) {
+                    Group {
+                        if let image = images[name] {
+                            Image(nsImage: image).resizable().interpolation(.high)
+                        } else {
+                            Color(nsColor: .windowBackgroundColor)
+                        }
+                    }
+                    .shadow(color: .black.opacity(0.18), radius: 6, y: 2)
+                    Outlines(layers: marks, isBefore: isBefore, selection: selection, scale: scale)
+                }
+                .frame(width: shown.width, height: shown.height)
+                .contentShape(.rect)
+                .onTapGesture { pick(at: $0, isBefore: isBefore, scale: scale) }
+                .accessibilityElement(children: .ignore)
+                .accessibilityAddTraits(.isImage)
+                .accessibilityLabel("\(comparison.screen.name), \(isBefore ? "before" : "after")")
+                .accessibilityValue(marks.isEmpty ? "No layers outlined"
+                                    : "Outlined: \(marks.map { "\($0.title), \($0.state.rawValue)" }.joined(separator: "; "))")
+            } else {
+                missing(version?.error, isBefore: isBefore)
+                    .frame(width: max(shown.width, 160), height: max(shown.height, 120))
+            }
+        }
+    }
+
+    /// The middle of the selected layer in the scroll view's content: where
+    /// the layer is now, or was when it is gone.
+    private func selectionCenter(scale: CGFloat) -> CGPoint? {
+        guard let layer = comparison.layers.first(where: { $0.id == selection }), let rect = layer.after ?? layer.before else { return nil }
+        let left = layer.after == nil ? Self.gap : 2 * Self.gap + size(comparison.before).width * scale
+        return CGPoint(x: left + (rect.x + rect.w / 2) * scale,
+                       y: Self.gap + Self.headingHeight + (rect.y + rect.h / 2) * scale)
+    }
+
+    /// Picks the smallest different layer under the pointer. The list does
+    /// the same from the keyboard.
+    private func pick(at point: CGPoint, isBefore: Bool, scale: CGFloat) {
+        let p = CGPoint(x: point.x / scale, y: point.y / scale)
+        let hit = comparison.layers
+            .compactMap { layer in (isBefore ? layer.before : layer.after).map { (layer.id, $0.cgRect, layer.layoutOnly) } }
+            .filter { $0.1.contains(p) }
+        let best = (hit.contains { !$0.2 } ? hit.filter { !$0.2 } : hit)
+            .min { $0.1.width * $0.1.height < $1.1.width * $1.1.height }
+        selection = best?.0
+    }
+
+    private func missing(_ error: String?, isBefore: Bool) -> some View {
+        let (title, text): (String, String)
+        if let error {
+            (title, text) = ("Can’t be read", "\(error.prefix(1).uppercased() + error.dropFirst()). The JSON view shows the file.")
+        } else if comparison.layouts.contains(where: { $0.state != (isBefore ? .added : .removed) }) {
+            let bp = comparison.breakpoint ?? "the base design"
+            (title, text) = isBefore ? ("New breakpoint", "The last commit didn’t have \(bp).") : ("Breakpoint removed", "The screen no longer has \(bp).")
+        } else {
+            (title, text) = isBefore ? ("New screen", "It wasn’t in the last commit.") : ("Deleted", "The screen is no longer in the project.")
+        }
+        return VStack(spacing: 4) {
+            Text(title).font(.headline)
+            Text(text).font(.callout).foregroundStyle(.secondary)
+        }
+        .multilineTextAlignment(.center)
+        .padding(12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background {
+            RoundedRectangle(cornerRadius: 8).strokeBorder(.secondary, style: StrokeStyle(lineWidth: 1, dash: [6, 4]))
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func zoomControl(_ scale: CGFloat) -> some View {
+        HStack(spacing: 2) {
+            Button { step(scale / 1.25) } label: { Label("Zoom Out", systemImage: "minus").frame(width: 24, height: 24).contentShape(.rect) }
+                .keyboardShortcut("-")
+                .help("Zoom Out (⌘−)")
+            Button { zoom = nil } label: { Text("\(Int((scale * 100).rounded()))%").monospacedDigit().frame(minWidth: 44, minHeight: 24).contentShape(.rect) }
+                .keyboardShortcut("0")
+                .help("Zoom to Fit (⌘0)")
+                .accessibilityLabel("Zoom to Fit")
+                .accessibilityValue("\(Int((scale * 100).rounded()))%")
+            Button { step(scale * 1.25) } label: { Label("Zoom In", systemImage: "plus").frame(width: 24, height: 24).contentShape(.rect) }
+                .keyboardShortcut("=")
+                .help("Zoom In (⌘+)")
+        }
+        .labelStyle(.iconOnly)
+        .buttonStyle(.plain)
+        .padding(4)
+        .glassEffect(.regular.tint(Color(nsColor: .windowBackgroundColor).opacity(0.8)).interactive(), in: .capsule)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Zoom controls")
+    }
+
+    private func step(_ scale: CGFloat) { zoom = min(max(scale, 0.05), 4) }
+}
+
+/// Outlines over a version's layers. Added is a solid line with a plus,
+/// removed a dashed one with a minus, changed a dotted one with a pencil, all
+/// on a white keyline so they show on any design.
+private struct Outlines: View {
+    let layers: [LayerChange]
+    let isBefore: Bool
+    let selection: String?
+    let scale: CGFloat
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        Canvas { context, size in
+            // The picked layer goes on top.
+            for layer in layers.sorted(by: { $0.id != selection && $1.id == selection }) {
+                guard let r = isBefore ? layer.before : layer.after else { continue }
+                let picked = layer.id == selection
+                let width: CGFloat = (picked ? 3 : 1.5) + (contrast == .increased ? 1 : 0)
+                let rect = CGRect(x: r.x * scale, y: r.y * scale, width: r.w * scale, height: r.h * scale).insetBy(dx: -2, dy: -2)
+                let color = layer.state.ink
+                if picked { context.fill(Path(rect), with: .color(color.opacity(0.14))) }
+                context.stroke(Path(rect), with: .color(.white), style: StrokeStyle(lineWidth: width + 2))
+                context.stroke(Path(rect), with: .color(color), style: StrokeStyle(lineWidth: width, dash: layer.state.dash))
+                // Kept inside the design, which clips what is drawn here.
+                let d: CGFloat = 16
+                let badge = CGRect(x: min(max(rect.minX - d / 2, 0), max(size.width - d, 0)),
+                                   y: min(max(rect.minY - d / 2, 0), max(size.height - d, 0)), width: d, height: d)
+                context.fill(Path(ellipseIn: badge.insetBy(dx: -1.5, dy: -1.5)), with: .color(.white))
+                context.fill(Path(ellipseIn: badge), with: .color(color))
+                context.draw(Text(Image(systemName: layer.state.symbol)).font(.system(size: 9, weight: .bold)).foregroundStyle(.white),
+                             at: CGPoint(x: badge.midX, y: badge.midY))
+            }
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+private extension LayerChange.State {
+    var symbol: String {
+        switch self {
+        case .added: "plus"
+        case .changed: "pencil"
+        case .removed: "minus"
+        }
+    }
+
+    var dash: [CGFloat] {
+        switch self {
+        case .added: []
+        case .changed: [2, 2]
+        case .removed: [7, 4]
+        }
+    }
+
+    /// For outlines, which sit on the design's colors, not the app's. Each is
+    /// 6:1 or more against the white keyline and the badge's white symbol.
+    var ink: Color {
+        switch self {
+        case .added: Color(red: 0x11 / 255, green: 0x6F / 255, blue: 0x2C / 255)
+        case .changed: Color(red: 0x0B / 255, green: 0x57 / 255, blue: 0xD0 / 255)
+        case .removed: Color(red: 0xB8 / 255, green: 0x1E / 255, blue: 0x29 / 255)
+        }
+    }
+
+    /// For the list, on the app's own background.
+    var color: Color {
+        switch self {
+        case .added: Palette.added
+        case .changed: Palette.changed
+        case .removed: Palette.removed
+        }
+    }
+}
+
+// MARK: - Layer list
+
+/// The layers that differ, grouped by what happened to them.
+private struct LayerChangeList: View {
+    let comparison: Comparison
+    @Binding var selection: String?
+    /// The list has the keyboard from the start, so the arrow keys step
+    /// through the layers.
+    @FocusState private var focused: Bool
+
+    private var groups: [(title: String, layers: [LayerChange])] {
+        let all = comparison.layers
+        return [
+            ("Changed", all.filter { $0.state == .changed && !$0.layoutOnly }),
+            ("Added", all.filter { $0.state == .added }),
+            ("Removed", all.filter { $0.state == .removed }),
+            ("Only moved or resized", all.filter(\.layoutOnly)),
+        ].filter { !$0.layers.isEmpty }
+    }
+
+    var body: some View {
+        if comparison.fields.isEmpty, comparison.layers.isEmpty {
+            nothing.frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            List(selection: $selection) {
+                if !comparison.fields.isEmpty {
+                    Section("Screen") {
+                        ForEach(comparison.fields, id: \.self) { f in
+                            Text(f.summary).font(.callout).accessibilityLabel(f.spoken)
+                        }
+                        .selectionDisabled()
+                    }
+                }
+                ForEach(groups, id: \.title) { group in
+                    Section("\(group.title) (\(group.layers.count))") {
+                        ForEach(group.layers) { LayerChangeRow(layer: $0).tag($0.id) }
+                    }
+                }
+            }
+            .listStyle(.inset)
+            .focused($focused)
+            .onAppear { focused = true }
+            .accessibilityLabel("Layers that are different")
+        }
+    }
+
+    private var nothing: some View {
+        let unreadable = [comparison.before, comparison.after].contains { $0?.error != nil }
+        let elsewhere = comparison.layouts.contains { $0.state != .same }
+        let text = if unreadable {
+            "One version can’t be read, so there are no layers to compare."
+        } else if elsewhere {
+            "This breakpoint is the same. Choose another one to see what is different."
+        } else if comparison.screen.state == .affected {
+            "The screen looks the same as in the last commit."
+        } else {
+            "The design is the same. A change to the file may not show, such as a comment, or a token with the same value."
+        }
+        return ContentUnavailableView(unreadable ? "Can’t compare layers" : "No layers are different",
+                                      systemImage: unreadable ? "exclamationmark.triangle" : "equal.circle",
+                                      description: Text(text))
+    }
+}
+
+private struct LayerChangeRow: View {
+    let layer: LayerChange
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: "\(layer.state.symbol).circle.fill")
+                .foregroundStyle(layer.state.color)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(layer.title).lineLimit(2)
+                Group {
+                    if let note = layer.note { Text(note) }
+                    ForEach(layer.fields, id: \.self) { Text($0.summary) }
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(.vertical, 2)
+        .help(layer.id)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(layer.title), \(layer.state.rawValue)")
+        .accessibilityValue(([layer.note].compactMap { $0 } + layer.fields.map(\.spoken)).joined(separator: ". "))
+    }
+}
+
+// MARK: - JSON
+
+/// Lets the arrow, Page Up, Page Down, Home and End keys scroll a scroll view
+/// that has more than fits, and gives it a focus ring to show it can. Also
+/// brings `target` to the middle whenever `targetID` changes.
+private struct KeyboardScrolling: ViewModifier {
+    var target: CGPoint?
+    var targetID: String?
+    @State private var position = ScrollPosition()
+    @State private var shown = CGRect.zero
+    @State private var content = CGSize.zero
+
+    private var overflows: Bool { content.height > shown.height + 1 || content.width > shown.width + 1 }
+
+    func body(content view: Content) -> some View {
+        view
+            .scrollPosition($position)
+            .onScrollGeometryChange(for: CGRect.self, of: \.visibleRect) { shown = $1 }
+            .onScrollGeometryChange(for: CGSize.self, of: \.contentSize) { content = $1 }
+            .focusable(overflows)
+            .onKeyPress(keys: [.upArrow, .downArrow, .leftArrow, .rightArrow, .pageUp, .pageDown, .home, .end]) { press in
+                guard press.modifiers.isDisjoint(with: [.command, .option, .control]) else { return .ignored }
+                let page = shown.height * 0.9
+                var to = shown.origin
+                switch press.key {
+                case .upArrow: to.y -= 40
+                case .downArrow: to.y += 40
+                case .leftArrow: to.x -= 40
+                case .rightArrow: to.x += 40
+                case .pageUp: to.y -= page
+                case .pageDown: to.y += page
+                case .home: to.y = 0
+                default: to.y = content.height
+                }
+                scroll(to: to)
+                return .handled
+            }
+            .onChange(of: targetID) {
+                guard let target else { return }
+                scroll(to: CGPoint(x: target.x - shown.width / 2, y: target.y - shown.height / 2))
+            }
+    }
+
+    /// Jumps rather than glides, so it suits Reduce Motion too.
+    private func scroll(to point: CGPoint) {
+        position.scrollTo(point: CGPoint(x: min(max(point.x, 0), max(content.width - shown.width, 0)),
+                                         y: min(max(point.y, 0), max(content.height - shown.height, 0))))
+    }
+}
+
+/// The JSON diff of a file, or of a screen and the changed files it uses.
+private struct JSONChanges: View {
+    @ObservedObject var model: DocumentModel
+    let path: String
+    /// Nil for a file that is not a screen.
+    let screen: ScreenChange?
+    @State private var files: [File] = []
+
+    private struct File: Identifiable {
+        let path: String
+        let lines: [DiffLine]
+        var id: String { path }
+    }
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                if screen?.state == .affected {
+                    Text("This screen’s own file didn’t change. It uses these files, which did.")
+                        .foregroundStyle(.secondary)
+                        .padding(.bottom, 8)
+                }
+                ForEach(files) { file in
+                    Text(file.path)
+                        .font(.headline)
+                        .padding(.vertical, 8)
+                        .accessibilityAddTraits(.isHeader)
+                    ForEach(file.lines) { DiffLineView(line: $0) }
+                }
+                if files.isEmpty { Text("No changes since the last commit.").foregroundStyle(.secondary) }
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .modifier(KeyboardScrolling())
+        .background(Color(nsColor: .textBackgroundColor))
+        .onAppear(perform: load)
+        .onChange(of: path) { load() }
+        .onChange(of: screen) { load() }
+        .onChange(of: model.revision) { load() }
+        .onChange(of: model.git) { load() }
+    }
+
+    private func load() {
+        guard let core = model.core else { return }
+        // A rename that isn't staged is two files to git: one gone, one new.
+        let own = screen.map { [$0.path, $0.oldPath].compactMap { $0 } } ?? [path]
+        files = (own + (screen?.causes ?? [])).compactMap { path in
+            guard let diff = try? core.call(["cmd": "git_diff", "path": path], as: DiffReply.self).diff, !diff.isEmpty else { return nil }
+            return File(path: path, lines: DiffLine.parse(diff))
+        }
+    }
+}
+
+/// One line of a unified diff.
+private struct DiffLine: Identifiable {
+    enum Kind { case added, removed, context, gap, note }
+    let id: Int
+    let kind: Kind
+    let text: String
+
+    static func parse(_ diff: String) -> [DiffLine] {
+        var started = false
+        var out: [DiffLine] = []
+        for line in diff.split(separator: "\n", omittingEmptySubsequences: false) {
+            if line.hasPrefix("@@") {
+                started = true
+                // "@@ -10,7 +10,8 @@ ..." starts at line 10 of the new file.
+                let start = line.split(separator: " ").first { $0.hasPrefix("+") }?.dropFirst().split(separator: ",").first ?? ""
+                out.append(DiffLine(id: out.count, kind: .gap, text: start == "0" ? "Deleted" : "Line \(start)"))
+            } else if !started {
+                // The paths are in the heading. Binary files have no lines.
+                if line.hasPrefix("Binary files") { out.append(DiffLine(id: out.count, kind: .note, text: "A binary file, with no lines to show")) }
+                if line.hasPrefix("rename from ") { out.append(DiffLine(id: out.count, kind: .note, text: "Renamed from \(line.dropFirst(12))")) }
+            } else if let mark = line.first {
+                let kind: Kind = switch mark {
+                case "+": .added
+                case "-": .removed
+                case "\\": .note
+                default: .context
+                }
+                out.append(DiffLine(id: out.count, kind: kind, text: String(line.dropFirst())))
+            }
+        }
+        return out
+    }
+}
+
+private struct DiffLineView: View {
+    let line: DiffLine
+
+    var body: some View {
+        switch line.kind {
+        case .gap, .note:
+            Text(line.text)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .padding(.vertical, 4)
+        case .added: row("+", Palette.added, "Added")
+        case .removed: row("−", Palette.removed, "Removed")
+        case .context: row(" ", .primary, nil)
+        }
+    }
+
+    private func row(_ sign: String, _ color: Color, _ word: String?) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Text(sign).frame(width: 10)
+            Text(line.text).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .font(.system(.callout, design: .monospaced))
+        .foregroundStyle(color)
+        .background(word == nil ? Color.clear : color.opacity(0.08))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel([word, line.text.trimmingCharacters(in: .whitespaces)].compactMap { $0 }.joined(separator: ": "))
+    }
+}

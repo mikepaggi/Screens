@@ -1,0 +1,726 @@
+//! Reviewing uncommitted work screen by screen: how each screen looked at the
+//! last commit, next to how it looks now.
+//!
+//! The before side is the whole project as of that commit, with its own
+//! tokens, components and images, so a screen whose own file did not change
+//! still shows up when a token or component changed how it looks. Nothing
+//! here writes to the project or the repo.
+
+use crate::breakpoints::{screen_at, system_breakpoints};
+use crate::diff::{FieldChange, LayerChange, LayerState, ScreenDiff, all_layers, compare_with};
+use crate::git::{Change, ChangeState, Checkout, FileKind, GitError, Repo, Status};
+use crate::model::{Node, NodeType, Screen};
+use crate::project::{MANIFEST_FILE, Project, ProjectError};
+use crate::resolve::{ResolvedScreen, TextMeasurer, resolve_screen_at};
+use serde::Serialize;
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
+
+/// The project as of the last commit.
+pub struct Committed {
+    /// The commit's full hash, or `None` before the first commit.
+    pub commit: Option<String>,
+    /// `None` when the commit does not have the project.
+    project: Option<Result<Project, String>>,
+    checkout: Option<Checkout>,
+    /// Images looked for so far. They are written when a screen first needs
+    /// them, since a project can hold many.
+    images: RefCell<HashSet<String>>,
+}
+
+impl Committed {
+    /// Reads the project from the last commit. Keep the result until
+    /// [`Repo::head`] says there is another one.
+    pub fn load(repo: &Repo) -> Result<Committed, GitError> {
+        let mut committed = Committed {
+            commit: repo.head()?,
+            project: None,
+            checkout: None,
+            images: RefCell::default(),
+        };
+        let Some(commit) = &committed.commit else {
+            return Ok(committed);
+        };
+        let checkout = Checkout::new(repo, commit)?;
+        let mut paths = vec![MANIFEST_FILE.to_owned()];
+        checkout.write(&checkout.list(&paths)?)?;
+        let manifest = checkout.root().join(MANIFEST_FILE);
+        paths = ["tokens", "components", "screens"].map(String::from).into();
+        // Token files can be anywhere the manifest says.
+        if let Ok(text) = std::fs::read_to_string(manifest)
+            && let Ok(doc) = serde_json::from_str::<serde_json::Value>(&text)
+            && let Some(listed) = doc["tokens"].as_array()
+        {
+            paths.extend(listed.iter().filter_map(|t| t.as_str().map(str::to_owned)));
+        }
+        let mut files = checkout.list(&paths)?;
+        files.retain(|f| f.ends_with(".json"));
+        checkout.write(&files)?;
+        committed.project = match Project::open(checkout.root()) {
+            Ok(p) => Some(Ok(p.detached())),
+            Err(ProjectError::NoManifest(_)) => None,
+            Err(ProjectError::Invalid { message, .. }) => {
+                Some(Err(format!("{MANIFEST_FILE}: {message}")))
+            }
+            Err(e) => Some(Err(e.to_string())),
+        };
+        committed.checkout = Some(checkout);
+        Ok(committed)
+    }
+
+    /// The project, when the commit has one that can be read. Its `root` is a
+    /// temporary folder holding the files read so far.
+    pub fn project(&self) -> Option<&Project> {
+        self.project.as_ref()?.as_ref().ok()
+    }
+
+    /// Why the commit's project can't be read.
+    pub fn error(&self) -> Option<&str> {
+        self.project.as_ref()?.as_ref().err().map(String::as_str)
+    }
+
+    /// Makes the images a screen draws available under the project's `root`.
+    /// One git does not track (and does not call new) has no older version, so
+    /// the file there is now stands in for it.
+    fn fetch_images(&self, screen: &ResolvedScreen, now: &Project, changed: &HashSet<&str>) {
+        let (Some(checkout), Some(project)) = (&self.checkout, self.project()) else {
+            return;
+        };
+        for src in images(screen) {
+            if !self.images.borrow_mut().insert(src.to_owned()) {
+                continue;
+            }
+            // An image that can't be had is drawn as missing, as anywhere else.
+            let found = checkout.list(&[src.to_owned()]).unwrap_or_default();
+            let _ = checkout.write(&found);
+            let inside = src.split(['/', '\\']).all(|p| p != "..") && !src.starts_with('/');
+            if found.is_empty() && inside && !changed.contains(plain(src)) {
+                let to = project.root.join(src);
+                if let Some(dir) = to.parent() {
+                    let _ = std::fs::create_dir_all(dir);
+                }
+                let _ = std::fs::copy(now.root.join(src), to);
+            }
+        }
+    }
+}
+
+/// How a screen is different from the last commit.
+#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum ScreenState {
+    Added,
+    Deleted,
+    Renamed,
+    /// Its own file changed.
+    Modified,
+    /// Its own file did not change, but a token, component or image it uses
+    /// did, and it looks different for it.
+    Affected,
+}
+
+/// How many layers are different, at any breakpoint.
+#[derive(Serialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LayerCounts {
+    pub added: usize,
+    pub changed: usize,
+    pub removed: usize,
+}
+
+/// One screen to review.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ScreenChange {
+    /// The screen's file, relative to the project folder: where it is now, or
+    /// where it was when it is deleted.
+    pub path: String,
+    /// Where a renamed file was.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub old_path: Option<String>,
+    /// The screen's name, or its file's when the screen can't be read.
+    pub name: String,
+    pub state: ScreenState,
+    pub layers: LayerCounts,
+    /// False when the file changed but nothing in the design did, such as a
+    /// comment or a token with another name and the same value.
+    pub different: bool,
+    /// Changed files, other than its own, that can change how it looks.
+    pub causes: Vec<String>,
+}
+
+/// Whether a layout is in both versions, and if so whether it is the same.
+#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum LayoutState {
+    Added,
+    Removed,
+    Changed,
+    Same,
+}
+
+/// One of a screen's layouts: its base design or a breakpoint.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Layout {
+    /// `None` for the base design.
+    pub breakpoint: Option<String>,
+    pub min_width: Option<f64>,
+    pub state: LayoutState,
+}
+
+/// One side of a comparison.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Version {
+    pub width: f64,
+    pub height: f64,
+    /// Why this version can't be drawn. The size is then 0.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    /// Files this version needs that can't be read, so parts of the screen
+    /// may be drawn as missing.
+    pub unreadable: Vec<String>,
+}
+
+/// A screen before and after, at one breakpoint.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Comparison {
+    pub screen: ScreenChange,
+    /// Every layout either version has, narrowest first.
+    pub layouts: Vec<Layout>,
+    /// The layout compared, or `None` for the base design.
+    pub breakpoint: Option<String>,
+    /// `None` when there is no such version: a new screen or breakpoint has
+    /// no before, a deleted one no after.
+    pub before: Option<Version>,
+    pub after: Option<Version>,
+    /// See [`ScreenDiff`]. Both empty when either version can't be drawn.
+    pub fields: Vec<FieldChange>,
+    pub layers: Vec<LayerChange>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Which {
+    Before,
+    After,
+}
+
+#[derive(Debug, thiserror::Error, PartialEq)]
+pub enum ReviewError {
+    #[error("`{0}` is not a screen, now or in the last commit")]
+    NoScreen(String),
+    #[error("`{0}` has no such version or breakpoint")]
+    NoVersion(String),
+    #[error("{0}")]
+    Unreadable(String),
+}
+
+/// A screen file in one version of the project.
+#[derive(Clone, Debug)]
+struct File {
+    path: String,
+    /// The screen's id, or why the file can't be read.
+    screen: Result<String, String>,
+}
+
+/// The same screen in both versions.
+#[derive(Clone, Debug)]
+struct Pair {
+    before: Option<File>,
+    after: Option<File>,
+}
+
+impl Pair {
+    fn path(&self) -> &str {
+        let file = self.after.as_ref().or(self.before.as_ref());
+        file.map_or("", |f| f.path.as_str())
+    }
+
+    fn has(&self, path: &str) -> bool {
+        [&self.before, &self.after]
+            .into_iter()
+            .flatten()
+            .any(|f| f.path == path)
+    }
+}
+
+/// One layout of one version of a screen.
+enum Drawn {
+    /// This version does not have the screen, or the layout.
+    Absent,
+    Unreadable(String),
+    Screen(Box<ResolvedScreen>),
+}
+
+/// Compares the project with how it was at the last commit.
+pub struct Review<'a> {
+    before: &'a Committed,
+    after: &'a Project,
+    measurer: &'a dyn TextMeasurer,
+    changes: &'a [Change],
+    changed: HashSet<&'a str>,
+    pairs: Vec<Pair>,
+}
+
+impl<'a> Review<'a> {
+    /// `status` is the repo's, read along with `after`.
+    pub fn new(
+        repo: &Repo,
+        before: &'a Committed,
+        after: &'a Project,
+        status: &'a Status,
+        measurer: &'a dyn TextMeasurer,
+    ) -> Result<Review<'a>, GitError> {
+        let changed = status
+            .changes
+            .iter()
+            .flat_map(|c| [Some(c.path.as_str()), c.old_path.as_deref()])
+            .flatten()
+            .collect();
+        let mut review = Review {
+            before,
+            after,
+            measurer,
+            changes: &status.changes,
+            changed,
+            pairs: Vec::new(),
+        };
+        review.pairs = review.pair(repo)?;
+        Ok(review)
+    }
+
+    /// Every screen whose file changed or that looks different, in the
+    /// project's screen order, then deleted ones.
+    pub fn screens(&self) -> Vec<ScreenChange> {
+        // With only screen files changed, the rest can't look different.
+        let shared = self
+            .changes
+            .iter()
+            .any(|c| !matches!(c.kind, FileKind::Screen | FileKind::Template))
+            || [self.before.project(), Some(self.after)]
+                .into_iter()
+                .flatten()
+                // Git is asked about the project folder only.
+                .any(|p| p.manifest.tokens.iter().any(|t| t.contains("..")));
+        self.pairs
+            .iter()
+            .filter(|p| shared || self.own_file_changed(p))
+            .map(|p| self.summary(p).0)
+            .filter(|s| s.different || s.state != ScreenState::Affected)
+            .collect()
+    }
+
+    /// The screen with its file at `path`, now or at the last commit.
+    pub fn compare(&self, path: &str, breakpoint: Option<&str>) -> Result<Comparison, ReviewError> {
+        let pair = self.find(path)?;
+        let (screen, layouts) = self.summary(pair);
+        if !layouts
+            .iter()
+            .any(|l| l.breakpoint.as_deref() == breakpoint)
+        {
+            return Err(ReviewError::NoVersion(path.into()));
+        }
+        let (before, after) = self.draw(pair, breakpoint);
+        let diff = self.diff(pair, breakpoint, &before, &after);
+        Ok(Comparison {
+            screen,
+            layouts,
+            breakpoint: breakpoint.map(str::to_owned),
+            before: version(&before, self.before.project()),
+            after: version(&after, Some(self.after)),
+            fields: diff.fields,
+            layers: diff.layers,
+        })
+    }
+
+    /// One side of [`Review::compare`], to draw, with the folder its image
+    /// paths are relative to.
+    pub fn version(
+        &self,
+        path: &str,
+        breakpoint: Option<&str>,
+        which: Which,
+    ) -> Result<(ResolvedScreen, &std::path::Path), ReviewError> {
+        let (before, after) = self.draw(self.find(path)?, breakpoint);
+        let (drawn, project) = match which {
+            Which::Before => (before, self.before.project()),
+            Which::After => (after, Some(self.after)),
+        };
+        match (drawn, project) {
+            (Drawn::Screen(s), Some(p)) => Ok((*s, &p.root)),
+            (Drawn::Unreadable(e), _) => Err(ReviewError::Unreadable(e)),
+            _ => Err(ReviewError::NoVersion(path.into())),
+        }
+    }
+
+    fn find(&self, path: &str) -> Result<&Pair, ReviewError> {
+        // A file now at the path wins over one that was there before.
+        let now = |p: &&Pair| p.path() == path;
+        self.pairs
+            .iter()
+            .find(now)
+            .or_else(|| self.pairs.iter().find(|p| p.has(path)))
+            .ok_or_else(|| ReviewError::NoScreen(path.into()))
+    }
+
+    /// Finds each screen's file in both versions: by git's renames, then
+    /// path, then screen id, then by how alike the files are.
+    fn pair(&self, repo: &Repo) -> Result<Vec<Pair>, GitError> {
+        let mut before = match &self.before.project {
+            None => Vec::new(),
+            Some(Ok(p)) => files(p),
+            // With no project to read, only a changed file is known to have
+            // been there.
+            Some(Err(e)) => self
+                .changes
+                .iter()
+                .filter(|c| c.kind == FileKind::Screen && c.state != ChangeState::Added)
+                .map(|c| File {
+                    path: c.old_path.as_ref().unwrap_or(&c.path).clone(),
+                    screen: Err(e.clone()),
+                })
+                .collect(),
+        };
+        let mut pairs: Vec<Pair> = files(self.after)
+            .into_iter()
+            .map(|f| Pair {
+                before: None,
+                after: Some(f),
+            })
+            .collect();
+        link(&mut pairs, &mut before, |b, a| {
+            self.changes
+                .iter()
+                .any(|c| c.path == a.path && c.old_path.as_ref() == Some(&b.path))
+        });
+        link(&mut pairs, &mut before, |b, a| b.path == a.path);
+        link(&mut pairs, &mut before, |b, a| {
+            b.screen.is_ok() && b.screen == a.screen
+        });
+        if let Some(Ok(old)) = &self.before.project
+            && !before.is_empty()
+            && pairs.iter().any(|p| p.before.is_none())
+        {
+            let dir = |p: &Project| p.root.join("screens");
+            let renames = repo.renames(&dir(old), &dir(self.after))?;
+            let name = |f: &File| f.path.rsplit('/').next().map(str::to_owned);
+            link(&mut pairs, &mut before, |b, a| {
+                renames
+                    .iter()
+                    .any(|(o, n)| name(b).as_ref() == Some(o) && name(a).as_ref() == Some(n))
+            });
+        }
+        pairs.extend(before.into_iter().map(|f| Pair {
+            before: Some(f),
+            after: None,
+        }));
+        Ok(pairs)
+    }
+
+    fn own_file_changed(&self, pair: &Pair) -> bool {
+        self.changed.iter().any(|c| pair.has(c))
+    }
+
+    fn summary(&self, pair: &Pair) -> (ScreenChange, Vec<Layout>) {
+        let mut layouts = Vec::new();
+        let mut seen: BTreeMap<String, LayerState> = BTreeMap::new();
+        let mut causes = BTreeSet::new();
+        let mut unreadable = false;
+        for (breakpoint, min_width) in self.breakpoints(pair) {
+            let (before, after) = self.draw(pair, breakpoint.as_deref());
+            let diff = self.diff(pair, breakpoint.as_deref(), &before, &after);
+            let state = match (&before, &after) {
+                (Drawn::Absent, _) => LayoutState::Added,
+                (_, Drawn::Absent) => LayoutState::Removed,
+                (Drawn::Screen(_), Drawn::Screen(_)) if diff.is_empty() => LayoutState::Same,
+                _ => LayoutState::Changed,
+            };
+            unreadable |= [&before, &after]
+                .iter()
+                .any(|d| matches!(d, Drawn::Unreadable(_)));
+            for drawn in [&before, &after] {
+                if let Drawn::Screen(s) = drawn {
+                    self.add_causes(s, &mut causes);
+                }
+            }
+            for layer in diff.layers {
+                seen.entry(layer.id).or_insert(layer.state);
+            }
+            layouts.push(Layout {
+                breakpoint,
+                min_width,
+                state,
+            });
+        }
+        let count = |state| seen.values().filter(|s| **s == state).count();
+        let state = match (&pair.before, &pair.after) {
+            (None, _) => ScreenState::Added,
+            (_, None) => ScreenState::Deleted,
+            (Some(b), Some(a)) if b.path != a.path => ScreenState::Renamed,
+            _ if self.own_file_changed(pair) => ScreenState::Modified,
+            _ => ScreenState::Affected,
+        };
+        let old_path = pair.before.as_ref().map(|f| f.path.clone());
+        let change = ScreenChange {
+            path: pair.path().to_owned(),
+            old_path: old_path.filter(|p| p != pair.path()),
+            name: self.name(pair),
+            state,
+            layers: LayerCounts {
+                added: count(LayerState::Added),
+                changed: count(LayerState::Changed),
+                removed: count(LayerState::Removed),
+            },
+            different: unreadable || layouts.iter().any(|l| l.state != LayoutState::Same),
+            causes: causes.into_iter().collect(),
+        };
+        (change, layouts)
+    }
+
+    fn name(&self, pair: &Pair) -> String {
+        let name = |file: &Option<File>, project: Option<&Project>| {
+            let id = file.as_ref()?.screen.as_ref().ok()?;
+            Some(project?.screen(id)?.doc.name.clone())
+        };
+        name(&pair.after, Some(self.after))
+            .or_else(|| name(&pair.before, self.before.project()))
+            .unwrap_or_else(|| {
+                let file = pair.path().rsplit('/').next().unwrap_or_default();
+                file.trim_end_matches(".json").to_owned()
+            })
+    }
+
+    /// The base design, then every breakpoint either version uses, narrowest
+    /// first.
+    fn breakpoints(&self, pair: &Pair) -> Vec<(Option<String>, Option<f64>)> {
+        let mut used: Vec<(Option<String>, Option<f64>)> = Vec::new();
+        let sides = [
+            (&pair.after, Some(self.after)),
+            (&pair.before, self.before.project()),
+        ];
+        for (file, project) in sides {
+            let Some((screen, project)) = document(file, project) else {
+                continue;
+            };
+            let (system, _) = system_breakpoints(project);
+            for name in screen.breakpoints.keys() {
+                if !used.iter().any(|(n, _)| n.as_ref() == Some(name)) {
+                    let min = system.iter().find(|b| b.name == *name).map(|b| b.min_width);
+                    used.push((Some(name.clone()), min));
+                }
+            }
+        }
+        let width = |b: &(Option<String>, Option<f64>)| b.1.unwrap_or(f64::INFINITY);
+        used.sort_by(|a, b| width(a).total_cmp(&width(b)));
+        used.insert(0, (None, None));
+        used
+    }
+
+    fn draw(&self, pair: &Pair, breakpoint: Option<&str>) -> (Drawn, Drawn) {
+        let before = self.draw_side(&pair.before, self.before.project(), breakpoint);
+        if let Drawn::Screen(s) = &before {
+            self.before.fetch_images(s, self.after, &self.changed);
+        }
+        let after = self.draw_side(&pair.after, Some(self.after), breakpoint);
+        (before, after)
+    }
+
+    fn draw_side(
+        &self,
+        file: &Option<File>,
+        project: Option<&Project>,
+        breakpoint: Option<&str>,
+    ) -> Drawn {
+        let id = match file.as_ref().map(|f| &f.screen) {
+            None => return Drawn::Absent,
+            Some(Err(e)) => return Drawn::Unreadable(e.clone()),
+            Some(Ok(id)) => id,
+        };
+        let Some((screen, project)) = document(file, project) else {
+            return Drawn::Absent;
+        };
+        if breakpoint.is_some_and(|b| !screen.breakpoints.contains_key(b)) {
+            return Drawn::Absent;
+        }
+        match resolve_screen_at(project, id, breakpoint, self.measurer) {
+            Ok((resolved, _)) => Drawn::Screen(Box::new(resolved)),
+            Err(e) => Drawn::Unreadable(e.to_string()),
+        }
+    }
+
+    fn diff(
+        &self,
+        pair: &Pair,
+        breakpoint: Option<&str>,
+        before: &Drawn,
+        after: &Drawn,
+    ) -> ScreenDiff {
+        let mut diff = match (before, after) {
+            (Drawn::Screen(b), Drawn::Screen(a)) => {
+                compare_with(b, a, &|src| self.changed.contains(plain(src)))
+            }
+            (Drawn::Absent, Drawn::Screen(a)) => return all_layers(a, LayerState::Added),
+            (Drawn::Screen(b), Drawn::Absent) => return all_layers(b, LayerState::Removed),
+            _ => return ScreenDiff::default(),
+        };
+        // A layer that is not drawn in one version may be hidden there
+        // instead of gone.
+        let sides = [
+            (LayerState::Added, &pair.before, self.before.project()),
+            (LayerState::Removed, &pair.after, Some(self.after)),
+        ];
+        for (state, file, project) in sides {
+            if !diff.layers.iter().any(|l| l.state == state) {
+                continue;
+            }
+            let Some((screen, project)) = document(file, project) else {
+                continue;
+            };
+            let Ok((at, _)) = screen_at(project, &screen.id, breakpoint) else {
+                continue;
+            };
+            for layer in diff.layers.iter_mut().filter(|l| l.state == state) {
+                layer.hidden = has_node(&at.screen.children, &layer.id);
+            }
+        }
+        diff
+    }
+
+    /// Changed files that can change how a screen looks, beside its own.
+    fn add_causes(&self, screen: &ResolvedScreen, causes: &mut BTreeSet<String>) {
+        let manifests = [self.before.project(), Some(self.after)].map(|p| p.map(|p| &p.manifest));
+        let mut add = |path: &str| {
+            if self.changed.contains(path) {
+                // A renamed file goes by its name now.
+                let now = self
+                    .changes
+                    .iter()
+                    .find(|c| c.old_path.as_deref() == Some(path));
+                causes.insert(now.map_or(path, |c| &c.path).to_owned());
+            }
+        };
+        for change in self.changes {
+            let listed = manifests
+                .iter()
+                .flatten()
+                .any(|m| m.tokens.contains(&change.path));
+            if listed || (change.kind == FileKind::Tokens && change.path.ends_with(".json")) {
+                add(&change.path);
+            }
+        }
+        if let [Some(b), Some(a)] = manifests
+            && (&b.tokens, &b.breakpoints) != (&a.tokens, &a.breakpoints)
+        {
+            add(MANIFEST_FILE);
+        }
+        for (node, _) in screen.walk() {
+            if let Some(id) = &node.component {
+                for project in [self.before.project(), Some(self.after)]
+                    .into_iter()
+                    .flatten()
+                {
+                    if let Some(c) = project.components.get(id) {
+                        add(&c.path);
+                    }
+                }
+                // One that can't be read has only its file name to go by.
+                add(&format!("components/{id}.json"));
+            }
+        }
+        for src in images(screen) {
+            add(plain(src));
+        }
+    }
+}
+
+/// A project's screen files in screen order, then the ones it can't read.
+fn files(project: &Project) -> Vec<File> {
+    let mut files: Vec<File> = project
+        .ordered_screens()
+        .into_iter()
+        .map(|s| File {
+            path: s.path.clone(),
+            screen: Ok(s.doc.id.clone()),
+        })
+        .collect();
+    for d in &project.load_diagnostics {
+        if let Some(path) = &d.file
+            && path.starts_with("screens/")
+            && matches!(d.code.as_str(), "parse" | "duplicate-id")
+        {
+            files.push(File {
+                path: path.clone(),
+                screen: Err(d.message.clone()),
+            });
+        }
+    }
+    files
+}
+
+fn document<'p>(
+    file: &Option<File>,
+    project: Option<&'p Project>,
+) -> Option<(&'p Screen, &'p Project)> {
+    let id = file.as_ref()?.screen.as_ref().ok()?;
+    Some((&project?.screen(id)?.doc, project?))
+}
+
+fn version(drawn: &Drawn, project: Option<&Project>) -> Option<Version> {
+    // Screens and templates can't affect another screen.
+    let unreadable = project
+        .map(|p| p.load_diagnostics.iter())
+        .into_iter()
+        .flatten()
+        .filter(|d| matches!(d.code.as_str(), "parse" | "token-file"))
+        .filter_map(|d| d.file.clone())
+        .filter(|f| !f.starts_with("screens/") && !f.starts_with("templates/"))
+        .collect();
+    match drawn {
+        Drawn::Absent => None,
+        Drawn::Unreadable(error) => Some(Version {
+            width: 0.0,
+            height: 0.0,
+            error: Some(error.clone()),
+            unreadable: Vec::new(),
+        }),
+        Drawn::Screen(s) => Some(Version {
+            width: s.width,
+            height: s.height,
+            error: None,
+            unreadable,
+        }),
+    }
+}
+
+fn images(screen: &ResolvedScreen) -> Vec<&str> {
+    screen
+        .walk()
+        .into_iter()
+        .filter(|(n, _)| n.kind == NodeType::Image)
+        .filter_map(|(n, _)| n.src.as_deref())
+        .collect()
+}
+
+fn has_node(nodes: &[Node], id: &str) -> bool {
+    nodes
+        .iter()
+        .any(|n| n.id == id || has_node(&n.children, id))
+}
+
+/// Gives each screen without a before side the first file that `same` says
+/// is its older version, taking it out of `before`.
+fn link(pairs: &mut [Pair], before: &mut Vec<File>, same: impl Fn(&File, &File) -> bool) {
+    for pair in pairs.iter_mut().filter(|p| p.before.is_none()) {
+        if let Some(after) = &pair.after
+            && let Some(i) = before.iter().position(|b| same(b, after))
+        {
+            pair.before = Some(before.remove(i));
+        }
+    }
+}
+
+/// An image path as git writes it.
+fn plain(src: &str) -> &str {
+    src.strip_prefix("./").unwrap_or(src)
+}

@@ -1090,4 +1090,108 @@ mod tests {
         assert_eq!(remote("undo")["ok"], false);
         unsafe { screens_close(h) };
     }
+
+    /// Comparing with the last commit shows the screens a token change
+    /// affects, draws both versions, and leaves files and undo alone.
+    #[test]
+    fn git_compare_screens_with_the_last_commit() {
+        use serde_json::json;
+        let dir = starter_copy();
+        let git = |args: &[&str]| {
+            let mut git = std::process::Command::new("git");
+            let ok = git.arg("-C").arg(dir.path()).args(args).status();
+            assert!(ok.unwrap().success(), "git {args:?}");
+        };
+        git(&["init", "--quiet", "--initial-branch=main"]);
+        git(&["config", "user.name", "Test"]);
+        git(&["config", "user.email", "test@example.com"]);
+        git(&["config", "commit.gpgsign", "false"]);
+        let h = open(dir.path());
+        let r = call(h, json!({ "cmd": "git_screens" }));
+        assert_eq!(r["commit"], json!(null), "{r}");
+        assert_eq!(r["screens"][0]["state"], "added");
+        call(h, json!({ "cmd": "git_commit", "message": "Start" }));
+        let r = call(h, json!({ "cmd": "git_screens" }));
+        assert_eq!(r["screens"], json!([]), "{r}");
+        assert_eq!(r["commit"].as_str().unwrap().len(), 7);
+
+        let r = call(
+            h,
+            json!({ "cmd": "set", "screen": "home", "node": "title", "field": "text", "value": "Hello" }),
+        );
+        assert_eq!(r["ok"], true, "{r}");
+        let home = std::fs::read(dir.path().join("screens/home.json")).unwrap();
+        // A preview on the canvas is not part of the review, and survives it.
+        call(
+            h,
+            json!({ "cmd": "preview", "screen": "home", "node": "title", "field": "text", "value": "Draft" }),
+        );
+        let r = call(h, json!({ "cmd": "git_screens" }));
+        assert_eq!(r["screens"].as_array().unwrap().len(), 1, "{r}");
+        assert_eq!(r["screens"][0]["path"], "screens/home.json");
+        assert_eq!(r["screens"][0]["state"], "modified");
+
+        let compare = |bp: serde_json::Value| {
+            let path = "screens/home.json";
+            call(
+                h,
+                json!({ "cmd": "git_compare", "path": path, "breakpoint": bp }),
+            )
+        };
+        let r = compare(json!("md"));
+        assert_eq!(r["layouts"].as_array().unwrap().len(), 3, "{r}");
+        assert_eq!(r["before"]["width"], 768.0);
+        assert_eq!(r["layers"][0]["id"], "title");
+        let text = &r["layers"][0]["fields"][0];
+        assert_eq!(
+            *text,
+            json!({ "field": "text", "before": "Welcome back", "after": "Hello" })
+        );
+
+        let render = |version: &str| {
+            call(
+                h,
+                json!({ "cmd": "git_render", "path": "screens/home.json", "version": version, "scale": 0.5 }),
+            )
+        };
+        let (before, after) = (render("before"), render("after"));
+        assert!(before["png"].as_str().unwrap().starts_with("iVBOR"));
+        assert_ne!(before["png"], after["png"]);
+        assert_eq!(render("later")["ok"], false);
+
+        // Nothing was written, the preview is still up, and undo steps back
+        // through the edit alone.
+        assert_eq!(
+            std::fs::read(dir.path().join("screens/home.json")).unwrap(),
+            home
+        );
+        let title = |h| {
+            call(h, json!({ "cmd": "screen", "screen": "home" }))["readingOrder"][0]["name"].clone()
+        };
+        assert_eq!(title(h), "Draft");
+        assert_eq!(call(h, json!({ "cmd": "undo" }))["outside"], false);
+        assert_eq!(title(h), "Welcome back");
+        assert_eq!(
+            call(h, json!({ "cmd": "undo" }))["error"],
+            "nothing to undo"
+        );
+        assert_eq!(
+            call(h, json!({ "cmd": "git_screens" }))["screens"],
+            json!([])
+        );
+
+        // A token every screen uses.
+        let tokens = dir.path().join("tokens/base.tokens.json");
+        let text = std::fs::read_to_string(&tokens).unwrap();
+        std::fs::write(&tokens, text.replace("0.0941", "0.5")).unwrap();
+        call(h, json!({ "cmd": "reload_if_changed" }));
+        let r = call(h, json!({ "cmd": "git_screens" }));
+        assert_eq!(r["screens"].as_array().unwrap().len(), 3, "{r}");
+        assert_eq!(r["screens"][0]["state"], "affected");
+        assert_eq!(
+            r["screens"][0]["causes"],
+            json!(["tokens/base.tokens.json"])
+        );
+        unsafe { screens_close(h) };
+    }
 }

@@ -75,6 +75,10 @@ struct ContentView: View {
                 .help(showInspector ? "Hide Inspector" : "Show Inspector")
             }
         }
+        // Back to the popover after a look, to commit or look at the next one.
+        .sheet(item: $model.comparing, onDismiss: { model.showingGit = true }) { target in
+            CompareSheet(model: model, path: target.path)
+        }
         .sheet(isPresented: $model.creatingScreen) { NewScreenSheet(model: model) }
         .sheet(item: Binding(get: { model.componentizing.map(RenameTarget.init) }, set: { model.componentizing = $0?.id })) { target in
             CreateComponentSheet(model: model, id: target.id)
