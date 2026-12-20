@@ -25,11 +25,11 @@ references:
 ## Ways to help
 
 - **Report a bug or ask for a feature** with the
-  [issue forms](https://github.com/mikepaggi/screens/issues/new/choose).
+  [issue forms](https://github.com/mikepaggi/Screens/issues/new/choose).
   Search the open issues first.
 - **Pick up an issue.** Comment on it to say you are taking it, so two people
   don't do the same work. Issues labelled
-  [good first issue](https://github.com/mikepaggi/screens/labels/good%20first%20issue)
+  [good first issue](https://github.com/mikepaggi/Screens/labels/good%20first%20issue)
   are the best start.
 - **Improve the docs.** Fixes to the spec, the references and these guides are
   always welcome.
