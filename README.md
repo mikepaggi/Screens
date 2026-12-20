@@ -1,8 +1,18 @@
-# Screens
+<p align="center">
+  <img src="docs/design/app-icon-preview.png" width="160" height="160" alt="Screens app icon">
+</p>
 
-A local, canvas-first design tool built around an open, git-friendly file
-format. People design on the canvas; agents work through a CLI and an MCP
-server; both go through the same Rust core, which enforces the design system
+<h1 align="center">Screens</h1>
+
+<p align="center">A local, canvas-first design tool for people and agents, with an open, git-friendly file format.</p>
+
+<p align="center">
+  <a href="https://github.com/mikepaggi/Screens/actions/workflows/ci.yml?query=branch%3Amain"><img src="https://github.com/mikepaggi/Screens/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI build status"></a>
+  <a href="Cargo.toml"><img src="https://img.shields.io/badge/dynamic/toml?url=https%3A%2F%2Fraw.githubusercontent.com%2Fmikepaggi%2FScreens%2Fmain%2FCargo.toml&amp;query=%24.workspace.package.version&amp;prefix=v&amp;label=version&amp;color=blue" alt="Current version"></a>
+  <a href="docs/building.md"><img src="https://img.shields.io/badge/macOS-26%2B-blue" alt="Mac app needs macOS 26 or newer"></a>
+</p>
+
+People design on the canvas; agents work through a CLI and an MCP server; both go through the same Rust core, which enforces the design system
 and accessibility rules.
 
 This repository holds format v0.2, the core library, the CLI, the first Mac

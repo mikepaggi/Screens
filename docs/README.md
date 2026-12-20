@@ -1,4 +1,8 @@
-# Screens docs
+<p align="center">
+  <img src="design/app-icon-preview.png" width="128" height="128" alt="Screens app icon">
+</p>
+
+<h1 align="center">Screens docs</h1>
 
 - [Building and testing](building.md): setup on macOS, Linux and Windows.
 - [Architecture](architecture.md): how the core, renderer, C interface, MCP
