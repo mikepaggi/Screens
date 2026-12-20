@@ -18,7 +18,7 @@ enum Tool: Hashable {
 }
 
 enum InspectorTab: String, CaseIterable, Identifiable {
-    case design = "Design", accessibility = "Accessibility", checks = "Checks", comments = "Comments"
+    case design = "Design", accessibility = "Accessibility", checks = "Checks"
     var id: Self { self }
 }
 
@@ -127,6 +127,8 @@ final class DocumentModel: ObservableObject {
     @Published private(set) var tokens: [TokenInfo] = []
     @Published var inspectorTab = InspectorTab.design
     @Published var tool = Tool.select
+    /// Whether the toolbar's comments popover is open.
+    @Published var showingComments = false
     /// A comment whose thread should open over its pin on the canvas.
     @Published var threadRequest: String?
     /// A layer to start a new comment on, from Add Comment in a menu. The

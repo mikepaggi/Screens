@@ -47,6 +47,9 @@ struct ScreensApp: App {
                 }
                 .keyboardShortcut("c", modifiers: [.command, .option])
                 .disabled(model.reply == nil)
+                Button("Show Comments") { model.showingComments = true }
+                    .keyboardShortcut("c", modifiers: [.command, .shift])
+                    .disabled(model.reply == nil)
                 Button("Show Changes") { model.showingGit = true }
                     .keyboardShortcut("g", modifiers: [.command, .option])
                     .disabled(model.core == nil)
