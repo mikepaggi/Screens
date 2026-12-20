@@ -3,6 +3,7 @@
 //! Strings in and out are UTF-8 and NUL-terminated. Every string returned must
 //! be released with `screens_string_free`.
 
+pub mod app_state;
 mod commands;
 
 pub use commands::Session;

@@ -4,6 +4,8 @@ struct ContentView: View {
     @ObservedObject var model: DocumentModel
     let canvas: CanvasRef
     @AppStorage("showInspector") private var showInspector = true
+    /// True while this is the key window, so agents read the window in use.
+    @Environment(\.appearsActive) private var appearsActive
 
     private var subtitle: String {
         guard let name = model.reply?.screen.name else { return "" }
@@ -42,6 +44,9 @@ struct ContentView: View {
                 Inspector(model: model)
                     .inspectorColumnWidth(min: 320, ideal: 320, max: 440)
             }
+        }
+        .onChange(of: appearsActive, initial: true) { _, active in
+            if active { model.publishState(active: true) }
         }
         // The check status lives on the Checks tab now, so say when it changes.
         .onChange(of: model.checksSummary) { old, new in

@@ -13,6 +13,7 @@ path = "src/main.rs"
 screens-core = { path = "../screens-core" }
 screens-render = { path = "../screens-render" }
 screens-mcp = { path = "../screens-mcp" }
+screens-ffi = { path = "../screens-ffi" }
 clap = { version = "4", features = ["derive"] }
 serde.workspace = true
 serde_json.workspace = true
