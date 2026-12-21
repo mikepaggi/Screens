@@ -27,7 +27,10 @@ struct Spacing: Decodable {
         case .bottom: padding.bottom
         case .left: padding.left
         case .padding:
-            SpacingField.sides.allSatisfy { value($0) == padding.top } ? padding.top : nil
+            // Compared one by one: calling this function in a loop over the sides
+            // hangs the optimizer in Swift 6.3 (Xcode 26.6, which CI uses).
+            padding.top == padding.right && padding.top == padding.bottom && padding.top == padding.left
+                ? padding.top : nil
         }
     }
 }
