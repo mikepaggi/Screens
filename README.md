@@ -69,8 +69,10 @@ apps/mac/build.sh run                       # opens the starter project
 apps/mac/build.sh run path/to/my.screens
 ```
 
-- Tools: Select (V), Frame (F), Text (T), Pen (P), Pencil (Shift-P) and Component. Click or drag on the
-  canvas to place a layer, or press Return to place it without a pointer.
+- Tools: Select (V), Frame (F), Pen (P), Pencil (Shift-P), Text (T) and Comment (C), as icons in the
+  tool bar; point at one for its name and shortcut. Components are in Layer >
+  Component Tool. Click or drag on the canvas to place a layer, or press Return
+  to place it without a pointer.
   New layers start with tokens from the design system.
 - Vectors: the Pen and Pencil share a button in the tool bar, which shows the
   last one used; the arrow beside it switches. With the Pen, click for corners
