@@ -57,6 +57,13 @@ final class CanvasNSView: NSView {
     /// The sibling index the dragged layer would land at, shown by `dropLayer`.
     private var reorderTarget: Int?
     private let dropLayer = CAShapeLayer()
+    /// The selected auto layout frame's gap and padding, to drag.
+    private let spacingLayer = SpacingOverlay()
+    private var spacingHandles: [SpacingHandle] = []
+    private var spacingDrag: SpacingDrag?
+    /// The spacing handle under the pointer, and the frame it is for.
+    private var spacingHover: (node: String, field: SpacingField, index: Int)?
+    private var spacingElements: [SpacingField: SpacingElement] = [:]
     /// Layers just changed outside the app.
     private let outsideLayer = OutsideOutlines()
     /// The text layer being edited in place, if any.
@@ -85,6 +92,7 @@ final class CanvasNSView: NSView {
             layer?.addSublayer(l)
         }
         hoverLayer.lineDashPattern = [4, 3]
+        layer?.addSublayer(spacingLayer)
         dropLayer.fillColor = nil
         dropLayer.lineCap = .round
         layer?.addSublayer(dropLayer)
@@ -274,11 +282,89 @@ final class CanvasNSView: NSView {
         } else {
             selectionLayer.path = nil
         }
+        updateSpacing()
         updateLabels()
         updateCommentPins()
         updateOutside()
         positionTextEditor()
         CATransaction.commit()
+    }
+
+    /// Shows the handles for the selected frame's gap and padding, unless a
+    /// layer is being dragged or another tool is in use.
+    private func updateSpacing() {
+        spacingHandles = []
+        if let model, model.tool == .select, dragDelta == .zero, textEditor == nil,
+           let node = model.selectedNode, let spacing = model.selectedSpacing() {
+            // Another frame was selected without the pointer moving.
+            if spacingHover?.node != node.id { spacingHover = nil }
+            spacingHandles = SpacingHandle.all(for: spacing, frame: viewRect(node.rect.cgRect), zoom: zoom, viewRect: viewRect)
+            let at = spacingDrag.map { ($0.handle.field, $0.handle.index) } ?? spacingHover.map { ($0.field, $0.index) }
+            let active = spacingHandles.first { h in at.map { $0 == (h.field, h.index) } ?? false }
+            let field = spacingDrag?.field ?? active?.field
+            var text: String?
+            if let field {
+                let step = spacingDrag?.step
+                let token = step != nil ? step?.token : model.spacingToken(field, on: node.id)
+                let value = step?.value ?? spacing.value(field) ?? 0
+                text = [field.title, token, "\(formatted(value)) pt"].compactMap { $0 }.joined(separator: " · ")
+            }
+            effectiveAppearance.performAsCurrentDrawingAppearance {
+                spacingLayer.update(spacingHandles, active: active,
+                                    fields: field == .padding ? Set(SpacingField.sides) : Set([field].compactMap { $0 }),
+                                    text: text, within: clearRect, scale: window?.backingScaleFactor ?? 2)
+            }
+        } else {
+            spacingHover = nil
+            spacingLayer.isHidden = true
+        }
+    }
+
+    private func spacingHandle(at p: CGPoint) -> SpacingHandle? {
+        // Targets can overlap in a small frame: the closest grip wins.
+        spacingHandles.filter { $0.target.contains(p) }
+            .min { hypot($0.grip.midX - p.x, $0.grip.midY - p.y) < hypot($1.grip.midX - p.x, $1.grip.midY - p.y) }
+    }
+
+    /// Follows a dragged handle to the nearest token. Holding Option changes
+    /// all four sides of the padding.
+    private func dragSpacing(to p: CGPoint, allSides: Bool) {
+        guard let model, var drag = spacingDrag else { return }
+        let handle = drag.handle
+        let distance = handle.horizontal ? p.x - drag.start.x : p.y - drag.start.y
+        // A few points of slack so a click never changes anything.
+        guard drag.field != nil || abs(distance) > 3, let from = drag.before.value(handle.field) else { return }
+        let field = allSides && handle.field.isPadding ? .padding : handle.field
+        let raw = max(from + distance * handle.sign / zoom, 0)
+        guard let step = model.spacingStep(field, from: raw) else { return }
+        let moved = drag.field != field || drag.step?.value != step.value
+        drag.field = field
+        drag.step = step
+        spacingDrag = drag
+        if moved {
+            if drag.changes { model.preview(field.path, model.stored(step), on: drag.node) } else { model.endPreview() }
+        }
+        handle.cursor.set()
+        updateOverlay()
+    }
+
+    private func endSpacingDrag(save: Bool) {
+        guard let model, let drag = spacingDrag else { return }
+        spacingDrag = nil
+        if save, drag.changes, let field = drag.field, let step = drag.step {
+            model.setSpacing(field, to: step, on: drag.node)
+        } else if drag.field != nil {
+            model.endPreview()
+        }
+        updateOverlay()
+    }
+
+    private func hoverSpacing(at p: CGPoint?) {
+        let handle = p.flatMap(spacingHandle), node = model?.selection
+        guard handle?.field != spacingHover?.field || handle?.index != spacingHover?.index else { return }
+        spacingHover = handle.flatMap { h in node.map { ($0, h.field, h.index) } }
+        window?.invalidateCursorRects(for: self)
+        updateOverlay()
     }
 
     /// Outlines what was changed outside the app, on every frame shown.
@@ -350,6 +436,11 @@ final class CanvasNSView: NSView {
             openThread(pin.id)
             return
         }
+        if event.clickCount == 1, let model, let node = model.selection, let handle = spacingHandle(at: p),
+           let before = model.selectedSpacing() {
+            spacingDrag = SpacingDrag(node: node, handle: handle, start: p, before: before)
+            return
+        }
         guard activateFrame(at: p) else {
             model?.selection = nil
             updateOverlay()
@@ -381,6 +472,10 @@ final class CanvasNSView: NSView {
             return
         }
         let p = convert(event.locationInWindow, from: nil)
+        if spacingDrag != nil {
+            dragSpacing(to: p, allSides: event.modifierFlags.contains(.option))
+            return
+        }
         if let start = reorderStart {
             // A few points of slack so a click never reorders.
             guard reorderTarget != nil || hypot(p.x - start.x, p.y - start.y) > 4,
@@ -444,7 +539,10 @@ final class CanvasNSView: NSView {
     private var toolCursor: NSCursor {
         switch model?.tool {
         case .comment?: Self.commentCursor
-        case .select?, nil: .arrow
+        case .select?, nil:
+            spacingDrag?.handle.cursor
+                ?? spacingHandles.first { $0.field == spacingHover?.field && $0.index == spacingHover?.index }?.cursor
+                ?? .arrow
         default: .crosshair
         }
     }
@@ -456,7 +554,7 @@ final class CanvasNSView: NSView {
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(NSTrackingArea(rect: .zero, options: [.cursorUpdate, .mouseMoved, .activeInKeyWindow, .inVisibleRect],
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.cursorUpdate, .mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
                                        owner: self, userInfo: nil))
     }
 
@@ -464,8 +562,11 @@ final class CanvasNSView: NSView {
 
     override func mouseMoved(with event: NSEvent) {
         super.mouseMoved(with: event)
+        hoverSpacing(at: convert(event.locationInWindow, from: nil))
         toolCursor.set()
     }
+
+    override func mouseExited(with event: NSEvent) { hoverSpacing(at: nil) }
 
     /// Shows the new tool's pointer at once, without waiting for it to move.
     func refreshCursor() {
@@ -502,6 +603,15 @@ final class CanvasNSView: NSView {
     }()
 
     override func mouseUp(with event: NSEvent) {
+        if let drag = spacingDrag {
+            endSpacingDrag(save: true)
+            // A click on a handle picks the layer there, as anywhere else.
+            if drag.field == nil {
+                model?.select(at: localPoint(drag.start))
+                updateOverlay()
+            }
+            return
+        }
         if let start = drawStart, model?.tool == .comment {
             drawStart = nil
             let end = convert(event.locationInWindow, from: nil)
@@ -713,6 +823,7 @@ final class CanvasNSView: NSView {
         case .backTab?: model?.selectNext(backwards: true)
         default:
             switch event.keyCode {
+            case 53 where spacingDrag != nil: endSpacingDrag(save: false)
             case 53: // Escape leaves the tool first, then the selection
                 drawStart = nil
                 hoverLayer.path = nil
@@ -779,6 +890,30 @@ final class CanvasNSView: NSView {
             let inWindow = convert(viewRect(node.rect.cgRect), to: nil)
             el.setAccessibilityFrame(window.convertToScreen(inWindow))
             el.setAccessibilityIdentifier(entry.node)
+            return el
+        }
+        a11yElements += spacingAccessibility(in: window)
+    }
+
+    /// The selected frame's gap and padding as sliders, after its layers.
+    private func spacingAccessibility(in window: NSWindow) -> [NSAccessibilityElement] {
+        guard let model, let id = model.selection, let node = model.selectedNode,
+              let spacing = model.selectedSpacing(), !spacingHandles.isEmpty else {
+            spacingElements = [:]
+            return []
+        }
+        // The gaps change together, so they are one slider.
+        return spacingHandles.filter { $0.index == 0 }.map { handle in
+            let field = handle.field
+            let el = spacingElements[field] ?? SpacingElement()
+            spacingElements[field] = el
+            el.step = { [weak model] up in model?.stepSpacing(field, up: up) }
+            el.setAccessibilityParent(self)
+            el.setAccessibilityEnabled(true)
+            el.setAccessibilityRole(.slider)
+            el.setAccessibilityLabel("\(field.title), \(node.displayName)")
+            el.setAccessibilityValue(spacingDescription(model.spacingToken(field, on: id), spacing.value(field) ?? 0))
+            el.setAccessibilityFrame(window.convertToScreen(convert(handle.target, to: nil)))
             return el
         }
     }

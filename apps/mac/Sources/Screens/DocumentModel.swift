@@ -107,7 +107,9 @@ final class DocumentModel: ObservableObject {
     var viewModesKey: String?
     private var appearanceWatch: NSKeyValueObservation?
     /// The modes `tokens` has the values of.
-    private var tokenModes: [String: String] = [:]
+    private(set) var tokenModes: [String: String] = [:]
+    /// The spacing last read for the canvas's handles, and what it was read for.
+    var spacingCache: (node: String, revision: Int, spacing: Spacing?)?
     /// The frames shown when `showAll` is on, in document points.
     @Published private(set) var board: [BoardFrame] = []
 

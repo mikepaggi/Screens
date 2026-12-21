@@ -4,7 +4,7 @@
 use screens_core::Project;
 use screens_core::edit;
 use screens_core::model::{Direction, NumValue};
-use screens_core::resolve::{Rect, ResolvedNode, resolve_screen};
+use screens_core::resolve::{Rect, ResolvedNode, Spacing, resolve_screen};
 use screens_core::validate::validate_screen;
 use serde_json::{Value, json};
 
@@ -535,4 +535,69 @@ fn wrap_is_set_like_any_field() {
         "{text}"
     );
     assert!(edit::set_field(&mut p, "s", "f", "layout.wrap", json!("yes")).is_err());
+}
+
+fn spacing(project: &Project, id: &str) -> Option<Spacing> {
+    let (screen, _) = resolve_screen(project, "s").unwrap();
+    let node = screen.walk().into_iter().find(|(n, _)| n.id == id);
+    node.unwrap().0.spacing.clone()
+}
+
+fn boxes(n: usize) -> Vec<Value> {
+    let one = |i| json!({ "id": format!("b{i}"), "type": "rect", "width": 40, "height": 20 });
+    (0..n).map(one).collect()
+}
+
+#[test]
+fn spacing_says_where_the_gaps_are() {
+    let mut children = boxes(3);
+    children
+        .push(json!({ "id": "pin", "type": "rect", "absolute": true, "width": 5, "height": 5 }));
+    let (_d, p) = project_with(json!([
+        { "id": "row", "type": "frame", "x": 10, "y": 20, "height": 100, "children": children,
+          "layout": { "direction": "row", "gap": "{space.md}", "padding": { "top": 4, "left": 8 } } },
+        { "id": "plain", "type": "frame", "width": 10, "height": 10 }
+    ]));
+    let s = spacing(&p, "row").unwrap();
+    assert_eq!(s.gap, 16.0);
+    let pad = s.padding;
+    assert_eq!(
+        (pad.top, pad.right, pad.bottom, pad.left),
+        (4.0, 0.0, 0.0, 8.0)
+    );
+    // As tall as the space inside the padding. Absolute layers have no gap.
+    let rects: Vec<Rect> = s.gaps.iter().map(|g| g.rect).collect();
+    assert_eq!(
+        rects,
+        [r(58.0, 24.0, 16.0, 96.0), r(114.0, 24.0, 16.0, 96.0)]
+    );
+    assert!(s.gaps.iter().all(|g| g.horizontal));
+    assert_eq!(spacing(&p, "plain"), None);
+}
+
+#[test]
+fn spacing_between_wrapped_lines() {
+    let (_d, p) = project_with(json!([
+        { "id": "row", "type": "frame", "width": 100, "children": boxes(3),
+          "layout": { "direction": "row", "wrap": true, "gap": 10 } }
+    ]));
+    let gaps = spacing(&p, "row").unwrap().gaps;
+    assert_eq!(gaps.len(), 2);
+    assert_eq!(gaps[0].rect, r(40.0, 0.0, 10.0, 20.0));
+    // Between the lines, the gap is a height.
+    assert_eq!(gaps[1].rect, r(0.0, 20.0, 100.0, 10.0));
+    assert!(gaps[0].horizontal && !gaps[1].horizontal);
+}
+
+#[test]
+fn space_between_gaps_only_count_when_gap_sizes_them() {
+    let between = |height: Value| {
+        let (_d, p) = project_with(json!([
+            { "id": "col", "type": "frame", "height": height, "children": boxes(2),
+              "layout": { "direction": "column", "gap": 10, "justify": "space-between" } }
+        ]));
+        spacing(&p, "col").unwrap().gaps.len()
+    };
+    assert_eq!(between(json!(200)), 0);
+    assert_eq!(between(json!("hug")), 1);
 }

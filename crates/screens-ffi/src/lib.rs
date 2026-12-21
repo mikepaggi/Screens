@@ -334,6 +334,56 @@ mod tests {
     }
 
     #[test]
+    fn spacing_snaps_to_tokens_and_reads_back() {
+        use serde_json::json;
+        let dir = starter_copy();
+        let h = open(dir.path());
+        let snap = |mut req: serde_json::Value| {
+            req["cmd"] = "snap".into();
+            call(h, req)
+        };
+        let r = snap(json!({ "field": "layout.gap", "value": 13 }));
+        assert_eq!(
+            r["snap"],
+            json!({ "token": "space.md", "reference": "{space.md}", "value": 16.0 })
+        );
+        // Sizes are those of the modes given.
+        let r =
+            snap(json!({ "field": "layout.gap", "value": 13, "modes": { "density": "compact" } }));
+        assert_eq!(r["snap"]["value"], 12.0, "{r}");
+        let r = snap(json!({ "field": "layout.padding.top", "value": 16, "step": "next" }));
+        assert_eq!(r["snap"]["token"], "space.lg", "{r}");
+        let r =
+            snap(json!({ "field": "layout.gap", "value": 4, "step": "previous", "none": true }));
+        assert_eq!(
+            r["snap"],
+            json!({ "token": null, "reference": null, "value": 0.0 })
+        );
+        let r = snap(json!({ "field": "layout.gap", "value": 4, "step": "previous" }));
+        assert_eq!((&r["snap"], &r["tokens"]), (&json!(null), &json!(true)));
+        assert_eq!(snap(json!({ "field": "fill", "value": 4 }))["ok"], false);
+
+        // A preview stays up while a drag asks for the next step and the
+        // areas to draw.
+        let card = json!({ "cmd": "spacing", "screen": "home", "node": "card" });
+        let set = json!({ "cmd": "preview", "screen": "home", "node": "card",
+            "field": "layout.padding.top", "value": "{space.xl}" });
+        assert_eq!(call(h, set.clone())["rejected"], json!([]));
+        snap(json!({ "field": "layout.padding.top", "value": 30 }));
+        let r = call(h, card.clone());
+        assert_eq!(
+            r["spacing"]["padding"],
+            json!({ "top": 32.0, "right": 16.0, "bottom": 16.0, "left": 16.0 })
+        );
+        assert_eq!(r["spacing"]["gaps"].as_array().unwrap().len(), 1);
+        call(h, json!({ "cmd": "end_preview" }));
+        assert_eq!(call(h, card)["spacing"]["padding"]["top"], 16.0);
+        let title = json!({ "cmd": "spacing", "screen": "home", "node": "title" });
+        assert_eq!(call(h, title)["spacing"], json!(null));
+        unsafe { screens_close(h) };
+    }
+
+    #[test]
     fn create_component_is_one_undo_step() {
         let dir = starter_copy();
         let h = open(dir.path());
