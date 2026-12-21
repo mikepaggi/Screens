@@ -61,6 +61,35 @@ jobs:
           path: bench.json
           if-no-files-found: ignore
 
+  windows:
+    name: Rust (Windows)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # The runner's git turns LF into CRLF by default. The tests compare bytes
+      # in repos they make themselves, which .gitattributes does not cover.
+      - name: Keep line endings as committed
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - name: Install toolchain from rust-toolchain.toml
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - name: Test
+        run: cargo test --workspace
+      - name: Example project is valid and canonical
+        run: |
+          cargo run -q -p screens-cli -- -C examples/starter.screens validate
+          cargo run -q -p screens-cli -- -C examples/starter.screens fmt --check
+      - name: MCP server answers over stdio
+        run: |
+          printf '%s\n' \
+            '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}' \
+            '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' \
+            | cargo run -q -p screens-cli -- mcp -C examples/starter.screens | tee mcp.out
+          grep -q '"screens_render"' mcp.out
+
   mac:
     name: Mac app (macOS)
     runs-on: macos-26

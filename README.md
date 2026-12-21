@@ -95,7 +95,7 @@ Yes. The Mac app and the command line tool work on their own.
 ### Does it run on Windows or Linux?
 
 The Mac app is the only app so far. The command line tool and MCP server are
-tested on Linux, and are expected to build on Windows.
+tested on Linux and Windows.
 
 ## Contributing
 

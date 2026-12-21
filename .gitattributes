@@ -1,0 +1,3 @@
+# Project files are canonical with LF, and `screens init` embeds the starter
+# project byte for byte, so check out LF on Windows too.
+* text=auto eol=lf

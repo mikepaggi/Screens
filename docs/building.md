@@ -101,10 +101,9 @@ Linux in CI. There is no Linux app yet.
 
 ## Windows
 
-The Rust crates are expected to build with the MSVC toolchain (install
-"Desktop development with C++" from the Visual Studio Build Tools), but
-Windows is not tested in CI yet. Reports and fixes are welcome. There is no
-Windows app yet.
+The Rust crates build with the MSVC toolchain (install "Desktop development
+with C++" from the Visual Studio Build Tools) and are tested on Windows in CI.
+There is no Windows app yet.
 
 ## Troubleshooting
 
