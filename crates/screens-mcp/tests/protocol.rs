@@ -257,6 +257,28 @@ fn edits_are_saved_and_bad_edits_rolled_back() {
             .contains("title-group")
     );
 
+    // Wrapped in an auto layout stack in one step.
+    let r = call(
+        &mut s,
+        "screens_group",
+        json!({ "screen": "home", "nodes": ["title"], "id": "title-stack", "direction": "row" }),
+    );
+    assert_eq!(r["isError"], false, "{r}");
+    let saved: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    assert!(
+        saved
+            .to_string()
+            .contains(r#""layout":{"direction":"row"}"#),
+        "{saved}"
+    );
+    let r = call(
+        &mut s,
+        "screens_group",
+        json!({ "screen": "home", "nodes": ["title-stack"], "id": "x", "direction": "diagonal" }),
+    );
+    assert_eq!(r["isError"], true, "{r}");
+
     let r = call(&mut s, "screens_nope", json!({}));
     assert_eq!(r["isError"], true);
 }

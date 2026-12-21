@@ -1400,15 +1400,21 @@ pub fn add_auto_layout_at(
     Ok(())
 }
 
-/// Wraps sibling nodes in a new frame without auto layout that hugs them, in
-/// place of the first of them. `resolved` is the screen's base design, which
-/// gives where each node is drawn so nothing moves on the canvas.
+/// Wraps sibling nodes in a new frame that hugs them, in place of the first
+/// of them. `resolved` is the screen's base design, which gives where each
+/// node is drawn so nothing moves on the canvas.
+///
+/// With a `layout` direction the frame is an auto layout stack that places
+/// them, in the order they have, with no gap of its own. It fills the width
+/// or height of an auto layout frame it is in where one of them does, so a
+/// layer that filled its frame still does.
 pub fn group_nodes(
     project: &mut Project,
     screen_id: &str,
     resolved: &ResolvedScreen,
     node_ids: &[String],
     group_id: &str,
+    layout: Option<Direction>,
 ) -> Result<(), EditError> {
     if node_ids.is_empty() {
         return Err(EditError::Invalid {
@@ -1475,14 +1481,39 @@ pub fn group_nodes(
         let min_x = rects.iter().map(|r| r.x).fold(f64::INFINITY, f64::min);
         let min_y = rects.iter().map(|r| r.y).fold(f64::INFINITY, f64::min);
         for (n, r) in members.iter_mut().zip(&rects) {
-            n.x = Some(NumValue::Num((r.x - min_x).round()));
-            n.y = Some(NumValue::Num((r.y - min_y).round()));
+            if layout.is_some() {
+                n.x = None;
+                n.y = None;
+            } else {
+                n.x = Some(NumValue::Num((r.x - min_x).round()));
+                n.y = Some(NumValue::Num((r.y - min_y).round()));
+            }
             n.absolute = None;
         }
         let mut group: Node = serde_json::from_value(serde_json::json!({
-            "id": group_id, "type": "frame", "name": "Group",
+            "id": group_id, "type": "frame",
+            "name": if layout.is_some() { "Stack" } else { "Group" },
         }))
         .expect("a frame with an id is a node");
+        if let Some(direction) = layout {
+            group.layout = Some(Layout {
+                direction,
+                wrap: None,
+                gap: None,
+                padding: None,
+                align: None,
+                justify: None,
+            });
+            let fills = |v: &Option<NumValue>| matches!(v, Some(NumValue::Ref(s)) if s == FILL);
+            if parent_layout {
+                if members.iter().any(|n| fills(&n.width)) {
+                    group.width = Some(NumValue::Ref(FILL.into()));
+                }
+                if members.iter().any(|n| fills(&n.height)) {
+                    group.height = Some(NumValue::Ref(FILL.into()));
+                }
+            }
+        }
         if !parent_layout {
             group.x = Some(NumValue::Num((min_x - origin.x).round()));
             group.y = Some(NumValue::Num((min_y - origin.y).round()));
@@ -2058,7 +2089,7 @@ mod tests {
         let (_d, mut p) = project();
         let (before, _) = resolve_screen(&p, "s").unwrap();
         let ids = ["box".to_owned(), "stack".to_owned()];
-        group_nodes(&mut p, "s", &before, &ids, "g").unwrap();
+        group_nodes(&mut p, "s", &before, &ids, "g", None).unwrap();
         let doc = &p.screens["s"].doc;
         assert_eq!(doc.children.len(), 1);
         let g = &doc.children[0];
@@ -2076,7 +2107,7 @@ mod tests {
             );
         }
         assert!(
-            group_nodes(&mut p, "s", &grouped, &["box".to_owned()], "g").is_err(),
+            group_nodes(&mut p, "s", &grouped, &["box".to_owned()], "g", None).is_err(),
             "id in use"
         );
         assert!(
@@ -2085,7 +2116,8 @@ mod tests {
                 "s",
                 &grouped,
                 &["box".to_owned(), "a".to_owned()],
-                "h"
+                "h",
+                None
             )
             .is_err(),
             "different parents"
@@ -2111,7 +2143,7 @@ mod tests {
     fn group_inside_auto_layout_is_placed_by_it() {
         let (_d, mut p) = project();
         let (before, _) = resolve_screen(&p, "s").unwrap();
-        group_nodes(&mut p, "s", &before, &["a".to_owned()], "g").unwrap();
+        group_nodes(&mut p, "s", &before, &["a".to_owned()], "g", None).unwrap();
         let g = &p.screens["s"].doc.children[1].children[0];
         assert_eq!((g.id.as_str(), g.x.clone()), ("g", None));
         let (after, _) = resolve_screen(&p, "s").unwrap();
