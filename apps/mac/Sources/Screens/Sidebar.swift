@@ -105,19 +105,36 @@ struct Sidebar: View {
         return out
     }
 
-    /// Drag reordering in the layers list. A layer moves among its siblings
-    /// only, which is also its auto layout and reading order; drops into
-    /// another group are ignored. At a breakpoint, the order changes from
-    /// there up. From the keyboard, Bring Forward and Send
-    /// Backward (Cmd-] and Cmd-[) do the same.
+    /// Drag reordering in the layers list. Dropped among its siblings, a
+    /// layer moves in their order, which is also its auto layout and reading
+    /// order; at a breakpoint, that order changes from there up. Dropped
+    /// anywhere else, it moves into the frame of the row it lands above, in
+    /// every layout. From the keyboard, Bring Forward and Send Backward
+    /// (Cmd-] and Cmd-[) reorder, and Move Into Frame Above and Move Out of
+    /// Frame (Option-Cmd-Right and Left Arrow) nest.
     private func move(_ from: IndexSet, _ to: Int, in visible: [(node: DocNode, depth: Int)]) {
-        guard from.count == 1, let i = from.first, let index = Sidebar.siblingIndex(
-            moving: i, to: to, depths: visible.map(\.depth),
-            parents: visible.map { model.parents[$0.node.id] })
-        else { return }
+        guard from.count == 1, let i = from.first else { return }
         let id = visible[i].node.id
-        guard model.shownPosition(of: id)?.index != index else { return }
-        model.reorder(id, to: index, "Moved \(visible[i].node.displayName)")
+        let depths = visible.map(\.depth), parents = visible.map { model.parents[$0.node.id] }
+        let name = visible[i].node.displayName
+        if let index = Sidebar.siblingIndex(moving: i, to: to, depths: depths, parents: parents) {
+            guard model.shownPosition(of: id)?.index != index else { return }
+            model.reorder(id, to: index, "Moved \(name)")
+            return
+        }
+        let target = Sidebar.dropTarget(moving: i, to: to, depths: depths, parents: parents)
+        guard model.canMove(id, into: target.frame) else { return }
+        let into = target.frame.flatMap { f in visible.first { $0.node.id == f }?.node.displayName } ?? "the screen"
+        model.moveInto(id, frame: target.frame, place: target.place, "Moved \(name) into \(into)")
+    }
+
+    /// The frame (nil: the top level) of the row a row dropped before flat
+    /// row `to` lands above, and its place among the rows shown there.
+    static func dropTarget(moving i: Int, to: Int, depths: [Int], parents: [String?]) -> (frame: String?, place: Int) {
+        let frame = to < depths.count ? parents[to] : nil
+        let depth = to < depths.count ? depths[to] : 0
+        let place = (0..<to).filter { $0 != i && depths[$0] == depth && parents[$0] == frame }.count
+        return (frame, place)
     }
 
     /// Where a row dropped before flat row `to` lands among its siblings, or

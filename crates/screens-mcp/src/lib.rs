@@ -203,6 +203,13 @@ pub fn tools() -> Vec<Json> {
             false,
         ),
         tool(
+            "screens_move_into",
+            "Move a node into another frame, or out to the top level of the screen (`parent: null`), at a position among the layers there. In an auto layout frame the layout places it; anywhere else it keeps where it is drawn, and a `fill` size becomes the size it has. The layer tree is shared by every breakpoint, so this moves it in all of them. Inside the frame it is already in, this is screens_reorder_node.",
+            json!({ "screen": screen, "node": node, "parent": { "type": ["string", "null"], "description": "Id of the frame to move into; null for the top level" }, "index": { "type": ["integer", "null"], "minimum": 0, "description": "Position among the layers there, hidden ones included, in the order shown at `breakpoint`; null or left out for the end (the front)" }, "breakpoint": { "type": "string", "description": "Read `index` in this breakpoint's order, which it keeps from there up. The move itself is made in every layout" }, "force": force }),
+            &["screen", "node", "parent"],
+            false,
+        ),
+        tool(
             "screens_add_auto_layout",
             "Make a frame an auto layout stack. A frame that holds layers switches fixed widths and heights to `hug`, so it grows and shrinks with its content; `fill` sizes stay, and an empty frame keeps its size. Tune it afterwards with screens_set (`layout.gap`, `layout.padding`, `layout.align`, `layout.justify`, `layout.wrap`).",
             json!({ "screen": screen, "node": node, "direction": { "type": "string", "enum": ["row", "column"], "description": "Default `column`" }, "breakpoint": bp_edit, "force": force }),
@@ -451,6 +458,7 @@ impl Server {
             "screens_remove_node" => "remove_node",
             "screens_reorder_node" => "reorder_node",
             "screens_group" => "group",
+            "screens_move_into" => "move_into",
             "screens_add_auto_layout" => "add_auto_layout",
             "screens_ungroup" => "ungroup",
             "screens_templates" => "templates",
