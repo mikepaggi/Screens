@@ -56,6 +56,7 @@ Agents that cannot use MCP can call the same operations through the CLI with
 | `screens_remove_node` | `screen`, `node`, `breakpoint`?, `force`? | Delete a node and its children. |
 | `screens_reorder_node` | `screen`, `node`, `index`, `breakpoint`?, `force`? | Move a node among its siblings (draw order, auto layout order, reading order). With `breakpoint`, only from there up; `index: null` then goes back to the narrower layouts' order. |
 | `screens_group` | `screen`, `nodes`, `id`, `force`? | Wrap sibling nodes in a new frame that hugs them. |
+| `screens_move_into` | `screen`, `node`, `parent`, `index`?, `breakpoint`?, `force`? | Move a node into another frame, or to the top level (`parent: null`). Auto layout places it there; anywhere else it keeps where it is drawn. Moves it in every layout; `breakpoint` only says which order `index` is in. |
 | `screens_add_auto_layout` | `screen`, `node`, `direction`?, `breakpoint`?, `force`? | Make a frame an auto layout stack that hugs its layers. |
 | `screens_ungroup` | `screen`, `node`, `force`? | Replace a frame with its children, keeping where they are drawn. |
 | `screens_templates` | | The templates a new screen can start from: Blank plus the project's `templates/*.json`. |

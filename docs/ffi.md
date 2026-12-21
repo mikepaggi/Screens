@@ -33,6 +33,7 @@ commands are in
 | `set`, `move`, `add_node`, `remove_node`, `write_screen` | yes | Edits |
 | `set_mode` | yes | Set the `mode` of a token `collection` on a screen, or on a frame or instance (`node`); a null `mode` inherits again |
 | `reorder_node` | yes | Move a layer to `index` among its siblings; at a `breakpoint`, stored as its `childOrder`, and a null `index` removes that |
+| `move_into` | yes | Move a layer into another frame (`parent`; null for the top level) at `index` among the layers there, read in the order shown at `breakpoint`. The layer tree is shared, so it moves in every layout; in auto layout it loses `x` and `y`, elsewhere it keeps where it is drawn and a `fill` size becomes fixed. Its own frame: `reorder_node` |
 | `templates` | | Templates for new screens |
 | `new_screen` | yes | A new screen from a template, at a size |
 | `add_breakpoint`, `remove_breakpoint` | yes | Breakpoints on a screen |

@@ -8,6 +8,7 @@ import SwiftUI
 enum LayerAction: CaseIterable {
     case cut, copy, paste, duplicate, delete
     case group, ungroup, addAutoLayout, createComponent
+    case moveIntoFrameAbove, moveOutOfFrame
     case bringToFront, bringForward, sendBackward, sendToBack
     case addComment, rename
 
@@ -15,6 +16,7 @@ enum LayerAction: CaseIterable {
     static let sections: [[LayerAction]] = [
         [.cut, .copy, .paste, .duplicate, .delete],
         [.group, .ungroup, .addAutoLayout, .createComponent],
+        [.moveIntoFrameAbove, .moveOutOfFrame],
         [.bringToFront, .bringForward, .sendBackward, .sendToBack],
         [.addComment, .rename],
     ]
@@ -30,6 +32,8 @@ enum LayerAction: CaseIterable {
         case .ungroup: "Ungroup"
         case .addAutoLayout: "Add Auto Layout"
         case .createComponent: "Create Component…"
+        case .moveIntoFrameAbove: "Move Into Frame Above"
+        case .moveOutOfFrame: "Move Out of Frame"
         case .bringToFront: "Bring to Front"
         case .bringForward: "Bring Forward"
         case .sendBackward: "Send Backward"
@@ -51,6 +55,8 @@ enum LayerAction: CaseIterable {
         case .ungroup: ("g", [.command, .shift])
         case .addAutoLayout: ("a", [.command, .option])
         case .createComponent: ("k", [.command, .option])
+        case .moveIntoFrameAbove: (String(UnicodeScalar(NSRightArrowFunctionKey)!), [.command, .option])
+        case .moveOutOfFrame: (String(UnicodeScalar(NSLeftArrowFunctionKey)!), [.command, .option])
         case .bringToFront: ("]", [.command, .option])
         case .bringForward: ("]", .command)
         case .sendBackward: ("[", .command)
@@ -67,7 +73,12 @@ enum LayerAction: CaseIterable {
         if flags.contains(.command) { modifiers.insert(.command) }
         if flags.contains(.shift) { modifiers.insert(.shift) }
         if flags.contains(.option) { modifiers.insert(.option) }
-        let equivalent = self == .delete ? KeyEquivalent.delete : KeyEquivalent(Character(key))
+        let equivalent: KeyEquivalent = switch self {
+        case .delete: .delete
+        case .moveIntoFrameAbove: .rightArrow
+        case .moveOutOfFrame: .leftArrow
+        default: KeyEquivalent(Character(key))
+        }
         return KeyboardShortcut(equivalent, modifiers: modifiers)
     }
 
@@ -83,6 +94,8 @@ enum LayerAction: CaseIterable {
         case .ungroup: return model.isGroup(id)
         case .addAutoLayout: return !(model.isFrame(id) && model.sources[id]?["layout"] != nil)
         case .createComponent: return model.sources[id]?["type"]?.string != "instance"
+        case .moveIntoFrameAbove: return model.frameAbove(id) != nil
+        case .moveOutOfFrame: return model.parents[id] != nil
         case .bringToFront, .bringForward: return position.map { $0.index < $0.count - 1 } ?? false
         case .sendBackward, .sendToBack: return position.map { $0.index > 0 } ?? false
         default: return true
@@ -103,6 +116,8 @@ enum LayerAction: CaseIterable {
         case .ungroup: model.ungroup(id)
         case .addAutoLayout: model.addAutoLayout(id)
         case .createComponent: model.componentizing = id
+        case .moveIntoFrameAbove: model.moveIntoFrameAbove(id)
+        case .moveOutOfFrame: model.moveOutOfFrame(id)
         case .bringToFront: model.reorder(id, to: (position?.count ?? 1) - 1, "Brought to front")
         case .bringForward: model.reorder(id, to: (position?.index ?? 0) + 1, "Brought forward")
         case .sendBackward: model.reorder(id, to: max((position?.index ?? 0) - 1, 0), "Sent backward")
@@ -350,6 +365,61 @@ extension DocumentModel {
         }
         selection = (reply["children"] as? [String])?.first
         announce("Ungrouped \(name)")
+    }
+
+    /// The frame shown just before a layer among its siblings, which Move Into
+    /// Frame Above puts it in.
+    func frameAbove(_ id: String) -> String? {
+        let shown = children(of: parents[id]).filter(isShown)
+        guard let i = shown.firstIndex(of: id), i > 0, isFrame(shown[i - 1]) else { return nil }
+        return shown[i - 1]
+    }
+
+    /// Whether a layer can go into `frame` (nil: the top level): a frame that
+    /// is not the layer itself or inside it.
+    func canMove(_ id: String, into frame: String?) -> Bool {
+        guard let frame else { return true }
+        guard isFrame(frame) else { return false }
+        var next: String? = frame
+        while let f = next {
+            if f == id { return false }
+            next = parents[f]
+        }
+        return true
+    }
+
+    /// Puts a layer last in the frame shown before it.
+    func moveIntoFrameAbove(_ id: String) {
+        guard let frame = frameAbove(id) else { NSSound.beep(); return }
+        moveInto(id, frame: frame, place: nil, "Moved \(layerName(id)) into \(layerName(frame))")
+    }
+
+    /// Puts a layer just after the frame it is in, among that frame's siblings.
+    func moveOutOfFrame(_ id: String) {
+        guard let frame = parents[id], let place = shownPosition(of: frame)?.index else { NSSound.beep(); return }
+        let outer = parents[frame].map(layerName) ?? "the screen"
+        moveInto(id, frame: parents[frame], place: place + 1, "Moved \(layerName(id)) out to \(outer)")
+    }
+
+    /// Moves a layer into another frame (nil: the top level), at a `place`
+    /// among the layers shown there, or last. Every layout shares the layer
+    /// tree, so this changes all of them; at a breakpoint, `place` is in its
+    /// order. In the frame the layer is in, it is a reorder.
+    func moveInto(_ id: String, frame: String?, place: Int?, _ done: String) {
+        guard frame != parents[id] || place == nil || shownPosition(of: id)?.index != place else { return }
+        guard canMove(id, into: frame) else { NSSound.beep(); return }
+        let index: Any = place.map { storedIndex(in: frame, place: $0, moving: id) } ?? NSNull()
+        guard let core, let request = command("move_into", ["node": id, "parent": frame ?? NSNull(), "index": index])
+        else { return }
+        do {
+            try core.call(request)
+            reload()
+        } catch {
+            report(error, "Couldn’t move the layer")
+            return
+        }
+        selection = id
+        announce(done)
     }
 
     /// Moves a layer to a `place` among the other siblings shown. At a
