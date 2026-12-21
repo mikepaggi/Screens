@@ -39,53 +39,83 @@ pub enum EditError {
 }
 
 /// How far from a path's outline, in points, a click still picks it.
-const PATH_SLACK: f64 = 3.0;
+pub const PATH_SLACK: f64 = 3.0;
 
 /// The editable node under a point, topmost first. Nodes inside instances
 /// resolve to the instance, which is what a designer placed.
-pub fn hit_test(screen: &ResolvedScreen, x: f64, y: f64) -> Option<String> {
-    // Past a frame that fills the screen only its paths show
-    // (`DisplayList::beyond_edges`), so `paths_only` skips the rest.
-    fn go(
-        n: &ResolvedNode,
-        (x, y): (f64, f64),
+///
+/// A path takes clicks within `slack` points of its outline, so a canvas that
+/// is zoomed out can pass more than [`PATH_SLACK`]. The space it encloses
+/// counts too, filled or not, unless something other than a frame is there.
+/// So does a path that shows through a frame with no fill.
+pub fn hit_test(screen: &ResolvedScreen, x: f64, y: f64, slack: f64) -> Option<String> {
+    struct Search<'a> {
+        at: crate::path::Point,
         size: (f64, f64),
-        mut paths_only: bool,
-    ) -> Option<String> {
-        if n.opacity <= 0.0 {
-            return None;
-        }
-        let inside = n.rect.contains_point(x, y);
-        if n.clip && !inside {
-            if !n.rect.covers_screen(size.0, size.1) {
+        slack: f64,
+        /// The topmost path around the point.
+        around: Option<&'a ResolvedNode>,
+        /// The topmost frame there with no fill, which hides nothing.
+        clear: Option<&'a ResolvedNode>,
+    }
+    impl<'a> Search<'a> {
+        // Past a frame that fills the screen only its paths show
+        // (`DisplayList::beyond_edges`), so `paths_only` skips the rest.
+        fn go(&mut self, n: &'a ResolvedNode, mut paths_only: bool) -> Option<&'a ResolvedNode> {
+            if n.opacity <= 0.0 {
                 return None;
             }
-            paths_only = true;
-        }
-        if paths_only && n.kind == NodeType::Instance {
-            return None;
-        }
-        // Children paint over their parent, later siblings over earlier ones.
-        for c in n.children.iter().rev() {
-            if let Some(hit) = go(c, (x, y), size, paths_only) {
-                return Some(hit);
+            let inside = n.rect.contains_point(self.at.x, self.at.y);
+            if n.clip && !inside {
+                if !n.rect.covers_screen(self.size.0, self.size.1) {
+                    return None;
+                }
+                paths_only = true;
             }
-        }
-        // A path takes clicks on what it draws, with some slack for thin lines.
-        let hit = match &n.path {
-            Some(p) => {
-                n.paints_at(x, y) || p.data.distance(crate::path::Point::new(x, y)) <= PATH_SLACK
+            if paths_only && n.kind == NodeType::Instance {
+                return None;
             }
-            None => inside && !paths_only,
-        };
-        hit.then(|| n.id.clone())
+            // Children paint over their parent, later siblings over earlier ones.
+            for c in n.children.iter().rev() {
+                if let Some(hit) = self.go(c, paths_only) {
+                    return Some(hit);
+                }
+            }
+            let hit = match &n.path {
+                Some(p) => {
+                    if self.around.is_none() && p.data.contains(self.at, p.fill_rule) {
+                        self.around = Some(n);
+                    }
+                    n.paints_at(self.at.x, self.at.y) || p.data.distance(self.at) <= self.slack
+                }
+                None => inside && !paths_only,
+            };
+            if hit && n.kind == NodeType::Frame && n.fill.is_none_or(|c| c.a <= 0.0) {
+                self.clear = self.clear.or(Some(n));
+                return None;
+            }
+            hit.then_some(n)
+        }
     }
-    screen
+    let mut search = Search {
+        at: crate::path::Point::new(x, y),
+        size: (screen.width, screen.height),
+        slack,
+        around: None,
+        clear: None,
+    };
+    let hit = screen
         .children
         .iter()
         .rev()
-        .find_map(|n| go(n, (x, y), (screen.width, screen.height), false))
-        .map(|id| editable_id(&id).to_owned())
+        .find_map(|n| search.go(n, false));
+    // What the search passed on its way is above what it found.
+    let node = match hit {
+        Some(n) if n.kind == NodeType::Path => hit,
+        Some(n) if n.kind != NodeType::Frame && search.clear.is_none() => hit,
+        _ => search.around.or(search.clear).or(hit),
+    };
+    node.map(|n| editable_id(&n.id).to_owned())
 }
 
 /// `instance/inner/node` → `instance`.
@@ -2090,9 +2120,9 @@ mod tests {
     fn hit_test_finds_topmost() {
         let (_d, p) = project();
         let (s, _) = resolve_screen(&p, "s").unwrap();
-        assert_eq!(hit_test(&s, 50.0, 50.0).as_deref(), Some("box"));
-        assert_eq!(hit_test(&s, 250.0, 25.0).as_deref(), Some("a"));
-        assert_eq!(hit_test(&s, 390.0, 390.0), None);
+        assert_eq!(hit_test(&s, 50.0, 50.0, PATH_SLACK).as_deref(), Some("box"));
+        assert_eq!(hit_test(&s, 250.0, 25.0, PATH_SLACK).as_deref(), Some("a"));
+        assert_eq!(hit_test(&s, 390.0, 390.0, PATH_SLACK), None);
         assert_eq!(editable_id("btn/label"), "btn");
     }
 

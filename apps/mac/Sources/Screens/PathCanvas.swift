@@ -125,7 +125,7 @@ extension CanvasNSView {
             return true
         }
         // A click beside the path leaves it; one inside only lets go of the points.
-        if model.layer(at: localPoint(p)) == model.editingPath {
+        if model.layer(at: localPoint(p), slack: pickSlack) == model.editingPath {
             model.pathSelection = PathSelection()
             return true
         }

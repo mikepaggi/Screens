@@ -342,11 +342,11 @@ fn clicks_and_contrast_follow_the_shape() {
     );
     let screen = resolved(&p);
     assert_eq!(
-        edit::hit_test(&screen, 20.0, 20.0).as_deref(),
+        edit::hit_test(&screen, 20.0, 20.0, edit::PATH_SLACK).as_deref(),
         Some("corner")
     );
     assert_eq!(
-        edit::hit_test(&screen, 60.0, 70.0).as_deref(),
+        edit::hit_test(&screen, 60.0, 70.0, edit::PATH_SLACK).as_deref(),
         Some("under")
     );
     assert!(!codes(&p).contains(&"a11y-contrast".to_owned()));
@@ -380,11 +380,54 @@ fn paths_show_past_the_edges_of_the_screen() {
     assert_eq!(shown, ["loose", "in-page"]);
 
     // A click picks what shows, and nothing that does not.
-    let hit = |y: f64| edit::hit_test(&screen, 450.0, y);
+    let hit = |y: f64| edit::hit_test(&screen, 450.0, y, edit::PATH_SLACK);
     assert_eq!(hit(10.0).as_deref(), Some("loose"));
     assert_eq!(hit(50.0).as_deref(), Some("in-page"));
     assert_eq!(hit(110.0), None);
     assert_eq!(hit(250.0), None);
+}
+
+#[test]
+fn an_outline_is_easy_to_pick_over_a_frame() {
+    let (_t, p) = project_with(
+        json!([
+            { "id": "page", "type": "frame", "width": 400, "height": 800, "fill": "#ffffff", "children": [
+                { "id": "label", "type": "text", "x": 40, "y": 40, "text": "Hi", "style": { "color": "#000000" } }
+            ] },
+            { "id": "loop", "type": "path", "x": 10, "y": 10, "d": "M0 0L200 0L200 200L0 200Z", "stroke": "#000000" },
+            { "id": "over", "type": "frame", "x": 150, "y": 150, "width": 100, "height": 100, "fill": "#ffffff" }
+        ]),
+        json!({}),
+    );
+    let screen = resolved(&p);
+    let hit = |x, y, slack| edit::hit_test(&screen, x, y, slack).unwrap();
+    // Inside the outline, though it has no fill.
+    assert_eq!(hit(120.0, 120.0, 3.0), "loop");
+    // A layer inside it, and a frame over it, are still there to pick.
+    assert_eq!(hit(45.0, 45.0, 3.0), "label");
+    assert_eq!(hit(190.0, 190.0, 3.0), "over");
+    // A frame with no fill hides nothing, so a path behind it can be picked,
+    // but the frame still wins over other layers there.
+    let (_t, p) = project_with(
+        json!([
+            { "id": "box", "type": "rect", "width": 400, "height": 100, "fill": "#eeeeee" },
+            { "id": "behind", "type": "path", "x": 10, "y": 10, "d": "M0 0L200 0L200 200L0 200Z", "stroke": "#000000" },
+            { "id": "clear", "type": "frame", "width": 400, "height": 800, "children": [
+                { "id": "inner", "type": "frame", "x": 0, "y": 0, "width": 400, "height": 400 },
+                { "id": "card", "type": "frame", "x": 150, "y": 150, "width": 100, "height": 100, "fill": "#ffffff" }
+            ] }
+        ]),
+        json!({}),
+    );
+    let see_through = resolved(&p);
+    let through = |x, y| edit::hit_test(&see_through, x, y, 3.0).unwrap();
+    assert_eq!(through(100.0, 120.0), "behind");
+    assert_eq!(through(190.0, 190.0), "card");
+    assert_eq!(through(300.0, 50.0), "inner");
+    assert_eq!(through(300.0, 600.0), "clear");
+    // Zoomed out, a click near the line is close enough.
+    assert_eq!(hit(100.0, 2.0, 3.0), "page");
+    assert_eq!(hit(100.0, 2.0, 20.0), "loop");
 }
 
 #[test]

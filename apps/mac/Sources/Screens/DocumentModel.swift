@@ -124,6 +124,14 @@ final class DocumentModel: ObservableObject {
     func boardFrame(at p: CGPoint) -> BoardFrame? {
         board.first { $0.rect.contains(p) }
     }
+
+    /// The frame with a path that shows beyond its edges at a canvas point,
+    /// the one being edited first.
+    func boardFrame(withPathAt p: CGPoint, slack: Double) -> BoardFrame? {
+        (board.filter { $0.breakpoint == breakpoint } + board.filter { $0.breakpoint != breakpoint }).first {
+            layer(at: CGPoint(x: p.x - $0.x, y: p.y - $0.y), slack: slack, in: $0).map(isPath) == true
+        }
+    }
     /// A component shown in the inspector (components are not drawn on the canvas yet).
     @Published var componentID: String?
     @Published private(set) var reply: ScreenReply?
@@ -498,13 +506,16 @@ final class DocumentModel: ObservableObject {
 
     // MARK: Editing
 
-    func select(at point: CGPoint) {
-        selection = layer(at: point)
+    func select(at point: CGPoint, slack: Double) {
+        selection = layer(at: point, slack: slack)
     }
 
     /// The topmost layer at a point in screen points, without selecting it.
-    func layer(at point: CGPoint) -> String? {
-        guard let core, let request = command("hit", ["x": point.x, "y": point.y]) else { return nil }
+    /// Clicks up to `slack` points from a path's line pick it. `frame` looks in
+    /// another breakpoint than the one edited.
+    func layer(at point: CGPoint, slack: Double, in frame: BoardFrame? = nil) -> String? {
+        guard let core, var request = command("hit", ["x": point.x, "y": point.y, "slack": slack]) else { return nil }
+        if let frame { request["breakpoint"] = frame.breakpoint }
         return (try? core.call(request, as: HitReply.self))?.node
     }
 

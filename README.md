@@ -121,6 +121,9 @@ apps/mac/build.sh run path/to/my.screens
   saves it. Problems that only show up in one
   mode are listed with its name.
 - Click to select, drag to move, scroll to pan, pinch or Cmd-scroll to zoom.
+  Dropping a layer over an auto layout frame puts it into the frame's flow, where
+  the line shows; hold Control while dragging to place it freely instead. A
+  selected path drags from anywhere in its box.
 - Broken outlines on the canvas show the frames the selected layer is inside,
   and lines in the layers panel show how deep each layer is, thicker for those
   frames.

@@ -1124,7 +1124,9 @@ impl Session {
             }
             "hit" => {
                 let (resolved, _) = self.resolve(s("screen")?, bp, &modes?)?;
-                Ok(json!({ "node": edit::hit_test(&resolved, n("x")?, n("y")?) }))
+                let slack = req.get("slack").and_then(Json::as_f64);
+                let slack = slack.unwrap_or(edit::PATH_SLACK);
+                Ok(json!({ "node": edit::hit_test(&resolved, n("x")?, n("y")?, slack) }))
             }
             "move" => {
                 let (screen, node, dx, dy) = (s("screen")?, s("node")?, n("dx")?, n("dy")?);
