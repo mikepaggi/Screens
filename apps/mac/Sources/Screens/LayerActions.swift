@@ -228,7 +228,7 @@ extension DocumentModel {
         isFrame(id) && !(sources[id]?["children"]?.array ?? []).isEmpty
     }
 
-    private func layerName(_ id: String) -> String { reply?.screen.node(id)?.displayName ?? id }
+    func layerName(_ id: String) -> String { reply?.screen.node(id)?.displayName ?? id }
 
     /// Puts a layer on the clipboard as its JSON, so it can also be pasted into
     /// a file or an agent chat, and JSON from an agent can be pasted back.
@@ -398,12 +398,7 @@ extension DocumentModel {
     func canMove(_ id: String, into frame: String?) -> Bool {
         guard let frame else { return true }
         guard isFrame(frame) else { return false }
-        var next: String? = frame
-        while let f = next {
-            if f == id { return false }
-            next = parents[f]
-        }
-        return true
+        return frame != id && !ancestors(of: frame).contains(id)
     }
 
     /// Puts a layer last in the frame shown before it.

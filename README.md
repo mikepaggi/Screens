@@ -108,12 +108,16 @@ apps/mac/build.sh run path/to/my.screens
   saves it. Problems that only show up in one
   mode are listed with its name.
 - Click to select, drag to move, scroll to pan, pinch or Cmd-scroll to zoom.
+- Broken outlines on the canvas show the frames the selected layer is inside,
+  and lines in the layers panel show how deep each layer is, thicker for those
+  frames.
 - Keyboard: Tab / Shift-Tab move through layers in reading order, arrows
   nudge by 1pt (Shift: 10pt), Escape deselects, Cmd-0 fits the screen,
   Option-Cmd-I shows or hides the inspector, and Option-Cmd-C opens its
   Checks tab, whose label shows how many errors and warnings there are.
 - VoiceOver reads the canvas layers in the screen's reading order with their
-  roles and names. Increase Contrast thickens the selection outline.
+  roles and names, then how deep each is and the frame it is in. Increase
+  Contrast thickens the selection outline and the lines that show nesting.
 - Edits from agents, the CLI or git show up within half a second. The layers
   they changed, added or removed are outlined for a few seconds, and a note
   lists the screens that changed, with Undo for all of it. Ignore or dismiss
