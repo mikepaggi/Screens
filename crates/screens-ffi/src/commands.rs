@@ -1506,7 +1506,10 @@ impl Session {
                 let none = req.get("none").and_then(Json::as_bool).unwrap_or(false);
                 let t = self.project.tokens_in(&modes?);
                 let step = match req.get("step").and_then(Json::as_str) {
-                    None => t.nearest_step(field, value, none),
+                    None => match req.get("reach").and_then(Json::as_f64) {
+                        Some(reach) => Some(t.sticky_step(field, value, none, reach)),
+                        None => t.nearest_step(field, value, none),
+                    },
                     Some("next") => t.next_step(field, value, true, none),
                     Some("previous") => t.next_step(field, value, false, none),
                     Some(_) => return Err("`step` must be `next` or `previous`".into()),

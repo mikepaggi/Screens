@@ -354,7 +354,12 @@ final class CanvasNSView: NSView {
         guard drag.field != nil || abs(distance) > 3, let from = drag.before.value(handle.field) else { return }
         let field = allSides && handle.field.isPadding ? .padding : handle.field
         let raw = max(from + distance * handle.sign / zoom, 0)
-        guard let step = model.spacingStep(field, from: raw) else { return }
+        // Back where it began is what it was, even a raw size beside a token.
+        let token = model.spacingToken(field, on: drag.node)
+        let step = field == handle.field && !model.strictTokens && abs(raw - from) < 0.5
+            ? SpacingStep(token: token, reference: token.map { "{\($0)}" }, value: from)
+            : model.dragStep(field, to: raw, reach: 5 / zoom)
+        guard let step else { return }
         let moved = drag.field != field || drag.step?.value != step.value
         drag.field = field
         drag.step = step

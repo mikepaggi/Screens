@@ -4,7 +4,8 @@ import SwiftUI
 // Changing an auto layout frame's gap and padding on the canvas: handles to
 // drag, the Layer menu's Spacing items, and sliders for VoiceOver. All of them
 // step through the design system's tokens, which the core picks (`snap`), and
-// save with the same `set` command as the inspector.
+// a drag can also stop between them when raw values are allowed. They save with
+// the same `set` command as the inspector.
 
 /// Where an auto layout frame leaves space, as the core works it out.
 struct Spacing: Decodable {
@@ -120,6 +121,16 @@ extension DocumentModel {
         if reply.tokens { return reply.snap }
         let raw = value.rounded() + (up.map { $0 ? 1 : -1 } ?? 0)
         return raw < 0 ? nil : SpacingStep(token: nil, reference: nil, value: raw)
+    }
+
+    /// Where a drag to `value` lands. Under strict tokens, always on one.
+    /// Otherwise tokens only hold the drag while it is within `reach` points,
+    /// and it moves in whole points between them.
+    func dragStep(_ field: SpacingField, to value: Double, reach: Double) -> SpacingStep? {
+        guard !strictTokens else { return spacingStep(field, from: value) }
+        let request: [String: Any] = ["cmd": "snap", "field": field.path, "value": value,
+                                      "none": true, "reach": reach, "modes": tokenModes]
+        return (try? core?.call(request, as: SnapReply.self))?.snap
     }
 
     /// What a step is stored as: a token, or nothing for zero.
