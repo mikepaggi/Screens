@@ -631,6 +631,46 @@ fn a11y_order_that_contradicts_a_reorder_is_reported() {
 }
 
 #[test]
+fn one_padding_side_changes_on_its_own() {
+    let (_dir, mut p) = project(screen(json!({})));
+    let mut set = |field: &str, value: Value, bp: Option<&str>| {
+        edit::set_field_at(&mut p, "s", "row", field, value, bp).unwrap();
+        let stored = |bp| {
+            let (at, _) = screen_at(&p, "s", bp).unwrap();
+            serde_json::to_value(&at.screen.children[1].layout).unwrap()["padding"].clone()
+        };
+        (stored(None), bp.map(|b| stored(Some(b))))
+    };
+    set("layout.padding", json!(8), None);
+    // The base design has one value: at a breakpoint the other sides keep it.
+    let (base, md) = set("layout.padding.top", json!(16), Some("md"));
+    assert_eq!(base, json!(8.0));
+    let four = json!({ "top": 16.0, "right": 8.0, "bottom": 8.0, "left": 8.0 });
+    assert_eq!(md, Some(four));
+    let (_, md) = set("layout.padding.left", json!(4), Some("md"));
+    let four = json!({ "top": 16.0, "right": 8.0, "bottom": 8.0, "left": 4.0 });
+    assert_eq!(md, Some(four));
+    // The same in the base design, where a side can also be left out.
+    let (base, _) = set("layout.padding.left", json!(2), None);
+    let four = json!({ "top": 8.0, "right": 8.0, "bottom": 8.0, "left": 2.0 });
+    assert_eq!(base, four);
+    set("layout.padding", json!(8), None);
+    let (base, _) = set("layout.padding.top", Value::Null, None);
+    assert_eq!(base, json!({ "right": 8.0, "bottom": 8.0, "left": 8.0 }));
+}
+
+#[test]
+fn padding_sides_are_stored_in_the_formats_order() {
+    let (_dir, mut p) = project(screen(json!({})));
+    let mixed: Value =
+        serde_json::from_str(r#"{ "left": 1, "bottom": 2, "top": 3, "right": 4 }"#).unwrap();
+    edit::set_field_at(&mut p, "s", "row", "layout.padding", mixed, Some("md")).unwrap();
+    let stored = &p.screen("s").unwrap().doc.breakpoints["md"].overrides["row"]["layout"];
+    let sides: Vec<&String> = stored["padding"].as_object().unwrap().keys().collect();
+    assert_eq!(sides, ["top", "right", "bottom", "left"]);
+}
+
+#[test]
 fn moving_into_a_frame_lets_its_layout_place_the_layer() {
     let (_d, mut p) = project(screen(json!({
         "md": { "overrides": { "title": { "x": 40, "visible": false } } }

@@ -85,6 +85,8 @@ const PREVIEW_KEEPS: &[&str] = &[
     "board",
     "breakpoints",
     "tokens",
+    "snap",
+    "spacing",
     "render",
     "export",
     "reload_if_changed",
@@ -1491,6 +1493,44 @@ impl Session {
                     })
                     .collect();
                 Ok(json!({ "tokens": rows }))
+            }
+            // The step of a field's scale nearest to a raw size, or the next
+            // or previous one, for drags and keyboard steps. With `none`,
+            // zero without a token (leaving the field out) is a step too.
+            "snap" => {
+                let (field, value) = (s("field")?, n("value")?);
+                let kind = screens_core::tokens::field_scope(field).map(|s| s.kind);
+                if kind != Some("dimension") {
+                    return Err(format!("`{field}` is not a size that takes tokens"));
+                }
+                let none = req.get("none").and_then(Json::as_bool).unwrap_or(false);
+                let t = self.project.tokens_in(&modes?);
+                let step = match req.get("step").and_then(Json::as_str) {
+                    None => t.nearest_step(field, value, none),
+                    Some("next") => t.next_step(field, value, true, none),
+                    Some("previous") => t.next_step(field, value, false, none),
+                    Some(_) => return Err("`step` must be `next` or `previous`".into()),
+                };
+                Ok(json!({
+                    "snap": step.map(|step| json!({
+                        "token": step.token.map(|t| &t.path),
+                        "reference": step.token.map(|t| format!("{{{}}}", t.path)),
+                        "value": step.value,
+                    })),
+                    "tokens": !t.steps(field, none).is_empty(),
+                }))
+            }
+            // An auto layout frame's gap and padding in points, and where its
+            // gaps are on the screen; null for any other layer.
+            "spacing" => {
+                let (screen, node) = (s("screen")?, s("node")?);
+                let (resolved, _) = self.resolve(screen, bp, &modes?)?;
+                let layers = resolved.walk();
+                let (found, _) = layers
+                    .iter()
+                    .find(|(n, _)| n.id == node)
+                    .ok_or_else(|| format!("no layer `{node}` is shown on `{screen}`"))?;
+                Ok(json!({ "spacing": found.spacing }))
             }
             // Picks up edits made by agents, the CLI or git; each becomes one
             // undo step. `outside` describes it (its files) when one was

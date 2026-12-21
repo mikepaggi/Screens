@@ -229,3 +229,67 @@ fn modes_keep_the_scopes_they_were_first_given() {
         "{d:#?}"
     );
 }
+
+/// Token paths and sizes, with `-` for zero without a token.
+fn steps(s: &TokenSet, field: &str, none: bool) -> Vec<(String, f64)> {
+    let path = |t: Option<&screens_core::tokens::Token>| t.map_or("-".into(), |t| t.path.clone());
+    let steps = s.steps(field, none).into_iter();
+    steps.map(|s| (path(s.token), s.value)).collect()
+}
+
+#[test]
+fn sizes_snap_to_the_tokens_scoped_to_the_field() {
+    let mut s = set();
+    let more = json!({ "space": {
+        "$type": "dimension", "$extensions": scoped(&["gap", "padding"]),
+        "sm": px(8.0), "md": px(16.0), "lg": { "$value": { "value": 1.5, "unit": "rem" } },
+        "same": { "$value": "{space.sm}" }, "less": px(-4.0)
+    } });
+    s.add_document(&more, Path::new("t.tokens.json")).unwrap();
+    // `radius.both` is for gaps too; `loose` has no scopes, so it is left out.
+    // One token for each size, and no negative ones.
+    assert_eq!(
+        steps(&s, "layout.gap", false),
+        [
+            ("radius.both".into(), 6.0),
+            ("space.same".into(), 8.0),
+            ("space.md".into(), 16.0),
+            ("space.lg".into(), 24.0)
+        ]
+    );
+    assert_eq!(
+        steps(&s, "layout.padding.top", true)[0],
+        ("-".into(), 0.0),
+        "zero, by leaving the field out"
+    );
+    let near = |v, none| s.nearest_step("layout.padding", v, none).unwrap().value;
+    assert_eq!(near(13.0, false), 16.0);
+    assert_eq!(near(12.0, false), 8.0, "the smaller of two as close");
+    assert_eq!(near(900.0, false), 24.0);
+    assert_eq!((near(1.0, false), near(1.0, true)), (8.0, 0.0));
+
+    let next = |v, up| {
+        let step = s.next_step("layout.padding", v, up, true);
+        step.map(|s| s.value)
+    };
+    assert_eq!(next(8.0, true), Some(16.0));
+    assert_eq!(next(10.0, true), Some(16.0), "from a raw size");
+    assert_eq!(next(10.0, false), Some(8.0));
+    assert_eq!(next(8.0, false), Some(0.0));
+    assert_eq!((next(24.0, true), next(0.0, false)), (None, None));
+}
+
+#[test]
+fn without_scopes_every_size_is_a_step() {
+    let mut s = TokenSet::default();
+    let doc = json!({ "$type": "dimension", "zero": px(0.0), "b": px(4.0), "a": px(12.0) });
+    s.add_document(&doc, Path::new("t.tokens.json")).unwrap();
+    // A token that is zero is used before leaving the field out.
+    assert_eq!(
+        steps(&s, "layout.gap", true),
+        [("zero".into(), 0.0), ("b".into(), 4.0), ("a".into(), 12.0)]
+    );
+    // Nothing to snap to, so nothing to say zero in either.
+    assert!(TokenSet::default().steps("layout.gap", true).is_empty());
+    assert!(s.steps("fill", true).is_empty());
+}

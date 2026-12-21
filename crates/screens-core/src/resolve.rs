@@ -33,6 +33,36 @@ impl Rect {
     }
 }
 
+/// The space an auto layout frame puts around and between its children, in
+/// points, and where the gaps are, so a canvas can offer them to drag.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Spacing {
+    pub gap: f64,
+    pub padding: Insets,
+    /// The gaps between children next to each other, then between lines when
+    /// they wrap. Those `space-between` stretches past `gap` are left out, as
+    /// `gap` does not set their size.
+    pub gaps: Vec<Gap>,
+}
+
+#[derive(Serialize, Clone, Copy, Debug, PartialEq)]
+pub struct Insets {
+    pub top: f64,
+    pub right: f64,
+    pub bottom: f64,
+    pub left: f64,
+}
+
+#[derive(Serialize, Clone, Copy, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Gap {
+    pub rect: Rect,
+    /// It separates layers side by side, so its width is the gap; otherwise
+    /// they are above each other and its height is.
+    pub horizontal: bool,
+}
+
 #[derive(Serialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ResolvedText {
@@ -65,6 +95,10 @@ pub struct ResolvedNode {
     /// An auto layout frame whose children flow onto new lines.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub layout_wrap: bool,
+    /// Set for auto layout frames. Not in the resolved tree's JSON, which
+    /// agents read whole; the `spacing` command gives it for one frame.
+    #[serde(skip)]
+    pub spacing: Option<Spacing>,
     pub text: Option<ResolvedText>,
     pub src: Option<String>,
     pub a11y: A11y,
@@ -765,8 +799,14 @@ fn size_children(
     out
 }
 
-/// Positions a layout frame's children inside `rect`. Absolute children get `None`.
-fn place_children(ctx: &mut Ctx, n: &Node, layout: &Layout, rect: Rect) -> Vec<Option<Rect>> {
+/// Positions a layout frame's children inside `rect`, and says where the space
+/// between them is. Absolute children get `None`.
+fn place_children(
+    ctx: &mut Ctx,
+    n: &Node,
+    layout: &Layout,
+    rect: Rect,
+) -> (Vec<Option<Rect>>, Spacing) {
     let [pt, pr, pb, pl] = ctx.padding(n, layout);
     let gap = ctx.gap(n, layout);
     let inner = Rect {
@@ -793,9 +833,36 @@ fn place_children(ctx: &mut Ctx, n: &Node, layout: &Layout, rect: Rect) -> Vec<O
         None
     };
 
+    // A box inside the padding, given along the main and cross axes.
+    let along = |main_pos: f64, cross_pos: f64, main: f64, cross: f64| {
+        if row {
+            Rect {
+                x: inner.x + main_pos,
+                y: inner.y + cross_pos,
+                w: main,
+                h: cross,
+            }
+        } else {
+            Rect {
+                x: inner.x + cross_pos,
+                y: inner.y + main_pos,
+                w: cross,
+                h: main,
+            }
+        }
+    };
+
     let mut out = vec![None; n.children.len()];
+    let mut item_gaps = Vec::new();
+    let mut line_gaps = Vec::new();
     let mut line_pos = 0.0;
-    for line in lines {
+    for (i, line) in lines.into_iter().enumerate() {
+        if i > 0 {
+            line_gaps.push(Gap {
+                rect: along(0.0, line_pos - gap, inner_main, gap),
+                horizontal: !row,
+            });
+        }
         let line_cross = spare.map_or(inner_cross, |s| line.cross + s);
         let items = line.items;
         let count = items.len();
@@ -816,7 +883,13 @@ fn place_children(ctx: &mut Ctx, n: &Node, layout: &Layout, rect: Rect) -> Vec<O
             Justify::SpaceBetween => (0.0, gap),
         };
 
-        for item in items {
+        for (i, item) in items.into_iter().enumerate() {
+            if i > 0 && spacing <= gap + WRAP_SLACK {
+                item_gaps.push(Gap {
+                    rect: along(pos - spacing, line_pos, spacing, line_cross),
+                    horizontal: row,
+                });
+            }
             let main = item.main;
             let cross = if item.stretch && wraps(layout) {
                 line_cross
@@ -829,26 +902,23 @@ fn place_children(ctx: &mut Ctx, n: &Node, layout: &Layout, rect: Rect) -> Vec<O
                     Align::Center => (line_cross - cross) / 2.0,
                     Align::End => line_cross - cross,
                 };
-            out[item.index] = Some(if row {
-                Rect {
-                    x: inner.x + pos,
-                    y: inner.y + cross_pos,
-                    w: main,
-                    h: cross,
-                }
-            } else {
-                Rect {
-                    x: inner.x + cross_pos,
-                    y: inner.y + pos,
-                    w: cross,
-                    h: main,
-                }
-            });
+            out[item.index] = Some(along(pos, cross_pos, main, cross));
             pos += main + spacing;
         }
         line_pos += line_cross + gap;
     }
-    out
+    item_gaps.append(&mut line_gaps);
+    let spacing = Spacing {
+        gap,
+        padding: Insets {
+            top: pt,
+            right: pr,
+            bottom: pb,
+            left: pl,
+        },
+        gaps: item_gaps,
+    };
+    (out, spacing)
 }
 
 fn resolve_node(
@@ -902,9 +972,12 @@ fn resolve_node(
         a11y.role = Some(Role::Image);
     }
 
-    let placements = match (&node.layout, node.kind) {
-        (Some(layout), NodeType::Frame) => place_children(ctx, node, layout, rect),
-        _ => vec![None; node.children.len()],
+    let (placements, spacing) = match (&node.layout, node.kind) {
+        (Some(layout), NodeType::Frame) => {
+            let (placements, spacing) = place_children(ctx, node, layout, rect);
+            (placements, Some(spacing))
+        }
+        _ => (vec![None; node.children.len()], None),
     };
     let children = node
         .children
@@ -924,6 +997,7 @@ fn resolve_node(
         opacity,
         clip: node.kind == NodeType::Frame && node.clip.unwrap_or(true),
         layout_wrap: node.layout.as_ref().is_some_and(wraps),
+        spacing,
         text,
         src: node.src.clone(),
         a11y,
@@ -1028,6 +1102,7 @@ fn placeholder(ctx: &mut Ctx, node: &Node, id: String, ox: f64, oy: f64) -> Reso
         opacity: 1.0,
         clip: false,
         layout_wrap: false,
+        spacing: None,
         text: None,
         src: None,
         a11y: A11y {

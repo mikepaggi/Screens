@@ -4,8 +4,8 @@
 
 use crate::breakpoints::{self, BreakpointError, FIXED_FIELDS, system_breakpoints};
 use crate::model::{
-    CHILD_ORDER, Component, Direction, FILL, HUG, Layout, Modes, Node, NodeType, NumValue, Screen,
-    ScreenBreakpoint, token_ref,
+    CHILD_ORDER, Component, Direction, FILL, HUG, Layout, Modes, Node, NodeType, NumValue, Padding,
+    Screen, ScreenBreakpoint, token_ref,
 };
 use crate::project::{Project, ProjectError};
 use crate::resolve::{Rect, ResolvedNode, ResolvedScreen};
@@ -482,6 +482,11 @@ pub fn set_field(
             .ok_or_else(|| EditError::NoNode(node_id.to_owned()))?;
         let mut json = serde_json::to_value(&*node).expect("nodes serialize");
         let obj = json.as_object_mut().unwrap();
+        if field.starts_with(PADDING_SIDE)
+            && let Some(padding) = obj.get_mut("layout").and_then(|l| l.get_mut("padding"))
+        {
+            split_padding(padding);
+        }
         // `style.color` style paths set nested fields.
         let mut parts = field.split('.').peekable();
         let mut target = obj;
@@ -508,6 +513,18 @@ pub fn set_field(
         })?;
         Ok(())
     })
+}
+
+/// The path of one side of a frame's padding, such as `layout.padding.top`.
+const PADDING_SIDE: &str = "layout.padding.";
+
+/// Writes one padding for all sides as four, so one can change on its own.
+fn split_padding(padding: &mut Json) {
+    if !padding.is_object() {
+        *padding = serde_json::json!({
+            "top": padding, "right": padding, "bottom": padding, "left": padding
+        });
+    }
 }
 
 /// Inserts a node into a frame (or at the top level when `parent` is `None`)
@@ -790,7 +807,8 @@ fn require_in_system(project: &Project, name: &str) -> Result<(), EditError> {
 /// Sets a field at a breakpoint (or on the base design for `None`). At a
 /// breakpoint the value is stored as an override that applies from that
 /// breakpoint up; `null` removes the override so the field is inherited again.
-/// Using a breakpoint the screen does not have yet adds it.
+/// Using a breakpoint the screen does not have yet adds it. Setting one side
+/// of a padding that is the same all around keeps the other sides.
 pub fn set_field_at(
     project: &mut Project,
     screen_id: &str,
@@ -823,6 +841,24 @@ pub fn set_field_at(
     if root == CHILD_ORDER {
         return set_child_order(project, screen_id, node_id, field, &value, bp);
     }
+    // One padding for all sides there, from this breakpoint or a narrower
+    // layout: the override needs all four, as it replaces that value.
+    if let Some(side) = field.strip_prefix(PADDING_SIDE)
+        && !value.is_null()
+        && let Some(mut padding) = uniform_padding(project, screen_id, node_id, bp)?
+    {
+        split_padding(&mut padding);
+        padding[side] = value;
+        let field = "layout.padding";
+        return set_field_at(project, screen_id, node_id, field, padding, breakpoint);
+    }
+    // Overrides are kept as given, so put the sides in the format's order.
+    let value = match serde_json::from_value::<Padding>(value.clone()) {
+        Ok(sides @ Padding::Sides(_)) if field == "layout.padding" => {
+            serde_json::to_value(sides).expect("padding serializes")
+        }
+        _ => value,
+    };
     with_screen(project, screen_id, |screen| {
         let base = find(&mut screen.children, node_id)
             .ok_or_else(|| EditError::NoNode(node_id.to_owned()))?
@@ -977,6 +1013,38 @@ fn prune(entry: &mut ScreenBreakpoint, node_id: &str) {
     }
 }
 
+/// A layer's padding at a breakpoint, when it is one value for all sides.
+fn uniform_padding(
+    project: &Project,
+    screen_id: &str,
+    node_id: &str,
+    bp: &str,
+) -> Result<Option<Json>, EditError> {
+    let probe = with_breakpoint(project, screen_id, bp)?;
+    let (at, _) = breakpoints::screen_at(&probe, screen_id, Some(bp))?;
+    let mut children = at.screen.children;
+    let layout = find(&mut children, node_id).and_then(|n| n.layout.as_ref());
+    Ok(layout.and_then(|l| match &l.padding {
+        Some(Padding::All(v)) => Some(serde_json::to_value(v).expect("sizes serialize")),
+        _ => None,
+    }))
+}
+
+/// A copy of the project in which the screen uses a breakpoint, for seeing how
+/// a layer is there even if the screen does not use it yet.
+fn with_breakpoint(project: &Project, screen_id: &str, bp: &str) -> Result<Project, EditError> {
+    let mut probe = project.clone();
+    probe
+        .screens
+        .get_mut(screen_id)
+        .ok_or_else(|| EditError::NoScreen(screen_id.to_owned()))?
+        .doc
+        .breakpoints
+        .entry(bp.to_owned())
+        .or_default();
+    Ok(probe)
+}
+
 /// Moves a node at a breakpoint by storing its new position as an override.
 pub fn move_node_at(
     project: &mut Project,
@@ -991,16 +1059,7 @@ pub fn move_node_at(
     };
     check_editable(node_id)?;
     require_in_system(project, bp)?;
-    // Where the node is at this breakpoint, even if the screen does not use it yet.
-    let mut probe = project.clone();
-    probe
-        .screens
-        .get_mut(screen_id)
-        .ok_or_else(|| EditError::NoScreen(screen_id.to_owned()))?
-        .doc
-        .breakpoints
-        .entry(bp.to_owned())
-        .or_default();
+    let probe = with_breakpoint(project, screen_id, bp)?;
     let (at, _) = breakpoints::screen_at(&probe, screen_id, Some(bp))?;
     let mut children = at.screen.children;
     match placed_by_layout(&children, node_id, false) {

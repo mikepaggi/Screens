@@ -137,6 +137,9 @@ impl Token {
     }
 }
 
+/// Sizes closer than this, in points, are the same step.
+const SAME_SIZE: f64 = 0.001;
+
 #[derive(Clone, Debug, Default)]
 pub struct TokenSet {
     pub tokens: BTreeMap<String, Token>,
@@ -158,6 +161,15 @@ pub enum TokenError {
     Invalid { path: String, reason: String },
     #[error("{0}")]
     Parse(String),
+}
+
+/// A value on a field's scale: what a drag or a keyboard step can land on.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Step<'a> {
+    /// `None` is zero with no token, which leaves the field out.
+    pub token: Option<&'a Token>,
+    /// In points.
+    pub value: f64,
 }
 
 /// Resolved DTCG typography composite. Missing parts stay `None`.
@@ -309,6 +321,54 @@ impl TokenSet {
             .collect();
         found.sort_by_key(|t| t.scopes.is_none());
         Some(found)
+    }
+
+    /// The sizes a dimension field such as `layout.gap` snaps to, smallest
+    /// first, one for each size. Tokens scoped to the field are its scale;
+    /// those with no scopes count only when nothing is scoped to it. `none`
+    /// adds zero, for fields that can be left out, unless a token is zero.
+    /// Empty when the design system has no token for the field.
+    pub fn steps(&self, field: &str, none: bool) -> Vec<Step<'_>> {
+        let tokens = self.for_field(field).unwrap_or_default();
+        let scoped = tokens.iter().any(|t| t.scopes.is_some());
+        let mut steps: Vec<Step> = tokens
+            .into_iter()
+            .filter(|t| t.scopes.is_some() || !scoped)
+            .filter_map(|t| {
+                let value = self.dimension(&t.path).ok()?;
+                (value.is_finite() && value >= 0.0).then_some(Step {
+                    token: Some(t),
+                    value,
+                })
+            })
+            .collect();
+        if none && !steps.is_empty() {
+            steps.push(Step {
+                token: None,
+                value: 0.0,
+            });
+        }
+        // Stable, so the first of several tokens of one size stays first.
+        steps.sort_by(|a, b| a.value.total_cmp(&b.value));
+        steps.dedup_by(|b, a| (a.value - b.value).abs() < SAME_SIZE);
+        steps
+    }
+
+    /// The step closest to a raw size; the smaller of two equally close ones.
+    pub fn nearest_step(&self, field: &str, value: f64, none: bool) -> Option<Step<'_>> {
+        self.steps(field, none)
+            .into_iter()
+            .min_by(|a, b| (a.value - value).abs().total_cmp(&(b.value - value).abs()))
+    }
+
+    /// The next step above a size (`up`) or below it, `None` past the end.
+    pub fn next_step(&self, field: &str, value: f64, up: bool, none: bool) -> Option<Step<'_>> {
+        let mut steps = self.steps(field, none).into_iter();
+        if up {
+            steps.find(|s| s.value > value + SAME_SIZE)
+        } else {
+            steps.rfind(|s| s.value < value - SAME_SIZE)
+        }
     }
 
     /// Follows aliases until a concrete value, returning the final token and its value.
