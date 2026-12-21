@@ -88,6 +88,22 @@ The starter project's home screen, exported with `screens export --a11y`:
 | --- | --- | --- |
 | <img src="docs/images/home.png" width="200" alt="Home at phone width: a logo, the heading Welcome back, a card about shared libraries, and Sign in above Create account at the bottom."> | <img src="docs/images/home-lg.png" width="400" alt="The same screen at the lg breakpoint: the content is a centered column, with Sign in and Create account side by side."> | <img src="docs/images/home-a11y.png" width="200" alt="Home at phone width with seven elements outlined and numbered in the order a screen reader announces them, from the heading to Create account."> |
 
+Changes read clearly in git. Here someone shortened the home screen's intro and
+gave its card more padding (indentation trimmed):
+
+```diff
+@@ -79,3 +79,3 @@
+ "width": "fill",
+-"text": "Sign in to pick up where you left off.",
++"text": "Sign in to keep designing.",
+ "style": {
+@@ -95,3 +95,3 @@
+   "gap": "{space.sm}",
+-  "padding": "{space.md}"
++  "padding": "{space.lg}"
+ },
+```
+
 ## Questions
 
 ### How is it different from Figma or Penpot?
