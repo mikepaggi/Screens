@@ -1167,6 +1167,22 @@ impl Session {
                         .map_err(|e| e.to_string())
                 })
             }
+            "move_into" => {
+                let (screen, node) = (s("screen")?, s("node")?);
+                let parent = match req.get("parent") {
+                    None | Some(Json::Null) => None,
+                    Some(p) => Some(p.as_str().ok_or("`parent` must be a node id or null")?),
+                };
+                let index = match req.get("index") {
+                    None | Some(Json::Null) => None,
+                    Some(i) => Some(i.as_u64().ok_or("`index` must be a whole number")? as usize),
+                };
+                let (resolved, _) = self.resolve(screen, None, &Modes::new())?;
+                self.guarded(screen, force, |p| {
+                    edit::move_into(p, screen, &resolved, node, parent, index, bp)
+                        .map_err(|e| e.to_string())
+                })
+            }
             "ungroup" => {
                 let (screen, node) = (s("screen")?, s("node")?);
                 let (resolved, _) = self.resolve(screen, None, &Modes::new())?;
