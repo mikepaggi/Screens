@@ -361,6 +361,29 @@ impl TokenSet {
             .min_by(|a, b| (a.value - value).abs().total_cmp(&(b.value - value).abs()))
     }
 
+    /// For fields that may hold raw sizes too: the closest step when it is
+    /// nearer than `reach`, else `value` as a whole number with no token. A
+    /// step never holds more than a quarter of the way to the next one, so
+    /// there are raw sizes to land on between any two that are apart.
+    pub fn sticky_step(&self, field: &str, value: f64, none: bool, reach: f64) -> Step<'_> {
+        let raw = Step {
+            token: None,
+            value: value.round().max(0.0),
+        };
+        let Some(near) = self.nearest_step(field, value, none) else {
+            return raw;
+        };
+        let next = self.next_step(field, near.value, value > near.value, none);
+        let reach = next.map_or(reach, |n| reach.min((n.value - near.value).abs() / 4.0));
+        let off = (value - near.value).abs();
+        // The same size is always the token, not a raw copy of it.
+        if off < reach || (raw.value - near.value).abs() < SAME_SIZE {
+            near
+        } else {
+            raw
+        }
+    }
+
     /// The next step above a size (`up`) or below it, `None` past the end.
     pub fn next_step(&self, field: &str, value: f64, up: bool, none: bool) -> Option<Step<'_>> {
         let mut steps = self.steps(field, none).into_iter();

@@ -362,6 +362,14 @@ mod tests {
         let r = snap(json!({ "field": "layout.gap", "value": 4, "step": "previous" }));
         assert_eq!((&r["snap"], &r["tokens"]), (&json!(null), &json!(true)));
         assert_eq!(snap(json!({ "field": "fill", "value": 4 }))["ok"], false);
+        // With a reach, sizes between tokens stay raw.
+        let r = snap(json!({ "field": "layout.gap", "value": 17, "reach": 4 }));
+        assert_eq!(r["snap"]["token"], "space.md", "{r}");
+        let r = snap(json!({ "field": "layout.gap", "value": 19.8, "reach": 4 }));
+        assert_eq!(
+            r["snap"],
+            json!({ "token": null, "reference": null, "value": 20.0 })
+        );
 
         // A preview stays up while a drag asks for the next step and the
         // areas to draw.

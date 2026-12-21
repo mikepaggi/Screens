@@ -280,6 +280,42 @@ fn sizes_snap_to_the_tokens_scoped_to_the_field() {
 }
 
 #[test]
+fn sticky_steps_leave_raw_sizes_between_tokens() {
+    let mut s = TokenSet::default();
+    let doc = json!({ "$type": "dimension", "s": px(8.0), "m": px(16.0), "l": px(32.0) });
+    s.add_document(&doc, Path::new("t.tokens.json")).unwrap();
+    let at = |v, reach| {
+        let step = s.sticky_step("layout.gap", v, true, reach);
+        (step.token.map(|t| t.path.as_str()), step.value)
+    };
+    assert_eq!(at(17.9, 4.0), (Some("m"), 16.0));
+    assert_eq!(
+        at(19.0, 4.0),
+        (Some("m"), 16.0),
+        "more room above than below"
+    );
+    assert_eq!(at(20.2, 4.0), (None, 20.0));
+    assert_eq!(at(14.5, 4.0), (Some("m"), 16.0));
+    assert_eq!(at(13.6, 4.0), (None, 14.0), "a quarter of the way to 8");
+    // Zoomed in, the reach is short and every whole size can be had.
+    assert_eq!(at(17.0, 0.5), (None, 17.0));
+    assert_eq!(
+        at(16.4, 0.1),
+        (Some("m"), 16.0),
+        "never a raw copy of a token"
+    );
+    // Zero sticks as well, and past the largest there is only the reach.
+    assert_eq!(at(1.0, 4.0), (None, 0.0));
+    assert_eq!(
+        (at(35.0, 4.0), at(37.0, 4.0)),
+        ((Some("l"), 32.0), (None, 37.0))
+    );
+    // With no sizes at all, whole numbers.
+    let empty = TokenSet::default();
+    assert_eq!(empty.sticky_step("layout.gap", 7.4, true, 4.0).value, 7.0);
+}
+
+#[test]
 fn without_scopes_every_size_is_a_step() {
     let mut s = TokenSet::default();
     let doc = json!({ "$type": "dimension", "zero": px(0.0), "b": px(4.0), "a": px(12.0) });
