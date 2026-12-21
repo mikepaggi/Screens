@@ -4,6 +4,7 @@
 
 <h1 align="center">Screens docs</h1>
 
+- [Using the Mac app](mac-app.md): tools, shortcuts, breakpoints and VoiceOver.
 - [Building and testing](building.md): setup on macOS, Linux and Windows.
 - [Architecture](architecture.md): how the core, renderer, C interface, MCP
   server, CLI and Mac app fit together.

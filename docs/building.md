@@ -18,6 +18,30 @@ cargo build --release       # target/release/screens
 cargo test --workspace      # all tests
 ```
 
+Try the CLI on a new project ([CLI reference](cli.md)):
+
+```sh
+cargo build --release
+alias screens=./target/release/screens
+
+screens init demo.screens --name Demo
+screens -C demo.screens validate          # format, tokens, accessibility
+screens -C demo.screens a11y home         # what VoiceOver would read
+screens -C demo.screens render home       # writes home.png at 2x
+screens -C demo.screens inspect home      # fully resolved JSON for agents
+screens -C demo.screens breakpoints       # the design system's breakpoints
+screens -C demo.screens render home -b lg # a screen at a breakpoint
+screens -C demo.screens render home -m color-mode=dark # in a token mode
+screens -C demo.screens export --a11y     # every screen and breakpoint, with
+                                          # reading-order review images
+screens -C demo.screens tokens import ~/Downloads/figma-variables.tokens.json
+screens -C demo.screens tokens import brand.css
+screens -C demo.screens fmt --check       # canonical formatting, for CI
+screens schema screen                     # JSON Schema
+```
+
+Add `--json` to any command for machine-readable output.
+
 Before opening a pull request, run what CI runs:
 
 ```sh
@@ -41,7 +65,7 @@ Build and run the app:
 ```sh
 apps/mac/build.sh                       # builds the Rust library with Metal, then the app
 apps/mac/build.sh run                   # and opens examples/starter.screens
-apps/mac/build.sh run path/to/my.screens
+apps/mac/build.sh run /path/to/my.screens  # full path: the script changes folder
 ```
 
 `build.sh` runs `cargo build --release -p screens-ffi --features metal`, then

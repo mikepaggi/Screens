@@ -38,6 +38,15 @@ when the others (or git) change it.
 | `screens-mcp` | ffi | MCP server that maps tools onto the ffi command set. |
 | `screens-cli` | core, render, mcp | The `screens` binary. `screens mcp` runs the MCP server. |
 
+Outside the crates:
+
+| Path | What |
+| --- | --- |
+| `spec/format-v0.md` | The file format |
+| `spec/schema/` | JSON Schemas for each file kind |
+| `apps/mac` | The Mac app (SwiftUI + AppKit, canvas drawn by Skia on Metal) |
+| `examples/starter.screens` | Starter project used by `screens init` and the tests |
+
 ### screens-core
 
 `crates/screens-core/src/`:
