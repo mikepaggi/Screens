@@ -92,6 +92,10 @@ struct FieldChange: Decodable, Hashable {
         case "clip": "Clips content"
         case "src": "Image file"
         case "image": "Image"
+        case "d": "Shape"
+        case "fillRule": "Fill rule"
+        case "strokeCap": "Line ends"
+        case "strokeJoin": "Line corners"
         case "parent": "Inside"
         case "order", "childOrder": "Layer order"
         case _ where field.hasPrefix("breakpoints."): "Breakpoint \(field.dropFirst(12))"
@@ -109,11 +113,13 @@ struct FieldChange: Decodable, Hashable {
 
     /// "Fill: #ffffff → #000000".
     var summary: String {
-        field == "image" ? "The image file changed" : "\(name): \(before ?? "none") → \(after ?? "none")"
+        if field == "d" { return "The path’s shape changed" }
+        return field == "image" ? "The image file changed" : "\(name): \(before ?? "none") → \(after ?? "none")"
     }
 
     var spoken: String {
-        field == "image" ? "the image file changed" : "\(name) from \(before ?? "none") to \(after ?? "none")"
+        if field == "d" { return "the path’s shape changed" }
+        return field == "image" ? "the image file changed" : "\(name) from \(before ?? "none") to \(after ?? "none")"
     }
 }
 

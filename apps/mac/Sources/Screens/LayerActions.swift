@@ -10,6 +10,7 @@ enum LayerAction: CaseIterable {
     case group, ungroup, addAutoLayout, wrapInAutoLayout, createComponent
     case moveIntoFrameAbove, moveOutOfFrame
     case bringToFront, bringForward, sendBackward, sendToBack
+    case editPoints, union, subtract, intersect, exclude
     case addComment, rename
 
     /// Menu sections, separated by dividers.
@@ -18,8 +19,20 @@ enum LayerAction: CaseIterable {
         [.group, .ungroup, .addAutoLayout, .wrapInAutoLayout, .createComponent],
         [.moveIntoFrameAbove, .moveOutOfFrame],
         [.bringToFront, .bringForward, .sendBackward, .sendToBack],
+        [.editPoints, .union, .subtract, .intersect, .exclude],
         [.addComment, .rename],
     ]
+
+    /// How the action combines a shape with the one below it.
+    private var operation: BooleanOperation? {
+        switch self {
+        case .union: .union
+        case .subtract: .subtract
+        case .intersect: .intersect
+        case .exclude: .exclude
+        default: nil
+        }
+    }
 
     @MainActor func title(_ model: DocumentModel) -> String {
         switch self {
@@ -39,6 +52,11 @@ enum LayerAction: CaseIterable {
         case .bringForward: "Bring Forward"
         case .sendBackward: "Send Backward"
         case .sendToBack: "Send to Back"
+        case .editPoints: "Edit Points"
+        case .union: "Union with Shape Below"
+        case .subtract: "Subtract from Shape Below"
+        case .intersect: "Intersect with Shape Below"
+        case .exclude: "Exclude Overlap with Shape Below"
         case .addComment: "Add Comment…"
         case .rename: "Rename…"
         }
@@ -63,6 +81,11 @@ enum LayerAction: CaseIterable {
         case .bringForward: ("]", .command)
         case .sendBackward: ("[", .command)
         case .sendToBack: ("[", [.command, .option])
+        case .editPoints: ("e", [.command, .option])
+        case .union: ("u", [.command, .option, .shift])
+        case .subtract: ("s", [.command, .option, .shift])
+        case .intersect: ("i", [.command, .option, .shift])
+        case .exclude: ("e", [.command, .option, .shift])
         case .addComment: ("k", [.command, .shift])
         case .rename: ("r", .command)
         }
@@ -98,6 +121,8 @@ enum LayerAction: CaseIterable {
         case .createComponent: return model.sources[id]?["type"]?.string != "instance"
         case .moveIntoFrameAbove: return model.frameAbove(id) != nil
         case .moveOutOfFrame: return model.parents[id] != nil
+        case .editPoints: return model.isPath(id) || model.isShape(id)
+        case .union, .subtract, .intersect, .exclude: return model.shapeBelow(id) != nil
         case .bringToFront, .bringForward: return position.map { $0.index < $0.count - 1 } ?? false
         case .sendBackward, .sendToBack: return position.map { $0.index > 0 } ?? false
         default: return true
@@ -125,6 +150,8 @@ enum LayerAction: CaseIterable {
         case .bringForward: model.reorder(id, to: (position?.index ?? 0) + 1, "Brought forward")
         case .sendBackward: model.reorder(id, to: max((position?.index ?? 0) - 1, 0), "Sent backward")
         case .sendToBack: model.reorder(id, to: 0, "Sent to back")
+        case .editPoints: model.editPoints(of: id)
+        case .union, .subtract, .intersect, .exclude: if let operation { model.combine(id, operation) }
         case .addComment: model.commentRequest = id
         case .rename: model.renaming = id
         }

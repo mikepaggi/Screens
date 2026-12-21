@@ -6,14 +6,16 @@
 //! be added later without touching the core.
 
 use screens_core::Color;
-use screens_core::display::{DisplayList, DrawOp};
-use screens_core::model::TextAlign;
+use screens_core::color::contrast_ratio;
+use screens_core::display::{DisplayList, DrawOp, PathStroke};
+use screens_core::model::{FillRule, StrokeCap, StrokeJoin, TextAlign};
+use screens_core::path::{Anchor, BooleanOp, PathData, PathOps, Point, Subpath};
 use screens_core::resolve::{Rect, ResolvedText, TextMeasurer};
 use skia_safe::font_style::{Slant, Weight, Width};
 use skia_safe::textlayout::{self, FontCollection, ParagraphBuilder, ParagraphStyle};
 use skia_safe::{
-    ClipOp, Color4f, Data, EncodedImageFormat, FontMgr, FontStyle, Image, Paint, PaintStyle, RRect,
-    surfaces,
+    ClipOp, Color4f, Data, EncodedImageFormat, FontMgr, FontStyle, Image, Paint, PaintCap,
+    PaintJoin, PaintStyle, Path, PathBuilder, PathFillType, PathOp, PathVerb, RRect, surfaces,
 };
 use std::path::PathBuf;
 
@@ -105,16 +107,69 @@ impl SkiaRasterRenderer {
         let bounds = skia_safe::Rect::from_wh(list.width as f32, list.height as f32);
         canvas.save();
         canvas.clip_rect(bounds, ClipOp::Intersect, true);
-        let wide = canvas
-            .image_info()
-            .color_space()
-            .is_some_and(|cs| !cs.is_srgb());
+        let wide = is_wide(canvas);
         canvas.draw_rect(bounds, &paint(ink(list.background, wide)));
         let opts = RenderOptions {
             scale: 1.0,
             assets_root: assets_root.to_path_buf(),
         };
-        self.draw_ops(canvas, list, &opts, wide);
+        self.draw_ops(canvas, &list.ops, &opts, wide);
+        canvas.restore();
+    }
+
+    /// Paints what the canvas shows around a screen: the paths that go past its
+    /// edges. Call it before [`paint_screen`](Self::paint_screen), which paints
+    /// the part inside. Exports leave it out.
+    ///
+    /// Colors are picked for the screen, not for the `pasteboard` around it, so
+    /// a path that would get lost there has a contrasting `keyline`, given in
+    /// document points, around it.
+    pub fn paint_beyond_edges(
+        &self,
+        canvas: &skia_safe::Canvas,
+        list: &DisplayList,
+        pasteboard: Color,
+        keyline: f64,
+    ) {
+        canvas.save();
+        if list.background.a < 1.0 {
+            // Nothing covers what is painted here, so it would show twice.
+            let bounds = skia_safe::Rect::from_wh(list.width as f32, list.height as f32);
+            canvas.clip_rect(bounds, ClipOp::Difference, true);
+        }
+        let opts = RenderOptions::default();
+        let wide = is_wide(canvas);
+        for op in list.beyond_edges() {
+            if let DrawOp::Path {
+                path,
+                fill_rule,
+                fill,
+                stroke,
+                ..
+            } = op
+            {
+                let seen =
+                    |c: Color| contrast_ratio(c.over(pasteboard), pasteboard) >= MIN_CONTRAST;
+                let edge = stroke.map(|s| s.color);
+                if !fill.is_some_and(seen) && !edge.is_some_and(seen) {
+                    let color = [Color::WHITE, Color::BLACK]
+                        .into_iter()
+                        .max_by(|a, b| {
+                            contrast_ratio(*a, pasteboard)
+                                .total_cmp(&contrast_ratio(*b, pasteboard))
+                        })
+                        .unwrap_or(Color::WHITE);
+                    let line = PathStroke {
+                        color,
+                        width: stroke.map_or(0.0, |s| s.width) + 2.0 * keyline,
+                        cap: stroke.map_or(StrokeCap::Round, |s| s.cap),
+                        join: stroke.map_or(StrokeJoin::Round, |s| s.join),
+                    };
+                    canvas.draw_path(&sk_path(path, *fill_rule), &stroke_paint(&line, wide));
+                }
+            }
+            self.draw_ops(canvas, [op], &opts, wide);
+        }
         canvas.restore();
     }
 
@@ -134,14 +189,14 @@ impl SkiaRasterRenderer {
         Ok(data.as_bytes().to_vec())
     }
 
-    fn draw_ops(
+    fn draw_ops<'a>(
         &self,
         canvas: &skia_safe::Canvas,
-        list: &DisplayList,
+        ops: impl IntoIterator<Item = &'a DrawOp>,
         opts: &RenderOptions,
         wide: bool,
     ) {
-        for op in &list.ops {
+        for op in ops {
             match op {
                 DrawOp::Shape {
                     rect,
@@ -163,6 +218,21 @@ impl SkiaRasterRenderer {
                         let half = *width as f32 / 2.0;
                         let r = sk_rect(rect).with_inset((half, half));
                         shape(canvas, r, (*radius - *width / 2.0).max(0.0), *ellipse, &p);
+                    }
+                }
+                DrawOp::Path {
+                    path,
+                    fill_rule,
+                    fill,
+                    stroke,
+                    ..
+                } => {
+                    let path = sk_path(path, *fill_rule);
+                    if let Some(fill) = fill {
+                        canvas.draw_path(&path, &paint(ink(*fill, wide)));
+                    }
+                    if let Some(stroke) = stroke {
+                        canvas.draw_path(&path, &stroke_paint(stroke, wide));
                     }
                 }
                 DrawOp::Text { rect, text, .. } => {
@@ -261,6 +331,144 @@ impl TextMeasurer for SkiaRasterRenderer {
     }
 }
 
+/// Combines shapes with Skia's path operations.
+impl PathOps for SkiaRasterRenderer {
+    fn combine(
+        &self,
+        op: BooleanOp,
+        shapes: &[(PathData, FillRule)],
+    ) -> Option<(PathData, FillRule)> {
+        let op = match op {
+            BooleanOp::Union => PathOp::Union,
+            BooleanOp::Subtract => PathOp::Difference,
+            BooleanOp::Intersect => PathOp::Intersect,
+            BooleanOp::Exclude => PathOp::XOR,
+        };
+        let mut paths = shapes.iter().map(|(p, rule)| sk_path(p, *rule));
+        let first = paths.next()?;
+        let out = paths.try_fold(first, |a, b| a.op(&b, op))?;
+        // Nonzero is the default, so most results need no `fillRule`.
+        let out = out.as_winding().unwrap_or(out);
+        let rule = match out.fill_type() {
+            PathFillType::EvenOdd => FillRule::Evenodd,
+            _ => FillRule::Nonzero,
+        };
+        Some((from_sk_path(&out), rule))
+    }
+}
+
+fn sk_path(path: &PathData, rule: FillRule) -> Path {
+    let pt = |p: Point| (p.x as f32, p.y as f32);
+    let mut b = PathBuilder::new_with_fill_type(match rule {
+        FillRule::Nonzero => PathFillType::Winding,
+        FillRule::Evenodd => PathFillType::EvenOdd,
+    });
+    for s in &path.subpaths {
+        let Some(first) = s.anchors.first() else {
+            continue;
+        };
+        b.move_to(pt(first.point()));
+        let ends = s.anchors.iter().skip(1);
+        for (from, to) in s.anchors.iter().zip(ends.chain(s.closed.then_some(first))) {
+            match (from.after, to.before) {
+                (None, None) => b.line_to(pt(to.point())),
+                (out, into) => b.cubic_to(
+                    pt(out.unwrap_or(from.point())),
+                    pt(into.unwrap_or(to.point())),
+                    pt(to.point()),
+                ),
+            };
+        }
+        if s.closed {
+            b.close();
+        }
+    }
+    b.detach()
+}
+
+/// Skia's path as anchors, by way of the path data it stands for.
+fn from_sk_path(path: &Path) -> PathData {
+    let mut subpaths: Vec<Subpath> = Vec::new();
+    let mut points = path
+        .points()
+        .iter()
+        .map(|p| Point::new(p.x.into(), p.y.into()));
+    let mut next = || points.next().unwrap_or_default();
+    let mut weights = path.conic_weights().iter();
+    let curve = |subpaths: &mut Vec<Subpath>, a: Point, b: Point, to: Point| {
+        if let Some(s) = subpaths.last_mut() {
+            if let Some(from) = s.anchors.last_mut() {
+                from.after = Some(a);
+            }
+            s.anchors.push(Anchor {
+                before: Some(b),
+                ..Anchor::corner(to)
+            });
+        }
+    };
+    let last = |subpaths: &[Subpath]| {
+        let anchor = subpaths.last().and_then(|s| s.anchors.last());
+        anchor.map(Anchor::point).unwrap_or_default()
+    };
+    let toward = |from: Point, to: Point, k: f64| {
+        Point::new(from.x + (to.x - from.x) * k, from.y + (to.y - from.y) * k)
+    };
+    for verb in path.verbs() {
+        match verb {
+            PathVerb::Move => subpaths.push(Subpath {
+                anchors: vec![Anchor::corner(next())],
+                closed: false,
+            }),
+            PathVerb::Line => {
+                let to = next();
+                if let Some(s) = subpaths.last_mut() {
+                    s.anchors.push(Anchor::corner(to));
+                }
+            }
+            PathVerb::Quad | PathVerb::Conic => {
+                let (from, q, to) = (last(&subpaths), next(), next());
+                // A quadratic is a conic of weight 1. Nothing here makes other
+                // conics, and this is close for the ones arcs have.
+                let w = match verb {
+                    PathVerb::Conic => f64::from(*weights.next().unwrap_or(&1.0)),
+                    _ => 1.0,
+                };
+                let k = 4.0 * w / (3.0 * (1.0 + w));
+                curve(&mut subpaths, toward(from, q, k), toward(to, q, k), to);
+            }
+            PathVerb::Cubic => {
+                let (a, b, to) = (next(), next(), next());
+                curve(&mut subpaths, a, b, to);
+            }
+            PathVerb::Close => {
+                if let Some(s) = subpaths.last_mut() {
+                    s.closed = true;
+                }
+            }
+        }
+    }
+    let path = PathData { subpaths };
+    // Reading it back tidies the ends of closed outlines.
+    PathData::parse(&path.to_d()).unwrap_or_default()
+}
+
+fn stroke_paint(s: &PathStroke, wide: bool) -> Paint {
+    let mut p = paint(ink(s.color, wide));
+    p.set_style(PaintStyle::Stroke);
+    p.set_stroke_width(s.width as f32);
+    p.set_stroke_cap(match s.cap {
+        StrokeCap::Butt => PaintCap::Butt,
+        StrokeCap::Round => PaintCap::Round,
+        StrokeCap::Square => PaintCap::Square,
+    });
+    p.set_stroke_join(match s.join {
+        StrokeJoin::Miter => PaintJoin::Miter,
+        StrokeJoin::Round => PaintJoin::Round,
+        StrokeJoin::Bevel => PaintJoin::Bevel,
+    });
+    p
+}
+
 pub mod export;
 
 #[cfg(all(target_os = "macos", feature = "metal"))]
@@ -283,6 +491,17 @@ pub(crate) fn paint(c: Color) -> Paint {
     let mut p = Paint::new(c4(c), None);
     p.set_anti_alias(true);
     p
+}
+
+/// What WCAG 2.2 asks of graphics against what is next to them (1.4.11).
+const MIN_CONTRAST: f64 = 3.0;
+
+/// Whether the canvas can show colors outside sRGB.
+fn is_wide(canvas: &skia_safe::Canvas) -> bool {
+    canvas
+        .image_info()
+        .color_space()
+        .is_some_and(|cs| !cs.is_srgb())
 }
 
 fn sk_rect(r: &Rect) -> skia_safe::Rect {
@@ -343,5 +562,80 @@ mod tests {
             pixel("oklch(0.62796 0.25768 29.2339)", None),
             [255, 0, 0, 255]
         );
+    }
+
+    #[test]
+    fn paths_past_the_edges_show_on_the_canvas_but_not_in_exports() {
+        // A line from x = 2 to x = 8 across a 4-point-wide screen.
+        let list = |background: Color| DisplayList {
+            width: 4.0,
+            height: 4.0,
+            background,
+            ops: vec![DrawOp::Path {
+                node: "line".into(),
+                path: PathData::parse("M2 2 L8 2").unwrap(),
+                fill_rule: FillRule::Nonzero,
+                fill: None,
+                stroke: Some(PathStroke {
+                    color: Color::rgb(1.0, 0.0, 0.0).with_alpha_mul(0.8),
+                    width: 2.0,
+                    cap: Default::default(),
+                    join: Default::default(),
+                }),
+            }],
+        };
+        let alpha = |list: &DisplayList, beyond: bool, x: i32| {
+            let info = ImageInfo::new((10, 4), ColorType::RGBA8888, AlphaType::Premul, None);
+            let mut surface = surfaces::raster(&info, None, None).unwrap();
+            let r = SkiaRasterRenderer::new();
+            if beyond {
+                r.paint_beyond_edges(surface.canvas(), list, Color::WHITE, 0.5);
+            }
+            r.paint_screen(surface.canvas(), list, std::path::Path::new("."));
+            let mut px = [0u8; 160];
+            assert!(surface.read_pixels(&info, &mut px, 40, (0, 0)));
+            px[(40 + x * 4 + 3) as usize]
+        };
+        let clear = list(Color::TRANSPARENT);
+        assert_eq!(alpha(&clear, false, 6), 0);
+        let inside = alpha(&clear, false, 3);
+        // Painted once on both sides of the edge.
+        assert_eq!(alpha(&clear, true, 3), inside);
+        assert_eq!(alpha(&clear, true, 6), inside);
+        assert_eq!(alpha(&list(Color::WHITE), true, 6), inside);
+    }
+
+    #[test]
+    fn a_path_the_pasteboard_would_hide_gets_a_keyline() {
+        // The line covers y = 4 to 6; the keyline adds a point on each side.
+        let above = |ink: Color, pasteboard: Color| {
+            let list = DisplayList {
+                width: 2.0,
+                height: 10.0,
+                background: Color::WHITE,
+                ops: vec![DrawOp::Path {
+                    node: "line".into(),
+                    path: PathData::parse("M0 5 L10 5").unwrap(),
+                    fill_rule: FillRule::Nonzero,
+                    fill: None,
+                    stroke: Some(PathStroke {
+                        color: ink,
+                        width: 2.0,
+                        cap: Default::default(),
+                        join: Default::default(),
+                    }),
+                }],
+            };
+            let info = ImageInfo::new((10, 10), ColorType::RGBA8888, AlphaType::Premul, None);
+            let mut surface = surfaces::raster(&info, None, None).unwrap();
+            surface.canvas().clear(c4(pasteboard));
+            SkiaRasterRenderer::new().paint_beyond_edges(surface.canvas(), &list, pasteboard, 1.0);
+            let mut px = [0u8; 400];
+            assert!(surface.read_pixels(&info, &mut px, 40, (0, 0)));
+            px[3 * 40 + 5 * 4]
+        };
+        assert_eq!(above(Color::BLACK, Color::BLACK), 255);
+        assert_eq!(above(Color::WHITE, Color::BLACK), 0);
+        assert_eq!(above(Color::WHITE, Color::WHITE), 0);
     }
 }

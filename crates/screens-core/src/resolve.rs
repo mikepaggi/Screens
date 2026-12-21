@@ -6,6 +6,7 @@ use crate::color::Color;
 use crate::diagnostic::Diagnostic;
 use crate::model::*;
 use crate::modes;
+use crate::path::{PathData, Point};
 use crate::project::Project;
 use crate::tokens::TokenSet;
 use serde::Serialize;
@@ -26,6 +27,11 @@ pub struct Rect {
 impl Rect {
     pub fn contains_point(&self, px: f64, py: f64) -> bool {
         px >= self.x && px <= self.x + self.w && py >= self.y && py <= self.y + self.h
+    }
+
+    /// Whether this fills a screen of the given size, edge to edge.
+    pub fn covers_screen(&self, width: f64, height: f64) -> bool {
+        self.contains_point(0.0, 0.0) && self.contains_point(width, height)
     }
 
     pub fn center(&self) -> (f64, f64) {
@@ -78,6 +84,21 @@ pub struct ResolvedText {
     pub wrap: bool,
 }
 
+/// A path where it is drawn: moved and stretched into its layer's box.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ResolvedPath {
+    /// In screen points. Not in the resolved tree's JSON; the `path` command
+    /// gives the anchors of one layer.
+    #[serde(skip)]
+    pub data: PathData,
+    /// The path data as stored.
+    pub d: String,
+    pub fill_rule: FillRule,
+    pub stroke_cap: StrokeCap,
+    pub stroke_join: StrokeJoin,
+}
+
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct ResolvedNode {
@@ -101,6 +122,8 @@ pub struct ResolvedNode {
     pub spacing: Option<Spacing>,
     pub text: Option<ResolvedText>,
     pub src: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub path: Option<ResolvedPath>,
     pub a11y: A11y,
     /// Component id when this node is the root of an instance.
     pub component: Option<String>,
@@ -129,6 +152,22 @@ pub struct ResolvedScreen {
     pub height: f64,
     pub background: Color,
     pub children: Vec<ResolvedNode>,
+}
+
+impl ResolvedNode {
+    /// Whether the layer paints at a point: anywhere in its box, or for a path
+    /// inside its fill or on its stroke.
+    pub fn paints_at(&self, x: f64, y: f64) -> bool {
+        match &self.path {
+            None => self.rect.contains_point(x, y),
+            Some(path) => {
+                let p = Point::new(x, y);
+                let stroke = self.stroke.map_or(0.0, |(_, w)| w / 2.0);
+                (self.fill.is_some() && path.data.contains(p, path.fill_rule))
+                    || (stroke > 0.0 && path.data.distance(p) <= stroke)
+            }
+        }
+    }
 }
 
 impl ResolvedScreen {
@@ -203,6 +242,8 @@ struct Ctx<'a> {
     other_tokens: HashMap<String, Arc<TokenSet>>,
     /// Above zero while measuring, so repeated passes do not repeat diagnostics.
     quiet: u32,
+    /// The paint being resolved is a path's.
+    in_path: bool,
 }
 
 impl Ctx<'_> {
@@ -258,7 +299,7 @@ impl Ctx<'_> {
         let Some(token) = self.tokens(node).get(path) else {
             return;
         };
-        if token.fits(field) {
+        if token.fits(field) || (self.in_path && token.fits("style.color")) {
             return;
         }
         let scope = crate::tokens::field_scope(field).map_or("", |s| s.name);
@@ -354,7 +395,8 @@ impl Ctx<'_> {
             Some(NumValue::Ref(s)) if s == FILL => Dim::Fill,
             Some(v) => Dim::Fixed(self.num(v, &n.id, field, false)),
             // Text and frames size to their content unless told otherwise.
-            None if matches!(n.kind, NodeType::Text | NodeType::Frame) => Dim::Hug,
+            // A path without a size has that of its path data.
+            None if matches!(n.kind, NodeType::Text | NodeType::Frame | NodeType::Path) => Dim::Hug,
             None => Dim::Fixed(0.0),
         }
     }
@@ -438,6 +480,7 @@ pub fn resolve_screen_in(
         file: loaded.path.clone(),
         diags: Vec::new(),
         quiet: 0,
+        in_path: false,
     };
     let background = screen
         .fill
@@ -564,6 +607,19 @@ fn intrinsic_inner(
             };
             (w, h)
         }
+        NodeType::Path => {
+            let natural = path_data(n).and_then(|p| p.bounds()).unwrap_or_default();
+            let w = match wd {
+                Dim::Fixed(v) => v,
+                Dim::Hug => natural.w,
+                Dim::Fill => avail_w.unwrap_or(natural.w),
+            };
+            let h = match hd {
+                Dim::Fixed(v) => v,
+                _ => natural.h,
+            };
+            (w, h)
+        }
         NodeType::Frame if n.layout.is_some() => {
             let layout = n.layout.clone().unwrap();
             let [pt, pr, pb, pl] = ctx.padding(n, &layout);
@@ -649,6 +705,11 @@ fn intrinsic_inner(
             (w, h)
         }
     }
+}
+
+/// A path node's shape as stored. Validation reports data that can't be read.
+fn path_data(n: &Node) -> Option<PathData> {
+    PathData::parse(n.d.as_deref()?).ok()
 }
 
 /// A flow child of a layout frame, sized along the layout's main and cross axes.
@@ -949,11 +1010,17 @@ fn resolve_node(
     };
 
     let opacity = parent_opacity * node.opacity.unwrap_or(1.0).clamp(0.0, 1.0) as f32;
+    // Icons are often the color of the text beside them, so a path's paint
+    // takes tokens for text too.
+    ctx.in_path = node.kind == NodeType::Path;
     let fill = node.fill.as_ref().map(|f| ctx.color(f, &id, "fill"));
     let stroke = node.stroke.as_ref().map(|s| {
         let c = ctx.color(s, &id, "stroke");
+        // A path's stroke is part of its drawing, as its path data is, so
+        // strict tokens allow a raw width there.
+        let tokened = node.kind != NodeType::Path;
         let w = ctx
-            .opt_num(&node.stroke_width, &id, "strokeWidth", true)
+            .opt_num(&node.stroke_width, &id, "strokeWidth", tokened)
             .unwrap_or(1.0);
         (c, w)
     });
@@ -966,6 +1033,17 @@ fn resolve_node(
         t.wrap = rect.w + 0.5 < ctx.measurer.measure(&t, None).0;
         t
     });
+
+    let path = (node.kind == NodeType::Path)
+        .then(|| path_data(node))
+        .flatten()
+        .map(|p| ResolvedPath {
+            data: p.fitted(rect),
+            d: node.d.clone().unwrap_or_default(),
+            fill_rule: node.fill_rule.unwrap_or_default(),
+            stroke_cap: node.stroke_cap.unwrap_or_default(),
+            stroke_join: node.stroke_join.unwrap_or_default(),
+        });
 
     let mut a11y = node.a11y.clone().unwrap_or_default();
     if a11y.role.is_none() && node.kind == NodeType::Image {
@@ -1000,6 +1078,7 @@ fn resolve_node(
         spacing,
         text,
         src: node.src.clone(),
+        path,
         a11y,
         component: node.component.clone(),
         modes: match node.kind {
@@ -1105,6 +1184,7 @@ fn placeholder(ctx: &mut Ctx, node: &Node, id: String, ox: f64, oy: f64) -> Reso
         spacing: None,
         text: None,
         src: None,
+        path: None,
         a11y: A11y {
             hidden: Some(true),
             ..Default::default()

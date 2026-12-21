@@ -498,3 +498,48 @@ fn modes_can_be_listed_previewed_and_set() {
     assert_eq!(call(&mut s, "screens_set_mode", clear)["isError"], false);
     assert_eq!(std::fs::read(&file).unwrap(), before);
 }
+
+#[test]
+fn vector_tools() {
+    let (_tmp, dir) = starter();
+    let mut s = Server::open(&dir).unwrap();
+    for (id, x) in [("a", 300), ("b", 320)] {
+        let r = call(
+            &mut s,
+            "screens_add_node",
+            json!({ "screen": "home", "node": { "id": id, "type": "ellipse", "x": x, "y": 40, "width": 40, "height": 40, "fill": "{color.accent.default}" } }),
+        );
+        assert_ne!(r["isError"], true, "{r}");
+    }
+    for (name, args) in [
+        (
+            "screens_combine",
+            json!({ "screen": "home", "nodes": ["a", "b"], "op": "union" }),
+        ),
+        (
+            "screens_edit_path",
+            json!({ "screen": "home", "node": "a", "edits": [{ "op": "move", "points": [[0, 0]], "dx": 2, "dy": 0 }] }),
+        ),
+        (
+            "screens_import_svg",
+            json!({ "screen": "home", "id": "icon", "svg": "<svg xmlns='http://www.w3.org/2000/svg' width='8' height='8'><path d='M0 0h8v8z'/></svg>", "ink": "{color.text.primary}", "x": 300, "y": 90 }),
+        ),
+    ] {
+        let r = call(&mut s, name, args);
+        assert_ne!(r["isError"], true, "{name}: {r}");
+    }
+    let r = call(
+        &mut s,
+        "screens_export_svg",
+        json!({ "screen": "home", "node": "a" }),
+    );
+    assert!(r.to_string().contains("<svg"), "{r}");
+
+    // An edit that names a point the path doesn't have says so.
+    let r = call(
+        &mut s,
+        "screens_edit_path",
+        json!({ "screen": "home", "node": "a", "edits": [{ "op": "delete", "points": [[0, 99]] }] }),
+    );
+    assert_eq!(r["isError"], true, "{r}");
+}

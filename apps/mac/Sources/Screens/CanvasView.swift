@@ -73,6 +73,8 @@ final class CanvasNSView: NSView {
     private var textEditor: CanvasTextEditor?
     /// Where a drag with a drawing tool began.
     private var drawStart: CGPoint?
+    /// Drawing paths and editing their points.
+    let paths = PathCanvas()
     private var a11yElements: [NSAccessibilityElement] = []
 
     override init(frame: NSRect) {
@@ -97,6 +99,7 @@ final class CanvasNSView: NSView {
         }
         hoverLayer.lineDashPattern = [4, 3]
         layer?.addSublayer(spacingLayer)
+        layer?.addSublayer(paths.overlay)
         dropLayer.fillColor = nil
         dropLayer.lineCap = .round
         layer?.addSublayer(dropLayer)
@@ -174,7 +177,7 @@ final class CanvasNSView: NSView {
     }
 
     /// A rect in the frame being edited, in view points.
-    private func viewRect(_ r: CGRect) -> CGRect {
+    func viewRect(_ r: CGRect) -> CGRect {
         let o = model?.activeOrigin ?? .zero
         return boardRect(r.offsetBy(dx: o.x, dy: o.y))
     }
@@ -272,12 +275,13 @@ final class CanvasNSView: NSView {
         }
     }
 
-    private func updateOverlay() {
+    func updateOverlay() {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         let contrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
         selectionLayer.lineWidth = contrast ? 3 : 1.5
-        if let node = model?.selectedNode {
+        // A path being edited shows its own outline instead of a box.
+        if let node = model?.selectedNode, node.id != model?.editingPath {
             // Component instances are outlined in the component purple, as in the layers panel.
             let color: NSColor = node.component != nil ? Palette.component : (contrast ? .systemBlue : .controlAccentColor)
             effectiveAppearance.performAsCurrentDrawingAppearance { selectionLayer.strokeColor = color.cgColor }
@@ -288,6 +292,7 @@ final class CanvasNSView: NSView {
         }
         updateNesting()
         updateSpacing()
+        updatePaths()
         updateLabels()
         updateCommentPins()
         updateOutside()
@@ -464,8 +469,13 @@ final class CanvasNSView: NSView {
             spacingDrag = SpacingDrag(node: node, handle: handle, start: p, before: before)
             return
         }
-        guard activateFrame(at: p) else {
+        // A pen path stays on the frame it began on.
+        guard model?.penDraft != nil || activateFrame(at: p) else {
             model?.selection = nil
+            updateOverlay()
+            return
+        }
+        if pathMouseDown(at: p, event: event) {
             updateOverlay()
             return
         }
@@ -479,6 +489,12 @@ final class CanvasNSView: NSView {
             beginTextEditing()
             return
         }
+        // And a path shows its points.
+        if event.clickCount == 2, let id = model?.selection, model?.isPath(id) == true {
+            model?.editPoints(of: id)
+            updateOverlay()
+            return
+        }
         // Auto layout decides where its layers go, so dragging one reorders
         // it among its siblings; any other layer moves.
         let inLayout = model?.selection.map { model?.isPlacedByLayout($0) == true } == true
@@ -490,6 +506,7 @@ final class CanvasNSView: NSView {
     }
 
     override func mouseDragged(with event: NSEvent) {
+        if pathMouseDragged(to: convert(event.locationInWindow, from: nil), event: event) { return }
         if let start = drawStart {
             drawPreview(to: convert(event.locationInWindow, from: nil), from: start)
             return
@@ -617,6 +634,7 @@ final class CanvasNSView: NSView {
     override func mouseMoved(with event: NSEvent) {
         super.mouseMoved(with: event)
         hoverSpacing(at: convert(event.locationInWindow, from: nil))
+        pathMouseMoved(to: convert(event.locationInWindow, from: nil), event: event)
         toolCursor.set()
     }
 
@@ -657,6 +675,7 @@ final class CanvasNSView: NSView {
     }()
 
     override func mouseUp(with event: NSEvent) {
+        if pathMouseUp(at: convert(event.locationInWindow, from: nil)) { return }
         if let drag = spacingDrag {
             endSpacingDrag(save: true)
             // A click on a handle picks the layer there, as anywhere else.
@@ -744,7 +763,10 @@ final class CanvasNSView: NSView {
     @objc func copy(_ sender: Any?) { perform(.copy) }
     @objc func cut(_ sender: Any?) { perform(.cut) }
     @objc func paste(_ sender: Any?) { perform(.paste) }
-    @objc func delete(_ sender: Any?) { perform(.delete) }
+    @objc func delete(_ sender: Any?) {
+        // While a path's points are edited, Delete is about them.
+        if model?.editingPath != nil { model?.deletePoints() } else { perform(.delete) }
+    }
 
     private func perform(_ action: LayerAction) {
         guard let model else { return }
@@ -874,6 +896,10 @@ final class CanvasNSView: NSView {
     // MARK: Keyboard: everything a pointer does is reachable from the keyboard
 
     override func keyDown(with event: NSEvent) {
+        if pathKeyDown(with: event) {
+            updateOverlay()
+            return
+        }
         let step: Double = event.modifierFlags.contains(.shift) ? 10 : 1
         switch event.specialKey {
         case .leftArrow?: model?.moveSelection(dx: -step, dy: 0)
@@ -903,6 +929,7 @@ final class CanvasNSView: NSView {
                 case "v"?: model?.tool = .select
                 case "f"?: model?.tool = .frame
                 case "t"?: model?.tool = .text
+                case "p"?: model?.tool = event.modifierFlags.contains(.shift) ? .pencil : .pen
                 case "c"?: model?.tool = .comment
                 default: super.keyDown(with: event)
                 }
@@ -953,7 +980,7 @@ final class CanvasNSView: NSView {
             el.setAccessibilityIdentifier(entry.node)
             return el
         }
-        a11yElements += spacingAccessibility(in: window)
+        a11yElements += spacingAccessibility(in: window) + pathAccessibility(in: window)
     }
 
     /// The selected frame's gap and padding as sliders, after its layers.

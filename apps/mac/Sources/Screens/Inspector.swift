@@ -265,9 +265,10 @@ private struct DesignSections: View {
                 if source["stroke"] != nil {
                     token("Stroke width", "strokeWidth", type: "dimension")
                 }
-                if node.kind != "ellipse" { token("Corner radius", "radius", type: "dimension") }
+                if !["ellipse", "path"].contains(node.kind) { token("Corner radius", "radius", type: "dimension") }
             }
         }
+        if node.kind == "path" { pathSection }
         if node.kind == "frame" || component != nil { ModesSection(model: model, node: node.id) }
         if source["layout"] != nil {
             Section("Auto layout") {
@@ -282,6 +283,33 @@ private struct DesignSections: View {
                 token("Gap", "layout.gap", type: "dimension")
                 token("Padding", "layout.padding", type: "dimension")
             }
+        }
+    }
+
+    private var pathSection: some View {
+        Section("Path") {
+            if source["stroke"] != nil {
+                choice("Line ends", "strokeCap", [("butt", "Flat"), ("round", "Round"), ("square", "Square")])
+                choice("Line corners", "strokeJoin", [("miter", "Sharp"), ("round", "Round"), ("bevel", "Cut off")])
+            }
+            if source["fill"] != nil {
+                choice("Overlaps", "fillRule", [("nonzero", "Filled"), ("evenodd", "Cut out")])
+            }
+            let editing = model.editingPath == node.id
+            Button(editing ? "Done Editing Points" : "Edit Points") {
+                if editing { model.stopEditingPath() } else { model.editPoints(of: node.id) }
+            }
+        }
+    }
+
+    /// One of a few named values, the first being the default.
+    private func choice(_ title: String, _ field: String, _ options: [(value: String, name: String)]) -> some View {
+        Picker(title, selection: Binding(
+            get: { source[field]?.string ?? options[0].value },
+            // At a breakpoint, leaving it out means what narrower layouts have.
+            set: { model.set(field, $0 == options[0].value && model.breakpoint == nil ? nil : $0, on: node.id) }
+        )) {
+            ForEach(options, id: \.value) { Text($0.name).tag($0.value) }
         }
     }
 
@@ -305,17 +333,30 @@ private struct DesignSections: View {
     }
 
     private func token(_ title: String, _ field: String, type: String) -> some View {
-        TokenPicker(title: title, field: field, type: type, current: source[field], tokens: model.tokens,
+        TokenPicker(title: title, field: field, type: type, current: source[field], tokens: offered(for: field),
                     preview: preview(field),
                     chooseRaw: { [model, id = node.id] value in _ = model.set(field, value, on: id) },
                     previewRaw: { [model, id = node.id] value in
                         if let value { model.preview(field, value, on: id) } else { model.endPreview() }
                     },
                     cssColor: { [model] in model.cssHex($0).flatMap(Color.init(hex:)) },
-                    strict: model.strictTokens,
+                    // A path's line is part of its drawing, so its width can be raw.
+                    strict: model.strictTokens && !(node.kind == "path" && field == "strokeWidth"),
                     allowRaw: { [model] in model.setStrictTokens(false) },
                     promote: { [model, id = node.id] in model.promoteToToken(field, on: id, token: $0) }) {
             model.set(field, $0, on: node.id)
+        }
+    }
+
+    /// The project's tokens. Those for text suit a path's paint too, as icons
+    /// are often the color of the text beside them.
+    private func offered(for field: String) -> [TokenInfo] {
+        guard node.kind == "path", ["fill", "stroke"].contains(field) else { return model.tokens }
+        return model.tokens.map { token in
+            guard token.fields.contains("style.color"), !token.fields.contains(field) else { return token }
+            var token = token
+            token.fields.append(field)
+            return token
         }
     }
 
@@ -368,7 +409,7 @@ private struct DesignSections: View {
                     model.set(field, new == "fixed" ? shown.rounded() as Any : new, on: node.id)
                 })) {
                     Text("Fixed").tag("fixed")
-                    if mode == "hug" || source["layout"] != nil || node.kind == "text" || node.component != nil {
+                    if mode == "hug" || source["layout"] != nil || ["text", "path"].contains(node.kind) || node.component != nil {
                         Text("Hug").tag("hug")
                     }
                     if mode == "fill" || model.isPlacedByLayout(node.id) { Text("Fill").tag("fill") }

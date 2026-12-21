@@ -28,11 +28,18 @@ commands are in
 | `document`, `component`, `tokens`, `breakpoints` | | Stored documents and token values. Each token row lists the `fields` it is meant for and its `scopes`, if its file gives any; `tokens` with `field` returns only the tokens meant for that field |
 | `snap` | | The step of a size `field`'s scale nearest to `value` points, or with `step` `next` or `previous` the one after or before it: `snap` with its `token`, `reference` and `value`, or null past the end. The scale is the tokens scoped to the field, or every size token when none is; `none: true` adds zero without a token (leave the field out). With `reach`, for projects that allow raw sizes, only a step nearer than that many points counts (and at most a quarter of the way to the next); otherwise `snap` is `value` as a whole number with no `token`. `tokens` is false when the design system has no size for the field |
 | `spacing` | | An auto layout frame's (`node`) `gap` and `padding` in points, and the `gaps` between its layers as `rect`s on the screen, `horizontal` ones between layers side by side. Null for other layers |
+| `path` | | A path's (`node`) `subpaths`, each with `closed` and its `anchors`: `x`, `y` and the handles `in` and `out`, all in screen points. Null for other layers |
 | `validate`, `a11y` | | Diagnostics and reading order |
 | `hit` | | The node at a point |
 | `board` | | Where each breakpoint's frame sits when all are shown side by side |
 | `render`, `export_png` | | A PNG as base64, or written to a path |
+| `export_svg` | | A screen, or one layer (`node`), as `svg` text, or written to `path` |
 | `set`, `move`, `add_node`, `remove_node`, `write_screen` | yes | Edits. `set` on one side of a padding, such as `layout.padding.top`, keeps the other sides, also when they were stored as one value |
+| `add_path` | yes | Add a path layer: `node` has its id and look, and the shape is in screen points as `subpaths`, as `d`, or as the `points` of a freehand stroke to fit curves to within `tolerance`, `closed` or not. Takes `parent` and `index` as `add_node` does |
+| `edit_path` | yes | Change a path's points with a list of `edits`, each with an `op`: `move`, `handle`, `removeHandle`, `insert`, `delete`, `smooth`, `corner` or `close` (`PathEdit` in `core::path`). Points are `[subpath, index]`; replies with the `points` to select. `preview` takes `edits` too |
+| `convert_to_path` | yes | Turn a rect or an ellipse into a path that looks the same |
+| `combine` | yes | Combine sibling shapes (`nodes`) by `op`: `union`, `subtract`, `intersect` or `exclude`. The bottom one becomes the result, named in the reply's `node`. Layers are shared, so this changes every layout |
+| `import_svg` | yes | Add an SVG file's text (`svg`) as a frame (`id`, `name`, `label`) of paths, with `ink` in place of black and `currentColor`. Replies with `warnings` about what it left out |
 | `set_mode` | yes | Set the `mode` of a token `collection` on a screen, or on a frame or instance (`node`); a null `mode` inherits again |
 | `reorder_node` | yes | Move a layer to `index` among its siblings; at a `breakpoint`, stored as its `childOrder`, and a null `index` removes that |
 | `move_into` | yes | Move a layer into another frame (`parent`; null for the top level) at `index` among the layers there, read in the order shown at `breakpoint`. The layer tree is shared, so it moves in every layout; in auto layout it loses `x` and `y`, elsewhere it keeps where it is drawn and a `fill` size becomes fixed. Its own frame: `reorder_node` |
@@ -75,7 +82,7 @@ Screen commands take an optional `breakpoint`. Edits at a breakpoint are stored
 as overrides that apply from that breakpoint up.
 
 Commands that show a screen or tokens (`screen`, `preview`, `a11y`, `hit`,
-`board`, `tokens`, `render`, `export_png`, `git_compare`, `git_render`) take
+`board`, `tokens`, `path`, `render`, `export_png`, `export_svg`, `git_compare`, `git_render`) take
 optional `modes`, such as `{"color-mode": "dark"}`, to preview in place of the
 screen's own. The Mac app passes the same to `screens_render_metal`. Nothing
 about a preview is stored; `set_mode` is the edit. `publish_state` ignores

@@ -267,8 +267,10 @@ pub fn check_screen(screen: &ResolvedScreen, rules: &Rules) -> Vec<Diagnostic> {
             }
         }
 
-        if n.kind == NodeType::Image && n.a11y.label.as_deref().is_none_or(|l| l.trim().is_empty())
-        {
+        // Paths are shapes, silent like rects, unless they say they are images.
+        let image = n.kind == NodeType::Image
+            || (n.kind == NodeType::Path && n.a11y.role == Some(Role::Image));
+        if image && n.a11y.label.as_deref().is_none_or(|l| l.trim().is_empty()) {
             push(
                 Diagnostic::new(
                     sev,
@@ -380,7 +382,7 @@ fn background_at(
     let (cx, cy) = text.rect.center();
     let mut bg = screen.background.over(Color::WHITE);
     for shape in painted {
-        if !shape.rect.contains_point(cx, cy) {
+        if !shape.paints_at(cx, cy) {
             continue;
         }
         if shape.kind == NodeType::Image {

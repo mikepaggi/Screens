@@ -11,6 +11,9 @@ use crate::project::{Project, ProjectError};
 use crate::resolve::{Rect, ResolvedNode, ResolvedScreen};
 use serde_json::Value as Json;
 
+mod vector;
+pub use vector::{add_path, combine_nodes, convert_to_path, edit_path_at};
+
 #[derive(Debug, thiserror::Error)]
 pub enum EditError {
     #[error("screen `{0}` does not exist")]
@@ -35,30 +38,53 @@ pub enum EditError {
     Save(#[from] ProjectError),
 }
 
+/// How far from a path's outline, in points, a click still picks it.
+const PATH_SLACK: f64 = 3.0;
+
 /// The editable node under a point, topmost first. Nodes inside instances
 /// resolve to the instance, which is what a designer placed.
 pub fn hit_test(screen: &ResolvedScreen, x: f64, y: f64) -> Option<String> {
-    fn go(n: &ResolvedNode, x: f64, y: f64) -> Option<String> {
+    // Past a frame that fills the screen only its paths show
+    // (`DisplayList::beyond_edges`), so `paths_only` skips the rest.
+    fn go(
+        n: &ResolvedNode,
+        (x, y): (f64, f64),
+        size: (f64, f64),
+        mut paths_only: bool,
+    ) -> Option<String> {
         if n.opacity <= 0.0 {
             return None;
         }
         let inside = n.rect.contains_point(x, y);
         if n.clip && !inside {
+            if !n.rect.covers_screen(size.0, size.1) {
+                return None;
+            }
+            paths_only = true;
+        }
+        if paths_only && n.kind == NodeType::Instance {
             return None;
         }
         // Children paint over their parent, later siblings over earlier ones.
         for c in n.children.iter().rev() {
-            if let Some(hit) = go(c, x, y) {
+            if let Some(hit) = go(c, (x, y), size, paths_only) {
                 return Some(hit);
             }
         }
-        inside.then(|| n.id.clone())
+        // A path takes clicks on what it draws, with some slack for thin lines.
+        let hit = match &n.path {
+            Some(p) => {
+                n.paints_at(x, y) || p.data.distance(crate::path::Point::new(x, y)) <= PATH_SLACK
+            }
+            None => inside && !paths_only,
+        };
+        hit.then(|| n.id.clone())
     }
     screen
         .children
         .iter()
         .rev()
-        .find_map(|n| go(n, x, y))
+        .find_map(|n| go(n, (x, y), (screen.width, screen.height), false))
         .map(|id| editable_id(&id).to_owned())
 }
 

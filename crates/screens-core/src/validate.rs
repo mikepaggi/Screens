@@ -7,6 +7,7 @@ use crate::breakpoints;
 use crate::diagnostic::Diagnostic;
 use crate::model::*;
 use crate::modes;
+use crate::path::PathData;
 use crate::project::Project;
 use crate::resolve::{
     EstimateMeasurer, ResolvedNode, ResolvedScreen, TextMeasurer, resolve_screen_in,
@@ -429,6 +430,14 @@ fn check_node<'a>(
                 ));
             }
         }
+        NodeType::Path => match &node.d {
+            None => diags.push(err("missing-field", "path needs `d`, SVG path data".into())),
+            Some(d) => {
+                if let Err(e) = PathData::parse(d) {
+                    diags.push(err("bad-value", format!("`d` is not SVG path data: {e}")));
+                }
+            }
+        },
         // Frames without a size hug their children.
         NodeType::Frame => {}
         NodeType::Text => {
@@ -490,6 +499,18 @@ fn check_node<'a>(
         && !(0.0..=1.0).contains(&o)
     {
         diags.push(err("bad-value", "`opacity` must be between 0 and 1".into()));
+    }
+    if node.kind != NodeType::Path {
+        for (field, set) in [
+            ("d", node.d.is_some()),
+            ("fillRule", node.fill_rule.is_some()),
+            ("strokeCap", node.stroke_cap.is_some()),
+            ("strokeJoin", node.stroke_join.is_some()),
+        ] {
+            if set {
+                diags.push(err("bad-field", format!("`{field}` only applies to paths")));
+            }
+        }
     }
     if node.props.is_some() && node.kind != NodeType::Instance {
         diags.push(err("bad-field", "`props` only applies to instances".into()));

@@ -26,6 +26,8 @@ Edit at that breakpoint. If the app is not running or nothing is selected, ask w
 Use design tokens (`{color.text.primary}`, `{space.md}`) for colors, spacing, radii and type, never raw values: \
 the project may reject raw values. Prefer auto layout frames (`layout`) with `width: \"fill\"` children over absolute \
 positions, and reuse components (`type: \"instance\"`) from screens_project instead of redrawing them.
+Draw vectors as `path` layers, with SVG path data in `d`: its bounds go at `x`, `y`, and it needs a `fill` or `stroke`. \
+Bring in SVG files with screens_import_svg.
 Every edit is validated; an edit that adds errors (including accessibility failures such as low contrast, missing \
 image labels or unnamed buttons) is rolled back and the errors are returned. Fix them and retry.
 Use screens_render to see your result, and screens_a11y to hear what VoiceOver would read. \
@@ -215,6 +217,54 @@ pub fn tools() -> Vec<Json> {
             json!({ "screen": screen, "node": node, "direction": { "type": "string", "enum": ["row", "column"], "description": "Default `column`" }, "breakpoint": bp_edit, "force": force }),
             &["screen", "node"],
             false,
+        ),
+        tool(
+            "screens_edit_path",
+            "Change the points of a path layer, in order, with positions in screen points. Points are `[subpath, index]`, counted as in its `d`. Call screens_inspect_screen for where the layer is (`rect`). To redraw the whole shape, set its `d` with screens_set instead. Ops: `move` {points, dx, dy}; `handle` {point, handle: `in`|`out`, x, y, split?} puts a bezier handle there, and turns the other one with it when the point is smooth unless `split`; `removeHandle` {point, handle}; `insert` {x, y} adds a point to the nearest segment; `delete` {points}; `smooth` {points}; `corner` {points}; `close` {subpath, closed?}.",
+            json!({ "screen": screen, "node": node, "edits": { "type": "array", "minItems": 1, "items": { "type": "object", "properties": { "op": { "type": "string", "enum": ["move", "handle", "removeHandle", "insert", "delete", "smooth", "corner", "close"] } }, "required": ["op"] }, "description": "e.g. [{\"op\":\"move\",\"points\":[[0,1]],\"dx\":4,\"dy\":0}]" }, "breakpoint": bp_edit, "force": force }),
+            &["screen", "node", "edits"],
+            false,
+        ),
+        tool(
+            "screens_combine",
+            "Combine sibling rects, ellipses and paths into one path: `union` (all of them), `subtract` (the bottom one without the others), `intersect` (where all overlap) or `exclude` (where an odd number do). The bottom layer becomes the result and keeps its id and colors; the others are removed. Changes every layout, as they share layers.",
+            json!({ "screen": screen, "nodes": { "type": "array", "items": { "type": "string" }, "minItems": 2, "description": "Ids of layers in the same frame" }, "op": { "type": "string", "enum": ["union", "subtract", "intersect", "exclude"] }, "force": force }),
+            &["screen", "nodes", "op"],
+            false,
+        ),
+        tool(
+            "screens_convert_to_path",
+            "Turn a rect or an ellipse into a path that looks the same, so its points can be edited.",
+            json!({ "screen": screen, "node": node, "force": force }),
+            &["screen", "node"],
+            false,
+        ),
+        tool(
+            "screens_import_svg",
+            "Add an SVG, such as an icon, as a frame with a path layer for each shape. Colors that match a design token become references to it. Text, images, gradients, masks and filters are not kept; `warnings` says which it had.",
+            json!({
+                "screen": screen,
+                "svg": { "type": "string", "description": "The SVG file's text" },
+                "id": { "type": "string", "description": "Id for the new frame, unique on the screen" },
+                "name": { "type": "string" },
+                "label": { "type": "string", "description": "What a screen reader says for it. Leave out when it is decorative or its button or link already has a name" },
+                "ink": { "type": "string", "description": "Color for `currentColor` and black, usually a token such as `{color.text.primary}`" },
+                "parent": { "type": "string", "description": "Frame id to insert into; omit for the screen's top level" },
+                "index": { "type": "integer", "minimum": 0, "description": "Position among siblings; omit to append" },
+                "x": { "type": "number", "description": "Place in the parent; leave out in auto layout" },
+                "y": { "type": "number" },
+                "breakpoint": { "type": "string", "description": "Show it only from this breakpoint up" },
+                "force": force
+            }),
+            &["screen", "svg", "id"],
+            false,
+        ),
+        tool(
+            "screens_export_svg",
+            "A screen, or one layer with everything in it, as SVG text.",
+            json!({ "screen": screen, "node": { "type": "string", "description": "Layer to export; omit for the whole screen" }, "breakpoint": bp, "modes": modes }),
+            &["screen"],
+            true,
         ),
         tool(
             "screens_ungroup",
@@ -460,6 +510,11 @@ impl Server {
             "screens_group" => "group",
             "screens_move_into" => "move_into",
             "screens_add_auto_layout" => "add_auto_layout",
+            "screens_edit_path" => "edit_path",
+            "screens_combine" => "combine",
+            "screens_convert_to_path" => "convert_to_path",
+            "screens_import_svg" => "import_svg",
+            "screens_export_svg" => "export_svg",
             "screens_ungroup" => "ungroup",
             "screens_templates" => "templates",
             "screens_new_screen" => "new_screen",

@@ -4,13 +4,14 @@ import Foundation
 
 /// What a click on the canvas does.
 enum Tool: Hashable {
-    case select, frame, text, component(String), comment
+    case select, frame, text, pen, pencil, component(String), comment
 
     var baseID: String {
         switch self {
         case .select: ""
         case .frame: "frame"
         case .text: "text"
+        case .pen, .pencil: "path"
         case .component(let id): id
         case .comment: "comment"
         }
@@ -130,6 +131,7 @@ final class DocumentModel: ObservableObject {
         didSet {
             if oldValue != selection {
                 refusal = nil
+                if editingPath != selection { stopEditingPath() }
                 if selection != nil { componentID = nil }
                 updateTokens()
                 announceSelection()
@@ -141,10 +143,22 @@ final class DocumentModel: ObservableObject {
     /// draft being previewed is saved. The inspector shows it beside the
     /// fields, since an alert can't show while a picker is closing.
     @Published private(set) var refusal: Refusal?
-    private(set) var errorTitle = ""
+    var errorTitle = ""
     @Published private(set) var tokens: [TokenInfo] = []
     @Published var inspectorTab = InspectorTab.design
-    @Published var tool = Tool.select
+    @Published var tool = Tool.select {
+        didSet {
+            // Another tool keeps what the pen has drawn so far.
+            if tool != .pen, penDraft != nil { finishPen(thenSelect: false) }
+            if tool != .select { stopEditingPath() }
+        }
+    }
+    /// The path whose points are being edited, and which of them are selected.
+    @Published var editingPath: String?
+    @Published var pathSelection = PathSelection()
+    /// What the pen has drawn so far.
+    @Published var penDraft: PenDraft?
+    var pathCache: (node: String, revision: Int, path: PathShape?)?
     /// Whether the toolbar's comments popover is open.
     @Published var showingComments = false
     /// A comment whose thread should open over its pin on the canvas.
@@ -369,6 +383,7 @@ final class DocumentModel: ObservableObject {
             updateTokens()
             if let sel = selection, reply?.screen.node(sel) == nil { selection = nil }
             revision += 1
+            pathsDocumentChanged()
             outside.documentChanged()
             if fit { fitRequest += 1 }
         } catch {
@@ -542,8 +557,17 @@ final class DocumentModel: ObservableObject {
     /// typed number) leave the last preview up. Layers keep their saved
     /// values in `sources`, so the inspector does not follow its own drafts.
     func preview(_ field: String, _ value: Any?, on node: String) {
+        preview(["field": field, "value": value ?? NSNull()], field, on: node)
+    }
+
+    /// The same for edits to a path's points, which `editPath` saves.
+    func previewPath(_ edits: [[String: Any]], on node: String) {
+        preview(["edits": edits], "d", on: node)
+    }
+
+    private func preview(_ change: [String: Any], _ field: String, on node: String) {
         guard let core, sources[node] != nil,
-              let request = command("preview", ["node": node, "field": field, "value": value ?? NSNull()]),
+              let request = command("preview", change.merging(["node": node]) { $1 }),
               let shown = try? core.call(request, as: ScreenReply.self) else { return }
         reply = shown
         if showAll {
@@ -582,6 +606,7 @@ final class DocumentModel: ObservableObject {
     /// click has no size. Without a rect (from the keyboard) the layer goes
     /// into the selected frame, or beside the selected layer.
     func place(_ rect: CGRect? = nil) {
+        if tool == .pen || tool == .pencil { return placePath() }
         guard let core, let reply, tool != .select, var request = command("add_node") else { return }
         let anchor = rect?.origin ?? CGPoint(x: reply.screen.width / 2, y: reply.screen.height / 2)
         let parent = rect == nil ? selectedFrame : reply.screen.frame(at: anchor)
@@ -597,7 +622,7 @@ final class DocumentModel: ObservableObject {
         let drawn = rect.map { $0.width >= 4 && $0.height >= 4 } ?? false
         var variants: [[String: Any]] = []
         switch tool {
-        case .select, .comment: return
+        case .select, .comment, .pen, .pencil: return
         case .frame:
             node["type"] = "frame"
             node["name"] = "Frame"
@@ -649,7 +674,7 @@ final class DocumentModel: ObservableObject {
         if let failure { report(failure, "Couldn’t add the layer") }
     }
 
-    private var selectedFrame: DocNode? {
+    var selectedFrame: DocNode? {
         guard let selection else { return nil }
         let id = sources[selection]?["type"]?.string == "frame" ? selection : parents[selection]
         return id.flatMap { reply?.screen.node($0) }
@@ -699,7 +724,10 @@ final class DocumentModel: ObservableObject {
         }
     }
 
-    func undo() { step("undo", "Undone", "Undid") }
+    /// While the pen is drawing, undo takes back its last point.
+    func undo() {
+        if penDraft != nil { removePenPoint() } else { step("undo", "Undone", "Undid") }
+    }
     func redo() { step("redo", "Redone", "Redid") }
 
     private func step(_ command: String, _ done: String, _ verb: String) {

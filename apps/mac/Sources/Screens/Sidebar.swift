@@ -322,6 +322,7 @@ extension DocNode {
         case "text": return "textformat"
         case "image": return "photo"
         case "ellipse": return "circle"
+        case "path": return "scribble"
         default: return "rectangle"
         }
     }

@@ -1890,4 +1890,195 @@ mod tests {
         );
         unsafe { screens_close(h) };
     }
+
+    /// Adds shapes to the starter's top level, where nothing lays them out.
+    fn add_shape(h: *mut ScreensHandle, node: serde_json::Value) {
+        let r = call(
+            h,
+            serde_json::json!({ "cmd": "add_node", "screen": "home", "node": node }),
+        );
+        assert_eq!(r["ok"], true, "{r}");
+    }
+
+    fn stored_layer(h: *mut ScreensHandle, id: &str) -> serde_json::Value {
+        let doc = call(
+            h,
+            serde_json::json!({ "cmd": "document", "screen": "home" }),
+        );
+        let layers = doc["document"]["children"].as_array().unwrap();
+        layers
+            .iter()
+            .find(|n| n["id"] == id)
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    #[test]
+    fn paths_are_drawn_and_their_points_edited() {
+        use serde_json::json;
+        let dir = starter_copy();
+        let h = open(dir.path());
+        let corner = |x: f64, y: f64| json!({ "x": x, "y": y });
+        let r = call(
+            h,
+            json!({ "cmd": "add_path", "screen": "home",
+                "node": { "id": "mark", "fill": "{color.accent.default}" },
+                "subpaths": [{ "closed": true, "anchors": [corner(300.0, 40.0), corner(340.0, 40.0), corner(340.0, 80.0)] }] }),
+        );
+        assert_eq!(r["ok"], true, "{r}");
+        let mark = stored_layer(h, "mark");
+        assert_eq!(mark["d"], "M0 0 L40 0 L40 40 Z", "{mark}");
+        assert_eq!((&mark["x"], &mark["y"]), (&json!(300.0), &json!(40.0)));
+
+        // The points come back where they are drawn; other layers have none.
+        let points = |node: &str| call(h, json!({ "cmd": "path", "screen": "home", "node": node }));
+        let r = points("mark");
+        assert_eq!(r["path"]["subpaths"][0]["anchors"][2], corner(340.0, 80.0));
+        assert!(points("page")["path"].is_null());
+
+        // A preview leaves the file alone, and counts from the saved path
+        // each time.
+        let file = dir.path().join("screens/home.json");
+        let before = std::fs::read(&file).unwrap();
+        let edits = json!([{ "op": "move", "points": [[0, 0]], "dx": -10, "dy": -5 }]);
+        for _ in 0..2 {
+            let r = call(
+                h,
+                json!({ "cmd": "preview", "screen": "home", "node": "mark", "edits": edits }),
+            );
+            assert_eq!(r["ok"], true, "{r}");
+            let r = points("mark");
+            assert_eq!(r["path"]["subpaths"][0]["anchors"][0], corner(290.0, 35.0));
+        }
+        assert_eq!(std::fs::read(&file).unwrap(), before);
+
+        let r = call(
+            h,
+            json!({ "cmd": "edit_path", "screen": "home", "node": "mark", "edits": edits }),
+        );
+        assert_eq!(r["ok"], true, "{r}");
+        assert_eq!(r["points"], json!([[0, 0]]));
+        let mark = stored_layer(h, "mark");
+        assert_eq!((&mark["x"], &mark["y"]), (&json!(290.0), &json!(35.0)));
+        assert_eq!(call(h, json!({ "cmd": "undo" }))["ok"], true);
+        assert_eq!(std::fs::read(&file).unwrap(), before);
+
+        // Freehand points become a curve with few anchors.
+        let stroke: Vec<_> = (0..60)
+            .map(|i| {
+                corner(
+                    300.0 + f64::from(i),
+                    120.0 + 10.0 * (f64::from(i) / 10.0).sin(),
+                )
+            })
+            .collect();
+        let r = call(
+            h,
+            json!({ "cmd": "add_path", "screen": "home", "points": stroke,
+                "node": { "id": "squiggle", "stroke": "{color.text.primary}", "strokeWidth": 2 } }),
+        );
+        assert_eq!(r["ok"], true, "{r}");
+        // Tokens for text suit a path's paint too, as icons sit beside text.
+        let r = call(h, json!({ "cmd": "screen", "screen": "home" }));
+        assert_eq!(r["diagnostics"], json!([]));
+        let r = points("squiggle");
+        let anchors = r["path"]["subpaths"][0]["anchors"].as_array().unwrap();
+        assert!((2..12).contains(&anchors.len()), "{}", anchors.len());
+        unsafe { screens_close(h) };
+    }
+
+    #[test]
+    fn shapes_combine_into_a_path() {
+        use serde_json::json;
+        let dir = starter_copy();
+        let h = open(dir.path());
+        let rect = |id: &str, x: f64| json!({ "id": id, "type": "rect", "x": x, "y": 40.0, "width": 40.0, "height": 40.0, "fill": "{color.accent.default}" });
+        for (op, x, width) in [
+            ("union", 300.0, 60.0),
+            ("subtract", 300.0, 20.0),
+            ("intersect", 320.0, 20.0),
+            ("exclude", 300.0, 60.0),
+        ] {
+            add_shape(h, rect("a", 300.0));
+            add_shape(h, rect("b", 320.0));
+            // The bottom one is kept, whatever order they are named in.
+            let r = call(
+                h,
+                json!({ "cmd": "combine", "screen": "home", "nodes": ["b", "a"], "op": op }),
+            );
+            assert_eq!(r["ok"], true, "{op}: {r}");
+            assert_eq!(r["node"], "a");
+            let a = stored_layer(h, "a");
+            assert_eq!(a["type"], "path");
+            assert_eq!(a["fill"], "{color.accent.default}");
+            assert_eq!(a["x"], x, "{op}: {a}");
+            assert!(a["width"].is_null() && stored_layer(h, "b").is_null());
+            let r = call(h, json!({ "cmd": "screen", "screen": "home" }));
+            let shown = r["screen"]["children"].as_array().unwrap();
+            let shown = shown.iter().find(|n| n["id"] == "a").unwrap();
+            assert_eq!(shown["rect"]["w"], width, "{op}: {shown}");
+            for _ in 0..3 {
+                assert_eq!(call(h, json!({ "cmd": "undo" }))["ok"], true);
+            }
+        }
+
+        // Nothing is left of shapes that don't touch, so nothing changes.
+        add_shape(h, rect("a", 200.0));
+        add_shape(h, rect("b", 320.0));
+        let r = call(
+            h,
+            json!({ "cmd": "combine", "screen": "home", "nodes": ["a", "b"], "op": "intersect" }),
+        );
+        assert_eq!(r["ok"], false);
+        assert_eq!(stored_layer(h, "b")["type"], "rect");
+
+        let r = call(
+            h,
+            json!({ "cmd": "convert_to_path", "screen": "home", "node": "a" }),
+        );
+        assert_eq!(r["ok"], true, "{r}");
+        assert_eq!(stored_layer(h, "a")["d"], "M0 0 L40 0 L40 40 L0 40 Z");
+        unsafe { screens_close(h) };
+    }
+
+    #[test]
+    fn svg_goes_in_and_out() {
+        use serde_json::json;
+        let dir = starter_copy();
+        let h = open(dir.path());
+        let source = r##"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><path d="M2 2h20v20z"/><circle cx="12" cy="12" r="4" fill="#2457f5"/></svg>"##;
+        let import = |node: &str, extra: serde_json::Value| {
+            let mut req = json!({ "cmd": "import_svg", "screen": "home", "svg": source, "id": node, "ink": "{color.text.primary}" });
+            for (k, v) in extra.as_object().unwrap() {
+                req[k] = v.clone();
+            }
+            call(h, req)
+        };
+        let r = import("icon", json!({ "x": 300, "y": 40, "label": "Star" }));
+        assert_eq!(r["ok"], true, "{r}");
+        assert_eq!(r["warnings"], json!([]));
+        let icon = stored_layer(h, "icon");
+        assert_eq!(icon["x"], 300.0);
+        let kids = icon["children"].as_array().unwrap();
+        assert_eq!(kids.len(), 2);
+        assert_eq!(kids[0]["fill"], "{color.text.primary}");
+        assert!(kids[1]["fill"].as_str().unwrap().starts_with("{color."));
+
+        // An id can only be used once, and bad files are refused.
+        assert_eq!(import("icon", json!({}))["ok"], false);
+        assert_eq!(import("other", json!({ "svg": "<p>" }))["ok"], false);
+
+        let out = dir.path().join("icon.svg");
+        let r = call(
+            h,
+            json!({ "cmd": "export_svg", "screen": "home", "node": "icon", "path": out }),
+        );
+        assert_eq!(r["ok"], true, "{r}");
+        let written = std::fs::read_to_string(&out).unwrap();
+        let r = import("again", json!({ "svg": written }));
+        assert_eq!(r["ok"], true, "{r}");
+        let r = call(h, json!({ "cmd": "export_svg", "screen": "home" }));
+        assert!(r["svg"].as_str().unwrap().starts_with("<svg"), "{r}");
+        unsafe { screens_close(h) };
+    }
 }

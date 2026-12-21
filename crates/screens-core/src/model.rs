@@ -354,6 +354,37 @@ pub enum NodeType {
     Text,
     Image,
     Instance,
+    Path,
+}
+
+/// Which parts of a path that crosses itself, or has several outlines, are
+/// inside it (SVG `fill-rule`).
+#[derive(Serialize, Deserialize, JsonSchema, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum FillRule {
+    #[default]
+    Nonzero,
+    Evenodd,
+}
+
+/// How the ends of a path's stroke look (SVG `stroke-linecap`).
+#[derive(Serialize, Deserialize, JsonSchema, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum StrokeCap {
+    #[default]
+    Butt,
+    Round,
+    Square,
+}
+
+/// How the corners of a path's stroke look (SVG `stroke-linejoin`).
+#[derive(Serialize, Deserialize, JsonSchema, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum StrokeJoin {
+    #[default]
+    Miter,
+    Round,
+    Bevel,
 }
 
 /// A layer. One flat struct for every type keeps files uniform and diffs small;
@@ -388,6 +419,19 @@ pub struct Node {
     pub stroke_width: Option<NumValue>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub radius: Option<NumValue>,
+    /// A path's shape as SVG path data. Its bounds are placed at `x`, `y`, and
+    /// stretched to `width` and `height` when those are set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub d: Option<String>,
+    /// Paths only. Default `nonzero`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fill_rule: Option<FillRule>,
+    /// Paths only. Default `butt`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stroke_cap: Option<StrokeCap>,
+    /// Paths only. Default `miter`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stroke_join: Option<StrokeJoin>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub opacity: Option<f64>,
     /// `false` leaves the node out entirely: not drawn, not laid out, not read
@@ -439,6 +483,10 @@ impl Node {
             stroke: None,
             stroke_width: None,
             radius: None,
+            d: None,
+            fill_rule: None,
+            stroke_cap: None,
+            stroke_join: None,
             opacity: None,
             visible: None,
             modes: Modes::new(),

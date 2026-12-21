@@ -210,6 +210,24 @@ enum Command {
         #[arg(long)]
         budget: Option<PathBuf>,
     },
+    /// SVG files in and out.
+    Svg {
+        #[command(subcommand)]
+        command: SvgCommand,
+    },
+    /// Combine shapes in the same frame into one path. The bottom one becomes
+    /// the result and keeps its id and colors.
+    Combine {
+        screen: String,
+        #[arg(value_enum)]
+        op: Combining,
+        /// Rects, ellipses and paths.
+        #[arg(required = true, num_args = 2..)]
+        nodes: Vec<String>,
+        /// Keep the change even if it adds errors.
+        #[arg(long)]
+        force: bool,
+    },
     /// Design tokens.
     Tokens {
         #[command(subcommand)]
@@ -226,6 +244,56 @@ enum Command {
     /// Serve the project to AI agents over MCP (stdio). Add it to Claude Code with
     /// `claude mcp add screens -- screens mcp -C /path/to/project`.
     Mcp,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum Combining {
+    /// Everything any of them covers.
+    Union,
+    /// The bottom one without what the others cover.
+    Subtract,
+    /// Only what all of them cover.
+    Intersect,
+    /// What an odd number of them cover.
+    Exclude,
+}
+
+#[derive(Subcommand)]
+enum SvgCommand {
+    /// Write a screen, or one layer with everything in it, as an SVG file.
+    Export {
+        screen: String,
+        /// The layer to export; the whole screen if left out.
+        node: Option<String>,
+        /// Breakpoint to export instead of the base design.
+        #[arg(short, long)]
+        breakpoint: Option<String>,
+        /// Defaults to the layer's or screen's id with `.svg`.
+        #[arg(short, long)]
+        out: Option<PathBuf>,
+    },
+    /// Add an SVG file to a screen, as a frame with a path layer for each
+    /// shape. Refused when it would add errors.
+    Import {
+        screen: String,
+        file: PathBuf,
+        /// Id for the new frame. Defaults to the file's name.
+        #[arg(long)]
+        id: Option<String>,
+        /// The frame to put it in; the screen's top level if left out.
+        #[arg(long)]
+        parent: Option<String>,
+        /// What a screen reader says for it. Leave it out for decoration.
+        #[arg(long)]
+        label: Option<String>,
+        /// The color for `currentColor` and black, such as
+        /// `{color.text.primary}`.
+        #[arg(long)]
+        ink: Option<String>,
+        /// Keep the change even if it adds errors.
+        #[arg(long)]
+        force: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -296,6 +364,72 @@ fn edit(cli: &Cli, request: serde_json::Value) -> Result<ExitCode> {
     report(cli, &diags);
     // The edit is saved, whatever was already wrong on the screen.
     Ok(ExitCode::SUCCESS)
+}
+
+fn svg(cli: &Cli, command: &SvgCommand) -> Result<ExitCode> {
+    match command {
+        SvgCommand::Export {
+            screen,
+            node,
+            breakpoint,
+            out,
+        } => {
+            let mut session =
+                screens_ffi::Session::open(&cli.project).map_err(anyhow::Error::msg)?;
+            let name = node.as_ref().unwrap_or(screen).replace('/', "-");
+            let out = out
+                .clone()
+                .unwrap_or_else(|| PathBuf::from(format!("{name}.svg")));
+            let reply = session.handle(&serde_json::json!({ "cmd": "export_svg", "screen": screen, "node": node, "breakpoint": breakpoint }));
+            let Some(text) = reply["svg"].as_str() else {
+                bail!("{}", reply["error"].as_str().unwrap_or("failed"));
+            };
+            std::fs::write(&out, text).with_context(|| format!("writing {}", out.display()))?;
+            if cli.json {
+                print_json(&serde_json::json!({ "written": out }));
+            } else {
+                println!("Wrote {}", out.display());
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        SvgCommand::Import {
+            screen,
+            file,
+            id,
+            parent,
+            label,
+            ink,
+            force,
+        } => {
+            let text = std::fs::read_to_string(file)
+                .with_context(|| format!("reading {}", file.display()))?;
+            let stem = file.file_stem().unwrap_or_default().to_string_lossy();
+            let id = id.clone().unwrap_or_else(|| {
+                let plain = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
+                stem.replace(|c| !plain(c), "-")
+            });
+            let mut session =
+                screens_ffi::Session::open(&cli.project).map_err(anyhow::Error::msg)?;
+            let reply = session.handle(&serde_json::json!({
+                "cmd": "import_svg", "screen": screen, "svg": text, "id": id, "name": stem,
+                "parent": parent, "label": label, "ink": ink, "force": force
+            }));
+            if reply["ok"] != true {
+                bail!("{}", reply["error"].as_str().unwrap_or("failed"));
+            }
+            if cli.json {
+                print_json(
+                    &serde_json::json!({ "node": id, "warnings": reply["warnings"], "diagnostics": reply["diagnostics"] }),
+                );
+            } else {
+                for w in reply["warnings"].as_array().into_iter().flatten() {
+                    eprintln!("note: {}", w.as_str().unwrap_or_default());
+                }
+                println!("Added `{id}` to {screen}");
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+    }
 }
 
 fn print_selection(state: &serde_json::Value) {
@@ -650,6 +784,19 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             cli,
             serde_json::json!({ "cmd": "set_mode", "screen": screen, "node": node, "collection": collection, "mode": mode, "breakpoint": breakpoint, "force": force }),
         ),
+        Command::Svg { command } => svg(cli, command),
+        Command::Combine {
+            screen,
+            op,
+            nodes,
+            force,
+        } => {
+            let op = op.to_possible_value().expect("none are skipped");
+            edit(
+                cli,
+                serde_json::json!({ "cmd": "combine", "screen": screen, "op": op.get_name(), "nodes": nodes, "force": force }),
+            )
+        }
         Command::Bench {
             screens,
             layers,

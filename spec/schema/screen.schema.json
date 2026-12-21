@@ -213,6 +213,46 @@
             }
           ]
         },
+        "d": {
+          "description": "A path's shape as SVG path data. Its bounds are placed at `x`, `y`, and\nstretched to `width` and `height` when those are set.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "fillRule": {
+          "description": "Paths only. Default `nonzero`.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FillRule"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "strokeCap": {
+          "description": "Paths only. Default `butt`.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StrokeCap"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "strokeJoin": {
+          "description": "Paths only. Default `miter`.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StrokeJoin"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "opacity": {
           "type": [
             "number",
@@ -318,7 +358,8 @@
         "ellipse",
         "text",
         "image",
-        "instance"
+        "instance",
+        "path"
       ]
     },
     "NumValue": {
@@ -331,6 +372,32 @@
         {
           "type": "string"
         }
+      ]
+    },
+    "FillRule": {
+      "description": "Which parts of a path that crosses itself, or has several outlines, are\ninside it (SVG `fill-rule`).",
+      "type": "string",
+      "enum": [
+        "nonzero",
+        "evenodd"
+      ]
+    },
+    "StrokeCap": {
+      "description": "How the ends of a path's stroke look (SVG `stroke-linecap`).",
+      "type": "string",
+      "enum": [
+        "butt",
+        "round",
+        "square"
+      ]
+    },
+    "StrokeJoin": {
+      "description": "How the corners of a path's stroke look (SVG `stroke-linejoin`).",
+      "type": "string",
+      "enum": [
+        "miter",
+        "round",
+        "bevel"
       ]
     },
     "Layout": {

@@ -2,7 +2,7 @@
 
 Status: draft, December 2026 (v0.1 adds auto layout, v0.2 breakpoints, v0.3
 wrapping and layer order per breakpoint, v0.4 token collections and modes, v0.5
-token scopes). Format id: `screens/0`.
+token scopes, v0.6 vector paths). Format id: `screens/0`.
 
 A Screens project is a folder of JSON files that people, agents and code all
 read the same way. It is designed to sit inside an app's repository, next to the
@@ -154,7 +154,7 @@ token's **scopes** say which fields it is meant for. They are a Screens
 | --- | --- | --- | --- |
 | `fill` | `color` | `fill` | `FRAME_FILL`, `SHAPE_FILL`, `ALL_FILLS` |
 | `stroke` | `color` | `stroke` | `STROKE_COLOR` |
-| `text` | `color` | text `style.color` | `TEXT_FILL`, `ALL_FILLS` |
+| `text` | `color` | text `style.color`; also a path's `fill` and `stroke`, as icons share the color of text | `TEXT_FILL`, `ALL_FILLS` |
 | `radius` | `dimension` | `radius` | `CORNER_RADIUS` |
 | `strokeWidth` | `dimension` | `strokeWidth` | `STROKE_FLOAT` |
 | `gap` | `dimension` | `layout.gap` | `GAP` |
@@ -370,12 +370,14 @@ Every node is one flat object. `type` decides which fields apply.
 | Field | Types | Meaning |
 | --- | --- | --- |
 | `id` | all | Unique in the file; letters, digits, `-`, `_` |
-| `type` | all | `frame`, `rect`, `ellipse`, `text`, `image`, `instance` |
+| `type` | all | `frame`, `rect`, `ellipse`, `path`, `text`, `image`, `instance` |
 | `name` | all | Layer name for people |
 | `x`, `y` | all | Position relative to the parent frame (ignored inside auto layout unless `absolute`) |
 | `absolute` | all | Inside auto layout, leave the flow and use `x`/`y` (CSS `position: absolute`) |
-| `width`, `height` | all; required for rect, ellipse, image | Points, a token, `"hug"` or `"fill"` (see Auto layout). Text and frames default to `"hug"` |
-| `fill`, `stroke`, `strokeWidth`, `radius` | frame, rect, ellipse, image | Paint. Strokes are drawn inside the bounds |
+| `width`, `height` | all; required for rect, ellipse, image | Points, a token, `"hug"` or `"fill"` (see Auto layout). Text, frames and paths default to `"hug"` |
+| `fill`, `stroke`, `strokeWidth` | frame, rect, ellipse, path, image | Paint. Strokes are drawn inside the bounds, except a path's, which is centered on its outline |
+| `radius` | frame, rect, image | Corner radius |
+| `d`, `fillRule`, `strokeCap`, `strokeJoin` | path | The shape and how it is painted. See [Paths](#paths) |
 | `opacity` | all | 0 to 1, multiplied down the tree |
 | `visible` | all | `false` leaves the node out entirely: not drawn, not laid out, not read by assistive technology (CSS `display: none`). Mostly set per breakpoint. For decorative layers that should still be drawn, use `a11y.hidden` |
 | `modes` | frame, instance | Modes for this layer and everything in it, by collection. See [Setting modes](#setting-modes) |
@@ -390,6 +392,40 @@ Every node is one flat object. `type` decides which fields apply.
 Text `style`: `typography` (a typography token), then optional overrides
 `fontFamily`, `fontSize`, `fontWeight`, `lineHeight` (multiplier), `color`,
 `align` (`start`, `center`, `end`).
+
+### Paths
+
+A `path` is a vector shape, such as an icon or an illustration. `d` holds SVG
+path data, so it reads the same in the file, in an `.svg` and in code:
+
+```json
+{ "id": "check", "type": "path", "x": 16, "y": 16, "d": "M0 6 L5 11 L14 0", "stroke": "{color.text.primary}", "strokeWidth": 2, "strokeCap": "round" }
+```
+
+| Field | Values |
+| --- | --- |
+| `d` | Required. Every SVG path command works. The app and `screens` write absolute `M`, `L`, `C` and `Z` with at most two decimals |
+| `fillRule` | `nonzero` (default) or `evenodd`: whether overlapping parts are filled or cut out |
+| `strokeCap` | `butt` (default), `round` or `square` line ends |
+| `strokeJoin` | `miter` (default), `round` or `bevel` line corners |
+
+- The bounds of the shape, without its stroke, are placed at `x`, `y`. Where
+  the numbers in `d` start makes no difference.
+- With no `width` and `height`, or `"hug"`, a path has its own size. Any other
+  size stretches it.
+- A path has no corner radius. It needs a `fill` or a `stroke` to be seen.
+- Under `strictTokens`, its colors must be tokens. Its `strokeWidth` may be a
+  literal, as it is part of the drawing.
+- `d` can be overridden at a breakpoint like any other field.
+- A path may go past the screen's edges. The app shows that part around the
+  screen when no frame smaller than the screen clips it; renders and exports
+  end at the edge.
+- Boolean operations store their result as one path, not the shapes it came
+  from.
+
+`screens svg import` turns an SVG file into a frame of paths. Text, images,
+masks, filters and patterns are left out with a note, and a gradient becomes its
+first color.
 
 ## Auto layout
 
@@ -662,6 +698,9 @@ code see the same semantics.
 | `hidden` | Decorative: hidden from assistive technology and exempt from checks |
 | `level` | Heading level 1–6 |
 | `order` | Reading and focus order; lower first. Unordered nodes follow layer order, after ordered ones. Prefer putting the layers in the right order, and see [Reading order at breakpoints](#reading-order-at-breakpoints) |
+
+Like a rect, a path is decoration and is not announced until it has a `role`.
+Give one that means something `role: "image"` and a `label`.
 
 `screens a11y <screen>` prints the reading order a screen reader would follow.
 `screens validate` runs these checks:

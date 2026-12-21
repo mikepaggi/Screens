@@ -171,6 +171,39 @@ screens reorder-node home photo 0 -b md
 screens reorder-node home photo --reset -b md
 ```
 
+### `combine <screen> <union|subtract|intersect|exclude> <node> <node>... [--force]`
+
+Combines rects, ellipses and paths in the same frame into one path. The bottom
+one becomes the result and keeps its id and colors; the others are removed.
+`subtract` cuts the others out of the bottom one.
+
+```sh
+screens combine home subtract badge notch
+```
+
+### `svg export <screen> [<node>] [-b <breakpoint>] [-o <file>]`
+
+Writes a screen, or one layer with everything in it, as an SVG file. The default
+file is the layer's or screen's id with `.svg`, in the current folder.
+
+JSON: `{"written": "<file>"}`.
+
+### `svg import <screen> <file> [--id <id>] [--parent <frame>] [--label <text>] [--ink <color>] [--force]`
+
+Adds an SVG file to a screen, as a frame with a [path](../spec/format-v0.md#paths)
+for each shape. The frame's id defaults to the file's name. Colors that match a
+design token become references to it, and `--ink` replaces black and
+`currentColor`:
+
+```sh
+screens svg import home icons/bell.svg --parent header --ink "{color.text.primary}"
+```
+
+What layers can't show, such as gradients and masks, is listed as notes. Without
+`--label`, the frame is decoration to a screen reader.
+
+JSON: `{"node", "warnings", "diagnostics"}`.
+
 ### `promote-token <screen> <node> <field> <token> [--breakpoint <name>]`
 
 Turns a raw value into a design token and points the field at it, for

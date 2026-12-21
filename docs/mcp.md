@@ -58,6 +58,11 @@ Agents that cannot use MCP can call the same operations through the CLI with
 | `screens_group` | `screen`, `nodes`, `id`, `direction`?, `force`? | Wrap sibling nodes in a new frame that hugs them; with `direction`, an auto layout stack that places them. |
 | `screens_move_into` | `screen`, `node`, `parent`, `index`?, `breakpoint`?, `force`? | Move a node into another frame, or to the top level (`parent: null`). Auto layout places it there; anywhere else it keeps where it is drawn. Moves it in every layout; `breakpoint` only says which order `index` is in. |
 | `screens_add_auto_layout` | `screen`, `node`, `direction`?, `breakpoint`?, `force`? | Make a frame an auto layout stack that hugs its layers. |
+| `screens_edit_path` | `screen`, `node`, `edits`, `breakpoint`?, `force`? | Move, add, delete, smooth or sharpen a path's points and handles. |
+| `screens_combine` | `screen`, `nodes`, `op`, `force`? | Combine sibling shapes into one path: `union`, `subtract`, `intersect` or `exclude`. |
+| `screens_convert_to_path` | `screen`, `node`, `force`? | Turn a rect or an ellipse into a path. |
+| `screens_import_svg` | `screen`, `svg`, `id`, `name`?, `label`?, `ink`?, `parent`?, `index`?, `x`?, `y`?, `breakpoint`?, `force`? | Add an SVG as a frame of path layers, with colors that match a token as references to it. |
+| `screens_export_svg` | `screen`, `node`?, `breakpoint`?, `modes`? | A screen or one layer as SVG text. |
 | `screens_ungroup` | `screen`, `node`, `force`? | Replace a frame with its children, keeping where they are drawn. |
 | `screens_templates` | | The templates a new screen can start from: Blank plus the project's `templates/*.json`. |
 | `screens_new_screen` | `id`, `name`, `template`?, `width`?, `height`?, `force`? | Create a screen from a template at a size. |
@@ -72,7 +77,8 @@ Agents that cannot use MCP can call the same operations through the CLI with
 | `screens_add_breakpoint` | `screen`, `name`, `width`?, `height`?, `force`? | Add one of the design system's breakpoints to a screen, or change its frame size. |
 | `screens_remove_breakpoint` | `screen`, `name`, `force`? | Remove a breakpoint and its overrides from a screen. |
 
-Parameters marked `?` are optional. The read tools (the first nine) are
+Parameters marked `?` are optional. The read tools (the first nine, and
+`screens_export_svg`) are
 marked `readOnlyHint`; `screens_remove_node` and `screens_remove_breakpoint`
 are marked `destructiveHint`. The full input schemas come from `tools/list`, or
 from `tools()` in [`crates/screens-mcp/src/lib.rs`](../crates/screens-mcp/src/lib.rs).

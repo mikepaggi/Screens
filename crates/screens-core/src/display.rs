@@ -2,7 +2,8 @@
 //! today, the Metal canvas next) consumes this, so they draw identical pixels.
 
 use crate::color::Color;
-use crate::model::NodeType;
+use crate::model::{FillRule, NodeType, StrokeCap, StrokeJoin};
+use crate::path::PathData;
 use crate::resolve::{Rect, ResolvedNode, ResolvedScreen, ResolvedText};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -14,6 +15,14 @@ pub enum DrawOp {
         ellipse: bool,
         fill: Option<Color>,
         stroke: Option<(Color, f64)>,
+    },
+    /// A vector path in screen points. Its stroke is centered on the outline.
+    Path {
+        node: String,
+        path: PathData,
+        fill_rule: FillRule,
+        fill: Option<Color>,
+        stroke: Option<PathStroke>,
     },
     Text {
         node: String,
@@ -34,12 +43,41 @@ pub enum DrawOp {
     PopClip,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PathStroke {
+    pub color: Color,
+    pub width: f64,
+    pub cap: StrokeCap,
+    pub join: StrokeJoin,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct DisplayList {
     pub width: f64,
     pub height: f64,
     pub background: Color,
     pub ops: Vec<DrawOp>,
+}
+
+impl DisplayList {
+    /// The vector paths a canvas shows beyond the screen's edges, so artwork
+    /// drawn past them is not lost. Only a frame that fills the screen lets its
+    /// paths out: a smaller one, or a component, clips them as designed.
+    pub fn beyond_edges(&self) -> impl Iterator<Item = &DrawOp> {
+        let mut clips = Vec::new();
+        self.ops.iter().filter(move |op| match op {
+            DrawOp::PushClip { rect, .. } => {
+                clips.push(rect.covers_screen(self.width, self.height));
+                false
+            }
+            DrawOp::PopClip => {
+                clips.pop();
+                false
+            }
+            DrawOp::Path { node, .. } => !node.contains('/') && clips.iter().all(|c| *c),
+            _ => false,
+        })
+    }
 }
 
 pub fn display_list(screen: &ResolvedScreen) -> DisplayList {
@@ -51,6 +89,20 @@ pub fn display_list(screen: &ResolvedScreen) -> DisplayList {
         width: screen.width,
         height: screen.height,
         background: screen.background,
+        ops,
+    }
+}
+
+/// One layer and everything in it on nothing, as a list the size of the layer.
+/// The operations keep their place on the screen, so draw them from
+/// `node.rect`'s corner.
+pub fn layer_display_list(node: &ResolvedNode) -> DisplayList {
+    let mut ops = Vec::new();
+    emit(node, &mut ops);
+    DisplayList {
+        width: node.rect.w,
+        height: node.rect.h,
+        background: Color::TRANSPARENT,
         ops,
     }
 }
@@ -70,6 +122,24 @@ fn emit(n: &ResolvedNode, ops: &mut Vec<DrawOp>) {
                     ellipse: n.kind == NodeType::Ellipse,
                     fill: n.fill.map(fade),
                     stroke: n.stroke.map(|(c, w)| (fade(c), w)),
+                });
+            }
+        }
+        NodeType::Path => {
+            if let Some(path) = &n.path
+                && (n.fill.is_some() || n.stroke.is_some())
+            {
+                ops.push(DrawOp::Path {
+                    node: n.id.clone(),
+                    path: path.data.clone(),
+                    fill_rule: path.fill_rule,
+                    fill: n.fill.map(fade),
+                    stroke: n.stroke.map(|(c, width)| PathStroke {
+                        color: fade(c),
+                        width,
+                        cap: path.stroke_cap,
+                        join: path.stroke_join,
+                    }),
                 });
             }
         }

@@ -293,7 +293,7 @@ struct TokenInfo: Decodable, Identifiable, Hashable {
     /// Formats and gamut for colors.
     let color: ColorInfo?
     /// The fields the core offers the token for, such as `radius`.
-    let fields: [String]
+    var fields: [String]
     /// The scopes its file gives it; `nil` when it has none.
     let scopes: [String]?
 

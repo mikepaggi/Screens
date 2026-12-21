@@ -213,23 +213,29 @@ struct BreakpointBar: View {
 struct ToolBar: View {
     @ObservedObject var model: DocumentModel
     let canvas: CanvasRef
+    /// Leaves out the names, for a narrow canvas. They stay as tooltips and
+    /// for VoiceOver.
+    var iconOnly = false
+    /// The drawing tool on the bar: the last one used, the Pen to begin with.
+    @AppStorage("drawingToolIsPencil") private var showsPencil = false
 
     var body: some View {
         HStack(spacing: 2) {
             tool(.select, "Select", "cursorarrow", key: "V")
             tool(.frame, "Frame", "rectangle.dashed", key: "F")
             tool(.text, "Text", "textformat", key: "T")
+            drawingTools
             Menu {
                 ForEach(model.project?.components ?? []) { c in
                     Button(c.name, systemImage: "square.on.square") { choose(.component(c.id)) }
                 }
             } label: {
-                toolFace(componentName ?? "Component", "square.on.square", active: componentName != nil)
+                toolFace(componentName ?? "Component", "square.on.square", active: componentName != nil, iconOnly: iconOnly)
             }
             .menuIndicator(.hidden)
             .fixedSize()
             .disabled(model.project?.components.isEmpty != false)
-            .help("Place a component")
+            .help(componentName.map { "Place a component: \($0)" } ?? "Place a component")
             .accessibilityLabel("Component")
             .accessibilityValue(componentName ?? "")
             Divider().frame(height: 18).padding(.horizontal, 2)
@@ -248,9 +254,47 @@ struct ToolBar: View {
         return model.project?.components.first { $0.id == id }?.name
     }
 
+    /// The Pen and Pencil share a place on the bar: the button uses the one
+    /// shown, and the arrow beside it switches to the other.
+    private var drawingTools: some View {
+        HStack(spacing: 0) {
+            if showsPencil {
+                tool(.pencil, "Pencil", "scribble.variable", key: "Shift-P")
+            } else {
+                tool(.pen, "Pen", "pencil.tip", key: "P")
+            }
+            Menu {
+                drawingItem(.pen, "Pen (P)", "pencil.tip")
+                drawingItem(.pencil, "Pencil (Shift-P)", "scribble.variable")
+            } label: {
+                Image(systemName: "chevron.down")
+                    .font(.caption2.weight(.semibold))
+                    .frame(width: 20, height: 28)
+                    .contentShape(.rect)
+            }
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help("Choose a drawing tool")
+            .accessibilityLabel("Drawing tool")
+            .accessibilityValue(showsPencil ? "Pencil" : "Pen")
+        }
+        // Shortcuts and the Layer menu change what the bar shows too.
+        .onChange(of: model.tool) { _, tool in
+            if tool == .pen || tool == .pencil { showsPencil = tool == .pencil }
+        }
+    }
+
+    /// A toggle for its checkmark. Choosing the one shown uses it as well.
+    private func drawingItem(_ tool: Tool, _ title: String, _ symbol: String) -> some View {
+        Toggle(title, systemImage: symbol, isOn: Binding(
+            get: { showsPencil == (tool == .pencil) },
+            set: { _ in choose(tool) }
+        ))
+    }
+
     private func tool(_ tool: Tool, _ name: String, _ symbol: String, key: String) -> some View {
         let active = model.tool == tool
-        return Button { choose(tool) } label: { toolFace(name, symbol, active: active) }
+        return Button { choose(tool) } label: { toolFace(name, symbol, active: active, iconOnly: iconOnly) }
             .help("\(name) (\(key))")
             .accessibilityLabel(name)
             .accessibilityAddTraits(active ? .isSelected : [])
@@ -265,7 +309,8 @@ struct ToolBar: View {
 
 /// The bars along the bottom of the canvas: tools in the center, zoom in the
 /// bottom-right corner. On a narrower canvas the tools slide left to make room,
-/// and where the two can't fit side by side, zoom sits above the tools.
+/// and where the two can't fit side by side, zoom sits above the tools. When the
+/// tools still don't fit, they lose their names.
 private struct CanvasBottomBars: View {
     @ObservedObject var model: DocumentModel
     let canvas: CanvasRef
@@ -275,25 +320,35 @@ private struct CanvasBottomBars: View {
             ZoomControl(canvas: canvas).frame(maxWidth: .infinity, alignment: .trailing)
         } else {
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 12) {
-                    // Balances the zoom control, so the tools stay centered.
-                    // It gives way first when space runs short.
-                    ZoomControl(canvas: canvas).hidden()
-                        .frame(minWidth: 0, idealWidth: 0)
-                        .layoutPriority(1)
-                    Spacer(minLength: 0)
-                    ToolBar(model: model, canvas: canvas)
-                    Spacer(minLength: 0)
-                    ZoomControl(canvas: canvas)
-                }
-                VStack(spacing: 8) {
-                    ZoomControl(canvas: canvas).frame(maxWidth: .infinity, alignment: .trailing)
-                    ToolBar(model: model, canvas: canvas)
-                        // Tools wider than the canvas must not push zoom
-                        // under the inspector.
-                        .frame(minWidth: 0, maxWidth: .infinity)
-                }
+                beside(iconOnly: false)
+                above(iconOnly: false)
+                beside(iconOnly: true)
+                above(iconOnly: true)
             }
+        }
+    }
+
+    private func beside(iconOnly: Bool) -> some View {
+        HStack(spacing: 12) {
+            // Balances the zoom control, so the tools stay centered.
+            // It gives way first when space runs short.
+            ZoomControl(canvas: canvas).hidden()
+                .frame(minWidth: 0, idealWidth: 0)
+                .layoutPriority(1)
+            Spacer(minLength: 0)
+            ToolBar(model: model, canvas: canvas, iconOnly: iconOnly)
+            Spacer(minLength: 0)
+            ZoomControl(canvas: canvas)
+        }
+    }
+
+    private func above(iconOnly: Bool) -> some View {
+        VStack(spacing: 8) {
+            ZoomControl(canvas: canvas).frame(maxWidth: .infinity, alignment: .trailing)
+            ToolBar(model: model, canvas: canvas, iconOnly: iconOnly)
+                // Tools wider than the canvas must not push zoom
+                // under the inspector.
+                .frame(minWidth: 0, maxWidth: .infinity)
         }
     }
 }
