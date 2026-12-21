@@ -78,6 +78,12 @@ final class CanvasNSView: NSView {
     private var drawStart: CGPoint?
     /// Drawing paths and editing their points.
     let paths = PathCanvas()
+    /// The space bar is down, so a drag pans the canvas, whatever the tool.
+    private var spaceHeld = false
+    /// The space bar was held for a pan, so letting go of it does nothing else.
+    private var spacePanned = false
+    /// Where the pointer last was in a pan, in view points.
+    private var panPoint: CGPoint?
     private var a11yElements: [NSAccessibilityElement] = []
 
     override init(frame: NSRect) {
@@ -123,6 +129,10 @@ final class CanvasNSView: NSView {
         NotificationCenter.default.addObserver(
             self, selector: #selector(settingsChanged),
             name: UserDefaults.didChangeNotification, object: nil)
+        // Another window gets the key up, so the space bar counts as let go.
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(windowResignedKey),
+            name: NSWindow.didResignKeyNotification, object: nil)
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -462,6 +472,15 @@ final class CanvasNSView: NSView {
     override func mouseDown(with event: NSEvent) {
         textEditor?.finish()
         window?.makeFirstResponder(self)
+        // The key itself is checked too: it may have gone down while the
+        // keyboard was in a panel, and a pan must not move a layer instead.
+        if spaceHeld || CGEventSource.keyState(.combinedSessionState, key: 49) {
+            spaceHeld = true
+            spacePanned = true
+            panPoint = convert(event.locationInWindow, from: nil)
+            refreshCursor()
+            return
+        }
         if event.modifierFlags.contains(.control), let menu = menu(for: event) {
             NSMenu.popUpContextMenu(menu, with: event, for: self)
             return
@@ -527,6 +546,12 @@ final class CanvasNSView: NSView {
     }
 
     override func mouseDragged(with event: NSEvent) {
+        if let last = panPoint {
+            let p = convert(event.locationInWindow, from: nil)
+            panPoint = p
+            pan(dx: p.x - last.x, dy: p.y - last.y)
+            return
+        }
         if pathMouseDragged(to: convert(event.locationInWindow, from: nil), event: event) { return }
         if let start = drawStart {
             drawPreview(to: convert(event.locationInWindow, from: nil), from: start)
@@ -658,7 +683,9 @@ final class CanvasNSView: NSView {
     /// The pointer for the current tool. Cursor rects alone lose to the
     /// SwiftUI views around the canvas, so a tracking area sets it as well.
     private var toolCursor: NSCursor {
-        switch model?.tool {
+        if panPoint != nil { return .closedHand }
+        if spaceHeld { return .openHand }
+        return switch model?.tool {
         case .comment?: Self.commentCursor
         case .select?, nil:
             spacingDrag?.handle.cursor
@@ -683,7 +710,7 @@ final class CanvasNSView: NSView {
 
     override func mouseMoved(with event: NSEvent) {
         super.mouseMoved(with: event)
-        hoverSpacing(at: convert(event.locationInWindow, from: nil))
+        hoverSpacing(at: spaceHeld ? nil : convert(event.locationInWindow, from: nil))
         pathMouseMoved(to: convert(event.locationInWindow, from: nil), event: event)
         toolCursor.set()
     }
@@ -725,6 +752,11 @@ final class CanvasNSView: NSView {
     }()
 
     override func mouseUp(with event: NSEvent) {
+        if panPoint != nil {
+            panPoint = nil
+            refreshCursor()
+            return
+        }
         if pathMouseUp(at: convert(event.locationInWindow, from: nil)) { return }
         if let drag = spacingDrag {
             endSpacingDrag(save: true)
@@ -846,11 +878,15 @@ final class CanvasNSView: NSView {
         if event.modifierFlags.contains(.command) || event.modifierFlags.contains(.control) {
             zoom(by: 1 + event.scrollingDeltaY * 0.01, around: convert(event.locationInWindow, from: nil))
         } else {
-            offset.x += event.scrollingDeltaX
-            offset.y += event.scrollingDeltaY
-            fitted = false
-            redraw()
+            pan(dx: event.scrollingDeltaX, dy: event.scrollingDeltaY)
         }
+    }
+
+    private func pan(dx: CGFloat, dy: CGFloat) {
+        offset.x += dx
+        offset.y += dy
+        fitted = false
+        redraw()
     }
 
     override func magnify(with event: NSEvent) {
@@ -965,6 +1001,15 @@ final class CanvasNSView: NSView {
     // MARK: Keyboard: everything a pointer does is reachable from the keyboard
 
     override func keyDown(with event: NSEvent) {
+        if event.keyCode == 49, event.modifierFlags.isDisjoint(with: [.command, .option, .control]) {
+            if !event.isARepeat {
+                spaceHeld = true
+                spacePanned = false
+                hoverSpacing(at: nil)
+                refreshCursor()
+            }
+            return
+        }
         if pathKeyDown(with: event) {
             updateOverlay()
             return
@@ -1005,6 +1050,33 @@ final class CanvasNSView: NSView {
             }
         }
         updateOverlay()
+    }
+
+    /// Letting go of the space bar ends panning, once the button is up too.
+    /// Pressed without a pan, it places a point with the pen.
+    override func keyUp(with event: NSEvent) {
+        guard event.keyCode == 49, spaceHeld else { return super.keyUp(with: event) }
+        let pressed = !spacePanned
+        releaseSpace()
+        if pressed, model?.tool == .pen {
+            penSpace()
+            updateOverlay()
+        }
+    }
+
+    override func resignFirstResponder() -> Bool {
+        releaseSpace()
+        return super.resignFirstResponder()
+    }
+
+    @objc private func windowResignedKey(_ notification: Notification) {
+        if let window, notification.object as? NSWindow === window { releaseSpace() }
+    }
+
+    private func releaseSpace() {
+        guard spaceHeld else { return }
+        spaceHeld = false
+        refreshCursor()
     }
 
     // MARK: VoiceOver: each accessible layer is an element in reading order
