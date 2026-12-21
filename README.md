@@ -12,160 +12,95 @@
   <a href="docs/building.md"><img src="https://img.shields.io/badge/macOS-26%2B-blue" alt="Mac app needs macOS 26 or newer"></a>
 </p>
 
-People design on the canvas; agents work through a CLI and an MCP server; both go through the same Rust core, which enforces the design system
-and accessibility rules.
+Screens is for designers and developers who want designs to live next to the
+code. You draw on a Mac canvas, agents work through a command line tool or an
+MCP server, and both follow the same design system and accessibility rules.
 
-This repository holds format v0.2, the core library, the CLI, the first Mac
-canvas and the MCP server.
+- **Local.** A project is a folder on your computer. There is no account and no server.
+- **Made for git.** Screens, components and tokens are plain JSON files, so you
+  can review, branch and merge a design like code.
+- **Open to agents.** An agent can read a screen, edit it and render it to check
+  its work. Its changes show up on your canvas within half a second.
+- **Consistent by default.** Edits that would add design system or
+  accessibility errors are turned down, with the reasons.
 
-## Layout
+Screens is early: the file format is at v0.2 and can still change.
 
-| Path | What |
-| --- | --- |
-| `spec/format-v0.md` | The file format |
-| `spec/schema/` | JSON Schemas for each file kind |
-| `crates/screens-core` | Model, DTCG tokens, components, validation, accessibility |
-| `crates/screens-render` | Renderer interface and the Skia raster backend |
-| `crates/screens-cli` | The `screens` command |
-| `crates/screens-ffi` | C interface for native apps: JSON commands plus Metal rendering |
-| `crates/screens-mcp` | MCP server for agents (`screens mcp`) |
-| `apps/mac` | The Mac app (SwiftUI + AppKit, canvas drawn by Skia on Metal) |
-| `examples/starter.screens` | Starter project used by `screens init` and the tests |
+## Get started
 
-## Try it
+There is no app to download yet, so you build it from source. You need a Mac
+with macOS 26 or newer, Xcode 26 or newer, and [Rust](https://rustup.rs).
 
-Needs Rust 1.89 or newer; `rust-toolchain.toml` pins 1.93.1. The first build downloads a
-prebuilt Skia.
+1. Get the code, then build and open the app with the starter project:
 
-```sh
-cargo build --release
-alias screens=./target/release/screens
+   ```sh
+   git clone https://github.com/mikepaggi/Screens.git
+   cd Screens
+   apps/mac/build.sh run
+   ```
 
-screens init demo.screens --name Demo
-screens -C demo.screens validate          # format, tokens, accessibility
-screens -C demo.screens a11y home         # what VoiceOver would read
-screens -C demo.screens render home       # writes home.png at 2x
-screens -C demo.screens inspect home      # fully resolved JSON for agents
-screens -C demo.screens breakpoints       # the design system's breakpoints
-screens -C demo.screens render home -b lg # a screen at a breakpoint
-screens -C demo.screens render home -m color-mode=dark # in a token mode
-screens -C demo.screens export --a11y     # every screen and breakpoint, with
-                                          # reading-order review images
-screens -C demo.screens tokens import ~/Downloads/figma-variables.tokens.json
-screens -C demo.screens tokens import brand.css
-screens -C demo.screens fmt --check       # canonical formatting, for CI
-screens schema screen                     # JSON Schema
-```
+   The first build takes a while, as it downloads the drawing library.
+2. Make an edit: click a layer on the canvas, then drag it or change it in the
+   inspector. Cmd-Z undoes it.
+3. Start a project of your own, and open it:
 
-Add `--json` to any command for machine-readable output.
+   ```sh
+   cargo install --path crates/screens-cli
+   screens init ~/my-app.screens --name "My app"
+   apps/mac/build.sh run ~/my-app.screens
+   ```
 
-## Mac app
+[Using the Mac app](docs/mac-app.md) covers the tools, keyboard shortcuts and
+VoiceOver. The command line tool also builds on Linux: see
+[Building and testing](docs/building.md).
 
-Needs macOS 26 or newer and Xcode 26 or newer. The interface uses Liquid Glass,
-and follows Reduce Transparency, Increase Contrast and Reduce Motion.
+## Connect an agent
+
+With the `screens` command installed as above, connect Claude Code to a project:
 
 ```sh
-apps/mac/build.sh run                       # opens the starter project
-apps/mac/build.sh run path/to/my.screens
+claude mcp add screens -- screens mcp -C ~/my-app.screens
 ```
 
-- Tools: Select (V), Frame (F), Pen (P), Pencil (Shift-P), Text (T) and Comment (C), as icons in the
-  tool bar; point at one for its name and shortcut. Components are in Layer >
-  Component Tool. Click or drag on the canvas to place a layer, or press Return
-  to place it without a pointer.
-  New layers start with tokens from the design system.
-- Vectors: the Pen and Pencil share a button in the tool bar, which shows the
-  last one used; the arrow beside it switches. With the Pen, click for corners
-  and drag for curves; click the first point to close the path, or press Return
-  to end it. From the keyboard, arrows move the pen and Space places a point.
-  Artwork that goes past the artboard stays visible around it, with a thin
-  outline where its color would get lost; exports stop at the edge. The Pencil follows a freehand stroke.
-  Double-click a path, or press Return, to edit its points: drag points and
-  handles (Option moves one handle alone), double-click a point to switch it
-  between smooth and corner, or the outline to add one. Tab moves through
-  points and handles and arrows nudge them; Layer > Points has the rest. Edit
-  Points (Option-Cmd-E) turns a rectangle or an ellipse into a path. Union,
-  subtract, intersect and exclude, in the Layer menu, combine a shape with the
-  one below it. File > Import SVG and Export as SVG move artwork in and out.
-- Comments (C): click to drop a pin or drag over an area to leave a review note;
-  areas show with a dashed outline and open comments as yellow pins. Click a
-  pin to open its thread, reply, or resolve it. The
-  Comments button in the toolbar (Shift-Cmd-C) shows how many are open, lists
-  and resolves them, and copies them as a request for an agent.
-- Delete removes the selection; Cmd-Z and Shift-Cmd-Z undo and redo.
-- Drag screens in the sidebar, or right-click one for Move Up / Down / to Top /
-  to Bottom, to put them in flow order. The order is saved in `screens.json`;
-  files are not renamed.
-- Turn on Wrap in the inspector to let an auto layout frame's layers flow onto
-  new lines when they don't fit, in the base design or from a breakpoint up.
-- Right-click (or Control-click) a layer on the canvas or in the layers panel
-  for quick actions: cut, copy, paste, duplicate (Cmd-D), delete, group
-  (Cmd-G), ungroup (Shift-Cmd-G), add auto layout (Option-Cmd-A), bring
-  forward and send backward (Cmd-] and Cmd-[, with Option to the front or
-  back), add comment (Shift-Cmd-K) and rename (Cmd-R). The same actions are
-  in the Layer menu. Right-click empty canvas to paste or drop a comment
-  there. Copied
-  layers are JSON on the clipboard, so they paste into an agent chat and an
-  agent's JSON pastes back as layers. With VoiceOver, VO-Shift-M opens a
-  layer's menu.
-- Breakpoints: the bar floating over the top of the canvas switches between a screen's base
-  design and the breakpoints from the design system's tokens, and adds or
-  removes them. Edits at a breakpoint apply from that width up; Delete there
-  hides the layer instead, and reordering layers there (by dragging, or Cmd-]
-  and Cmd-[) leaves narrower layouts as they were. Control-Cmd-[ and ] step narrower and wider.
-  Show All (Option-Cmd-B) lays the base design and every breakpoint side by
-  side; click a frame to edit it.
-- Token modes, such as light and dark or comfortable and compact: View on the
-  Design tab, with nothing selected, picks the ones every screen of the project
-  is shown in, or System to follow your Mac's light or dark appearance. The app
-  keeps that choice; no file has it, as people using the product choose their
-  own. Modes in the inspector sets the one a frame or instance always uses, and
-  saves it. Problems that only show up in one
-  mode are listed with its name.
-- Click to select, drag to move, scroll or hold Space and drag to pan, pinch or
-  Cmd-scroll to zoom.
-  Dropping a layer over an auto layout frame puts it into the frame's flow, where
-  the line shows; hold Control while dragging to place it freely instead. A
-  selected path drags from anywhere in its box.
-- Broken outlines on the canvas show the frames the selected layer is inside,
-  and lines in the layers panel show how deep each layer is, thicker for those
-  frames.
-- Keyboard: Tab / Shift-Tab move through layers in reading order, arrows
-  nudge by 1pt (Shift: 10pt), Escape deselects, Cmd-0 fits the screen,
-  Option-Cmd-I shows or hides the inspector, and Option-Cmd-C opens its
-  Checks tab, whose label shows how many errors and warnings there are.
-- VoiceOver reads the canvas layers in the screen's reading order with their
-  roles and names, then how deep each is and the frame it is in. Increase
-  Contrast thickens the selection outline and the lines that show nesting.
-- Edits from agents, the CLI or git show up within half a second. The layers
-  they changed, added or removed are outlined for a few seconds, and a note
-  lists the screens that changed, with Undo for all of it. Ignore or dismiss
-  the note to keep the changes. View > Show Outside Changes (Option-Cmd-O)
-  brings it back and moves the keyboard to it.
+Then ask for a change, such as "add a sign out button to the home screen". The
+[MCP reference](docs/mcp.md) has the setup for other clients and the full tool list.
 
-## Agents (MCP)
+## What it does
 
-`screens mcp` serves a project to any MCP client over stdio. With Claude Code:
+- **Design tokens:** colors, spacing, type and more come from token files in the
+  [DTCG](https://www.designtokens.org) format. You can import them from Figma
+  variables or CSS, and switch modes such as light and dark.
+- **Components:** reusable pieces with typed props, which can point to the
+  matching component in your code.
+- **Breakpoints:** one screen adapts from narrow to wide. Changes at a
+  breakpoint apply from that width up.
+- **Accessibility checks:** low contrast, missing image labels and unnamed
+  buttons are reported as you work, and you can see what a screen reader would
+  announce, in order.
+- **Vectors:** a pen, a pencil and shape operations, with SVG import and export.
+- **Comments:** leave notes on the canvas, and copy them as a request for an agent.
 
-```sh
-cargo install --path crates/screens-cli
-claude mcp add screens -- screens mcp -C /path/to/project.screens
-```
+## Questions
 
-Agents can read screens, tokens and components, render a screen to see it,
-check accessibility, and edit. Edits that would break the design system or
-accessibility rules are rolled back with the reasons. See
-[docs/mcp.md](docs/mcp.md) for the tool list and other clients.
+### How is it different from Figma or Penpot?
 
-## Tests
+Figma and Penpot are built around a shared service that people work in together.
+Screens works on files in your own git repository, so sharing and history come
+from git. It does not have live multiplayer editing.
 
-```sh
-cargo test
-```
+### Can I use it without an agent?
+
+Yes. The Mac app and the command line tool work on their own.
+
+### Does it run on Windows or Linux?
+
+The Mac app is the only app so far. The command line tool and MCP server are
+tested on Linux, and are expected to build on Windows.
 
 ## Contributing
 
-Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md), the
+Contributions are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md), then
+[Building and testing](docs/building.md), the
 [architecture overview](docs/architecture.md) and the [docs index](docs/README.md).
 Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
 
