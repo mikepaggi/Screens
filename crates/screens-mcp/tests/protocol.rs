@@ -219,6 +219,25 @@ fn edits_are_saved_and_bad_edits_rolled_back() {
         json!({ "screen": "home", "node": "title-group", "direction": "row" }),
     );
     assert_eq!(r["isError"], false, "{r}");
+    // Out to the top level and back in again; a layer is not a frame.
+    let r = call(
+        &mut s,
+        "screens_move_into",
+        json!({ "screen": "home", "node": "title", "parent": null, "index": 0 }),
+    );
+    assert_eq!(r["isError"], false, "{r}");
+    let r = call(
+        &mut s,
+        "screens_move_into",
+        json!({ "screen": "home", "node": "title-group", "parent": "title" }),
+    );
+    assert_eq!(r["isError"], true, "{r}");
+    let r = call(
+        &mut s,
+        "screens_move_into",
+        json!({ "screen": "home", "node": "title", "parent": "title-group" }),
+    );
+    assert_eq!(r["isError"], false, "{r}");
     let r = call(
         &mut s,
         "screens_reorder_node",

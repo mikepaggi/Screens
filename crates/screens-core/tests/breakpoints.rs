@@ -669,3 +669,140 @@ fn padding_sides_are_stored_in_the_formats_order() {
     let sides: Vec<&String> = stored["padding"].as_object().unwrap().keys().collect();
     assert_eq!(sides, ["top", "right", "bottom", "left"]);
 }
+
+#[test]
+fn moving_into_a_frame_lets_its_layout_place_the_layer() {
+    let (_d, mut p) = project(screen(json!({
+        "md": { "overrides": { "title": { "x": 40, "visible": false } } }
+    })));
+    let base = at(&p, None);
+    edit::move_into(&mut p, "s", &base, "title", Some("row"), Some(1), None).unwrap();
+    assert_eq!(order(&p, "row", None), "a title b");
+    assert_eq!(order(&p, "", None), "row");
+    let title = &p.screens["s"].doc.children[0].children[1];
+    assert_eq!((title.x.as_ref(), title.y.as_ref()), (None, None));
+    // The x was measured from the top of the screen; the rest still holds.
+    assert_eq!(
+        stored(&p, "md")["overrides"]["title"],
+        json!({ "visible": false })
+    );
+    assert!(
+        validate_screen(&p, "s")
+            .iter()
+            .all(|d| d.severity != Severity::Error)
+    );
+}
+
+#[test]
+fn moving_out_of_auto_layout_keeps_where_and_how_big_the_layer_is() {
+    let (_d, mut p) = project(screen(json!({})));
+    let base = at(&p, None);
+    let drawn = find(&base, "a").unwrap().rect;
+    edit::move_into(&mut p, "s", &base, "a", None, None, None).unwrap();
+    assert_eq!(order(&p, "", None), "title row a");
+    let after = at(&p, None);
+    let rect = find(&after, "a").unwrap().rect;
+    assert_eq!(
+        (rect.x, rect.y, rect.w, rect.h),
+        (drawn.x, drawn.y, drawn.w, drawn.h)
+    );
+    let a = serde_json::to_value(&p.screens["s"].doc.children[3]).unwrap();
+    assert_eq!(
+        (a["width"].clone(), a["height"].clone()),
+        (json!(358.0), json!(50.0))
+    );
+    // `fill` outside auto layout would have been a warning.
+    assert!(validate_screen(&p, "s").iter().all(|d| d.code != "layout"));
+}
+
+#[test]
+fn moving_into_a_frame_keeps_the_tree_whole() {
+    let (_d, mut p) = project(screen(json!({})));
+    let inner: screens_core::model::Node = serde_json::from_value(
+        json!({ "id": "inner", "type": "frame", "width": 10, "height": 10 }),
+    )
+    .unwrap();
+    edit::insert_node(&mut p, "s", Some("row"), None, inner).unwrap();
+    let base = at(&p, None);
+    for (node, parent, why) in [
+        ("row", "row", "itself"),
+        ("row", "inner", "inside `row`"),
+        ("title", "a", "not a frame"),
+    ] {
+        let e = edit::move_into(&mut p, "s", &base, node, Some(parent), None, None).unwrap_err();
+        assert!(e.to_string().contains(why), "{node} into {parent}: {e}");
+    }
+    let e = edit::move_into(&mut p, "s", &base, "title", Some("nope"), None, None).unwrap_err();
+    assert!(matches!(e, edit::EditError::NoNode(_)), "{e}");
+    // Within its own frame, it is a reorder.
+    edit::move_into(&mut p, "s", &base, "b", Some("row"), Some(0), None).unwrap();
+    assert_eq!(order(&p, "row", None), "b a inner");
+}
+
+#[test]
+fn moving_a_layer_out_takes_it_from_breakpoint_orders() {
+    let (_d, mut p) = project(list(json!({
+        "md": { "overrides": { "list": { "childOrder": ["c", "d", "b", "a"] } } },
+        "lg": { "overrides": { "list": { "childOrder": ["a", "b", "c", "d"] } } }
+    })));
+    let base = at(&p, None);
+    edit::move_into(&mut p, "s", &base, "b", None, Some(1), None).unwrap();
+    assert_eq!(order(&p, "", None), "title b list");
+    assert_eq!(order(&p, "list", Some("md")), "c d a");
+    assert_eq!(
+        stored(&p, "md")["overrides"]["list"]["childOrder"],
+        json!(["c", "d", "a"])
+    );
+    assert_eq!(order(&p, "list", Some("lg")), "a c d");
+    assert!(
+        validate_screen(&p, "s")
+            .iter()
+            .all(|d| !d.code.starts_with("breakpoint"))
+    );
+}
+
+#[test]
+fn moving_in_at_a_breakpoint_places_the_layer_in_the_order_shown_there() {
+    let (_d, mut p) = project(list(json!({
+        "md": { "overrides": { "list": { "childOrder": ["d", "c", "b", "a"] } } },
+        "lg": {}
+    })));
+    let base = at(&p, None);
+    edit::move_into(
+        &mut p,
+        "s",
+        &base,
+        "title",
+        Some("list"),
+        Some(1),
+        Some("md"),
+    )
+    .unwrap();
+    assert_eq!(order(&p, "list", Some("md")), "d title c b a");
+    assert_eq!(order(&p, "list", Some("lg")), "d title c b a");
+    // Before the same layer in the base design, where md's order is not used.
+    assert_eq!(order(&p, "list", None), "a b title c d");
+    // No order is stored where the base one already does.
+    let (_d, mut p) = project(list(json!({})));
+    let base = at(&p, None);
+    edit::move_into(
+        &mut p,
+        "s",
+        &base,
+        "title",
+        Some("list"),
+        Some(2),
+        Some("md"),
+    )
+    .unwrap();
+    assert_eq!(order(&p, "list", None), "a b title c d");
+    assert_eq!(
+        p.screens["s"]
+            .doc
+            .breakpoints
+            .get("md")
+            .map(|e| e.overrides.len())
+            .unwrap_or(0),
+        0
+    );
+}

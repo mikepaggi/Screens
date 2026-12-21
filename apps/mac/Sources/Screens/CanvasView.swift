@@ -54,8 +54,9 @@ final class CanvasNSView: NSView {
     /// Where a drag began on a layer that auto layout places. Such a drag
     /// reorders the layer among its siblings instead of moving it.
     private var reorderStart: CGPoint?
-    /// The sibling index the dragged layer would land at, shown by `dropLayer`.
-    private var reorderTarget: Int?
+    /// The frame and place among the layers shown there that the dragged
+    /// layer would land at, shown by `dropLayer`.
+    private var reorderTarget: (frame: String, index: Int)?
     private let dropLayer = CAShapeLayer()
     /// The selected auto layout frame's gap and padding, to drag.
     private let spacingLayer = SpacingOverlay()
@@ -480,9 +481,10 @@ final class CanvasNSView: NSView {
             // A few points of slack so a click never reorders.
             guard reorderTarget != nil || hypot(p.x - start.x, p.y - start.y) > 4,
                   let id = model?.selection, let slot = reorderSlot(for: id, at: localPoint(p)) else { return }
-            reorderTarget = slot.index
+            reorderTarget = (slot.frame, slot.index)
             dragDelta = CGSize(width: (p.x - start.x) / zoom, height: (p.y - start.y) / zoom)
-            showDropLine(slot.line)
+            let other = slot.frame != model?.parents[id]
+            showDropLine(slot.line, outlining: other ? model?.reply?.screen.node(slot.frame)?.rect.cgRect : nil)
             updateOverlay()
             return
         }
@@ -492,24 +494,54 @@ final class CanvasNSView: NSView {
     }
 
     /// Where a layer placed by auto layout would land if dropped at `p` (in
-    /// the edited frame's coordinates): its place among the other siblings
-    /// shown, and a line in the gap it would take.
-    private func reorderSlot(for id: String, at p: CGPoint) -> (index: Int, line: CGRect)? {
-        guard let model, let parent = model.parents[id],
-              let siblings = model.reply?.screen.node(parent)?.children else { return nil }
-        return model.flowSlot(among: siblings.filter { $0.id != id }, in: parent, at: p)
+    /// the edited frame's coordinates): the auto layout frame under the
+    /// pointer, or else its own, its place among the other layers shown
+    /// there, and a line in the gap it would take.
+    private func reorderSlot(for id: String, at p: CGPoint) -> (frame: String, index: Int, line: CGRect)? {
+        guard let model, let parent = model.parents[id] else { return nil }
+        let frame = dropFrame(for: id, at: p) ?? parent
+        guard let node = model.reply?.screen.node(frame) else { return nil }
+        let others = node.children.filter { $0.id != id }
+        if let slot = model.flowSlot(among: others, in: frame, at: p) {
+            return (frame, slot.index, slot.line)
+        }
+        // A frame with nothing in its flow takes the layer first.
+        guard frame != parent else { return nil }
+        let r = node.rect.cgRect.insetBy(dx: 4, dy: 4)
+        let row = model.sources[frame]?["layout"]?["direction"]?.string == "row"
+        let line = row ? CGRect(x: r.minX, y: r.minY, width: 0, height: r.height)
+            : CGRect(x: r.minX, y: r.minY, width: r.width, height: 0)
+        return (frame, 0, line)
     }
 
-    private func showDropLine(_ line: CGRect?) {
+    /// The topmost, innermost auto layout frame under `p` that the layer `id`
+    /// can go into: not the layer itself, nor inside it or an instance.
+    private func dropFrame(for id: String, at p: CGPoint) -> String? {
+        guard let model, let screen = model.reply?.screen else { return nil }
+        func go(_ nodes: [DocNode]) -> String? {
+            for n in nodes.reversed() where n.id != id && n.component == nil && n.rect.cgRect.contains(p) {
+                if let inner = go(n.children) { return inner }
+                if model.sources[n.id]?["layout"] != nil, model.canMove(id, into: n.id) { return n.id }
+            }
+            return nil
+        }
+        return go(screen.children)
+    }
+
+    /// Draws where a dragged layer would land, and outlines the frame it
+    /// would move into when that is not its own.
+    private func showDropLine(_ line: CGRect?, outlining frame: CGRect? = nil) {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         if let line {
+            let contrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
             let v = viewRect(line)
             let path = CGMutablePath()
             path.move(to: CGPoint(x: v.minX, y: v.minY))
             path.addLine(to: CGPoint(x: v.maxX, y: v.maxY))
+            if let frame { path.addRect(viewRect(frame)) }
             dropLayer.path = path
-            dropLayer.lineWidth = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast ? 4 : 2.5
+            dropLayer.lineWidth = contrast ? 4 : 2.5
             effectiveAppearance.performAsCurrentDrawingAppearance {
                 dropLayer.strokeColor = NSColor.controlAccentColor.cgColor
             }
@@ -637,9 +669,16 @@ final class CanvasNSView: NSView {
             dragDelta = .zero
             showDropLine(nil)
             updateOverlay()
-            if let model, let id = model.selection, let target, model.shownPosition(of: id)?.index != target {
+            if let model, let id = model.selection, let target {
                 let name = model.selectedNode?.displayName ?? "layer"
-                model.reorder(id, to: target, "Moved \(name)")
+                if target.frame == model.parents[id] {
+                    if model.shownPosition(of: id)?.index != target.index {
+                        model.reorder(id, to: target.index, "Moved \(name)")
+                    }
+                } else {
+                    let into = model.reply?.screen.node(target.frame)?.displayName ?? "the frame"
+                    model.moveInto(id, frame: target.frame, place: target.index, "Moved \(name) into \(into)")
+                }
             }
             return
         }

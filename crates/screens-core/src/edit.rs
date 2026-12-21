@@ -1627,6 +1627,134 @@ pub fn ungroup_node(
     })
 }
 
+/// Moves a node into another frame (`parent`; the top level for `None`), at
+/// `index` among the layers there, or at the end. `index` is in the order
+/// shown at `breakpoint`, hidden layers included, as for
+/// [`reorder_node_at`]; in the frame the node is already in, this is that
+/// reorder. `resolved` is the screen's base design: a node the new frame's
+/// auto layout places loses `x` and `y`, and any other keeps where it is
+/// drawn, with a `fill` size made the size it has, since `fill` only works in
+/// auto layout.
+///
+/// Every breakpoint shares the layer tree, so the move is made in all of
+/// them. The node leaves the old frame's breakpoint orders, keeps what else
+/// breakpoints change on it, and loses the `x` and `y` they give it, which
+/// were measured from the old frame.
+pub fn move_into(
+    project: &mut Project,
+    screen_id: &str,
+    resolved: &ResolvedScreen,
+    node_id: &str,
+    parent: Option<&str>,
+    index: Option<usize>,
+    breakpoint: Option<&str>,
+) -> Result<(), EditError> {
+    check_editable(node_id)?;
+    if let Some(p) = parent {
+        check_editable(p)?;
+    }
+    if let Some(bp) = breakpoint {
+        require_in_system(project, bp)?;
+    }
+    let loaded = project
+        .screens
+        .get(screen_id)
+        .ok_or_else(|| EditError::NoScreen(screen_id.to_owned()))?;
+    let (old, _) = locate(&loaded.doc.children, node_id, None)
+        .ok_or_else(|| EditError::NoNode(node_id.to_owned()))?;
+    if old.as_deref() == parent {
+        let index = Some(index.unwrap_or(usize::MAX));
+        return reorder_node_at(project, screen_id, node_id, index, breakpoint);
+    }
+    let system = system_names(project);
+    let invalid = |reason: String| EditError::Invalid {
+        field: "parent".into(),
+        reason,
+    };
+    with_screen(project, screen_id, |screen| {
+        let mut new_layout = false;
+        if let Some(p) = parent {
+            if p == node_id {
+                return Err(invalid(format!("`{p}` cannot go inside itself")));
+            }
+            let frame = find_ref(&screen.children, p).ok_or_else(|| EditError::NoNode(p.into()))?;
+            if frame.kind != NodeType::Frame {
+                return Err(invalid(format!("`{p}` is not a frame")));
+            }
+            let node = find_ref(&screen.children, node_id).expect("just located");
+            if locate(&node.children, p, None).is_some() {
+                return Err(invalid(format!("`{p}` is inside `{node_id}`")));
+            }
+            new_layout = frame.layout.is_some();
+        }
+        let old = old.as_deref();
+        let (_, at) = locate(&screen.children, node_id, None).expect("just located");
+        let mut node = siblings_mut(screen, old).remove(at);
+        if new_layout && node.absolute != Some(true) {
+            node.x = None;
+            node.y = None;
+        } else if let Some(r) = resolved_rect(resolved, node_id) {
+            let origin = parent
+                .and_then(|p| resolved_rect(resolved, p))
+                .unwrap_or_default();
+            node.x = Some(NumValue::Num((r.x - origin.x).round()));
+            node.y = Some(NumValue::Num((r.y - origin.y).round()));
+            for (size, v) in [(r.w, &mut node.width), (r.h, &mut node.height)] {
+                if matches!(v, Some(NumValue::Ref(s)) if s == FILL) {
+                    *v = Some(NumValue::Num(size.round()));
+                }
+            }
+        }
+
+        // The old frame's orders lose the node, and an order may then be the
+        // one there already is.
+        for entry in screen.breakpoints.values_mut() {
+            if let Some(mut order) = stored_order(entry, old) {
+                order.retain(|id| id != node_id);
+                store_order(entry, old, Some(order));
+            }
+            if let Some(fields) = entry.overrides.get_mut(node_id) {
+                fields.remove("x");
+                fields.remove("y");
+                prune(entry, node_id);
+            }
+        }
+        for bp in &system {
+            let entry = screen.breakpoints.get(bp);
+            if entry.is_some_and(|e| stored_order(e, old).is_some())
+                && order_at(screen, &system, bp, old, true)
+                    == order_at(screen, &system, bp, old, false)
+            {
+                let entry = screen.breakpoints.get_mut(bp).expect("just found");
+                store_order(entry, old, None);
+            }
+        }
+
+        // In the base design it goes before the layer it is placed before
+        // where it is shown; a breakpoint that orders them differently gets
+        // an order with it in that place.
+        let ids = child_ids(screen, parent);
+        let shown = match breakpoint {
+            Some(bp) => order_at(screen, &system, bp, parent, true),
+            None => ids.clone(),
+        };
+        let place = index.unwrap_or(shown.len()).min(shown.len());
+        let pos = |id: &String| ids.iter().position(|i| i == id).expect("same layers");
+        let base_at = match (shown.get(place), shown.last()) {
+            (Some(next), _) => pos(next),
+            (None, Some(last)) => pos(last) + 1,
+            (None, None) => 0,
+        };
+        siblings_mut(screen, parent).insert(base_at, node);
+        if let Some(bp) = breakpoint {
+            let mut order = shown;
+            order.insert(place, node_id.to_owned());
+            set_order(screen, &system, bp, parent, order);
+        }
+        Ok(())
+    })
+}
+
 // MARK: Tokens
 
 /// The token file a new token at `path` goes into: the file of the existing
