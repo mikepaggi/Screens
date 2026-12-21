@@ -58,13 +58,17 @@ struct NeutralLabel: View {
     let title: String
     let symbol: String
     var isComponent = false
+    /// A darker icon, for the frames around the selected layer.
+    var isStrong = false
 
     var body: some View {
         Label {
             Text(title)
         } icon: {
             Image(systemName: symbol)
-                .foregroundStyle(isComponent ? AnyShapeStyle(Color.component) : AnyShapeStyle(.secondary))
+                // Not `.primary`, which is the accent color for a sidebar icon.
+                .foregroundStyle(isComponent ? AnyShapeStyle(Color.component)
+                    : isStrong ? AnyShapeStyle(Color(nsColor: .labelColor)) : AnyShapeStyle(.secondary))
         }
     }
 }

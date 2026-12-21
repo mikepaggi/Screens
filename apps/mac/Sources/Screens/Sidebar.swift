@@ -84,24 +84,27 @@ struct Sidebar: View {
 
     /// Opens the groups around a layer picked on the canvas.
     private func reveal(_ id: String?) {
-        var next = id.flatMap { model.parents[$0] }
-        while let parent = next {
-            collapsed.remove(parent)
-            next = model.parents[parent]
-        }
+        if let id { collapsed.subtract(model.ancestors(of: id)) }
     }
 
-    /// Visible layers with their depth. The list is flat because SwiftUI's
-    /// outline rows linger after a group loses its last child.
-    private func rows(_ screen: DocScreen) -> [(node: DocNode, depth: Int)] {
-        var out: [(node: DocNode, depth: Int)] = []
-        func go(_ nodes: [DocNode], _ depth: Int) {
+    /// A layer in the list, and the frames it is inside, outermost first.
+    private struct Row {
+        let node: DocNode
+        let path: [String]
+        var depth: Int { path.count }
+    }
+
+    /// Visible layers with the frames around them. The list is flat because
+    /// SwiftUI's outline rows linger after a group loses its last child.
+    private func rows(_ screen: DocScreen) -> [Row] {
+        var out: [Row] = []
+        func go(_ nodes: [DocNode], _ path: [String]) {
             for n in nodes {
-                out.append((n, depth))
-                if !collapsed.contains(n.id) { go(n.listedChildren, depth + 1) }
+                out.append(Row(node: n, path: path))
+                if !collapsed.contains(n.id) { go(n.listedChildren, path + [n.id]) }
             }
         }
-        go(screen.children, 0)
+        go(screen.children, [])
         return out
     }
 
@@ -112,7 +115,7 @@ struct Sidebar: View {
     /// every layout. From the keyboard, Bring Forward and Send Backward
     /// (Cmd-] and Cmd-[) reorder, and Move Into Frame Above and Move Out of
     /// Frame (Option-Cmd-Right and Left Arrow) nest.
-    private func move(_ from: IndexSet, _ to: Int, in visible: [(node: DocNode, depth: Int)]) {
+    private func move(_ from: IndexSet, _ to: Int, in visible: [Row]) {
         guard from.count == 1, let i = from.first else { return }
         let id = visible[i].node.id
         let depths = visible.map(\.depth), parents = visible.map { model.parents[$0.node.id] }
@@ -200,8 +203,10 @@ struct Sidebar: View {
         if let reply = model.reply {
             Section("Layers") {
                 let visible = rows(reply.screen)
+                let around = Set(model.selection.map(model.ancestors) ?? [])
                 ForEach(visible, id: \.node.id) { row in
-                    LayerRow(node: row.node, depth: row.depth, changed: outside.state(ofLayer: row.node.id), collapsed: $collapsed)
+                    LayerRow(node: row.node, path: row.path, around: around, inside: model.parents[row.node.id].map(model.layerName),
+                             changed: outside.state(ofLayer: row.node.id), collapsed: $collapsed)
                         .tag(SidebarItem.layer(row.node.id))
                         .contextMenu { LayerActionItems(model: model, id: row.node.id) }
                 }
@@ -257,7 +262,12 @@ private struct OutsideBadge: View {
 
 private struct LayerRow: View {
     let node: DocNode
-    let depth: Int
+    /// The frames it is inside, outermost first.
+    let path: [String]
+    /// The frames the selected layer is inside.
+    let around: Set<String>
+    /// The name of the frame it is in.
+    let inside: String?
     /// What was done to it outside the app, until the person has seen it.
     let changed: LayerState?
     @Binding var collapsed: Set<String>
@@ -275,18 +285,22 @@ private struct LayerRow: View {
                     .contentShape(.rect)
             }
             .buttonStyle(.plain)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(around.contains(node.id) ? .primary : .secondary)
             .opacity(isGroup ? 1 : 0)
             .disabled(!isGroup)
-            NeutralLabel(title: node.displayName, symbol: node.symbol, isComponent: node.component != nil)
+            NeutralLabel(title: node.displayName, symbol: node.symbol, isComponent: node.component != nil, isStrong: around.contains(node.id))
                 .lineLimit(1)
             OutsideBadge(state: changed)
         }
-        .padding(.leading, CGFloat(depth) * 14)
+        .padding(.leading, CGFloat(path.count) * IndentGuides.step)
+        // Reaches past the row's own margins, so the lines of rows join up.
+        .background(alignment: .leading) { IndentGuides(path: path, selected: around).padding(.vertical, -6) }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(node.displayName)
-        .accessibilityValue(["Level \(depth + 1)", isGroup ? (isOpen ? "expanded" : "collapsed") : nil, OutsideBadge.spoken(changed)]
+        .accessibilityValue(["Level \(path.count + 1)", isGroup ? (isOpen ? "expanded" : "collapsed") : nil, OutsideBadge.spoken(changed)]
             .compactMap { $0 }.joined(separator: ", "))
+        // A hint, so it comes last and people can turn it off.
+        .accessibilityHint(inside.map { "In \($0)" } ?? "")
         .accessibilityActions {
             if isGroup { Button(isOpen ? "Collapse" : "Expand", action: toggle) }
         }

@@ -15,6 +15,8 @@ final class CanvasNSView: NSView {
     private let metalLayer = CAMetalLayer()
     private let selectionLayer = CAShapeLayer()
     private let hoverLayer = CAShapeLayer()
+    /// The frames the selected layer is inside.
+    private let nestingLayer = NestingOutlines()
     /// Names above each frame when every breakpoint is shown.
     private let labelsLayer = CALayer()
     /// A pin for each open comment, at its layer's top-right corner or its point.
@@ -87,6 +89,7 @@ final class CanvasNSView: NSView {
         // on their own, the last frame could be dropped and leave an old one up.
         metalLayer.presentsWithTransaction = true
         layer?.addSublayer(metalLayer)
+        layer?.addSublayer(nestingLayer)
         for l in [hoverLayer, selectionLayer] {
             l.fillColor = nil
             l.strokeColor = NSColor.controlAccentColor.cgColor
@@ -283,12 +286,26 @@ final class CanvasNSView: NSView {
         } else {
             selectionLayer.path = nil
         }
+        updateNesting()
         updateSpacing()
         updateLabels()
         updateCommentPins()
         updateOutside()
         positionTextEditor()
         CATransaction.commit()
+    }
+
+    /// Outlines the frames around the selection, unless a layer or a spacing
+    /// handle is being dragged: the drop line and the areas matter more then.
+    private func updateNesting() {
+        let dragging = dragDelta != .zero || reorderTarget != nil || spacingDrag?.field != nil
+        guard !dragging, let model, let node = model.selectedNode, let screen = model.reply?.screen else {
+            nestingLayer.isHidden = true
+            return
+        }
+        let frames = model.ancestors(of: node.id).compactMap { screen.node($0)?.rect.cgRect }
+        nestingLayer.update(frames.map(viewRect), around: viewRect(node.rect.cgRect))
+        nestingLayer.isHidden = false
     }
 
     /// Shows the handles for the selected frame's gap and padding, unless a
@@ -924,7 +941,7 @@ final class CanvasNSView: NSView {
             }
             el.setAccessibilityLabel(entry.name.isEmpty ? "Unlabeled \(entry.role)" : entry.name)
             let outside = id.flatMap { model.outside.state(ofLayer: $0) }.map { "\($0.rawValue.capitalized) outside the app" }
-            let help = [entry.hint, outside].compactMap { $0 }
+            let help = [entry.hint, id.flatMap(model.nesting), outside].compactMap { $0 }
             if !help.isEmpty { el.setAccessibilityHelp(help.joined(separator: ". ")) }
             let inWindow = convert(viewRect(node.rect.cgRect), to: nil)
             el.setAccessibilityFrame(window.convertToScreen(inWindow))

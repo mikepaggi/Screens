@@ -812,7 +812,8 @@ final class DocumentModel: ObservableObject {
         let entry = reply?.readingOrder.first { $0.node == node.id }
         let role = entry?.role ?? node.kind
         let name = entry?.name ?? node.displayName
-        announce("Selected \(name), \(role)")
+        let frame = parents[node.id].map { ", in \(layerName($0))" } ?? ""
+        announce("Selected \(name), \(role)\(frame)")
     }
 
     func announce(_ message: String, priority: NSAccessibilityPriorityLevel = .high) {
