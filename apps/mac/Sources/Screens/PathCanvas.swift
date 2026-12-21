@@ -263,12 +263,33 @@ extension CanvasNSView {
         return true
     }
 
-    /// The arrow keys move the pen, Space puts a point there, and Return ends
-    /// the path, or places a shape when none is drawn.
+    /// Where the pen is, or the middle of the screen before it has moved.
+    private func penPlace(on screen: DocScreen) -> CGPoint {
+        paths.pointer.map(snapped) ?? CGPoint(x: (screen.width / 2).rounded(), y: (screen.height / 2).rounded())
+    }
+
+    /// Space puts a point where the pen is. It does so when let go, as holding
+    /// it pans the canvas.
+    func penSpace() {
+        guard let model, let screen = model.reply?.screen else { return }
+        let at = penPlace(on: screen)
+        paths.keyboard = true
+        paths.pointer = at
+        if at == model.penDraft?.anchors.first?.point, (model.penDraft?.anchors.count ?? 0) > 2 {
+            model.finishPen(closed: true)
+        } else if at == model.penDraft?.anchors.last?.point {
+            NSSound.beep()
+        } else {
+            model.addPenPoint(at)
+        }
+    }
+
+    /// The arrow keys move the pen, and Return ends the path, or places a
+    /// shape when none is drawn. `penSpace` places points.
     private func penKeyDown(_ event: NSEvent, arrow: CGSize?) -> Bool {
         guard let model, let screen = model.reply?.screen else { return false }
         let first = model.penDraft?.anchors.first?.point
-        var at = paths.pointer.map(snapped) ?? CGPoint(x: (screen.width / 2).rounded(), y: (screen.height / 2).rounded())
+        var at = penPlace(on: screen)
         if let arrow {
             // The first press shows where the pen is.
             if paths.keyboard { at.x += arrow.width; at.y += arrow.height }
@@ -278,16 +299,6 @@ extension CanvasNSView {
             return true
         }
         switch event.keyCode {
-        case 49:
-            paths.keyboard = true
-            paths.pointer = at
-            if at == first, (model.penDraft?.anchors.count ?? 0) > 2 {
-                model.finishPen(closed: true)
-            } else if at == model.penDraft?.anchors.last?.point {
-                NSSound.beep()
-            } else {
-                model.addPenPoint(at)
-            }
         case 51 where model.penDraft != nil, 117 where model.penDraft != nil: model.removePenPoint()
         case 36, 76: model.placePath()
         // Escape keeps what is drawn, then leaves the tool as usual.
