@@ -34,8 +34,8 @@ impl MetalRenderer {
         Some(MetalRenderer { context })
     }
 
-    /// Draws the pasteboard, then each screen with its shadow at its offset in
-    /// document points, into `texture`.
+    /// Draws the pasteboard, then each screen with its shadow, and the paths
+    /// that go past its edges, at its offset in document points, into `texture`.
     ///
     /// # Safety
     /// `texture` must be a valid `id<MTLTexture>` in BGRA8 format of the given
@@ -96,6 +96,14 @@ impl MetalRenderer {
                 RRect::new_rect_xy(bounds.with_offset((0.0, 4.0 / view.zoom as f32)), 2.0, 2.0),
                 &shadow,
             );
+            fonts.paint_beyond_edges(canvas, list, pasteboard, 1.0 / view.zoom);
+            canvas.restore();
+        }
+        // After every screen's surroundings, so a path that reaches the next
+        // screen goes behind it.
+        for (list, (x, y)) in frames {
+            canvas.save();
+            canvas.translate((*x as f32, *y as f32));
             fonts.paint_screen(canvas, list, assets_root);
             canvas.restore();
         }

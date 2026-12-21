@@ -59,6 +59,9 @@ final class CanvasNSView: NSView {
     /// The frame and place among the layers shown there that the dragged
     /// layer would land at, shown by `dropLayer`.
     private var reorderTarget: (frame: String, index: Int)?
+    /// The mouse went down on the selected path, which a drag moves. Without
+    /// one, it was a click, and picks what is there.
+    private var pressedSelection = false
     private let dropLayer = CAShapeLayer()
     /// The selected auto layout frame's gap and padding, to drag.
     private let spacingLayer = SpacingOverlay()
@@ -73,6 +76,8 @@ final class CanvasNSView: NSView {
     private var textEditor: CanvasTextEditor?
     /// Where a drag with a drawing tool began.
     private var drawStart: CGPoint?
+    /// Drawing paths and editing their points.
+    let paths = PathCanvas()
     private var a11yElements: [NSAccessibilityElement] = []
 
     override init(frame: NSRect) {
@@ -97,6 +102,7 @@ final class CanvasNSView: NSView {
         }
         hoverLayer.lineDashPattern = [4, 3]
         layer?.addSublayer(spacingLayer)
+        layer?.addSublayer(paths.overlay)
         dropLayer.fillColor = nil
         dropLayer.lineCap = .round
         layer?.addSublayer(dropLayer)
@@ -174,7 +180,7 @@ final class CanvasNSView: NSView {
     }
 
     /// A rect in the frame being edited, in view points.
-    private func viewRect(_ r: CGRect) -> CGRect {
+    func viewRect(_ r: CGRect) -> CGRect {
         let o = model?.activeOrigin ?? .zero
         return boardRect(r.offsetBy(dx: o.x, dy: o.y))
     }
@@ -195,11 +201,16 @@ final class CanvasNSView: NSView {
         return CGPoint(x: d.x - o.x, y: d.y - o.y)
     }
 
-    /// With every breakpoint shown, a click picks the frame to edit. Returns
-    /// false when the click missed every frame.
+    /// How near a path's line a click picks it, in design points: the same
+    /// distance on screen at any zoom, and never less than the core's own.
+    var pickSlack: Double { max(3, 6 / zoom) }
+
+    /// With every breakpoint shown, a click picks the frame to edit, or the
+    /// one whose path reaches out to it. Returns false when it missed them all.
     private func activateFrame(at p: CGPoint) -> Bool {
         guard let model, model.showAll else { return true }
-        guard let frame = model.boardFrame(at: docPoint(p)) else { return false }
+        let at = docPoint(p)
+        guard let frame = model.boardFrame(at: at) ?? model.boardFrame(withPathAt: at, slack: pickSlack) else { return false }
         if frame.breakpoint != model.breakpoint { model.breakpoint = frame.breakpoint }
         return true
     }
@@ -272,12 +283,13 @@ final class CanvasNSView: NSView {
         }
     }
 
-    private func updateOverlay() {
+    func updateOverlay() {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         let contrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
         selectionLayer.lineWidth = contrast ? 3 : 1.5
-        if let node = model?.selectedNode {
+        // A path being edited shows its own outline instead of a box.
+        if let node = model?.selectedNode, node.id != model?.editingPath {
             // Component instances are outlined in the component purple, as in the layers panel.
             let color: NSColor = node.component != nil ? Palette.component : (contrast ? .systemBlue : .controlAccentColor)
             effectiveAppearance.performAsCurrentDrawingAppearance { selectionLayer.strokeColor = color.cgColor }
@@ -288,6 +300,7 @@ final class CanvasNSView: NSView {
         }
         updateNesting()
         updateSpacing()
+        updatePaths()
         updateLabels()
         updateCommentPins()
         updateOutside()
@@ -464,8 +477,22 @@ final class CanvasNSView: NSView {
             spacingDrag = SpacingDrag(node: node, handle: handle, start: p, before: before)
             return
         }
-        guard activateFrame(at: p) else {
+        // The selected path can be dragged from anywhere in its box, so its
+        // line need not be hit again.
+        if event.clickCount == 1, let model, model.tool == .select, model.editingPath == nil,
+           let node = model.selectedNode, model.isPath(node.id),
+           viewRect(node.rect.cgRect).insetBy(dx: -4, dy: -4).contains(p) {
+            pressedSelection = true
+            startDrag(at: p)
+            return
+        }
+        // A pen path stays on the frame it began on.
+        guard model?.penDraft != nil || activateFrame(at: p) else {
             model?.selection = nil
+            updateOverlay()
+            return
+        }
+        if pathMouseDown(at: p, event: event) {
             updateOverlay()
             return
         }
@@ -473,14 +500,24 @@ final class CanvasNSView: NSView {
             drawStart = p
             return
         }
-        model?.select(at: localPoint(p))
+        model?.select(at: localPoint(p), slack: pickSlack)
         // Double-clicking a text layer edits its text in place.
         if event.clickCount == 2, model?.selectedNode?.kind == "text" {
             beginTextEditing()
             return
         }
-        // Auto layout decides where its layers go, so dragging one reorders
-        // it among its siblings; any other layer moves.
+        // And a path shows its points.
+        if event.clickCount == 2, let id = model?.selection, model?.isPath(id) == true {
+            model?.editPoints(of: id)
+            updateOverlay()
+            return
+        }
+        startDrag(at: p)
+    }
+
+    /// Auto layout decides where its layers go, so dragging one reorders it
+    /// among its siblings; any other layer moves.
+    private func startDrag(at p: CGPoint) {
         let inLayout = model?.selection.map { model?.isPlacedByLayout($0) == true } == true
         dragStart = inLayout || model?.selection == nil ? nil : p
         reorderStart = inLayout ? p : nil
@@ -490,6 +527,7 @@ final class CanvasNSView: NSView {
     }
 
     override func mouseDragged(with event: NSEvent) {
+        if pathMouseDragged(to: convert(event.locationInWindow, from: nil), event: event) { return }
         if let start = drawStart {
             drawPreview(to: convert(event.locationInWindow, from: nil), from: start)
             return
@@ -510,8 +548,16 @@ final class CanvasNSView: NSView {
             updateOverlay()
             return
         }
-        guard let start = dragStart else { return }
+        guard let start = dragStart, let model, let id = model.selection else { return }
+        // A few points of slack so a click never moves the selected path.
+        guard !pressedSelection || dragDelta != .zero || hypot(p.x - start.x, p.y - start.y) > 3 else { return }
         dragDelta = CGSize(width: ((p.x - start.x) / zoom).rounded(), height: ((p.y - start.y) / zoom).rounded())
+        // Over an auto layout frame, a loose layer goes into its flow. Holding
+        // Control moves it freely instead.
+        let slot = event.modifierFlags.contains(.control) || hypot(p.x - start.x, p.y - start.y) <= 4
+            ? nil : flowFrame(for: id, at: localPoint(p)).flatMap { insertSlot(for: id, in: $0, at: localPoint(p)) }
+        reorderTarget = slot.map { ($0.frame, $0.index) }
+        showDropLine(slot?.line, outlining: slot.flatMap { model.reply?.screen.node($0.frame)?.rect.cgRect })
         updateOverlay()
     }
 
@@ -521,14 +567,35 @@ final class CanvasNSView: NSView {
     /// there, and a line in the gap it would take.
     private func reorderSlot(for id: String, at p: CGPoint) -> (frame: String, index: Int, line: CGRect)? {
         guard let model, let parent = model.parents[id] else { return nil }
-        let frame = dropFrame(for: id, at: p) ?? parent
-        guard let node = model.reply?.screen.node(frame) else { return nil }
+        return insertSlot(for: id, in: dropFrame(for: id, at: p) ?? parent, at: p)
+    }
+
+    /// The auto layout frame a loose layer dropped at `p` goes into: the
+    /// innermost frame there, if it has auto layout. A layer set to ignore
+    /// auto layout stays loose.
+    private func flowFrame(for id: String, at p: CGPoint) -> String? {
+        guard let model, model.sources[id]?["absolute"]?.bool != true else { return nil }
+        func go(_ nodes: [DocNode]) -> DocNode? {
+            for n in nodes.reversed()
+            where n.id != id && n.kind == "frame" && n.component == nil && n.rect.cgRect.contains(p) {
+                return go(n.children) ?? n
+            }
+            return nil
+        }
+        guard let frame = go(model.reply?.screen.children ?? [])?.id, model.sources[frame]?["layout"] != nil,
+              model.canMove(id, into: frame) else { return nil }
+        return frame
+    }
+
+    /// The place at `p` in an auto layout frame's flow, for the layer `id`.
+    private func insertSlot(for id: String, in frame: String, at p: CGPoint) -> (frame: String, index: Int, line: CGRect)? {
+        guard let model, let node = model.reply?.screen.node(frame) else { return nil }
         let others = node.children.filter { $0.id != id }
         if let slot = model.flowSlot(among: others, in: frame, at: p) {
             return (frame, slot.index, slot.line)
         }
         // A frame with nothing in its flow takes the layer first.
-        guard frame != parent else { return nil }
+        guard frame != model.parents[id] else { return nil }
         let r = node.rect.cgRect.insetBy(dx: 4, dy: 4)
         let row = model.sources[frame]?["layout"]?["direction"]?.string == "row"
         let line = row ? CGRect(x: r.minX, y: r.minY, width: 0, height: r.height)
@@ -617,6 +684,7 @@ final class CanvasNSView: NSView {
     override func mouseMoved(with event: NSEvent) {
         super.mouseMoved(with: event)
         hoverSpacing(at: convert(event.locationInWindow, from: nil))
+        pathMouseMoved(to: convert(event.locationInWindow, from: nil), event: event)
         toolCursor.set()
     }
 
@@ -657,11 +725,12 @@ final class CanvasNSView: NSView {
     }()
 
     override func mouseUp(with event: NSEvent) {
+        if pathMouseUp(at: convert(event.locationInWindow, from: nil)) { return }
         if let drag = spacingDrag {
             endSpacingDrag(save: true)
             // A click on a handle picks the layer there, as anywhere else.
             if drag.field == nil {
-                model?.select(at: localPoint(drag.start))
+                model?.select(at: localPoint(drag.start), slack: pickSlack)
                 updateOverlay()
             }
             return
@@ -684,6 +753,8 @@ final class CanvasNSView: NSView {
             model?.place(CGRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(a.x - b.x), height: abs(a.y - b.y)))
             return
         }
+        let clicked = pressedSelection, up = convert(event.locationInWindow, from: nil)
+        pressedSelection = false
         if reorderStart != nil {
             let target = reorderTarget
             reorderStart = nil
@@ -691,22 +762,39 @@ final class CanvasNSView: NSView {
             dragDelta = .zero
             showDropLine(nil)
             updateOverlay()
-            if let model, let id = model.selection, let target {
-                let name = model.selectedNode?.displayName ?? "layer"
-                if target.frame == model.parents[id] {
-                    if model.shownPosition(of: id)?.index != target.index {
-                        model.reorder(id, to: target.index, "Moved \(name)")
-                    }
-                } else {
-                    let into = model.reply?.screen.node(target.frame)?.displayName ?? "the frame"
-                    model.moveInto(id, frame: target.frame, place: target.index, "Moved \(name) into \(into)")
-                }
-            }
+            if let target { drop(on: target) } else if clicked { pick(at: up) }
             return
         }
+        let target = reorderTarget
+        reorderTarget = nil
+        showDropLine(nil)
         defer { dragStart = nil; dragDelta = .zero; updateOverlay() }
-        guard dragStart != nil, dragDelta != .zero else { return }
+        guard dragStart != nil, dragDelta != .zero else {
+            if clicked { pick(at: up) }
+            return
+        }
+        if let target { return drop(on: target) }
         model?.moveSelection(dx: dragDelta.width, dy: dragDelta.height)
+    }
+
+    /// A click selects the layer there.
+    private func pick(at p: CGPoint) {
+        if activateFrame(at: p) { model?.select(at: localPoint(p), slack: pickSlack) } else { model?.selection = nil }
+        updateOverlay()
+    }
+
+    /// Puts the dragged layer in its new place in an auto layout frame.
+    private func drop(on target: (frame: String, index: Int)) {
+        guard let model, let id = model.selection else { return }
+        let name = model.selectedNode?.displayName ?? "layer"
+        if target.frame == model.parents[id] {
+            if model.shownPosition(of: id)?.index != target.index {
+                model.reorder(id, to: target.index, "Moved \(name)")
+            }
+        } else {
+            let into = model.reply?.screen.node(target.frame)?.displayName ?? "the frame"
+            model.moveInto(id, frame: target.frame, place: target.index, "Moved \(name) into \(into)")
+        }
     }
 
     /// A right-click picks the layer under the pointer, then offers its actions.
@@ -715,7 +803,7 @@ final class CanvasNSView: NSView {
         window?.makeFirstResponder(self)
         let p = convert(event.locationInWindow, from: nil)
         let onFrame = activateFrame(at: p)
-        if onFrame { model.select(at: localPoint(p)) } else { model.selection = nil }
+        if onFrame { model.select(at: localPoint(p), slack: pickSlack) } else { model.selection = nil }
         updateOverlay()
         // On a screen's empty space, Add Comment drops a pin right there.
         let here = localPoint(p)
@@ -744,7 +832,10 @@ final class CanvasNSView: NSView {
     @objc func copy(_ sender: Any?) { perform(.copy) }
     @objc func cut(_ sender: Any?) { perform(.cut) }
     @objc func paste(_ sender: Any?) { perform(.paste) }
-    @objc func delete(_ sender: Any?) { perform(.delete) }
+    @objc func delete(_ sender: Any?) {
+        // While a path's points are edited, Delete is about them.
+        if model?.editingPath != nil { model?.deletePoints() } else { perform(.delete) }
+    }
 
     private func perform(_ action: LayerAction) {
         guard let model else { return }
@@ -874,6 +965,10 @@ final class CanvasNSView: NSView {
     // MARK: Keyboard: everything a pointer does is reachable from the keyboard
 
     override func keyDown(with event: NSEvent) {
+        if pathKeyDown(with: event) {
+            updateOverlay()
+            return
+        }
         let step: Double = event.modifierFlags.contains(.shift) ? 10 : 1
         switch event.specialKey {
         case .leftArrow?: model?.moveSelection(dx: -step, dy: 0)
@@ -903,6 +998,7 @@ final class CanvasNSView: NSView {
                 case "v"?: model?.tool = .select
                 case "f"?: model?.tool = .frame
                 case "t"?: model?.tool = .text
+                case "p"?: model?.tool = event.modifierFlags.contains(.shift) ? .pencil : .pen
                 case "c"?: model?.tool = .comment
                 default: super.keyDown(with: event)
                 }
@@ -953,7 +1049,7 @@ final class CanvasNSView: NSView {
             el.setAccessibilityIdentifier(entry.node)
             return el
         }
-        a11yElements += spacingAccessibility(in: window)
+        a11yElements += spacingAccessibility(in: window) + pathAccessibility(in: window)
     }
 
     /// The selected frame's gap and padding as sliders, after its layers.

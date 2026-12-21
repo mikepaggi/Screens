@@ -9,5 +9,8 @@ license.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+base64 = "0.22"
 schemars = "1"
 tempfile = "3"
+# Reads SVG files: resolves styles, `use`, units and shapes down to plain paths.
+usvg = { version = "0.51", default-features = false }

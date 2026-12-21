@@ -12,9 +12,11 @@ use screens_core::git::{
     Change as FileDiff, GitError, MergeMethod, NewPull, Pulls, Repo, Resolution, Verdict,
 };
 use screens_core::model::{Modes, Node, Screen, Severity};
+use screens_core::path::{BooleanOp, PathData, PathEdit, Point, Subpath};
 use screens_core::project::Project;
-use screens_core::resolve::{ResolvedScreen, resolve_screen_in};
+use screens_core::resolve::{ResolvedNode, ResolvedScreen, resolve_screen_in};
 use screens_core::review::{Committed, Review, Which};
+use screens_core::svg;
 use screens_core::validate::{validate_project_with, validate_screen_with};
 use screens_render::export::{ExportOptions, export};
 use screens_render::{RenderOptions, Renderer, SkiaRasterRenderer};
@@ -77,6 +79,8 @@ const MAX_UNDO: usize = 200;
 /// outside changes (which drops the preview itself when there is one).
 const PREVIEW_KEEPS: &[&str] = &[
     "preview",
+    "path",
+    "export_svg",
     "project",
     "screen",
     "validate",
@@ -179,6 +183,40 @@ fn find_node<'a>(
         }
     }
     None
+}
+
+/// A layer as shown on a resolved screen.
+fn shown_layer<'a>(screen: &'a ResolvedScreen, id: &str) -> Result<&'a ResolvedNode, String> {
+    screen
+        .walk()
+        .into_iter()
+        .find(|(n, _)| n.id == id)
+        .map(|(n, _)| n)
+        .ok_or_else(|| format!("no layer `{id}` is shown on `{}`", screen.id))
+}
+
+fn path_edits(req: &Json) -> Result<Vec<PathEdit>, String> {
+    serde_json::from_value(req.get("edits").cloned().unwrap_or(Json::Null))
+        .map_err(|e| format!("invalid `edits`: {e}"))
+}
+
+/// The shape `add_path` draws, in screen points: path data (`d`), anchors
+/// (`subpaths`), or the `points` of a freehand stroke to fit curves to.
+fn drawn_path(req: &Json) -> Result<PathData, String> {
+    if let Some(d) = req.get("d").and_then(Json::as_str) {
+        return PathData::parse(d).map_err(|e| format!("invalid `d`: {e}"));
+    }
+    if let Some(subpaths) = req.get("subpaths") {
+        let subpaths: Vec<Subpath> = serde_json::from_value(subpaths.clone())
+            .map_err(|e| format!("invalid `subpaths`: {e}"))?;
+        return Ok(PathData { subpaths });
+    }
+    let points: Vec<Point> =
+        serde_json::from_value(req.get("points").cloned().unwrap_or(Json::Null))
+            .map_err(|_| "give the shape as `d`, `subpaths` or `points`")?;
+    let tolerance = req.get("tolerance").and_then(Json::as_f64).unwrap_or(2.0);
+    let closed = req.get("closed").and_then(Json::as_bool).unwrap_or(false);
+    Ok(PathData::from_freehand(&points, tolerance, closed))
 }
 
 /// Space between frames when every breakpoint is shown at once, in points.
@@ -1045,11 +1083,20 @@ impl Session {
             // it, so apps can say so before the person commits.
             "preview" => {
                 let modes = modes?;
-                let value = req.get("value").cloned().unwrap_or(Json::Null);
-                let (screen, node, field) = (s("screen")?, s("node")?, s("field")?);
+                let (screen, node) = (s("screen")?, s("node")?);
                 let mut draft = self.project.detached();
-                edit::set_field_at(&mut draft, screen, node, field, value, bp)
-                    .map_err(|e| e.to_string())?;
+                if req.get("edits").is_some() {
+                    // A path's points instead of a field, as `edit_path` has.
+                    // They are counted from the saved path, not the last preview.
+                    self.preview = None;
+                    let (resolved, _) = self.resolve(screen, bp, &Modes::new())?;
+                    edit::edit_path_at(&mut draft, screen, &resolved, node, &path_edits(req)?, bp)
+                        .map_err(|e| e.to_string())?;
+                } else {
+                    let value = req.get("value").cloned().unwrap_or(Json::Null);
+                    edit::set_field_at(&mut draft, screen, node, s("field")?, value, bp)
+                        .map_err(|e| e.to_string())?;
+                }
                 let before = self.errors_on(screen);
                 self.preview = Some(draft);
                 let mut reply = self.screen_reply(screen, bp, &modes)?;
@@ -1077,7 +1124,9 @@ impl Session {
             }
             "hit" => {
                 let (resolved, _) = self.resolve(s("screen")?, bp, &modes?)?;
-                Ok(json!({ "node": edit::hit_test(&resolved, n("x")?, n("y")?) }))
+                let slack = req.get("slack").and_then(Json::as_f64);
+                let slack = slack.unwrap_or(edit::PATH_SLACK);
+                Ok(json!({ "node": edit::hit_test(&resolved, n("x")?, n("y")?, slack) }))
             }
             "move" => {
                 let (screen, node, dx, dy) = (s("screen")?, s("node")?, n("dx")?, n("dy")?);
@@ -1523,17 +1572,132 @@ impl Session {
                     "tokens": !t.steps(field, none).is_empty(),
                 }))
             }
+            // A path's anchors and handles in screen points; null for any
+            // other layer.
+            "path" => {
+                let (screen, node) = (s("screen")?, s("node")?);
+                let (resolved, _) = self.resolve(screen, bp, &modes?)?;
+                let path = shown_layer(&resolved, node)?.path.as_ref();
+                Ok(json!({ "path": path.map(|p| json!({ "subpaths": p.data.subpaths })) }))
+            }
+            // Draws a new path. `node` has its id and look; the shape is in
+            // screen points. In auto layout, the layout places it.
+            "add_path" => {
+                let screen = s("screen")?;
+                let mut node = req.get("node").cloned().unwrap_or(Json::Null);
+                node["type"] = json!("path");
+                let node: Node =
+                    serde_json::from_value(node).map_err(|e| format!("invalid node: {e}"))?;
+                let data = drawn_path(req)?;
+                let parent = req.get("parent").and_then(Json::as_str);
+                let index = req.get("index").and_then(Json::as_u64).map(|i| i as usize);
+                let (resolved, _) = self.resolve(screen, bp, &Modes::new())?;
+                self.guarded(screen, force, |p| {
+                    edit::add_path(p, screen, &resolved, parent, index, node, &data, bp)
+                        .map_err(|e| e.to_string())
+                })
+            }
+            // Changes a path's points. Replies with the points to select.
+            "edit_path" => {
+                let (screen, node) = (s("screen")?, s("node")?);
+                let edits = path_edits(req)?;
+                let (resolved, _) = self.resolve(screen, bp, &Modes::new())?;
+                let mut points = Vec::new();
+                let mut reply = self.guarded(screen, force, |p| {
+                    points = edit::edit_path_at(p, screen, &resolved, node, &edits, bp)
+                        .map_err(|e| e.to_string())?;
+                    Ok(())
+                })?;
+                reply["points"] = json!(points);
+                Ok(reply)
+            }
+            // A layer's type is shared by the base design and every
+            // breakpoint, so these two change all of them.
+            "convert_to_path" => {
+                let (screen, node) = (s("screen")?, s("node")?);
+                let (resolved, _) = self.resolve(screen, None, &Modes::new())?;
+                self.guarded(screen, force, |p| {
+                    edit::convert_to_path(p, screen, &resolved, node).map_err(|e| e.to_string())
+                })
+            }
+            "combine" => {
+                let screen = s("screen")?;
+                let nodes: Vec<String> =
+                    serde_json::from_value(req.get("nodes").cloned().unwrap_or(Json::Null))
+                        .map_err(|_| "`nodes` must be a list of node ids".to_owned())?;
+                let op: BooleanOp = serde_json::from_value(
+                    req.get("op").cloned().unwrap_or(Json::Null),
+                )
+                .map_err(|_| "`op` must be `union`, `subtract`, `intersect` or `exclude`")?;
+                let (resolved, _) = self.resolve(screen, None, &Modes::new())?;
+                // The edit borrows the session, so it needs an engine of its own.
+                let engine = SkiaRasterRenderer::new();
+                let mut kept = String::new();
+                let mut reply = self.guarded(screen, force, |p| {
+                    kept = edit::combine_nodes(p, screen, &resolved, &nodes, op, &engine)
+                        .map_err(|e| e.to_string())?;
+                    Ok(())
+                })?;
+                reply["node"] = json!(kept);
+                Ok(reply)
+            }
+            // Adds an SVG file's text (`svg`) as a frame of path layers.
+            // `warnings` says what it had that layers can't show.
+            "import_svg" => {
+                let (screen, id) = (s("screen")?, s("id")?);
+                let text = |key: &str| req.get(key).and_then(Json::as_str).map(str::to_owned);
+                let children = &self
+                    .project
+                    .screen(screen)
+                    .ok_or_else(|| format!("screen `{screen}` does not exist"))?
+                    .doc
+                    .children;
+                let imported = svg::import(
+                    s("svg")?,
+                    &svg::ImportOptions {
+                        id: id.to_owned(),
+                        name: text("name"),
+                        label: text("label"),
+                        ink: text("ink"),
+                        tokens: &self.project.tokens,
+                        taken: &|id| find_node(children, id, None).is_some(),
+                    },
+                )?;
+                let mut node = imported.node;
+                node.x = num("x").map(Into::into);
+                node.y = num("y").map(Into::into);
+                let parent = req.get("parent").and_then(Json::as_str);
+                let index = req.get("index").and_then(Json::as_u64).map(|i| i as usize);
+                let mut reply = self.guarded(screen, force, |p| {
+                    edit::insert_node_at(p, screen, parent, index, node, bp)
+                        .map_err(|e| e.to_string())
+                })?;
+                reply["warnings"] = json!(imported.warnings);
+                Ok(reply)
+            }
+            // A screen, or one layer (`node`), as SVG: in the reply, or
+            // written to `path`.
+            "export_svg" => {
+                let (resolved, _) = self.resolve(s("screen")?, bp, &modes?)?;
+                let root = &self.project.root;
+                let out = match req.get("node").and_then(Json::as_str) {
+                    None => svg::export_screen(&resolved, &self.fonts, root),
+                    Some(id) => svg::export_layer(shown_layer(&resolved, id)?, &self.fonts, root),
+                };
+                match req.get("path").and_then(Json::as_str) {
+                    None => Ok(json!({ "svg": out })),
+                    Some(path) => {
+                        std::fs::write(path, out).map_err(|e| format!("writing {path}: {e}"))?;
+                        Ok(json!({ "written": path }))
+                    }
+                }
+            }
             // An auto layout frame's gap and padding in points, and where its
             // gaps are on the screen; null for any other layer.
             "spacing" => {
                 let (screen, node) = (s("screen")?, s("node")?);
                 let (resolved, _) = self.resolve(screen, bp, &modes?)?;
-                let layers = resolved.walk();
-                let (found, _) = layers
-                    .iter()
-                    .find(|(n, _)| n.id == node)
-                    .ok_or_else(|| format!("no layer `{node}` is shown on `{screen}`"))?;
-                Ok(json!({ "spacing": found.spacing }))
+                Ok(json!({ "spacing": shown_layer(&resolved, node)?.spacing }))
             }
             // Picks up edits made by agents, the CLI or git; each becomes one
             // undo step. `outside` describes it (its files) when one was

@@ -37,6 +37,14 @@ struct ScreensApp: App {
                 Button("Export Screen as PNG…") { exportPanel() }
                     .keyboardShortcut("e", modifiers: [.command, .shift])
                     .disabled(model.screenID == nil)
+                Button("Export Screen as SVG…") { model.exportSVGPanel() }
+                    .disabled(model.screenID == nil)
+                Button("Export Layer as SVG…") { model.exportSVGPanel(model.selection) }
+                    .disabled(model.selection == nil)
+                Divider()
+                Button("Import SVG…") { model.importSVGPanel() }
+                    .keyboardShortcut("i", modifiers: [.command, .shift])
+                    .disabled(model.reply == nil)
             }
             CommandGroup(after: .toolbar) {
                 Button(showInspector ? "Hide Inspector" : "Show Inspector") { showInspector.toggle() }
@@ -78,6 +86,8 @@ struct ScreensApp: App {
                 Button("Select Tool") { model.tool = .select }
                 Button("Frame Tool") { model.tool = .frame }
                 Button("Text Tool") { model.tool = .text }
+                Button("Pen Tool") { model.tool = .pen }
+                Button("Pencil Tool") { model.tool = .pencil }
                 Menu("Component Tool") {
                     ForEach(model.project?.components ?? []) { c in
                         Button(c.name) { model.tool = .component(c.id) }
@@ -93,6 +103,7 @@ struct ScreensApp: App {
                 LayerActionItems(model: model, id: model.selection, includeEditMenu: false)
                 Divider()
                 SpacingMenu(model: model)
+                PointsMenu(model: model)
                 Divider()
                 Button("Select Next in Reading Order") { model.selectNext() }
                 Button("Select Previous in Reading Order") { model.selectNext(backwards: true) }

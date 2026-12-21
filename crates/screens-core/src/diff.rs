@@ -351,6 +351,15 @@ fn look(b: &ResolvedNode, a: &ResolvedNode, out: &mut Fields, image: &dyn Fn(&st
     out.color("stroke", b.stroke.map(|s| s.0), a.stroke.map(|s| s.0));
     out.number("strokeWidth", b.stroke.map(|s| s.1), a.stroke.map(|s| s.1));
     out.number("radius", Some(b.radius), Some(a.radius));
+    if let (Some(b), Some(a)) = (&b.path, &a.path) {
+        // Path data says little to people, so only that it changed.
+        if b.d != a.d {
+            out.push("d", None, None);
+        }
+        out.text("fillRule", &word(&b.fill_rule), &word(&a.fill_rule));
+        out.text("strokeCap", &word(&b.stroke_cap), &word(&a.stroke_cap));
+        out.text("strokeJoin", &word(&b.stroke_join), &word(&a.stroke_join));
+    }
     if b.kind == a.kind && b.clip != a.clip {
         out.text("clip", &yes_no(b.clip), &yes_no(a.clip));
     }

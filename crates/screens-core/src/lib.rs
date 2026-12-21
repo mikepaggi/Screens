@@ -16,9 +16,11 @@ pub mod import;
 pub mod merge;
 pub mod model;
 pub mod modes;
+pub mod path;
 pub mod project;
 pub mod resolve;
 pub mod review;
+pub mod svg;
 pub mod tokens;
 pub mod validate;
 

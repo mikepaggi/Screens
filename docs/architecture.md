@@ -52,7 +52,9 @@ when the others (or git) change it.
 | `breakpoints` | Reads breakpoints from the design system's tokens and cascades a screen's per-breakpoint overrides and layer order onto its base design. |
 | `resolve` | Turns a screen into absolute geometry: runs auto layout, resolves tokens and props, expands component instances. Takes a `TextMeasurer` so text is measured with real fonts. |
 | `display` | Flattens a resolved screen into a `DisplayList` of draw operations. Every renderer draws from this. |
-| `edit` | Edits used by every front end: set a field, move, insert, remove, write a screen, add or remove a breakpoint. Edits write files but do not validate; the caller does. |
+| `path` | Vector shapes as anchors and handles: reads and writes SVG path data, bounds, hit testing, point edits (`PathEdit`) and fitting curves to freehand strokes. Boolean operations go through its `PathOps` trait, which the renderer implements. |
+| `svg` | SVG files: imports one as a frame of path layers (parsed by `usvg`, which never opens what the file links to), and writes a screen or layer from its display list. |
+| `edit` | Edits used by every front end: set a field, move, insert, remove, write a screen, add or remove a breakpoint, and in `edit/vector` draw, reshape, convert and combine paths. Edits write files but do not validate; the caller does. |
 | `validate` | Whole-project validation: structure, design-system rules, code links and accessibility. |
 | `a11y` | WCAG 2.2 checks and the accessibility tree a screen reader would see. |
 | `color` | sRGB colors, hex parsing and contrast math. |
@@ -77,7 +79,10 @@ The `Renderer` trait is the seam between the format and graphics.
 `SkiaRasterRenderer` draws on the CPU and is used by the CLI, the MCP server and
 the tests. With the `metal` feature on macOS, `MetalRenderer` draws the same
 display list straight into a Metal texture for the canvas. Another backend can
-be added by implementing the trait, without touching the core.
+be added by implementing the trait, without touching the core. The canvas also
+shows vector paths past a screen's edges (`DisplayList::beyond_edges`); PNG and
+SVG output stops there. `SkiaRasterRenderer`
+also implements the core's `PathOps`, so boolean operations use Skia's geometry.
 
 `export` renders a whole project for review and handoff (`screens export`, the
 MCP `screens_export` tool): each screen and breakpoint as PNG, an `index.json`,
@@ -104,7 +109,7 @@ before each call. It speaks both the `initialize` handshake and the stateless
 ### screens-cli
 
 The `screens` command, built with `clap`. It calls the core and the raster
-renderer directly, the same session as the app for `set` and `reorder-node` (so
+renderer directly, the same session as the app for edits such as `set`, `combine` and `svg import` (so
 an edit that adds errors is refused), and `screens-mcp` for `screens mcp`. See [cli.md](cli.md).
 
 ## The Mac app
@@ -119,6 +124,8 @@ Rust library as a static library through a system-library target
 | `DocumentModel.swift` | App state: the open screen, selection, breakpoint, tools. Polls `reload_if_changed` every half second to show outside edits |
 | `CanvasView.swift` | The canvas: a `CAMetalLayer` drawn by `screens_render_metal`, plus pointer, keyboard and VoiceOver handling |
 | `SpacingHandles.swift` | Changing the selected auto layout frame's gap and padding on the canvas: handles that snap to tokens (and rest between them when raw values are allowed), the Layer menu's Spacing items, and sliders for VoiceOver |
+| `PathEditing.swift` | Vector paths in the app: which path and points are being edited, the pen's draft, combining shapes, SVG files, and the Layer menu's Points items |
+| `PathCanvas.swift` | The pen and pencil on the canvas, dragging points and handles, their keys, overlay and VoiceOver elements |
 | `NestingCues.swift` | How deep the selection is nested: broken outlines around the frames it is in on the canvas, indent guides in the layers panel, and the level and frame VoiceOver reads |
 | `FlowSlot.swift` | Where a layer dragged over an auto layout frame drops, including between the lines of a wrapping one |
 | `ContentView.swift` | Window layout, toolbar, and the glass bars over the canvas: breakpoints, tools and zoom |

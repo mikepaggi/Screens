@@ -69,9 +69,22 @@ apps/mac/build.sh run                       # opens the starter project
 apps/mac/build.sh run path/to/my.screens
 ```
 
-- Tools: Select (V), Frame (F), Text (T) and Component. Click or drag on the
+- Tools: Select (V), Frame (F), Text (T), Pen (P), Pencil (Shift-P) and Component. Click or drag on the
   canvas to place a layer, or press Return to place it without a pointer.
   New layers start with tokens from the design system.
+- Vectors: the Pen and Pencil share a button in the tool bar, which shows the
+  last one used; the arrow beside it switches. With the Pen, click for corners
+  and drag for curves; click the first point to close the path, or press Return
+  to end it. From the keyboard, arrows move the pen and Space places a point.
+  Artwork that goes past the artboard stays visible around it, with a thin
+  outline where its color would get lost; exports stop at the edge. The Pencil follows a freehand stroke.
+  Double-click a path, or press Return, to edit its points: drag points and
+  handles (Option moves one handle alone), double-click a point to switch it
+  between smooth and corner, or the outline to add one. Tab moves through
+  points and handles and arrows nudge them; Layer > Points has the rest. Edit
+  Points (Option-Cmd-E) turns a rectangle or an ellipse into a path. Union,
+  subtract, intersect and exclude, in the Layer menu, combine a shape with the
+  one below it. File > Import SVG and Export as SVG move artwork in and out.
 - Comments (C): click to drop a pin or drag over an area to leave a review note;
   areas show with a dashed outline and open comments as yellow pins. Click a
   pin to open its thread, reply, or resolve it. The
@@ -108,6 +121,9 @@ apps/mac/build.sh run path/to/my.screens
   saves it. Problems that only show up in one
   mode are listed with its name.
 - Click to select, drag to move, scroll to pan, pinch or Cmd-scroll to zoom.
+  Dropping a layer over an auto layout frame puts it into the frame's flow, where
+  the line shows; hold Control while dragging to place it freely instead. A
+  selected path drags from anywhere in its box.
 - Broken outlines on the canvas show the frames the selected layer is inside,
   and lines in the layers panel show how deep each layer is, thicker for those
   frames.

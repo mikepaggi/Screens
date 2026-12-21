@@ -413,3 +413,80 @@ fn modes_are_listed_previewed_and_set() {
     );
     assert!(run(&["validate"]).status.success());
 }
+
+#[test]
+fn svg_import_combine_and_export() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("demo.screens");
+    let run = |args: &[&str]| {
+        screens()
+            .args(["-C", project.to_str().unwrap()])
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    assert!(
+        screens()
+            .args(["init", project.to_str().unwrap()])
+            .status()
+            .unwrap()
+            .success()
+    );
+    let icon = dir.path().join("my icon.svg");
+    std::fs::write(
+        &icon,
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><rect id="one" width="16" height="16"/><rect id="two" x="8" y="8" width="16" height="16"/></svg>"#,
+    )
+    .unwrap();
+    let icon = icon.to_str().unwrap();
+    let ink = "{color.text.primary}";
+    let out = run(&["svg", "import", "home", icon, "--ink", ink]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let file = project.join("screens/home.json");
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(text.contains(r#""id": "my-icon""#), "{text}");
+    assert!(text.contains(r#""type": "path""#));
+    // The same id twice is refused.
+    assert!(
+        !run(&["svg", "import", "home", icon, "--ink", ink])
+            .status
+            .success()
+    );
+
+    let doc: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let layers = doc["children"].as_array().unwrap();
+    let frame = layers.iter().find(|n| n["id"] == "my-icon").unwrap();
+    let ids: Vec<&str> = frame["children"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|n| n["id"].as_str().unwrap())
+        .collect();
+    let out = run(&["combine", "home", "union", ids[0], ids[1]]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(!run(&["combine", "home", "union", ids[0]]).status.success());
+
+    let svg = dir.path().join("out.svg");
+    let svg = svg.to_str().unwrap();
+    assert!(
+        run(&["svg", "export", "home", "my-icon", "-o", svg])
+            .status
+            .success()
+    );
+    assert_eq!(
+        std::fs::read_to_string(svg)
+            .unwrap()
+            .matches("<path")
+            .count(),
+        1
+    );
+    assert!(run(&["validate"]).status.success());
+}
