@@ -197,8 +197,8 @@ pub fn tools() -> Vec<Json> {
         ),
         tool(
             "screens_group",
-            "Wrap sibling nodes in a new frame (without auto layout) that hugs them, keeping where each is drawn. Use screens_add_auto_layout on the new frame to make it an auto layout stack.",
-            json!({ "screen": screen, "nodes": { "type": "array", "items": { "type": "string" }, "minItems": 1, "description": "Ids of nodes in the same frame" }, "id": { "type": "string", "description": "Id for the new frame, unique on the screen" }, "force": force }),
+            "Wrap sibling nodes in a new frame that hugs them. Without `direction` the frame has no auto layout and each node keeps where it is drawn. With `direction` it is an auto layout stack that places them in their order, with no gap until you set `layout.gap`; inside an auto layout frame it fills the width or height where one of them did.",
+            json!({ "screen": screen, "nodes": { "type": "array", "items": { "type": "string" }, "minItems": 1, "description": "Ids of nodes in the same frame" }, "id": { "type": "string", "description": "Id for the new frame, unique on the screen" }, "direction": { "type": "string", "enum": ["row", "column"], "description": "Make the new frame an auto layout stack in this direction" }, "force": force }),
             &["screen", "nodes", "id"],
             false,
         ),

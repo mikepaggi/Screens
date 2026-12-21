@@ -7,14 +7,14 @@ import SwiftUI
 /// keyboard navigation work in them as in any Mac app.
 enum LayerAction: CaseIterable {
     case cut, copy, paste, duplicate, delete
-    case group, ungroup, addAutoLayout, createComponent
+    case group, ungroup, addAutoLayout, wrapInAutoLayout, createComponent
     case bringToFront, bringForward, sendBackward, sendToBack
     case addComment, rename
 
     /// Menu sections, separated by dividers.
     static let sections: [[LayerAction]] = [
         [.cut, .copy, .paste, .duplicate, .delete],
-        [.group, .ungroup, .addAutoLayout, .createComponent],
+        [.group, .ungroup, .addAutoLayout, .wrapInAutoLayout, .createComponent],
         [.bringToFront, .bringForward, .sendBackward, .sendToBack],
         [.addComment, .rename],
     ]
@@ -29,6 +29,7 @@ enum LayerAction: CaseIterable {
         case .group: "Group"
         case .ungroup: "Ungroup"
         case .addAutoLayout: "Add Auto Layout"
+        case .wrapInAutoLayout: "Wrap in Auto Layout"
         case .createComponent: "Create Component…"
         case .bringToFront: "Bring to Front"
         case .bringForward: "Bring Forward"
@@ -50,6 +51,7 @@ enum LayerAction: CaseIterable {
         case .group: ("g", .command)
         case .ungroup: ("g", [.command, .shift])
         case .addAutoLayout: ("a", [.command, .option])
+        case .wrapInAutoLayout: ("a", [.command, .option, .shift])
         case .createComponent: ("k", [.command, .option])
         case .bringToFront: ("]", [.command, .option])
         case .bringForward: ("]", .command)
@@ -102,6 +104,7 @@ enum LayerAction: CaseIterable {
         case .group: model.group(id)
         case .ungroup: model.ungroup(id)
         case .addAutoLayout: model.addAutoLayout(id)
+        case .wrapInAutoLayout: model.wrapInAutoLayout(id)
         case .createComponent: model.componentizing = id
         case .bringToFront: model.reorder(id, to: (position?.count ?? 1) - 1, "Brought to front")
         case .bringForward: model.reorder(id, to: (position?.index ?? 0) + 1, "Brought forward")
@@ -343,6 +346,21 @@ extension DocumentModel {
         return group
     }
 
+    /// Wraps the layer in a new auto layout column that hugs it, in one step,
+    /// so it can take siblings and spacing without moving. Returns the
+    /// frame's id.
+    @discardableResult
+    func wrapInAutoLayout(_ id: String) -> String? {
+        let name = layerName(id)
+        let stack = newID("stack")
+        guard structural(["cmd": "group", "nodes": [id], "id": stack, "direction": "column"],
+                         failure: "Couldn’t wrap the layer in auto layout") != nil
+        else { return nil }
+        selection = stack
+        announce("Wrapped \(name) in auto layout")
+        return stack
+    }
+
     func ungroup(_ id: String) {
         let name = layerName(id)
         guard let reply = structural(["cmd": "ungroup", "node": id], failure: "Couldn’t ungroup the layer") else {
@@ -369,11 +387,12 @@ extension DocumentModel {
     }
 
     /// Turns a frame into an auto layout stack that hugs its layers, so it
-    /// grows and shrinks as they change. Any other layer is grouped first.
+    /// grows and shrinks as they change. Any other layer is wrapped in one.
     /// The direction follows how the children are spread out.
     func addAutoLayout(_ id: String) {
-        let target = isFrame(id) ? id : group(id)
-        guard let core, let target, sources[target]?["layout"] == nil else { return }
+        guard isFrame(id) else { wrapInAutoLayout(id); return }
+        let target = id
+        guard let core, sources[target]?["layout"] == nil else { return }
         let kids = reply?.screen.node(target)?.children.map(\.rect.cgRect) ?? []
         let spread = { (values: [CGFloat]) in (values.max() ?? 0) - (values.min() ?? 0) }
         let row = spread(kids.map(\.midX)) > spread(kids.map(\.midY))

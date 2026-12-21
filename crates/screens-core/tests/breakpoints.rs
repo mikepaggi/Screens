@@ -568,7 +568,7 @@ fn grouping_keeps_breakpoint_orders() {
         "lg": { "overrides": { "list": { "childOrder": ["b", "a", "c", "d"] } } }
     })));
     let base = at(&p, None);
-    edit::group_nodes(&mut p, "s", &base, &["b".into(), "c".into()], "g").unwrap();
+    edit::group_nodes(&mut p, "s", &base, &["b".into(), "c".into()], "g", None).unwrap();
     assert_eq!(
         (order(&p, "list", None), order(&p, "g", None)),
         ("a g d".into(), "b c".into())
@@ -628,4 +628,61 @@ fn a11y_order_that_contradicts_a_reorder_is_reported() {
     // Set at the breakpoint, it is meant, whichever way it reads.
     assert!(with(json!(0)).is_empty());
     assert!(with(json!(5)).is_empty());
+}
+
+#[test]
+fn wrapping_in_auto_layout_keeps_how_layers_look() {
+    use screens_core::model::Direction;
+    let (_d, mut p) = project(screen(json!({})));
+    let before = at(&p, None);
+    // A layer that filled its auto layout frame: the stack fills it instead.
+    edit::group_nodes(
+        &mut p,
+        "s",
+        &before,
+        &["a".into()],
+        "g",
+        Some(Direction::Row),
+    )
+    .unwrap();
+    // A layer placed freely: the stack takes its place.
+    edit::group_nodes(
+        &mut p,
+        "s",
+        &before,
+        &["title".into()],
+        "h",
+        Some(Direction::Column),
+    )
+    .unwrap();
+    let after = at(&p, None);
+    for id in ["a", "b", "title"] {
+        let (was, now) = (
+            find(&before, id).unwrap().rect,
+            find(&after, id).unwrap().rect,
+        );
+        assert_eq!(
+            (now.x, now.y, now.w, now.h),
+            (was.x, was.y, was.w, was.h),
+            "{id}"
+        );
+    }
+    let doc = serde_json::to_value(&p.screens["s"].doc).unwrap();
+    let (h, g) = (&doc["children"][0], &doc["children"][1]["children"][0]);
+    assert_eq!(
+        (g["name"].clone(), g["width"].clone()),
+        (json!("Stack"), json!("fill"))
+    );
+    assert_eq!(g["layout"], json!({ "direction": "row" }));
+    assert_eq!(g["children"][0].get("x"), None);
+    assert_eq!(
+        (h["x"].clone(), h["y"].clone(), h.get("width")),
+        (json!(16.0), json!(16.0), None)
+    );
+    assert_eq!(h["children"][0].get("x"), None);
+    assert!(
+        validate_screen(&p, "s")
+            .iter()
+            .all(|d| d.severity != Severity::Error)
+    );
 }

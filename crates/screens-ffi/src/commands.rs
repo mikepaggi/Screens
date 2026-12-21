@@ -1154,9 +1154,17 @@ impl Session {
                 let nodes: Vec<String> =
                     serde_json::from_value(req.get("nodes").cloned().unwrap_or(Json::Null))
                         .map_err(|_| "`nodes` must be a list of node ids".to_owned())?;
+                let direction = match req.get("direction") {
+                    None | Some(Json::Null) => None,
+                    Some(d) => Some(
+                        serde_json::from_value(d.clone())
+                            .map_err(|_| "`direction` must be `row` or `column`".to_owned())?,
+                    ),
+                };
                 let (resolved, _) = self.resolve(screen, None, &Modes::new())?;
                 self.guarded(screen, force, |p| {
-                    edit::group_nodes(p, screen, &resolved, &nodes, id).map_err(|e| e.to_string())
+                    edit::group_nodes(p, screen, &resolved, &nodes, id, direction)
+                        .map_err(|e| e.to_string())
                 })
             }
             "ungroup" => {
