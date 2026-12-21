@@ -71,8 +71,9 @@ cargo run -q -p screens-cli -- -C examples/starter.screens validate
 cargo run -q -p screens-cli -- -C examples/starter.screens fmt --check
 ```
 
-It also starts the MCP server and checks it lists its tools. On macOS it runs
-the tests with the Metal renderer (`cargo test --workspace --features
+It also starts the MCP server and checks it lists its tools. On Windows it runs
+the same checks except formatting, Clippy and the performance budgets. On macOS
+it runs the tests with the Metal renderer (`cargo test --workspace --features
 screens-ffi/metal`) and builds the Mac app (`apps/mac/build.sh`).
 
 Clippy warnings fail the build. Fix them rather than adding `#[allow]`,
