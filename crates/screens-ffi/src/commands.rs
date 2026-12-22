@@ -19,8 +19,10 @@ use screens_core::project::{Loaded, Project};
 use screens_core::resolve::{ResolvedNode, ResolvedScreen, resolve_screen_locale};
 use screens_core::review::{Committed, Review, Which};
 use screens_core::svg;
-use screens_core::usages::component_usages;
-use screens_core::validate::{check_promotion, validate_project_with, validate_screen_with};
+use screens_core::usages::{At, component_usages, preview_component, preview_use};
+use screens_core::validate::{
+    check_promotion, check_text_fit, validate_project_with, validate_screen_with,
+};
 use screens_render::export::{ExportOptions, export};
 use screens_render::{RenderOptions, Renderer, SkiaRasterRenderer};
 use serde_json::{Value as Json, json};
@@ -391,6 +393,7 @@ impl Session {
             .map(|e| json!(e.overrides))
             .unwrap_or(json!({}));
         let diagnostics = validate_screen_with(self.shown(), id, &self.fonts);
+        let text_problems = check_text_fit(&resolved, &self.fonts);
         let mut reply = json!({
             "screen": resolved,
             "document": at.screen,
@@ -398,6 +401,9 @@ impl Session {
             "overrides": overrides,
             "readingOrder": accessibility_tree(&resolved),
             "diagnostics": diagnostics,
+            // Text that doesn't fit as it is shown here. `diagnostics` is
+            // about every layout, but only in the source language.
+            "textProblems": text_problems,
         });
         self.add_area(id, &mut reply);
         Ok(reply)
@@ -1193,6 +1199,13 @@ impl Session {
                     let (resolved, _) = self.resolve(screen, bp, &Modes::new(), None)?;
                     edit::edit_path_at(&mut draft, screen, &resolved, node, &path_edits(req)?, bp)
                         .map_err(|e| e.to_string())?;
+                } else if req.get("strings").is_some() {
+                    // The words of strings instead of a field, as `set_strings`
+                    // has. `locale` is the language shown.
+                    let written = req["stringsLocale"].as_str();
+                    let texts = by_id(req, "strings")?;
+                    edit::set_strings(&mut draft, written, &texts, &BTreeMap::new())
+                        .map_err(|e| e.to_string())?;
                 } else {
                     let value = req.get("value").cloned().unwrap_or(Json::Null);
                     edit::set_field_at(&mut draft, screen, node, s("field")?, value, bp)
@@ -1419,6 +1432,13 @@ impl Session {
                 }
                 let mut list = strings.list(locale.as_deref());
                 list.retain(|e| !todo || e.todo.is_some());
+                let uses = screens_core::strings::uses(&self.project);
+                let list = list.iter().map(|e| {
+                    let mut entry = json!(e);
+                    entry["uses"] = json!(uses.get(&e.id).copied().unwrap_or(0));
+                    entry
+                });
+                let list: Vec<Json> = list.collect();
                 Ok(json!({ "sourceLocale": strings.source_locale, "strings": list }))
             }
             // Sets `strings`, an object of texts by id, in `locale` or else
@@ -1753,6 +1773,53 @@ impl Session {
             "component_usages" => {
                 let uses = component_usages(&self.project, s("component")?);
                 Ok(json!({ "uses": uses.map_err(|e| e.to_string())? }))
+            }
+            // A picture of a component and its variants or, with `in`, `id`,
+            // `layer` and `through` from `component_usages`, of one use.
+            "component_preview" => {
+                let (component, modes, locale) = (s("component")?, modes?, locale?);
+                let shown = self.shown();
+                let preview = match req.get("in").filter(|v| !v.is_null()) {
+                    None => {
+                        preview_component(shown, component, &modes, locale.as_deref(), &self.fonts)?
+                    }
+                    Some(kind) => {
+                        let at = At {
+                            kind: serde_json::from_value(kind.clone())
+                                .map_err(|_| "`in` must be screen, component or template")?,
+                            id: s("id")?,
+                            layer: s("layer")?,
+                            through: req.get("through").and_then(Json::as_str),
+                        };
+                        preview_use(
+                            shown,
+                            component,
+                            &at,
+                            &modes,
+                            locale.as_deref(),
+                            &self.fonts,
+                        )?
+                    }
+                };
+                let (width, height) = (preview.screen.width, preview.screen.height);
+                // Sharp enough to read, without a huge image.
+                let largest = 4000.0 / width.max(height).max(1.0);
+                let opts = RenderOptions {
+                    scale: n("scale").unwrap_or(1.0).min(largest) as f32,
+                    assets_root: self.project.root.clone(),
+                };
+                let png = self
+                    .fonts
+                    .render_png(&display_list(&preview.screen), &opts)
+                    .map_err(|e| e.to_string())?;
+                use base64::Engine;
+                Ok(json!({
+                    "png": base64::engine::general_purpose::STANDARD.encode(png),
+                    "width": width,
+                    "height": height,
+                    "layout": preview.layout,
+                    "marks": preview.marks,
+                }))
             }
             // Values are those in `modes`, or else each collection's default.
             // A row's own `modes` are the ones that change the token.

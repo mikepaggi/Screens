@@ -11,12 +11,13 @@ use crate::modes;
 use crate::path::PathData;
 use crate::project::Project;
 use crate::resolve::{
-    EstimateMeasurer, ResolvedNode, ResolvedScreen, TextMeasurer, resolve_screen_in,
+    EstimateMeasurer, Rect, ResolvedNode, ResolvedScreen, ResolvedText, TextMeasurer,
+    resolve_screen_in,
 };
 use std::collections::{BTreeSet, HashSet};
 
 /// Validates with estimated text metrics. Pass a renderer's measurer to
-/// [`validate_project_with`] for exact layout.
+/// [`validate_project_with`] for exact layout, and to check that text fits.
 pub fn validate_project(project: &Project) -> Vec<Diagnostic> {
     validate_project_with(project, &EstimateMeasurer)
 }
@@ -175,8 +176,12 @@ pub fn validate_screen_with(
 
     // Each breakpoint is a layout of its own: check it the same way, and
     // report only what the base design does not already show.
+    // A screen too short for its content is reported once, where it is narrowest.
     let base: Vec<Diagnostic> = diags.clone();
-    for name in screen.breakpoints.keys() {
+    let widths = breakpoints::system_breakpoints(project).0;
+    let mut names: Vec<&String> = screen.breakpoints.keys().collect();
+    names.sort_by_key(|name| widths.iter().position(|b| b.name == **name));
+    for name in names {
         let Some(checked) = check_layout(project, screen_id, Some(name), measurer) else {
             continue; // not in the design system; reported above
         };
@@ -189,9 +194,11 @@ pub fn validate_screen_with(
         }
         found.extend(checked);
         for mut d in found {
-            if base
+            let once = d.code == SCREEN_OVERFLOW;
+            let before = if once { &diags } else { &base };
+            if before
                 .iter()
-                .any(|b| same_problem(b, &d) && b.modes == d.modes)
+                .any(|b| same_problem(b, &d) && (b.modes == d.modes || once && b.modes.is_empty()))
             {
                 continue;
             }
@@ -240,6 +247,7 @@ fn check_layout(
             resolve_screen_in(project, screen_id, breakpoint, preview, measurer).ok()?;
         found.extend(a11y::check_screen_in(project, &resolved));
         found.extend(check_fonts(project, &resolved, measurer));
+        found.extend(check_text_fit(&resolved, measurer));
         Some((resolved, found))
     };
     let (screen, mut found) = check(&Modes::new())?;
@@ -335,6 +343,279 @@ fn check_fonts(
         .collect()
 }
 
+/// Text that does not fit, by code. The numbers in their messages differ
+/// between layouts, so the code and layer alone say it is the same problem.
+const TEXT_FIT: [&str; 3] = ["text-clipped", "text-overflow", "text-broken-word"];
+
+/// Text past the bottom of the screen, reported once for the whole screen: a
+/// long page drawn in full is one thing to fix, however much text it has.
+const SCREEN_OVERFLOW: &str = "screen-overflow";
+
+/// How far text may stick out before it counts, in points. Sizes are rounded
+/// to whole points in places, and edges of letters are soft.
+const FIT_SLACK: f64 = 1.0;
+
+/// Warns about text that is cut off, larger than its box, or split inside a
+/// word. One cause gives one warning, the one closest to the fix: a box too
+/// narrow for a word can make the text too tall, and text too large for its
+/// box can reach past a frame that clips it. All text past the bottom of the
+/// screen is one cause: the screen is shorter than what is on it.
+///
+/// This is one layout, in the language and modes it was resolved in.
+/// [`validate_screen_with`] checks every layout, in the source language.
+pub fn check_text_fit(screen: &ResolvedScreen, measurer: &dyn TextMeasurer) -> Vec<Diagnostic> {
+    fn go<'a>(
+        n: &'a ResolvedNode,
+        screen: &ResolvedScreen,
+        clips: &mut Vec<Clip<'a>>,
+        below: &mut Below<'a>,
+        measurer: &dyn TextMeasurer,
+        out: &mut Vec<Diagnostic>,
+    ) {
+        if n.opacity <= 0.0 {
+            return;
+        }
+        if let Some(text) = &n.text {
+            let found = text_fit(n, text, clips, below, measurer);
+            out.extend(found.into_iter().map(|d| d.at_node(&n.id)));
+        }
+        if n.clip {
+            // A frame that fills the screen and ends with it stands for the page.
+            let page = n.rect.covers_screen(screen.width, screen.height)
+                && n.rect.y + n.rect.h <= screen.height + FIT_SLACK;
+            clips.push(Clip::new(n.rect, Some(&n.id), page));
+        }
+        for c in &n.children {
+            go(c, screen, clips, below, measurer, out);
+        }
+        if n.clip {
+            clips.pop();
+        }
+    }
+    let bounds = Rect {
+        x: 0.0,
+        y: 0.0,
+        w: screen.width,
+        h: screen.height,
+    };
+    let mut out = Vec::new();
+    let mut clips = vec![Clip::new(bounds, None, true)];
+    let mut below = Below {
+        edge: screen.height,
+        ..Below::default()
+    };
+    for n in &screen.children {
+        go(n, screen, &mut clips, &mut below, measurer, &mut out);
+    }
+    out.extend(below.diagnostic());
+    out.into_iter().map(|d| d.in_file(&screen.file)).collect()
+}
+
+/// Something that clips the layers in it: a frame, or the screen (no id).
+struct Clip<'a> {
+    /// Without a bottom for the page, as [`Below`] has what is past it.
+    rect: Rect,
+    id: Option<&'a str>,
+    page: bool,
+}
+
+impl<'a> Clip<'a> {
+    fn new(mut rect: Rect, id: Option<&'a str>, page: bool) -> Self {
+        if page {
+            rect.h = f64::INFINITY;
+        }
+        Clip { rect, id, page }
+    }
+}
+
+/// The text past the bottom of the screen.
+#[derive(Default)]
+struct Below<'a> {
+    /// The screen's height.
+    edge: f64,
+    /// The top of each text and its layer.
+    texts: Vec<(f64, &'a str)>,
+    /// Where the lowest one ends.
+    end: f64,
+    /// The frames as tall as the screen that these texts are in.
+    frames: BTreeSet<&'a str>,
+}
+
+impl<'a> Below<'a> {
+    fn is_past(&self, r: &Rect) -> bool {
+        r.y + r.h > self.edge + FIT_SLACK
+    }
+
+    /// Notes a text if some of `part`, what its layer shows of it, is past the
+    /// edge and no smaller frame hides that. Its last line ends at `end`.
+    fn note(&mut self, id: &'a str, part: Rect, end: f64, clips: &[Clip<'a>]) {
+        let shown = clips.iter().try_fold(part, |r, c| r.intersect(&c.rect));
+        let Some(shown) = shown.filter(|r| self.is_past(r)) else {
+            return;
+        };
+        self.texts.push((shown.y, id));
+        let hidden_at = clips.iter().map(|c| c.rect.y + c.rect.h);
+        self.end = self.end.max(hidden_at.fold(end, f64::min));
+        self.frames
+            .extend(clips.iter().filter(|c| c.page).filter_map(|c| c.id));
+    }
+
+    fn diagnostic(mut self) -> Option<Diagnostic> {
+        self.texts.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let (_, first) = *self.texts.first()?;
+        let quoted = |ids: &[&str]| {
+            let ids: Vec<String> = ids.iter().map(|id| format!("`{id}`")).collect();
+            ids.join(", ")
+        };
+        let count = match self.texts.len() {
+            1 => "1 text is".to_owned(),
+            n => format!("{n} texts are"),
+        };
+        let cut = self.texts.iter().take_while(|(y, _)| *y < self.edge);
+        let cut: Vec<&str> = cut.map(|(_, id)| *id).collect();
+        let first_is = match cut.as_slice() {
+            [] => format!("starting with `{first}`"),
+            [some @ .., _] if some.len() >= 3 => {
+                format!(
+                    "cutting through {} and {} more",
+                    quoted(&cut[..3]),
+                    cut.len() - 3
+                )
+            }
+            all => format!("cutting through {}", quoted(all)),
+        };
+        let mut grow = vec!["the screen".to_owned()];
+        grow.extend(self.frames.iter().map(|id| format!("`{id}`")));
+        Some(
+            Diagnostic::warning(
+                SCREEN_OVERFLOW,
+                format!(
+                    "{count} cut off by the bottom of the screen at {}pt, {first_is}; to show all text, make {} at least {}pt tall",
+                    points(self.edge),
+                    grow.join(" and "),
+                    self.end.ceil()
+                ),
+            )
+            .at_node(first),
+        )
+    }
+}
+
+fn text_fit<'a>(
+    n: &'a ResolvedNode,
+    text: &ResolvedText,
+    clips: &[Clip<'a>],
+    below: &mut Below<'a>,
+    measurer: &dyn TextMeasurer,
+) -> Vec<Diagnostic> {
+    let rect = n.rect;
+    let line = text.font_size * text.line_height;
+    // Most text is on lines of its own in a box that is in view. That fits,
+    // and laying it out again to find out would take time.
+    let lines = text.content.split('\n').count() as f64;
+    let in_view = clips.iter().all(|c| c.rect.contains_rect(&rect, 0.0));
+    if in_view && !below.is_past(&rect) && !text.wrap && lines * line <= rect.h + FIT_SLACK {
+        return Vec::new();
+    }
+    if text.content.trim().is_empty() {
+        return Vec::new();
+    }
+    let clipped = |what: &str, id: &Option<&str>| {
+        let by = id.map_or("the screen".to_owned(), |id| format!("`{id}`"));
+        let message = format!("{what} is outside {by}, which cuts it off");
+        Diagnostic::warning("text-clipped", message)
+    };
+    // Letters are only looked at one by one when it can matter where they are.
+    let out_of_view = clips.iter().rev().find(|c| c.rect.is_apart_from(&rect));
+    let near_bottom = below.is_past(&rect) && rect.y < below.edge;
+    let near_edge = (!in_view || near_bottom) && out_of_view.is_none();
+    let Some(mut fit) = measurer.fit(text, rect.w, near_edge) else {
+        return Vec::new();
+    };
+    let too_wide = text.wrap && fit.width > rect.w + FIT_SLACK;
+    let too_tall = |h: f64| h > rect.h + FIT_SLACK;
+    let fits = fit.broken.is_none() && !too_wide && !too_tall(fit.height);
+    let end = rect.y + fit.height;
+    if fits && let Some(clip) = out_of_view {
+        return vec![clipped("the text", &clip.id)];
+    }
+    if fits && in_view && !near_bottom {
+        below.note(&n.id, rect, end, clips);
+        return Vec::new();
+    }
+    if !near_edge {
+        fit.ink = measurer.fit(text, rect.w, true).and_then(|f| f.ink);
+    }
+    let Some(ink) = fit.ink else {
+        return Vec::new();
+    };
+    let ink = Rect {
+        x: rect.x + ink.x,
+        y: rect.y + ink.y,
+        ..ink
+    };
+    // Rounded corners are left out: they rarely reach the letters.
+    let clipped_by = |part: &Rect| {
+        let mut inner = clips.iter().rev();
+        inner.find(|c| !c.rect.contains_rect(part, FIT_SLACK))
+    };
+    let mut out = Vec::new();
+    // Without the lines that broken words add.
+    let unbroken = fit.height - fit.broken.as_ref().map_or(0.0, |b| b.breaks as f64 * line);
+    if let Some(b) = &fit.broken {
+        let mut word: String = b.word.chars().take(40).collect();
+        if word.len() < b.word.len() {
+            word.push('…');
+        }
+        out.push(Diagnostic::warning(
+            "text-broken-word",
+            format!(
+                "`{word}` is split across lines, as its box is only {}pt wide",
+                points(rect.w)
+            ),
+        ));
+    }
+    if too_wide || too_tall(unbroken) {
+        let cut = if clipped_by(&ink).is_some() || below.is_past(&ink) {
+            ", and part of it is cut off"
+        } else {
+            ""
+        };
+        out.push(Diagnostic::warning(
+            "text-overflow",
+            format!(
+                "text takes {}x{}pt but its box is {}x{}pt{cut}",
+                points(fit.width),
+                points(fit.height),
+                points(rect.w),
+                points(rect.h)
+            ),
+        ));
+    }
+    // Text past its own box is that box's problem, unless it has none.
+    let part = if out.is_empty() {
+        Some(ink)
+    } else {
+        ink.intersect(&rect)
+    };
+    if let Some(clip) = part.as_ref().and_then(clipped_by) {
+        let what = match ink.intersect(&clip.rect) {
+            Some(_) => "part of the text",
+            None => "the text",
+        };
+        out.push(clipped(what, &clip.id));
+    }
+    if let Some(part) = part {
+        below.note(&n.id, part, end, clips);
+    }
+    out
+}
+
+/// A length for people: at most one decimal.
+fn points(v: f64) -> f64 {
+    (v * 10.0).round() / 10.0
+}
+
 /// Adds the modes that the frames around a layer set, when they are not the
 /// default: that is where its problem shows up.
 fn name_own_modes(project: &Project, screen: &ResolvedScreen, d: &mut Diagnostic) {
@@ -356,7 +637,7 @@ fn name_own_modes(project: &Project, screen: &ResolvedScreen, d: &mut Diagnostic
         "a11y-target-size",
         "a11y-font-size",
     ];
-    if !by_token.contains(&d.code.as_str()) {
+    if !by_token.contains(&d.code.as_str()) && !TEXT_FIT.contains(&d.code.as_str()) {
         return;
     }
     let Some(node) = &d.node else { return };
@@ -374,9 +655,13 @@ fn name_own_modes(project: &Project, screen: &ResolvedScreen, d: &mut Diagnostic
 
 /// The same problem, whatever breakpoint or mode it was found in.
 fn same_problem(a: &Diagnostic, b: &Diagnostic) -> bool {
+    // It is about the whole screen; the layer is only the first one past it.
+    if a.code == SCREEN_OVERFLOW {
+        return b.code == a.code && a.file == b.file;
+    }
     a.severity == b.severity
         && a.code == b.code
-        && a.message == b.message
+        && (a.message == b.message || TEXT_FIT.contains(&a.code.as_str()))
         && a.file == b.file
         && a.node == b.node
 }

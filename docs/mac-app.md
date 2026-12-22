@@ -5,11 +5,13 @@ The app needs macOS 26 or newer. To build and open it, see
 follows Reduce Transparency, Increase Contrast and Reduce Motion.
 
 - Text size: Settings > Appearance makes the text and controls in the sidebar,
-  the inspector, popovers, small sheets and Settings larger, up to twice the
-  size. The bars over the canvas grow up to one and a half times. Designs keep
-  their size. It is a setting of the app because macOS shares its own Text Size
-  only with the apps listed in System Settings. The comparison, conflict and
-  pull request sheets, menus and the window's title bar don't follow it yet.
+  the inspector, a component's uses, popovers, sheets and Settings larger, up to
+  twice the size.
+  The bars over the canvas grow up to one and a half times. Designs keep their
+  size. In large text the comparison and pull request sheets put some choices
+  in one menu, to leave room for the designs. It is a setting of the app because
+  macOS shares its own Text Size only with the apps listed in System Settings.
+  Menus, alerts and the window's title bar don't follow it.
 
 - Tools: Select (V), Frame (F), Pen (P), Pencil (Shift-P), Text (T) and Comment (C), as icons in the
   tool bar; point at one for its name and shortcut. Components are in Layer >
@@ -50,6 +52,14 @@ follows Reduce Transparency, Increase Contrast and Reduce Motion.
   layers are JSON on the clipboard, so they paste into an agent chat and an
   agent's JSON pastes back as layers. With VoiceOver, VO-Shift-M opens a
   layer's menu.
+- Components: pick one in the sidebar's Library tab to see it and its variants
+  in place of the screen, with a list of every screen, component and template
+  that uses it. Pick a use to see it outlined where it is; Return, a double-click
+  or Open goes to its screen with the layer selected, at a breakpoint that
+  shows it. A template's uses can be seen but not opened. Escape, Back or the Layers tab
+  returns to the screen you were on. VoiceOver says how many places use the
+  component, and reads each use with its screen. Pictures follow the modes and
+  language in view.
 - Breakpoints: the bar floating over the top of the canvas switches between a screen's base
   design and the breakpoints from the design system's tokens, and adds or
   removes them. Edits at a breakpoint apply from that width up; Delete there
@@ -85,6 +95,20 @@ follows Reduce Transparency, Increase Contrast and Reduce Motion.
   break. Arabic, Hebrew and other right-to-left languages mirror the screen, and
   Right-to-Left Test does that with your own text. Dragging layers and spacing
   follows: in a mirrored frame, `left` padding is on the right.
+- Text boxes: Show Text Boxes (Shift-Cmd-T) in the View menu, or Text boxes on
+  the Design tab with nothing selected, outlines every text's box in the layout
+  being edited. [Text that does not
+  fit](../spec/format-v0.md#text-that-does-not-fit) has a thicker outline and a
+  warning sign, and follows the language and modes in view as you type. The
+  Checks tab lists what doesn't fit in the language shown, and VoiceOver reads it
+  with the layer, whether the boxes are shown or not.
+- Strings: text that is a string is edited like any other, on the canvas or in
+  the inspector, and changes the words in the language shown, everywhere the
+  string is used. The inspector says when it has no translation, when the source
+  text changed since it was translated (Translation Is Still Right keeps it), and
+  when it is used in several places. Emptying a translation removes it. The
+  speech bubble beside a text shows the string's id, or Use Plain Text Here; on
+  plain text it makes a string of it.
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="images/app-inspector-dark.webp">
     <img src="images/app-inspector-light.webp" alt="The What’s new card selected on the canvas, with handles for its padding and gap. The inspector’s Design tab shows its size, a fill and corner radius set to design tokens, its modes, and its auto layout.">

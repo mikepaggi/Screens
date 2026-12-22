@@ -201,22 +201,33 @@ struct RangeChanges: Decodable {
 
 // MARK: - Sheet
 
-/// Most of the window a sheet opens over, so two screens fit side by side.
-@MainActor func wideSheetSize() -> CGSize {
-    let window = NSApp.mainWindow?.frame.size ?? CGSize(width: 1000, height: 600)
-    return CGSize(width: min(max(window.width - 100, 900), 1600), height: min(max(window.height - 100, 500), 1100))
+extension View {
+    /// A sheet for comparing designs: most of the window it opens over, and
+    /// at least the room its panes need. Large text takes more of the window.
+    func wideSheet() -> some View { modifier(WideSheet()) }
+}
+
+private struct WideSheet: ViewModifier {
+    /// As it was when the sheet opened, while the window was still the main one.
+    @State private var window = NSApp.mainWindow?.frame.size ?? CGSize(width: 1000, height: 600)
+
+    func body(content: Content) -> some View {
+        let margin = TextSize.stacks ? CGSize(width: 30, height: 60) : CGSize(width: 100, height: 100)
+        content
+            .followsTextSize()
+            .frame(width: min(max(window.width - margin.width, 900), 1600), height: min(max(window.height - margin.height, 500), 1100))
+    }
 }
 
 /// The comparison with the last commit, opened from the changes popover.
 struct CompareSheet: View {
     @ObservedObject var model: DocumentModel
     let path: String
-    @State private var size = wideSheetSize()
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         CompareBrowser(model: model, path: path, done: { dismiss() })
-            .frame(width: size.width, height: size.height)
+            .wideSheet()
     }
 }
 
@@ -233,7 +244,10 @@ struct CompareBrowser: View {
     /// Whether the layers get the keyboard when a change opens.
     var takesFocus = true
 
-    private enum Mode: String, CaseIterable { case visual = "Design", json = "JSON" }
+    private enum Mode: String, CaseIterable, Identifiable {
+        case visual = "Design", json = "JSON"
+        var id: Self { self }
+    }
     @State private var mode = Mode.visual
     @State private var comparison: Comparison?
     @State private var failure: String?
@@ -283,7 +297,7 @@ struct CompareBrowser: View {
                     }
                     Divider()
                     LayerChangeList(comparison: comparison, selection: $selection, takesFocus: takesFocus)
-                        .frame(width: 290)
+                        .frame(width: TextSize.panel(290, growth: 0.15))
                 }
             } else {
                 JSONChanges(model: model, path: path, screen: comparison?.screen, range: range)
@@ -313,7 +327,7 @@ struct CompareBrowser: View {
             }
             .labelStyle(.iconOnly)
             .fixedSize()
-            Picker("Change to review", selection: $path) {
+            SizedPicker("Change to review", selection: $path, value: items.first { $0.path == path }?.title ?? comparison?.screen.name ?? path) {
                 ForEach(items) { Text($0.title).tag($0.path) }
                 // Committed or put back while this is open.
                 if !items.contains(where: { $0.path == path }) {
@@ -325,20 +339,18 @@ struct CompareBrowser: View {
             if let comparison {
                 Text(summary(comparison))
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    .font(TextSize.stacks ? .ui(.callout) : .ui())
+                    .lineLimit(TextSize.stacks ? 2 : 1)
             }
             Spacer(minLength: 8)
             if isScreen {
-                Picker("Show changes as", selection: $mode) {
-                    ForEach(Mode.allCases, id: \.self) { Text($0.rawValue) }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .fixedSize()
+                NeutralTabs(label: "Show changes as", tabs: Mode.allCases, title: \.rawValue, selection: $mode, accented: true)
+                    .fixedSize()
             }
             if let done {
                 Button("Done", action: done)
                     .keyboardShortcut(.cancelAction)
+                    .sizedButtons()
             }
         }
     }
@@ -352,17 +364,43 @@ struct CompareBrowser: View {
                 Spacer(minLength: 0)
                 outlineToggle
             }
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 10) { layoutPickers(comparison) }
-                outlineToggle
-            }
-            VStack(alignment: .leading, spacing: 6) {
-                layoutPickers(comparison)
-                outlineToggle
+            if TextSize.scale > 1 {
+                // Rows of large text would leave no room for the design.
+                viewMenu(comparison)
+            } else {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 10) { layoutPickers(comparison) }
+                    outlineToggle
+                }
+                VStack(alignment: .leading, spacing: 6) {
+                    layoutPickers(comparison)
+                    outlineToggle
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .controlSize(.small)
+        .controlSize(TextSize.control(.small))
+    }
+
+    /// The same choices in one menu.
+    private func viewMenu(_ comparison: Comparison) -> some View {
+        let chosen = [comparison.layouts.count > 1 ? breakpoint ?? "Base design" : nil].compactMap { $0 }
+            + model.collections.compactMap { modes[$0.name].map(modeTitle) }
+        let title = chosen.isEmpty ? "As designed" : chosen.joined(separator: ", ")
+        return Menu {
+            Group { layoutPickers(comparison) }.pickerStyle(.menu)
+            Divider()
+            outlineToggle
+        } label: {
+            Text(title).font(.ui()).lineLimit(1)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityLabel("Show")
+        .accessibilityValue(title)
+    }
+
+    private func layoutTitle(_ comparison: Comparison) -> String {
+        comparison.layouts.first { $0.breakpoint == breakpoint }?.title ?? "Base design"
     }
 
     private var outlineToggle: some View {
@@ -373,19 +411,20 @@ struct CompareBrowser: View {
     @ViewBuilder
     private func layoutPickers(_ comparison: Comparison) -> some View {
         if comparison.layouts.count > 1 {
-            Picker("Breakpoint", selection: $breakpoint) {
+            SizedPicker("Breakpoint", selection: $breakpoint, value: layoutTitle(comparison)) {
                 ForEach(comparison.layouts, id: \.self) { Text($0.title).tag($0.breakpoint) }
             }
             .fixedSize()
         }
         ForEach(model.collections) { c in
-            Picker(c.title, selection: Binding(
-                get: { modes[c.name] ?? "" }, set: { modes[c.name] = $0.isEmpty ? nil : $0 })) {
+            let title = { (mode: String) in
+                comparison.screen.modes?[c.name]?.contains(mode) == true ? "\(modeTitle(mode)): changed" : modeTitle(mode)
+            }
+            SizedPicker(c.title, selection: Binding(
+                get: { modes[c.name] ?? "" }, set: { modes[c.name] = $0.isEmpty ? nil : $0 }),
+                value: modes[c.name].map(title) ?? "As designed") {
                 Text("As designed").tag("")
-                ForEach(c.modes, id: \.self) { mode in
-                    let changed = comparison.screen.modes?[c.name]?.contains(mode) == true
-                    Text(changed ? "\(modeTitle(mode)): changed" : modeTitle(mode)).tag(mode)
-                }
+                ForEach(c.modes, id: \.self) { Text(title($0)).tag($0) }
             }
             .fixedSize()
         }
@@ -462,7 +501,7 @@ struct CompareBrowser: View {
     }
 
     private func message(_ title: String, _ text: String, symbol: String) -> some View {
-        ContentUnavailableView(title, systemImage: symbol, description: Text(text))
+        SizedUnavailableView(title, systemImage: symbol, text: text)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
@@ -486,7 +525,7 @@ struct ComparePanes: View {
     @Environment(\.displayScale) private var displayScale
 
     private static let gap: CGFloat = 32
-    private static let headingHeight: CGFloat = 44
+    private var headingHeight: CGFloat { TextSize.scaled(44) }
 
     /// What the two images depend on.
     private struct RenderKey: Equatable {
@@ -532,7 +571,7 @@ struct ComparePanes: View {
     private func fit(in area: CGSize) -> CGFloat {
         let (b, a) = (size(comparison.before), size(comparison.after))
         let width = (area.width - 3 * Self.gap) / (b.width + a.width)
-        let height = (area.height - 2 * Self.gap - Self.headingHeight) / max(b.height, a.height)
+        let height = (area.height - 2 * Self.gap - headingHeight) / max(b.height, a.height)
         return min(max(min(width, height), 0.05), 1)
     }
 
@@ -570,7 +609,7 @@ struct ComparePanes: View {
         }
         VStack(alignment: .leading, spacing: 6) {
             VStack(alignment: .leading, spacing: 1) {
-                Text(title).font(.headline)
+                Text(title).font(.ui(.headline))
                 HStack(spacing: 4) {
                     Text(caption)
                     if let files = version?.unreadable, !files.isEmpty {
@@ -579,11 +618,11 @@ struct ComparePanes: View {
                             .accessibilityLabel("Parts may be missing, as these files can’t be read: \(files.joined(separator: ", "))")
                     }
                 }
-                .font(.caption)
+                .font(.ui(.caption1))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
             }
-            .frame(height: Self.headingHeight - 6, alignment: .topLeading)
+            .frame(height: headingHeight - 6, alignment: .topLeading)
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)
             if let version, version.error == nil {
@@ -620,7 +659,7 @@ struct ComparePanes: View {
         guard let layer = comparison.layers.first(where: { $0.id == selection }), let rect = layer.after ?? layer.before else { return nil }
         let left = layer.after == nil ? Self.gap : 2 * Self.gap + size(comparison.before).width * scale
         return CGPoint(x: left + (rect.x + rect.w / 2) * scale,
-                       y: Self.gap + Self.headingHeight + (rect.y + rect.h / 2) * scale)
+                       y: Self.gap + headingHeight + (rect.y + rect.h / 2) * scale)
     }
 
     /// Picks the smallest different layer under the pointer. The list does
@@ -652,8 +691,8 @@ struct ComparePanes: View {
             (title, text) = isBefore ? ("New screen", "\(old) didn’t have it.") : ("Deleted", "The screen is no longer in the project.")
         }
         return VStack(spacing: 4) {
-            Text(title).font(.headline)
-            Text(text).font(.callout).foregroundStyle(.secondary)
+            Text(title).font(.ui(.headline))
+            Text(text).font(.ui(.callout)).foregroundStyle(.secondary)
         }
         .multilineTextAlignment(.center)
         .padding(12)
@@ -666,18 +705,19 @@ struct ComparePanes: View {
 
     private func zoomControl(_ scale: CGFloat) -> some View {
         HStack(spacing: 2) {
-            Button { step(scale / 1.25) } label: { Label("Zoom Out", systemImage: "minus").frame(width: 24, height: 24).contentShape(.rect) }
+            Button { step(scale / 1.25) } label: { Label("Zoom Out", systemImage: "minus").frame(width: TextSize.scaled(24, upTo: barScale), height: TextSize.scaled(24, upTo: barScale)).contentShape(.rect) }
                 .keyboardShortcut("-")
                 .help("Zoom Out (⌘−)")
-            Button { zoom = nil } label: { Text("\(Int((scale * 100).rounded()))%").monospacedDigit().frame(minWidth: 44, minHeight: 24).contentShape(.rect) }
+            Button { zoom = nil } label: { Text("\(Int((scale * 100).rounded()))%").monospacedDigit().frame(minWidth: TextSize.scaled(44, upTo: barScale), minHeight: TextSize.scaled(24, upTo: barScale)).contentShape(.rect) }
                 .keyboardShortcut("0")
                 .help("Zoom to Fit (⌘0)")
                 .accessibilityLabel("Zoom to Fit")
                 .accessibilityValue("\(Int((scale * 100).rounded()))%")
-            Button { step(scale * 1.25) } label: { Label("Zoom In", systemImage: "plus").frame(width: 24, height: 24).contentShape(.rect) }
+            Button { step(scale * 1.25) } label: { Label("Zoom In", systemImage: "plus").frame(width: TextSize.scaled(24, upTo: barScale), height: TextSize.scaled(24, upTo: barScale)).contentShape(.rect) }
                 .keyboardShortcut("=")
                 .help("Zoom In (⌘+)")
         }
+        .font(.ui(upTo: barScale))
         .labelStyle(.iconOnly)
         .buttonStyle(.plain)
         .padding(4)
@@ -797,15 +837,15 @@ private struct LayerChangeList: View {
         } else {
             List(selection: $selection) {
                 if !comparison.fields.isEmpty {
-                    Section("Screen") {
+                    SizedSection("Screen") {
                         ForEach(comparison.fields, id: \.self) { f in
-                            Text(f.summary).font(.callout).accessibilityLabel(f.spoken)
+                            Text(f.summary).font(.ui(.callout)).accessibilityLabel(f.spoken)
                         }
                         .selectionDisabled()
                     }
                 }
                 ForEach(groups, id: \.title) { group in
-                    Section("\(group.title) (\(group.layers.count))") {
+                    SizedSection("\(group.title) (\(group.layers.count))") {
                         ForEach(group.layers) { LayerChangeRow(layer: $0).tag($0.id) }
                     }
                 }
@@ -831,9 +871,8 @@ private struct LayerChangeList: View {
         } else {
             "The design is the same. A change to the file may not show, such as a comment, or a token with the same value."
         }
-        return ContentUnavailableView(unreadable ? "Can’t compare layers" : "No layers are different",
-                                      systemImage: unreadable ? "exclamationmark.triangle" : "equal.circle",
-                                      description: Text(text))
+        return SizedUnavailableView(unreadable ? "Can’t compare layers" : "No layers are different",
+                                    systemImage: unreadable ? "exclamationmark.triangle" : "equal.circle", text: text)
     }
 }
 
@@ -850,14 +889,15 @@ private struct LayerChangeRow: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Image(systemName: "\(layer.state.symbol).circle.fill")
+                .font(.ui())
                 .foregroundStyle(layer.state.color)
             VStack(alignment: .leading, spacing: 2) {
-                Text(layer.title).lineLimit(2)
+                Text(layer.title).font(.ui()).lineLimit(2)
                 Group {
                     if let note = layer.note { Text(note) }
                     ForEach(layer.fields, id: \.self) { Text($0.summary) }
                 }
-                .font(.caption)
+                .font(.ui(.caption1))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             }
@@ -950,7 +990,7 @@ private struct JSONChanges: View {
                 }
                 ForEach(files) { file in
                     Text(file.path)
-                        .font(.headline)
+                        .font(.ui(.headline))
                         .padding(.vertical, 8)
                         .accessibilityAddTraits(.isHeader)
                     ForEach(file.lines) { DiffLineView(line: $0) }
@@ -1023,7 +1063,7 @@ private struct DiffLineView: View {
         switch line.kind {
         case .gap, .note:
             Text(line.text)
-                .font(.caption)
+                .font(.ui(.caption1))
                 .foregroundStyle(.secondary)
                 .padding(.vertical, 4)
         case .added: row("+", Palette.added, "Added")
@@ -1034,10 +1074,10 @@ private struct DiffLineView: View {
 
     private func row(_ sign: String, _ color: Color, _ word: String?) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(sign).frame(width: 10)
+            Text(sign).frame(width: TextSize.scaled(10))
             Text(line.text).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
         }
-        .font(.system(.callout, design: .monospaced))
+        .font(.ui(.callout).monospaced())
         .foregroundStyle(color)
         .background(word == nil ? Color.clear : color.opacity(0.08))
         .accessibilityElement(children: .ignore)

@@ -952,7 +952,7 @@ fn agents_can_extract_and_translate_strings() {
     let left = ok("screens_strings", todo.clone())["strings"].clone();
     assert_eq!(
         left[0],
-        json!({ "id": "sign_in", "text": "Sign in", "todo": "untranslated" })
+        json!({ "id": "sign_in", "text": "Sign in", "todo": "untranslated", "uses": 1 })
     );
     let german = json!({ "welcome": "Willkommen zurück", "sign_in": "Anmelden" });
     ok(
@@ -970,6 +970,19 @@ fn agents_can_extract_and_translate_strings() {
     );
     assert_eq!(r["diagnostics"][0]["code"], "string-stale", "{r}");
     assert_eq!(ok("screens_strings", todo)["strings"][0]["todo"], "stale");
+
+    // Agents see what doesn't fit in a language, and nothing when all does.
+    let inspect = json!({ "screen": "home", "locale": "de" });
+    assert!(
+        ok("screens_inspect_screen", inspect.clone())
+            .get("textProblems")
+            .is_none()
+    );
+    let long =
+        json!({ "locale": "de", "strings": { "welcome": "Donaudampfschifffahrtsgesellschaft" } });
+    ok("screens_set_strings", long);
+    let r = ok("screens_inspect_screen", inspect);
+    assert_eq!(r["textProblems"][0]["code"], "text-broken-word", "{r}");
 
     // Plain text does not take a reference's place by mistake.
     let mut set = json!({ "screen": "home", "node": "title", "field": "text", "value": "Hi" });
