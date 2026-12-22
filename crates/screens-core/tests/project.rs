@@ -602,6 +602,34 @@ fn screens_follow_the_manifest_order_then_file_names() {
 }
 
 #[test]
+fn a_screen_listed_twice_apart_keeps_its_first_place() {
+    use screens_core::edit::reorder_screen;
+    // Git can merge two moves of one screen cleanly and leave it listed twice.
+    let (_dir, root) = starter_with(|_| {});
+    let manifest = root.join("screens.json");
+    let mut m: Value = serde_json::from_str(&std::fs::read_to_string(&manifest).unwrap()).unwrap();
+    m["screens"] = json!(["home", "settings", "home"]);
+    std::fs::write(&manifest, m.to_string()).unwrap();
+    let mut project = Project::open(&root).unwrap();
+    let warnings = |project: &Project| -> Vec<String> {
+        validate_project(project)
+            .into_iter()
+            .filter(|d| d.code == "screen-order")
+            .map(|d| d.message)
+            .collect()
+    };
+
+    assert_eq!(project.screen_order(), ["home", "settings", "whats-new"]);
+    assert_eq!(warnings(&project), ["`screens` lists `home` twice"]);
+
+    // Moving another screen saves the list without the repeat.
+    reorder_screen(&mut project, "whats-new", 0).unwrap();
+    let reopened = Project::open(&root).unwrap();
+    assert_eq!(reopened.manifest.screens, ["whats-new", "home", "settings"]);
+    assert!(warnings(&reopened).is_empty());
+}
+
+#[test]
 fn promote_to_token_turns_a_raw_value_into_a_token() {
     use screens_core::edit::promote_to_token;
     let (_dir, root) = starter_with(|doc| {

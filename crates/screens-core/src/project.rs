@@ -155,16 +155,17 @@ impl Project {
     }
 
     /// The ids of the production screens in display order: those listed in
-    /// `screens.json`'s `screens` first, then the rest by file name.
+    /// `screens.json`'s `screens` first, then the rest by file name. An id
+    /// listed twice keeps its first place.
     pub fn screen_order(&self) -> Vec<String> {
+        let mut seen = std::collections::BTreeSet::new();
         let mut order: Vec<String> = self
             .manifest
             .screens
             .iter()
-            .filter(|id| self.is_production(id))
+            .filter(|id| self.is_production(id) && seen.insert(*id))
             .cloned()
             .collect();
-        order.dedup();
         let mut rest: Vec<&Loaded<Screen>> = self
             .screens
             .values()
