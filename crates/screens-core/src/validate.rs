@@ -25,6 +25,7 @@ pub fn validate_project_with(project: &Project, measurer: &dyn TextMeasurer) -> 
     diags.extend(validate_manifest(project));
     diags.extend(modes::check(project));
     diags.extend(check_scopes(project));
+    diags.extend(project.strings.check());
     for id in project.components.keys() {
         diags.extend(validate_component(project, id));
     }

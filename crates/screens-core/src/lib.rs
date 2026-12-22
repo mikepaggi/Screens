@@ -22,6 +22,7 @@ pub mod project;
 pub mod resolve;
 pub mod review;
 pub mod setup;
+pub mod strings;
 pub mod svg;
 pub mod tokens;
 pub mod usages;

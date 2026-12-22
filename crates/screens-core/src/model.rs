@@ -70,6 +70,10 @@ pub struct Manifest {
     /// Screens not listed follow, by file name.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub screens: Vec<String>,
+    /// The language the design is written in, as a language tag. Its strings
+    /// are in `strings/<tag>.arb`. Default `"en"`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_locale: Option<String>,
     /// How the project looks in a design tool, apart from its screens.
     #[serde(default, skip_serializing_if = "Canvas::is_default")]
     pub canvas: Canvas,

@@ -292,6 +292,21 @@ impl Ctx<'_> {
         }
     }
 
+    /// A field's text with its references to strings replaced.
+    fn string(&mut self, text: &str, node: &str, field: &str) -> String {
+        let (shown, unknown) = self.project.strings.fill(text);
+        for id in unknown {
+            let message = match self.project.strings.source() {
+                Some(file) => format!("`{field}`: {} has no string `{id}`", file.path),
+                None => format!(
+                    "`{field}`: there is no string `{id}`, as the project has no string files"
+                ),
+            };
+            self.push(Diagnostic::error("unknown-string", message), node);
+        }
+        shown.into_owned()
+    }
+
     fn raw_value(&mut self, node: &str, field: &str, shown: &str) {
         if self.project.manifest.rules.strict_tokens {
             let d = Diagnostic::error(
@@ -1054,6 +1069,14 @@ fn resolve_node(
         });
 
     let mut a11y = node.a11y.clone().unwrap_or_default();
+    for (text, field) in [
+        (&mut a11y.label, "a11y.label"),
+        (&mut a11y.hint, "a11y.hint"),
+    ] {
+        if let Some(text) = text {
+            *text = ctx.string(text, &id, field);
+        }
+    }
     if a11y.role.is_none() && node.kind == NodeType::Image {
         a11y.role = Some(Role::Image);
     }
@@ -1158,7 +1181,7 @@ fn resolve_text(ctx: &mut Ctx, node: &Node, id: &str) -> ResolvedText {
         .map(|c| ctx.color(c, id, "style.color"))
         .unwrap_or(Color::BLACK);
     ResolvedText {
-        content: node.text.clone().unwrap_or_default(),
+        content: ctx.string(node.text.as_deref().unwrap_or_default(), id, "text"),
         font_family,
         font_size,
         font_weight,
