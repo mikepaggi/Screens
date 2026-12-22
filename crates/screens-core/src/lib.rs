@@ -24,6 +24,7 @@ pub mod review;
 pub mod setup;
 pub mod svg;
 pub mod tokens;
+pub mod usages;
 pub mod validate;
 
 pub use color::Color;

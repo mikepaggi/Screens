@@ -649,3 +649,32 @@ fn schemas_match_the_files_in_the_spec() {
         assert_eq!(printed.trim(), file.replace("\r\n", "\n").trim(), "{kind}");
     }
 }
+
+/// The same answer as the shared command, which the MCP tool passes on.
+#[test]
+fn lists_where_a_component_is_used() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("demo.screens");
+    let p = project.to_str().unwrap();
+    assert!(screens().args(["init", p]).status().unwrap().success());
+    let run = |args: &[&str]| screens().args(["-C", p]).args(args).output().unwrap();
+
+    let out = run(&["--json", "usages", "button"]);
+    assert!(out.status.success());
+    let found: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let mut session = screens_ffi::Session::open(&project).unwrap();
+    let mut shared =
+        session.handle(&serde_json::json!({ "cmd": "component_usages", "component": "button" }));
+    shared.as_object_mut().unwrap().remove("ok");
+    assert_eq!(found, shared);
+    assert!(!found["uses"].as_array().unwrap().is_empty());
+
+    let out = run(&["usages", "button"]);
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert!(text.starts_with("screen home (Home)\n  "), "{text}");
+
+    let out = run(&["--json", "usages", "nope"]);
+    assert_eq!(out.status.code(), Some(2));
+    let text = [out.stdout, out.stderr].concat();
+    assert!(String::from_utf8_lossy(&text).contains("component `nope` does not exist"));
+}
