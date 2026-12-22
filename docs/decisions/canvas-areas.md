@@ -14,6 +14,9 @@ Status: accepted, 2026-12-22. Nothing here is built yet. Covers
 - **A section is a small file** in `sections/` that names a group of screens and
   holds its notes. It never changes the rules, so a variation can sit beside the
   production screen it is for.
+- **The production screen is always the final one.** An exploration records which
+  screen it explores, so an agent can tell
+  [which one to use](#which-screen-is-final).
 - **Accessibility stays on in exploration,** with one allowance: a problem seen
   only in a mode the screen isn't set to, such as dark, is a warning until
   promotion.
@@ -35,6 +38,9 @@ Status: accepted, 2026-12-22. Nothing here is built yet. Covers
    be placed freely either way.
 5. **The multi-screen canvas waits.** Decide after step 5 of the [plan](#plan),
    once exploration and sidebar sections have been used on a real project.
+6. **An exploration names the screen it explores,** in `explores`. Being in
+   `screens/` is what makes a screen final. There is no separate "final" mark,
+   which could disagree with the folder.
 
 ## How it works today
 
@@ -55,9 +61,9 @@ divider, which gets a warning and is kept. Pale gray text is still refused. They
 see two raw values to replace, pick tokens, and replace Checkout.
 
 **An agent is asked for three options.** It creates three explorations from
-`checkout`. Each reply says `"area": "exploration"` and lists raw values as
-warnings. It can't promote by accident: that is a separate tool, described as
-"only when the person asks".
+`checkout`. Each reply says `"area": "exploration"` and `"explores": "checkout"`,
+and lists raw values as warnings. It can't promote by accident: that is a
+separate tool, described as "only when the person asks".
 
 **A designer groups a flow.** On Welcome they choose New Section, name it
 "Onboarding flow", move Sign up and Verify into it, and add the note "Three steps
@@ -97,7 +103,7 @@ safe, a screen in no section, or in two, counts as production.
 ### B. Separate storage, one canvas
 
 ```
-explorations/checkout-b.json   same document as a screen
+explorations/checkout-b.json   same document as a screen, plus "explores": "checkout"
 sections/onboarding.json       below
 ```
 
@@ -180,7 +186,8 @@ because they reject fields they don't know. We tried it:
 - New folders are ignored. An exploration listed in `screens.json` gets a
   `screen-order` warning.
 
-So B adds only folders, and no fields to existing files.
+So B adds only folders, and no fields to existing files. `explores` is allowed only
+in `explorations/`, which old builds ignore, and promoting removes it.
 
 ### How agents know where they are
 
@@ -190,7 +197,33 @@ So B adds only folders, and no fields to existing files.
   edit reply include `area`. In B the file path says it too, for agents that read
   files directly.
 - `screens_new_screen` takes `area` and `from`. The default stays production.
+  Exploring a copy sets `explores`.
 - IDs are unique across both folders, so other tools need no new parameter.
+
+### Which screen is final
+
+Several versions of a screen can sit side by side, so position never says which
+one counts. Two questions have separate answers:
+
+| | Which screen | Used for |
+| --- | --- | --- |
+| **Active** | The one open or selected in the app, from `screens_selection` | "Make this bigger". The edit goes there, even in an exploration |
+| **Final** | The production screen, in `screens/` | "Build the checkout page". Agents use it unless the person names an exploration |
+
+- **From an exploration:** replies that include `area` also include `explores`, the
+  ID of the final screen. A copy of an exploration explores the same screen, so
+  the answer is always one step away.
+- **From a production screen:** `screens_project` and `screens_get_screen` list its
+  `explorations`.
+- **A new idea has no `explores`.** Replies say there is no final screen yet, and
+  agents ask before building from it.
+- **A missing screen is a warning.** If `explores` names a screen that isn't in
+  `screens/`, `screens validate` says so.
+- **The rule goes where agents read it:** the MCP server's instructions and the
+  `screens_selection` description.
+
+Final means "the version to use", not "approved" or "ready to build". That would
+be a separate status, and isn't part of this design.
 
 ## What exploration relaxes
 
@@ -207,9 +240,11 @@ So B adds only folders, and no fields to existing files.
 1. Checks the screen with production rules, at every breakpoint and in every
    mode, and lists what to fix. It must have no errors at all, and there is no
    `force`.
-2. Moves the file, keeping its ID, comments and section, as one undo step.
+2. Moves the file and removes `explores`, keeping its ID, comments and section, as
+   one undo step.
 3. Or replaces a production screen, keeping that screen's ID, name and `code`
-   link, and both screens' comments.
+   link, and both screens' comments. This is the default when `explores` is set.
+   Other explorations of that screen still point to it.
 
 `screens validate` checks explorations too. `screens export` leaves them out
 unless asked.
@@ -221,9 +256,9 @@ unless asked.
   which say where it landed.
 - **Resize:** Return on a section's edge handle, then arrows, changes the screens
   per row. To VoiceOver it is a slider: "Screens per row, 3".
-- **Names and order:** "Onboarding flow, section, 3 screens", then its screens and
-  notes in order. A screen reads "Checkout B, exploration". Only the open screen
-  exposes its layers, so the canvas stays short to move through.
+- **Names and order:** "Onboarding flow, section, 3 screens", then its screens
+  and notes in order. A screen reads "Checkout B, exploration of Checkout". Only
+  the open screen exposes its layers, so the canvas stays short to move through.
 - **Not by color alone:** explorations have a text label and a dashed outline.
   Increase Contrast thickens outlines and strengthens labels. Reduce Motion skips
   the move animation.
@@ -252,7 +287,7 @@ canvas. We can stop after any group.
 
 | | Pull request | Main files |
 | --- | --- | --- |
-| 1 | Load `explorations/`, relax its rules, report `area`, create from a copy | `spec/format-v0.md`; core `project.rs`, `validate.rs`, `resolve.rs`, `edit.rs`, `git.rs`, `review.rs`; ffi `commands.rs`; mcp `lib.rs`; cli `main.rs`; `docs/` |
+| 1 | Load `explorations/`, relax its rules, report `area`, `explores` and `explorations`, create from a copy | `spec/format-v0.md`; core `project.rs`, `validate.rs`, `resolve.rs`, `edit.rs`, `git.rs`, `review.rs`; ffi `commands.rs`; mcp `lib.rs`; cli `main.rs`; `docs/` |
 | 2 | Promote, and replace | core `edit.rs`; ffi `commands.rs`; mcp `lib.rs`; cli `main.rs`; `docs/` |
 | 3 | Mac: Exploration group in the sidebar, canvas label, Promote sheet | `Sidebar.swift`, `DocumentModel.swift`, `CanvasView.swift`, `ScreensApp.swift`, a new sheet; `docs/mac-app.md` |
 | 4 | Section files, checks, commands and tools | `spec/` with a new schema; core `model.rs`, `project.rs`, `validate.rs`, `edit.rs`, `git.rs`, `merge.rs`; ffi, mcp, cli |
