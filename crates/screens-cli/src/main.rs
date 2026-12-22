@@ -12,6 +12,7 @@ use screens_core::part::Part;
 use screens_core::project::{MANIFEST_FILE, to_canonical_json};
 use screens_core::resolve::resolve_screen_in;
 use screens_core::strings::canonical;
+use screens_core::usages::component_usages;
 use screens_core::validate::{validate_project_with, validate_screen_with};
 use screens_core::{ColorSpace, Project, SchemaKind, import, json_schema};
 use screens_render::export::{ExportOptions, export};
@@ -22,6 +23,7 @@ use std::process::ExitCode;
 
 mod bench;
 mod template;
+mod usages;
 
 #[derive(Parser)]
 #[command(name = "screens", version, about = "Work with Screens design projects")]
@@ -153,6 +155,9 @@ enum Command {
     },
     /// List screens and components.
     List,
+    /// List every place that uses a component: screens, other components and
+    /// templates, with the layers that place it.
+    Usages { component: String },
     /// Show what is open in the Screens app on this project: the screen, the
     /// breakpoint and the selected layers. Exits 0 with nothing to show when
     /// the app isn't running.
@@ -1039,6 +1044,15 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                     };
                     println!("  {:<20} {}{code}", c.doc.id, c.doc.name);
                 }
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Usages { component } => {
+            let uses = component_usages(&open(cli)?, component)?;
+            if cli.json {
+                print_json(&serde_json::json!({ "uses": uses }));
+            } else {
+                usages::print(component, &uses);
             }
             Ok(ExitCode::SUCCESS)
         }

@@ -104,6 +104,13 @@ pub fn tools() -> Vec<Json> {
             true,
         ),
         tool(
+            "screens_component_usages",
+            "Every place that uses a component: screens, other components and templates (`in`), each with the layers that place it. Call it before changing or replacing a component, to see what the change reaches. A layer without `through` is an instance of the component; with it, the layer is an instance of the component `through` names, which has this one inside. `at` lists the only layouts that use it, and `hiddenAt` those that use it but do not show it: breakpoints, or in a component prop values such as `size=small`, with null for the base design or the default props. `uses` is empty when nothing uses it.",
+            json!({ "component": { "type": "string", "description": "Component id, from screens_project" } }),
+            &["component"],
+            true,
+        ),
+        tool(
             "screens_tokens",
             "Every design token with its type and resolved value. Use token references like `{color.text.primary}` in documents. Values are those of each collection's default mode unless `modes` says otherwise; a token that modes change lists them in its own `modes`. Pass `field` (such as `radius`, `fill`, `layout.gap`) to get only the tokens meant for that field, most specific first: pick from those. Each token's `fields` lists where it is meant to go; using it elsewhere is the warning `token-scope`. Colors are given as hex; `inSrgb: false` marks one that hex can only come close to. Pass `details` for the exact color in other notations.",
             json!({ "modes": modes, "field": { "type": "string", "description": "A field such as `fill`, `stroke`, `style.color`, `radius`, `strokeWidth`, `layout.gap`, `layout.padding`, `width`, `style.fontSize`" }, "details": { "type": "boolean", "description": "Add each color in OKLCH, Display P3 and HSL, and each token's own `scopes`. Default false: these make the reply about four times longer." } }),
@@ -501,6 +508,7 @@ impl Server {
             "screens_get_screen" => "document",
             "screens_inspect_screen" => "screen",
             "screens_get_component" => "component",
+            "screens_component_usages" => "component_usages",
             "screens_tokens" => "tokens",
             "screens_validate" => "validate",
             "screens_a11y" => "a11y",

@@ -18,6 +18,7 @@ use screens_core::project::Project;
 use screens_core::resolve::{ResolvedNode, ResolvedScreen, resolve_screen_in};
 use screens_core::review::{Committed, Review, Which};
 use screens_core::svg;
+use screens_core::usages::component_usages;
 use screens_core::validate::{validate_project_with, validate_screen_with};
 use screens_render::export::{ExportOptions, export};
 use screens_render::{RenderOptions, Renderer, SkiaRasterRenderer};
@@ -1513,6 +1514,10 @@ impl Session {
                     .get(id)
                     .ok_or_else(|| format!("component `{id}` does not exist"))?;
                 Ok(json!({ "file": loaded.path, "document": loaded.doc }))
+            }
+            "component_usages" => {
+                let uses = component_usages(&self.project, s("component")?);
+                Ok(json!({ "uses": uses.map_err(|e| e.to_string())? }))
             }
             // Values are those in `modes`, or else each collection's default.
             // A row's own `modes` are the ones that change the token.
