@@ -81,7 +81,42 @@ Test the Metal renderer as the macOS CI job does:
 cargo test --workspace --features screens-ffi/metal
 ```
 
-Check accessibility by hand when you change the app: VoiceOver (Cmd-F5), full
+### Testing the Mac app
+
+```sh
+apps/mac/build.sh
+apps/mac/test-ui.sh            # about 45 seconds
+apps/mac/test-ui.sh conflicts  # one sheet: conflicts or pulls
+```
+
+It prints pass or fail for each check and exits 1 when one fails, or 2 when
+the app isn't built or is older than its code. **The app comes to the front
+and needs the keyboard, so don't type or click until it is done.**
+
+The app tests itself: it sends key events through its own event queue and
+reads its own accessibility tree, so macOS asks for no permission. What this
+can't show is a shortcut that macOS or another app takes first, or typing with
+another keyboard layout or input method.
+
+Everything is in `apps/mac/.build/ui-tests`, made again on each run:
+
+- a copy of the app with a bundle identifier, and so preferences, of its own.
+  The test mode starts only in that copy
+- scratch projects with a local folder as their remote, and a stand-in for
+  `gh`, from `apps/mac/uitests/fixtures.sh`. Nothing reaches GitHub
+- `results/`: screenshots to look over, and each sheet's accessibility tree
+  as text
+
+Display settings are set inside that copy only, never on your Mac. Reduce
+Motion and Differentiate Without Color are set and checked to reach the app,
+but have no screenshots: the first can't be seen in a still picture, and
+neither sheet draws anything differently for the second.
+
+To add a sheet, write an extension of `UITests` like `ConflictTests.swift`,
+call it from `runAll` in `Driver.swift`, and make its project in
+`fixtures.sh`.
+
+Check the rest by hand when you change the app: VoiceOver (Cmd-F5), full
 keyboard navigation, and in System Settings > Accessibility > Display, Reduce
 Transparency, Increase Contrast and Reduce Motion, in light and dark
 appearance.

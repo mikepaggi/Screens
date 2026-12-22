@@ -155,6 +155,7 @@ Rust library as a static library through a system-library target
 | `PullRequests.swift` | The pull requests sheet: open one from the current branch, see what one changes with the comparison from `Compare.swift`, and review or merge it |
 | `OutsideChanges.swift` | What was changed outside the app: the note over the canvas with Undo, outlines on the canvas, marks in the sidebar, and what VoiceOver says |
 | `ScreensApp.swift` | App entry point, menus and commands |
+| `UITests/` | The app testing its own keyboard use and accessibility. Does nothing except in the copy `test-ui.sh` makes ([how it works](building.md#testing-the-mac-app)) |
 
 The app holds no design logic of its own. If a feature could also be useful to
 an agent or the CLI, it goes in Rust and the app calls it.

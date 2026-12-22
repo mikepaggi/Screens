@@ -18,6 +18,7 @@ This file is only a router. Load the one row that matches the task, and nothing 
 | App colors, icon, screenshots | `docs/design/README.md` | `apps/mac/Sources/Screens/Palette.swift` |
 | Build or platform setup | `docs/building.md` | `apps/mac/build.sh` |
 | Tests: where they go | `CONTRIBUTING.md` § Tests | |
+| Mac app keyboard and accessibility tests | `docs/building.md` § Testing the Mac app | `apps/mac/Sources/Screens/UITests/`, `apps/mac/test-ui.sh` |
 | Commit or pull request | `CONTRIBUTING.md` § Workflow, § Checks; `.github/pull_request_template.md` | |
 
 ## Reading cheaply
