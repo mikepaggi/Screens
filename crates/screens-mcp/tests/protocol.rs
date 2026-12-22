@@ -891,3 +891,91 @@ fn component_usages_lists_every_place() {
     assert_eq!(r["isError"], true);
     assert_eq!(r["content"][0]["text"], "component `nope` does not exist");
 }
+
+/// An agent makes a screen translatable, then translates it.
+#[test]
+fn agents_can_extract_and_translate_strings() {
+    let (_dir, root) = starter();
+    let mut server = Server::open(&root).unwrap();
+    let mut ok = |tool: &str, args: Json| {
+        let r = call(&mut server, tool, args);
+        assert_eq!(r["isError"], false, "{tool}: {r}");
+        r["structuredContent"].clone()
+    };
+    assert_eq!(ok("screens_strings", json!({}))["strings"], json!([]));
+    let list = json!([
+        { "node": "title", "id": "welcome" },
+        { "node": "sign-in", "field": "props.label", "id": "sign_in" }
+    ]);
+    ok(
+        "screens_extract_strings",
+        json!({ "screen": "home", "strings": list }),
+    );
+    let read = ok("screens_get_screen", json!({ "screen": "home" }));
+    let words = json!({ "sign_in": "Sign in", "welcome": "Welcome back" });
+    assert_eq!(read["strings"], words);
+    // Only those in the part that is read.
+    let part = ok(
+        "screens_get_screen",
+        json!({ "screen": "home", "node": "title" }),
+    );
+    assert_eq!(part["strings"], json!({ "welcome": "Welcome back" }));
+
+    let todo = json!({ "locale": "de", "todo": true });
+    let left = ok("screens_strings", todo.clone())["strings"].clone();
+    assert_eq!(
+        left[0],
+        json!({ "id": "sign_in", "text": "Sign in", "todo": "untranslated" })
+    );
+    let german = json!({ "welcome": "Willkommen zurück", "sign_in": "Anmelden" });
+    ok(
+        "screens_set_strings",
+        json!({ "locale": "de", "strings": german }),
+    );
+    assert_eq!(ok("screens_strings", todo.clone())["strings"], json!([]));
+    let read = ok("screens_a11y", json!({ "screen": "home", "locale": "de" }));
+    assert!(
+        read.to_string().contains("Willkommen zurück") && read.to_string().contains("Anmelden")
+    );
+    let r = ok(
+        "screens_set_strings",
+        json!({ "strings": { "welcome": "Hello again" } }),
+    );
+    assert_eq!(r["diagnostics"][0]["code"], "string-stale", "{r}");
+    assert_eq!(ok("screens_strings", todo)["strings"][0]["todo"], "stale");
+
+    // Plain text does not take a reference's place by mistake.
+    let mut set = json!({ "screen": "home", "node": "title", "field": "text", "value": "Hi" });
+    let r = call(&mut server, "screens_set", set.clone());
+    assert_eq!(r["isError"], true);
+    assert!(r.to_string().contains("{strings.welcome}"), "{r}");
+    set["force"] = json!(true);
+    assert_eq!(call(&mut server, "screens_set", set)["isError"], false);
+    let back =
+        json!({ "screen": "home", "node": "title", "field": "text", "value": "{strings.welcome}" });
+    assert_eq!(call(&mut server, "screens_set", back)["isError"], false);
+
+    // One that a layer uses stays, and a bad one in a list undoes the rest.
+    let files = || {
+        ["home.json", "../strings/en.arb", "../strings/de.arb"]
+            .map(|f| std::fs::read_to_string(root.join("screens").join(f)).unwrap())
+    };
+    let now = files();
+    let r = call(
+        &mut server,
+        "screens_set_strings",
+        json!({ "strings": { "welcome": null } }),
+    );
+    assert!(
+        r["isError"] == true && r.to_string().contains("unknown-string"),
+        "{r}"
+    );
+    let list = json!([{ "node": "subtitle", "id": "subtitle" }, { "node": "nope", "id": "x" }]);
+    let r = call(
+        &mut server,
+        "screens_extract_strings",
+        json!({ "screen": "home", "strings": list }),
+    );
+    assert_eq!(r["isError"], true, "{r}");
+    assert_eq!(files(), now);
+}

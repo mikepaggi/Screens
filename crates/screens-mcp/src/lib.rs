@@ -8,6 +8,7 @@
 //! earlier) and modern per-request `_meta` (2026-07-28 with `server/discover`).
 
 use screens_core::part::Part;
+use screens_core::strings::{StringFile, string_ids};
 use screens_ffi::Session;
 use serde_json::{Value as Json, json};
 use std::io::{BufRead, Write};
@@ -37,7 +38,8 @@ Breakpoints come from the design system (screens_project lists them). A screen's
 Design systems can have token collections with modes, such as color mode (light, dark) or density (screens_project lists them). \
 Passing `modes` to a read tool only previews them and changes no file. To make a design use a mode, call screens_set_mode: \
 it saves the mode on a screen, frame or instance, and everything inside inherits it. Never swap tokens for raw values to imitate a mode. \
-Edits are checked in every mode the screen can appear in; a problem found only in one carries its `modes`.";
+Edits are checked in every mode the screen can appear in; a problem found only in one carries its `modes`.
+Text can be a string that is translated, such as `{strings.settings_title}`; screens_get_screen gives its words. Change them with screens_set_strings, never by writing plain text over the reference. In a project that has `locales`, make new text a string too (screens_extract_strings).";
 
 pub struct Server {
     session: Session,
@@ -85,7 +87,7 @@ pub fn tools() -> Vec<Json> {
         ),
         tool(
             "screens_get_screen",
-            "The editable JSON document of a screen, exactly as stored (base design plus `breakpoints` overrides), plus its current diagnostics. Edit with the other tools, or send a full revised document to screens_write_screen. On a large screen, read part of it: `depth` 2 first for an overview, then `node` for the layer you need. A partial document is marked `partial`, has only the overrides of the layers it shows, and cannot be written back.",
+            "The editable JSON document of a screen, exactly as stored (base design plus `breakpoints` overrides), plus its current diagnostics and, for text that is a reference such as `{strings.title}`, the source text of those `strings` by id. Edit with the other tools, or send a full revised document to screens_write_screen. On a large screen, read part of it: `depth` 2 first for an overview, then `node` for the layer you need. A partial document is marked `partial`, has only the overrides of the layers it shows, and cannot be written back.",
             json!({ "screen": screen, "node": part, "depth": depth }),
             &["screen"],
             true,
@@ -115,6 +117,13 @@ pub fn tools() -> Vec<Json> {
             "screens_tokens",
             "Every design token with its type and resolved value. Use token references like `{color.text.primary}` in documents. Values are those of each collection's default mode unless `modes` says otherwise; a token that modes change lists them in its own `modes`. Pass `field` (such as `radius`, `fill`, `layout.gap`) to get only the tokens meant for that field, most specific first: pick from those. Each token's `fields` lists where it is meant to go; using it elsewhere is the warning `token-scope`. Colors are given as hex; `inSrgb: false` marks one that hex can only come close to. Pass `details` for the exact color in other notations.",
             json!({ "modes": modes, "field": { "type": "string", "description": "A field such as `fill`, `stroke`, `style.color`, `radius`, `strokeWidth`, `layout.gap`, `layout.padding`, `width`, `style.fontSize`" }, "details": { "type": "boolean", "description": "Add each color in OKLCH, Display P3 and HSL, and each token's own `scopes`. Default false: these make the reply about four times longer." } }),
+            &[],
+            true,
+        ),
+        tool(
+            "screens_strings",
+            "Every string in the project's string files, which layers show as `{strings.id}`: its `id`, source `text` and `description`. With `locale`, also its `translation` and, when there is work left, `todo`: `untranslated`, or `stale` when the source text changed since. Call it before adding strings, to use an id again when it means the same thing, and before translating.",
+            json!({ "locale": { "type": "string", "description": "Language to list translations in, e.g. `de`. It needs no file yet" }, "todo": { "type": "boolean", "description": "Only strings with a `todo`. Needs `locale`. Default false" } }),
             &[],
             true,
         ),
@@ -158,7 +167,7 @@ pub fn tools() -> Vec<Json> {
         ),
         tool(
             "screens_set",
-            "Set one field of a node, e.g. `fill`, `text`, `width` (number, `hug` or `fill`), `layout.gap`, `layout.wrap` (true lets children flow onto new lines), `style.color`, `a11y.label`. Dotted paths set nested fields; null removes the field (at a breakpoint, null removes the override so the field is inherited again). With `breakpoint`, `childOrder` on a frame sets the order of its children from there up, as a list of their ids.",
+            "Set one field of a node, e.g. `fill`, `text`, `width` (number, `hug` or `fill`), `layout.gap`, `layout.wrap` (true lets children flow onto new lines), `style.color`, `a11y.label`. Dotted paths set nested fields; null removes the field (at a breakpoint, null removes the override so the field is inherited again). With `breakpoint`, `childOrder` on a frame sets the order of its children from there up, as a list of their ids. Text that is a string, such as `{strings.title}`, is not replaced with plain text: change its words with screens_set_strings.",
             json!({ "screen": screen, "node": node, "field": { "type": "string" }, "value": { "description": "Any JSON value, or null to remove" }, "breakpoint": bp_edit, "force": force }),
             &["screen", "node", "field", "value"],
             false,
@@ -313,6 +322,34 @@ pub fn tools() -> Vec<Json> {
                 "force": force
             }),
             &["screen", "node", "field", "token"],
+            false,
+        ),
+        tool(
+            "screens_set_strings",
+            "Add or change strings, or their translations, by id. This changes the text everywhere the string is used. Set the source text first, then translate it with `locale`; send a language's strings together, as each call is one undo step. A translation keeps the source text it was made from, so it is listed as `stale` when that changes. Keep placeholders such as `{name}` as they are.",
+            json!({
+                "strings": { "type": "object", "additionalProperties": { "type": ["string", "null"] }, "description": "Text by string id, e.g. {\"settings_title\": \"Settings\"}. Ids use letters, digits and `_`. null removes the string, and from the source language its translations too" },
+                "locale": { "type": "string", "description": "Language of the text, e.g. `de` or `pt-BR`. A new one gets a file. Omit for the source language" },
+                "descriptions": { "type": "object", "additionalProperties": { "type": "string" }, "description": "What each string is for, by id, to help translators. Source language only" },
+                "force": force
+            }),
+            &["strings"],
+            false,
+        ),
+        tool(
+            "screens_extract_strings",
+            "Turn plain text in a screen's layers into strings that can be translated: each text goes into the source language's string file and the layer refers to it. An id that already has exactly this text is used again. At a breakpoint, text the breakpoint overrides is what is turned; otherwise the base design's is. All of them are one undo step.",
+            json!({
+                "screen": screen,
+                "strings": { "type": "array", "minItems": 1, "items": { "type": "object", "properties": {
+                    "node": node,
+                    "field": { "type": "string", "description": "`text` (default), `a11y.label`, `a11y.hint`, or a text prop of an instance such as `props.label`" },
+                    "id": { "type": "string", "description": "Id for the string, after what it means, e.g. `settings_title`" }
+                }, "required": ["node", "id"], "additionalProperties": false } },
+                "breakpoint": { "type": "string", "description": "Breakpoint name from screens_project, for text that differs there" },
+                "force": force
+            }),
+            &["screen", "strings"],
             false,
         ),
         tool(
@@ -513,6 +550,7 @@ impl Server {
             "screens_get_component" => "component",
             "screens_component_usages" => "component_usages",
             "screens_tokens" => "tokens",
+            "screens_strings" => "strings",
             "screens_validate" => "validate",
             "screens_a11y" => "a11y",
             "screens_render" => "render",
@@ -540,6 +578,8 @@ impl Server {
             "screens_reply_comment" => "reply_comment",
             "screens_create_component" => "create_component",
             "screens_promote_to_token" => "promote_to_token",
+            "screens_set_strings" => "set_strings",
+            "screens_extract_strings" => "extract_strings",
             "screens_reorder_screen" => "reorder_screen",
             "screens_write_screen" => "write_screen",
             "screens_add_breakpoint" => "add_breakpoint",
@@ -550,6 +590,7 @@ impl Server {
             return error_result("arguments must be an object".into());
         };
         obj.insert("cmd".into(), json!(cmd));
+        obj.insert("keepStrings".into(), json!(true));
         let part = match cmd {
             "screen" | "document" => match Part::from_request(&args) {
                 Ok(part) => Some(part),
@@ -602,6 +643,15 @@ impl Server {
         {
             return error_result(e);
         }
+        if cmd == "document"
+            && let Some(source) = self.session.project.strings.source()
+        {
+            let mut used = serde_json::Map::new();
+            strings_in(&reply["document"], source, &mut used);
+            if !used.is_empty() {
+                reply["strings"] = Json::Object(used);
+            }
+        }
         if cmd == "screen" {
             trim_inspect(&mut reply);
         }
@@ -616,6 +666,18 @@ impl Server {
             "structuredContent": reply,
             "isError": false,
         })
+    }
+}
+
+/// Collects the source text of every string a document refers to.
+fn strings_in(doc: &Json, source: &StringFile, out: &mut serde_json::Map<String, Json>) {
+    match doc {
+        Json::String(text) => out.extend(
+            string_ids(text).filter_map(|id| Some((id.to_owned(), json!(source.texts.get(id)?)))),
+        ),
+        Json::Array(all) => all.iter().for_each(|v| strings_in(v, source, out)),
+        Json::Object(all) => all.values().for_each(|v| strings_in(v, source, out)),
+        _ => {}
     }
 }
 
