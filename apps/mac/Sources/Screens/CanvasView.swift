@@ -191,7 +191,7 @@ final class CanvasNSView: NSView {
             pixel_scale: Double(window?.backingScaleFactor ?? 2))
         let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         let pasteboard = model.canvasBackground(dark: dark)
-        if core.render(screen: screen, breakpoint: model.showAll ? "*" : model.breakpoint, modes: model.viewModes, device: device, queue: queue, texture: drawable.texture, view: view, pasteboard: pasteboard) {
+        if core.render(screen: screen, breakpoint: model.showAll ? "*" : model.breakpoint, modes: model.viewModes, locale: model.viewLocale, device: device, queue: queue, texture: drawable.texture, view: view, pasteboard: pasteboard) {
             let buffer = queue.makeCommandBuffer()!
             buffer.commit()
             buffer.waitUntilScheduled()
@@ -1127,6 +1127,7 @@ final class CanvasNSView: NSView {
             if entry.role == "heading", let level = entry.level {
                 el.setAccessibilityRoleDescription("heading level \(level)")
             }
+            el.language = entry.lang
             el.setAccessibilityLabel(entry.name.isEmpty ? "Unlabeled \(entry.role)" : entry.name)
             let outside = id.flatMap { model.outside.state(ofLayer: $0) }.map { "\($0.rawValue.capitalized) outside the app" }
             let help = [entry.hint, id.flatMap(model.nesting), outside].compactMap { $0 }
@@ -1189,6 +1190,22 @@ final class CanvasNSView: NSView {
 private final class LayerElement: NSAccessibilityElement {
     var press: (() -> Void)?
     var showMenu: (() -> Void)?
+    /// What language its label is in, when the canvas shows a chosen one.
+    var language: String?
+
+    /// `NSAccessibilityLanguageAttribute`, which Swift has no name for.
+    private static let languageAttribute = NSAccessibility.Attribute(rawValue: "AXLanguage")
+
+    // There is no newer way to give an element's language.
+    @available(macOS, deprecated: 10.10)
+    override func accessibilityAttributeNames() -> [NSAccessibility.Attribute] {
+        super.accessibilityAttributeNames() + (language == nil ? [] : [Self.languageAttribute])
+    }
+
+    @available(macOS, deprecated: 10.10)
+    override func accessibilityAttributeValue(_ attribute: NSAccessibility.Attribute) -> Any? {
+        attribute == Self.languageAttribute ? language : super.accessibilityAttributeValue(attribute)
+    }
 
     override func accessibilityPerformPress() -> Bool {
         press?()
