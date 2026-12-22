@@ -966,7 +966,7 @@ final class CanvasNSView: NSView {
               let text = model.sources[node.id]?["text"]?.string else { return }
         let id = node.id
         let editor = CanvasTextEditor(nodeID: id, text: text, name: node.displayName,
-                                      style: node.text, zoom: zoom)
+                                      style: node.text, fontFiles: model.fontFiles(for: node.text?.fontFamily), zoom: zoom)
         editor.onChange = { [weak model] draft in model?.preview("text", draft, on: id) }
         editor.onFinish = { [weak self, weak model] final in
             guard let self else { return }

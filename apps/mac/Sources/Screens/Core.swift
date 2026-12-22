@@ -373,6 +373,16 @@ struct TextInfo: Decodable {
     let wrap: Bool?
 }
 
+/// The font families that come with the project, from `fonts`.
+struct FontsReply: Decodable {
+    struct Family: Decodable {
+        let family: String
+        /// Paths of the files it is in.
+        let files: [String]
+    }
+    let fonts: [Family]
+}
+
 struct DocNode: Decodable {
     let id: String
     let kind: String

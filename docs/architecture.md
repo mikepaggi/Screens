@@ -93,6 +93,12 @@ shows vector paths past a screen's edges (`DisplayList::beyond_edges`); PNG and
 SVG output stops there. `SkiaRasterRenderer`
 also implements the core's `PathOps`, so boolean operations use Skia's geometry.
 
+`fonts.rs` loads the font files in the project's `assets/`, which come before
+installed ones. Measuring and drawing share them, through
+`SkiaRasterRenderer::for_project`, and the renderer tells the core which
+families are missing (`TextMeasurer::has_font`). A session lists the files again
+when it checks for outside changes.
+
 `export` renders a whole project for review and handoff (`screens export`, the
 MCP `screens_export` tool): each screen and breakpoint as PNG, an `index.json`,
 and optionally accessibility review copies drawn with the core's

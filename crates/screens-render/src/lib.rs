@@ -5,18 +5,24 @@
 //! Mac canvas will use Skia on Metal, and another backend (such as Vello) can
 //! be added later without touching the core.
 
+pub use fonts::ProjectFont;
+use fonts::ProjectFonts;
 use screens_core::Color;
 use screens_core::color::contrast_ratio;
 use screens_core::display::{DisplayList, DrawOp, PathStroke};
 use screens_core::model::{FillRule, StrokeCap, StrokeJoin, TextAlign};
 use screens_core::path::{Anchor, BooleanOp, PathData, PathOps, Point, Subpath};
 use screens_core::resolve::{Rect, ResolvedText, TextMeasurer};
+use skia_safe::font_arguments::{VariationPosition, variation_position::Coordinate};
 use skia_safe::font_style::{Slant, Weight, Width};
 use skia_safe::textlayout::{self, FontCollection, ParagraphBuilder, ParagraphStyle};
 use skia_safe::{
-    ClipOp, Color4f, Data, EncodedImageFormat, FontMgr, FontStyle, Image, Paint, PaintCap,
-    PaintJoin, PaintStyle, Path, PathBuilder, PathFillType, PathOp, PathVerb, RRect, surfaces,
+    ClipOp, Color4f, Data, EncodedImageFormat, FontArguments, FontMgr, FontStyle, Image, Paint,
+    PaintCap, PaintJoin, PaintStyle, Path, PathBuilder, PathFillType, PathOp, PathVerb, RRect,
+    surfaces,
 };
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::path::PathBuf;
 
 #[derive(Clone, Debug)]
@@ -53,8 +59,14 @@ pub trait Renderer {
 }
 
 /// CPU rendering through Skia, used by the CLI and in tests.
+///
+/// Text uses the fonts in the project's `assets/` folder first, then the ones
+/// installed on this computer.
 pub struct SkiaRasterRenderer {
     fonts: FontCollection,
+    project: ProjectFonts,
+    /// Which families are installed here, as asking the system is slow.
+    installed: RefCell<HashMap<String, bool>>,
 }
 
 impl Default for SkiaRasterRenderer {
@@ -64,10 +76,43 @@ impl Default for SkiaRasterRenderer {
 }
 
 impl SkiaRasterRenderer {
+    /// Uses only the fonts installed on this computer. To draw a project's
+    /// screens, use [`for_project`](Self::for_project).
     pub fn new() -> Self {
+        Self::with_fonts(Vec::new())
+    }
+
+    /// Uses the fonts of the project in the folder `root` too.
+    pub fn for_project(root: &std::path::Path) -> Self {
+        Self::with_fonts(fonts::font_files(root))
+    }
+
+    fn with_fonts(files: Vec<fonts::FontFile>) -> Self {
         let mut fonts = FontCollection::new();
         fonts.set_default_font_manager(FontMgr::new(), None);
-        SkiaRasterRenderer { fonts }
+        let (project, provider) = ProjectFonts::load(files);
+        fonts.set_asset_font_manager(Some(provider.into()));
+        SkiaRasterRenderer {
+            fonts,
+            project,
+            installed: RefCell::default(),
+        }
+    }
+
+    /// Loads the project's fonts again if a font file was added, changed or
+    /// removed. Returns whether one was.
+    pub fn refresh_fonts(&mut self, root: &std::path::Path) -> bool {
+        let files = fonts::font_files(root);
+        let changed = files != self.project.files;
+        if changed {
+            *self = Self::with_fonts(files);
+        }
+        changed
+    }
+
+    /// The font families that come with the project, by name.
+    pub fn project_fonts(&self) -> impl Iterator<Item = &ProjectFont> {
+        self.project.iter()
     }
 
     fn paragraph(&self, text: &ResolvedText, wide: bool) -> textlayout::Paragraph {
@@ -80,8 +125,18 @@ impl SkiaRasterRenderer {
         let mut style = textlayout::TextStyle::new();
         style.set_foreground_paint(&paint(ink(text.color, wide)));
         style.set_font_size(text.font_size as f32);
-        style.set_font_families(&[text.font_family.as_str()]);
+        let own = self.project.get(&text.font_family);
+        style.set_font_families(&[own.map_or(text.font_family.as_str(), |f| &f.family)]);
         let weight = Weight::from(text.font_weight.round() as i32);
+        // One variable file holds every weight, so it has to be told which.
+        if own.is_some_and(|f| f.variable) {
+            let at = [Coordinate {
+                axis: Coordinate::wght,
+                value: text.font_weight as f32,
+            }];
+            let position = VariationPosition { coordinates: &at };
+            style.set_font_arguments(&FontArguments::new().set_variation_design_position(position));
+        }
         style.set_font_style(FontStyle::new(weight, Width::NORMAL, Slant::Upright));
         style.set_height_override(true);
         style.set_height(text.line_height as f32);
@@ -329,6 +384,16 @@ impl TextMeasurer for SkiaRasterRenderer {
             }
         }
     }
+
+    fn has_font(&self, family: &str) -> bool {
+        if self.project.get(family).is_some() {
+            return true;
+        }
+        let mut installed = self.installed.borrow_mut();
+        *installed
+            .entry(family.to_owned())
+            .or_insert_with(|| FontMgr::new().match_family(family).count() > 0)
+    }
 }
 
 /// Combines shapes with Skia's path operations.
@@ -470,6 +535,7 @@ fn stroke_paint(s: &PathStroke, wide: bool) -> Paint {
 }
 
 pub mod export;
+mod fonts;
 
 #[cfg(all(target_os = "macos", feature = "metal"))]
 pub mod metal;

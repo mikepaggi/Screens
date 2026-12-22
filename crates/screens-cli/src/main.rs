@@ -535,7 +535,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             let project = open(cli)?;
             Ok(report(
                 cli,
-                &validate_project_with(&project, &SkiaRasterRenderer::new()),
+                &validate_project_with(&project, &SkiaRasterRenderer::for_project(&project.root)),
             ))
         }
         Command::A11y {
@@ -549,7 +549,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 screen,
                 breakpoint.as_deref(),
                 &modes_in(&project, modes)?,
-                &SkiaRasterRenderer::new(),
+                &SkiaRasterRenderer::for_project(&project.root),
             )?;
             let tree = accessibility_tree(&resolved);
             let diags = check_screen_in(&project, &resolved);
@@ -587,7 +587,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
         } => {
             let project = open(cli)?;
             let modes = modes_in(&project, modes)?;
-            let mut renderer = SkiaRasterRenderer::new();
+            let mut renderer = SkiaRasterRenderer::for_project(&project.root);
             let (resolved, diags) =
                 resolve_screen_in(&project, screen, breakpoint.as_deref(), &modes, &renderer)?;
             for d in &diags {
@@ -632,7 +632,11 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 breakpoints: !base_only,
                 a11y: *a11y,
             };
-            let report = export(&project, &mut SkiaRasterRenderer::new(), &opts)?;
+            let report = export(
+                &project,
+                &mut SkiaRasterRenderer::for_project(&project.root),
+                &opts,
+            )?;
             if cli.json {
                 print_json(&report);
             } else {
@@ -665,7 +669,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 screen,
                 breakpoint.as_deref(),
                 &modes_in(&project, modes)?,
-                &SkiaRasterRenderer::new(),
+                &SkiaRasterRenderer::for_project(&project.root),
             )?;
             print_json(&serde_json::json!({ "screen": resolved, "diagnostics": diags }));
             Ok(ExitCode::SUCCESS)

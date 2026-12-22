@@ -1014,6 +1014,31 @@ mod tests {
     }
 
     #[test]
+    fn project_fonts_load_while_the_project_is_open() {
+        let dir = starter_copy();
+        let h = open(dir.path());
+        let fonts = || call(h, serde_json::json!({ "cmd": "fonts" }))["fonts"].clone();
+        let poll = || call(h, serde_json::json!({ "cmd": "reload_if_changed" }));
+        assert_eq!(fonts(), serde_json::json!([]));
+        assert_eq!(poll()["changed"], false);
+
+        let file = dir.path().join("assets/fonts/ScreensTest.ttf");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        let font = include_bytes!("../../screens-render/tests/fixtures/ScreensTest.ttf");
+        std::fs::write(&file, font).unwrap();
+        // The canvas has to redraw, but there is no edit to undo.
+        let r = poll();
+        assert_eq!(r["changed"], true);
+        assert_eq!(r["outside"], serde_json::Value::Null);
+        assert_eq!(poll()["changed"], false);
+        assert_eq!(fonts()[0]["family"], "Screens Test");
+        let files = fonts()[0]["files"].as_array().unwrap().clone();
+        assert_eq!(files.len(), 1);
+        assert!(Path::new(files[0].as_str().unwrap()).ends_with("fonts/ScreensTest.ttf"));
+        unsafe { screens_close(h) };
+    }
+
+    #[test]
     fn canvas_background_is_a_project_setting() {
         let dir = starter_copy();
         let h = open(dir.path());
@@ -1980,7 +2005,10 @@ mod tests {
         assert_eq!(r["ok"], true, "{r}");
         // Tokens for text suit a path's paint too, as icons sit beside text.
         let r = call(h, json!({ "cmd": "screen", "screen": "home" }));
-        assert_eq!(r["diagnostics"], json!([]));
+        // Whether the starter's font is installed depends on the computer.
+        let mut found = r["diagnostics"].as_array().unwrap().clone();
+        found.retain(|d| d["code"] != "font-missing");
+        assert_eq!(found, Vec::<serde_json::Value>::new());
         let r = points("squiggle");
         let anchors = r["path"]["subpaths"][0]["anchors"].as_array().unwrap();
         assert!((2..12).contains(&anchors.len()), "{}", anchors.len());

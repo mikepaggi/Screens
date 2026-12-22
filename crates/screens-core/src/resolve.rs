@@ -195,6 +195,12 @@ pub const DEFAULT_FONT_SIZE: f64 = 16.0;
 pub trait TextMeasurer {
     /// Size of `text` laid out with no width limit, or wrapped at `max_width`.
     fn measure(&self, text: &ResolvedText, max_width: Option<f64>) -> (f64, f64);
+
+    /// Whether text in this font family is measured in it, and not in another
+    /// one standing in for it. One that uses no fonts can't tell, and says yes.
+    fn has_font(&self, _family: &str) -> bool {
+        true
+    }
 }
 
 /// Approximates glyphs as 0.55em wide. Deterministic, needs no fonts.
