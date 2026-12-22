@@ -12,7 +12,7 @@ run it in place with `cargo run -p screens-cli -- <command>`.
 | Option | Meaning |
 | --- | --- |
 | `-C, --project <dir>` | Project folder. Default: the current folder. |
-| `--json` | Print machine-readable JSON instead of text. Errors print as `{"error": "..."}`. |
+| `--json` | Print machine-readable JSON instead of text. Errors print as `{"error": "..."}`. Indented in a terminal, and on one line when piped or written to a file, which costs agents fewer tokens; pipe it to `jq` to indent it. |
 | `-h, --help` | Help for any command. |
 | `-V, --version` | Version. |
 
