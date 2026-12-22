@@ -44,7 +44,7 @@ Agents that cannot use MCP can call the same operations through the CLI with
 | `screens_get_screen` | `screen`, `node`?, `depth`? | The stored JSON of a screen, or [part of it](#reading-part-of-a-screen), plus its current diagnostics. |
 | `screens_inspect_screen` | `screen`, `node`?, `depth`?, `breakpoint`?, `modes`? | The screen, or [part of it](#reading-part-of-a-screen), resolved: absolute frames after auto layout, token values, expanded instances. See [Inspect replies](#inspect-replies). |
 | `screens_get_component` | `component` | A component's full document. |
-| `screens_tokens` | `modes`?, `field`? | Every token with its resolved value, the `fields` it is meant for, and the modes that change it. With `field`, only the tokens meant for that field. |
+| `screens_tokens` | `modes`?, `field`?, `details`? | Every token with its resolved value, the `fields` it is meant for (empty when it is not for direct use), and the modes that change it. With `field`, only the tokens meant for that field. Colors are hex, with `inSrgb: false` when that is only the nearest color. With `details`, also each color in OKLCH, Display P3 and HSL, and the token's `scopes`. |
 | `screens_validate` | none | Whole-project check: format, tokens, components, code links, accessibility. |
 | `screens_a11y` | `screen`, `breakpoint`?, `modes`? | What VoiceOver announces, in order, and accessibility problems. |
 | `screens_render` | `screen`, `breakpoint`?, `modes`?, `scale`? (0.25 to 3, default 1) | The screen as a PNG image. |
