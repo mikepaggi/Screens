@@ -41,8 +41,8 @@ Agents that cannot use MCP can call the same operations through the CLI with
 | --- | --- | --- |
 | `screens_project` | none | Breakpoints, token collections and their modes, screens (and the breakpoints each uses), components (typed props, code bindings). Start here. |
 | `screens_selection` | none | What is open in the Screens app: the screen, the breakpoint and the selected layers, each with its frame after auto layout (in the design's default modes, whatever modes the app shows), its parent and its stored JSON at that breakpoint. `running: false` when the app has no window on the project. See [The app's selection](#the-apps-selection). |
-| `screens_get_screen` | `screen` | The stored JSON of a screen plus its current diagnostics. |
-| `screens_inspect_screen` | `screen`, `breakpoint`?, `modes`? | The screen resolved: absolute frames after auto layout, token values, expanded instances. See [Inspect replies](#inspect-replies). |
+| `screens_get_screen` | `screen`, `node`?, `depth`? | The stored JSON of a screen, or [part of it](#reading-part-of-a-screen), plus its current diagnostics. |
+| `screens_inspect_screen` | `screen`, `node`?, `depth`?, `breakpoint`?, `modes`? | The screen, or [part of it](#reading-part-of-a-screen), resolved: absolute frames after auto layout, token values, expanded instances. See [Inspect replies](#inspect-replies). |
 | `screens_get_component` | `component` | A component's full document. |
 | `screens_tokens` | `modes`?, `field`? | Every token with its resolved value, the `fields` it is meant for, and the modes that change it. With `field`, only the tokens meant for that field. |
 | `screens_validate` | none | Whole-project check: format, tokens, components, code links, accessibility. |
@@ -111,6 +111,21 @@ replies are the longest:
 only when it has some. `diagnostics` is always there. The `screen` command the
 Mac app uses still returns all of this, and `screens inspect` still prints every
 layer field.
+
+## Reading part of a screen
+
+A large screen can be longer than a client passes on. `screens_get_screen` and
+`screens_inspect_screen` return part of one with:
+
+- `node`: only this layer and what is inside it, with the comments and
+  diagnostics about them. Frames stay in screen coordinates.
+- `depth`: only this many levels of layers, below `node` or below the screen. A
+  layer whose children are left out has `childCount` instead of `children`.
+
+A screen or document with something left out is marked `"partial": true`. Its
+breakpoints have only the overrides of the layers it shows. It can't be written
+back: `screens_write_screen` refuses it, also with `force`, because that would
+delete the other layers. Change single layers instead.
 
 ## The app's selection
 

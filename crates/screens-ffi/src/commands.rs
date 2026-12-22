@@ -12,6 +12,7 @@ use screens_core::git::{
     Change as FileDiff, GitError, MergeMethod, NewPull, Pulls, Repo, Resolution, Verdict,
 };
 use screens_core::model::{Modes, Node, Screen, Severity};
+use screens_core::part;
 use screens_core::path::{BooleanOp, PathData, PathEdit, Point, Subpath};
 use screens_core::project::Project;
 use screens_core::resolve::{ResolvedNode, ResolvedScreen, resolve_screen_in};
@@ -1394,6 +1395,10 @@ impl Session {
                 })
             }
             "write_screen" => {
+                // Saving it would delete the layers that were left out.
+                if req["document"].get(part::PARTIAL).is_some() {
+                    return Err("this document has only part of the screen, so writing it would delete the rest: read the whole screen, or change single layers instead".into());
+                }
                 let doc: Screen =
                     serde_json::from_value(req.get("document").cloned().unwrap_or(Json::Null))
                         .map_err(|e| format!("invalid screen document: {e}"))?;

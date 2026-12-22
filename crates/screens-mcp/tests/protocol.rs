@@ -162,6 +162,89 @@ fn inspect_leaves_out_repeats_and_defaults() {
     assert!(md.get("readingOrder").is_none());
 }
 
+/// Large screens are too long to read whole, so agents can read a layer or a
+/// few levels, and cannot write what they read back over the whole screen.
+#[test]
+fn screens_can_be_read_in_part() {
+    let (_tmp, dir) = starter();
+    let mut s = Server::open(&dir).unwrap();
+    let mut read = |tool: &str, args: Json| {
+        let r = call(&mut s, tool, args);
+        assert_eq!(r["isError"], false, "{r}");
+        r["structuredContent"].clone()
+    };
+    let inspect = "screens_inspect_screen";
+    let whole = read(inspect, json!({ "screen": "home" }));
+    let card = &whole["screen"]["children"][0]["children"][0]["children"][1]["children"][2];
+    assert_eq!(card["id"], "card");
+
+    // A layer is where it is on the screen, as in the whole reply.
+    let r = read(inspect, json!({ "screen": "home", "node": "card" }));
+    assert_eq!(r["screen"]["children"], json!([card]));
+    assert_eq!(r["screen"]["partial"], true);
+    assert_eq!(r["screen"]["width"], 390.0);
+
+    let r = read(inspect, json!({ "screen": "home", "depth": 2 }));
+    let intro = &r["screen"]["children"][0]["children"][0];
+    assert_eq!(intro["childCount"], 2);
+    assert!(intro.get("children").is_none());
+
+    // At a breakpoint the document is cut too. A layer inside an instance is
+    // stored in the component, so the document has the instance.
+    let r = read(
+        inspect,
+        json!({ "screen": "home", "node": "sign-in/label", "breakpoint": "md" }),
+    );
+    assert_eq!(r["screen"]["children"][0]["id"], "sign-in/label");
+    assert_eq!(r["document"]["children"][0]["id"], "sign-in");
+    assert_eq!(r["breakpoint"]["name"], "md");
+
+    let r = read(
+        "screens_get_screen",
+        json!({ "screen": "home", "node": "intro", "depth": 0 }),
+    );
+    let part = r["document"].clone();
+    assert_eq!(part["children"][0]["childCount"], 2);
+    assert_eq!(
+        part["breakpoints"]["md"]["overrides"],
+        json!({ "intro": { "width": 480 } })
+    );
+
+    let file = dir.join("screens/home.json");
+    let before = std::fs::read(&file).unwrap();
+    for force in [false, true] {
+        let r = call(
+            &mut s,
+            "screens_write_screen",
+            json!({ "document": part, "force": force }),
+        );
+        assert_eq!(r["isError"], true);
+        let said = r["content"][0]["text"].as_str().unwrap();
+        assert!(said.contains("only part of the screen"), "{said}");
+    }
+    // Nor can a layer whose children were left out be added again.
+    let layer = part["children"][0].clone();
+    let r = call(
+        &mut s,
+        "screens_add_node",
+        json!({ "screen": "settings", "node": layer }),
+    );
+    assert_eq!(r["isError"], true);
+    assert_eq!(std::fs::read(&file).unwrap(), before);
+
+    for bad in [json!({ "node": "nope" }), json!({ "depth": -1 })] {
+        let mut args = bad.clone();
+        args["screen"] = json!("home");
+        for tool in [inspect, "screens_get_screen"] {
+            assert_eq!(
+                call(&mut s, tool, args.clone())["isError"],
+                true,
+                "{tool} {bad}"
+            );
+        }
+    }
+}
+
 #[test]
 fn tokens_for_a_field() {
     let (_tmp, dir) = starter();

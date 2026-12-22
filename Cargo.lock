@@ -702,6 +702,7 @@ dependencies = [
 name = "screens-mcp"
 version = "0.1.0"
 dependencies = [
+ "screens-core",
  "screens-ffi",
  "serde_json",
  "tempfile",
