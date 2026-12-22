@@ -337,7 +337,7 @@ struct ComponentView: View {
 
     @ViewBuilder private func picture(scale: CGFloat) -> some View {
         if let problem {
-            ContentUnavailableView("Can’t show this", systemImage: "exclamationmark.triangle", description: Text(problem))
+            SizedUnavailableView("Can’t show this", systemImage: "exclamationmark.triangle", text: problem)
         } else if let preview, let image {
             Image(nsImage: image)
                 .resizable()

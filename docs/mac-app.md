@@ -5,11 +5,13 @@ The app needs macOS 26 or newer. To build and open it, see
 follows Reduce Transparency, Increase Contrast and Reduce Motion.
 
 - Text size: Settings > Appearance makes the text and controls in the sidebar,
-  the inspector, a component's uses, popovers, small sheets and Settings larger, up to twice the
-  size. The bars over the canvas grow up to one and a half times. Designs keep
-  their size. It is a setting of the app because macOS shares its own Text Size
-  only with the apps listed in System Settings. The comparison, conflict and
-  pull request sheets, menus and the window's title bar don't follow it yet.
+  the inspector, a component's uses, popovers, sheets and Settings larger, up to
+  twice the size.
+  The bars over the canvas grow up to one and a half times. Designs keep their
+  size. In large text the comparison and pull request sheets put some choices
+  in one menu, to leave room for the designs. It is a setting of the app because
+  macOS shares its own Text Size only with the apps listed in System Settings.
+  Menus, alerts and the window's title bar don't follow it.
 
 - Tools: Select (V), Frame (F), Pen (P), Pencil (Shift-P), Text (T) and Comment (C), as icons in the
   tool bar; point at one for its name and shortcut. Components are in Layer >

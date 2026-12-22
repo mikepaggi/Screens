@@ -83,6 +83,7 @@ extension UITests {
         await press(.left)
         check("← keeps yours", chosen, is: ["Yours", "-", "-"])
         await screenshots("conflicts")
+        await largeText("conflicts")
         await press(.down)
         await press(.right)
         check("↓ then → keeps theirs for the next one", chosen, is: ["Yours", "Theirs", "-"])
