@@ -50,6 +50,10 @@ follows Reduce Transparency, Increase Contrast and Reduce Motion.
   and Cmd-[) leaves narrower layouts as they were. Control-Cmd-[ and ] step narrower and wider.
   Show All (Option-Cmd-B) lays the base design and every breakpoint side by
   side; click a frame to edit it.
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="images/app-breakpoints-dark.webp">
+    <img src="images/app-breakpoints-light.webp" alt="Show All on the Home screen: the base design at 390 points, md from 768 and lg from 1024 side by side. The two buttons are stacked in the base design and sit in a row in the wider ones.">
+  </picture>
 - Text: under Type in the inspector, Font, Weight and Italic change one part of a
   text layer's typography token and leave the rest. Font lists the project's
   font tokens, then the fonts in its `assets/` folder, then the ones on this
@@ -63,6 +67,10 @@ follows Reduce Transparency, Increase Contrast and Reduce Motion.
   own. Modes in the inspector sets the one a frame or instance always uses, and
   saves it. Problems that only show up in one
   mode are listed with its name.
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="images/app-inspector-dark.webp">
+    <img src="images/app-inspector-light.webp" alt="The What’s new card selected on the canvas, with handles for its padding and gap. The inspector’s Design tab shows its size, a fill and corner radius set to design tokens, its modes, and its auto layout.">
+  </picture>
 - Click to select, drag to move, scroll or hold Space and drag to pan, pinch or
   Cmd-scroll to zoom.
   Dropping a layer over an auto layout frame puts it into the frame's flow, where
@@ -75,6 +83,10 @@ follows Reduce Transparency, Increase Contrast and Reduce Motion.
   nudge by 1pt (Shift: 10pt), Escape deselects, Cmd-0 fits the screen,
   Option-Cmd-I shows or hides the inspector, and Option-Cmd-C opens its
   Checks tab, whose label shows how many errors and warnings there are.
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="images/app-checks-dark.webp">
+    <img src="images/app-checks-light.webp" alt="The Checks tab with 5 problems on the Home screen: a warning for a token not meant for text, and errors for a fill that is not a token and for three texts with too little contrast, two of them only in dark mode.">
+  </picture>
 - VoiceOver reads the canvas layers in the screen's reading order with their
   roles and names, then how deep each is and the frame it is in. Increase
   Contrast thickens the selection outline and the lines that show nesting.
