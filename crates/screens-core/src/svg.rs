@@ -4,7 +4,8 @@
 use crate::color::Color;
 use crate::display::{DisplayList, DrawOp, PathStroke, display_list, layer_display_list};
 use crate::model::{
-    A11y, ColorValue, FillRule, Node, NodeType, NumValue, Role, StrokeCap, StrokeJoin, TextAlign,
+    A11y, ColorValue, FillRule, FontStyle, Node, NodeType, NumValue, Role, StrokeCap, StrokeJoin,
+    TextAlign,
 };
 use crate::path::{PathData, round2};
 use crate::resolve::{Rect, ResolvedNode, ResolvedScreen, ResolvedText, TextMeasurer};
@@ -453,10 +454,14 @@ impl Writer<'_> {
         let x = round2(x - self.page.x);
         let line_height = t.font_size * t.line_height;
         let mut s = format!(
-            "<text font-family=\"{}\" font-size=\"{}\" font-weight=\"{}\" text-anchor=\"{anchor}\"{}>",
+            "<text font-family=\"{}\" font-size=\"{}\" font-weight=\"{}\"{} text-anchor=\"{anchor}\"{}>",
             escape(&t.font_family),
             round2(t.font_size),
             t.font_weight.round(),
+            match t.font_style {
+                FontStyle::Normal => "",
+                FontStyle::Italic => " font-style=\"italic\"",
+            },
             paint("fill", t.color)
         );
         for (i, line) in wrapped(t, rect.w, self.measurer).iter().enumerate() {

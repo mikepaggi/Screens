@@ -76,6 +76,7 @@ pub struct ResolvedText {
     pub font_family: String,
     pub font_size: f64,
     pub font_weight: f64,
+    pub font_style: FontStyle,
     /// Multiplier of the font size.
     pub line_height: f64,
     pub color: Color,
@@ -1160,6 +1161,7 @@ fn resolve_text(ctx: &mut Ctx, node: &Node, id: &str) -> ResolvedText {
         font_family,
         font_size,
         font_weight,
+        font_style: style.font_style.unwrap_or_default(),
         line_height,
         color,
         align: style.align.unwrap_or_default(),

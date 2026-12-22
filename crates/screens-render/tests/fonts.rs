@@ -1,7 +1,8 @@
 //! Fonts that come with a project. The test fonts are made by
-//! `fixtures/make_fonts.py`: every character is a box 1em wide, or 0.5em to
-//! 1em by weight in the variable one.
+//! `fixtures/make_fonts.py`: every character is a box 1em wide, 0.75em in
+//! italic, or 0.5em to 1em by weight in the variable one.
 
+use screens_core::model::FontStyle;
 use screens_core::project::Project;
 use screens_core::resolve::{ResolvedText, TextMeasurer};
 use screens_core::validate::validate_project_with;
@@ -9,6 +10,7 @@ use screens_render::SkiaRasterRenderer;
 use std::path::Path;
 
 const STATIC: &[u8] = include_bytes!("fixtures/ScreensTest.ttf");
+const ITALIC: &[u8] = include_bytes!("fixtures/ScreensTest-Italic.ttf");
 const VARIABLE: &[u8] = include_bytes!("fixtures/ScreensTestVariable.ttf");
 
 fn text(family: &str, weight: f64) -> ResolvedText {
@@ -17,6 +19,7 @@ fn text(family: &str, weight: f64) -> ResolvedText {
         font_family: family.into(),
         font_size: 20.0,
         font_weight: weight,
+        font_style: FontStyle::Normal,
         line_height: 1.0,
         color: screens_core::Color::BLACK,
         align: Default::default(),
@@ -54,6 +57,41 @@ fn a_variable_font_is_set_to_the_texts_weight() {
     assert_eq!(width(&r, "Screens Test Variable", 400.0), 40.0);
     assert_eq!(width(&r, "Screens Test Variable", 650.0), 60.0);
     assert_eq!(width(&r, "Screens Test Variable", 900.0), 80.0);
+}
+
+#[test]
+fn italic_text_uses_the_italic_when_there_is_one() {
+    let dir = tempfile::tempdir().unwrap();
+    add(dir.path(), "ScreensTest.ttf", STATIC);
+    let mut r = SkiaRasterRenderer::for_project(dir.path());
+    let italic = ResolvedText {
+        font_style: FontStyle::Italic,
+        ..text("Screens Test", 400.0)
+    };
+    assert_eq!(r.measure(&italic, None).0, 80.0);
+    assert!(!r.font_styles("Screens Test").unwrap().italic);
+    add(dir.path(), "ScreensTest-Italic.ttf", ITALIC);
+    r.refresh_fonts(dir.path());
+    assert_eq!(r.measure(&italic, None).0, 60.0);
+    assert_eq!(width(&r, "Screens Test", 400.0), 80.0);
+    assert!(r.font_styles("Screens Test").unwrap().italic);
+}
+
+#[test]
+fn a_familys_weights_are_listed() {
+    let dir = tempfile::tempdir().unwrap();
+    add(dir.path(), "ScreensTest.ttf", STATIC);
+    add(dir.path(), "ScreensTestVariable.ttf", VARIABLE);
+    let r = SkiaRasterRenderer::for_project(dir.path());
+    let weights = |family: &str| Vec::from_iter(r.font_styles(family).unwrap().weights);
+    assert_eq!(weights("screens test"), [400]);
+    let variable = weights("Screens Test Variable");
+    assert_eq!(variable, [400, 500, 600, 700, 800, 900]);
+    assert_eq!(r.font_styles("No Such Font"), None);
+    // The project's own fonts are not listed as installed ones.
+    let installed = r.installed_families();
+    assert!(!installed.iter().any(|f| f.starts_with("Screens Test")));
+    assert!(!installed.iter().any(|f| f.starts_with('.')));
 }
 
 #[test]

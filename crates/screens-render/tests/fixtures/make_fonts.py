@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Writes the two test fonts next to this file. Needs only Python.
+"""Writes the test fonts next to this file. Needs only Python.
 
 Every printable ASCII character is the same box, so text widths are easy to
-work out. "Screens Test" is 1em wide per character. "Screens Test Variable" has
+work out. "Screens Test" is 1em wide per character, and 0.75em in italic. "Screens Test Variable" has
 a weight axis from 400 to 900, and goes from 0.5em wide to 1em along it.
 """
 import struct
@@ -36,25 +36,26 @@ def cmap_table():
     return struct.pack(">4HI", 0, 1, 3, 1, 12) + sub
 
 
-def font(family, advance, variable):
+def font(family, advance, variable=False, italic=False):
     right = advance - 100
     box = struct.pack(">5h", 1, 100, 0, right, 700)
     box += struct.pack(">2H", 3, 0) + bytes([1] * 4)
     box += struct.pack(">4h", 100, 0, right - 100, 0) + struct.pack(">4h", 0, 700, 0, -700)
     box = pad(box)
-    ps = family.replace(" ", "")
-    names = {1: family, 2: "Regular", 3: ps, 4: family, 5: "Version 1.0", 6: ps}
+    style = "Italic" if italic else "Regular"
+    ps = family.replace(" ", "") + ("-Italic" if italic else "")
+    names = {1: family, 2: style, 3: ps, 4: f"{family} Italic" if italic else family, 5: "Version 1.0", 6: ps}
     tables = {
         "head": struct.pack(
             ">HHIIIHHQQ4h2H3h", 1, 0, 0x10000, 0, 0x5F0F3CF5, 3, UPM, 0, 0,
-            100, 0, right, 700, 0, 8, 2, 0, 0),
+            100, 0, right, 700, 2 if italic else 0, 8, 2, 0, 0),
         "hhea": struct.pack(
             ">HH3hH11hH", 1, 0, 800, -200, 0, advance, 100, 100, right,
             1, 0, 0, 0, 0, 0, 0, 0, 2),
         "maxp": struct.pack(">I14H", 0x10000, 2, 4, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0),
         "OS/2": struct.pack(
             ">Hh3H11h10x4I4s3H3h2H2I2h3H", 4, advance, 400, 5, 0,
-            *[0] * 11, 1, 0, 0, 0, b"TEST", 0x40, FIRST, LAST,
+            *[0] * 11, 1, 0, 0, 0, b"TEST", 0x01 if italic else 0x40, FIRST, LAST,
             800, -200, 0, 800, 200, 1, 0, 500, 700, 0, FIRST, 0),
         "hmtx": struct.pack(">HhHh", advance, 0, advance, 100),
         "cmap": cmap_table(),
@@ -94,5 +95,6 @@ def font(family, advance, variable):
 
 
 here = Path(__file__).parent
-(here / "ScreensTest.ttf").write_bytes(font("Screens Test", 1000, False))
-(here / "ScreensTestVariable.ttf").write_bytes(font("Screens Test Variable", 500, True))
+(here / "ScreensTest.ttf").write_bytes(font("Screens Test", 1000))
+(here / "ScreensTest-Italic.ttf").write_bytes(font("Screens Test", 750, italic=True))
+(here / "ScreensTestVariable.ttf").write_bytes(font("Screens Test Variable", 500, variable=True))

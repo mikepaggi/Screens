@@ -153,6 +153,9 @@ final class DocumentModel: ObservableObject {
     @Published private(set) var refusal: Refusal?
     var errorTitle = ""
     @Published private(set) var tokens: [TokenInfo] = []
+    @Published private(set) var fonts = FontsReply(fonts: [], installed: [])
+    /// What each family asked about so far comes in.
+    private var fontStyles: [String: FontStylesReply.Styles?] = [:]
     @Published var inspectorTab = InspectorTab.design
     @Published var tool = Tool.select {
         didSet {
@@ -363,6 +366,7 @@ final class DocumentModel: ObservableObject {
                 Task { @MainActor in self?.showViewModes() }
             }
             loadTokens()
+            loadFonts()
             outside.reset()
             gitScreens = []
             comparing = nil
@@ -493,6 +497,7 @@ final class DocumentModel: ObservableObject {
         guard let core else { return }
         project = try? core.call(["cmd": "project"], as: ProjectInfo.self)
         loadTokens()
+        loadFonts()
         if let id = screenID, project?.screens.contains(where: { $0.id == id }) != true {
             screenID = project?.screens.first?.id
         }
@@ -504,10 +509,24 @@ final class DocumentModel: ObservableObject {
         reload()
     }
 
+    /// Reads which fonts there are, when a project opens or its files change.
+    private func loadFonts() {
+        fontStyles = [:]
+        fonts = (try? core?.call(["cmd": "fonts"], as: FontsReply.self)) ?? FontsReply(fonts: [], installed: [])
+    }
+
+    /// The weights and styles a font family comes in; nil when it is missing.
+    func fontStyles(of family: String) -> FontStylesReply.Styles? {
+        if let known = fontStyles[family] { return known }
+        let reply = try? core?.call(["cmd": "font_styles", "family": family], as: FontStylesReply.self)
+        fontStyles[family] = .some(reply?.styles)
+        return reply?.styles
+    }
+
     /// The project's own files for a font family; empty when it has none.
     func fontFiles(for family: String?) -> [URL] {
-        guard let core, let family, let reply = try? core.call(["cmd": "fonts"], as: FontsReply.self) else { return [] }
-        let own = reply.fonts.first { $0.family.caseInsensitiveCompare(family) == .orderedSame }
+        guard let family else { return [] }
+        let own = fonts.fonts.first { $0.family.caseInsensitiveCompare(family) == .orderedSame }
         return (own?.files ?? []).map { URL(fileURLWithPath: $0) }
     }
 

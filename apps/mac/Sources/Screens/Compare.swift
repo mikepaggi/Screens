@@ -84,6 +84,7 @@ struct FieldChange: Decodable, Hashable {
         case "style.fontFamily": "Font"
         case "style.fontSize": "Font size"
         case "style.fontWeight": "Font weight"
+        case "style.fontStyle": "Font style"
         case "style.lineHeight": "Line height"
         case "style.color": "Text color"
         case "style.align": "Text alignment"

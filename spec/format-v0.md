@@ -403,8 +403,10 @@ Every node is one flat object. `type` decides which fields apply.
 | `a11y` | all | Accessibility semantics (below) |
 
 Text `style`: `typography` (a typography token), then optional overrides
-`fontFamily`, `fontSize`, `fontWeight`, `lineHeight` (multiplier), `color`,
-`align` (`start`, `center`, `end`).
+`fontFamily`, `fontSize`, `fontWeight`, `fontStyle` (`normal`, `italic`),
+`lineHeight` (multiplier), `color`, `align` (`start`, `center`, `end`). DTCG
+typography tokens have no italic, so `fontStyle` is always set on the layer. A
+family with no italic has its letters slanted instead.
 
 ### Paths
 

@@ -1035,6 +1035,18 @@ mod tests {
         let files = fonts()[0]["files"].as_array().unwrap().clone();
         assert_eq!(files.len(), 1);
         assert!(Path::new(files[0].as_str().unwrap()).ends_with("fonts/ScreensTest.ttf"));
+
+        let styles = |family: &str| {
+            call(
+                h,
+                serde_json::json!({ "cmd": "font_styles", "family": family }),
+            )
+        };
+        assert_eq!(
+            styles("Screens Test")["styles"],
+            serde_json::json!({ "weights": [400], "italic": false })
+        );
+        assert_eq!(styles("No Such Font")["styles"], serde_json::Value::Null);
         unsafe { screens_close(h) };
     }
 

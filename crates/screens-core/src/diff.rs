@@ -343,6 +343,11 @@ fn look(b: &ResolvedNode, a: &ResolvedNode, out: &mut Fields, image: &dyn Fn(&st
         out.text("style.fontFamily", &b.font_family, &a.font_family);
         out.number("style.fontSize", Some(b.font_size), Some(a.font_size));
         out.number("style.fontWeight", Some(b.font_weight), Some(a.font_weight));
+        out.text(
+            "style.fontStyle",
+            &word(&b.font_style),
+            &word(&a.font_style),
+        );
         out.number("style.lineHeight", Some(b.line_height), Some(a.line_height));
         out.color("style.color", Some(b.color), Some(a.color));
         out.text("style.align", &word(&b.align), &word(&a.align));
