@@ -69,11 +69,13 @@ extension DocumentModel {
 struct LanguagePicker: View {
     @ObservedObject var model: DocumentModel
 
+    private var source: String { "\(model.sourceLanguage) (Source)" }
+
     var body: some View {
-        Picker("Language", selection: Binding(
+        SizedPicker("Language", selection: Binding(
             get: { model.viewLocale ?? "" },
-            set: { model.setViewLocale($0.isEmpty ? nil : $0) })) {
-            Text("\(model.sourceLanguage) (Source)").tag("")
+            set: { model.setViewLocale($0.isEmpty ? nil : $0) }), value: model.viewLocale.map(languageName) ?? source) {
+            Text(source).tag("")
             Divider()
             ForEach(model.locales.filter { !$0.source }) { l in
                 Text(languageName(l.locale)).tag(l.locale)
@@ -103,6 +105,6 @@ struct LanguageRow: View {
     }
 
     private func note(_ text: String) -> some View {
-        Text(text).font(.caption).foregroundStyle(.secondary)
+        Text(text).font(.ui(.caption1)).foregroundStyle(.secondary)
     }
 }

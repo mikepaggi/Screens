@@ -6,7 +6,9 @@ extension UITests {
     /// The canvas's layers as VoiceOver reads them, with their language.
     private var layers: [String] {
         let names = Set(model.reply?.readingOrder.map(\.name) ?? [])
-        return (window?.all ?? []).filter { ["StaticText", "Heading"].contains($0.role) && names.contains($0.name) }.map { e in
+        // Only the canvas: a row in the sidebar can have a layer's name.
+        let canvas = window?.all.first { $0.role == "LayoutArea" }
+        return (canvas?.all ?? []).filter { ["StaticText", "Heading"].contains($0.role) && names.contains($0.name) }.map { e in
             e.name + (e.language.map { " [\($0)]" } ?? "")
         }
     }
@@ -43,7 +45,8 @@ extension UITests {
         check("the canvas is German, and says what isn’t", Array(layers.prefix(2)), are: [
             "Willkommen zurück [de]", "Sign in to pick up where you left off. [en]",
         ])
-        check("the window says which language", NSApp.mainWindow?.subtitle ?? "", is: "Home, German")
+        await wait("the window's subtitle") { mainWindow?.subtitle == "Home, German" }
+        check("the window says which language", mainWindow?.subtitle ?? "", is: "Home, German")
         await screenshots("language-german")
         if let window { save(window.outline(), as: "language-window.txt") }
 

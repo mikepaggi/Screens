@@ -357,6 +357,47 @@ struct ConflictSheet: View {
     }
 }
 
+/// Yours or Theirs. Not a segmented control: on a selected row that is blue on
+/// blue, and with Increase Contrast the chosen side all but disappears. Here it
+/// is black on white there, and the reverse of the text color elsewhere, so it
+/// shows by how light it is and not by its color.
+private struct SidePicker: View {
+    let title: String
+    @Binding var choice: ConflictSide?
+    /// Whether it is on the selected row, which is a dark or a strong color.
+    let onSelection: Bool
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(ConflictSide.allCases, id: \.self) { side in
+                let chosen = choice == side
+                Button { choice = side } label: {
+                    Text(side.title)
+                        .font(.subheadline.weight(chosen ? .semibold : .regular))
+                        .foregroundStyle(!chosen ? AnyShapeStyle(.primary) : AnyShapeStyle(onSelection ? .black : Color(nsColor: .textBackgroundColor)))
+                        .padding(.horizontal, 12)
+                        .frame(height: 20)
+                        .background(!chosen ? .clear : onSelection ? .white : Color(nsColor: .labelColor), in: .rect(cornerRadius: 5))
+                        .contentShape(.rect)
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .background(.primary.opacity(0.1), in: .rect(cornerRadius: 5))
+        .overlay { RoundedRectangle(cornerRadius: 5).strokeBorder(.primary.opacity(contrast == .increased ? 0.8 : 0), lineWidth: 1) }
+        // The list's arrow keys choose, so Tab goes past it.
+        .focusable(false)
+        .accessibilityRepresentation {
+            Picker(title, selection: $choice) {
+                ForEach(ConflictSide.allCases, id: \.self) { Text($0.title).tag(ConflictSide?.some($0)) }
+            }
+            .pickerStyle(.radioGroup)
+            .labelsHidden()
+        }
+    }
+}
+
 /// One conflict: what it is, both values, and the choice.
 private struct ConflictRow: View {
     let clash: GitConflicts.Clash
@@ -389,15 +430,7 @@ private struct ConflictRow: View {
             .accessibilityAddTraits(.isStaticText)
             .accessibilityLabel(title)
             .accessibilityValue(spoken)
-            Picker("Version of \(title) to keep", selection: $choice) {
-                ForEach(ConflictSide.allCases, id: \.self) { Text($0.title).tag(ConflictSide?.some($0)) }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .controlSize(.small)
-            // Tab gets stuck on a segmented control in a list row. The list's
-            // arrow keys choose instead.
-            .focusable(false)
+            SidePicker(title: "Version of \(title) to keep", choice: $choice, onSelection: selected)
         }
         .padding(.vertical, 4)
         .help(clash.node ?? clash.title)

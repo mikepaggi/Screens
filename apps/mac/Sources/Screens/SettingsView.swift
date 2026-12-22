@@ -83,7 +83,7 @@ struct SettingsView: View {
             Tab("Appearance", systemImage: "circle.lefthalf.filled") { AppearanceSettings() }
             Tab("Canvas", systemImage: "square.dashed") { CanvasSettings() }
         }
-        .frame(width: 460)
+        .frame(width: TextSize.panel(460, growth: 0.6))
     }
 }
 
@@ -94,7 +94,7 @@ private struct GeneralSettings: View {
     var body: some View {
         Form {
             Section {
-                Picker("When Screens opens", selection: $reopenLast) {
+                SizedPicker("When Screens opens", selection: $reopenLast, value: reopenLast ? "Reopen the last project" : "Ask for a project") {
                     Text("Reopen the last project").tag(true)
                     Text("Ask for a project").tag(false)
                 }
@@ -105,7 +105,7 @@ private struct GeneralSettings: View {
                     .foregroundStyle(.secondary)
             }
             Section {
-                Picker("Show colors as", selection: $colorFormat) {
+                SizedPicker("Show colors as", selection: $colorFormat, value: colorFormat.label) {
                     ForEach(ColorFormat.allCases) { Text($0.label).tag($0) }
                 }
             } header: {
@@ -116,11 +116,13 @@ private struct GeneralSettings: View {
             }
         }
         .formStyle(.grouped)
+        .followsTextSize()
     }
 }
 
 private struct AppearanceSettings: View {
     @AppStorage(AppSettings.appearanceKey) private var appearance: AppSettings.Appearance = .system
+    @Bindable private var textSize = TextSize.shared
 
     var body: some View {
         Form {
@@ -129,12 +131,22 @@ private struct AppearanceSettings: View {
                     ForEach(AppSettings.Appearance.allCases) { Text($0.label).tag($0) }
                 }
                 .pickerStyle(.radioGroup)
+                .accessibilityLabel("Appearance")
             } footer: {
                 Text("Light or dark for the Screens window and its panels. Your designs keep their own colors. Increase Contrast and Reduce Transparency in System Settings › Accessibility still apply.")
                     .foregroundStyle(.secondary)
             }
+            Section {
+                SizedPicker("Text size", selection: $textSize.step, value: textSize.step.label) {
+                    ForEach(TextSize.Step.allCases) { Text($0.label).tag($0) }
+                }
+            } footer: {
+                Text("For the panels, popovers and tool bars in Screens. Your designs keep their size. macOS doesn’t share its own Text Size setting with apps like this one.")
+                    .foregroundStyle(.secondary)
+            }
         }
         .formStyle(.grouped)
+        .followsTextSize()
         .onChange(of: appearance) { AppSettings.applyAppearance() }
     }
 }
@@ -156,6 +168,7 @@ private struct CanvasSettings: View {
             }
         }
         .formStyle(.grouped)
+        .followsTextSize()
     }
 
     private func picker(_ title: String, _ value: Binding<String>, _ fallback: String) -> some View {
@@ -167,6 +180,7 @@ private struct CanvasSettings: View {
                     supportsOpacity: false)
                 .labelsHidden()
                 Button("Reset") { value.wrappedValue = fallback }
+                    .sizedButtons()
                     .disabled(value.wrappedValue == fallback)
                     .accessibilityLabel("Reset \(title.lowercased()) background")
             }

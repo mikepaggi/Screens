@@ -182,6 +182,7 @@ Rust library as a static library through a system-library target
 | `FlowSlot.swift` | Where a layer dragged over an auto layout frame drops, including between the lines of a wrapping one |
 | `ContentView.swift` | Window layout, toolbar, and the glass bars over the canvas: breakpoints, tools and zoom |
 | `Sidebar.swift` | Screens and layers |
+| `TextSize.swift` | The text size from Settings, as fonts (`Font.ui`), lengths and control sizes, and versions of buttons, pop-up menus and form rows that follow it |
 | `Inspector.swift` | Properties and checks for the selection |
 | `FontPickers.swift` | A text layer's font family, weight and italic in the inspector |
 | `Languages.swift` | Showing the canvas in another language: the Design tab's and View menu's Language |

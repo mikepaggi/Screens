@@ -28,6 +28,8 @@ final class UITests {
     /// The scratch folder, with a project for each scenario.
     let work: URL
     private let report: FileHandle
+    /// Kept, as AppKit has no main window while another app is in front.
+    private(set) var mainWindow: NSWindow?
     private let app = AXUIElementCreateApplication(getpid())
 
     private init(_ model: DocumentModel, work: URL) {
@@ -40,11 +42,17 @@ final class UITests {
 
     private func runAll() async {
         DisplaySettings.takeOver()
-        await wait("the window") { NSApp.keyWindow != nil }
+        await wait("the window") {
+            // Another app may be in front.
+            if !NSApp.isActive { NSApp.activate(ignoringOtherApps: true) }
+            return NSApp.keyWindow != nil
+        }
         // The smallest the window goes, where things are likeliest not to fit.
-        if let main = NSApp.mainWindow { main.setFrame(CGRect(origin: CGPoint(x: 60, y: 60), size: main.minSize), display: true) }
+        mainWindow = NSApp.mainWindow ?? NSApp.windows.first { $0.canBecomeMain && $0.isVisible }
+        if let main = mainWindow { main.setFrame(CGRect(origin: CGPoint(x: 60, y: 60), size: main.minSize), display: true) }
         await displaySettings()
         let only = ProcessInfo.processInfo.environment["SCREENS_UI_TESTS_ONLY"] ?? ""
+        if ["", "main"].contains(only) { await mainWindow() }
         if ["", "languages"].contains(only) { await languages() }
         if ["", "conflicts"].contains(only) { await conflictSheet() }
         if ["", "pulls"].contains(only) { await pullRequestsSheet() }
@@ -160,6 +168,9 @@ final class UITests {
         return value.map { Element($0 as! AXUIElement) }
     }
 
+    /// The popover open now, or else the window: what a person is using.
+    var front: Element? { window.map { w in w.all.first { $0.role == "Popover" } ?? w } }
+
     /// The sheet or popover open now, if any.
     var sheet: Element? { window.flatMap { $0.role == "Sheet" ? $0 : nil } }
 
@@ -197,7 +208,9 @@ final class UITests {
 
     /// What holds for any sheet: every control has a name, everything says what
     /// it is, and nothing is cut off at the edges.
-    func checkBasics(_ sheet: Element) {
+    /// `place` tells the checks apart where there are several.
+    func checkBasics(_ sheet: Element, in place: String? = nil) {
+        let check = { (name: String, passed: Bool, detail: String) in self.check((place.map { "\($0): " } ?? "") + name, passed, detail) }
         let all = sheet.reading
         // The arrow of a button with a menu goes by the name of the pair.
         let unnamed = all.filter { $0.isControl && $0.name.isEmpty && !($0.role == "MenuButton" && $0.parent?.name.isEmpty == false) }
@@ -205,7 +218,7 @@ final class UITests {
         let unknown = all.filter { $0.role == "Unknown" }
         check("every element says what it is", unknown.isEmpty, unknown.map(\.line).joined(separator: "\n"))
         let edges = sheet.frame.insetBy(dx: -1, dy: -1)
-        let cut = sheet.unscrolled.filter { !edges.contains($0.frame) }
+        let cut = sheet.unscrolled.filter { !$0.frame.isEmpty && !edges.contains($0.frame) }
         check("nothing is cut off", cut.isEmpty, cut.map { "\($0.line) at \($0.frame), outside \(sheet.frame)" }.joined(separator: "\n"))
     }
 
@@ -234,17 +247,19 @@ final class UITests {
 
     // MARK: Screenshots
 
-    /// Saves the main window with what is over it. An app may take pictures of
-    /// its own windows without the Screen Recording permission.
-    func screenshot(_ name: String) async {
+    /// Saves a window, the main one unless told otherwise, with the sheet or
+    /// popover over it. An app may take pictures of its own windows without the Screen
+    /// Recording permission.
+    func screenshot(_ name: String, of window: NSWindow? = nil) async {
         do {
             let content = try await SCShareableContent.currentProcess
-            guard let main = NSApp.mainWindow, let window = content.windows.first(where: { Int($0.windowID) == main.windowNumber }) else {
+            guard let main = window ?? mainWindow, let window = content.windows.first(where: { Int($0.windowID) == main.windowNumber }) else {
                 return check("screenshot \(name)", false, "no window")
             }
             let filter = SCContentFilter(desktopIndependentWindow: window), settings = SCStreamConfiguration()
-            settings.width = Int(main.frame.width * CGFloat(filter.pointPixelScale))
-            settings.height = Int(main.frame.height * CGFloat(filter.pointPixelScale))
+            // Popovers over the window count too, and can go past its edges.
+            settings.width = Int(filter.contentRect.width * CGFloat(filter.pointPixelScale))
+            settings.height = Int(filter.contentRect.height * CGFloat(filter.pointPixelScale))
             settings.showsCursor = false
             let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: settings)
             let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
@@ -297,22 +312,34 @@ struct Element: Equatable {
         if let size = value("AXSize") { AXValueGetValue(size as! AXValue, .cgSize, &frame.size) }
         return frame
     }
+    /// What VO-Space does.
+    func press() { AXUIElementPerformAction(ax, kAXPressAction as CFString) }
     var enabled: Bool { value("AXEnabled") as? Bool ?? true }
     var parent: Element? { value("AXParent").map { Element($0 as! AXUIElement) } }
-    var children: [Element] { (value("AXChildren") as? [AXUIElement] ?? []).map(Element.init) }
+    /// An element that is going away can give the whole app as its child, which
+    /// would go around forever.
+    var children: [Element] { (value("AXChildren") as? [AXUIElement] ?? []).map(Element.init).filter { $0.role != "Application" } }
     /// Itself and everything in it, in reading order.
     var all: [Element] { [self] + children.flatMap(\.all) }
-    /// What there is to read or use: no scroll bars, and no containers that
-    /// have nothing to say.
+    /// What there is to read or use: no scroll bars, no containers that have
+    /// nothing to say, and not the buttons macOS puts in a window's corner.
     var reading: [Element] {
-        if role == "ScrollBar" { return [] }
+        if role == "ScrollBar" || (value("AXSubrole") as? String).map(Self.windowButtons.contains) == true { return [] }
         let silent = !isControl && role != "Unknown" && name.isEmpty && state.isEmpty
         return (silent ? [] : [self]) + children.flatMap(\.reading)
     }
 
+    private static let windowButtons: Set = ["AXCloseButton", "AXMinimizeButton", "AXZoomButton", "AXFullScreenButton"]
+
     /// Everything in it but what is inside a scroll view, which may go on past
     /// the edge.
     var unscrolled: [Element] { [self] + (role == "ScrollArea" ? [] : children.flatMap(\.unscrolled)) }
+
+    /// The texts and controls in it, without what holds them.
+    var leaves: [Element] {
+        let all = reading.filter { $0.frame.width > 0 && $0.frame.height > 0 }
+        return all.filter { a in (a.isControl || a.role == "StaticText") && !a.children.contains { !$0.leaves.isEmpty } }
+    }
 
     var isControl: Bool {
         ["Button", "PopUpButton", "MenuButton", "CheckBox", "RadioButton", "RadioGroup", "TextField", "TextArea",

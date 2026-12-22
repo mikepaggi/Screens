@@ -87,7 +87,8 @@ unless there is a good reason, which then goes in a comment next to it.
 - **CLI** changes get a test in `crates/screens-cli/tests/cli.rs`, which runs
   the real binary.
 - **MCP** changes get a test in `crates/screens-mcp/tests/protocol.rs`.
-- **Mac app** changes to the conflict or pull requests sheet get a check in
+- **Mac app** changes to the main window, or to the conflict or pull requests
+  sheet, get a check in
   `apps/mac/Sources/Screens/UITests/`. Run them with `apps/mac/build.sh`, then
   `apps/mac/test-ui.sh` ([how it works](docs/building.md#testing-the-mac-app)).
   When you change another sheet, add it there. For the rest of the app,
@@ -98,7 +99,7 @@ unless there is a good reason, which then goes in a comment next to it.
 controls cut off at the edges. These still need a person:
 
 - Looking over the screenshots it saves, in light and dark, each plain, with
-  Increase Contrast and with Reduce Transparency.
+  Increase Contrast and with Reduce Transparency, and at the largest text size.
 - Listening to VoiceOver. The tests read what VoiceOver is given, not whether
   it makes sense when spoken, and not the announcements the app makes.
 - Watching anything that moves with Reduce Motion on.
@@ -153,7 +154,9 @@ Screens itself.
 - **In the Mac app:** every control needs an accessibility label, must work
   from the keyboard, and must work with VoiceOver. Check Reduce Transparency,
   Increase Contrast, Reduce Motion, and light and dark appearance. Don't rely
-  on color alone to show state. The pull request template has a checklist.
+  on color alone to show state. Text follows the text size in Settings: use
+  `Font.ui(.caption1)` and not `.caption`, and see `TextSize.swift` for buttons
+  and pop-up menus, which need help. The pull request template has a checklist.
 - **In docs:** give images alt text and write link text that makes sense on
   its own.
 

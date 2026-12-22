@@ -7,6 +7,10 @@ struct ContentView: View {
     /// True while this is the key window, so agents read the window in use.
     @Environment(\.appearsActive) private var appearsActive
 
+    /// How tall the bars over the bottom of the canvas are. They are larger
+    /// with large text, and in two rows when the canvas is narrow.
+    @State private var bottomBars: CGFloat = 36
+
     private var subtitle: String {
         guard let name = model.reply?.screen.name else { return "" }
         let place = model.breakpoint.map { "\(name) at \($0)" } ?? name
@@ -17,23 +21,25 @@ struct ContentView: View {
     /// in the window toolbar, where macOS squeezed it and cut off segments.
     private var showsBreakpoints: Bool { model.reply != nil && !model.systemBreakpoints.isEmpty }
 
-    /// Keeps a fitted screen clear of the breakpoint bar.
+    /// Keeps a fitted screen clear of the bars.
     private func canvasInsets(_ safe: EdgeInsets) -> EdgeInsets {
         var insets = safe
-        if showsBreakpoints { insets.top += 52 }
+        // One row of bars fits below a fitted screen as it is.
+        insets.bottom += max(0, bottomBars - 36)
+        if showsBreakpoints { insets.top += TextSize.scaled(28, upTo: barScale) + 24 }
         return insets
     }
 
     /// Which breakpoint the canvas shows. Modes are on the Design tab.
     private func topBars(compact: Bool) -> some View {
-        BreakpointBar(model: model)
+        BreakpointBar(model: model, compact: compact)
             .padding(.horizontal, 8)
     }
 
     var body: some View {
         NavigationSplitView {
             Sidebar(model: model, outside: model.outside)
-                .navigationSplitViewColumnWidth(min: 200, ideal: 240, max: 360)
+                .navigationSplitViewColumnWidth(min: TextSize.panel(200, growth: 0.4), ideal: TextSize.panel(240), max: TextSize.panel(360, growth: 1))
         } detail: {
             // The canvas runs edge to edge, under the glass sidebar, toolbar and
             // inspector. The safe area tells it which part is unobstructed.
@@ -41,6 +47,7 @@ struct ContentView: View {
                 CanvasView(model: model, canvasRef: canvas, insets: canvasInsets(geo.safeAreaInsets))
                     .ignoresSafeArea()
             }
+            .overlay { CanvasFocusRing(canvas: canvas) }
             .overlay(alignment: .top) {
                 if showsBreakpoints {
                     ViewThatFits(in: .horizontal) {
@@ -54,12 +61,13 @@ struct ContentView: View {
                 VStack(alignment: .trailing, spacing: 12) {
                     OutsideNote(outside: model.outside, model: model, canvas: canvas)
                     CanvasBottomBars(model: model, canvas: canvas)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bottomBars = $0 }
                 }
                 .padding([.horizontal, .bottom], 16)
             }
             .inspector(isPresented: $showInspector) {
                 Inspector(model: model)
-                    .inspectorColumnWidth(min: 320, ideal: 320, max: 440)
+                    .inspectorColumnWidth(min: TextSize.panel(320), ideal: TextSize.panel(320), max: TextSize.panel(440, growth: 1))
             }
         }
         .onChange(of: appearsActive, initial: true) { _, active in
@@ -116,17 +124,35 @@ struct ContentView: View {
     }
 }
 
+/// Shows that the canvas has the keyboard after Tab reaches it. Drawn here, as
+/// the canvas itself goes on under the panels.
+private struct CanvasFocusRing: View {
+    @ObservedObject var canvas: CanvasRef
+
+    var body: some View {
+        if canvas.keyboardFocus {
+            RoundedRectangle(cornerRadius: 10)
+                .strokeBorder(Color(nsColor: .keyboardFocusIndicatorColor), lineWidth: 4)
+                .padding(3)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+}
+
 /// Switches the canvas between a screen's base design and its breakpoints,
 /// which come from the design system's tokens. A glass bar over the top of the
 /// canvas, styled like the tool bar at the bottom, so every breakpoint the
 /// screen uses always has room to show.
 struct BreakpointBar: View {
     @ObservedObject var model: DocumentModel
+    /// One menu in place of a button for each, where those don't fit.
+    var compact = false
 
     var body: some View {
         HStack(spacing: 2) {
-            choices
-            Divider().frame(height: 18).padding(.horizontal, 4)
+            if compact { menu } else { choices }
+            Divider().frame(height: TextSize.scaled(18, upTo: barScale)).padding(.horizontal, 4)
             editMenu
         }
         .buttonStyle(.plain)
@@ -135,6 +161,38 @@ struct BreakpointBar: View {
         .canvasBarGlass()
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Breakpoints")
+    }
+
+    private var menu: some View {
+        Menu {
+            Picker("Breakpoints", selection: $model.canvasBreakpoint) { options }
+                .pickerStyle(.inline)
+                .labelsHidden()
+        } label: {
+            HStack(spacing: 6) {
+                Text(model.showAll ? "All" : model.breakpoint ?? "Base")
+                Image(systemName: "chevron.down").font(.ui(.caption2, upTo: barScale).weight(.semibold))
+            }
+            .font(.ui(upTo: barScale))
+            .padding(.horizontal, 10)
+            .frame(height: TextSize.scaled(28, upTo: barScale))
+            .contentShape(.capsule)
+        }
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("Choose the base design, a breakpoint, or all of them side by side")
+        .accessibilityLabel("Breakpoint")
+        .accessibilityValue(model.showAll ? "All breakpoints" : model.breakpoint.map(label) ?? "Base design")
+    }
+
+    @ViewBuilder private var options: some View {
+        Text("Base design").tag(DocumentModel.CanvasBreakpoint.one(nil))
+        ForEach(model.screenBreakpoints, id: \.name) { bp in
+            Text(label(for: bp.name)).tag(DocumentModel.CanvasBreakpoint.one(bp.name))
+        }
+        if !model.screenBreakpoints.isEmpty {
+            Text("All breakpoints").tag(DocumentModel.CanvasBreakpoint.all)
+        }
     }
 
     /// Base, each breakpoint, and All: one single-select group. VoiceOver
@@ -153,16 +211,9 @@ struct BreakpointBar: View {
             .help("Show the base design and every breakpoint side by side (Option-Cmd-B). Click a frame to edit it.")
         }
         .accessibilityRepresentation {
-            Picker("Breakpoints", selection: $model.canvasBreakpoint) {
-                Text("Base design").tag(DocumentModel.CanvasBreakpoint.one(nil))
-                ForEach(model.screenBreakpoints, id: \.name) { bp in
-                    Text(label(for: bp.name)).tag(DocumentModel.CanvasBreakpoint.one(bp.name))
-                }
-                if !model.screenBreakpoints.isEmpty {
-                    Text("All breakpoints").tag(DocumentModel.CanvasBreakpoint.all)
-                }
-            }
-            .pickerStyle(.radioGroup)
+            Picker("Breakpoints", selection: $model.canvasBreakpoint) { options }
+                .pickerStyle(.radioGroup)
+                .labelsHidden()
         }
     }
 
@@ -249,8 +300,8 @@ struct ToolBar: View {
                 drawingItem(.pencil, "Pencil (Shift-P)", "scribble.variable")
             } label: {
                 Image(systemName: "chevron.down")
-                    .font(.caption2.weight(.semibold))
-                    .frame(width: 20, height: 28)
+                    .font(.ui(.caption2, upTo: barScale).weight(.semibold))
+                    .frame(width: TextSize.scaled(20, upTo: barScale), height: TextSize.scaled(28, upTo: barScale))
                     .contentShape(.rect)
             }
             .menuIndicator(.hidden)
@@ -341,7 +392,7 @@ struct ZoomControl: View {
     var body: some View {
         HStack(spacing: 2) {
             Button { canvas.view?.zoom(by: 0.8) } label: {
-                Label("Zoom Out", systemImage: "minus").frame(width: 28, height: 28).contentShape(.rect)
+                Label("Zoom Out", systemImage: "minus").frame(width: TextSize.scaled(28, upTo: barScale), height: TextSize.scaled(28, upTo: barScale)).contentShape(.rect)
             }
             .help("Zoom Out")
             Menu {
@@ -355,10 +406,11 @@ struct ZoomControl: View {
                 // follows the system text size.
                 Text("3200%").hidden()
                     .overlay { Text(percent) }
+                    .font(.ui(upTo: barScale))
                     .monospacedDigit()
                     .lineLimit(1)
                     .padding(.horizontal, 4)
-                    .frame(height: 28)
+                    .frame(height: TextSize.scaled(28, upTo: barScale))
                     .contentShape(.rect)
             }
             .menuIndicator(.hidden)
@@ -367,11 +419,12 @@ struct ZoomControl: View {
             .accessibilityLabel("Zoom")
             .accessibilityValue(percent)
             Button { canvas.view?.zoom(by: 1.25) } label: {
-                Label("Zoom In", systemImage: "plus").frame(width: 28, height: 28).contentShape(.rect)
+                Label("Zoom In", systemImage: "plus").frame(width: TextSize.scaled(28, upTo: barScale), height: TextSize.scaled(28, upTo: barScale)).contentShape(.rect)
             }
             .help("Zoom In")
         }
         .labelStyle(.iconOnly)
+        .font(.ui(upTo: barScale))
         .buttonStyle(.plain)
         .padding(4)
         .fixedSize()
@@ -401,10 +454,11 @@ private struct RenameSheet: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 320)
+        .followsTextSize()
+        .frame(width: TextSize.panel(320, growth: 0.6))
         .toolbar {
-            ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-            ToolbarItem(placement: .confirmationAction) { Button("Rename", action: save) }
+            ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.sizedButtons() }
+            ToolbarItem(placement: .confirmationAction) { Button("Rename", action: save).sizedButtons(prominent: true) }
         }
         .onAppear {
             name = model.sources[id]?["name"]?.string ?? ""
@@ -427,9 +481,13 @@ extension View {
     }
 }
 
+/// The most the bars over the canvas grow with the text: any larger and they
+/// would cover the design, or not fit beside the panels in a small window.
+let barScale: CGFloat = 1.5
+
 /// One button face in the floating glass bars over the canvas: a capsule
 /// filled with the accent color when active.
-func toolFace(_ name: String, _ symbol: String?, active: Bool, iconOnly: Bool = false) -> some View {
+@MainActor func toolFace(_ name: String, _ symbol: String?, active: Bool, iconOnly: Bool = false) -> some View {
     Group {
         if let symbol, iconOnly {
             Image(systemName: symbol).accessibilityLabel(name)
@@ -439,12 +497,13 @@ func toolFace(_ name: String, _ symbol: String?, active: Bool, iconOnly: Bool = 
             Text(name)
         }
     }
+    .font(.ui(upTo: barScale))
     .lineLimit(1)
     .fixedSize()
     .padding(.horizontal, iconOnly ? 0 : 10)
     // Icons differ in width; their buttons shouldn't.
-    .frame(minWidth: iconOnly ? 36 : 28)
-    .frame(height: 28)
+    .frame(minWidth: max(iconOnly ? 36 : 28, TextSize.scaled(28, upTo: barScale)))
+    .frame(height: TextSize.scaled(28, upTo: barScale))
     .foregroundStyle(active ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
     .background(active ? AnyShapeStyle(.tint) : AnyShapeStyle(.clear), in: .capsule)
     .contentShape(.capsule)

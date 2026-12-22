@@ -801,12 +801,23 @@ final class DocumentModel: ObservableObject {
         }
     }
 
-    /// Tab order: the reading order VoiceOver uses.
-    func selectNext(backwards: Bool = false) {
-        guard let order = reply?.readingOrder.map(\.node), !order.isEmpty else { return }
-        let ids = order.map { $0.components(separatedBy: "/").first ?? $0 }.reduce(into: [String]()) { acc, id in
+    /// The screen's layers in the order VoiceOver reads them.
+    private var layersInOrder: [String] {
+        (reply?.readingOrder ?? []).map { $0.node.components(separatedBy: "/").first ?? $0.node }.reduce(into: []) { acc, id in
             if acc.last != id { acc.append(id) }
         }
+    }
+
+    /// Whether there is a layer to select before starting over.
+    func hasNext(backwards: Bool) -> Bool {
+        let ids = layersInOrder
+        return !ids.isEmpty && (selection == nil || selection != (backwards ? ids.first : ids.last))
+    }
+
+    /// Tab order: the reading order VoiceOver uses.
+    func selectNext(backwards: Bool = false) {
+        let ids = layersInOrder
+        guard !ids.isEmpty else { return }
         guard let current = selection, let i = ids.firstIndex(of: current) else {
             selection = backwards ? ids.last : ids.first
             return

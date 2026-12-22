@@ -62,14 +62,23 @@ struct NeutralLabel: View {
     var isStrong = false
 
     var body: some View {
-        Label {
-            Text(title)
-        } icon: {
-            Image(systemName: symbol)
-                // Not `.primary`, which is the accent color for a sidebar icon.
-                .foregroundStyle(isComponent ? AnyShapeStyle(Color.component)
-                    : isStrong ? AnyShapeStyle(Color(nsColor: .labelColor)) : AnyShapeStyle(.secondary))
+        if TextSize.scale == 1 {
+            Label { Text(title) } icon: { icon }
+        } else {
+            // A sidebar list keeps the space for an icon the same at any text
+            // size, so a large one would run into the title.
+            HStack(alignment: .firstTextBaseline, spacing: TextSize.panel(6)) {
+                icon.font(.ui(upTo: 1.5)).frame(minWidth: TextSize.scaled(20, upTo: 1.5))
+                Text(title)
+            }
         }
+    }
+
+    private var icon: some View {
+        Image(systemName: symbol)
+            // Not `.primary`, which is the accent color for a sidebar icon.
+            .foregroundStyle(isComponent ? AnyShapeStyle(Color.component)
+                : isStrong ? AnyShapeStyle(Color(nsColor: .labelColor)) : AnyShapeStyle(.secondary))
     }
 }
 
@@ -92,6 +101,7 @@ struct NeutralTabs<Tab: Hashable & Identifiable>: NSViewRepresentable {
         // A neutral fill; Increase Contrast still adds AppKit's segment borders.
         control.selectedSegmentBezelColor = .quaternaryLabelColor
         control.setAccessibilityLabel(label)
+        size(control)
         control.setContentHuggingPriority(.defaultLow, for: .horizontal)
         return control
     }
@@ -100,6 +110,7 @@ struct NeutralTabs<Tab: Hashable & Identifiable>: NSViewRepresentable {
         context.coordinator.onSelect = { i in
             if tabs.indices.contains(i) { selection = tabs[i] }
         }
+        size(control)
         // Titles can change, such as a count on a tab.
         for (i, tab) in tabs.enumerated() {
             let label = title(tab)
@@ -109,6 +120,22 @@ struct NeutralTabs<Tab: Hashable & Identifiable>: NSViewRepresentable {
         if let i = tabs.firstIndex(of: selection), control.selectedSegment != i {
             control.selectedSegment = i
         }
+    }
+
+    /// The control doesn't tell SwiftUI when its height changes.
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView control: NSSegmentedControl, context: Context) -> CGSize? {
+        _ = TextSize.scale
+        size(control)
+        let own = control.intrinsicContentSize
+        return CGSize(width: proposal.width ?? own.width, height: own.height)
+    }
+
+    /// Large text gets as much room for each title as it needs.
+    private func size(_ control: NSSegmentedControl) {
+        let scale = TextSize.scale
+        control.controlSize = scale >= 1.5 ? .extraLarge : scale >= 1.3 ? .large : .regular
+        control.font = .systemFont(ofSize: (NSFont.systemFontSize * min(scale, 1.5)).rounded())
+        control.segmentDistribution = scale > 1 ? .fillProportionally : .fillEqually
     }
 
     func makeCoordinator() -> SegmentTarget { SegmentTarget() }
