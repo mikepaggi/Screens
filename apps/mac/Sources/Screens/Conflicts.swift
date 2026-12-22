@@ -268,7 +268,7 @@ struct ConflictSheet: View {
             ForEach(conflicts.files) { file in
                 Section(title(file)) {
                     ForEach(file.clashes.map { Row(file: file, clash: $0) }) { row in
-                        ConflictRow(clash: row.clash, choice: Binding(get: { choice(row) }, set: { choose($0, row) }))
+                        ConflictRow(clash: row.clash, choice: Binding(get: { choice(row) }, set: { choose($0, row) }), selected: row.id == selection)
                             .tag(row.id)
                     }
                 }
@@ -361,6 +361,9 @@ struct ConflictSheet: View {
 private struct ConflictRow: View {
     let clash: GitConflicts.Clash
     @Binding var choice: ConflictSide?
+    /// The green is hard to see on a selected row, so the symbol goes white
+    /// with the text there.
+    let selected: Bool
 
     private var title: String { clash.kind == .document ? "\(clash.title) itself" : clash.title }
 
@@ -368,7 +371,7 @@ private struct ConflictRow: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Image(systemName: choice == nil ? "questionmark.circle" : "checkmark.circle.fill")
-                    .foregroundStyle(choice == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(Palette.added))
+                    .foregroundStyle(choice == nil ? AnyShapeStyle(.secondary) : selected ? AnyShapeStyle(.primary) : AnyShapeStyle(Palette.added))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).lineLimit(2)
                     Group {
@@ -383,15 +386,18 @@ private struct ConflictRow: View {
                 }
             }
             .accessibilityElement(children: .ignore)
+            .accessibilityAddTraits(.isStaticText)
             .accessibilityLabel(title)
             .accessibilityValue(spoken)
-            Picker("Keep", selection: $choice) {
+            Picker("Version of \(title) to keep", selection: $choice) {
                 ForEach(ConflictSide.allCases, id: \.self) { Text($0.title).tag(ConflictSide?.some($0)) }
             }
             .pickerStyle(.segmented)
             .labelsHidden()
             .controlSize(.small)
-            .accessibilityLabel("Version of \(title) to keep")
+            // Tab gets stuck on a segmented control in a list row. The list's
+            // arrow keys choose instead.
+            .focusable(false)
         }
         .padding(.vertical, 4)
         .help(clash.node ?? clash.title)
