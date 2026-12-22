@@ -15,6 +15,7 @@ use screens_core::validate::{validate_project_with, validate_screen_with};
 use screens_core::{ColorSpace, Project, SchemaKind, import, json_schema};
 use screens_render::export::{ExportOptions, export};
 use screens_render::{RenderOptions, Renderer, SkiaRasterRenderer};
+use std::io::IsTerminal;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -494,7 +495,17 @@ fn print_selection(state: &serde_json::Value) {
     }
 }
 
+/// Prints JSON indented for a person at a terminal, and on one line for the
+/// agents and scripts that read it through a pipe or from a file.
 fn print_json(v: &impl serde::Serialize) {
+    if std::io::stdout().is_terminal() {
+        print_indented_json(v);
+    } else {
+        println!("{}", serde_json::to_string(v).expect("serializable"));
+    }
+}
+
+fn print_indented_json(v: &impl serde::Serialize) {
     println!("{}", serde_json::to_string_pretty(v).expect("serializable"));
 }
 
@@ -1155,7 +1166,8 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 Kind::Screen => SchemaKind::Screen,
                 Kind::Component => SchemaKind::Component,
             };
-            print_json(&json_schema(kind));
+            // The files in `spec/schema/` are written from this.
+            print_indented_json(&json_schema(kind));
             Ok(ExitCode::SUCCESS)
         }
         Command::Fmt { check } => {

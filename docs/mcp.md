@@ -94,6 +94,11 @@ removing one hides it. See [Breakpoints](../spec/format-v0.md#breakpoints).
 mode. Diagnostics that only show up in some modes carry them as `modes`. See
 [Collections and modes](../spec/format-v0.md#collections-and-modes).
 
+## Two forms of each reply
+
+Replies other than images carry the same JSON twice: as `structuredContent`, and
+as minified text in `content`. Which one reaches the model depends on the client.
+
 ## Inspect replies
 
 `screens_inspect_screen` leaves out what agents can do without, because its

@@ -245,6 +245,26 @@ fn screens_can_be_read_in_part() {
     }
 }
 
+/// Some clients pass on this text and not `structuredContent`, and every space
+/// of indentation costs an agent.
+#[test]
+fn text_replies_are_minified() {
+    let (_tmp, dir) = starter();
+    let mut s = Server::open(&dir).unwrap();
+    for (tool, args) in [
+        ("screens_project", json!({})),
+        ("screens_get_screen", json!({ "screen": "home" })),
+        ("screens_tokens", json!({})),
+    ] {
+        let r = call(&mut s, tool, args);
+        assert_eq!(
+            r["content"][0]["text"],
+            r["structuredContent"].to_string(),
+            "{tool}"
+        );
+    }
+}
+
 #[test]
 fn tokens_for_a_field() {
     let (_tmp, dir) = starter();

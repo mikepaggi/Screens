@@ -601,7 +601,7 @@ impl Server {
             o.remove("ok");
         }
         json!({
-            "content": [{ "type": "text", "text": serde_json::to_string_pretty(&reply).unwrap() }],
+            "content": [{ "type": "text", "text": reply.to_string() }],
             "structuredContent": reply,
             "isError": false,
         })
