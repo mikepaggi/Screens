@@ -88,7 +88,7 @@ pub fn tools() -> Vec<Json> {
         ),
         tool(
             "screens_inspect_screen",
-            "A screen fully resolved, at its base design or a breakpoint: absolute positions and sizes after auto layout, token values, expanded component instances, and the document with that breakpoint's overrides applied. Use it to check layout or to generate code.",
+            "A screen fully resolved, at its base design or a breakpoint: absolute positions and sizes after auto layout, token values and expanded component instances. Fields a layer leaves out are empty or at their default: `opacity` 1, `radius` 0, `clip` false. At a breakpoint, `document` is the screen's document with that breakpoint's overrides applied; for the base design's document call screens_get_screen, and for the reading order screens_a11y. Use it to check layout or to generate code.",
             json!({ "screen": screen, "breakpoint": bp, "modes": modes }),
             &["screen"],
             true,
@@ -571,6 +571,9 @@ impl Server {
             let data = reply["png"].as_str().unwrap_or_default().to_owned();
             return json!({ "content": [{ "type": "image", "data": data, "mimeType": "image/png" }], "isError": false });
         }
+        if cmd == "screen" {
+            trim_inspect(&mut reply);
+        }
         if let Some(o) = reply.as_object_mut() {
             o.remove("ok");
         }
@@ -579,6 +582,52 @@ impl Server {
             "structuredContent": reply,
             "isError": false,
         })
+    }
+}
+
+/// Shortens the `screen` command's reply for agents, who pay for every field.
+/// The Mac app needs the full one, so this is done here.
+fn trim_inspect(reply: &mut Json) {
+    let base = reply["breakpoint"].is_null();
+    if let Some(o) = reply.as_object_mut() {
+        o.retain(|key, value| match key.as_str() {
+            // The same as screens_a11y.
+            "readingOrder" => false,
+            // At the base design, the same as screens_get_screen. At a
+            // breakpoint it has the overrides applied, which no other tool shows.
+            "document" => !base,
+            "breakpoint" | "overrides" => !is_empty(value),
+            _ => true,
+        });
+    }
+    if let Some(layers) = reply["screen"]["children"].as_array_mut() {
+        layers.iter_mut().for_each(trim_layer);
+    }
+}
+
+/// Leaves out a resolved layer's fields that are empty or at their default.
+/// The description of `screens_inspect_screen` tells agents the defaults.
+fn trim_layer(layer: &mut Json) {
+    let Some(o) = layer.as_object_mut() else {
+        return;
+    };
+    o.retain(|key, value| match key.as_str() {
+        "opacity" => value.as_f64() != Some(1.0),
+        "radius" => value.as_f64() != Some(0.0),
+        "clip" => value != &json!(false),
+        _ => !is_empty(value),
+    });
+    if let Some(children) = o.get_mut("children").and_then(Json::as_array_mut) {
+        children.iter_mut().for_each(trim_layer);
+    }
+}
+
+fn is_empty(value: &Json) -> bool {
+    match value {
+        Json::Null => true,
+        Json::Array(a) => a.is_empty(),
+        Json::Object(o) => o.is_empty(),
+        _ => false,
     }
 }
 
