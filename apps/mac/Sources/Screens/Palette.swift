@@ -84,7 +84,7 @@ struct NeutralLabel: View {
 
 /// Tabs at the top of the sidebar and inspector. A native segmented control,
 /// so it keeps its keyboard and VoiceOver behavior, but the selected segment is
-/// a neutral fill instead of the accent color.
+/// a neutral fill instead of the accent color, and titles follow the text size.
 struct NeutralTabs<Tab: Hashable & Identifiable>: NSViewRepresentable {
     let label: String
     let tabs: [Tab]
@@ -92,6 +92,8 @@ struct NeutralTabs<Tab: Hashable & Identifiable>: NSViewRepresentable {
     /// A tooltip per tab, which VoiceOver also reads, such as a full summary.
     var help: (Tab) -> String? = { _ in nil }
     @Binding var selection: Tab
+    /// Keeps the accent color, for a choice that isn't between panels.
+    var accented = false
 
     func makeNSView(context: Context) -> NSSegmentedControl {
         let control = NSSegmentedControl(
@@ -99,7 +101,7 @@ struct NeutralTabs<Tab: Hashable & Identifiable>: NSViewRepresentable {
             target: context.coordinator, action: #selector(SegmentTarget.changed(_:)))
         control.segmentDistribution = .fillEqually
         // A neutral fill; Increase Contrast still adds AppKit's segment borders.
-        control.selectedSegmentBezelColor = .quaternaryLabelColor
+        if !accented { control.selectedSegmentBezelColor = .quaternaryLabelColor }
         control.setAccessibilityLabel(label)
         size(control)
         control.setContentHuggingPriority(.defaultLow, for: .horizontal)

@@ -1293,6 +1293,8 @@ struct CanvasView: NSViewRepresentable {
 
     func updateNSView(_ view: CanvasNSView, context: Context) {
         view.model = model
+        // Out of reach of the keyboard and VoiceOver while a component covers it.
+        view.isHidden = model.selectedComponent != nil
         view.refreshCursor()
         if let id = model.commentRequest {
             DispatchQueue.main.async {

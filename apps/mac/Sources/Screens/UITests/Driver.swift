@@ -56,6 +56,7 @@ final class UITests {
         if ["", "languages"].contains(only) { await languages() }
         if ["", "conflicts"].contains(only) { await conflictSheet() }
         if ["", "pulls"].contains(only) { await pullRequestsSheet() }
+        if ["", "component"].contains(only) { await componentView() }
         // The script takes a report without this line as a crash.
         write("done")
     }

@@ -40,6 +40,9 @@ extension UITests {
             "Button Open Pull Request (dimmed)",
         ])
         await screenshots("pull-request-new")
+        await largeText("pull-request-new")
+        // Changing the size remakes the form's rows, which lose the focus.
+        await tab(to: "Title")
 
         group("New pull request: keyboard")
         await checkTab("reaches every control", ["TextField Title", "TextField Description", "PopUpButton Into",
@@ -98,6 +101,7 @@ extension UITests {
             "Button Merge…", "MenuButton",
         ])
         await screenshots("pull-request-review")
+        await largeText("pull-request-review")
 
         group("Review a pull request: using it")
         await tab(to: "Description")

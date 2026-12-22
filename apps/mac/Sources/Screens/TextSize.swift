@@ -129,6 +129,58 @@ private struct SizedButtonStyle: PrimitiveButtonStyle {
     }
 }
 
+/// A section of a list, with a heading that follows the text size.
+struct SizedSection<Rows: View>: View {
+    let title: String
+    @ViewBuilder let rows: Rows
+
+    init(_ title: String, @ViewBuilder rows: () -> Rows) {
+        self.title = title
+        self.rows = rows()
+    }
+
+    var body: some View {
+        Section {
+            rows
+        } header: {
+            if TextSize.scale == 1 { Text(title) } else { Text(title).font(.ui(.subheadline).weight(.semibold)) }
+        }
+    }
+}
+
+/// What a panel or sheet says when it has nothing to show. The system's own
+/// view, whose text has fonts that don't follow the text size by themselves.
+struct SizedUnavailableView<Actions: View>: View {
+    let title: String
+    let symbol: String
+    let text: String?
+    @ViewBuilder let actions: Actions
+
+    init(_ title: String, systemImage: String, text: String? = nil, @ViewBuilder actions: () -> Actions = { EmptyView() }) {
+        self.title = title
+        symbol = systemImage
+        self.text = text
+        self.actions = actions()
+    }
+
+    var body: some View {
+        let large = TextSize.scale > 1
+        ContentUnavailableView {
+            Label {
+                if large { Text(title).font(.ui(.title2).weight(.bold)) } else { Text(title) }
+            } icon: {
+                Image(systemName: symbol)
+            }
+        } description: {
+            if let text {
+                if large { Text(text).font(.ui()).textSelection(.enabled) } else { Text(text).textSelection(.enabled) }
+            }
+        } actions: {
+            actions
+        }
+    }
+}
+
 /// A row of a form. In large text the value goes below its label, where it has
 /// the whole width.
 private struct SizedRowStyle: LabeledContentStyle {

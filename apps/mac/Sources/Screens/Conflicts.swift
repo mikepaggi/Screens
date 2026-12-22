@@ -95,7 +95,6 @@ struct ConflictPanes {
 struct ConflictSheet: View {
     @ObservedObject var model: DocumentModel
     let conflicts: GitConflicts
-    @State private var size = wideSheetSize()
     @Environment(\.dismiss) private var dismiss
 
     /// The sides picked so far, by file and clash.
@@ -125,7 +124,7 @@ struct ConflictSheet: View {
             if let failure {
                 Label(failure.prefix(1).uppercased() + failure.dropFirst(), systemImage: "exclamationmark.triangle")
                     .foregroundStyle(.red)
-                    .font(.callout)
+                    .font(.ui(.callout))
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -140,10 +139,10 @@ struct ConflictSheet: View {
                     Divider()
                     allMenu.padding(10)
                 }
-                .frame(width: 340)
+                .frame(width: TextSize.panel(340))
             }
         }
-        .frame(width: size.width, height: size.height)
+        .wideSheet()
         .onAppear {
             selection = rows.first?.id
             listFocused = true
@@ -155,11 +154,12 @@ struct ConflictSheet: View {
     private var header: some View {
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 1) {
-                Text(conflicts.title).font(.headline)
+                Text(conflicts.title).font(.ui(.headline))
                 Text("You and \(conflicts.upstream) changed the same things. Everything else is merged for you.")
-                    .font(.callout)
+                    .font(.ui(.callout))
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    .lineLimit(TextSize.scale > 1 ? 3 : 1)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)
@@ -167,12 +167,14 @@ struct ConflictSheet: View {
             Text("\(chosen) of \(rows.count) chosen")
                 .foregroundStyle(.secondary)
                 .monospacedDigit()
+                .fixedSize()
             Button("Cancel") { dismiss() }
                 .keyboardShortcut(.cancelAction)
+                .sizedButtons()
                 .help("Leave everything as it is. Pull again to come back to this")
             Button("Merge") { merge() }
                 .keyboardShortcut(.return, modifiers: .command)
-                .buttonStyle(.borderedProminent)
+                .sizedButtons(prominent: true)
                 .disabled(chosen < rows.count)
                 .help("Pull with the versions chosen (Cmd-Return)")
         }
@@ -186,13 +188,15 @@ struct ConflictSheet: View {
             VStack(spacing: 0) {
                 if comparison.layouts.count > 1 {
                     HStack {
-                        Picker("Breakpoint", selection: $breakpoint) {
+                        SizedPicker("Breakpoint", selection: $breakpoint,
+                                    value: comparison.layouts.first { $0.breakpoint == breakpoint }?.title ?? "Base design") {
                             ForEach(comparison.layouts, id: \.self) { Text($0.title).tag($0.breakpoint) }
                         }
+                        .labeledContentStyle(.automatic)
                         .fixedSize()
                         Spacer(minLength: 0)
                     }
-                    .controlSize(.small)
+                    .controlSize(TextSize.control(.small))
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
                     Divider()
@@ -231,20 +235,20 @@ struct ConflictSheet: View {
     private func values(_ row: Row) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Text(row.clash.title).font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
+                Text(row.clash.title).font(.ui(.title3).weight(.semibold)).accessibilityAddTraits(.isHeader)
                 if let note = row.clash.note { Text(note).foregroundStyle(.secondary) }
                 ForEach(ConflictSide.allCases, id: \.self) { side in
                     let pick = choice(row)
                     VStack(alignment: .leading, spacing: 6) {
                         Label(side == .mine ? "Yours" : "Theirs, \(conflicts.upstream)",
                               systemImage: pick == nil ? "questionmark.circle" : pick == side ? "checkmark.circle.fill" : "xmark.circle")
-                            .font(.headline)
+                            .font(.ui(.headline))
                         if row.clash.fields.isEmpty || row.clash.did(side) == .deleted {
                             Text(row.clash.did(side).rawValue.capitalized).foregroundStyle(.secondary)
                         } else {
                             ForEach(row.clash.fields, id: \.self) { field in
                                 Text("\(field.name): \((side == .mine ? field.mine : field.theirs) ?? "none")")
-                                    .font(.system(.body, design: .monospaced))
+                                    .font(.ui().monospaced())
                                     .textSelection(.enabled)
                             }
                         }
@@ -266,7 +270,7 @@ struct ConflictSheet: View {
     private var list: some View {
         List(selection: $selection) {
             ForEach(conflicts.files) { file in
-                Section(title(file)) {
+                SizedSection(title(file)) {
                     ForEach(file.clashes.map { Row(file: file, clash: $0) }) { row in
                         ConflictRow(clash: row.clash, choice: Binding(get: { choice(row) }, set: { choose($0, row) }), selected: row.id == selection)
                             .tag(row.id)
@@ -284,20 +288,22 @@ struct ConflictSheet: View {
     private var allMenu: some View {
         HStack {
             Text("← yours, → theirs")
-                .font(.caption)
+                .font(.ui(.caption1))
                 .foregroundStyle(.secondary)
                 .accessibilityLabel("In the list, Left Arrow keeps yours and Right Arrow keeps theirs")
             Spacer()
-            Menu("Choose All") {
+            Menu {
                 ForEach(ConflictSide.allCases, id: \.self) { side in
                     Button("Keep All of \(side.title)") {
                         for row in rows { choices[row.file.path, default: [:]][row.clash.key] = side }
                         model.announce("Keeping \(side.title.lowercased()) for all \(rows.count)")
                     }
                 }
+            } label: {
+                Text("Choose All").font(.control())
             }
             .fixedSize()
-            .controlSize(.small)
+            .controlSize(TextSize.control(.small))
         }
     }
 
@@ -374,10 +380,10 @@ private struct SidePicker: View {
                 let chosen = choice == side
                 Button { choice = side } label: {
                     Text(side.title)
-                        .font(.subheadline.weight(chosen ? .semibold : .regular))
+                        .font(.ui(.subheadline).weight(chosen ? .semibold : .regular))
                         .foregroundStyle(!chosen ? AnyShapeStyle(.primary) : AnyShapeStyle(onSelection ? .black : Color(nsColor: .textBackgroundColor)))
                         .padding(.horizontal, 12)
-                        .frame(height: 20)
+                        .frame(height: TextSize.scaled(20))
                         .background(!chosen ? .clear : onSelection ? .white : Color(nsColor: .labelColor), in: .rect(cornerRadius: 5))
                         .contentShape(.rect)
                 }
@@ -393,6 +399,7 @@ private struct SidePicker: View {
                 ForEach(ConflictSide.allCases, id: \.self) { Text($0.title).tag(ConflictSide?.some($0)) }
             }
             .pickerStyle(.radioGroup)
+            .horizontalRadioGroupLayout()
             .labelsHidden()
         }
     }
@@ -412,16 +419,17 @@ private struct ConflictRow: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Image(systemName: choice == nil ? "questionmark.circle" : "checkmark.circle.fill")
+                    .font(.ui())
                     .foregroundStyle(choice == nil ? AnyShapeStyle(.secondary) : selected ? AnyShapeStyle(.primary) : AnyShapeStyle(Palette.added))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title).lineLimit(2)
+                    Text(title).font(.ui()).lineLimit(2)
                     Group {
                         if let note = clash.note { Text(note) }
                         ForEach(clash.fields, id: \.self) { field in
                             Text("\(field.name): \(field.mine ?? "none") or \(field.theirs ?? "none")")
                         }
                     }
-                    .font(.caption)
+                    .font(.ui(.caption1))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 }

@@ -503,7 +503,7 @@ private struct ComponentSection: View {
     var body: some View {
         Section(component.name) {
             LabeledContent("File", value: component.file)
-            Text("Components open on the canvas in a later version. Place one on a screen as an instance.")
+            Text("To place it on a screen, choose it in Layer > Component Tool.")
                 .font(.ui(.caption1)).foregroundStyle(.secondary)
         }
         Section("Props") {

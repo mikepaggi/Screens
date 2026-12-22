@@ -19,7 +19,7 @@ use screens_core::project::Project;
 use screens_core::resolve::{ResolvedNode, ResolvedScreen, resolve_screen_locale};
 use screens_core::review::{Committed, Review, Which};
 use screens_core::svg;
-use screens_core::usages::component_usages;
+use screens_core::usages::{At, component_usages, preview_component, preview_use};
 use screens_core::validate::{check_text_fit, validate_project_with, validate_screen_with};
 use screens_render::export::{ExportOptions, export};
 use screens_render::{RenderOptions, Renderer, SkiaRasterRenderer};
@@ -1667,6 +1667,53 @@ impl Session {
             "component_usages" => {
                 let uses = component_usages(&self.project, s("component")?);
                 Ok(json!({ "uses": uses.map_err(|e| e.to_string())? }))
+            }
+            // A picture of a component and its variants or, with `in`, `id`,
+            // `layer` and `through` from `component_usages`, of one use.
+            "component_preview" => {
+                let (component, modes, locale) = (s("component")?, modes?, locale?);
+                let shown = self.shown();
+                let preview = match req.get("in").filter(|v| !v.is_null()) {
+                    None => {
+                        preview_component(shown, component, &modes, locale.as_deref(), &self.fonts)?
+                    }
+                    Some(kind) => {
+                        let at = At {
+                            kind: serde_json::from_value(kind.clone())
+                                .map_err(|_| "`in` must be screen, component or template")?,
+                            id: s("id")?,
+                            layer: s("layer")?,
+                            through: req.get("through").and_then(Json::as_str),
+                        };
+                        preview_use(
+                            shown,
+                            component,
+                            &at,
+                            &modes,
+                            locale.as_deref(),
+                            &self.fonts,
+                        )?
+                    }
+                };
+                let (width, height) = (preview.screen.width, preview.screen.height);
+                // Sharp enough to read, without a huge image.
+                let largest = 4000.0 / width.max(height).max(1.0);
+                let opts = RenderOptions {
+                    scale: n("scale").unwrap_or(1.0).min(largest) as f32,
+                    assets_root: self.project.root.clone(),
+                };
+                let png = self
+                    .fonts
+                    .render_png(&display_list(&preview.screen), &opts)
+                    .map_err(|e| e.to_string())?;
+                use base64::Engine;
+                Ok(json!({
+                    "png": base64::engine::general_purpose::STANDARD.encode(png),
+                    "width": width,
+                    "height": height,
+                    "layout": preview.layout,
+                    "marks": preview.marks,
+                }))
             }
             // Values are those in `modes`, or else each collection's default.
             // A row's own `modes` are the ones that change the token.
