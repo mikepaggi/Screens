@@ -29,7 +29,8 @@ struct FontPickers: View {
         let tokens = model.tokens.filter { $0.type == "fontFamily" }
         let known = raw.isEmpty || own.contains(raw) || model.fonts.installed.contains(raw)
             || tokens.contains { $0.reference == raw }
-        return Picker("Font", selection: binding("style.fontFamily", raw) { $0 }) {
+        return SizedPicker("Font", selection: binding("style.fontFamily", raw) { $0 },
+                           value: chosen(raw, tokens) ?? unsetTitle("style.fontFamily", raw, shown: family) ?? raw) {
             unset("style.fontFamily", raw, shown: family)
             if !known { Text(raw).tag(raw) }
             tokenSection(tokens)
@@ -50,8 +51,10 @@ struct FontPickers: View {
         // A missing font may have any of them.
         let weights = (styles?.weights ?? Array(stride(from: 100, through: 900, by: 100))).map(String.init)
         let known = raw.isEmpty || weights.contains(raw) || tokens.contains { $0.reference == raw }
-        return Picker("Weight", selection: binding("style.fontWeight", raw) { Double($0) ?? $0 as Any }) {
-            unset("style.fontWeight", raw, shown: node.text?.fontWeight.map { Self.weightName(formatted($0)) })
+        let shown = node.text?.fontWeight.map { Self.weightName(formatted($0)) }
+        return SizedPicker("Weight", selection: binding("style.fontWeight", raw) { Double($0) ?? $0 as Any },
+                           value: chosen(raw, tokens).map(Self.weightName) ?? unsetTitle("style.fontWeight", raw, shown: shown) ?? raw) {
+            unset("style.fontWeight", raw, shown: shown)
             if !known { Text(Self.weightName(raw)).tag(raw) }
             tokenSection(tokens)
             Section { ForEach(weights, id: \.self) { Text(Self.weightName($0)).tag($0) } }
@@ -75,6 +78,11 @@ struct FontPickers: View {
         }
     }
 
+    /// What is chosen, by its name in the list. Nil with no override.
+    private func chosen(_ raw: String, _ tokens: [TokenInfo]) -> String? {
+        raw.isEmpty ? nil : tokens.first { $0.reference == raw }?.path ?? raw
+    }
+
     /// Empty stands for no override, so the typography token decides.
     private func binding(_ field: String, _ raw: String, _ value: @escaping (String) -> Any) -> Binding<String> {
         Binding(get: { raw }, set: { new in
@@ -87,18 +95,23 @@ struct FontPickers: View {
     /// then. At a breakpoint that is what narrower layouts have, so a value
     /// that comes from one of them can't be taken away there.
     @ViewBuilder private func unset(_ field: String, _ raw: String, shown: String?) -> some View {
+        if let title = unsetTitle(field, raw, shown: shown) { Text(title).tag("") }
+    }
+
+    private func unsetTitle(_ field: String, _ raw: String, shown: String?) -> String? {
         let from = source["style.typography"] == nil ? "Default" : "From style"
         if raw.isEmpty {
-            Text(shown.map { "\(from) (\($0))" } ?? from).tag("")
+            return shown.map { "\(from) (\($0))" } ?? from
         } else if model.breakpoint == nil {
-            Text(from).tag("")
+            return from
         } else if model.reply?.overrides[node.id]?[field] != nil {
-            Text("Same as narrower layout").tag("")
+            return "Same as narrower layout"
         }
+        return nil
     }
 
     private func note(_ text: String) -> some View {
-        Text(text).font(.caption).foregroundStyle(.secondary)
+        Text(text).font(.ui(.caption1)).foregroundStyle(.secondary)
     }
 
     /// CSS names for whatever font of a kind a computer has.

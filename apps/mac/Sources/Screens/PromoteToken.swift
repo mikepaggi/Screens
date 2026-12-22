@@ -36,24 +36,25 @@ struct PromoteTokenField: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Save as token").font(.caption).foregroundStyle(.secondary).accessibilityAddTraits(.isHeader)
+            Text("Save as token").font(.ui(.caption1)).foregroundStyle(.secondary).accessibilityAddTraits(.isHeader)
             HStack {
                 TextField("Token name", text: $name, prompt: Text("color.brand.primary"))
                     .labelsHidden()
                     .textFieldStyle(.roundedBorder)
-                    .font(.body.monospaced())
+                    .font(.ui(.body).monospaced())
                     .accessibilityLabel("New token name for \(title)")
                     .accessibilityHint("Dot-separated, such as color.brand.primary")
                     .onAppear { name = suggested }
                     .onChange(of: name) { problem = nil }
                     .onSubmit(save)
                 Button("Create", action: save)
+                    .sizedButtons()
                     .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
                     .help("Add this value to the design system and use the token here")
             }
             if let problem {
                 Label(problem, systemImage: "exclamationmark.triangle")
-                    .font(.caption)
+                    .font(.ui(.caption1))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityLabel("Token not created: \(problem)")

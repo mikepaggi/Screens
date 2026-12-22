@@ -2,7 +2,7 @@
 # Tests the Mac app's keyboard use and accessibility, and takes screenshots to
 # look over. Prints pass or fail for each check; exits 1 when one fails.
 #   ./build.sh && ./test-ui.sh
-#   ./test-ui.sh conflicts    only one sheet: conflicts or pulls
+#   ./test-ui.sh conflicts    one part: main, conflicts or pulls
 # Takes about a minute. The app comes to the front and needs the keyboard, so
 # leave the Mac alone meanwhile.
 #
@@ -11,8 +11,8 @@
 set -eu
 cd "$(dirname "$0")"
 case "${1:-}" in
-"" | conflicts | pulls) ;;
-*) echo "usage: test-ui.sh [conflicts|pulls]" >&2; exit 2 ;;
+"" | main | conflicts | pulls) ;;
+*) echo "usage: test-ui.sh [main|conflicts|pulls]" >&2; exit 2 ;;
 esac
 
 built=.build/Screens.app
@@ -38,6 +38,7 @@ cat >"$work/gitconfig" <<'CONFIG'
     email = test@example.com
 CONFIG
 . uitests/fixtures.sh
+make_changes main
 make_conflict conflict
 make_pulls pulls
 
@@ -52,7 +53,7 @@ open -n -W --stdout "$work/output.txt" --stderr "$work/output.txt" \
     --env "SCREENS_UI_TESTS=$work" --env "SCREENS_UI_TESTS_ONLY=${1:-}" --env "SCREENS_STATE_DIR=$work/state" \
     --env "PATH=$work/bin:/usr/bin:/bin" --env "GH_CONFIG_DIR=$work/gh-config" --env GH_TOKEN= \
     --env "GIT_CONFIG_GLOBAL=$GIT_CONFIG_GLOBAL" --env GIT_CONFIG_NOSYSTEM=1 \
-    "$app" --args "$work/conflict/mine" -AppleKeyboardUIMode 2 -ApplePersistenceIgnoreState YES || true
+    "$app" --args "$work/main/mine" -AppleKeyboardUIMode 2 -ApplePersistenceIgnoreState YES || true
 defaults delete "$id" >/dev/null 2>&1 || true
 
 report=$work/report.txt

@@ -70,6 +70,8 @@ struct NewScreenSheet: View {
         }
     }
 
+    private func title(_ t: ScreenType) -> String { "\(t.name), \(formatted(t.width)) × \(formatted(t.height))" }
+
     private var id: String {
         let slug = name.lowercased().map { $0.isLetter || $0.isNumber ? String($0) : "-" }.joined()
             .split(separator: "-").joined(separator: "-")
@@ -87,11 +89,11 @@ struct NewScreenSheet: View {
                     .foregroundStyle(taken ? .red : .secondary)
                     .accessibilityValue(taken ? "screens/\(id).json, already exists" : "screens/\(id).json")
                 if taken {
-                    Text("A screen with this name already exists.").font(.caption).foregroundStyle(.red)
+                    Text("A screen with this name already exists.").font(.ui(.caption1)).foregroundStyle(.red)
                 }
-                Picker("Screen type", selection: $typeName) {
+                SizedPicker("Screen type", selection: $typeName, value: types.first { $0.name == typeName }.map(title) ?? typeName) {
                     ForEach(types) { t in
-                        Text("\(t.name), \(formatted(t.width)) × \(formatted(t.height))").tag(t.name)
+                        Text(title(t)).tag(t.name)
                     }
                 }
             }
@@ -100,21 +102,23 @@ struct NewScreenSheet: View {
                     ForEach(templates) { t in
                         VStack(alignment: .leading) {
                             Text(t.name)
-                            if let d = t.description { Text(d).font(.caption).foregroundStyle(.secondary) }
+                            if let d = t.description { Text(d).font(.ui(.caption1)).foregroundStyle(.secondary) }
                         }
                         .tag(t.id)
                     }
                 }
                 .pickerStyle(.radioGroup)
                 .labelsHidden()
+                .accessibilityLabel("Template")
             }
         }
         .formStyle(.grouped)
-        .frame(width: 420)
+        .followsTextSize()
+        .frame(width: TextSize.panel(420, growth: 0.6))
         .toolbar {
-            ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+            ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.sizedButtons() }
             ToolbarItem(placement: .confirmationAction) {
-                Button("Create", action: create).disabled(name.isEmpty || taken)
+                Button("Create", action: create).sizedButtons(prominent: true).disabled(name.isEmpty || taken)
             }
         }
         .onAppear {
