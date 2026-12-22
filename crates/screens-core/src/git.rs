@@ -12,8 +12,9 @@ use crate::project::MANIFEST_FILE;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
 
+mod process;
 mod pulls;
 pub use pulls::*;
 
@@ -149,6 +150,8 @@ pub enum GitError {
     NoRemote,
     #[error("`{0}` is not on a remote yet, so there is nothing to pull; push it first")]
     NoUpstream(String),
+    #[error("the remote stopped answering; check your connection and try again")]
+    NoAnswer,
     /// The remote has commits this branch doesn't.
     #[error("`{0}` has new commits on the remote; pull them first, then push")]
     PullFirst(String),
@@ -627,12 +630,12 @@ impl Repo {
             // `simple` pushes this branch only, whatever `push.default` is,
             // and still honors a separate push remote (a fork).
             let args = ["-c", "push.default=simple", "push", "--porcelain"];
-            run(&self.root, &args)?
+            run_network(&self.root, &args)?
         } else {
             let remote = status.remote.ok_or(GitError::NoRemote)?;
             let spec = format!("refs/heads/{branch}:refs/heads/{branch}");
             let args = ["push", "--porcelain", "--set-upstream", &remote, &spec];
-            run(&self.root, &args)?
+            run_network(&self.root, &args)?
         };
         if !out.status.success() {
             let report = String::from_utf8_lossy(&out.stdout);
@@ -665,7 +668,7 @@ impl Repo {
         if status.upstream.is_none() {
             return Err(GitError::NoUpstream(branch));
         }
-        self.git(&["fetch", "--quiet"])?;
+        self.git_network(&["fetch", "--quiet"])?;
         Ok(branch)
     }
 
@@ -1201,6 +1204,16 @@ impl Repo {
         }
     }
 
+    /// [`Repo::git`] for a command that uses the network.
+    fn git_network(&self, args: &[&str]) -> Result<Vec<u8>, GitError> {
+        let out = run_network(&self.root, args)?;
+        if out.status.success() {
+            Ok(out.stdout)
+        } else {
+            Err(failed(&out))
+        }
+    }
+
     pub fn top(&self) -> &Path {
         &self.top
     }
@@ -1314,9 +1327,7 @@ impl Checkout {
             std::fs::write(&path, input).map_err(io)?;
             command.stdin(std::fs::File::open(&path).map_err(io)?);
         }
-        let out = command
-            .output()
-            .map_err(|e| GitError::NoGit(e.to_string()))?;
+        let out = process::local(&mut command).map_err(|e| GitError::NoGit(e.to_string()))?;
         if out.status.success() {
             Ok(out.stdout)
         } else {
@@ -1326,10 +1337,42 @@ impl Checkout {
 }
 
 fn run(dir: &Path, args: &[&str]) -> Result<Output, GitError> {
-    command(dir)
-        .args(args)
-        .output()
-        .map_err(|e| GitError::NoGit(e.to_string()))
+    process::local(command(dir).args(args)).map_err(|e| GitError::NoGit(e.to_string()))
+}
+
+/// How long a remote may say nothing before git gives up, in seconds. While a
+/// server works on a slow request, git has it send something every five.
+const SILENCE: u32 = 120;
+
+/// Runs a git command that uses the network. Unlike [`run`], it gives up on a
+/// remote that stops answering, and is stopped when the app quits. There is no
+/// limit on how long it takes, or on how long a person takes to sign in.
+fn run_network(dir: &Path, args: &[&str]) -> Result<Output, GitError> {
+    let mut command = network_command(dir, args)?;
+    process::network(&mut command).map_err(|e| GitError::NoGit(e.to_string()))
+}
+
+fn network_command(dir: &Path, args: &[&str]) -> Result<Command, GitError> {
+    let mut command = command(dir);
+    command.args(args);
+    // These would win over the person's own settings, so only without any.
+    let keys = r"^(core\.sshcommand|http\.(.*\.)?lowspeed(limit|time))$";
+    let config = run(dir, &["config", "--name-only", "--get-regexp", keys])?;
+    let config = String::from_utf8_lossy(&config.stdout).to_lowercase();
+    let is_set = |name: &str| std::env::var_os(name).is_some();
+    let http = ["GIT_HTTP_LOW_SPEED_LIMIT", "GIT_HTTP_LOW_SPEED_TIME"];
+    // Not for a push, where git can be quiet itself while it packs commits.
+    if !args.contains(&"push") && !config.contains("lowspeed") && !http.into_iter().any(is_set) {
+        command.env(http[0], "1").env(http[1], SILENCE.to_string());
+    }
+    let ssh = ["GIT_SSH_COMMAND", "GIT_SSH"];
+    if !config.contains("sshcommand") && !ssh.into_iter().any(is_set) {
+        // Asks the server for a sign of life, which it answers while it works.
+        let every = SILENCE / 4;
+        let alive = format!("-o ServerAliveInterval={every} -o ServerAliveCountMax=4");
+        command.env(ssh[0], format!("ssh -o ConnectTimeout={SILENCE} {alive}"));
+    }
+    Ok(command)
 }
 
 fn command(dir: &Path) -> Command {
@@ -1343,7 +1386,8 @@ fn command(dir: &Path) -> Command {
         // locks a status check doesn't need, so agents using git at the
         // same time aren't blocked.
         .env("GIT_TERMINAL_PROMPT", "0")
-        .env("GIT_OPTIONAL_LOCKS", "0");
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .stdin(Stdio::null());
     command
 }
 
@@ -1354,6 +1398,15 @@ fn without_remote(name: &str) -> &str {
 
 fn failed(out: &Output) -> GitError {
     let err = String::from_utf8_lossy(&out.stderr);
+    // What curl and ssh say when [`SILENCE`] has passed.
+    let silent = |l: &str| {
+        l.contains("Operation too slow")
+            || l.contains("timed out during banner exchange")
+            || (l.starts_with("Timeout, server ") && l.contains("not responding"))
+    };
+    if err.lines().any(silent) {
+        return GitError::NoAnswer;
+    }
     let msg = err
         .lines()
         .map(|l| {
@@ -1692,6 +1745,25 @@ pub(crate) mod tests {
     fn pull(repo: &Repo) -> Result<Pulled, GitError> {
         repo.fetch()?;
         repo.pull_fetched()
+    }
+
+    #[test]
+    fn gives_up_on_a_silent_remote_unless_set_otherwise() {
+        let (_dir, root) = repo();
+        let limits = |args: &[&str]| {
+            let command = network_command(&root, args).unwrap();
+            let set = |name: &str| command.get_envs().any(|(k, _)| k == name);
+            (set("GIT_HTTP_LOW_SPEED_TIME"), set("GIT_SSH_COMMAND"))
+        };
+        let outside = ["GIT_SSH_COMMAND", "GIT_SSH", "GIT_HTTP_LOW_SPEED_TIME"];
+        if outside.iter().all(|name| std::env::var_os(name).is_none()) {
+            assert_eq!(limits(&["fetch"]), (true, true));
+            assert_eq!(limits(&["push"]), (false, true));
+        }
+        let url = "http.https://example.com/.lowSpeedTime";
+        sh(&root, &["config", url, "600"]);
+        sh(&root, &["config", "core.sshCommand", "ssh -v"]);
+        assert_eq!(limits(&["fetch"]), (false, false));
     }
 
     #[test]

@@ -55,6 +55,16 @@ open -n -W --stdout "$work/output.txt" --stderr "$work/output.txt" \
     "$app" --args "$work/conflict/mine" -AppleKeyboardUIMode 2 -ApplePersistenceIgnoreState YES || true
 defaults delete "$id" >/dev/null 2>&1 || true
 
+# Git commands end by themselves or when the app quits. Lists and stops those
+# that didn't: only ones working in these scratch projects.
+leftover() { ps -axo pid=,command= | grep -F "$work/" | grep -E '^ *[0-9]+ ([^ ]*/)?(git|gh)[- ]' || true; }
+tries=0
+while [ -n "$(leftover)" ] && [ "$tries" -lt 5 ]; do sleep 1; tries=$((tries + 1)); done
+left=$(leftover)
+if [ -n "$left" ]; then
+    echo "$left" | awk '{ print $1 }' | xargs kill -9 2>/dev/null || true
+fi
+
 report=$work/report.txt
 if [ ! -f "$report" ]; then
     echo "test-ui: the app didn't start; see $work/output.txt" >&2
@@ -67,6 +77,10 @@ echo
 echo "$passed passed, $failed failed. Screenshots and what VoiceOver finds: $work/results"
 if ! grep -q '^done$' "$report"; then
     echo "test-ui: the app stopped before the end; see $work/output.txt" >&2
+    exit 1
+fi
+if [ -n "$left" ]; then
+    printf 'test-ui: the app left these running:\n%s\n' "$left" >&2
     exit 1
 fi
 [ "$failed" -eq 0 ]

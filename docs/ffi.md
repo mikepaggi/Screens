@@ -127,6 +127,22 @@ credentials, hooks and signing apply) and limits everything to the project
 folder, which can be a subfolder of a bigger repo. Paths in and out are
 relative to the project folder.
 
+Commands that use the network (`git_fetch`, `git_push` and the `pr_` ones) have
+no time limit, so a slow fetch or a sign-in window can take as long as it needs.
+They end early in two cases:
+
+- The remote is silent for two minutes. The reply is an error that says so.
+  Your own `http.lowSpeedLimit`, `http.lowSpeedTime`, `core.sshCommand` or the
+  matching `GIT_` variables are used instead when set. A push over https and
+  `gh` have no such limit.
+- The app quits. Git is asked to stop and removes its locks. Commands that work
+  on this computer only, such as a commit or a merge, are left to finish. If the
+  app crashes or is forced to quit, a running command goes on until it is done.
+
+Every command starts with no signals blocked, whichever thread it is called
+from. macOS blocks them on background threads, and git can't stop its own
+helpers then: a fetch that failed never ended.
+
 `core::review` shows how a screen looked at the last commit. It writes that
 commit's project files to a temporary folder, through an index of its own, and
 opens them as a normal project, so the old screen is drawn with the old tokens,
