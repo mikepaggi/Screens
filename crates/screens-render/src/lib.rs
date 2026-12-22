@@ -454,10 +454,17 @@ impl TextMeasurer for SkiaRasterRenderer {
 
     fn fit(&self, text: &ResolvedText, width: f64, ink: bool) -> Option<TextFit> {
         let (mut para, x) = self.laid_out(text, width, false);
-        // Skia splits a word only when it is wider than a whole line.
-        let broken = (text.wrap && para.min_intrinsic_width() > width as f32)
+        // Languages written without spaces wrap between any two letters, so it is
+        // only broken when it is wider than a whole line. That is measured with
+        // room for it: once split, Skia leaves the last letter out.
+        let broken = text
+            .wrap
             .then(|| broken_word(&para, &text.content))
-            .flatten();
+            .flatten()
+            .filter(|_| {
+                let (whole, _) = self.laid_out(text, f64::from(f32::MAX), false);
+                whole.min_intrinsic_width() > width as f32
+            });
         Some(TextFit {
             width: para.longest_line().into(),
             height: para.height().into(),

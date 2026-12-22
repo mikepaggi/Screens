@@ -41,7 +41,7 @@ Breakpoints come from the design system (screens_project lists them). A screen's
 Design systems can have token collections with modes, such as color mode (light, dark) or density (screens_project lists them). \
 Passing `modes` to a read tool only previews them and changes no file. To make a design use a mode, call screens_set_mode: \
 it saves the mode on a screen, frame or instance, and everything inside inherits it. Never swap tokens for raw values to imitate a mode. \
-Edits are checked in every mode the screen can appear in; a problem found only in one carries its `modes`. They are in the source language: after translating, call screens_inspect_screen with `locale`, which lists text that doesn't fit in `textProblems`.
+Edits are checked in every mode the screen can appear in; a problem found only in one carries its `modes`. After translating, call screens_validate: text that doesn't fit in a translation carries its `locale`. screens_inspect_screen with `locale` lists it for one screen in `textProblems`.
 Text can be a string that is translated, such as `{strings.settings_title}`; screens_get_screen gives its words. Change them with screens_set_strings, never by writing plain text over the reference. In a project that has `locales`, make new text a string too (screens_extract_strings).";
 
 pub struct Server {
@@ -132,7 +132,7 @@ pub fn tools() -> Vec<Json> {
         ),
         tool(
             "screens_validate",
-            "Check the whole project: format, tokens, components, code links and accessibility. Returns diagnostics with stable codes.",
+            "Check the whole project: format, tokens, components, code links, accessibility, and text that doesn't fit in any language. Returns diagnostics with stable codes.",
             json!({}),
             &[],
             true,
@@ -454,9 +454,9 @@ pub fn tools() -> Vec<Json> {
 
 impl Server {
     pub fn open(project: &Path) -> Result<Server, String> {
-        Ok(Server {
-            session: Session::open(project)?,
-        })
+        let mut session = Session::open(project)?;
+        session.check_every_language();
+        Ok(Server { session })
     }
 
     /// Reads app windows' shared state from another folder than the

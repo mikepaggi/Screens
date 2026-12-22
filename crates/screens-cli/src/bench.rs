@@ -37,11 +37,21 @@ impl Results {
 
 /// Writes the starter project plus `screens` generated screens of about
 /// `layers` layers each: nested auto layout cards with token-styled text and
-/// component instances, like real screens.
+/// component instances, like real screens. The titles are translated into one
+/// language, as validation lays every screen out again in each.
 pub fn generate(dir: &Path, screens: usize, layers: usize) -> Result<()> {
     crate::template::write(dir, "Benchmark")?;
     // Each card is 4 layers: frame, title, body, button instance.
     let cards = (layers / 4).max(1);
+    std::fs::create_dir_all(dir.join("strings"))?;
+    for (locale, word) in [("en", "Card"), ("de", "Karte")] {
+        let mut file = serde_json::Map::from_iter([("@@locale".to_owned(), json!(locale))]);
+        file.extend((0..cards).map(|c| (format!("card_{c}"), json!(format!("{word} {c}")))));
+        std::fs::write(
+            dir.join("strings").join(format!("{locale}.arb")),
+            serde_json::to_string_pretty(&file)?,
+        )?;
+    }
     for s in 0..screens {
         let children: Vec<Value> = (0..cards)
             .map(|c| {
@@ -53,7 +63,7 @@ pub fn generate(dir: &Path, screens: usize, layers: usize) -> Result<()> {
                     "radius": "{radius.md}",
                     "layout": { "direction": "column", "gap": "{space.sm}", "padding": "{space.md}" },
                     "children": [
-                        { "id": format!("title-{c}"), "type": "text", "width": "fill", "text": format!("Card {c}"),
+                        { "id": format!("title-{c}"), "type": "text", "width": "fill", "text": format!("{{strings.card_{c}}}"),
                           "style": { "typography": "{typography.label}", "color": "{color.text.primary}" } },
                         { "id": format!("body-{c}"), "type": "text", "width": "fill",
                           "text": "Some supporting text that wraps onto a second line in a narrow card.",

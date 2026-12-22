@@ -897,9 +897,14 @@ warning: `screens` lists an id that is not a production screen, or lists one twi
 | `text-broken-word` | A word is split across lines because its box is too narrow for it |
 | `screen-overflow` | Text goes past the bottom of the screen. Given once for the screen, with the height that shows all of it |
 
-- They are checked in the source language only, in the base design, at every
-  breakpoint and in every mode. One found in the base design is not repeated for
-  a breakpoint, even if the sizes in its message differ there.
+- They are checked in the base design, at every breakpoint and in every mode. One
+  found in the base design is not repeated for a breakpoint, even if the sizes
+  in its message differ there.
+- They are also checked in every language with a file in `strings/`, in the base
+  design and at every breakpoint, in the modes the screen is set to. What the
+  source language has too is reported for it alone. The rest carries its
+  `locale`, and is reported for `de` alone when `de-AT` falls back to it and has
+  it too. The test languages are not checked.
 - A long page needs a `height` that holds it, as there is no scrolling and
   renders and exports end at the bottom edge. `screen-overflow` names the texts
   the edge cuts through, or else the first one below it, which is also its

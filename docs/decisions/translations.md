@@ -3,8 +3,8 @@
 Status: accepted, 2026-12-22. For
 [issue 39](https://github.com/mikepaggi/Screens/issues/39), and the export per
 locale left in [issue 38](https://github.com/mikepaggi/Screens/issues/38).
-Built: everything below except `validate` checking the fit in every language. The
-app and `screens_inspect_screen` check it in the language they show.
+Built: everything below. The app and `screens_inspect_screen` check the fit in the
+language they show, and `validate` in all of them.
 
 ## Decision
 
