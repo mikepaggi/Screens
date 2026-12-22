@@ -4,7 +4,8 @@ Status: accepted, 2026-12-22. For
 [issue 39](https://github.com/mikepaggi/Screens/issues/39), and the export per
 locale left in [issue 38](https://github.com/mikepaggi/Screens/issues/38).
 Built so far: string files and references, and showing other languages in the
-CLI, exports and agent tools (pull requests 2 and 3 below).
+CLI, exports, agent tools and Mac app (pull requests 2, 3 and the picker in 6
+below). The overlay in 6 waits for the checks in 1.
 
 ## Decision
 
@@ -204,7 +205,8 @@ Direction comes from the locale.
   so it isn't read with the wrong voice.
 - **VoiceOver on the canvas:** macOS 26 has a
   [language attribute](https://developer.apple.com/documentation/appkit/nsaccessibility-swift.struct/attribute/languageattribute)
-  for elements, and the app already needs macOS 26. **We haven't tried it.**
+  for elements, and the app already needs macOS 26. The canvas sets it, and it can be read
+  back. **We haven't heard VoiceOver use it.**
 - **Locale picker:** a standard menu beside the token modes, also in the menu
   bar, with languages named in words. Changing it announces the language,
   direction and number of problems.

@@ -94,8 +94,8 @@ about a preview is stored; `set_mode` is the edit. `publish_state` ignores
 
 The same commands, except `tokens`, `git_compare` and `git_render`, take an
 optional `locale`, such as `de`, to show another language. `project` lists the
-project's as `locales`. `export` also takes `allLocales`.
-`screens_render_metal` can't show other languages yet.
+project's as `locales`, and the design's own as `sourceLocale`. `export` also takes `allLocales`.
+`screens_render_metal` takes it too.
 
 ## The write guard
 

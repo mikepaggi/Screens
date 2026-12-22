@@ -85,8 +85,8 @@ cargo test --workspace --features screens-ffi/metal
 
 ```sh
 apps/mac/build.sh
-apps/mac/test-ui.sh            # about 45 seconds
-apps/mac/test-ui.sh conflicts  # one sheet: conflicts or pulls
+apps/mac/test-ui.sh            # about a minute
+apps/mac/test-ui.sh conflicts  # one part: languages, conflicts or pulls
 ```
 
 It prints pass or fail for each check and exits 1 when one fails, or 2 when

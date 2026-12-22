@@ -45,8 +45,9 @@ final class UITests {
         if let main = NSApp.mainWindow { main.setFrame(CGRect(origin: CGPoint(x: 60, y: 60), size: main.minSize), display: true) }
         await displaySettings()
         let only = ProcessInfo.processInfo.environment["SCREENS_UI_TESTS_ONLY"] ?? ""
-        if only != "pulls" { await conflictSheet() }
-        if only != "conflicts" { await pullRequestsSheet() }
+        if ["", "languages"].contains(only) { await languages() }
+        if ["", "conflicts"].contains(only) { await conflictSheet() }
+        if ["", "pulls"].contains(only) { await pullRequestsSheet() }
         // The script takes a report without this line as a crash.
         write("done")
     }
@@ -287,6 +288,8 @@ struct Element: Equatable {
         }
         return (value("AXValue") as? NSNumber)?.stringValue ?? ""
     }
+    /// The language it is to be read in, when it says one.
+    var language: String? { value("AXLanguage") as? String }
     /// Where it is on the screen, in points from the top left.
     var frame: CGRect {
         var frame = CGRect.zero
