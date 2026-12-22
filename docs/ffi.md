@@ -36,7 +36,7 @@ commands are in
 | `board` | | Where each breakpoint's frame sits when all are shown side by side |
 | `render`, `export_png` | | A PNG as base64, or written to a path |
 | `export_svg` | | A screen, or one layer (`node`), as `svg` text, or written to `path` |
-| `set`, `move`, `add_node`, `remove_node`, `write_screen` | yes | Edits. `set` on one side of a padding, such as `layout.padding.top`, keeps the other sides, also when they were stored as one value |
+| `set`, `move`, `add_node`, `remove_node`, `write_screen` | yes | Edits. `set` on one side of a padding, such as `layout.padding.top`, keeps the other sides, also when they were stored as one value. `write_screen` refuses a document marked `partial`, which has only some of the layers |
 | `add_path` | yes | Add a path layer: `node` has its id and look, and the shape is in screen points as `subpaths`, as `d`, or as the `points` of a freehand stroke to fit curves to within `tolerance`, `closed` or not. Takes `parent` and `index` as `add_node` does |
 | `edit_path` | yes | Change a path's points with a list of `edits`, each with an `op`: `move`, `handle`, `removeHandle`, `insert`, `delete`, `smooth`, `corner` or `close` (`PathEdit` in `core::path`). Points are `[subpath, index]`; replies with the `points` to select. `preview` takes `edits` too |
 | `convert_to_path` | yes | Turn a rect or an ellipse into a path that looks the same |

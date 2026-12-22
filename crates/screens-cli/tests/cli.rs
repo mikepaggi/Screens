@@ -587,3 +587,32 @@ fn svg_import_combine_and_export() {
     );
     assert!(run(&["validate"]).status.success());
 }
+
+#[test]
+fn inspects_part_of_a_screen() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("demo.screens");
+    let p = project.to_str().unwrap();
+    assert!(screens().args(["init", p]).status().unwrap().success());
+    let run = |args: &[&str]| {
+        let mut all = vec!["-C", p, "inspect", "home"];
+        all.extend(args);
+        screens().args(all).output().unwrap()
+    };
+    let json =
+        |args: &[&str]| -> serde_json::Value { serde_json::from_slice(&run(args).stdout).unwrap() };
+    let whole = json(&[]);
+    assert!(whole["screen"].get("partial").is_none());
+    let r = json(&["--node", "actions", "--depth", "1"]);
+    let actions = &r["screen"]["children"][0];
+    assert_eq!(actions["id"], "actions");
+    assert_eq!(
+        actions["rect"],
+        whole["screen"]["children"][0]["children"][1]["rect"]
+    );
+    assert_eq!(actions["children"][0]["childCount"], 1);
+    assert_eq!(r["screen"]["partial"], true);
+    let out = run(&["--node", "nope"]);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("nope"));
+}

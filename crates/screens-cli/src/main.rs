@@ -8,6 +8,7 @@ use screens_core::breakpoints::system_breakpoints;
 use screens_core::diagnostic::{Diagnostic, has_errors};
 use screens_core::display::display_list;
 use screens_core::model::{Modes, Severity};
+use screens_core::part::Part;
 use screens_core::project::{MANIFEST_FILE, to_canonical_json};
 use screens_core::resolve::resolve_screen_in;
 use screens_core::validate::{validate_project_with, validate_screen_with};
@@ -107,6 +108,13 @@ enum Command {
         /// collections. This changes no file.
         #[arg(short, long = "mode", value_name = "COLLECTION=MODE")]
         modes: Vec<String>,
+        /// Print only this layer and what is inside it.
+        #[arg(long)]
+        node: Option<String>,
+        /// Print only this many levels of layers. One whose children are left
+        /// out has `childCount` instead.
+        #[arg(long)]
+        depth: Option<usize>,
     },
     /// List the design system's breakpoints and the screens that use each.
     Breakpoints,
@@ -679,6 +687,8 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             screen,
             breakpoint,
             modes,
+            node,
+            depth,
         } => {
             let project = open(cli)?;
             let (resolved, diags) = resolve_screen_in(
@@ -688,7 +698,13 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 &modes_in(&project, modes)?,
                 &SkiaRasterRenderer::for_project(&project.root),
             )?;
-            print_json(&serde_json::json!({ "screen": resolved, "diagnostics": diags }));
+            let mut reply = serde_json::json!({ "screen": resolved, "diagnostics": diags });
+            let part = Part {
+                node: node.clone(),
+                depth: *depth,
+            };
+            part.keep(&mut reply).map_err(anyhow::Error::msg)?;
+            print_json(&reply);
             Ok(ExitCode::SUCCESS)
         }
         Command::Breakpoints => {
