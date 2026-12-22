@@ -6,7 +6,7 @@
 use super::{Finder, Layout, PlaceKind, UnknownComponent, component_layouts, screen_layouts};
 use crate::model::{FORMAT_VERSION, Modes, Node, Screen};
 use crate::project::{Loaded, Project};
-use crate::resolve::{Rect, ResolvedNode, ResolvedScreen, TextMeasurer, resolve_screen_in};
+use crate::resolve::{Rect, ResolvedNode, ResolvedScreen, TextMeasurer, resolve_screen_locale};
 use serde::Serialize;
 use serde_json::json;
 use std::collections::{BTreeMap, HashMap};
@@ -48,6 +48,7 @@ pub fn preview_component(
     project: &Project,
     component: &str,
     modes: &Modes,
+    locale: Option<&str>,
     measurer: &dyn TextMeasurer,
 ) -> Result<Preview, String> {
     let doc = &project
@@ -67,7 +68,7 @@ pub fn preview_component(
             None => true,
         })
         .collect();
-    let screen = on_a_screen(project, component, &labels, modes, measurer)?;
+    let screen = on_a_screen(project, component, &labels, modes, locale, measurer)?;
     let marks = labels.into_iter().enumerate().filter_map(|(i, label)| {
         let rect = find(&screen, &instance_id(i))?.rect;
         Some(Mark { label, rect })
@@ -85,6 +86,7 @@ pub fn preview_use(
     component: &str,
     at: &At,
     modes: &Modes,
+    locale: Option<&str>,
     measurer: &dyn TextMeasurer,
 ) -> Result<Preview, String> {
     if !project.components.contains_key(component) {
@@ -128,7 +130,7 @@ pub fn preview_use(
 
     let (screen, node) = if at.kind == PlaceKind::Component {
         let labels = [layout.clone()];
-        let screen = on_a_screen(project, at.id, &labels, modes, measurer)?;
+        let screen = on_a_screen(project, at.id, &labels, modes, locale, measurer)?;
         // The component's own root becomes the instance.
         let root = project.components[at.id].doc.root.id == at.layer;
         let instance = instance_id(0);
@@ -139,8 +141,9 @@ pub fn preview_use(
         };
         (screen, node)
     } else {
-        let (screen, _) = resolve_screen_in(drawn, at.id, layout.as_deref(), modes, measurer)
-            .map_err(|e| e.to_string())?;
+        let (screen, _) =
+            resolve_screen_locale(drawn, at.id, layout.as_deref(), modes, locale, measurer)
+                .map_err(|e| e.to_string())?;
         (screen, at.layer.to_owned())
     };
     let marks = find(&screen, &node).map(|n| Mark {
@@ -171,6 +174,7 @@ fn on_a_screen(
     component: &str,
     layouts: &[Option<String>],
     modes: &Modes,
+    locale: Option<&str>,
     measurer: &dyn TextMeasurer,
 ) -> Result<ResolvedScreen, String> {
     let instances: Vec<_> = layouts
@@ -215,7 +219,7 @@ fn on_a_screen(
             doc: doc.clone(),
         };
         alone.screens.insert(id.clone(), loaded);
-        resolve_screen_in(&alone, &id, None, modes, measurer)
+        resolve_screen_locale(&alone, &id, None, modes, locale, measurer)
             .map(|(screen, _)| screen)
             .map_err(|e| e.to_string())
     };

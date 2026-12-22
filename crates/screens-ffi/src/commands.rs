@@ -1543,10 +1543,12 @@ impl Session {
             // A picture of a component and its variants or, with `in`, `id`,
             // `layer` and `through` from `component_usages`, of one use.
             "component_preview" => {
-                let (component, modes) = (s("component")?, modes?);
+                let (component, modes, locale) = (s("component")?, modes?, locale?);
                 let shown = self.shown();
                 let preview = match req.get("in").filter(|v| !v.is_null()) {
-                    None => preview_component(shown, component, &modes, &self.fonts)?,
+                    None => {
+                        preview_component(shown, component, &modes, locale.as_deref(), &self.fonts)?
+                    }
                     Some(kind) => {
                         let at = At {
                             kind: serde_json::from_value(kind.clone())
@@ -1555,7 +1557,14 @@ impl Session {
                             layer: s("layer")?,
                             through: req.get("through").and_then(Json::as_str),
                         };
-                        preview_use(shown, component, &at, &modes, &self.fonts)?
+                        preview_use(
+                            shown,
+                            component,
+                            &at,
+                            &modes,
+                            locale.as_deref(),
+                            &self.fonts,
+                        )?
                     }
                 };
                 let (width, height) = (preview.screen.width, preview.screen.height);

@@ -1355,6 +1355,12 @@ mod tests {
         let used = call(h, at.clone());
         assert_eq!(used["width"], 390.0);
         assert_eq!(used["marks"].as_array().unwrap().len(), 1);
+        // The test language makes the label longer, and an unknown one is refused.
+        at["locale"] = "en-XA".into();
+        assert_ne!(call(h, at.clone())["png"], used["png"]);
+        at["locale"] = "not a tag".into();
+        assert_eq!(call(h, at.clone())["ok"], false);
+        at.as_object_mut().unwrap().remove("locale");
         at["in"] = "page".into();
         assert_eq!(call(h, at)["ok"], false);
 
