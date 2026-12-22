@@ -20,7 +20,10 @@ struct ScreensApp: App {
         WindowGroup("Screens") {
             ContentView(model: model, canvas: canvas)
                 .frame(minWidth: 1000, minHeight: 600)
-                .onAppear(perform: openInitialProject)
+                .onAppear {
+                    openInitialProject()
+                    UITests.startIfAsked(model)
+                }
         }
         .commands {
             CommandGroup(replacing: .newItem) {

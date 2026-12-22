@@ -108,6 +108,60 @@ fn read_tools() {
     assert_eq!(r["isError"], true);
 }
 
+/// `screens_inspect_screen` is the longest reply agents read, so it leaves out
+/// what other tools return and fields that say nothing.
+#[test]
+fn inspect_leaves_out_repeats_and_defaults() {
+    let (_tmp, dir) = starter();
+    let mut s = Server::open(&dir).unwrap();
+    let r = call(
+        &mut s,
+        "screens_inspect_screen",
+        json!({ "screen": "home" }),
+    );
+    let base = &r["structuredContent"];
+    let keys: Vec<&String> = base.as_object().unwrap().keys().collect();
+    assert_eq!(keys, ["screen", "diagnostics"]);
+    // Both forms of the reply are trimmed.
+    let text: Json = serde_json::from_str(r["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(&text, base);
+
+    let page = &base["screen"]["children"][0];
+    assert_eq!(
+        page["rect"],
+        json!({ "x": 0.0, "y": 0.0, "w": 390.0, "h": 844.0 })
+    );
+    assert_eq!(page["clip"], true, "only the default is left out");
+    let logo = &page["children"][0]["children"][0];
+    assert_eq!(
+        logo,
+        &json!({
+            "id": "logo",
+            "kind": "ellipse",
+            "name": "Logo mark",
+            "rect": { "x": 24.0, "y": 64.0, "w": 40.0, "h": 40.0 },
+            "fill": "#2457f5",
+            "a11y": { "hidden": true },
+        })
+    );
+    // Layers inside instances are trimmed too, and text keeps every field.
+    let label = &page["children"][1]["children"][0]["children"][0];
+    assert_eq!(label["id"], "sign-in/label");
+    assert!(label.get("stroke").is_none(), "{label}");
+    assert_eq!(label["text"]["wrap"], false);
+
+    // Only here is the document shown with a breakpoint's overrides applied.
+    let r = call(
+        &mut s,
+        "screens_inspect_screen",
+        json!({ "screen": "home", "breakpoint": "md" }),
+    );
+    let md = &r["structuredContent"];
+    assert_eq!(md["document"]["children"][0]["width"], 768.0);
+    assert_eq!(md["overrides"]["intro"]["width"], 480);
+    assert!(md.get("readingOrder").is_none());
+}
+
 #[test]
 fn tokens_for_a_field() {
     let (_tmp, dir) = starter();

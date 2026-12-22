@@ -1,0 +1,72 @@
+#!/bin/sh
+# Tests the Mac app's keyboard use and accessibility, and takes screenshots to
+# look over. Prints pass or fail for each check; exits 1 when one fails.
+#   ./build.sh && ./test-ui.sh
+#   ./test-ui.sh conflicts    only one sheet: conflicts or pulls
+# Takes about a minute. The app comes to the front and needs the keyboard, so
+# leave the Mac alone meanwhile.
+#
+# Everything happens in .build/ui-tests: a copy of the app with preferences of
+# its own, scratch projects with a local remote, and a stand-in for `gh`.
+set -eu
+cd "$(dirname "$0")"
+case "${1:-}" in
+"" | conflicts | pulls) ;;
+*) echo "usage: test-ui.sh [conflicts|pulls]" >&2; exit 2 ;;
+esac
+
+built=.build/Screens.app
+if [ ! -x "$built/Contents/MacOS/Screens" ]; then
+    echo "test-ui: build the app first, with apps/mac/build.sh" >&2
+    exit 2
+fi
+if [ -n "$(find Sources Package.swift ../../crates -type f -newer "$built/Contents/MacOS/Screens" | head -n 1)" ]; then
+    echo "test-ui: the app is older than its code; run apps/mac/build.sh again" >&2
+    exit 2
+fi
+
+work=$PWD/.build/ui-tests
+id=io.github.mikepaggi.Screens.uitests
+app="$work/Screens UI Tests.app"
+rm -rf "$work"
+mkdir -p "$work/results" "$work/state" "$work/gh-config"
+
+export GIT_CONFIG_GLOBAL="$work/gitconfig" GIT_CONFIG_NOSYSTEM=1
+cat >"$work/gitconfig" <<'CONFIG'
+[user]
+    name = Test
+    email = test@example.com
+CONFIG
+. uitests/fixtures.sh
+make_conflict conflict
+make_pulls pulls
+
+cp -R "$built" "$app"
+/usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $id" "$app/Contents/Info.plist"
+codesign --force --sign - "$app" 2>/dev/null
+defaults delete "$id" >/dev/null 2>&1 || true
+
+# `open` starts it as its own app, so macOS doesn't give it permissions the
+# terminal has. Tab stops at every control, as with Keyboard Navigation on.
+open -n -W --stdout "$work/output.txt" --stderr "$work/output.txt" \
+    --env "SCREENS_UI_TESTS=$work" --env "SCREENS_UI_TESTS_ONLY=${1:-}" --env "SCREENS_STATE_DIR=$work/state" \
+    --env "PATH=$work/bin:/usr/bin:/bin" --env "GH_CONFIG_DIR=$work/gh-config" --env GH_TOKEN= \
+    --env "GIT_CONFIG_GLOBAL=$GIT_CONFIG_GLOBAL" --env GIT_CONFIG_NOSYSTEM=1 \
+    "$app" --args "$work/conflict/mine" -AppleKeyboardUIMode 2 -ApplePersistenceIgnoreState YES || true
+defaults delete "$id" >/dev/null 2>&1 || true
+
+report=$work/report.txt
+if [ ! -f "$report" ]; then
+    echo "test-ui: the app didn't start; see $work/output.txt" >&2
+    exit 1
+fi
+sed '/^done$/d' "$report"
+passed=$(grep -c '^pass' "$report" || true)
+failed=$(grep -c '^FAIL' "$report" || true)
+echo
+echo "$passed passed, $failed failed. Screenshots and what VoiceOver finds: $work/results"
+if ! grep -q '^done$' "$report"; then
+    echo "test-ui: the app stopped before the end; see $work/output.txt" >&2
+    exit 1
+fi
+[ "$failed" -eq 0 ]
