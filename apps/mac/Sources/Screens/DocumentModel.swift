@@ -735,7 +735,8 @@ final class DocumentModel: ObservableObject {
         let layout = sources[frame]?["layout"]
         guard let slot = FlowSlot(at: p, among: placed.map(\.element.rect.cgRect),
                                   row: layout?["direction"]?.string == "row",
-                                  wraps: layout?["wrap"]?.bool == true) else { return nil }
+                                  wraps: layout?["wrap"]?.bool == true,
+                                  rightToLeft: reply?.screen.rightToLeft == true) else { return nil }
         // Layers outside the flow can sit between the ones in it.
         let index = slot.index < placed.count ? placed[slot.index].offset : placed[slot.index - 1].offset + 1
         return (index, slot.line)

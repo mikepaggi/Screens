@@ -10,13 +10,18 @@ struct FlowSlot {
 
     /// `rects` are the frame's flow layers in order. In a frame that `wraps`,
     /// the point first picks a line of layers, then a place on it.
-    init?(at point: CGPoint, among rects: [CGRect], row: Bool, wraps: Bool) {
+    init?(at point: CGPoint, among rects: [CGRect], row: Bool, wraps: Bool, rightToLeft: Bool = false) {
+        // Worked out left to right; the other way is its mirror image.
+        func mirror(_ r: CGRect) -> CGRect {
+            rightToLeft ? CGRect(x: -r.maxX, y: r.minY, width: r.width, height: r.height) : r
+        }
+        let point = rightToLeft ? CGPoint(x: -point.x, y: point.y) : point
         // Worked out as a row; a column is the same with x and y swapped.
         func turn(_ r: CGRect) -> CGRect {
             row ? r : CGRect(x: r.minY, y: r.minX, width: r.height, height: r.width)
         }
         let p = row ? point : CGPoint(x: point.y, y: point.x)
-        let rects = rects.map(turn)
+        let rects = rects.map { turn(mirror($0)) }
         guard !rects.isEmpty else { return nil }
 
         let bottom = { (l: Range<Int>) in l.map { rects[$0].maxY }.max() ?? 0 }
@@ -45,6 +50,6 @@ struct FlowSlot {
             index = line.upperBound
             mark = CGRect(x: r.maxX + 2, y: r.minY, width: 0, height: r.height)
         }
-        self.line = turn(mark)
+        self.line = mirror(turn(mark))
     }
 }

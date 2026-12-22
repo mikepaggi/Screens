@@ -83,7 +83,9 @@ follows Reduce Transparency, Increase Contrast and Reduce Motion.
   no file has it. Text with no translation stays in the source language, and the
   Accessibility tab and VoiceOver say so. Test Language needs no translations:
   it is your own text, longer and with accents, to show what translation would
-  break. Right-to-left languages are listed but can't be chosen yet.
+  break. Arabic, Hebrew and other right-to-left languages mirror the screen, and
+  Right-to-Left Test does that with your own text. Dragging layers and spacing
+  follows: in a mirrored frame, `left` padding is on the right.
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="images/app-inspector-dark.webp">
     <img src="images/app-inspector-light.webp" alt="The What’s new card selected on the canvas, with handles for its padding and gap. The inspector’s Design tab shows its size, a fill and corner radius set to design tokens, its modes, and its auto layout.">

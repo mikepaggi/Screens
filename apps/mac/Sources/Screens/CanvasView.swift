@@ -638,7 +638,8 @@ final class CanvasNSView: NSView {
         guard frame != model.parents[id] else { return nil }
         let r = node.rect.cgRect.insetBy(dx: 4, dy: 4)
         let row = model.sources[frame]?["layout"]?["direction"]?.string == "row"
-        let line = row ? CGRect(x: r.minX, y: r.minY, width: 0, height: r.height)
+        let start = model.reply?.screen.rightToLeft == true ? r.maxX : r.minX
+        let line = row ? CGRect(x: start, y: r.minY, width: 0, height: r.height)
             : CGRect(x: r.minX, y: r.minY, width: r.width, height: 0)
         return (frame, 0, line)
     }

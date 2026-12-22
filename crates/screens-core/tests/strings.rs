@@ -469,28 +469,47 @@ fn the_test_language_is_longer_and_still_readable() {
 }
 
 #[test]
-fn languages_that_cannot_be_shown_are_refused() {
+fn right_to_left_languages_mirror_the_screen() {
     let files = [
-        ("en.arb", json!({})),
-        ("de.arb", json!({})),
-        ("ar.arb", json!({})),
+        ("en.arb", json!({ "hi": "Hello", "only": "Only" })),
+        ("ar.arb", json!({ "hi": "مرحبا" })),
         ("az-Arab.arb", json!({})),
         ("uz-Latn.arb", json!({})),
     ];
-    let (_dir, p) = project(json!([]), &files);
-    let error = |l: &str| p.strings.locale(l).unwrap_err();
-    for l in ["ar", "ar-EG", "he", "az-Arab", "ar-XB"] {
-        assert!(error(l).contains("right to left"), "{l}: {}", error(l));
+    let children = json!([text("a", "{strings.hi}"), text("b", "{strings.only}")]);
+    let (dir, p) = project(children, &files);
+    for (asked, rtl) in [
+        ("ar", true),
+        ("az-Arab", true),
+        ("uz-Latn", false),
+        ("en", false),
+    ] {
+        assert_eq!(p.strings.locale(asked).unwrap(), asked);
+        let screen = home_in(&p, asked);
+        assert_eq!(screen.right_to_left, rtl, "{asked}");
+        // Text with no translation is in a right-to-left paragraph too.
+        for n in &screen.children {
+            assert_eq!(n.text.as_ref().unwrap().right_to_left, rtl, "{asked}");
+        }
     }
-    let message = error("fr");
+    assert_eq!(home_in(&p, "ar").children[1].lang.as_deref(), Some("en"));
+
+    // The test language keeps the source text, even with Arabic there.
+    assert_eq!(p.strings.locale("ar-xb").unwrap(), "ar-XB");
+    assert_eq!(texts_in(&p, "ar-XB"), ["Hello", "Only"]);
+    let test = home_in(&p, "ar-XB");
+    assert!(test.right_to_left);
+    assert_eq!(test.children[0].lang.as_deref(), Some("en"));
+
+    let message = p.strings.locale("fr").unwrap_err();
     assert!(message.contains("strings/fr.arb"), "{message}");
-    assert!(message.ends_with("are en, de, uz-Latn, en-XA"), "{message}");
-    let all: Vec<_> = p
-        .strings
-        .locales()
-        .into_iter()
-        .map(|l| (l.locale, l.right_to_left))
-        .collect();
-    assert_eq!(all[0], ("en".into(), false));
-    assert!(all.contains(&("ar".into(), true)) && all.contains(&("az-Arab".into(), true)));
+    let names = "are en, ar, az-Arab, uz-Latn, en-XA, ar-XB";
+    assert!(message.ends_with(names), "{message}");
+
+    // A design written in Arabic is right to left without asking.
+    let manifest = json!({ "format": "screens/0", "name": "T", "sourceLocale": "ar" });
+    write(dir.path(), "screens.json", manifest);
+    let p = Project::open(dir.path()).unwrap();
+    assert!(home(&p).0.right_to_left);
+    assert!(!home_in(&p, "en").right_to_left);
 }

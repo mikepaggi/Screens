@@ -379,6 +379,8 @@ struct TextInfo: Decodable {
     let align: String?
     /// True when the text wraps at the layer's width.
     let wrap: Bool?
+    /// Lines start from the right, so "start" is the right.
+    let rightToLeft: Bool?
 }
 
 /// What a font family comes in, from `font_styles`; no styles when it is missing.
@@ -425,6 +427,8 @@ struct DocScreen: Decodable {
     let name: String
     let width: Double
     let height: Double
+    /// Laid out right to left, as the language shown is written.
+    let rightToLeft: Bool?
     let children: [DocNode]
 
     /// Every node with its depth, in paint order.

@@ -58,8 +58,9 @@ enum Command {
         /// collections. This changes no file.
         #[arg(short, long = "mode", value_name = "COLLECTION=MODE")]
         modes: Vec<String>,
-        /// Language to show it in, such as `de`, or `en-XA` for a test
-        /// language made from the source text.
+        /// Language to show it in, such as `de`, or a test
+        /// language made from the source text: `en-XA`, longer and accented, or
+        /// `ar-XB`, laid out right to left.
         #[arg(short, long)]
         locale: Option<String>,
     },
@@ -73,8 +74,9 @@ enum Command {
         /// collections. This changes no file.
         #[arg(short, long = "mode", value_name = "COLLECTION=MODE")]
         modes: Vec<String>,
-        /// Language to show it in, such as `de`, or `en-XA` for a test
-        /// language made from the source text.
+        /// Language to show it in, such as `de`, or a test
+        /// language made from the source text: `en-XA`, longer and accented, or
+        /// `ar-XB`, laid out right to left.
         #[arg(short, long)]
         locale: Option<String>,
         #[arg(short, long)]
@@ -104,8 +106,9 @@ enum Command {
         /// time. Collections given with `--mode` stay in that mode.
         #[arg(long)]
         all_modes: bool,
-        /// Language to show every image in, such as `de`, or `en-XA` for a
-        /// test language made from the source text.
+        /// Language to show every image in, such as `de`, or a test
+        /// language made from the source text: `en-XA`, longer and accented, or
+        /// `ar-XB`, laid out right to left.
         #[arg(short, long)]
         locale: Option<String>,
         /// Also export each layout in every other language the project has.
@@ -127,8 +130,9 @@ enum Command {
         /// collections. This changes no file.
         #[arg(short, long = "mode", value_name = "COLLECTION=MODE")]
         modes: Vec<String>,
-        /// Language to show it in, such as `de`, or `en-XA` for a test
-        /// language made from the source text.
+        /// Language to show it in, such as `de`, or a test
+        /// language made from the source text: `en-XA`, longer and accented, or
+        /// `ar-XB`, laid out right to left.
         #[arg(short, long)]
         locale: Option<String>,
         /// Print only this layer and what is inside it.
@@ -738,12 +742,6 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                         Some(a) => println!("Wrote {}, {}, {}", image.image, a.image, a.notes),
                         None => println!("Wrote {}", image.image),
                     }
-                }
-                if !report.skipped_locales.is_empty() {
-                    eprintln!(
-                        "Left out {}: right-to-left languages can't be shown yet",
-                        report.skipped_locales.join(", ")
-                    );
                 }
                 println!(
                     "Exported {} image{} to {}",

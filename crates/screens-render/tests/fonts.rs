@@ -24,6 +24,7 @@ fn text(family: &str, weight: f64) -> ResolvedText {
         color: screens_core::Color::BLACK,
         align: Default::default(),
         wrap: false,
+        right_to_left: false,
     }
 }
 
