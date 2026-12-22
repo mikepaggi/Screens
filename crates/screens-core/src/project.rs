@@ -122,16 +122,17 @@ impl Project {
     /// Writes `screens.json` in canonical form. A detached project writes
     /// nothing and returns the path it would have written.
     /// Screen ids in display order: those listed in `screens.json`'s
-    /// `screens` first, then the rest by file name.
+    /// `screens` first, then the rest by file name. An id listed twice keeps
+    /// its first place.
     pub fn screen_order(&self) -> Vec<String> {
+        let mut seen = std::collections::BTreeSet::new();
         let mut order: Vec<String> = self
             .manifest
             .screens
             .iter()
-            .filter(|id| self.screens.contains_key(*id))
+            .filter(|id| self.screens.contains_key(*id) && seen.insert(*id))
             .cloned()
             .collect();
-        order.dedup();
         let mut rest: Vec<&Loaded<Screen>> = self
             .screens
             .values()
