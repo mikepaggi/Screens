@@ -89,14 +89,12 @@ guard screen.visibleFrame.width >= size.width, screen.visibleFrame.height >= siz
 }
 
 // The app reads its settings from arguments before its own preferences, so
-// these last only as long as it runs. The frame labels in Show All follow the
-// Mac's appearance rather than the app's; NSRequiresAquaSystemAppearance makes
-// them light for this copy alone.
+// these last only as long as it runs.
 let settings = NSWorkspace.OpenConfiguration()
 settings.createsNewApplicationInstance = true
 settings.addsToRecentItems = false
 settings.arguments = [
-    project, "-appAppearance", look, "-NSRequiresAquaSystemAppearance", look == "light" ? "YES" : "NO", "-ApplePersistenceIgnoreState", "YES",
+    project, "-appAppearance", look, "-ApplePersistenceIgnoreState", "YES",
     "-AppleLanguages", "(en)", "-AppleShowScrollBars", "WhenScrolling",
 ]
 settings.environment = ["SCREENS_STATE_DIR": (project as NSString).deletingLastPathComponent + "/state"]
@@ -120,14 +118,9 @@ let top = NSScreen.screens[0].frame.maxY
 var corner = CGPoint(x: screen.visibleFrame.midX - size.width / 2, y: top - screen.visibleFrame.maxY)
 AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, AXValueCreate(.cgPoint, &corner)!)
 pause(0.3)
-
-// Another size first: the canvas only notices that it moved to a display with
-// another scale when its size changes.
-for width in [size.width - 40, size.width] {
-    var extent = CGSize(width: width, height: size.height)
-    AXUIElementSetAttributeValue(window, kAXSizeAttribute as CFString, AXValueCreate(.cgSize, &extent)!)
-    pause(0.3)
-}
+var extent = size
+AXUIElementSetAttributeValue(window, kAXSizeAttribute as CFString, AXValueCreate(.cgSize, &extent)!)
+pause(0.3)
 running.activate()
 _ = wait("the app to come to the front") { () -> Bool? in
     if running.isActive { return true }
