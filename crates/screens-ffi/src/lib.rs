@@ -701,10 +701,11 @@ mod tests {
         use serde_json::json;
         let dir = starter_copy();
         let h = open(dir.path());
-        call(
+        let r = call(
             h,
-            json!({ "cmd": "new_screen", "area": "exploration", "from": "home", "id": "home-b", "name": "Home B" }),
+            json!({ "cmd": "new_screen", "area": "exploration", "from": "home" }),
         );
+        assert_eq!((&r["id"], &r["name"]), (&json!("home-b"), &json!("Home B")));
         let fill = |value: &str| {
             let r = call(
                 h,

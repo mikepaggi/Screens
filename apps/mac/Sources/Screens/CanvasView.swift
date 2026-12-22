@@ -21,6 +21,8 @@ final class CanvasNSView: NSView {
     private let nestingLayer = NestingOutlines()
     /// Names above each frame when every breakpoint is shown.
     private let labelsLayer = CALayer()
+    /// A dashed outline around an exploration, which sets it apart from a final screen.
+    private let explorationLayer = CAShapeLayer()
     /// A pin for each open comment, at its layer's top-right corner or its point.
     private let commentsLayer = CAShapeLayer()
     /// Dashed outlines: areas that open comments are about, and the area or
@@ -110,6 +112,9 @@ final class CanvasNSView: NSView {
             layer?.addSublayer(l)
         }
         hoverLayer.lineDashPattern = [4, 3]
+        explorationLayer.fillColor = nil
+        explorationLayer.lineDashPattern = [8, 5]
+        layer?.addSublayer(explorationLayer)
         layer?.addSublayer(spacingLayer)
         layer?.addSublayer(paths.overlay)
         dropLayer.fillColor = nil
@@ -295,18 +300,30 @@ final class CanvasNSView: NSView {
         let frames = model?.showAll == true ? model?.board ?? [] : []
         let contrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
         let scale = window?.backingScaleFactor ?? 2
-        labelsLayer.sublayers = frames.map { f in
-            let active = f.breakpoint == model?.breakpoint
+        func label(_ title: String, over r: CGRect, line: CGFloat = 0, width: CGFloat = 120, active: Bool = false) -> CATextLayer {
             let text = CATextLayer()
-            text.string = f.title
+            text.string = title
             text.font = NSFont.systemFont(ofSize: 12, weight: active ? .semibold : .regular)
             text.fontSize = 12
             text.contentsScale = scale
             let color: NSColor = active ? .controlAccentColor : (contrast ? .labelColor : .secondaryLabelColor)
             effectiveAppearance.performAsCurrentDrawingAppearance { text.foregroundColor = color.cgColor }
-            let r = boardRect(f.rect)
-            text.frame = CGRect(x: r.minX, y: r.minY - 22, width: max(r.width, 120), height: 18)
+            text.frame = CGRect(x: r.minX, y: r.minY - 22 - 18 * line, width: max(r.width, width), height: 18)
             return text
+        }
+        var labels = frames.map { label($0.title, over: boardRect($0.rect), active: $0.breakpoint == model?.breakpoint) }
+        let outlines = CGMutablePath()
+        if let model, let screen = model.reply?.screen, let title = model.openExploration {
+            let rects = frames.isEmpty ? [viewRect(CGRect(x: 0, y: 0, width: screen.width, height: screen.height))] : frames.map { boardRect($0.rect) }
+            // Above the breakpoints' own names when those show.
+            labels.append(label(title, over: rects[0], line: frames.isEmpty ? 0 : 1, width: 320))
+            for r in rects { outlines.addRect(r.insetBy(dx: -4, dy: -4)) }
+        }
+        labelsLayer.sublayers = labels
+        explorationLayer.path = outlines
+        explorationLayer.lineWidth = contrast ? 2.5 : 1.5
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            explorationLayer.strokeColor = (contrast ? NSColor.labelColor : .secondaryLabelColor).cgColor
         }
     }
 
@@ -1135,9 +1152,10 @@ final class CanvasNSView: NSView {
 
     private func rebuildAccessibility() {
         guard let model, let reply = model.reply, let window else { a11yElements = []; return }
+        let name = [reply.screen.name, model.openExploration?.lowercasedFirst].compactMap { $0 }.joined(separator: ", ")
         setAccessibilityLabel(model.showAll
-            ? "Canvas, \(reply.screen.name), all breakpoints, editing \(model.breakpointTitle)"
-            : "Canvas, \(reply.screen.name)")
+            ? "Canvas, \(name), all breakpoints, editing \(model.breakpointTitle)"
+            : "Canvas, \(name)")
         // With every breakpoint shown, each frame is an element that picks it for editing.
         let frames: [NSAccessibilityElement] = (model.showAll ? model.board : []).map { f in
             let el = LayerElement()

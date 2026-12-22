@@ -54,6 +54,7 @@ final class UITests {
         let only = ProcessInfo.processInfo.environment["SCREENS_UI_TESTS_ONLY"] ?? ""
         if ["", "main"].contains(only) { await mainWindow() }
         if ["", "languages"].contains(only) { await languages() }
+        if ["", "explorations"].contains(only) { await explorations() }
         if ["", "conflicts"].contains(only) { await conflictSheet() }
         if ["", "pulls"].contains(only) { await pullRequestsSheet() }
         if ["", "component"].contains(only) { await componentView() }
@@ -121,7 +122,7 @@ final class UITests {
             case .space: (" ", 49, [])
             case .enter: ("\r", 36, [])
             case .escape: ("\u{1B}", 53, [])
-            case .text(let s): (s, s == "r" ? 15 : 0, [])
+            case .text(let s): (s, ["r": 15, "n": 45][s] ?? 0, [])
             }
         }
     }
@@ -182,6 +183,8 @@ final class UITests {
         var stops = [start]
         for _ in 0..<60 {
             await press(.tab, backwards ? .shift : [])
+            // A busy Mac can take longer than the pause after a key.
+            for _ in 0..<20 where focused == stops.last { await pause(50) }
             guard let now = focused, now != stops.last else { return stops + [stops.last!] }
             if now == start { return stops }
             stops.append(now)

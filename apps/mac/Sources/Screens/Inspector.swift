@@ -34,6 +34,7 @@ struct Inspector: View {
             Section(screen.name) {
                 LabeledContent("Size", value: "\(formatted(screen.width)) × \(formatted(screen.height))")
             }
+            if let info = model.currentScreen, info.isExploration { ExplorationSection(model: model, screen: info) }
             if let refusal = model.refusal, refusal.node.isEmpty { RefusalSection(refusal: refusal) }
             ViewModesSection(model: model)
             CanvasSection(model: model)
@@ -90,19 +91,29 @@ struct Inspector: View {
         Button {
             if let node = d.node { model.selection = node.components(separatedBy: "/").first }
         } label: {
-            HStack(alignment: .firstTextBaseline) {
-                Image(systemName: d.isError ? "xmark.octagon.fill" : "exclamationmark.triangle.fill")
-                    .foregroundStyle(d.isError ? .red : .orange)
-                    .accessibilityLabel(d.isError ? "Error" : "Warning")
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(d.message)
-                    Text([d.code, d.node, d.breakpoint.map { "at \($0)" },
-                          d.modes.flatMap { $0.isEmpty ? nil : "in \(modesSummary($0))" }].compactMap { $0 }.joined(separator: " · "))
-                        .font(.ui(.caption1)).foregroundStyle(.secondary)
-                }
-            }
+            DiagnosticLabel(diagnostic: d)
         }
         .buttonStyle(.plain)
+    }
+}
+
+/// A problem in words, with where it is.
+struct DiagnosticLabel: View {
+    let diagnostic: Diagnostic
+
+    var body: some View {
+        let d = diagnostic
+        HStack(alignment: .firstTextBaseline) {
+            Image(systemName: d.isError ? "xmark.octagon.fill" : "exclamationmark.triangle.fill")
+                .foregroundStyle(d.isError ? .red : .orange)
+                .accessibilityLabel(d.isError ? "Error" : "Warning")
+            VStack(alignment: .leading, spacing: 2) {
+                Text(d.message)
+                Text([d.code, d.node, d.breakpoint.map { "at \($0)" },
+                      d.modes.flatMap { $0.isEmpty ? nil : "in \(modesSummary($0))" }].compactMap { $0 }.joined(separator: " · "))
+                    .font(.ui(.caption1)).foregroundStyle(.secondary)
+            }
+        }
     }
 }
 

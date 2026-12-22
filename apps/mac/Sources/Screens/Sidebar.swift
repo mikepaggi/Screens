@@ -210,9 +210,14 @@ struct Sidebar: View {
                     .accessibilityLabel(screen.name)
                     .accessibilityValue(OutsideBadge.spoken(outside.state(ofScreen: screen.id)) ?? "")
                     .accessibilityHint("\(Int(screen.width)) by \(Int(screen.height)) points")
-                    .contextMenu { screenMoves(screen.id, at: i, of: screens.count) }
+                    .contextMenu {
+                        Button("Explore a Copy") { model.exploreCopy(of: screen.id) }
+                        Divider()
+                        screenMoves(screen.id, at: i, of: screens.count)
+                    }
                     .accessibilityAction(named: "Move up") { model.reorderScreen(screen.id, to: i - 1) }
                     .accessibilityAction(named: "Move down") { model.reorderScreen(screen.id, to: i + 1) }
+                    .accessibilityAction(named: "Explore a copy") { model.exploreCopy(of: screen.id) }
             }
             // Dragging a screen reorders it; the order is saved in screens.json.
             .onMove { from, to in
@@ -222,6 +227,7 @@ struct Sidebar: View {
         } header: {
             header("Screens")
         }
+        explorations
         if let reply = model.reply {
             Section {
                 let visible = rows(reply.screen)
@@ -235,6 +241,38 @@ struct Sidebar: View {
                 .onMove { from, to in move(from, to, in: visible) }
             } header: {
                 header("Layers")
+            }
+        }
+    }
+
+    /// Screens that try an idea. They have no order to change, and each says
+    /// which screen is the final one.
+    @ViewBuilder private var explorations: some View {
+        let screens = model.project?.explorations ?? []
+        if !screens.isEmpty {
+            Section {
+                ForEach(screens) { screen in
+                    let of = model.explorationTitle(screen)
+                    let changed = OutsideBadge.spoken(outside.state(ofScreen: screen.id))
+                    HStack(spacing: 4) {
+                        NeutralLabel(title: screen.name, symbol: "flask", caption: of)
+                        OutsideBadge(state: outside.state(ofScreen: screen.id))
+                    }
+                    .tag(SidebarItem.screen(screen.id))
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityAddTraits(.isStaticText)
+                    .accessibilityLabel(screen.name)
+                    .accessibilityValue([of, changed].compactMap { $0 }.joined(separator: ", "))
+                    .accessibilityHint("\(Int(screen.width)) by \(Int(screen.height)) points")
+                    .contextMenu {
+                        Button("Explore a Copy") { model.exploreCopy(of: screen.id) }
+                        Button("Promote to Production…") { model.startPromoting(screen.id) }
+                    }
+                    .accessibilityAction(named: "Explore a copy") { model.exploreCopy(of: screen.id) }
+                    .accessibilityAction(named: "Promote to production") { model.startPromoting(screen.id) }
+                }
+            } header: {
+                header("Exploration")
             }
         }
     }

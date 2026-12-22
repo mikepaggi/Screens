@@ -57,6 +57,20 @@ make_languages() {
     commit "$mine" "Languages"
 }
 
+# An exploration of the home screen with one raw value, copied from a design of
+# it that has changed since.
+make_explorations() {
+    make_project "$1"
+    mine=$work/$1/mine
+    mkdir "$mine/explorations"
+    cp "$mine/screens/home.json" "$mine/explorations/home-b.json"
+    edit "$mine/explorations/home-b.json" '"id": "home"' '"id": "home-b"'
+    edit "$mine/explorations/home-b.json" '"name": "Home"' '"name": "Home B", "explores": "home", "exploresVersion": "0"'
+    edit "$mine/explorations/home-b.json" "{color.surface.subtle}" "#f5f6f8"
+    edit "$mine/explorations/home-b.json" "Welcome back" "Good to see you"
+    commit "$mine" "Explore home"
+}
+
 # A project on a branch with no pull request, and two open ones: #7 from
 # someone else, and #8, the person's own draft.
 make_pulls() {

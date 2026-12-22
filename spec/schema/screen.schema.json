@@ -20,6 +20,13 @@
         "null"
       ]
     },
+    "exploresVersion": {
+      "description": "With `explores`: a fingerprint of that screen's design when this copy\nof it was made, to tell whether it has changed since. Screens writes it.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "description": {
       "type": [
         "string",

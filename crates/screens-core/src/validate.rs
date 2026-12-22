@@ -155,15 +155,16 @@ pub fn validate_screen_in_source(
             Diagnostic::error("bad-size", "screen width and height must be positive").in_file(file),
         );
     }
-    if let Some(explored) = &screen.explores {
-        if loaded.area() == Area::Production {
+    if loaded.area() == Area::Production {
+        if screen.explores.is_some() || screen.explores_version.is_some() {
             let message = "only a screen in `explorations/` can have `explores`";
             diags.push(Diagnostic::error("explores", message).in_file(file));
-        } else if !project.is_production(explored) {
-            let message =
-                format!("`explores` names `{explored}`, which is not a production screen");
-            diags.push(Diagnostic::warning("explores", message).in_file(file));
         }
+    } else if let Some(explored) = &screen.explores
+        && !project.is_production(explored)
+    {
+        let message = format!("`explores` names `{explored}`, which is not a production screen");
+        diags.push(Diagnostic::warning("explores", message).in_file(file));
     }
     if let Some(src) = screen.code.as_ref().and_then(|c| c.source.as_deref()) {
         check_code_source(project, src, file, None, &mut diags);

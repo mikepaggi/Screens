@@ -78,7 +78,7 @@ struct NewScreenSheet: View {
         return slug.isEmpty ? "screen" : slug
     }
 
-    private var taken: Bool { model.project?.screens.contains { $0.id == id } == true }
+    private var taken: Bool { model.project?.screen(id) != nil }
 
     var body: some View {
         Form {

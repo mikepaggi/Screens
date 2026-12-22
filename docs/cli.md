@@ -212,7 +212,9 @@ is removed.
 
 It is refused while it breaks any production rule, such as a raw value or low
 contrast in dark mode. There is no `--force`. `--check` changes nothing: it lists
-what to fix, and exits with `1` if there is anything that stops it.
+what to fix, and exits with `1` if there is anything that stops it. It also says
+when the screen it would replace was changed after the copy was made, as
+replacing it drops those changes.
 
 ```sh
 screens promote checkout-b --check
@@ -220,7 +222,7 @@ screens promote checkout-b
 ```
 
 JSON: `{"screen", "file", "replaced", "diagnostics", "area"}`, or with `--check`
-`{"screen", "replaces", "ready", "diagnostics"}`.
+`{"screen", "replaces", "replacedChanged", "ready", "diagnostics"}`.
 
 ### `usages <component>`
 
