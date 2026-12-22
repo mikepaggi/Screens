@@ -194,6 +194,18 @@ enum Command {
         #[arg(long)]
         name: Option<String>,
     },
+    /// Make an exploration the production version: it replaces the screen it
+    /// explores, which keeps its id, name, code link and comments. Refused
+    /// while it breaks a production rule.
+    Promote {
+        exploration: String,
+        /// Add it as a screen of its own instead of replacing one.
+        #[arg(long)]
+        as_new: bool,
+        /// Only list what to fix first, and fail if there is any.
+        #[arg(long)]
+        check: bool,
+    },
     /// List every place that uses a component: screens, other components and
     /// templates, with the layers that place it.
     Usages { component: String },
@@ -1136,6 +1148,44 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             cli,
             serde_json::json!({ "cmd": "new_screen", "area": "exploration", "from": screen, "id": id, "screen": id, "name": name.as_ref().unwrap_or(id) }),
         ),
+        Command::Promote {
+            exploration,
+            as_new,
+            check,
+        } => {
+            let mut session =
+                screens_ffi::Session::open(&cli.project).map_err(anyhow::Error::msg)?;
+            let reply = session.handle(&serde_json::json!({ "cmd": "promote", "screen": exploration, "asNew": as_new, "check": check }));
+            if reply["ok"] != true {
+                bail!("{}", reply["error"].as_str().unwrap_or("failed"));
+            }
+            let ready = !check || reply["ready"] == true;
+            if cli.json {
+                print_json(&reply);
+            } else {
+                let diags = reply["diagnostics"].as_array().into_iter().flatten();
+                for d in diags {
+                    println!("{}", serde_json::from_value::<Diagnostic>(d.clone())?);
+                }
+                let screen = reply["screen"].as_str().unwrap_or_default();
+                match (
+                    *check,
+                    ready,
+                    reply["replaces"] == true || reply["replaced"] == true,
+                ) {
+                    (true, false, _) => println!("{exploration} is not ready for production"),
+                    (true, true, true) => println!("{exploration} is ready to replace {screen}"),
+                    (true, true, false) => println!("{exploration} is ready to be a new screen"),
+                    (false, _, true) => println!("{screen} is now the design from {exploration}"),
+                    (false, _, false) => println!("{screen} is now a production screen"),
+                }
+            }
+            Ok(if ready {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::FAILURE
+            })
+        }
         Command::ReorderNode {
             screen,
             node,

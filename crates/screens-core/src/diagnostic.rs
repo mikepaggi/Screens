@@ -1,10 +1,10 @@
 use crate::model::{Modes, Severity};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::fmt;
 
 /// A problem found while loading, resolving or validating a project.
 /// `code` is stable so agents and CI can match on it.
-#[derive(Serialize, Clone, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Diagnostic {
     pub severity: Severity,
@@ -19,7 +19,7 @@ pub struct Diagnostic {
     pub breakpoint: Option<String>,
     /// The modes the problem shows up in, by collection, when it is not there
     /// in all of them.
-    #[serde(skip_serializing_if = "Modes::is_empty")]
+    #[serde(default, skip_serializing_if = "Modes::is_empty")]
     pub modes: Modes,
     /// The language the problem shows up in, when it is not the source language.
     #[serde(skip_serializing_if = "Option::is_none")]

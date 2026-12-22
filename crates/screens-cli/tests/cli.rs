@@ -835,3 +835,35 @@ fn explore_copies_a_screen_that_exports_leave_out() {
     assert!(!export(&[]).contains("home-b"));
     assert!(export(&["home-b"]).contains("home-b"));
 }
+
+#[test]
+fn promote_replaces_a_screen_once_it_is_ready() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("demo.screens");
+    let p = project.to_str().unwrap();
+    let run = |args: &[&str]| {
+        let out = screens().args(["-C", p]).args(args).output().unwrap();
+        let text = [out.stdout, out.stderr].concat();
+        (out.status.success(), String::from_utf8(text).unwrap())
+    };
+    assert!(screens().args(["init", p]).status().unwrap().success());
+    assert!(run(&["explore", "home", "home-b"]).0);
+    assert!(run(&["set", "home-b", "card", "fill", "#f5f6f8"]).0);
+    for args in [
+        &["promote", "home-b", "--check"][..],
+        &["promote", "home-b"],
+    ] {
+        let (ok, text) = run(args);
+        assert!(!ok && text.contains("raw-value"), "{text}");
+    }
+    assert!(run(&["set", "home-b", "card", "fill", "{color.surface.subtle}"]).0);
+    let (ok, text) = run(&["promote", "home-b", "--check"]);
+    assert!(ok && text.contains("ready to replace home"), "{text}");
+    let (ok, text) = run(&["promote", "home-b"]);
+    assert!(
+        ok && text.contains("home is now the design from home-b"),
+        "{text}"
+    );
+    assert!(!project.join("explorations/home-b.json").exists());
+    assert!(run(&["validate"]).0);
+}

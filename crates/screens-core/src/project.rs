@@ -266,6 +266,15 @@ impl Project {
         Ok(())
     }
 
+    /// Removes a file at a path relative to the project. A detached project
+    /// removes nothing.
+    pub(crate) fn remove_file(&self, path: &str) -> Result<(), ProjectError> {
+        if !self.detached {
+            std::fs::remove_file(self.root.join(path))?;
+        }
+        Ok(())
+    }
+
     /// Writes a screen to `<id>.json` in its area's folder, in canonical form.
     /// A detached project writes nothing and returns the path it would have
     /// written.

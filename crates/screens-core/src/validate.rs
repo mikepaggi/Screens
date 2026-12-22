@@ -5,6 +5,7 @@
 use crate::a11y;
 use crate::breakpoints;
 use crate::diagnostic::Diagnostic;
+use crate::edit::{self, EditError};
 use crate::model::*;
 use crate::modes;
 use crate::path::PathData;
@@ -235,6 +236,29 @@ pub fn validate_screen_in_source(
         }
     }
     dedupe(diags)
+}
+
+/// What is wrong with an exploration as the production screen that
+/// [`edit::promote`] would make it, and that screen's id. It is ready when
+/// there are no errors. Nothing is written, and problems are reported in the
+/// exploration's file, which is where to fix them.
+pub fn check_promotion(
+    project: &Project,
+    id: &str,
+    as_new: bool,
+    measurer: &dyn TextMeasurer,
+) -> Result<(String, Vec<Diagnostic>), EditError> {
+    let mut draft = project.detached();
+    let target = edit::promote(&mut draft, id, as_new)?;
+    let mut diags = validate_screen_with(&draft, &target, measurer);
+    let from = &project.screens[id].path;
+    let to = &draft.screens[&target].path;
+    for d in &mut diags {
+        if d.file.as_ref() == Some(to) {
+            d.file = Some(from.clone());
+        }
+    }
+    Ok((target, diags))
 }
 
 /// The breakpoints a screen changes at, narrowest first.
