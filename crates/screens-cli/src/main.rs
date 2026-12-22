@@ -176,6 +176,11 @@ enum Command {
         #[arg(long)]
         all: bool,
     },
+    /// List, write and translate the strings layers refer to.
+    Strings {
+        #[command(subcommand)]
+        command: StringsCommand,
+    },
     /// List screens and components.
     List,
     /// List every place that uses a component: screens, other components and
@@ -343,6 +348,59 @@ enum SvgCommand {
 }
 
 #[derive(Subcommand)]
+enum StringsCommand {
+    /// List every string, with its translation in one language.
+    List {
+        /// Language to list translations in, such as `de`.
+        #[arg(short, long)]
+        locale: Option<String>,
+        /// Only strings with no translation, or one of text that has changed.
+        #[arg(long, requires = "locale")]
+        todo: bool,
+    },
+    /// Set a string's text, everywhere it is used, or its translation.
+    Set {
+        id: String,
+        text: String,
+        /// Language of the text, such as `de`; the source language if left out.
+        #[arg(short, long)]
+        locale: Option<String>,
+        /// What the string is for, to help translators.
+        #[arg(long, conflicts_with = "locale")]
+        description: Option<String>,
+        /// Keep the change even if it adds errors.
+        #[arg(long)]
+        force: bool,
+    },
+    /// Remove a string and its translations, or one translation.
+    Remove {
+        id: String,
+        /// Remove only the translation in this language.
+        #[arg(short, long)]
+        locale: Option<String>,
+        /// Remove it even if layers still use it.
+        #[arg(long)]
+        force: bool,
+    },
+    /// Turn a layer's plain text into a string.
+    Extract {
+        screen: String,
+        node: String,
+        /// Id for the string, such as `settings_title`.
+        id: String,
+        /// `text`, `a11y.label`, `a11y.hint` or a text prop such as `props.label`.
+        #[arg(long, default_value = "text")]
+        field: String,
+        /// Turn the text this breakpoint overrides.
+        #[arg(short, long)]
+        breakpoint: Option<String>,
+        /// Keep the change even if it adds errors.
+        #[arg(long)]
+        force: bool,
+    },
+}
+
+#[derive(Subcommand)]
 enum TokensCommand {
     /// Import a DTCG .tokens.json file (Figma, Tokens Studio, Style Dictionary) or CSS custom properties.
     Import { file: PathBuf },
@@ -415,6 +473,67 @@ fn edit(cli: &Cli, request: serde_json::Value) -> Result<ExitCode> {
     let diags = validate_screen_with(&session.project, screen, &session.fonts);
     report(cli, &diags);
     // The edit is saved, whatever was already wrong on the screen.
+    Ok(ExitCode::SUCCESS)
+}
+
+fn strings(cli: &Cli, command: &StringsCommand) -> Result<ExitCode> {
+    let request = match command {
+        StringsCommand::List { locale, todo } => {
+            serde_json::json!({ "cmd": "strings", "locale": locale, "todo": todo })
+        }
+        StringsCommand::Set {
+            id,
+            text,
+            locale,
+            description,
+            force,
+        } => {
+            let about = description.iter().map(|d| (id.clone(), d.clone()));
+            let descriptions: std::collections::BTreeMap<_, _> = about.collect();
+            serde_json::json!({ "cmd": "set_strings", "strings": { id: text }, "locale": locale, "descriptions": descriptions, "force": force })
+        }
+        StringsCommand::Remove { id, locale, force } => {
+            serde_json::json!({ "cmd": "set_strings", "strings": { id: null }, "locale": locale, "force": force })
+        }
+        StringsCommand::Extract {
+            screen,
+            node,
+            id,
+            field,
+            breakpoint,
+            force,
+        } => {
+            let list = [serde_json::json!({ "node": node, "field": field, "id": id })];
+            return edit(
+                cli,
+                serde_json::json!({ "cmd": "extract_strings", "screen": screen, "strings": list, "breakpoint": breakpoint, "force": force }),
+            );
+        }
+    };
+    let mut session = screens_ffi::Session::open(&cli.project).map_err(anyhow::Error::msg)?;
+    let reply = session.handle(&request);
+    if reply["ok"] != true {
+        bail!("{}", reply["error"].as_str().unwrap_or("failed"));
+    }
+    if !matches!(command, StringsCommand::List { .. }) {
+        report(cli, &session.project.strings.check());
+        return Ok(ExitCode::SUCCESS);
+    }
+    let list = &reply["strings"];
+    if cli.json {
+        print_json(list);
+        return Ok(ExitCode::SUCCESS);
+    }
+    for entry in list.as_array().into_iter().flatten() {
+        let part = |key: &str| entry[key].as_str().unwrap_or_default();
+        println!("{}: {}", part("id"), part("text"));
+        match (part("translation"), part("todo")) {
+            ("", "") => {}
+            ("", todo) => println!("  {todo}"),
+            (translation, "") => println!("  {translation}"),
+            (translation, todo) => println!("  {translation} ({todo})"),
+        }
+    }
     Ok(ExitCode::SUCCESS)
 }
 
@@ -893,6 +1012,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             serde_json::json!({ "cmd": "set_mode", "screen": screen, "node": node, "collection": collection, "mode": mode, "breakpoint": breakpoint, "force": force }),
         ),
         Command::Svg { command } => svg(cli, command),
+        Command::Strings { command } => strings(cli, command),
         Command::Combine {
             screen,
             op,
@@ -998,7 +1118,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 .unwrap_or_else(|_| serde_json::Value::String(value.clone()));
             edit(
                 cli,
-                serde_json::json!({ "cmd": "set", "screen": screen, "node": node, "field": field, "value": value, "breakpoint": breakpoint, "force": force }),
+                serde_json::json!({ "cmd": "set", "screen": screen, "node": node, "field": field, "value": value, "breakpoint": breakpoint, "force": force, "keepStrings": true }),
             )
         }
         Command::ReorderNode {
