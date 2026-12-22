@@ -16,6 +16,7 @@ pub mod import;
 pub mod merge;
 pub mod model;
 pub mod modes;
+pub mod part;
 pub mod path;
 pub mod project;
 pub mod resolve;

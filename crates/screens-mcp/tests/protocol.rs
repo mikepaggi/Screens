@@ -162,6 +162,109 @@ fn inspect_leaves_out_repeats_and_defaults() {
     assert!(md.get("readingOrder").is_none());
 }
 
+/// Large screens are too long to read whole, so agents can read a layer or a
+/// few levels, and cannot write what they read back over the whole screen.
+#[test]
+fn screens_can_be_read_in_part() {
+    let (_tmp, dir) = starter();
+    let mut s = Server::open(&dir).unwrap();
+    let mut read = |tool: &str, args: Json| {
+        let r = call(&mut s, tool, args);
+        assert_eq!(r["isError"], false, "{r}");
+        r["structuredContent"].clone()
+    };
+    let inspect = "screens_inspect_screen";
+    let whole = read(inspect, json!({ "screen": "home" }));
+    let card = &whole["screen"]["children"][0]["children"][0]["children"][1]["children"][2];
+    assert_eq!(card["id"], "card");
+
+    // A layer is where it is on the screen, as in the whole reply.
+    let r = read(inspect, json!({ "screen": "home", "node": "card" }));
+    assert_eq!(r["screen"]["children"], json!([card]));
+    assert_eq!(r["screen"]["partial"], true);
+    assert_eq!(r["screen"]["width"], 390.0);
+
+    let r = read(inspect, json!({ "screen": "home", "depth": 2 }));
+    let intro = &r["screen"]["children"][0]["children"][0];
+    assert_eq!(intro["childCount"], 2);
+    assert!(intro.get("children").is_none());
+
+    // At a breakpoint the document is cut too. A layer inside an instance is
+    // stored in the component, so the document has the instance.
+    let r = read(
+        inspect,
+        json!({ "screen": "home", "node": "sign-in/label", "breakpoint": "md" }),
+    );
+    assert_eq!(r["screen"]["children"][0]["id"], "sign-in/label");
+    assert_eq!(r["document"]["children"][0]["id"], "sign-in");
+    assert_eq!(r["breakpoint"]["name"], "md");
+
+    let r = read(
+        "screens_get_screen",
+        json!({ "screen": "home", "node": "intro", "depth": 0 }),
+    );
+    let part = r["document"].clone();
+    assert_eq!(part["children"][0]["childCount"], 2);
+    assert_eq!(
+        part["breakpoints"]["md"]["overrides"],
+        json!({ "intro": { "width": 480 } })
+    );
+
+    let file = dir.join("screens/home.json");
+    let before = std::fs::read(&file).unwrap();
+    for force in [false, true] {
+        let r = call(
+            &mut s,
+            "screens_write_screen",
+            json!({ "document": part, "force": force }),
+        );
+        assert_eq!(r["isError"], true);
+        let said = r["content"][0]["text"].as_str().unwrap();
+        assert!(said.contains("only part of the screen"), "{said}");
+    }
+    // Nor can a layer whose children were left out be added again.
+    let layer = part["children"][0].clone();
+    let r = call(
+        &mut s,
+        "screens_add_node",
+        json!({ "screen": "settings", "node": layer }),
+    );
+    assert_eq!(r["isError"], true);
+    assert_eq!(std::fs::read(&file).unwrap(), before);
+
+    for bad in [json!({ "node": "nope" }), json!({ "depth": -1 })] {
+        let mut args = bad.clone();
+        args["screen"] = json!("home");
+        for tool in [inspect, "screens_get_screen"] {
+            assert_eq!(
+                call(&mut s, tool, args.clone())["isError"],
+                true,
+                "{tool} {bad}"
+            );
+        }
+    }
+}
+
+/// Some clients pass on this text and not `structuredContent`, and every space
+/// of indentation costs an agent.
+#[test]
+fn text_replies_are_minified() {
+    let (_tmp, dir) = starter();
+    let mut s = Server::open(&dir).unwrap();
+    for (tool, args) in [
+        ("screens_project", json!({})),
+        ("screens_get_screen", json!({ "screen": "home" })),
+        ("screens_tokens", json!({})),
+    ] {
+        let r = call(&mut s, tool, args);
+        assert_eq!(
+            r["content"][0]["text"],
+            r["structuredContent"].to_string(),
+            "{tool}"
+        );
+    }
+}
+
 #[test]
 fn tokens_for_a_field() {
     let (_tmp, dir) = starter();
@@ -178,6 +281,56 @@ fn tokens_for_a_field() {
     );
     let r = call(&mut s, "screens_tokens", json!({ "field": "x" }));
     assert_eq!(r["isError"], true, "{r}");
+}
+
+/// Agents write token references, so a color's other notations are only there
+/// when they ask.
+#[test]
+fn token_replies_are_short_unless_asked() {
+    let (_tmp, dir) = starter();
+    let file = dir.join("tokens/base.tokens.json");
+    let mut doc: Json = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    doc["color"]["vivid"] = json!({ "$value": {
+        "colorSpace": "display-p3", "components": [1.0, 0.0, 0.0]
+    }});
+    std::fs::write(&file, serde_json::to_string_pretty(&doc).unwrap()).unwrap();
+    let mut s = Server::open(&dir).unwrap();
+    let mut tokens = |args: Json| -> Vec<Json> {
+        let r = call(&mut s, "screens_tokens", args);
+        assert_eq!(r["isError"], false, "{r}");
+        r["structuredContent"]["tokens"].as_array().unwrap().clone()
+    };
+    let find = |list: &[Json], path: &str| -> Json {
+        list.iter().find(|t| t["path"] == path).unwrap().clone()
+    };
+
+    let short = tokens(json!({}));
+    assert_eq!(
+        find(&short, "color.accent.default"),
+        json!({
+            "path": "color.accent.default",
+            "type": "color",
+            "value": "#2457f5",
+            "fields": ["fill", "style.color"],
+            "modes": { "color-mode": ["dark"] },
+        })
+    );
+    // An empty list says not to use it directly, so it stays.
+    assert_eq!(find(&short, "color.neutral.200")["fields"], json!([]));
+    // Its hex value is only the nearest one.
+    assert_eq!(find(&short, "color.vivid")["inSrgb"], false);
+
+    let full = tokens(json!({ "details": true }));
+    assert_eq!(full.len(), short.len());
+    let accent = find(&full, "color.accent.default");
+    assert_eq!(accent["scopes"], json!(["fill", "text"]));
+    assert_eq!(accent["color"]["space"], "oklch");
+    assert!(accent["color"]["formats"]["hsl"].is_string());
+
+    let gaps = tokens(json!({ "field": "layout.gap", "details": false }));
+    assert!(gaps.iter().all(|t| t.get("scopes").is_none()));
+    let r = call(&mut s, "screens_tokens", json!({ "details": "yes" }));
+    assert_eq!(r["isError"], true);
 }
 
 #[test]

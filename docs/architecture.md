@@ -35,7 +35,7 @@ when the others (or git) change it.
 | `screens-core` | — | The format and everything that understands it. No graphics or I/O beyond the project folder. |
 | `screens-render` | core | Turns a display list into pixels with Skia. |
 | `screens-ffi` | core, render | The JSON command set, edit guard and undo history, exposed as a C library for native shells. |
-| `screens-mcp` | ffi | MCP server that maps tools onto the ffi command set. |
+| `screens-mcp` | core, ffi | MCP server that maps tools onto the ffi command set. |
 | `screens-cli` | core, render, mcp | The `screens` binary. `screens mcp` runs the MCP server. |
 
 Outside the crates:
@@ -61,6 +61,7 @@ Outside the crates:
 | `import` | Imports DTCG files (Figma variables, Tokens Studio, Style Dictionary) and CSS custom properties. |
 | `breakpoints` | Reads breakpoints from the design system's tokens and cascades a screen's per-breakpoint overrides and layer order onto its base design. |
 | `resolve` | Turns a screen into absolute geometry: runs auto layout, resolves tokens and props, expands component instances. Takes a `TextMeasurer` so text is measured with real fonts. |
+| `part` | Cuts a screen or document, as JSON, down to one layer or a few levels, for agents reading large screens. |
 | `display` | Flattens a resolved screen into a `DisplayList` of draw operations. Every renderer draws from this. |
 | `path` | Vector shapes as anchors and handles: reads and writes SVG path data, bounds, hit testing, point edits (`PathEdit`) and fitting curves to freehand strokes. Boolean operations go through its `PathOps` trait, which the renderer implements. |
 | `svg` | SVG files: imports one as a frame of path layers (parsed by `usvg`, which never opens what the file links to), and writes a screen or layer from its display list. |

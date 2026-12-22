@@ -12,7 +12,7 @@ run it in place with `cargo run -p screens-cli -- <command>`.
 | Option | Meaning |
 | --- | --- |
 | `-C, --project <dir>` | Project folder. Default: the current folder. |
-| `--json` | Print machine-readable JSON instead of text. Errors print as `{"error": "..."}`. |
+| `--json` | Print machine-readable JSON instead of text. Errors print as `{"error": "..."}`. Indented in a terminal, and on one line when piped or written to a file, which costs agents fewer tokens; pipe it to `jq` to indent it. |
 | `-h, --help` | Help for any command. |
 | `-V, --version` | Version. |
 
@@ -112,12 +112,22 @@ Each image has `screen`, `name`, `breakpoint`?, `modes`? (the mode of every
 collection, with `-m` or `--all-modes`), `width`, `height`, `image`,
 `diagnostics`?, and with `--a11y`, `a11y: {image, notes, readingOrder, issues}`.
 
-### `inspect <screen> [-b <breakpoint>] [-m <collection>=<mode>]`
+### `inspect <screen> [-b <breakpoint>] [-m <collection>=<mode>] [--node <id>] [--depth <n>]`
 
 Prints the screen fully resolved: absolute positions and sizes after auto
 layout, token values and expanded component instances. Always JSON:
 `{"screen": {...}, "diagnostics": [...]}`. Useful for agents and for generating
 code.
+
+For part of a large screen, `--node` prints one layer with what is inside it and
+the diagnostics about them, and `--depth` only that many levels of layers below
+it, or below the screen. The screen is then marked `"partial": true`, and a
+layer whose children are left out has `childCount` instead of `children`.
+
+```sh
+screens inspect home --depth 2          # an overview
+screens inspect home --node card        # one layer, where it is on the screen
+```
 
 ### `breakpoints`
 
