@@ -105,6 +105,9 @@ struct PullRequestsSheet: View {
     /// How the last review or merge went.
     @State private var note: String?
     @State private var selection: Item?
+    /// Moving through the list shows each pull request without taking the
+    /// keyboard away from it.
+    @FocusState private var listFocused: Bool
 
     private enum Item: Hashable { case new, pull(Int) }
 
@@ -176,6 +179,9 @@ struct PullRequestsSheet: View {
             }
         }
         .listStyle(.inset)
+        .focused($listFocused)
+        // The new pull request form takes it for its title.
+        .onAppear { if selection != .new { listFocused = true } }
         .accessibilityLabel("Pull requests")
     }
 
@@ -183,10 +189,12 @@ struct PullRequestsSheet: View {
     private func detail(_ list: PullList) -> some View {
         switch selection {
         case .new:
-            NewPullForm(model: model, base: list.defaultBranch ?? "main") { url in
+            NewPullForm(model: model, base: list.defaultBranch ?? "main", takesFocus: !listFocused) { url in
                 note = "Opened the pull request"
                 model.announce("Opened the pull request")
                 await load(select: url)
+                // The form it was in is gone.
+                listFocused = true
             }
         case .pull(let number):
             if let pull = list.open.first(where: { $0.number == number }) {
@@ -256,6 +264,7 @@ struct PullRequestsSheet: View {
 private struct NewPullForm: View {
     @ObservedObject var model: DocumentModel
     @State var base: String
+    let takesFocus: Bool
     /// Called with the new pull request's page.
     let opened: (String) async -> Void
     @State private var title = ""
@@ -304,7 +313,7 @@ private struct NewPullForm: View {
         }
         .formStyle(.grouped)
         .disabled(busy)
-        .onAppear { titleFocused = true }
+        .onAppear { if takesFocus { titleFocused = true } }
     }
 
     private func open() async {
@@ -336,6 +345,22 @@ private struct FailureLabel: View {
 }
 
 // MARK: - Review
+
+/// A pull request's description. It takes the keyboard, so the arrow keys
+/// scroll it and Escape closes it rather than the sheet behind it.
+private struct DescriptionPopover: View {
+    let text: String
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        ScrollView { Text(text).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(14) }
+            .modifier(KeyboardScrolling(always: true))
+            .focused($focused)
+            .focusEffectDisabled()
+            .frame(width: 460, height: 320)
+            .onAppear { focused = true }
+    }
+}
 
 /// What one pull request changes, and what to do about it.
 private struct PullDetail: View {
@@ -386,8 +411,7 @@ private struct PullDetail: View {
                 if !pull.body.isEmpty {
                     Button("Description") { showingBody = true }
                         .popover(isPresented: $showingBody) {
-                            ScrollView { Text(pull.body).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(14) }
-                                .frame(width: 460, height: 320)
+                            DescriptionPopover(text: pull.body)
                         }
                 }
                 if let url = URL(string: pull.url) { Link("View on GitHub", destination: url) }
@@ -416,7 +440,7 @@ private struct PullDetail: View {
             if let first = changes.screens.first?.path ?? changes.files.first?.path {
                 CompareBrowser(model: model, path: first,
                                range: CommitRange(before: fetched.before, after: fetched.after, captions: (pull.base, pull.branch)),
-                               changes: changes)
+                               changes: changes, takesFocus: false)
                     .id(fetched.after)
             } else {
                 ContentUnavailableView("No design changes", systemImage: "equal.circle",
@@ -450,6 +474,7 @@ private struct PullDetail: View {
                         ForEach(methods, id: \.self) { method in Button("\(method.title)…") { confirmMerge = method } }
                     } primaryAction: { confirmMerge = usual }
                     .fixedSize()
+                    .accessibilityLabel("Merge")
                     .disabled(pull.draft || pull.conflicts == true)
                     .help(pull.draft ? "A draft can’t be merged" : pull.conflicts == true ? "It conflicts with \(pull.base)" : "Merge into \(pull.base)")
                 }
