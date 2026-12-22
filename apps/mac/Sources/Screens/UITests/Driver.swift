@@ -316,7 +316,9 @@ struct Element: Equatable {
     func press() { AXUIElementPerformAction(ax, kAXPressAction as CFString) }
     var enabled: Bool { value("AXEnabled") as? Bool ?? true }
     var parent: Element? { value("AXParent").map { Element($0 as! AXUIElement) } }
-    var children: [Element] { (value("AXChildren") as? [AXUIElement] ?? []).map(Element.init) }
+    /// An element that is going away can give the whole app as its child, which
+    /// would go around forever.
+    var children: [Element] { (value("AXChildren") as? [AXUIElement] ?? []).map(Element.init).filter { $0.role != "Application" } }
     /// Itself and everything in it, in reading order.
     var all: [Element] { [self] + children.flatMap(\.all) }
     /// What there is to read or use: no scroll bars, no containers that have
