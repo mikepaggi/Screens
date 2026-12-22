@@ -5,7 +5,7 @@ use super::{EditError, check_id};
 use crate::model::{FORMAT_VERSION, Section, SectionNote};
 use crate::project::{Loaded, Project, SECTIONS_DIR, to_canonical_json};
 use serde::{Deserialize, Deserializer};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// What to change in a section. What is left out stays as it is.
 #[derive(Deserialize, Clone, Debug, Default)]
@@ -21,6 +21,8 @@ pub struct SectionChange {
     pub remove: Vec<String>,
     /// Notes to add or change, by id; `None` deletes one.
     pub notes: BTreeMap<String, Option<NoteChange>>,
+    /// A note to add, which gets an id of its own.
+    pub add_note: Option<NoteChange>,
 }
 
 /// What to change in a note. A new one needs `text`.
@@ -156,6 +158,12 @@ fn change_section(
     for (id, note) in &change.notes {
         change_note(doc, id, note.as_ref())?;
     }
+    if let Some(note) = &change.add_note {
+        let more = (2..).map(|n| format!("note-{n}"));
+        let mut ids = std::iter::once("note".to_owned()).chain(more);
+        let id = ids.find(|id| !doc.notes.contains_key(id));
+        change_note(doc, &id.expect("numbers never run out"), Some(note))?;
+    }
     others.into_values().try_for_each(|s| save(project, s))?;
     save(project, section)
 }
@@ -263,6 +271,94 @@ pub fn reorder_section(project: &mut Project, id: &str, index: usize) -> Result<
     order.splice(at..at, screens);
     project.manifest.screens = order;
     project.save_manifest()?;
+    Ok(())
+}
+
+/// Puts a screen in a section, or in none, at `index` among the production
+/// screens there. With no section, those are the screens in none and the
+/// sections, as each stands in one place. Sections other than the one a screen
+/// leaves stay where they are. An exploration has no order, so only its section
+/// changes.
+pub fn place_screen(
+    project: &mut Project,
+    screen: &str,
+    section: Option<&str>,
+    index: usize,
+) -> Result<(), EditError> {
+    if !project.screens.contains_key(screen) {
+        return Err(EditError::NoScreen(screen.to_owned()));
+    }
+    let id = || screen.to_owned();
+    let now = project.section_of(screen).map(|s| s.doc.id.clone());
+    if let Some(section) = section {
+        find(project, section)?;
+        if now.as_deref() != Some(section) {
+            let add = vec![id()];
+            let change = SectionChange {
+                add,
+                ..Default::default()
+            };
+            set_section(project, section, &change)?;
+        }
+    } else {
+        // Every section that lists it, as a second one would get it next.
+        let listed = project.sections.values();
+        let listed: Vec<_> = listed
+            .filter(|s| s.doc.screens.contains(screen))
+            .map(|s| s.doc.id.clone())
+            .collect();
+        for section in listed {
+            let remove = vec![id()];
+            let change = SectionChange {
+                remove,
+                ..Default::default()
+            };
+            set_section(project, &section, &change)?;
+        }
+    }
+    if !project.is_production(screen) {
+        return Ok(());
+    }
+
+    let before = project.screen_order();
+    let mut order = before.clone();
+    let place = |order: &[String], id: &String| order.iter().position(|s| s == id);
+    if let Some(section) = section {
+        let shown = project.section(section).map(|s| s.screens);
+        let mut members = shown.unwrap_or_default();
+        members.retain(|s| s != screen && project.is_production(s));
+        let index = index.min(members.len());
+        if now.as_deref() == Some(section) {
+            // Its screens trade places, so the section stays where it is.
+            members.insert(index, id());
+            let mut next = members.iter().cloned();
+            for slot in order.iter_mut().filter(|s| members.contains(s)) {
+                *slot = next.next().expect("a screen for each place");
+            }
+        } else if !members.is_empty() {
+            order.retain(|s| s != screen);
+            let at = match index {
+                0 => place(&order, &members[0]),
+                i => place(&order, &members[i - 1]).map(|at| at + 1),
+            };
+            order.insert(at.unwrap_or(order.len()), id());
+        }
+    } else {
+        order.retain(|s| s != screen);
+        // The first screen of each section, and the screens in none.
+        let mut seen = BTreeSet::new();
+        let mut stands = order.iter().filter(|s| match project.section_of(s) {
+            Some(section) => seen.insert(&section.doc.id),
+            None => true,
+        });
+        let next = stands.nth(index).cloned();
+        let at = next.and_then(|s| place(&order, &s));
+        order.insert(at.unwrap_or(order.len()), id());
+    }
+    if order != before {
+        project.manifest.screens = order;
+        project.save_manifest()?;
+    }
     Ok(())
 }
 

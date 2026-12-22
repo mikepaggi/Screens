@@ -29,6 +29,7 @@ final class DocumentModel: ObservableObject {
     @Published private(set) var core: Core?
     @Published private(set) var project: ProjectInfo? {
         didSet {
+            leaveMissingSectionRow()
             showViewModes(reloading: reply != nil)
             showViewLocale(reloading: reply != nil)
         }
@@ -41,6 +42,7 @@ final class DocumentModel: ObservableObject {
                 return
             }
             if oldValue != screenID {
+                sectionRow = nil
                 componentID = nil
                 selection = nil
                 // Each screen opens on its base design.
@@ -149,7 +151,12 @@ final class DocumentModel: ObservableObject {
     /// (`ComponentView`) and in the inspector. Anything done to the screen
     /// brings the screen back.
     @Published var componentID: String? {
-        didSet { if componentID != nil, tool != .select { tool = .select } }
+        didSet {
+            if componentID != nil {
+                sectionRow = nil
+                if tool != .select { tool = .select }
+            }
+        }
     }
     @Published private(set) var reply: ScreenReply?
     @Published var selection: String? {
@@ -157,12 +164,20 @@ final class DocumentModel: ObservableObject {
             if oldValue != selection {
                 refusal = nil
                 if editingPath != selection { stopEditingPath() }
-                if selection != nil { componentID = nil }
+                if selection != nil {
+                    componentID = nil
+                    sectionRow = nil
+                }
                 updateTokens()
                 announceSelection()
             }
         }
     }
+    /// The section or note picked in the sidebar, which the Screen menu acts
+    /// on. The canvas keeps showing the open screen.
+    @Published var sectionRow: SectionRow?
+    /// What the section or note sheet is open for.
+    @Published var sectionSheet: SectionSheetTarget?
     /// The exploration the Promote sheet is open for.
     @Published var promoting: String?
     @Published var errorMessage: String?
@@ -386,6 +401,7 @@ final class DocumentModel: ObservableObject {
             viewModesKey = url.standardizedFileURL.path
             viewChoices = [:]
             componentID = nil
+            sectionRow = nil
             localeChoice = nil
             project = try core.call(["cmd": "project"], as: ProjectInfo.self)
             // "System" follows the Mac into and out of dark mode.
@@ -883,21 +899,6 @@ final class DocumentModel: ObservableObject {
 
     /// Whether the project only allows design tokens (`strictTokens`).
     var strictTokens: Bool { project?.strictTokens ?? false }
-
-    /// Moves a screen to `index` in the project's screen order, as one undo step.
-    func reorderScreen(_ id: String, to index: Int) {
-        guard let core, let screens = project?.screens,
-              let from = screens.firstIndex(where: { $0.id == id }) else { return }
-        let to = max(0, min(index, screens.count - 1))
-        guard to != from else { return }
-        do {
-            try core.call(["cmd": "reorder_screen", "screen": id, "index": to])
-            refreshProject()
-            announce("\(screens[from].name), moved to position \(to + 1) of \(screens.count)")
-        } catch {
-            report(error, "Couldn’t move the screen")
-        }
-    }
 
     /// Turns the `strictTokens` rule on or off in screens.json.
     func setStrictTokens(_ on: Bool) {

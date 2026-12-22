@@ -55,6 +55,7 @@ final class UITests {
         if ["", "main"].contains(only) { await mainWindow() }
         if ["", "languages"].contains(only) { await languages() }
         if ["", "explorations"].contains(only) { await explorations() }
+        if ["", "sections"].contains(only) { await sections() }
         if ["", "conflicts"].contains(only) { await conflictSheet() }
         if ["", "pulls"].contains(only) { await pullRequestsSheet() }
         if ["", "component"].contains(only) { await componentView() }

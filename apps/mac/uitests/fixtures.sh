@@ -71,6 +71,20 @@ make_explorations() {
     commit "$mine" "Explore home"
 }
 
+# A section of two screens that aren't next to each other in the order, with an
+# exploration and two notes, and a section that is empty.
+make_sections() {
+    make_explorations "$1"
+    mine=$work/$1/mine
+    mkdir "$mine/sections"
+    cat >"$mine/sections/flow.json" <<'JSON'
+{"format": "screens/0", "id": "flow", "name": "Main flow", "screens": ["home", "home-b", "whats-new"],
+ "notes": {"goal": {"text": "Three steps at most"}, "why": {"text": "People skip this one", "after": "home"}}}
+JSON
+    echo '{"format": "screens/0", "id": "later", "name": "Later", "screens": []}' >"$mine/sections/later.json"
+    commit "$mine" "Sections"
+}
+
 # A project on a branch with no pull request, and two open ones: #7 from
 # someone else, and #8, the person's own draft.
 make_pulls() {

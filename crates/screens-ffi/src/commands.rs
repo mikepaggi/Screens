@@ -1810,6 +1810,24 @@ impl Session {
                     edit::reorder_screen(p, id, index).map_err(|e| e.to_string())
                 })
             }
+            // Moves a screen to `index` in a `section`, or outside them all
+            // when that is null: its section and its place, as one undo step.
+            "place_screen" => {
+                let id = s("screen")?;
+                let section = match req.get("section") {
+                    Some(Json::Null) => None,
+                    Some(Json::String(section)) => Some(section.as_str()),
+                    _ => return Err("`section` must be a section's id, or null".into()),
+                };
+                let index = req
+                    .get("index")
+                    .and_then(Json::as_u64)
+                    .ok_or("`index` must be a whole number")? as usize;
+                self.guarded_sections(None, |p| {
+                    edit::place_screen(p, id, section, index).map_err(|e| e.to_string())
+                })?;
+                Ok(section.map_or_else(|| json!({ "section": null }), |s| self.section_reply(s)))
+            }
             // Makes a section with a `name` and `screens`, which leave any
             // section they were in. `id` comes from the name when left out.
             // The rest is as in `set_section`.
@@ -1832,7 +1850,8 @@ impl Session {
                 Ok(self.section_reply(&id))
             }
             // Changes what is given: `name`, `columns` (null to clear), screens
-            // to `add` and `remove`, and `notes` by id (null to delete one).
+            // to `add` and `remove`, `notes` by id (null to delete one), and
+            // an `addNote` that gets an id of its own.
             "set_section" => {
                 let (id, change) = (s("section")?, section_change(req)?);
                 self.guarded_sections(None, |p| {

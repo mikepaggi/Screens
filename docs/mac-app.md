@@ -40,9 +40,20 @@ follows Reduce Transparency, Increase Contrast and Reduce Motion.
 - Drag screens in the sidebar, or right-click one for Move Up / Down / to Top /
   to Bottom, to put them in flow order. The order is saved in `screens.json`;
   files are not renamed.
+- Sections group screens in the sidebar, such as the steps of a flow, with notes
+  between them. File > New Section (Control-Cmd-N) starts one with the open
+  screen. Drag screens, sections and notes to move them, or use the Screen
+  menu: Move Up and Move Down (Control-Cmd-Up and Down Arrow), Move to Section,
+  Move Out of Section, and items to add, edit and delete notes and to rename and
+  remove a section. The menu acts on the section or note picked in the sidebar, or
+  else on the open screen. The same items are in each row's right-click menu and
+  VoiceOver actions. Left and Right Arrow close and open a section. Delete removes
+  the picked section or note; a removed section's screens stay. An exploration can
+  be in a section beside its final screen. Sections are only in the sidebar so
+  far, not on the canvas.
 - Explorations: File > Explore a Copy (Option-Cmd-N), or right-click a screen, makes
-  a copy to try an idea in and leaves the screen alone. Explorations have their
-  own group in the sidebar, and a label and a dashed outline on the canvas, and
+  a copy to try an idea in and leaves the screen alone. Those in no section have
+  their own group in the sidebar. They have a label and a dashed outline on the canvas, and
   say which screen is the final one. Raw values are allowed in them, with
   warnings. File > Promote to Production, also in the inspector with nothing
   selected, puts the design in the final screen or adds it as a new one, as one

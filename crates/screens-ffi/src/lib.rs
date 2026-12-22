@@ -782,6 +782,9 @@ mod tests {
             json!({ "cmd": "new_section", "id": "ideas", "name": "Ideas", "screens": ["home-b", "home"] }),
             json!({ "cmd": "reorder_section", "section": "main-flow", "index": 0 }),
             json!({ "cmd": "promote", "screen": "home-b" }),
+            // Two section files and the screen order.
+            json!({ "cmd": "place_screen", "screen": "home", "section": "main-flow", "index": 1 }),
+            json!({ "cmd": "place_screen", "screen": "home", "section": null, "index": 0 }),
             json!({ "cmd": "set_section", "section": "ideas", "columns": 2 }),
             json!({ "cmd": "remove_section", "section": "main-flow" }),
         ] {

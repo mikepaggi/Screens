@@ -181,6 +181,8 @@ struct ProjectInfo: Decodable {
         let area: String?
         /// For an exploration: the id of its final, production screen, if any.
         let explores: String?
+        /// The id of the section it is in, if any.
+        let section: String?
         var isExploration: Bool { area == "exploration" }
     }
     struct ComponentInfo: Decodable, Identifiable {
@@ -213,6 +215,8 @@ struct ProjectInfo: Decodable {
     let screens: [ScreenInfo]
     /// Screens that try an idea, kept apart from the final ones in `screens`.
     let explorations: [ScreenInfo]
+    /// Named groups of screens, in the order they are shown.
+    let sections: [SectionInfo]
     let components: [ComponentInfo]
     /// The project's own canvas colors, when it sets them in `screens.json`.
     let canvas: Canvas
@@ -221,6 +225,20 @@ struct ProjectInfo: Decodable {
 
     var allScreens: [ScreenInfo] { screens + explorations }
     func screen(_ id: String) -> ScreenInfo? { allScreens.first { $0.id == id } }
+
+    /// A section, with its screens and notes in the order they are shown.
+    struct SectionInfo: Decodable, Identifiable, Equatable {
+        struct Note: Decodable, Identifiable, Equatable {
+            let id: String
+            let text: String
+            /// The screen it follows; nil before the first one.
+            let after: String?
+        }
+        let id: String
+        let name: String
+        let screens: [String]
+        let notes: [Note]
+    }
 
     struct Canvas: Decodable, Equatable {
         struct Swatch: Decodable, Equatable {
