@@ -103,7 +103,6 @@ final class CanvasNSView: NSView {
         layer?.addSublayer(nestingLayer)
         for l in [hoverLayer, selectionLayer] {
             l.fillColor = nil
-            l.strokeColor = NSColor.controlAccentColor.cgColor
             layer?.addSublayer(l)
         }
         hoverLayer.lineDashPattern = [4, 3]
@@ -142,6 +141,20 @@ final class CanvasNSView: NSView {
 
     override func layout() {
         super.layout()
+        sizeDrawable()
+        if fitted { fit() } else { redraw() }
+    }
+
+    /// The window moved to a display with another scale. The view keeps its
+    /// size in points, so AppKit doesn't lay it out again.
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        sizeDrawable()
+        redraw()
+    }
+
+    /// Fills the view at the scale of the display it is on, which `redraw` draws at.
+    private func sizeDrawable() {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         metalLayer.frame = bounds
@@ -149,7 +162,6 @@ final class CanvasNSView: NSView {
         metalLayer.contentsScale = scale
         metalLayer.drawableSize = CGSize(width: bounds.width * scale, height: bounds.height * scale)
         CATransaction.commit()
-        if fitted { fit() } else { redraw() }
     }
 
     override func viewDidChangeEffectiveAppearance() {
@@ -286,7 +298,7 @@ final class CanvasNSView: NSView {
             text.fontSize = 12
             text.contentsScale = scale
             let color: NSColor = active ? .controlAccentColor : (contrast ? .labelColor : .secondaryLabelColor)
-            text.foregroundColor = color.cgColor
+            effectiveAppearance.performAsCurrentDrawingAppearance { text.foregroundColor = color.cgColor }
             let r = boardRect(f.rect)
             text.frame = CGRect(x: r.minX, y: r.minY - 22, width: max(r.width, 120), height: 18)
             return text
@@ -675,6 +687,9 @@ final class CanvasNSView: NSView {
         }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            hoverLayer.strokeColor = NSColor.controlAccentColor.cgColor
+        }
         hoverLayer.lineWidth = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast ? 3 : 1.5
         hoverLayer.path = CGPath(rect: CGRect(origin: start, size: .zero).union(CGRect(origin: p, size: .zero)), transform: nil)
         CATransaction.commit()
