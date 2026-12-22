@@ -589,7 +589,6 @@ fn reviewing_changes_nothing() {
     let (dir, root) = repo();
     // Settings that would have git write more than asked.
     git(dir.path(), &["config", "core.splitIndex", "true"]);
-    let hook = dir.path().join(".git/hooks/post-index-change");
     let ran = dir.path().join("hook-ran");
     write(
         dir.path(),
@@ -599,6 +598,7 @@ fn reviewing_changes_nothing() {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
+        let hook = dir.path().join(".git/hooks/post-index-change");
         std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
     edit(&root, "screens/home.json", |s| s["name"] = json!("Staged"));
