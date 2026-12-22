@@ -184,6 +184,7 @@ fn write(setup: &Setup, root: &Path) -> Result<Vec<String>, SetupError> {
         code_root: setup.code_root.clone(),
         breakpoints: None,
         screens: Vec::new(),
+        source_locale: None,
         canvas: Default::default(),
         rules,
     };

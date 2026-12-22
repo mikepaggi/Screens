@@ -255,7 +255,8 @@ final class OutsideChanges: ObservableObject {
         if let core = model.core, let group = report?.group, let screen = model.screenID {
             let shown: [String?] = model.showAll ? model.board.map(\.breakpoint) : [model.breakpoint]
             for bp in shown {
-                var request: [String: Any] = ["cmd": "outside_layers", "group": group.id, "screen": screen, "modes": model.viewModes]
+                var request: [String: Any] = ["cmd": "outside_layers", "group": group.id, "screen": screen, "modes": model.viewModes,
+                                              "locale": model.viewLocale ?? NSNull()]
                 if let bp { request["breakpoint"] = bp }
                 var layers = (try? core.call(request, as: OutsideLayersReply.self))?.layers ?? []
                 if bp == model.breakpoint, !layers.isEmpty {

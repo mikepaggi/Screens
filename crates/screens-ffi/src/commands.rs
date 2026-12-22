@@ -6,21 +6,25 @@ use crate::outside::Outside;
 use screens_core::Diagnostic;
 use screens_core::a11y::{accessibility_tree, check_screen_in};
 use screens_core::breakpoints::{screen_at, system_breakpoints};
+use screens_core::diff::LayerState;
 use screens_core::display::display_list;
 use screens_core::edit;
 use screens_core::git::{
     Change as FileDiff, GitError, MergeMethod, NewPull, Pulls, Repo, Resolution, Verdict,
 };
 use screens_core::model::{Modes, Node, Screen, Severity};
+use screens_core::part;
 use screens_core::path::{BooleanOp, PathData, PathEdit, Point, Subpath};
 use screens_core::project::Project;
-use screens_core::resolve::{ResolvedNode, ResolvedScreen, resolve_screen_in};
+use screens_core::resolve::{ResolvedNode, ResolvedScreen, resolve_screen_locale};
 use screens_core::review::{Committed, Review, Which};
 use screens_core::svg;
+use screens_core::usages::component_usages;
 use screens_core::validate::{validate_project_with, validate_screen_with};
 use screens_render::export::{ExportOptions, export};
 use screens_render::{RenderOptions, Renderer, SkiaRasterRenderer};
 use serde_json::{Value as Json, json};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
@@ -332,15 +336,27 @@ impl Session {
 
     /// A screen resolved at a breakpoint, or its base design for `None`, as
     /// shown. `modes` previews other token modes than the screen's; see
-    /// [`Session::preview_modes`].
+    /// [`Session::preview_modes`]. `locale` is a language to show it in, from
+    /// [`Session::preview_locale`].
     pub fn resolve(
         &self,
         screen: &str,
         breakpoint: Option<&str>,
         modes: &Modes,
+        locale: Option<&str>,
     ) -> Result<(ResolvedScreen, Vec<screens_core::Diagnostic>), String> {
-        resolve_screen_in(self.shown(), screen, breakpoint, modes, &self.fonts)
+        resolve_screen_locale(self.shown(), screen, breakpoint, modes, locale, &self.fonts)
             .map_err(|e| e.to_string())
+    }
+
+    /// Reads a request's `locale`, such as `de`: a language to show a screen
+    /// in. Like `modes`, it is never written.
+    pub fn preview_locale(&self, locale: Option<&Json>) -> Result<Option<String>, String> {
+        match locale {
+            None | Some(Json::Null) => Ok(None),
+            Some(Json::String(l)) => self.shown().strings.locale(l).map(Some),
+            Some(_) => Err("`locale` must be a language tag, such as `de`".into()),
+        }
     }
 
     /// Reads a request's `modes`, such as `{ "color-mode": "dark" }`: token
@@ -350,8 +366,14 @@ impl Session {
     }
 
     /// Everything the canvas and inspector need to show one screen, as shown.
-    fn screen_reply(&self, id: &str, bp: Option<&str>, modes: &Modes) -> Result<Json, String> {
-        let (resolved, _) = self.resolve(id, bp, modes)?;
+    fn screen_reply(
+        &self,
+        id: &str,
+        bp: Option<&str>,
+        modes: &Modes,
+        locale: Option<&str>,
+    ) -> Result<Json, String> {
+        let (resolved, _) = self.resolve(id, bp, modes, locale)?;
         // At a breakpoint, the document shows every field as it is
         // there, so inspectors show the values a person sees.
         let (at, _) = screen_at(self.shown(), id, bp).map_err(|e| e.to_string())?;
@@ -403,7 +425,7 @@ impl Session {
         {
             reply["screen"] = json!({ "id": id, "name": loaded.doc.name, "file": loaded.path });
             let bp = front.breakpoint.as_deref();
-            let resolved = self.resolve(id, bp, &modes).ok().map(|r| r.0);
+            let resolved = self.resolve(id, bp, &modes, None).ok().map(|r| r.0);
             let at = screen_at(self.shown(), id, bp).ok().map(|r| r.0);
             let mut selected = Vec::new();
             let mut missing = Vec::new();
@@ -460,6 +482,7 @@ impl Session {
         &self,
         screen: &str,
         modes: &Modes,
+        locale: Option<&str>,
     ) -> Result<Vec<(BoardFrame, ResolvedScreen)>, String> {
         let doc = &self
             .shown()
@@ -477,7 +500,7 @@ impl Session {
         let mut x = 0.0;
         let mut out = Vec::new();
         for (name, min_width) in names {
-            let (resolved, _) = self.resolve(screen, name, modes)?;
+            let (resolved, _) = self.resolve(screen, name, modes, locale)?;
             let frame = BoardFrame {
                 breakpoint: name.map(str::to_owned),
                 min_width,
@@ -1000,6 +1023,8 @@ impl Session {
         let bp = req.get("breakpoint").and_then(Json::as_str);
         // Optional on commands that show a screen: preview these token modes.
         let modes = self.preview_modes(req.get("modes"));
+        // And to show it in another language.
+        let locale = self.preview_locale(req.get("locale"));
         let num = |key: &str| req.get(key).and_then(Json::as_f64);
         // Writes that add validation errors are rolled back unless `force` is set.
         let force = req.get("force").and_then(Json::as_bool).unwrap_or(false);
@@ -1084,25 +1109,25 @@ impl Session {
                     "darkIsOwn": bg.background_dark.is_some(),
                 });
                 Ok(
-                    json!({ "name": p.manifest.name, "root": p.root, "breakpoints": system, "collections": p.modes.collections, "resolver": p.modes.file, "screens": screens, "components": components, "canvas": canvas, "strictTokens": p.manifest.rules.strict_tokens }),
+                    json!({ "name": p.manifest.name, "root": p.root, "breakpoints": system, "collections": p.modes.collections, "resolver": p.modes.file, "locales": p.strings.locales(), "sourceLocale": p.strings.source_locale, "screens": screens, "components": components, "canvas": canvas, "strictTokens": p.manifest.rules.strict_tokens }),
                 )
             }
             // Everything the canvas needs to show one screen.
-            "screen" => self.screen_reply(s("screen")?, bp, &modes?),
+            "screen" => self.screen_reply(s("screen")?, bp, &modes?, locale?.as_deref()),
             // Shows a `set` without writing it, and replies like `screen`.
             // Each preview replaces the last one; `set` writes the final
             // value as one undo step, and `end_preview` drops it. `rejected`
             // lists the errors the change would add, which make `set` refuse
             // it, so apps can say so before the person commits.
             "preview" => {
-                let modes = modes?;
+                let (modes, locale) = (modes?, locale?);
                 let (screen, node) = (s("screen")?, s("node")?);
                 let mut draft = self.project.detached();
                 if req.get("edits").is_some() {
                     // A path's points instead of a field, as `edit_path` has.
                     // They are counted from the saved path, not the last preview.
                     self.preview = None;
-                    let (resolved, _) = self.resolve(screen, bp, &Modes::new())?;
+                    let (resolved, _) = self.resolve(screen, bp, &Modes::new(), None)?;
                     edit::edit_path_at(&mut draft, screen, &resolved, node, &path_edits(req)?, bp)
                         .map_err(|e| e.to_string())?;
                 } else {
@@ -1112,7 +1137,7 @@ impl Session {
                 }
                 let before = self.errors_on(screen);
                 self.preview = Some(draft);
-                let mut reply = self.screen_reply(screen, bp, &modes)?;
+                let mut reply = self.screen_reply(screen, bp, &modes, locale.as_deref())?;
                 let rejected: Vec<Diagnostic> = if force {
                     Vec::new()
                 } else {
@@ -1137,14 +1162,14 @@ impl Session {
                 Ok(json!({ "diagnostics": validate_project_with(self.shown(), &self.fonts) }))
             }
             "a11y" => {
-                let (resolved, _) = self.resolve(s("screen")?, bp, &modes?)?;
+                let (resolved, _) = self.resolve(s("screen")?, bp, &modes?, locale?.as_deref())?;
                 Ok(json!({
                     "readingOrder": accessibility_tree(&resolved),
                     "diagnostics": check_screen_in(&self.project, &resolved),
                 }))
             }
             "hit" => {
-                let (resolved, _) = self.resolve(s("screen")?, bp, &modes?)?;
+                let (resolved, _) = self.resolve(s("screen")?, bp, &modes?, locale?.as_deref())?;
                 let slack = req.get("slack").and_then(Json::as_f64);
                 let slack = slack.unwrap_or(edit::PATH_SLACK);
                 Ok(json!({ "node": edit::hit_test(&resolved, n("x")?, n("y")?, slack) }))
@@ -1233,7 +1258,7 @@ impl Session {
                             .map_err(|_| "`direction` must be `row` or `column`".to_owned())?,
                     ),
                 };
-                let (resolved, _) = self.resolve(screen, None, &Modes::new())?;
+                let (resolved, _) = self.resolve(screen, None, &Modes::new(), None)?;
                 self.guarded(screen, force, |p| {
                     edit::group_nodes(p, screen, &resolved, &nodes, id, direction)
                         .map_err(|e| e.to_string())
@@ -1249,7 +1274,7 @@ impl Session {
                     None | Some(Json::Null) => None,
                     Some(i) => Some(i.as_u64().ok_or("`index` must be a whole number")? as usize),
                 };
-                let (resolved, _) = self.resolve(screen, None, &Modes::new())?;
+                let (resolved, _) = self.resolve(screen, None, &Modes::new(), None)?;
                 self.guarded(screen, force, |p| {
                     edit::move_into(p, screen, &resolved, node, parent, index, bp)
                         .map_err(|e| e.to_string())
@@ -1257,7 +1282,7 @@ impl Session {
             }
             "ungroup" => {
                 let (screen, node) = (s("screen")?, s("node")?);
-                let (resolved, _) = self.resolve(screen, None, &Modes::new())?;
+                let (resolved, _) = self.resolve(screen, None, &Modes::new(), None)?;
                 let mut children = Vec::new();
                 let mut reply = self.guarded(screen, force, |p| {
                     children = edit::ungroup_node(p, screen, &resolved, node)
@@ -1394,6 +1419,10 @@ impl Session {
                 })
             }
             "write_screen" => {
+                // Saving it would delete the layers that were left out.
+                if req["document"].get(part::PARTIAL).is_some() {
+                    return Err("this document has only part of the screen, so writing it would delete the rest: read the whole screen, or change single layers instead".into());
+                }
                 let doc: Screen =
                     serde_json::from_value(req.get("document").cloned().unwrap_or(Json::Null))
                         .map_err(|e| format!("invalid screen document: {e}"))?;
@@ -1418,7 +1447,7 @@ impl Session {
             // Where each layout of a screen sits when all are shown at once.
             "board" => {
                 let frames: Vec<BoardFrame> = self
-                    .board(s("screen")?, &modes?)?
+                    .board(s("screen")?, &modes?, locale?.as_deref())?
                     .into_iter()
                     .map(|(f, _)| f)
                     .collect();
@@ -1509,6 +1538,10 @@ impl Session {
                     .ok_or_else(|| format!("component `{id}` does not exist"))?;
                 Ok(json!({ "file": loaded.path, "document": loaded.doc }))
             }
+            "component_usages" => {
+                let uses = component_usages(&self.project, s("component")?);
+                Ok(json!({ "uses": uses.map_err(|e| e.to_string())? }))
+            }
             // Values are those in `modes`, or else each collection's default.
             // A row's own `modes` are the ones that change the token.
             // With `field`, only the tokens a picker for that field offers,
@@ -1597,7 +1630,7 @@ impl Session {
             // other layer.
             "path" => {
                 let (screen, node) = (s("screen")?, s("node")?);
-                let (resolved, _) = self.resolve(screen, bp, &modes?)?;
+                let (resolved, _) = self.resolve(screen, bp, &modes?, locale?.as_deref())?;
                 let path = shown_layer(&resolved, node)?.path.as_ref();
                 Ok(json!({ "path": path.map(|p| json!({ "subpaths": p.data.subpaths })) }))
             }
@@ -1612,7 +1645,7 @@ impl Session {
                 let data = drawn_path(req)?;
                 let parent = req.get("parent").and_then(Json::as_str);
                 let index = req.get("index").and_then(Json::as_u64).map(|i| i as usize);
-                let (resolved, _) = self.resolve(screen, bp, &Modes::new())?;
+                let (resolved, _) = self.resolve(screen, bp, &Modes::new(), None)?;
                 self.guarded(screen, force, |p| {
                     edit::add_path(p, screen, &resolved, parent, index, node, &data, bp)
                         .map_err(|e| e.to_string())
@@ -1622,7 +1655,7 @@ impl Session {
             "edit_path" => {
                 let (screen, node) = (s("screen")?, s("node")?);
                 let edits = path_edits(req)?;
-                let (resolved, _) = self.resolve(screen, bp, &Modes::new())?;
+                let (resolved, _) = self.resolve(screen, bp, &Modes::new(), None)?;
                 let mut points = Vec::new();
                 let mut reply = self.guarded(screen, force, |p| {
                     points = edit::edit_path_at(p, screen, &resolved, node, &edits, bp)
@@ -1636,7 +1669,7 @@ impl Session {
             // breakpoint, so these two change all of them.
             "convert_to_path" => {
                 let (screen, node) = (s("screen")?, s("node")?);
-                let (resolved, _) = self.resolve(screen, None, &Modes::new())?;
+                let (resolved, _) = self.resolve(screen, None, &Modes::new(), None)?;
                 self.guarded(screen, force, |p| {
                     edit::convert_to_path(p, screen, &resolved, node).map_err(|e| e.to_string())
                 })
@@ -1650,7 +1683,7 @@ impl Session {
                     req.get("op").cloned().unwrap_or(Json::Null),
                 )
                 .map_err(|_| "`op` must be `union`, `subtract`, `intersect` or `exclude`")?;
-                let (resolved, _) = self.resolve(screen, None, &Modes::new())?;
+                let (resolved, _) = self.resolve(screen, None, &Modes::new(), None)?;
                 // The edit borrows the session, so it needs an engine of its own.
                 let engine = SkiaRasterRenderer::new();
                 let mut kept = String::new();
@@ -1699,7 +1732,7 @@ impl Session {
             // A screen, or one layer (`node`), as SVG: in the reply, or
             // written to `path`.
             "export_svg" => {
-                let (resolved, _) = self.resolve(s("screen")?, bp, &modes?)?;
+                let (resolved, _) = self.resolve(s("screen")?, bp, &modes?, locale?.as_deref())?;
                 let root = &self.project.root;
                 let out = match req.get("node").and_then(Json::as_str) {
                     None => svg::export_screen(&resolved, &self.fonts, root),
@@ -1717,7 +1750,7 @@ impl Session {
             // gaps are on the screen; null for any other layer.
             "spacing" => {
                 let (screen, node) = (s("screen")?, s("node")?);
-                let (resolved, _) = self.resolve(screen, bp, &modes?)?;
+                let (resolved, _) = self.resolve(screen, bp, &modes?, locale?.as_deref())?;
                 Ok(json!({ "spacing": shown_layer(&resolved, node)?.spacing }))
             }
             // Picks up edits made by agents, the CLI or git; each becomes one
@@ -1743,8 +1776,23 @@ impl Session {
             }
             // The layers of one screen to point out, as it is shown.
             "outside_layers" => {
-                let (screen, modes) = (s("screen")?, modes?);
-                let layers = self.outside_group(req)?.marks(screen, bp, &modes);
+                let (screen, modes, locale) = (s("screen")?, modes?, locale?);
+                let mut layers = self.outside_group(req)?.marks(screen, bp, &modes);
+                // They were found in the source language. In another, layers
+                // can be somewhere else.
+                if locale.is_some() {
+                    let (shown, _) = self.resolve(screen, bp, &modes, locale.as_deref())?;
+                    let rects: HashMap<_, _> = shown
+                        .walk()
+                        .into_iter()
+                        .map(|(n, _)| (n.id.as_str(), n.rect))
+                        .collect();
+                    for layer in layers.iter_mut().filter(|l| l.state != LayerState::Removed) {
+                        if let Some(rect) = rects.get(layer.id.as_str()) {
+                            layer.rect = *rect;
+                        }
+                    }
+                }
                 Ok(json!({ "layers": layers }))
             }
             // The person has seen the group, so the next outside change
@@ -1759,7 +1807,7 @@ impl Session {
             // A PNG for agents to look at, returned as base64.
             "render" => {
                 let id = s("screen")?;
-                let (resolved, _) = self.resolve(id, bp, &modes?)?;
+                let (resolved, _) = self.resolve(id, bp, &modes?, locale?.as_deref())?;
                 let opts = RenderOptions {
                     scale: n("scale").unwrap_or(1.0) as f32,
                     assets_root: self.project.root.clone(),
@@ -1801,6 +1849,8 @@ impl Session {
                     breakpoints: flag("breakpoints", true),
                     modes: modes_as_typed(req.get("modes"))?,
                     all_modes: flag("allModes", false),
+                    locale: locale?,
+                    all_locales: flag("allLocales", false),
                     a11y: flag("a11y", false),
                 };
                 let report =
@@ -1977,7 +2027,7 @@ impl Session {
             }
             "export_png" => {
                 let id = s("screen")?;
-                let (resolved, _) = self.resolve(id, bp, &modes?)?;
+                let (resolved, _) = self.resolve(id, bp, &modes?, locale?.as_deref())?;
                 let list = display_list(&resolved);
                 let opts = RenderOptions {
                     scale: n("scale").unwrap_or(2.0) as f32,
@@ -1998,9 +2048,9 @@ impl Session {
 
 /// Changes whenever a project file is added, removed or modified.
 /// Folders whose files are part of the design, beside `screens.json`.
-const DESIGN_DIRS: &[&str] = &["screens", "components", "tokens", "templates"];
+const DESIGN_DIRS: &[&str] = &["screens", "components", "tokens", "templates", "strings"];
 
-/// The design's JSON files and their bytes: what an outside change can be
+/// The design's files and their bytes: what an outside change can be
 /// undone over. Other JSON the fingerprint watches (such as an export's
 /// `index.json`) still reloads the project, but is not an undo step.
 fn snapshot(root: &Path) -> Vec<(PathBuf, Vec<u8>)> {
@@ -2026,7 +2076,7 @@ fn fingerprint(root: &Path) -> u64 {
     h.finish()
 }
 
-/// The JSON files in a project folder and one or two levels below it, sorted,
+/// The JSON and string files in a project folder and one or two levels below it, sorted,
 /// with when each was last modified and its size.
 fn project_files(root: &Path) -> Vec<(PathBuf, SystemTime, u64)> {
     let mut stack = vec![root.to_path_buf()];
@@ -2046,7 +2096,7 @@ fn project_files(root: &Path) -> Vec<(PathBuf, SystemTime, u64)> {
                 if dir == root || path.parent().is_some_and(|p| p.parent() == Some(root)) {
                     stack.push(path);
                 }
-            } else if path.extension().is_some_and(|x| x == "json") {
+            } else if path.extension().is_some_and(|x| x == "json" || x == "arb") {
                 let meta = e.metadata().ok();
                 let modified = meta
                     .as_ref()

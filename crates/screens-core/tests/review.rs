@@ -1023,3 +1023,27 @@ fn a_glance_at_screens_that_come_go_or_break() {
     let g = glances(&old, &noted);
     assert!(g.len() == 1 && !g[0].different);
 }
+
+/// Both sides show their own commit's text, and a changed string lists the
+/// screens it changes.
+#[test]
+fn a_changed_string_lists_the_screens_that_show_it() {
+    let (dir, root) = repo();
+    edit(&root, "screens/home.json", |s| {
+        s["children"][1]["text"] = json!("{strings.hello}");
+    });
+    write(&root, "strings/en.arb", json!({ "hello": "Hello" }));
+    write(&root, "strings/de.arb", json!({ "hello": "Hallo" }));
+    git(dir.path(), &["add", "."]);
+    git(dir.path(), &["commit", "--quiet", "-m", "strings"]);
+    assert_eq!(screens(&root), []);
+
+    write(&root, "strings/en.arb", json!({ "hello": "Hi there" }));
+    write(&root, "strings/de.arb", json!({ "hello": "Servus" }));
+    let list = screens(&root);
+    assert_eq!(list.len(), 1, "{list:#?}");
+    assert_eq!(list[0].path, "screens/home.json");
+    assert_eq!(list[0].causes, ["strings/en.arb"]);
+    let c = compared(&root, "screens/home.json", None);
+    assert_eq!(fields(&c.layers[0])[0], ("text", "Hello", "Hi there"));
+}

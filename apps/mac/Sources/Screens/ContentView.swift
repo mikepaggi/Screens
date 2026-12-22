@@ -13,7 +13,8 @@ struct ContentView: View {
 
     private var subtitle: String {
         guard let name = model.reply?.screen.name else { return "" }
-        return model.breakpoint.map { "\(name) at \($0)" } ?? name
+        let place = model.breakpoint.map { "\(name) at \($0)" } ?? name
+        return model.viewLocale.map { "\(place), \(languageName($0))" } ?? place
     }
 
     /// The breakpoint bar floats over the top of the canvas rather than sitting

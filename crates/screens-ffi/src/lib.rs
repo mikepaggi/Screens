@@ -116,12 +116,13 @@ pub const ALL_BREAKPOINTS: &str = "*";
 
 /// Draws a screen, at a breakpoint when `breakpoint` is not NULL, into a Metal
 /// texture. `modes` previews token modes, as the JSON the commands take
-/// (`{"color-mode":"dark"}`), or is NULL. Returns false if it could not draw.
+/// (`{"color-mode":"dark"}`), or is NULL. `locale` shows another language, such
+/// as `de`, or is NULL. Returns false if it could not draw.
 ///
 /// # Safety
 /// `device`, `queue` and `texture` must be valid Metal objects; the texture
-/// must be BGRA8 and `width` x `height` pixels. `breakpoint` and
-/// `modes` are NULL or NUL-terminated strings.
+/// must be BGRA8 and `width` x `height` pixels. `breakpoint`, `modes` and
+/// `locale` are NULL or NUL-terminated strings.
 #[cfg(all(target_os = "macos", feature = "metal"))]
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
@@ -130,6 +131,7 @@ pub unsafe extern "C" fn screens_render_metal(
     screen: *const c_char,
     breakpoint: *const c_char,
     modes: *const c_char,
+    locale: *const c_char,
     device: *mut std::ffi::c_void,
     queue: *mut std::ffi::c_void,
     texture: *mut std::ffi::c_void,
@@ -153,6 +155,12 @@ pub unsafe extern "C" fn screens_render_metal(
     let Ok(modes) = handle.session.preview_modes(modes.as_ref()) else {
         return false;
     };
+    let locale = (!locale.is_null())
+        .then(|| serde_json::json!(unsafe { CStr::from_ptr(locale) }.to_string_lossy()));
+    let Ok(locale) = handle.session.preview_locale(locale.as_ref()) else {
+        return false;
+    };
+    let locale = locale.as_deref();
     if handle.metal.is_none() {
         handle.metal = unsafe { screens_render::metal::MetalRenderer::new(device, queue) };
     }
@@ -162,7 +170,7 @@ pub unsafe extern "C" fn screens_render_metal(
     // "*" draws every layout of the screen side by side.
     let frames: Vec<(screens_core::display::DisplayList, (f64, f64))> =
         if breakpoint.as_deref() == Some(ALL_BREAKPOINTS) {
-            let Ok(board) = handle.session.board(&screen, &modes) else {
+            let Ok(board) = handle.session.board(&screen, &modes, locale) else {
                 return false;
             };
             board
@@ -170,9 +178,10 @@ pub unsafe extern "C" fn screens_render_metal(
                 .map(|(f, r)| (screens_core::display::display_list(r), (f.x, f.y)))
                 .collect()
         } else {
-            let Ok((resolved, _)) = handle
-                .session
-                .resolve(&screen, breakpoint.as_deref(), &modes)
+            let Ok((resolved, _)) =
+                handle
+                    .session
+                    .resolve(&screen, breakpoint.as_deref(), &modes, locale)
             else {
                 return false;
             };
@@ -570,6 +579,41 @@ mod tests {
         let r = call(h, json!({ "cmd": "outside_changes" }));
         assert_eq!(r["done"], true, "{r}");
         r
+    }
+
+    #[test]
+    fn a_string_changed_outside_shows_and_can_be_undone() {
+        use serde_json::json;
+        let dir = starter_copy();
+        let en = dir.path().join("strings/en.arb");
+        std::fs::create_dir(en.parent().unwrap()).unwrap();
+        std::fs::write(&en, "{ \"hi\": \"Hello\" }").unwrap();
+        let home = dir.path().join("screens/home.json");
+        let text = std::fs::read_to_string(&home).unwrap();
+        std::fs::write(&home, text.replace("Welcome back", "{strings.hi}")).unwrap();
+        let h = open(dir.path());
+        assert_eq!(poll(h)["group"], json!(null));
+
+        outside(dir.path(), "strings/en.arb", "Hello", "Good morning");
+        let r = poll(h);
+        assert_eq!(r["group"]["files"], json!(["strings/en.arb"]), "{r}");
+        assert_eq!(r["screens"][0]["name"], "Home", "{r}");
+        let shown = call(h, json!({ "cmd": "screen", "screen": "home" })).to_string();
+        assert!(shown.contains("Good morning"));
+
+        // In another language, the outline is where the layer is there.
+        let outline = |locale: &str| {
+            let group = &r["group"]["id"];
+            let req = json!({ "cmd": "outside_layers", "group": group, "screen": "home", "locale": locale });
+            let layers = call(h, req)["layers"].clone();
+            let screen = json!({ "cmd": "screen", "screen": "home", "locale": locale });
+            let screen = call(h, screen)["screen"].to_string();
+            assert!(screen.contains(&layers[0]["rect"].to_string()), "{layers}");
+            layers[0]["rect"]["h"].as_f64().unwrap()
+        };
+        assert!(outline("en-XA") > outline("en"), "the longer text wraps");
+        assert_eq!(call(h, json!({ "cmd": "undo" }))["ok"], true);
+        assert!(std::fs::read_to_string(&en).unwrap().contains("Hello"));
     }
 
     #[test]

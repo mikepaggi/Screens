@@ -39,8 +39,6 @@ It needs:
 - A Retina display. With several displays, the window moves to that one.
 - Accessibility and Screen Recording permission for your terminal, in System
   Settings > Privacy & Security, to choose menu commands and capture the window.
-- Your Mac in dark appearance for `app-breakpoints-dark.webp`: the frame labels
-  follow the Mac's appearance instead of the app's.
 
 Each shot starts a separate copy of the app, with its own preferences, on a
 fresh copy of the starter project in `apps/mac/.build/docs-images`. Your
