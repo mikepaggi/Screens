@@ -9,6 +9,7 @@
 ## Checklist
 
 - [ ] `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass
+- [ ] Changes to `apps/mac`, `screens-ffi` or `screens-render`: `cargo test --workspace --features screens-ffi/metal` and `apps/mac/build.sh` pass on a Mac (CI does not run these on pull requests)
 - [ ] Tests cover the change (a bug fix has a test that fails without it)
 - [ ] Docs updated if behaviour changed (README, `docs/`, `spec/`)
 - [ ] Format changes: spec and `spec/schema/` updated, new diagnostic codes listed, `examples/starter.screens` still valid and canonical

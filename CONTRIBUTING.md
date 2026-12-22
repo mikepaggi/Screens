@@ -72,9 +72,20 @@ cargo run -q -p screens-cli -- -C examples/starter.screens fmt --check
 ```
 
 It also starts the MCP server and checks it lists its tools. On Windows it runs
-the same checks except formatting, Clippy and the performance budgets. On macOS
-it runs the tests with the Metal renderer (`cargo test --workspace --features
-screens-ffi/metal`) and builds the Mac app (`apps/mac/build.sh`).
+the same checks except formatting, Clippy and the performance budgets.
+
+CI does not build the Mac app on pull requests, because GitHub is short of Mac
+runners. If you change `apps/mac`, `crates/screens-ffi` or
+`crates/screens-render`, run these on a Mac before you open the pull request:
+
+```sh
+cargo test --workspace --features screens-ffi/metal
+apps/mac/build.sh
+```
+
+[mac.yml](.github/workflows/mac.yml) runs both every night on `main`. A
+maintainer can also run it on a branch: `gh workflow run mac.yml --ref BRANCH`.
+No Mac? Say so in the pull request, so the maintainer knows to check it.
 
 Clippy warnings fail the build. Fix them rather than adding `#[allow]`,
 unless there is a good reason, which then goes in a comment next to it.

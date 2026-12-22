@@ -1,0 +1,37 @@
+# Kept out of ci.yml because GitHub is short of Mac runners, and fails a job that
+# waits about 15 minutes for one. To check a branch before merging it:
+#   gh workflow run mac.yml --ref BRANCH
+name: Mac app
+
+on:
+  schedule:
+    - cron: "17 8 * * *" # Nightly, on main. Times are UTC.
+  workflow_dispatch:
+
+concurrency:
+  group: mac-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  mac:
+    name: Mac app (macOS)
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install toolchain from rust-toolchain.toml
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - name: Test (with Metal renderer)
+        run: cargo test --workspace --features screens-ffi/metal
+      - name: Build the app
+        run: apps/mac/build.sh
+      - name: Check the app bundle has its icon
+        run: |
+          cat apps/mac/.build/actool.log
+          test -f apps/mac/.build/Screens.app/Contents/Resources/Assets.car
+          test -f apps/mac/.build/Screens.app/Contents/Resources/AppIcon.icns
+          xcrun assetutil --info apps/mac/.build/Screens.app/Contents/Resources/Assets.car | grep -q AppIcon
+          plutil -lint apps/mac/.build/Screens.app/Contents/Info.plist
