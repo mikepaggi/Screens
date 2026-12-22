@@ -82,10 +82,6 @@ extension DocumentModel {
     }
 }
 
-extension String {
-    var lowercasedFirst: String { prefix(1).lowercased() + dropFirst() }
-}
-
 /// In the inspector with nothing selected: which screen is final, and Promote.
 struct ExplorationSection: View {
     @ObservedObject var model: DocumentModel
