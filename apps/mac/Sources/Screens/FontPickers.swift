@@ -30,7 +30,7 @@ struct FontPickers: View {
         let known = raw.isEmpty || own.contains(raw) || model.fonts.installed.contains(raw)
             || tokens.contains { $0.reference == raw }
         return Picker("Font", selection: binding("style.fontFamily", raw) { $0 }) {
-            Text(inherited(raw.isEmpty ? family : nil)).tag("")
+            unset("style.fontFamily", raw, shown: family)
             if !known { Text(raw).tag(raw) }
             tokenSection(tokens)
             if !own.isEmpty {
@@ -51,7 +51,7 @@ struct FontPickers: View {
         let weights = (styles?.weights ?? Array(stride(from: 100, through: 900, by: 100))).map(String.init)
         let known = raw.isEmpty || weights.contains(raw) || tokens.contains { $0.reference == raw }
         return Picker("Weight", selection: binding("style.fontWeight", raw) { Double($0) ?? $0 as Any }) {
-            Text(inherited(raw.isEmpty ? node.text?.fontWeight.map { Self.weightName(formatted($0)) } : nil)).tag("")
+            unset("style.fontWeight", raw, shown: node.text?.fontWeight.map { Self.weightName(formatted($0)) })
             if !known { Text(Self.weightName(raw)).tag(raw) }
             tokenSection(tokens)
             Section { ForEach(weights, id: \.self) { Text(Self.weightName($0)).tag($0) } }
@@ -83,9 +83,18 @@ struct FontPickers: View {
         })
     }
 
-    private func inherited(_ shown: String?) -> String {
+    /// The option that takes the value away, named for what the layer gets
+    /// then. At a breakpoint that is what narrower layouts have, so a value
+    /// that comes from one of them can't be taken away there.
+    @ViewBuilder private func unset(_ field: String, _ raw: String, shown: String?) -> some View {
         let from = source["style.typography"] == nil ? "Default" : "From style"
-        return shown.map { "\(from) (\($0))" } ?? from
+        if raw.isEmpty {
+            Text(shown.map { "\(from) (\($0))" } ?? from).tag("")
+        } else if model.breakpoint == nil {
+            Text(from).tag("")
+        } else if model.reply?.overrides[node.id]?[field] != nil {
+            Text("Same as narrower layout").tag("")
+        }
     }
 
     private func note(_ text: String) -> some View {
