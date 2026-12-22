@@ -776,7 +776,6 @@ a screen, or lists one twice).
 
 - Min/max sizes and anchoring to the parent's edges.
 - An editor for collections, and for token scopes.
-- Exporting every mode of a screen at once.
 - Shadows, gradients, borders and blur as DTCG composite tokens.
 - Component slots, and component states (hover, pressed, disabled, focus) with
   a required visible focus indicator.

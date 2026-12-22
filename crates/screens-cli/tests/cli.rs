@@ -221,6 +221,103 @@ fn export_writes_every_layout_with_a11y_notes() {
 }
 
 #[test]
+fn export_shows_chosen_modes_and_every_mode() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../examples/starter.screens"
+    );
+    let run = |folder: &str, args: &[&str]| {
+        screens()
+            .args(["-C", project, "--json", "export", "home", "--scale", "1"])
+            .args(args)
+            .arg("-o")
+            .arg(dir.path().join(folder))
+            .output()
+            .unwrap()
+    };
+    let export = |folder: &str, args: &[&str]| -> Vec<serde_json::Value> {
+        let out = run(folder, args);
+        assert!(out.status.success(), "{args:?}: {out:?}");
+        let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        let index = std::fs::read(dir.path().join(folder).join("index.json")).unwrap();
+        let index: serde_json::Value = serde_json::from_slice(&index).unwrap();
+        assert_eq!(report, index);
+        report["images"].as_array().unwrap().clone()
+    };
+    let files = |images: &[serde_json::Value]| -> Vec<String> {
+        let name = |i: &serde_json::Value| i["image"].as_str().unwrap().to_owned();
+        images.iter().map(name).collect()
+    };
+    let read = |folder: &str, file: &str| std::fs::read(dir.path().join(folder).join(file));
+
+    let plain = export("plain", &[]);
+    assert_eq!(files(&plain), ["home.png", "home@md.png", "home@lg.png"]);
+    assert!(plain.iter().all(|i| i.get("modes").is_none()));
+
+    let dark = export("dark", &["-m", "Color-Mode=dark"]);
+    assert_eq!(
+        files(&dark),
+        ["home.dark.png", "home@md.dark.png", "home@lg.dark.png"]
+    );
+    let modes = serde_json::json!({ "color-mode": "dark", "density": "comfortable" });
+    assert!(dark.iter().all(|i| i["modes"] == modes), "{dark:?}");
+
+    let all = export("all", &["--all-modes", "--a11y"]);
+    assert_eq!(
+        files(&all),
+        [
+            "home.png",
+            "home.dark.png",
+            "home.compact.png",
+            "home@md.png",
+            "home@md.dark.png",
+            "home@md.compact.png",
+            "home@lg.png",
+            "home@lg.dark.png",
+            "home@lg.compact.png",
+        ]
+    );
+    assert_eq!(
+        all[2]["modes"],
+        serde_json::json!({ "color-mode": "light", "density": "compact" })
+    );
+    assert_eq!(all[1]["a11y"]["image"], "home.dark.a11y.png");
+    let notes = String::from_utf8(read("all", "home@md.dark.a11y.md").unwrap()).unwrap();
+    assert!(notes.contains(" at md, color-mode dark:"), "{notes}");
+    // The same pictures as without the option, and as `-m` makes.
+    let (light, dark) = (
+        read("all", "home.png").unwrap(),
+        read("all", "home.dark.png").unwrap(),
+    );
+    assert_eq!(light, read("plain", "home.png").unwrap());
+    assert_eq!(dark, read("dark", "home.dark.png").unwrap());
+    assert_ne!(light, dark);
+
+    let both = export(
+        "both",
+        &["--all-modes", "--base-only", "-m", "color-mode=dark"],
+    );
+    assert_eq!(files(&both), ["home.dark.png", "home.dark.compact.png"]);
+
+    for (bad, why) in [
+        ("theme=dark", "collection `theme` does not exist"),
+        ("color-mode=dim", "`color-mode` has no mode `dim`"),
+        ("dark", "collection=mode"),
+    ] {
+        let out = run("bad", &["-m", bad]);
+        assert!(!out.status.success(), "{bad}");
+        // `--json` prints errors on stdout.
+        let err = String::from_utf8_lossy(&out.stdout);
+        assert!(err.contains(why), "{out:?}");
+    }
+    assert!(
+        !dir.path().join("bad").exists(),
+        "a bad mode writes nothing"
+    );
+}
+
+#[test]
 fn selection_reports_the_app_window() {
     let example = concat!(
         env!("CARGO_MANIFEST_DIR"),

@@ -83,6 +83,14 @@ enum Command {
         /// Export only each screen's base design, not its breakpoints.
         #[arg(long)]
         base_only: bool,
+        /// Token mode to show every image in, such as `color-mode=dark`;
+        /// repeat for more collections. This changes no file.
+        #[arg(short, long = "mode", value_name = "COLLECTION=MODE")]
+        modes: Vec<String>,
+        /// Also export each layout in every other mode, one collection at a
+        /// time. Collections given with `--mode` stay in that mode.
+        #[arg(long)]
+        all_modes: bool,
         /// Also write an accessibility review copy of each image (elements
         /// outlined and numbered in reading order) and a Markdown note of what
         /// a screen reader announces and the accessibility issues.
@@ -622,6 +630,8 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             out,
             scale,
             base_only,
+            modes,
+            all_modes,
             a11y,
         } => {
             let project = open(cli)?;
@@ -630,6 +640,8 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 screens: screens.clone(),
                 scale: *scale,
                 breakpoints: !base_only,
+                modes: modes_in(&project, modes)?,
+                all_modes: *all_modes,
                 a11y: *a11y,
             };
             let report = export(
@@ -642,7 +654,12 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             } else {
                 for image in &report.images {
                     for d in &image.diagnostics {
-                        eprintln!("{d}");
+                        // The same problem can be in one mode or in several.
+                        if image.modes.is_empty() {
+                            eprintln!("{d}");
+                        } else {
+                            eprintln!("{}: {d}", image.image);
+                        }
                     }
                     match &image.a11y {
                         Some(a) => println!("Wrote {}, {}, {}", image.image, a.image, a.notes),
