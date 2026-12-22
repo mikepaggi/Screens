@@ -369,6 +369,52 @@ mod tests {
     }
 
     #[test]
+    fn a_screen_says_what_does_not_fit_in_the_language_shown() {
+        use serde_json::json;
+        let dir = starter_copy();
+        let h = open(dir.path());
+        let list = json!([{ "node": "title", "id": "welcome" }]);
+        call(
+            h,
+            json!({ "cmd": "extract_strings", "screen": "home", "strings": list }),
+        );
+        let long = json!({ "welcome": "Donaudampfschifffahrt" });
+        call(
+            h,
+            json!({ "cmd": "set_strings", "strings": long, "locale": "de" }),
+        );
+        call(
+            h,
+            json!({ "cmd": "set", "screen": "home", "node": "title", "field": "width", "value": 200 }),
+        );
+        let shown = |locale: serde_json::Value, bp: serde_json::Value| {
+            call(
+                h,
+                json!({ "cmd": "screen", "screen": "home", "locale": locale, "breakpoint": bp }),
+            )
+        };
+        let german = shown(json!("de"), json!(null));
+        assert_eq!(
+            german["textProblems"][0]["code"], "text-broken-word",
+            "{german}"
+        );
+        assert_eq!(german["textProblems"][0]["node"], "title");
+        // The checks of the whole screen are in the source language.
+        assert!(
+            !german["diagnostics"].to_string().contains("text-"),
+            "{german}"
+        );
+        assert_eq!(shown(json!(null), json!(null))["textProblems"], json!([]));
+        // It goes with a preview, before anything is saved.
+        let r = call(
+            h,
+            json!({ "cmd": "preview", "screen": "home", "node": "title", "strings": { "welcome": "Hallo" }, "stringsLocale": "de", "locale": "de" }),
+        );
+        assert_eq!(r["textProblems"], json!([]), "{r}");
+        unsafe { screens_close(h) };
+    }
+
+    #[test]
     fn tokens_for_a_field_follow_their_scopes() {
         let dir = starter_copy();
         let h = open(dir.path());

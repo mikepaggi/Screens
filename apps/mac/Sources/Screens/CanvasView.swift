@@ -16,6 +16,8 @@ final class CanvasNSView: NSView {
     private let selectionLayer = CAShapeLayer()
     private let hoverLayer = CAShapeLayer()
     /// The frames the selected layer is inside.
+    /// Every text's box, when they are shown.
+    private let textBoxesLayer = TextBoxOutlines()
     private let nestingLayer = NestingOutlines()
     /// Names above each frame when every breakpoint is shown.
     private let labelsLayer = CALayer()
@@ -101,6 +103,7 @@ final class CanvasNSView: NSView {
         // on their own, the last frame could be dropped and leave an old one up.
         metalLayer.presentsWithTransaction = true
         layer?.addSublayer(metalLayer)
+        layer?.addSublayer(textBoxesLayer)
         layer?.addSublayer(nestingLayer)
         for l in [hoverLayer, selectionLayer] {
             l.fillColor = nil
@@ -322,6 +325,7 @@ final class CanvasNSView: NSView {
         } else {
             selectionLayer.path = nil
         }
+        updateTextBoxes()
         updateNesting()
         updateSpacing()
         updatePaths()
@@ -330,6 +334,16 @@ final class CanvasNSView: NSView {
         updateOutside()
         positionTextEditor()
         CATransaction.commit()
+    }
+
+    /// In the layout being edited, the one the problems are known for.
+    private func updateTextBoxes() {
+        textBoxesLayer.isHidden = model?.showTextBoxes != true
+        guard let model, model.showTextBoxes, let screen = model.reply?.screen else { return }
+        let problems = Set(model.textProblems.compactMap(\.node))
+        textBoxesLayer.update(screen.flattened().filter { $0.0.text != nil }.map { node, _ in
+            (viewRect(node.rect.cgRect), problems.contains(node.id))
+        })
     }
 
     /// Outlines the frames around the selection, unless a layer or a spacing
@@ -1136,6 +1150,7 @@ final class CanvasNSView: NSView {
             el.setAccessibilityFrame(window.convertToScreen(convert(boardRect(f.rect), to: nil)))
             return el
         }
+        let unfit = model.textProblems(among: reply.readingOrder.map(\.node))
         a11yElements = frames + reply.readingOrder.compactMap { entry -> NSAccessibilityElement? in
             guard let node = reply.screen.node(entry.node) else { return nil }
             let el = LayerElement()
@@ -1153,7 +1168,7 @@ final class CanvasNSView: NSView {
             el.language = entry.lang
             el.setAccessibilityLabel(entry.name.isEmpty ? "Unlabeled \(entry.role)" : entry.name)
             let outside = id.flatMap { model.outside.state(ofLayer: $0) }.map { "\($0.rawValue.capitalized) outside the app" }
-            let help = [entry.hint, id.flatMap(model.nesting), outside].compactMap { $0 }
+            let help = [entry.hint, unfit[entry.node]?.joined(separator: ". "), id.flatMap(model.nesting), outside].compactMap { $0 }
             if !help.isEmpty { el.setAccessibilityHelp(help.joined(separator: ". ")) }
             let inWindow = convert(viewRect(node.rect.cgRect), to: nil)
             el.setAccessibilityFrame(window.convertToScreen(inWindow))

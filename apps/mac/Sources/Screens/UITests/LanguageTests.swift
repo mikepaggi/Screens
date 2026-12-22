@@ -85,7 +85,44 @@ extension UITests {
         try? FileManager.default.moveItem(at: away, to: file)
         await wait("German when its file is back") { picker?.state == "German" }
         model.setViewLocale(nil)
+        await textBoxes()
         await editingStrings()
+    }
+
+    /// What VoiceOver says about the title on the canvas after its name.
+    private var titleHelp: String {
+        let canvas = window?.all.first { $0.role == "LayoutArea" }
+        return canvas?.all.first { $0.name == model.reply?.readingOrder.first?.name }?.help ?? "nothing"
+    }
+
+    /// Outlines around text, and what doesn't fit in one language only.
+    private func textBoxes() async {
+        group("Text boxes: a word that is too long in German")
+        model.inspectorTab = .design
+        await wait("the Text boxes switch") { window?.first("CheckBox", "Text boxes") != nil || window?.first("Switch", "Text boxes") != nil }
+        model.set("width", 130, on: "title")
+        check("the English fits", model.textProblems.map(\.code), are: [])
+        await press(.text("t"), [.command, .shift])
+        await wait("the boxes") { model.showTextBoxes }
+        await screenshot("text-boxes-fit")
+        model.setViewLocale("de")
+        await wait("German") { picker?.state == "German" }
+        check("the German doesn’t", model.textProblems.map(\.code), are: ["text-broken-word"])
+        check("VoiceOver says so with the layer", titleHelp.contains("`Willkommen` is split across lines"), titleHelp)
+        await screenshots("text-boxes")
+        model.inspectorTab = .checks
+        await wait("it in the Checks tab") { window?.all.contains { $0.name.contains("`Willkommen` is split") || $0.state.contains("`Willkommen` is split") } == true }
+        check("the tab counts it", model.checksTabTitle, is: "Checks · \(model.warnings + model.errors)")
+        await screenshots("text-boxes-checks")
+        model.preview("width", 300, on: "title")
+        check("it is gone while a wider box is tried", model.textProblems.map(\.code), are: [])
+        model.endPreview()
+        await press(.text("t"), [.command, .shift])
+        await wait("no boxes") { !model.showTextBoxes }
+        model.undo()
+        model.setViewLocale(nil)
+        model.inspectorTab = .design
+        check("nothing is left in the files", git("languages/mine", "status", "--porcelain"), is: "")
     }
 
     /// The canvas, to edit text on as a double-click does.

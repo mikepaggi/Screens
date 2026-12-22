@@ -115,6 +115,8 @@ final class DocumentModel: ObservableObject {
     @Published var viewLocale: String?
     /// The language picked for this project, which may since be gone from it.
     @Published var localeChoice: String?
+    /// Whether the canvas outlines every text's box; see `TextBoxes.swift`.
+    @Published var showTextBoxes = UserDefaults.standard.bool(forKey: DocumentModel.textBoxesKey)
     /// The project folder, which the app keeps view choices under.
     var viewModesKey: String?
     private var appearanceWatch: NSKeyValueObservation?
@@ -359,7 +361,7 @@ final class DocumentModel: ObservableObject {
         componentID.flatMap { id in project?.components.first { $0.id == id } }
     }
     var errors: Int { reply?.diagnostics.filter(\.isError).count ?? 0 }
-    var warnings: Int { (reply?.diagnostics.count ?? 0) - errors }
+    var warnings: Int { (reply?.diagnostics.count ?? 0) - errors + languageProblems.count }
 
     /// "All checks pass", or e.g. "2 errors, 1 warning".
     var checksSummary: String {

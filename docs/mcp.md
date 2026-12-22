@@ -126,7 +126,10 @@ replies are the longest:
   which no other tool returns.
 
 `breakpoint` and `overrides` are there only at a breakpoint, and `overrides`
-only when it has some. `diagnostics` is always there. The `screen` command the
+only when it has some. `diagnostics` is always there. `textProblems` lists
+[text that does not fit](../spec/format-v0.md#text-that-does-not-fit) in the
+layout, language and modes asked for, when there is any; `diagnostics` checks
+every layout, but only in the source language. The `screen` command the
 Mac app uses still returns all of this, and `screens inspect` still prints every
 layer field.
 

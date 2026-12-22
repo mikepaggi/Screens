@@ -24,7 +24,7 @@ commands are in
 | Command | Writes | Purpose |
 | --- | --- | --- |
 | `project` | | Name, breakpoints, token collections, screens, components, canvas background |
-| `screen` | | Everything the canvas needs for one screen: resolved tree, document, overrides, reading order, diagnostics |
+| `screen` | | Everything the canvas needs for one screen: resolved tree, document, overrides, reading order, diagnostics, and `textProblems`, the text that doesn't fit in the language and modes shown |
 | `document`, `component`, `tokens`, `breakpoints` | | Stored documents and token values. Each token row lists the `fields` it is meant for and its `scopes`, if its file gives any; `tokens` with `field` returns only the tokens meant for that field |
 | `component_usages` | | Every place that uses a `component`, as `uses`. The same reply as [`screens usages --json`](cli.md#usages-component), which describes it |
 | `component_preview` | | A picture of a `component` with its default props and once for each variant or, with a use's `in`, `id`, `layer` and `through`, of that screen, component or template in the first layout that shows the use. Replies with `png` (base64), `width`, `height`, the `layout` shown, and `marks`: the `rect` of the use, or of each variant with its `label` |

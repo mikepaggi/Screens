@@ -314,7 +314,10 @@ const FIT_SLACK: f64 = 1.0;
 /// narrow for a word can make the text too tall, and text too large for its
 /// box can reach past a frame that clips it. All text past the bottom of the
 /// screen is one cause: the screen is shorter than what is on it.
-fn check_text_fit(screen: &ResolvedScreen, measurer: &dyn TextMeasurer) -> Vec<Diagnostic> {
+///
+/// This is one layout, in the language and modes it was resolved in.
+/// [`validate_screen_with`] checks every layout, in the source language.
+pub fn check_text_fit(screen: &ResolvedScreen, measurer: &dyn TextMeasurer) -> Vec<Diagnostic> {
     fn go<'a>(
         n: &'a ResolvedNode,
         screen: &ResolvedScreen,

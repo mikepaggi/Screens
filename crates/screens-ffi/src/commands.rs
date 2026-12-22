@@ -20,7 +20,7 @@ use screens_core::resolve::{ResolvedNode, ResolvedScreen, resolve_screen_locale}
 use screens_core::review::{Committed, Review, Which};
 use screens_core::svg;
 use screens_core::usages::{At, component_usages, preview_component, preview_use};
-use screens_core::validate::{validate_project_with, validate_screen_with};
+use screens_core::validate::{check_text_fit, validate_project_with, validate_screen_with};
 use screens_render::export::{ExportOptions, export};
 use screens_render::{RenderOptions, Renderer, SkiaRasterRenderer};
 use serde_json::{Value as Json, json};
@@ -391,6 +391,7 @@ impl Session {
             .map(|e| json!(e.overrides))
             .unwrap_or(json!({}));
         let diagnostics = validate_screen_with(self.shown(), id, &self.fonts);
+        let text_problems = check_text_fit(&resolved, &self.fonts);
         Ok(json!({
             "screen": resolved,
             "document": at.screen,
@@ -398,6 +399,9 @@ impl Session {
             "overrides": overrides,
             "readingOrder": accessibility_tree(&resolved),
             "diagnostics": diagnostics,
+            // Text that doesn't fit as it is shown here. `diagnostics` is
+            // about every layout, but only in the source language.
+            "textProblems": text_problems,
         }))
     }
 
