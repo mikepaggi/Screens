@@ -47,7 +47,7 @@ struct CreateComponentSheet: View {
                     .foregroundStyle(taken ? .red : .secondary)
                     .accessibilityValue(taken ? "components/\(componentID).json, already exists" : "components/\(componentID).json")
                 if taken {
-                    Text("A component with this name already exists.").font(.caption).foregroundStyle(.red)
+                    Text("A component with this name already exists.").font(.ui(.caption1)).foregroundStyle(.red)
                 }
             } header: {
                 Text("Create Component")
@@ -57,11 +57,12 @@ struct CreateComponentSheet: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 380)
+        .followsTextSize()
+        .frame(width: TextSize.panel(380, growth: 0.6))
         .toolbar {
-            ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+            ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.sizedButtons() }
             ToolbarItem(placement: .confirmationAction) {
-                Button("Create", action: create).disabled(name.isEmpty || taken)
+                Button("Create", action: create).sizedButtons(prominent: true).disabled(name.isEmpty || taken)
             }
         }
         .onAppear {

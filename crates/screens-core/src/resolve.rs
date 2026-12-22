@@ -8,13 +8,15 @@ use crate::model::*;
 use crate::modes;
 use crate::path::{PathData, Point};
 use crate::project::Project;
+use crate::strings::is_right_to_left;
 use crate::tokens::TokenSet;
 use serde::Serialize;
 use serde_json::{Map, Value as Json};
 use std::collections::HashMap;
 use std::sync::Arc;
 
-const MAX_COMPONENT_DEPTH: usize = 16;
+/// How deep components can be nested, which also ends one that uses itself.
+pub(crate) const MAX_COMPONENT_DEPTH: usize = 16;
 
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Default)]
 pub struct Rect {
@@ -69,7 +71,10 @@ impl Rect {
 #[serde(rename_all = "camelCase")]
 pub struct Spacing {
     pub gap: f64,
+    /// As the design names the sides: right to left, `left` is on the right.
     pub padding: Insets,
+    /// The frame is laid out right to left.
+    pub right_to_left: bool,
     /// The gaps between children next to each other, then between lines when
     /// they wrap. Those `space-between` stretches past `gap` are left out, as
     /// `gap` does not set their size.
@@ -107,6 +112,9 @@ pub struct ResolvedText {
     pub align: TextAlign,
     /// Text wraps at the node width when one is set.
     pub wrap: bool,
+    /// Lines run and start from the right, so `align: start` is the right.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub right_to_left: bool,
 }
 
 /// A path where it is drawn: moved and stretched into its layer's box.
@@ -150,6 +158,10 @@ pub struct ResolvedNode {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub path: Option<ResolvedPath>,
     pub a11y: A11y,
+    /// The language of the layer's label, or else its text, when that is not
+    /// the screen's `locale`: text with no translation.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lang: Option<String>,
     /// Component id when this node is the root of an instance.
     pub component: Option<String>,
     /// The token modes set here, by collection, which what is inside inherits.
@@ -167,6 +179,12 @@ pub struct ResolvedScreen {
     /// The breakpoint shown, or `None` for the base design.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub breakpoint: Option<String>,
+    /// The language shown, when one was asked for.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub locale: Option<String>,
+    /// Laid out right to left, as the language shown is written.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub right_to_left: bool,
     /// The mode of every token collection, for layers that do not set one.
     #[serde(skip_serializing_if = "Modes::is_empty")]
     pub modes: Modes,
@@ -293,6 +311,10 @@ enum Dim {
 struct Ctx<'a> {
     project: &'a Project,
     measurer: &'a dyn TextMeasurer,
+    /// The language to show, or `None` for the source.
+    locale: Option<&'a str>,
+    /// That language is written right to left.
+    rtl: bool,
     file: String,
     diags: Vec<Diagnostic>,
     /// The tokens in the screen's modes.
@@ -342,6 +364,21 @@ impl Ctx<'_> {
         if self.quiet == 0 {
             self.diags.push(d.in_file(&self.file).at_node(node));
         }
+    }
+
+    /// A field's text with its references to strings replaced.
+    fn string(&mut self, text: &str, node: &str, field: &str) -> String {
+        let filled = self.project.strings.fill(text, self.locale);
+        for id in filled.unknown {
+            let message = match self.project.strings.source() {
+                Some(file) => format!("`{field}`: {} has no string `{id}`", file.path),
+                None => format!(
+                    "`{field}`: there is no string `{id}`, as the project has no string files"
+                ),
+            };
+            self.push(Diagnostic::error("unknown-string", message), node);
+        }
+        filled.text.into_owned()
     }
 
     fn raw_value(&mut self, node: &str, field: &str, shown: &str) {
@@ -527,6 +564,20 @@ pub fn resolve_screen_in(
     preview: &Modes,
     measurer: &dyn TextMeasurer,
 ) -> Result<(ResolvedScreen, Vec<Diagnostic>), BreakpointError> {
+    resolve_screen_locale(project, screen_id, breakpoint, preview, None, measurer)
+}
+
+/// Like [`resolve_screen_in`], in another language, or the source language for
+/// `None`. Check it with [`crate::strings::Strings::locale`] first: one the
+/// project does not have shows the source text.
+pub fn resolve_screen_locale(
+    project: &Project,
+    screen_id: &str,
+    breakpoint: Option<&str>,
+    preview: &Modes,
+    locale: Option<&str>,
+    measurer: &dyn TextMeasurer,
+) -> Result<(ResolvedScreen, Vec<Diagnostic>), BreakpointError> {
     let (at, bp_diags) = screen_at(project, screen_id, breakpoint)?;
     let loaded = &project.screens[screen_id];
     let screen = &at.screen;
@@ -537,6 +588,8 @@ pub fn resolve_screen_in(
         other_tokens: HashMap::new(),
         project,
         measurer,
+        locale,
+        rtl: is_right_to_left(locale.unwrap_or(&project.strings.source_locale)),
         file: loaded.path.clone(),
         diags: Vec::new(),
         quiet: 0,
@@ -561,6 +614,8 @@ pub fn resolve_screen_in(
         name: screen.name.clone(),
         file: loaded.path.clone(),
         breakpoint: breakpoint.map(str::to_owned),
+        locale: locale.map(str::to_owned),
+        right_to_left: ctx.rtl,
         modes: screen_modes,
         own_modes: screen.modes.clone(),
         width: screen.width,
@@ -930,8 +985,10 @@ fn place_children(
 ) -> (Vec<Option<Rect>>, Spacing) {
     let [pt, pr, pb, pl] = ctx.padding(n, layout);
     let gap = ctx.gap(n, layout);
+    // `left` is the side lines start from.
+    let rtl = ctx.rtl;
     let inner = Rect {
-        x: rect.x + pl,
+        x: rect.x + if rtl { pr } else { pl },
         y: rect.y + pt,
         w: (rect.w - pl - pr).max(0.0),
         h: (rect.h - pt - pb).max(0.0),
@@ -954,9 +1011,10 @@ fn place_children(
         None
     };
 
-    // A box inside the padding, given along the main and cross axes.
+    // A box inside the padding, given along the main and cross axes. Right to
+    // left, everything is placed from the right edge instead.
     let along = |main_pos: f64, cross_pos: f64, main: f64, cross: f64| {
-        if row {
+        let mut r = if row {
             Rect {
                 x: inner.x + main_pos,
                 y: inner.y + cross_pos,
@@ -970,7 +1028,11 @@ fn place_children(
                 w: cross,
                 h: main,
             }
+        };
+        if rtl {
+            r.x = inner.x + inner.w - (r.x - inner.x) - r.w;
         }
+        r
     };
 
     let mut out = vec![None; n.children.len()];
@@ -1037,6 +1099,7 @@ fn place_children(
             bottom: pb,
             left: pl,
         },
+        right_to_left: rtl,
         gaps: item_gaps,
     };
     (out, spacing)
@@ -1106,6 +1169,19 @@ fn resolve_node(
         });
 
     let mut a11y = node.a11y.clone().unwrap_or_default();
+    let lang = a11y
+        .label
+        .as_deref()
+        .or(node.text.as_deref())
+        .and_then(|t| ctx.project.strings.fill(t, ctx.locale).lang);
+    for (text, field) in [
+        (&mut a11y.label, "a11y.label"),
+        (&mut a11y.hint, "a11y.hint"),
+    ] {
+        if let Some(text) = text {
+            *text = ctx.string(text, &id, field);
+        }
+    }
     if a11y.role.is_none() && node.kind == NodeType::Image {
         a11y.role = Some(Role::Image);
     }
@@ -1140,6 +1216,7 @@ fn resolve_node(
         src: node.src.clone(),
         path,
         a11y,
+        lang,
         component: node.component.clone(),
         modes: match node.kind {
             NodeType::Frame => node.modes.clone(),
@@ -1210,7 +1287,7 @@ fn resolve_text(ctx: &mut Ctx, node: &Node, id: &str) -> ResolvedText {
         .map(|c| ctx.color(c, id, "style.color"))
         .unwrap_or(Color::BLACK);
     ResolvedText {
-        content: node.text.clone().unwrap_or_default(),
+        content: ctx.string(node.text.as_deref().unwrap_or_default(), id, "text"),
         font_family,
         font_size,
         font_weight,
@@ -1219,6 +1296,7 @@ fn resolve_text(ctx: &mut Ctx, node: &Node, id: &str) -> ResolvedText {
         color,
         align: style.align.unwrap_or_default(),
         wrap: false,
+        right_to_left: ctx.rtl,
     }
 }
 
@@ -1250,6 +1328,7 @@ fn placeholder(ctx: &mut Ctx, node: &Node, id: String, ox: f64, oy: f64) -> Reso
             hidden: Some(true),
             ..Default::default()
         },
+        lang: None,
         component: node.component.clone(),
         modes: node.modes.clone(),
         children: Vec::new(),
@@ -1288,14 +1367,9 @@ fn expand_instance(ctx: &mut Ctx, inst: &Node, id: &str, depth: usize) -> Option
     };
     let comp = comp.doc.clone();
 
-    let mut props = Map::new();
-    for (name, def) in &comp.props {
-        if let Some(d) = &def.default {
-            props.insert(name.clone(), d.clone());
-        }
-    }
-    for (name, value) in inst.props.clone().unwrap_or_default() {
-        match comp.props.get(&name) {
+    let props = given_props(&comp, inst.props.as_ref());
+    for (name, value) in inst.props.iter().flatten() {
+        match comp.props.get(name) {
             None => ctx.push(
                 Diagnostic::error("unknown-prop", format!("`{comp_id}` has no prop `{name}`")),
                 id,
@@ -1324,7 +1398,6 @@ fn expand_instance(ctx: &mut Ctx, inst: &Node, id: &str, depth: usize) -> Option
                 }
             }
         }
-        props.insert(name, value);
     }
     for (name, def) in &comp.props {
         if !props.contains_key(name) {
@@ -1338,28 +1411,16 @@ fn expand_instance(ctx: &mut Ctx, inst: &Node, id: &str, depth: usize) -> Option
         }
     }
 
-    let mut root = serde_json::to_value(&comp.root).ok()?;
-    for (prop, by_value) in &comp.variants {
-        let Some(value) = props.get(prop).and_then(Json::as_str) else {
-            continue;
-        };
-        if let Some(patches) = by_value.get(value) {
-            for (node_id, fields) in patches {
-                if !patch_node(&mut root, node_id, fields) {
-                    ctx.push(
-                        Diagnostic::error(
-                            "variant",
-                            format!("variant `{prop}={value}` patches unknown node `{node_id}`"),
-                        ),
-                        id,
-                    );
-                }
-            }
-        }
-    }
-    substitute_props(&mut root, &props);
-
-    let mut node: Node = match serde_json::from_value(root) {
+    let filled = fill_component(&comp, &props, |prop, value, node_id| {
+        ctx.push(
+            Diagnostic::error(
+                "variant",
+                format!("variant `{prop}={value}` patches unknown node `{node_id}`"),
+            ),
+            id,
+        );
+    });
+    let mut node = match filled {
         Ok(n) => n,
         Err(e) => {
             ctx.push(
@@ -1402,6 +1463,45 @@ fn expand_instance(ctx: &mut Ctx, inst: &Node, id: &str, depth: usize) -> Option
         prefix_ids(c, &prefix);
     }
     Some(node)
+}
+
+/// The props an instance has: the component's defaults, then its own.
+pub(crate) fn given_props(comp: &Component, own: Option<&Map<String, Json>>) -> Map<String, Json> {
+    let mut props = Map::new();
+    for (name, def) in &comp.props {
+        if let Some(d) = &def.default {
+            props.insert(name.clone(), d.clone());
+        }
+    }
+    for (name, value) in own.into_iter().flatten() {
+        props.insert(name.clone(), value.clone());
+    }
+    props
+}
+
+/// A component's layers with these props: variant overrides, then
+/// `{props.name}` substitution. Calls `unknown` with the prop, its value and
+/// the node id for each override of a node that is not there.
+pub(crate) fn fill_component(
+    comp: &Component,
+    props: &Map<String, Json>,
+    mut unknown: impl FnMut(&str, &str, &str),
+) -> serde_json::Result<Node> {
+    let mut root = serde_json::to_value(&comp.root)?;
+    for (prop, by_value) in &comp.variants {
+        let Some(value) = props.get(prop).and_then(Json::as_str) else {
+            continue;
+        };
+        if let Some(patches) = by_value.get(value) {
+            for (node_id, fields) in patches {
+                if !patch_node(&mut root, node_id, fields) {
+                    unknown(prop, value, node_id);
+                }
+            }
+        }
+    }
+    substitute_props(&mut root, props);
+    serde_json::from_value(root)
 }
 
 fn prefix_ids(node: &mut Node, prefix: &str) {

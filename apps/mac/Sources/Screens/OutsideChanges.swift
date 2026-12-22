@@ -255,7 +255,8 @@ final class OutsideChanges: ObservableObject {
         if let core = model.core, let group = report?.group, let screen = model.screenID {
             let shown: [String?] = model.showAll ? model.board.map(\.breakpoint) : [model.breakpoint]
             for bp in shown {
-                var request: [String: Any] = ["cmd": "outside_layers", "group": group.id, "screen": screen, "modes": model.viewModes]
+                var request: [String: Any] = ["cmd": "outside_layers", "group": group.id, "screen": screen, "modes": model.viewModes,
+                                              "locale": model.viewLocale ?? NSNull()]
                 if let bp { request["breakpoint"] = bp }
                 var layers = (try? core.call(request, as: OutsideLayersReply.self))?.layers ?? []
                 if bp == model.breakpoint, !layers.isEmpty {
@@ -436,27 +437,31 @@ private struct NoteBody: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 12) {
+            // Large text needs the whole width, so the buttons go below it.
+            let layout = TextSize.stacks ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
+            layout {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(report.headline).font(.headline)
-                    Text(report.caption).font(.callout).foregroundStyle(.secondary)
+                    Text(report.headline).font(.ui(.headline))
+                    Text(report.caption).font(.ui(.callout)).foregroundStyle(.secondary)
                     if let note = outside.problem ?? (report.group?.undoable == false ? "Undo your own edits first to undo these." : nil) {
-                        Text(note).font(.callout).foregroundStyle(.secondary)
+                        Text(note).font(.ui(.callout)).foregroundStyle(.secondary)
                     }
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityElement(children: .combine)
-                Spacer(minLength: 0)
-                if report.group?.undoable == true {
-                    NoteButton(label: "Undo", hint: "Undoes everything changed outside the app", focus: $focus, target: Target.undo, action: outside.undo) {
-                        Text("Undo").fontWeight(.medium).padding(.horizontal, 10).frame(minHeight: 28)
-                            .background(.quaternary, in: .capsule)
+                if !TextSize.stacks { Spacer(minLength: 0) }
+                HStack(spacing: 12) {
+                    if report.group?.undoable == true {
+                        NoteButton(label: "Undo", hint: "Undoes everything changed outside the app", focus: $focus, target: Target.undo, action: outside.undo) {
+                            Text("Undo").fontWeight(.medium).padding(.horizontal, 10).frame(minHeight: 28)
+                                .background(.quaternary, in: .capsule)
+                        }
                     }
+                    NoteButton(label: "Dismiss", hint: "Keeps the changes", focus: $focus, target: Target.dismiss, action: outside.dismiss) {
+                        Image(systemName: "xmark").font(.ui(.body).weight(.medium)).frame(width: TextSize.scaled(28), height: TextSize.scaled(28))
+                    }
+                    .help("Keep the changes and close this note")
                 }
-                NoteButton(label: "Dismiss", hint: "Keeps the changes", focus: $focus, target: Target.dismiss, action: outside.dismiss) {
-                    Image(systemName: "xmark").font(.body.weight(.medium)).frame(width: 28, height: 28)
-                }
-                .help("Keep the changes and close this note")
             }
             if !rows.isEmpty {
                 Divider()
@@ -465,7 +470,9 @@ private struct NoteBody: View {
         }
         .padding(.leading, 16)
         .padding([.trailing, .vertical], 10)
-        .frame(width: 320)
+        .followsTextSize()
+        // Less where a narrow canvas has no room for it.
+        .frame(maxWidth: TextSize.panel(320, growth: 0.4))
         // Nearly opaque, as it has small text and a design behind it.
         .background(Color(nsColor: .windowBackgroundColor).opacity(0.92), in: .rect(cornerRadius: 20))
         .glassEffect(.regular, in: .rect(cornerRadius: 20))

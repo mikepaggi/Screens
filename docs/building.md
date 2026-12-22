@@ -85,8 +85,8 @@ cargo test --workspace --features screens-ffi/metal
 
 ```sh
 apps/mac/build.sh
-apps/mac/test-ui.sh            # about 45 seconds
-apps/mac/test-ui.sh conflicts  # one sheet: conflicts or pulls
+apps/mac/test-ui.sh            # about two minutes
+apps/mac/test-ui.sh main       # one part: main, languages, conflicts or pulls
 ```
 
 It prints pass or fail for each check and exits 1 when one fails, or 2 when
@@ -104,13 +104,20 @@ Everything is in `apps/mac/.build/ui-tests`, made again on each run:
   The test mode starts only in that copy
 - scratch projects with a local folder as their remote, and a stand-in for
   `gh`, from `apps/mac/uitests/fixtures.sh`. Nothing reaches GitHub
-- `results/`: screenshots to look over, and each sheet's accessibility tree
-  as text
+- `results/`: screenshots to look over, and the accessibility tree of the
+  main window and each sheet as text
+
+`main` goes through the sidebar, the bars over the canvas, the inspector's
+tabs, the popovers, the small sheets and Settings. It does so again at the
+largest text size, in the smallest window, and checks that nothing overlaps
+or goes past the edge of its panel. It can't tell when a name is shortened
+with "…", so look at the `text-` screenshots for that. To add a place, add it
+to `places` in `MainWindowTests.swift`.
 
 Display settings are set inside that copy only, never on your Mac. Reduce
 Motion and Differentiate Without Color are set and checked to reach the app,
 but have no screenshots: the first can't be seen in a still picture, and
-neither sheet draws anything differently for the second.
+nothing draws anything differently for the second.
 
 To add a sheet, write an extension of `UITests` like `ConflictTests.swift`,
 call it from `runAll` in `Driver.swift`, and make its project in

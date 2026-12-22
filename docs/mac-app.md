@@ -4,6 +4,13 @@ The app needs macOS 26 or newer. To build and open it, see
 [Building and testing](building.md#macos). The interface uses Liquid Glass, and
 follows Reduce Transparency, Increase Contrast and Reduce Motion.
 
+- Text size: Settings > Appearance makes the text and controls in the sidebar,
+  the inspector, popovers, small sheets and Settings larger, up to twice the
+  size. The bars over the canvas grow up to one and a half times. Designs keep
+  their size. It is a setting of the app because macOS shares its own Text Size
+  only with the apps listed in System Settings. The comparison, conflict and
+  pull request sheets, menus and the window's title bar don't follow it yet.
+
 - Tools: Select (V), Frame (F), Pen (P), Pencil (Shift-P), Text (T) and Comment (C), as icons in the
   tool bar; point at one for its name and shortcut. Components are in Layer >
   Component Tool. Click or drag on the canvas to place a layer, or press Return
@@ -67,6 +74,17 @@ follows Reduce Transparency, Increase Contrast and Reduce Motion.
   own. Modes in the inspector sets the one a frame or instance always uses, and
   saves it. Problems that only show up in one
   mode are listed with its name.
+- Languages: Language, under View on the Design tab with nothing selected and in
+  the View menu, shows every screen in one of the project's
+  [languages](../spec/format-v0.md#strings-stringslanguagearb). Text sizes and
+  auto layout follow, the window's title says which language it is, and exported
+  pictures have it in their name. Like token modes, the app keeps the choice and
+  no file has it. Text with no translation stays in the source language, and the
+  Accessibility tab and VoiceOver say so. Test Language needs no translations:
+  it is your own text, longer and with accents, to show what translation would
+  break. Arabic, Hebrew and other right-to-left languages mirror the screen, and
+  Right-to-Left Test does that with your own text. Dragging layers and spacing
+  follows: in a mirrored frame, `left` padding is on the right.
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="images/app-inspector-dark.webp">
     <img src="images/app-inspector-light.webp" alt="The What’s new card selected on the canvas, with handles for its padding and gap. The inspector’s Design tab shows its size, a fill and corner radius set to design tokens, its modes, and its auto layout.">
@@ -79,7 +97,9 @@ follows Reduce Transparency, Increase Contrast and Reduce Motion.
 - Broken outlines on the canvas show the frames the selected layer is inside,
   and lines in the layers panel show how deep each layer is, thicker for those
   frames.
-- Keyboard: Tab / Shift-Tab move through layers in reading order, arrows
+- Keyboard: Tab / Shift-Tab move through layers in reading order, and past the
+  last or first one to the next control; Control-Tab leaves the canvas from any
+  layer. A ring shows when Tab has reached the canvas. Arrows
   nudge by 1pt (Shift: 10pt), Escape deselects, Cmd-0 fits the screen,
   Option-Cmd-I shows or hides the inspector, and Option-Cmd-C opens its
   Checks tab, whose label shows how many errors and warnings there are.

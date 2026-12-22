@@ -14,6 +14,11 @@ const FONT: &[u8] = include_bytes!("fixtures/ScreensTest.ttf");
 /// The fit warnings of a project of one screen, 400 by 300 with the
 /// breakpoints `md` at 600 and `lg` at 1000, after merging `extra` into it.
 fn check(children: Value, extra: Value) -> Vec<Diagnostic> {
+    check_in("en", children, extra)
+}
+
+/// [`check`] for a project whose source language is `locale`.
+fn check_in(locale: &str, children: Value, extra: Value) -> Vec<Diagnostic> {
     let dir = tempfile::tempdir().unwrap();
     let write = |path: &str, bytes: &[u8]| {
         let path = dir.path().join(path);
@@ -24,7 +29,7 @@ fn check(children: Value, extra: Value) -> Vec<Diagnostic> {
     write("assets/ScreensTest.ttf", FONT);
     write_json(
         "screens.json",
-        &json!({ "format": "screens/0", "name": "Fit" }),
+        &json!({ "format": "screens/0", "name": "Fit", "sourceLocale": locale }),
     );
     write_json(
         "tokens/t.tokens.json",
@@ -389,4 +394,29 @@ fn a_long_page_is_reported_at_one_breakpoint_at_most() {
     assert_eq!(screen(400.0, 300.0, 200.0), one(Some("md")));
     assert_eq!(screen(400.0, 400.0, 200.0), one(Some("lg")));
     assert_eq!(screen(400.0, 400.0, 400.0), []);
+}
+
+#[test]
+fn right_to_left_text_is_checked_where_it_is_drawn() {
+    let boxed = |locale: &str, align: &str| {
+        let mut t = text("t", "word", json!({ "width": 100 }));
+        t["style"]["align"] = json!(align);
+        let d = check_in(
+            locale,
+            json!([frame("box", 60.0, 20.0, json!([t]))]),
+            json!({}),
+        );
+        d.len()
+    };
+    // Lines start at the right, outside the frame.
+    assert_eq!([boxed("en", "start"), boxed("en", "end")], [0, 1]);
+    assert_eq!([boxed("ar", "start"), boxed("ar", "end")], [1, 0]);
+
+    // Letters are drawn 1 point further left than they are laid out, so these
+    // end half a point past the edge of the screen, and not 1.5 points.
+    let hug = |x: f64| {
+        let label = text("t", "word", json!({ "x": x }));
+        check_in("ar", json!([label]), json!({})).len()
+    };
+    assert_eq!([hug(0.0), hug(361.5), hug(363.0)], [0, 0, 1]);
 }

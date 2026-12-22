@@ -72,8 +72,8 @@ final class Core {
         return data
     }
 
-    /// Draws a screen, at a breakpoint when one is given, previewing `modes`.
-    func render(screen: String, breakpoint: String?, modes: [String: String], device: MTLDevice, queue: MTLCommandQueue, texture: MTLTexture,
+    /// Draws a screen, at a breakpoint when one is given, previewing `modes` and `locale`.
+    func render(screen: String, breakpoint: String?, modes: [String: String], locale: String?, device: MTLDevice, queue: MTLCommandQueue, texture: MTLTexture,
                 view: ScreensViewTransform, pasteboard: UInt32) -> Bool {
         let d = Unmanaged.passUnretained(device as AnyObject).toOpaque()
         let q = Unmanaged.passUnretained(queue as AnyObject).toOpaque()
@@ -83,7 +83,9 @@ final class Core {
         let previewed = modes.isEmpty ? nil : (try? JSONEncoder().encode(modes)).flatMap { String(data: $0, encoding: .utf8) }
         return withOptionalCString(breakpoint) { bp in
             withOptionalCString(previewed) { modes in
-                screens_render_metal(handle, screen, bp, modes, d, q, t, w, h, view, pasteboard)
+                withOptionalCString(locale) { locale in
+                    screens_render_metal(handle, screen, bp, modes, locale, d, q, t, w, h, view, pasteboard)
+                }
             }
         }
     }
@@ -199,6 +201,10 @@ struct ProjectInfo: Decodable {
     let breakpoints: [BreakpointInfo]
     /// The design system's token collections, in the order they apply.
     let collections: [TokenCollection]
+    /// The languages with a string file, the source first.
+    let locales: [ProjectLocale]
+    /// The language the design is written in, which may have no file.
+    let sourceLocale: String
     let screens: [ScreenInfo]
     let components: [ComponentInfo]
     /// The project's own canvas colors, when it sets them in `screens.json`.
@@ -373,6 +379,8 @@ struct TextInfo: Decodable {
     let align: String?
     /// True when the text wraps at the layer's width.
     let wrap: Bool?
+    /// Lines start from the right, so "start" is the right.
+    let rightToLeft: Bool?
 }
 
 /// What a font family comes in, from `font_styles`; no styles when it is missing.
@@ -419,6 +427,8 @@ struct DocScreen: Decodable {
     let name: String
     let width: Double
     let height: Double
+    /// Laid out right to left, as the language shown is written.
+    let rightToLeft: Bool?
     let children: [DocNode]
 
     /// Every node with its depth, in paint order.
@@ -452,6 +462,8 @@ struct ReadingEntry: Decodable, Identifiable {
     let name: String
     let level: Int?
     let hint: String?
+    /// The language of `name`, when the screen is shown in a chosen one.
+    let lang: String?
     var id: String { node }
 }
 

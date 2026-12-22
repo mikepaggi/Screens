@@ -25,7 +25,7 @@ struct CommentComposer: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(place).font(.caption).foregroundStyle(.secondary)
+            Text(place).font(.ui(.caption1)).foregroundStyle(.secondary)
             TextField("Comment", text: $text, prompt: Text("Add a comment"), axis: .vertical)
                 .lineLimit(3...8)
                 .textFieldStyle(.plain)
@@ -36,14 +36,16 @@ struct CommentComposer: View {
                 Spacer()
                 Button("Cancel") { done(nil) }
                     .keyboardShortcut(.cancelAction)
+                    .sizedButtons()
                 Button("Comment") { done(text) }
                     .keyboardShortcut(.return, modifiers: .command)
-                    .buttonStyle(.borderedProminent)
+                    .sizedButtons(prominent: true)
                     .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
         .padding(12)
-        .frame(width: 280)
+        .followsTextSize()
+        .frame(width: TextSize.panel(280, growth: 0.6))
         .onAppear { focused = true }
     }
 }
@@ -191,7 +193,7 @@ struct CommentsToolbarButton: View {
         Button { model.showingComments.toggle() } label: {
             HStack(spacing: 4) {
                 Image(systemName: "text.bubble")
-                if count > 0 { Text("\(count)").monospacedDigit().foregroundStyle(.secondary) }
+                if count > 0 { Text("\(count)").font(.control(upTo: 1.3)).monospacedDigit().foregroundStyle(.secondary) }
             }
             .padding(.horizontal, 4)
         }
@@ -218,7 +220,7 @@ struct CommentsPopover: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text(open.isEmpty ? "No open comments" : open.count == 1 ? "1 open comment" : "\(open.count) open comments")
-                    .font(.headline)
+                    .font(.ui(.headline))
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
                 Button("Copy for Agent") {
@@ -226,7 +228,8 @@ struct CommentsPopover: View {
                     NSPasteboard.general.setString(model.agentPrompt, forType: .string)
                     model.announce(open.count == 1 ? "Copied 1 comment for an agent" : "Copied \(open.count) comments for an agent")
                 }
-                .controlSize(.small)
+                .controlSize(TextSize.control(.small))
+                .sizedButtons()
                 .disabled(open.isEmpty)
                 .help("Copy the open comments as a request for any agent connected to Screens over MCP")
             }
@@ -252,12 +255,13 @@ struct CommentsPopover: View {
             }
             Divider()
             Text("To add one, choose Comment in the tool bar (C), then click to drop a pin or drag over an area.")
-                .font(.callout)
+                .font(.ui(.callout))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(14)
-        .frame(width: 360)
+        .followsTextSize()
+        .frame(width: TextSize.panel(360, growth: 0.6))
     }
 
     private func row(_ c: DocComment) -> some View {
@@ -295,7 +299,7 @@ struct CommentsPopover: View {
             Text([c.node.map { model.reply?.screen.node($0)?.displayName ?? $0 } ?? (c.w != nil ? "Area" : nil), c.author,
                   c.replies.isEmpty ? nil : c.replies.count == 1 ? "1 reply" : "\(c.replies.count) replies"]
                 .compactMap { $0 }.joined(separator: " · "))
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.ui(.caption1)).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -314,7 +318,7 @@ struct CommentThread: View {
         if let c = model.comments.first(where: { $0.id == id }) {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
-                    Text(c.resolved ? "Resolved" : "Comment").font(.headline)
+                    Text(c.resolved ? "Resolved" : "Comment").font(.ui(.headline))
                     Spacer()
                     Button {
                         model.resolveComment(c.id, !c.resolved)
@@ -354,12 +358,14 @@ struct CommentThread: View {
                 HStack {
                     Spacer()
                     Button("Reply", action: send)
+                        .sizedButtons()
                         .keyboardShortcut(.return, modifiers: .command)
                         .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
             .padding(12)
-            .frame(width: 300)
+            .followsTextSize()
+            .frame(width: TextSize.panel(300, growth: 0.6))
             .onAppear { focused = true }
         } else {
             Text("This comment was deleted.").padding(12)
@@ -368,10 +374,11 @@ struct CommentThread: View {
 
     private func message(_ author: String?, _ text: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(author ?? "Someone").font(.callout.weight(.semibold))
+            Text(author ?? "Someone").font(.ui(.callout).weight(.semibold))
             Text(text).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isStaticText)
     }
 
     private func send() {

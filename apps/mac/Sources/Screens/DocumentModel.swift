@@ -28,7 +28,10 @@ enum InspectorTab: String, CaseIterable, Identifiable {
 final class DocumentModel: ObservableObject {
     @Published private(set) var core: Core?
     @Published private(set) var project: ProjectInfo? {
-        didSet { showViewModes(reloading: reply != nil) }
+        didSet {
+            showViewModes(reloading: reply != nil)
+            showViewLocale(reloading: reply != nil)
+        }
     }
     @Published var screenID: String? {
         didSet {
@@ -104,6 +107,11 @@ final class DocumentModel: ObservableObject {
     /// What the Design tab picks for each collection: a mode, or "system"
     /// for the Mac's appearance. Kept in the app for this project.
     @Published var viewChoices: [String: String] = [:]
+    /// The language the canvas shows, or nil for the source. Like `viewModes`,
+    /// only a way of looking: no file has it, and agents don't see it.
+    @Published var viewLocale: String?
+    /// The language picked for this project, which may since be gone from it.
+    @Published var localeChoice: String?
     /// The project folder, which the app keeps view choices under.
     var viewModesKey: String?
     private var appearanceWatch: NSKeyValueObservation?
@@ -328,6 +336,7 @@ final class DocumentModel: ObservableObject {
         request["screen"] = screenID
         if let breakpoint { request["breakpoint"] = breakpoint }
         if !viewModes.isEmpty { request["modes"] = viewModes }
+        if let viewLocale { request["locale"] = viewLocale }
         return request
     }
 
@@ -360,6 +369,7 @@ final class DocumentModel: ObservableObject {
             self.core = core
             viewModesKey = url.standardizedFileURL.path
             viewChoices = [:]
+            localeChoice = nil
             project = try core.call(["cmd": "project"], as: ProjectInfo.self)
             // "System" follows the Mac into and out of dark mode.
             appearanceWatch = NSApp.observe(\.effectiveAppearance) { [weak self] _, _ in
@@ -377,6 +387,7 @@ final class DocumentModel: ObservableObject {
             NSDocumentController.shared.noteNewRecentDocumentURL(url)
             screenID = project?.screens.first?.id
             loadViewModes()
+            loadViewLocale()
             reload(fit: true)
             refreshGit()
             startWatching()
@@ -404,7 +415,7 @@ final class DocumentModel: ObservableObject {
     }
 
     private func boardRequest(_ request: [String: Any]) -> [String: Any] {
-        ["cmd": "board", "screen": request["screen"] as Any, "modes": viewModes]
+        ["cmd": "board", "screen": request["screen"] as Any, "modes": viewModes, "locale": viewLocale ?? NSNull()]
     }
 
     func loadTokens() {
@@ -724,7 +735,8 @@ final class DocumentModel: ObservableObject {
         let layout = sources[frame]?["layout"]
         guard let slot = FlowSlot(at: p, among: placed.map(\.element.rect.cgRect),
                                   row: layout?["direction"]?.string == "row",
-                                  wraps: layout?["wrap"]?.bool == true) else { return nil }
+                                  wraps: layout?["wrap"]?.bool == true,
+                                  rightToLeft: reply?.screen.rightToLeft == true) else { return nil }
         // Layers outside the flow can sit between the ones in it.
         let index = slot.index < placed.count ? placed[slot.index].offset : placed[slot.index - 1].offset + 1
         return (index, slot.line)
@@ -771,9 +783,10 @@ final class DocumentModel: ObservableObject {
         guard let core else { return }
         do {
             let reply = try core.call(["cmd": command])
-            reload()
-            // Undo can change the project too, such as the screen order.
+            // Undo can change the project too, such as the screen order or a
+            // language, which the canvas has to know before it asks for it.
             refreshProject()
+            reload()
             // Name an agent's or git's change, so it is clear whose edit went.
             if reply["outside"] as? Bool == true {
                 let files = reply["files"] as? [String] ?? []
@@ -788,12 +801,23 @@ final class DocumentModel: ObservableObject {
         }
     }
 
-    /// Tab order: the reading order VoiceOver uses.
-    func selectNext(backwards: Bool = false) {
-        guard let order = reply?.readingOrder.map(\.node), !order.isEmpty else { return }
-        let ids = order.map { $0.components(separatedBy: "/").first ?? $0 }.reduce(into: [String]()) { acc, id in
+    /// The screen's layers in the order VoiceOver reads them.
+    private var layersInOrder: [String] {
+        (reply?.readingOrder ?? []).map { $0.node.components(separatedBy: "/").first ?? $0.node }.reduce(into: []) { acc, id in
             if acc.last != id { acc.append(id) }
         }
+    }
+
+    /// Whether there is a layer to select before starting over.
+    func hasNext(backwards: Bool) -> Bool {
+        let ids = layersInOrder
+        return !ids.isEmpty && (selection == nil || selection != (backwards ? ids.first : ids.last))
+    }
+
+    /// Tab order: the reading order VoiceOver uses.
+    func selectNext(backwards: Bool = false) {
+        let ids = layersInOrder
+        guard !ids.isEmpty else { return }
         guard let current = selection, let i = ids.firstIndex(of: current) else {
             selection = backwards ? ids.last : ids.first
             return

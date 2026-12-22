@@ -8,17 +8,22 @@ use screens_core::breakpoints::system_breakpoints;
 use screens_core::diagnostic::{Diagnostic, has_errors};
 use screens_core::display::display_list;
 use screens_core::model::{Modes, Severity};
+use screens_core::part::Part;
 use screens_core::project::{MANIFEST_FILE, to_canonical_json};
-use screens_core::resolve::resolve_screen_in;
+use screens_core::resolve::resolve_screen_locale;
+use screens_core::strings::canonical;
+use screens_core::usages::component_usages;
 use screens_core::validate::{validate_project_with, validate_screen_with};
 use screens_core::{ColorSpace, Project, SchemaKind, import, json_schema};
 use screens_render::export::{ExportOptions, export};
 use screens_render::{RenderOptions, Renderer, SkiaRasterRenderer};
+use std::io::IsTerminal;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 mod bench;
 mod template;
+mod usages;
 
 #[derive(Parser)]
 #[command(name = "screens", version, about = "Work with Screens design projects")]
@@ -53,6 +58,11 @@ enum Command {
         /// collections. This changes no file.
         #[arg(short, long = "mode", value_name = "COLLECTION=MODE")]
         modes: Vec<String>,
+        /// Language to show it in, such as `de`, or a test
+        /// language made from the source text: `en-XA`, longer and accented, or
+        /// `ar-XB`, laid out right to left.
+        #[arg(short, long)]
+        locale: Option<String>,
     },
     /// Render a screen to PNG.
     Render {
@@ -64,6 +74,11 @@ enum Command {
         /// collections. This changes no file.
         #[arg(short, long = "mode", value_name = "COLLECTION=MODE")]
         modes: Vec<String>,
+        /// Language to show it in, such as `de`, or a test
+        /// language made from the source text: `en-XA`, longer and accented, or
+        /// `ar-XB`, laid out right to left.
+        #[arg(short, long)]
+        locale: Option<String>,
         #[arg(short, long)]
         out: Option<PathBuf>,
         #[arg(long, default_value_t = 2.0)]
@@ -91,6 +106,14 @@ enum Command {
         /// time. Collections given with `--mode` stay in that mode.
         #[arg(long)]
         all_modes: bool,
+        /// Language to show every image in, such as `de`, or a test
+        /// language made from the source text: `en-XA`, longer and accented, or
+        /// `ar-XB`, laid out right to left.
+        #[arg(short, long)]
+        locale: Option<String>,
+        /// Also export each layout in every other language the project has.
+        #[arg(long, conflicts_with = "locale")]
+        all_locales: bool,
         /// Also write an accessibility review copy of each image (elements
         /// outlined and numbered in reading order) and a Markdown note of what
         /// a screen reader announces and the accessibility issues.
@@ -107,6 +130,18 @@ enum Command {
         /// collections. This changes no file.
         #[arg(short, long = "mode", value_name = "COLLECTION=MODE")]
         modes: Vec<String>,
+        /// Language to show it in, such as `de`, or a test
+        /// language made from the source text: `en-XA`, longer and accented, or
+        /// `ar-XB`, laid out right to left.
+        #[arg(short, long)]
+        locale: Option<String>,
+        /// Print only this layer and what is inside it.
+        #[arg(long)]
+        node: Option<String>,
+        /// Print only this many levels of layers. One whose children are left
+        /// out has `childCount` instead.
+        #[arg(long)]
+        depth: Option<usize>,
     },
     /// List the design system's breakpoints and the screens that use each.
     Breakpoints,
@@ -143,6 +178,9 @@ enum Command {
     },
     /// List screens and components.
     List,
+    /// List every place that uses a component: screens, other components and
+    /// templates, with the layers that place it.
+    Usages { component: String },
     /// Show what is open in the Screens app on this project: the screen, the
     /// breakpoint and the selected layers. Exits 0 with nothing to show when
     /// the app isn't running.
@@ -359,6 +397,12 @@ fn modes_in(project: &Project, options: &[String]) -> Result<Modes> {
     project.modes.named(&modes).map_err(anyhow::Error::msg)
 }
 
+/// Reads a `--locale` option against the project's languages.
+fn locale_in(project: &Project, option: &Option<String>) -> Result<Option<String>> {
+    let locale = option.as_deref().map(|l| project.strings.locale(l));
+    locale.transpose().map_err(anyhow::Error::msg)
+}
+
 /// Runs an edit through the same guarded commands as the app and MCP, and
 /// reports what is left to fix on the screen.
 fn edit(cli: &Cli, request: serde_json::Value) -> Result<ExitCode> {
@@ -486,7 +530,17 @@ fn print_selection(state: &serde_json::Value) {
     }
 }
 
+/// Prints JSON indented for a person at a terminal, and on one line for the
+/// agents and scripts that read it through a pipe or from a file.
 fn print_json(v: &impl serde::Serialize) {
+    if std::io::stdout().is_terminal() {
+        print_indented_json(v);
+    } else {
+        println!("{}", serde_json::to_string(v).expect("serializable"));
+    }
+}
+
+fn print_indented_json(v: &impl serde::Serialize) {
     println!("{}", serde_json::to_string_pretty(v).expect("serializable"));
 }
 
@@ -550,13 +604,15 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             screen,
             breakpoint,
             modes,
+            locale,
         } => {
             let project = open(cli)?;
-            let (resolved, _) = resolve_screen_in(
+            let (resolved, _) = resolve_screen_locale(
                 &project,
                 screen,
                 breakpoint.as_deref(),
                 &modes_in(&project, modes)?,
+                locale_in(&project, locale)?.as_deref(),
                 &SkiaRasterRenderer::for_project(&project.root),
             )?;
             let tree = accessibility_tree(&resolved);
@@ -573,8 +629,14 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             for (i, e) in tree.iter().enumerate() {
                 let level = e.level.map(|l| format!(" {l}")).unwrap_or_default();
                 let role = format!("{:?}", e.role).to_lowercase();
+                // Untranslated text, which is read in another language.
+                let lang = e
+                    .lang
+                    .as_ref()
+                    .filter(|l| Some(*l) != resolved.locale.as_ref());
+                let lang = lang.map(|l| format!(" ({l})")).unwrap_or_default();
                 println!(
-                    "{:>3}. [{role}{level}] {}",
+                    "{:>3}. [{role}{level}] {}{lang}",
                     i + 1,
                     if e.name.is_empty() {
                         "(no name)"
@@ -590,14 +652,22 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             screen,
             breakpoint,
             modes,
+            locale,
             out,
             scale,
         } => {
             let project = open(cli)?;
             let modes = modes_in(&project, modes)?;
+            let locale = locale_in(&project, locale)?;
             let mut renderer = SkiaRasterRenderer::for_project(&project.root);
-            let (resolved, diags) =
-                resolve_screen_in(&project, screen, breakpoint.as_deref(), &modes, &renderer)?;
+            let (resolved, diags) = resolve_screen_locale(
+                &project,
+                screen,
+                breakpoint.as_deref(),
+                &modes,
+                locale.as_deref(),
+                &renderer,
+            )?;
             for d in &diags {
                 eprintln!("{d}");
             }
@@ -611,6 +681,9 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 let mut name = screen.clone();
                 if let Some(bp) = breakpoint {
                     name.push_str(&format!("@{bp}"));
+                }
+                if let Some(locale) = &locale {
+                    name.push_str(&format!(".{locale}"));
                 }
                 for mode in modes.values() {
                     name.push_str(&format!(".{mode}"));
@@ -632,6 +705,8 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             base_only,
             modes,
             all_modes,
+            locale,
+            all_locales,
             a11y,
         } => {
             let project = open(cli)?;
@@ -642,6 +717,8 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 breakpoints: !base_only,
                 modes: modes_in(&project, modes)?,
                 all_modes: *all_modes,
+                locale: locale.clone(),
+                all_locales: *all_locales,
                 a11y: *a11y,
             };
             let report = export(
@@ -655,7 +732,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 for image in &report.images {
                     for d in &image.diagnostics {
                         // The same problem can be in one mode or in several.
-                        if image.modes.is_empty() {
+                        if image.modes.is_empty() && image.locale.is_none() {
                             eprintln!("{d}");
                         } else {
                             eprintln!("{}: {d}", image.image);
@@ -679,16 +756,26 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             screen,
             breakpoint,
             modes,
+            locale,
+            node,
+            depth,
         } => {
             let project = open(cli)?;
-            let (resolved, diags) = resolve_screen_in(
+            let (resolved, diags) = resolve_screen_locale(
                 &project,
                 screen,
                 breakpoint.as_deref(),
                 &modes_in(&project, modes)?,
+                locale_in(&project, locale)?.as_deref(),
                 &SkiaRasterRenderer::for_project(&project.root),
             )?;
-            print_json(&serde_json::json!({ "screen": resolved, "diagnostics": diags }));
+            let mut reply = serde_json::json!({ "screen": resolved, "diagnostics": diags });
+            let part = Part {
+                node: node.clone(),
+                depth: *depth,
+            };
+            part.keep(&mut reply).map_err(anyhow::Error::msg)?;
+            print_json(&reply);
             Ok(ExitCode::SUCCESS)
         }
         Command::Breakpoints => {
@@ -1014,6 +1101,15 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             }
             Ok(ExitCode::SUCCESS)
         }
+        Command::Usages { component } => {
+            let uses = component_usages(&open(cli)?, component)?;
+            if cli.json {
+                print_json(&serde_json::json!({ "uses": uses }));
+            } else {
+                usages::print(component, &uses);
+            }
+            Ok(ExitCode::SUCCESS)
+        }
         Command::Tokens {
             command: TokensCommand::Import { file },
         } => {
@@ -1139,7 +1235,8 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 Kind::Screen => SchemaKind::Screen,
                 Kind::Component => SchemaKind::Component,
             };
-            print_json(&json_schema(kind));
+            // The files in `spec/schema/` are written from this.
+            print_indented_json(&json_schema(kind));
             Ok(ExitCode::SUCCESS)
         }
         Command::Fmt { check } => {
@@ -1160,6 +1257,10 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             }
             for c in project.components.values() {
                 fmt_file(&c.path, to_canonical_json(&c.doc))?;
+            }
+            for f in project.strings.files.values() {
+                let text = std::fs::read_to_string(project.root.join(&f.path))?;
+                fmt_file(&f.path, canonical(&serde_json::from_str(&text)?))?;
             }
             if cli.json {
                 print_json(&serde_json::json!({ "changed": changed, "check": check }));

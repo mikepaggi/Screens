@@ -9,6 +9,7 @@
 use crate::Manifest;
 use crate::merge::{Choices, Clash, Merged, Versions, merge};
 use crate::project::MANIFEST_FILE;
+use crate::strings::STRINGS_SUFFIX;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
@@ -97,7 +98,13 @@ pub enum FileKind {
     Component,
     Tokens,
     Template,
+    Strings,
     Other,
+}
+
+/// Whether a project file holds JSON, by its name. String files do too.
+pub(crate) fn is_json_file(path: &str) -> bool {
+    path.ends_with(".json") || path.ends_with(STRINGS_SUFFIX)
 }
 
 impl FileKind {
@@ -110,6 +117,7 @@ impl FileKind {
             "components" => FileKind::Component,
             "tokens" => FileKind::Tokens,
             "templates" => FileKind::Template,
+            "strings" => FileKind::Strings,
             _ => FileKind::Other,
         }
     }
@@ -715,7 +723,7 @@ impl Repo {
             let changed = self.git(&["diff", "--name-only", "-z", mine, "HEAD", "--", "."])?;
             let mut files = self.locals(&changed);
             files.retain(|f| {
-                f.ends_with(".json") && std::fs::read(self.root.join(f)).is_ok_and(|b| !is_json(&b))
+                is_json_file(f) && std::fs::read(self.root.join(f)).is_ok_and(|b| !is_json(&b))
             });
             if !files.is_empty() {
                 self.git(&["reset", "--quiet", "--keep", mine])?;
@@ -922,7 +930,7 @@ impl Repo {
         let from_theirs = changed(theirs)?;
         let mut base = None;
         for path in changed(mine)? {
-            if !path.ends_with(".json")
+            if !is_json_file(&path)
                 || self.local(&path).is_none()
                 || !from_theirs.contains(&path)
                 || conflicted.contains_key(&path)

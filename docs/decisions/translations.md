@@ -3,7 +3,9 @@
 Status: accepted, 2026-12-22. For
 [issue 39](https://github.com/mikepaggi/Screens/issues/39), and the export per
 locale left in [issue 38](https://github.com/mikepaggi/Screens/issues/38).
-Nothing here is built.
+Built so far: string files and references, and showing other languages in the
+CLI, exports, agent tools and Mac app, right to left too (pull requests 2, 3, 4
+and the picker in 6 below). The overlay in 6 waits for the checks in 1.
 
 ## Decision
 
@@ -172,8 +174,9 @@ problems, so color isn't the only sign. It is useful in every language.
   up to 10 characters, so our test was gentler than real translations can be.
 - `ar-XB`: English shown right to left, to check layout without a translation.
 
-They change references only, once a project has strings, so text left plain is
-text nobody can translate. Before that, they change all text.
+`en-XA` changes references only, once a project has strings, so text left plain is
+text nobody can translate. Before that, it changes all text. `ar-XB` changes no
+text, so people can still read it.
 
 ## Right to left
 
@@ -203,7 +206,8 @@ Direction comes from the locale.
   so it isn't read with the wrong voice.
 - **VoiceOver on the canvas:** macOS 26 has a
   [language attribute](https://developer.apple.com/documentation/appkit/nsaccessibility-swift.struct/attribute/languageattribute)
-  for elements, and the app already needs macOS 26. **We haven't tried it.**
+  for elements, and the app already needs macOS 26. The canvas sets it, and it can be read
+  back. **We haven't heard VoiceOver use it.**
 - **Locale picker:** a standard menu beside the token modes, also in the menu
   bar, with languages named in words. Changing it announces the language,
   direction and number of problems.
@@ -221,6 +225,9 @@ Direction comes from the locale.
 | 5 | Set and extract strings | `edit.rs`; FFI `commands.rs`; MCP `lib.rs` |
 | 6 | Picker and overlay in the app | FFI `commands.rs`; `Modes.swift`, `CanvasView.swift`, `DocumentModel.swift`, `ScreensApp.swift` |
 | 7 | Editing strings in the app | `Inspector.swift`, `CanvasTextEditor.swift` |
+
+**Order:** 6 comes right after 3, before right to left, so that people see their
+languages in the app soon.
 
 **The smallest useful version is 1 to 3:** an agent can write `de.arb`, export
 every screen in German and see what broke. Until 4 lands, right-to-left locales
