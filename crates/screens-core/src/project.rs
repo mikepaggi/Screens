@@ -7,6 +7,7 @@
 //!   tokens/*.resolver.json  DTCG resolver, for token collections and modes
 //!   components/*.json       one component per file
 //!   screens/*.json          one screen per file
+//!   explorations/*.json     screens being explored, not part of production
 //!   templates/*.json        screen documents that new screens start from
 //!   strings/*.arb           strings that layers refer to, one file per language
 //!   assets/                 images and fonts, referenced by relative path
@@ -14,13 +15,14 @@
 
 use crate::breakpoints::{DEFAULT_GROUP, plain_group};
 use crate::diagnostic::Diagnostic;
-use crate::model::{Component, FORMAT_VERSION, Manifest, Screen};
+use crate::model::{Area, Component, FORMAT_VERSION, Manifest, Screen};
 use crate::modes::{self, ModeSystem, RESOLVER_SUFFIX};
 use crate::strings::{self, STRINGS_DIR, STRINGS_SUFFIX, Strings};
 use crate::tokens::TokenSet;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use std::collections::BTreeMap;
+use std::collections::btree_map::Entry;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -43,6 +45,12 @@ pub struct Loaded<T> {
     pub doc: T,
 }
 
+impl Loaded<Screen> {
+    pub fn area(&self) -> Area {
+        Area::of(&self.path).unwrap_or(Area::Production)
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Project {
     pub root: PathBuf,
@@ -52,6 +60,7 @@ pub struct Project {
     /// The token collections and their modes, if there are any.
     pub modes: ModeSystem,
     pub components: BTreeMap<String, Loaded<Component>>,
+    /// Every screen, those being explored included: see [`Loaded::area`].
     pub screens: BTreeMap<String, Loaded<Screen>>,
     /// Screen documents to start new screens from (`templates/*.json`).
     pub templates: BTreeMap<String, Loaded<Screen>>,
@@ -93,7 +102,22 @@ impl Project {
 
         let components =
             load_docs::<Component>(&root, "components", &mut diags, |c| (&c.id, &c.format))?;
-        let screens = load_docs::<Screen>(&root, "screens", &mut diags, |s| (&s.id, &s.format))?;
+        // Production first, so it keeps an id that both folders use.
+        let mut screens = BTreeMap::new();
+        for area in Area::ALL {
+            let found = load_docs::<Screen>(&root, area.dir(), &mut diags, |s| (&s.id, &s.format))?;
+            for (id, loaded) in found {
+                match screens.entry(id) {
+                    Entry::Vacant(e) => {
+                        e.insert(loaded);
+                    }
+                    Entry::Occupied(e) => {
+                        let first: &Loaded<Screen> = e.get();
+                        diags.push(duplicate_id(e.key(), &first.path, &loaded.path));
+                    }
+                }
+            }
+        }
         let templates =
             load_docs::<Screen>(&root, "templates", &mut diags, |s| (&s.id, &s.format))?;
         let strings = strings::load(
@@ -130,30 +154,55 @@ impl Project {
         }
     }
 
-    /// Writes `screens.json` in canonical form. A detached project writes
-    /// nothing and returns the path it would have written.
-    /// Screen ids in display order: those listed in `screens.json`'s
-    /// `screens` first, then the rest by file name.
+    /// The ids of the production screens in display order: those listed in
+    /// `screens.json`'s `screens` first, then the rest by file name.
     pub fn screen_order(&self) -> Vec<String> {
         let mut order: Vec<String> = self
             .manifest
             .screens
             .iter()
-            .filter(|id| self.screens.contains_key(*id))
+            .filter(|id| self.is_production(id))
             .cloned()
             .collect();
         order.dedup();
         let mut rest: Vec<&Loaded<Screen>> = self
             .screens
             .values()
-            .filter(|s| !order.contains(&s.doc.id))
+            .filter(|s| s.area() == Area::Production && !order.contains(&s.doc.id))
             .collect();
         rest.sort_by(|a, b| a.path.cmp(&b.path));
         order.extend(rest.into_iter().map(|s| s.doc.id.clone()));
         order
     }
 
-    /// The screens in display order (see `screen_order`).
+    /// Whether there is a production screen with this id.
+    pub fn is_production(&self, id: &str) -> bool {
+        self.screen(id)
+            .is_some_and(|s| s.area() == Area::Production)
+    }
+
+    /// The screens being explored, by file name. They have no place in the
+    /// screen order.
+    pub fn explorations(&self) -> Vec<&Loaded<Screen>> {
+        let mut found: Vec<_> = self
+            .screens
+            .values()
+            .filter(|s| s.area() == Area::Exploration)
+            .collect();
+        found.sort_by(|a, b| a.path.cmp(&b.path));
+        found
+    }
+
+    /// The ids of the explorations of a production screen.
+    pub fn explorations_of(&self, id: &str) -> Vec<&str> {
+        self.explorations()
+            .into_iter()
+            .filter(|s| s.doc.explores.as_deref() == Some(id))
+            .map(|s| s.doc.id.as_str())
+            .collect()
+    }
+
+    /// The production screens in display order (see `screen_order`).
     pub fn ordered_screens(&self) -> Vec<&Loaded<Screen>> {
         self.screen_order()
             .iter()
@@ -161,6 +210,8 @@ impl Project {
             .collect()
     }
 
+    /// Writes `screens.json` in canonical form. A detached project writes
+    /// nothing and returns the path it would have written.
     pub fn save_manifest(&self) -> Result<PathBuf, ProjectError> {
         let path = self.root.join(MANIFEST_FILE);
         if !self.detached {
@@ -200,10 +251,11 @@ impl Project {
         Ok(())
     }
 
-    /// Writes a screen to `screens/<id>.json` in canonical form. A detached
-    /// project writes nothing and returns the path it would have written.
-    pub fn save_screen(&self, screen: &Screen) -> Result<PathBuf, ProjectError> {
-        let dir = self.root.join("screens");
+    /// Writes a screen to `<id>.json` in its area's folder, in canonical form.
+    /// A detached project writes nothing and returns the path it would have
+    /// written.
+    pub fn save_screen(&self, screen: &Screen, area: Area) -> Result<PathBuf, ProjectError> {
+        let dir = self.root.join(area.dir());
         let path = dir.join(format!("{}.json", screen.id));
         if self.detached {
             return Ok(path);
@@ -323,6 +375,10 @@ pub(crate) fn rel(root: &Path, path: &Path) -> String {
         .replace('\\', "/")
 }
 
+fn duplicate_id(id: &str, first: &str, path: &str) -> Diagnostic {
+    Diagnostic::error("duplicate-id", format!("id `{id}` is also used by {first}")).in_file(path)
+}
+
 fn load_docs<T: DeserializeOwned>(
     root: &Path,
     dir: &str,
@@ -364,13 +420,7 @@ fn load_docs<T: DeserializeOwned>(
         }
         if let Some(prev) = out.get(id.as_str()) {
             let prev: &Loaded<T> = prev;
-            diags.push(
-                Diagnostic::error(
-                    "duplicate-id",
-                    format!("id `{id}` is also used by {}", prev.path),
-                )
-                .in_file(&path),
-            );
+            diags.push(duplicate_id(id, &prev.path, &path));
             continue;
         }
         let id = id.clone();

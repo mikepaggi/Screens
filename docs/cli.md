@@ -90,8 +90,8 @@ JSON: `{"written": "<file>", "diagnostics": [...]}`.
 
 ### `export [<screen>...] [-o <dir>] [--scale <n>] [--base-only] [-m <collection>=<mode>] [--all-modes] [-l <language> | --all-locales] [--a11y]`
 
-Exports screenshots for review and handoff: every screen (or the ones named,
-in that order) at its base design and at each breakpoint it defines, narrowest
+Exports screenshots for review and handoff: every production screen (or the ones
+named, in that order, which can be explorations) at its base design and at each breakpoint it defines, narrowest
 first. Files are `<screen>.png` and `<screen>@<breakpoint>.png` in `<dir>`
 (default `screenshots`), plus `index.json`, which lists each image with its
 screen, breakpoint and size in points. `--scale` defaults to `2`;
@@ -183,10 +183,21 @@ JSON: `{"collections": [{"name", "description"?, "modes", "default",
 
 ### `list`
 
-Lists screens and components, with each component's code bindings.
+Lists screens, explorations with the final screen each one explores, and
+components with their code bindings.
 
-JSON: `{"name", "screens": [...], "components": [...]}`. Screens are in the
-project's screen order.
+JSON: `{"name", "screens": [...], "explorations": [...], "components": [...]}`.
+Screens are in the project's screen order.
+
+### `explore <screen> <id> [--name <name>]`
+
+Copies a screen to `explorations/<id>.json`, to try an idea without changing the
+production screen, which stays the final version. Raw values are warnings there.
+Comments and the link to code are not copied.
+
+```sh
+screens explore checkout checkout-b --name "Checkout B"
+```
 
 ### `usages <component>`
 

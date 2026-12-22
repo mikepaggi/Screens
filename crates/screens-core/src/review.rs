@@ -12,7 +12,7 @@
 use crate::breakpoints::{screen_at, system_breakpoints};
 use crate::diff::{FieldChange, LayerChange, LayerState, ScreenDiff, all_layers, compare_with};
 use crate::git::{Change, ChangeState, Checkout, FileKind, GitError, Repo, Status, is_json_file};
-use crate::model::{Modes, Node, NodeType, Screen, Severity};
+use crate::model::{Area, Modes, Node, NodeType, Screen, Severity};
 use crate::modes;
 use crate::project::{MANIFEST_FILE, Project, ProjectError};
 use crate::resolve::{ResolvedScreen, TextMeasurer, resolve_screen_in};
@@ -57,7 +57,7 @@ impl Committed {
         let mut paths = vec![MANIFEST_FILE.to_owned()];
         checkout.write(&checkout.list(&paths)?)?;
         let manifest = checkout.root().join(MANIFEST_FILE);
-        paths = ["tokens", "components", "screens", "strings"]
+        paths = ["tokens", "components", "screens", "explorations", "strings"]
             .map(String::from)
             .into();
         // Token files can be anywhere the manifest says.
@@ -544,14 +544,18 @@ impl<'a> Review<'a> {
             && !before.is_empty()
             && pairs.iter().any(|p| p.before.is_none())
         {
-            let dir = |p: &Project| p.root.join("screens");
-            let renames = repo.renames(&dir(old), &dir(self.after))?;
-            let name = |f: &File| f.path.rsplit('/').next().map(str::to_owned);
-            link(&mut pairs, &mut before, |b, a| {
-                renames
-                    .iter()
-                    .any(|(o, n)| name(b).as_ref() == Some(o) && name(a).as_ref() == Some(n))
-            });
+            for area in Area::ALL {
+                let dir = |p: &Project| p.root.join(area.dir());
+                let (old, new) = (dir(old), dir(self.after));
+                if !old.is_dir() || !new.is_dir() {
+                    continue;
+                }
+                let renames = repo.renames(&old, &new)?;
+                let is = |f: &File, name: &str| f.path == format!("{}/{name}", area.dir());
+                link(&mut pairs, &mut before, |b, a| {
+                    renames.iter().any(|(o, n)| is(b, o) && is(a, n))
+                });
+            }
         }
         pairs.extend(before.into_iter().map(|f| Pair {
             before: Some(f),
@@ -839,11 +843,13 @@ impl<'a> Review<'a> {
     }
 }
 
-/// A project's screen files in screen order, then the ones it can't read.
+/// A project's screen files in screen order, then its explorations, then the
+/// ones it can't read.
 fn files(project: &Project) -> Vec<File> {
     let mut files: Vec<File> = project
         .ordered_screens()
         .into_iter()
+        .chain(project.explorations())
         .map(|s| File {
             path: s.path.clone(),
             screen: Ok(s.doc.id.clone()),
@@ -851,7 +857,7 @@ fn files(project: &Project) -> Vec<File> {
         .collect();
     for d in &project.load_diagnostics {
         if let Some(path) = &d.file
-            && path.starts_with("screens/")
+            && Area::of(path).is_some()
             && matches!(d.code.as_str(), "parse" | "duplicate-id")
         {
             files.push(File {
@@ -880,7 +886,7 @@ fn version(drawn: &Drawn, project: Option<&Project>) -> Option<Version> {
         .filter(|d| d.severity == Severity::Error)
         .filter(|d| matches!(d.code.as_str(), "parse" | "token-file" | "resolver"))
         .filter_map(|d| d.file.clone())
-        .filter(|f| !f.starts_with("screens/") && !f.starts_with("templates/"))
+        .filter(|f| Area::of(f).is_none() && !f.starts_with("templates/"))
         .collect();
     match drawn {
         Drawn::Absent => None,

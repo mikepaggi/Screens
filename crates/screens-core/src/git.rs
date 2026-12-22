@@ -113,7 +113,7 @@ impl FileKind {
             return FileKind::Project;
         }
         match path.split('/').next().unwrap_or("") {
-            "screens" => FileKind::Screen,
+            "screens" | "explorations" => FileKind::Screen,
             "components" => FileKind::Component,
             "tokens" => FileKind::Tokens,
             "templates" => FileKind::Template,

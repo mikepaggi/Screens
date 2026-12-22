@@ -59,6 +59,10 @@ pub fn validate_manifest(project: &Project) -> Vec<Diagnostic> {
     for id in &project.manifest.screens {
         let message = if !project.screens.contains_key(id) {
             format!("`screens` lists `{id}`, which is not a screen")
+        } else if !project.is_production(id) {
+            format!(
+                "`screens` lists `{id}`, which is an exploration, so it has no place in the order"
+            )
         } else if !seen.insert(id) {
             format!("`screens` lists `{id}` twice")
         } else {
@@ -117,6 +121,16 @@ pub fn validate_screen_with(
         diags.push(
             Diagnostic::error("bad-size", "screen width and height must be positive").in_file(file),
         );
+    }
+    if let Some(explored) = &screen.explores {
+        if loaded.area() == Area::Production {
+            let message = "only a screen in `explorations/` can have `explores`";
+            diags.push(Diagnostic::error("explores", message).in_file(file));
+        } else if !project.is_production(explored) {
+            let message =
+                format!("`explores` names `{explored}`, which is not a production screen");
+            diags.push(Diagnostic::warning("explores", message).in_file(file));
+        }
     }
     if let Some(src) = screen.code.as_ref().and_then(|c| c.source.as_deref()) {
         check_code_source(project, src, file, None, &mut diags);
@@ -228,6 +242,9 @@ fn check_layout(
         }
         name_own_modes(project, &screen, d);
     }
+    let exploring = project
+        .screen(screen_id)
+        .is_some_and(|s| s.area() == Area::Exploration);
     for (c, mode, variation) in others {
         // A screen that sets a mode is never shown in another one.
         if screen.own_modes.contains_key(&c.name) {
@@ -236,6 +253,11 @@ fn check_layout(
         for d in variation {
             if !as_set.iter().any(|b| same_problem(b, &d)) {
                 let mut d = d.in_mode(&c.name, mode);
+                // A raw color is the same in every mode, so almost any would
+                // fail in one the idea is not about yet.
+                if exploring && d.code.starts_with("a11y-") {
+                    d.severity = Severity::Warning;
+                }
                 name_own_modes(project, &screen, &mut d);
                 found.push(d);
             }

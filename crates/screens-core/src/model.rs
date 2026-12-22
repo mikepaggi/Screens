@@ -159,13 +159,45 @@ pub enum Severity {
     Error,
 }
 
-/// One file in `screens/`.
+/// Which rules a screen follows, by the folder its file is in.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum Area {
+    /// `screens/`: the version to use, which follows all the project's rules.
+    Production,
+    /// `explorations/`: ideas, which may use raw values.
+    Exploration,
+}
+
+impl Area {
+    pub const ALL: [Area; 2] = [Area::Production, Area::Exploration];
+
+    /// The folder its screens are in.
+    pub fn dir(self) -> &'static str {
+        match self {
+            Area::Production => "screens",
+            Area::Exploration => "explorations",
+        }
+    }
+
+    /// The area of a project file, if it is in a folder of screens.
+    pub fn of(path: &str) -> Option<Area> {
+        let dir = path.split_once('/')?.0;
+        Area::ALL.into_iter().find(|a| a.dir() == dir)
+    }
+}
+
+/// One file in `screens/` or `explorations/`.
 #[derive(Serialize, Deserialize, JsonSchema, Clone, Debug)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Screen {
     pub format: String,
     pub id: String,
     pub name: String,
+    /// Only in `explorations/`: the id of the production screen this one
+    /// explores, which is the final version of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub explores: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
     pub width: f64,

@@ -524,6 +524,85 @@ mod tests {
     }
 
     #[test]
+    fn an_exploration_is_one_undo_step_and_names_the_final_screen() {
+        use serde_json::json;
+        let dir = starter_copy();
+        let h = open(dir.path());
+        let explore = json!({ "cmd": "new_screen", "area": "exploration", "from": "home", "id": "home-b", "name": "Home B" });
+        let r = call(h, explore.clone());
+        assert_eq!(r["ok"], true, "{r}");
+        assert_eq!(r["area"], "exploration");
+        assert_eq!(r["explores"], "home");
+        let file = dir.path().join("explorations/home-b.json");
+        assert!(file.is_file());
+        assert_eq!(call(h, explore)["ok"], false);
+
+        let project = call(h, json!({ "cmd": "project" }));
+        let screens = project["screens"].as_array().unwrap();
+        assert!(screens.iter().all(|s| s["area"] == "production"));
+        assert_eq!(screens[0]["explorations"], json!(["home-b"]));
+        assert_eq!(project["explorations"][0]["explores"], "home");
+
+        // Raw values are kept there, and still refused in production.
+        let raw = |id: &str| {
+            call(
+                h,
+                json!({ "cmd": "set", "screen": id, "node": "card", "field": "fill", "value": "#f5f6f8" }),
+            )
+        };
+        assert_eq!(raw("home")["ok"], false);
+        assert_eq!(raw("home-b")["ok"], true);
+        // So is text that can't be read.
+        let pale = json!({ "cmd": "set", "screen": "home-b", "node": "title", "field": "style.color", "value": "#dddddd" });
+        assert_eq!(call(h, pale)["ok"], false);
+
+        call(h, json!({ "cmd": "undo" }));
+        call(h, json!({ "cmd": "undo" }));
+        assert!(!file.exists());
+
+        // An idea with no production screen has no final version.
+        let r = call(
+            h,
+            json!({ "cmd": "new_screen", "area": "exploration", "id": "idea", "name": "Idea" }),
+        );
+        assert_eq!(r["ok"], true, "{r}");
+        assert!(r.as_object().unwrap().contains_key("explores") && r["explores"].is_null());
+        for bad in [
+            json!({ "area": "draft" }),
+            json!({ "from": "home", "template": "form" }),
+            json!({ "from": "gone" }),
+        ] {
+            let mut request = json!({ "cmd": "new_screen", "id": "x", "name": "X" });
+            let fields = bad.as_object().unwrap().clone();
+            request.as_object_mut().unwrap().extend(fields);
+            assert_eq!(call(h, request)["ok"], false, "{bad}");
+        }
+        unsafe { screens_close(h) };
+    }
+
+    #[test]
+    fn an_exploration_written_outside_the_app_can_be_undone() {
+        use serde_json::json;
+        let dir = starter_copy();
+        let h = open(dir.path());
+        let mut doc: serde_json::Value = serde_json::from_slice(
+            &std::fs::read(dir.path().join("screens/settings.json")).unwrap(),
+        )
+        .unwrap();
+        doc["id"] = json!("settings-b");
+        doc["explores"] = json!("settings");
+        std::fs::create_dir(dir.path().join("explorations")).unwrap();
+        let file = dir.path().join("explorations/settings-b.json");
+        std::fs::write(&file, doc.to_string()).unwrap();
+        call(h, json!({ "cmd": "reload_if_changed" }));
+        let r = call(h, json!({ "cmd": "screen", "screen": "settings-b" }));
+        assert_eq!(r["explores"], "settings", "{r}");
+        call(h, json!({ "cmd": "undo" }));
+        assert!(!file.exists());
+        unsafe { screens_close(h) };
+    }
+
+    #[test]
     fn outside_changes_between_polls_are_their_own_undo_step() {
         let dir = starter_copy();
         let h = open(dir.path());

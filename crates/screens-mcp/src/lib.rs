@@ -24,6 +24,9 @@ Workflow: call screens_project first, then screens_get_screen for the editable d
 When a request points at something without naming it (\"make this bigger\", \"fix the spacing here\", \"this screen\"), \
 call screens_selection first: it returns the screen, breakpoint and selected layers open in the Screens app. \
 Edit at that breakpoint. If the app is not running or nothing is selected, ask which layer or screen is meant.
+A screen with `area` `exploration` is an idea, not the design to use: `explores` names its final, production screen. \
+Generate code from the production screen unless the user names the exploration, and ask when `explores` is null, as there is no final version yet. \
+Edits go to the screen the user means, which for \"this\" is the one open in the app, exploration or not.
 Use design tokens (`{color.text.primary}`, `{space.md}`) for colors, spacing, radii and type, never raw values: \
 the project may reject raw values. Prefer auto layout frames (`layout`) with `width: \"fill\"` children over absolute \
 positions, and reuse components (`type: \"instance\"`) from screens_project instead of redrawing them.
@@ -71,21 +74,21 @@ pub fn tools() -> Vec<Json> {
     vec![
         tool(
             "screens_project",
-            "Overview of the project: the design system's breakpoints and token collections with their modes, the languages it has string files for (`locales`), screens and the breakpoints each one uses, components with their typed props and code bindings (React, SwiftUI...). Start here.",
+            "Overview of the project: the design system's breakpoints and token collections with their modes, the languages it has string files for (`locales`), screens and the breakpoints each one uses, `explorations` (ideas, each with the production screen it `explores`), components with their typed props and code bindings (React, SwiftUI...). Start here.",
             json!({}),
             &[],
             true,
         ),
         tool(
             "screens_selection",
-            "What the designer is looking at in the Screens app right now: the open screen, the breakpoint shown (null for the base design) and the selected layers, each with its absolute frame after auto layout (`rect`, in the default modes: the light, dark or compact the designer views is theirs, not the design's), its parent and its stored JSON at that breakpoint (`node`). Call it first when a request says \"this\", \"here\" or \"the selected...\". Returns `running: false` when no app window has this project open. With several windows open, the one used last is described and the rest are listed in `otherWindows`.",
+            "What the designer is looking at in the Screens app right now: the open screen, the breakpoint shown (null for the base design) and the selected layers, each with its absolute frame after auto layout (`rect`, in the default modes: the light, dark or compact the designer views is theirs, not the design's), its parent and its stored JSON at that breakpoint (`node`). `area` and `explores` say whether the open screen is final or an exploration of another. Call it first when a request says \"this\", \"here\" or \"the selected...\". Returns `running: false` when no app window has this project open. With several windows open, the one used last is described and the rest are listed in `otherWindows`.",
             json!({}),
             &[],
             true,
         ),
         tool(
             "screens_get_screen",
-            "The editable JSON document of a screen, exactly as stored (base design plus `breakpoints` overrides), plus its current diagnostics. Edit with the other tools, or send a full revised document to screens_write_screen. On a large screen, read part of it: `depth` 2 first for an overview, then `node` for the layer you need. A partial document is marked `partial`, has only the overrides of the layers it shows, and cannot be written back.",
+            "The editable JSON document of a screen, exactly as stored (base design plus `breakpoints` overrides), plus its current diagnostics and its `area`: in an `exploration`, `explores` is the final screen; a `production` screen is final and lists its `explorations`. Edit with the other tools, or send a full revised document to screens_write_screen. On a large screen, read part of it: `depth` 2 first for an overview, then `node` for the layer you need. A partial document is marked `partial`, has only the overrides of the layers it shows, and cannot be written back.",
             json!({ "screen": screen, "node": part, "depth": depth }),
             &["screen"],
             true,
@@ -361,10 +364,12 @@ pub fn tools() -> Vec<Json> {
         ),
         tool(
             "screens_new_screen",
-            "Create a screen from a template (default `blank`, one auto layout column), at the template's size or the width and height given. Layers sized to the template's full width or height are resized to match.",
+            "Create a screen from a template (default `blank`, one auto layout column) or as a copy of another (`from`), at that one's size or the width and height given. To try ideas or offer options, use `area` `exploration`: production stays as it is and raw values are warnings. Layers sized to the template's full width or height are resized to match.",
             json!({
                 "id": { "type": "string", "description": "File name and id: letters, digits, `-` and `_`" },
                 "name": { "type": "string" },
+                "area": { "type": "string", "enum": ["production", "exploration"], "description": "Default `production`. An `exploration` made `from` a screen records it as the final version, in `explores`." },
+                "from": { "type": "string", "description": "Screen id to copy, instead of a template. Its comments and code link are left out." },
                 "template": { "type": "string", "description": "Template id from screens_templates" },
                 "width": { "type": "number", "exclusiveMinimum": 0 },
                 "height": { "type": "number", "exclusiveMinimum": 0 },
@@ -382,7 +387,7 @@ pub fn tools() -> Vec<Json> {
         ),
         tool(
             "screens_write_screen",
-            "Create a new screen or replace one, from a full screen document (format, id, name, width, height, fill, children).",
+            "Create a new production screen, or replace a screen or exploration, from a full screen document (format, id, name, width, height, fill, children).",
             json!({ "document": { "type": "object" }, "force": force }),
             &["document"],
             false,
