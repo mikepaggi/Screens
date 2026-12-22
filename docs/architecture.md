@@ -100,9 +100,10 @@ families are missing (`TextMeasurer::has_font`). A session lists the files again
 when it checks for outside changes.
 
 `export` renders a whole project for review and handoff (`screens export`, the
-MCP `screens_export` tool): each screen and breakpoint as PNG, an `index.json`,
-and optionally accessibility review copies drawn with the core's
-`display::a11y_annotations` overlay plus Markdown reading-order notes.
+MCP `screens_export` tool): each screen and breakpoint as PNG, in chosen
+token modes or every mode, an `index.json`, and optionally accessibility review
+copies drawn with the core's `display::a11y_annotations` overlay plus Markdown
+reading-order notes.
 
 The first build downloads a prebuilt Skia through the `skia-safe` crate.
 

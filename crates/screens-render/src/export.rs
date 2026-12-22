@@ -1,5 +1,6 @@
 //! Screenshots of a whole project for review and handoff: every screen at its
-//! base design and each breakpoint it defines, optionally with an
+//! base design and each breakpoint it defines, optionally in chosen token modes
+//! or in every mode, and optionally with an
 //! accessibility-annotated copy and reading-order notes, plus an `index.json`
 //! that lists what was written. The CLI's `screens export` and the MCP
 //! `screens_export` tool both use this.
@@ -9,9 +10,12 @@ use screens_core::a11y::{A11yEntry, accessibility_tree, check_screen_in};
 use screens_core::breakpoints::system_breakpoints;
 use screens_core::diagnostic::Diagnostic;
 use screens_core::display::{a11y_annotations, display_list};
+use screens_core::model::Modes;
+use screens_core::modes::ModeSystem;
 use screens_core::project::Project;
-use screens_core::resolve::resolve_screen_at;
+use screens_core::resolve::resolve_screen_in;
 use serde::Serialize;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 /// Name of the file listing every exported image.
@@ -28,6 +32,13 @@ pub struct ExportOptions {
     pub scale: f32,
     /// Also export each breakpoint a screen defines, not just its base design.
     pub breakpoints: bool,
+    /// Token modes to show every image in, by collection, in place of the
+    /// ones the screens use.
+    pub modes: Modes,
+    /// Also export each layout in every other mode of the collections `modes`
+    /// leaves out, one collection at a time. The number of images grows with
+    /// the number of modes, where every combination would multiply.
+    pub all_modes: bool,
     /// Also write `<name>.a11y.png` (reading-order outlines and badges) and
     /// `<name>.a11y.md` (what a screen reader announces, and the issues).
     pub a11y: bool,
@@ -40,6 +51,8 @@ impl Default for ExportOptions {
             screens: Vec::new(),
             scale: 2.0,
             breakpoints: true,
+            modes: Modes::new(),
+            all_modes: false,
             a11y: false,
         }
     }
@@ -49,6 +62,9 @@ impl Default for ExportOptions {
 pub enum ExportError {
     #[error("screen `{0}` does not exist")]
     NoScreen(String),
+    /// A collection or mode the design system does not have.
+    #[error("{0}")]
+    Mode(String),
     #[error("{0}")]
     Breakpoint(#[from] screens_core::breakpoints::BreakpointError),
     #[error(transparent)]
@@ -69,6 +85,10 @@ pub struct ExportedImage {
     /// `None` for the base design.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub breakpoint: Option<String>,
+    /// The mode of every collection, for layers that do not set one. Only in
+    /// exports that ask for modes.
+    #[serde(skip_serializing_if = "Modes::is_empty")]
+    pub modes: Modes,
     /// Size in points; the image is this times the scale in pixels.
     pub width: f64,
     pub height: f64,
@@ -116,6 +136,11 @@ pub fn export(
         }
         opts.screens.clone()
     };
+    let chosen = project
+        .modes
+        .named(&opts.modes)
+        .map_err(ExportError::Mode)?;
+    let labels = mode_labels(&project.modes);
     let io = |path: &Path| {
         let path = path.to_path_buf();
         move |source| ExportError::Io { path, source }
@@ -140,52 +165,75 @@ pub fn export(
             );
         }
         for bp in layouts {
-            let (resolved, diagnostics) =
-                resolve_screen_at(project, id, bp.as_deref(), &*renderer)?;
-            let stem = match &bp {
-                Some(bp) => format!("{id}@{bp}"),
-                None => id.clone(),
-            };
-            let mut list = display_list(&resolved);
-            let image = format!("{stem}.png");
-            let path = opts.dir.join(&image);
-            let png = renderer.render_png(&list, &render_opts)?;
-            std::fs::write(&path, png).map_err(io(&path))?;
-            let a11y = if opts.a11y {
-                let order = accessibility_tree(&resolved);
-                let issues = check_screen_in(project, &resolved);
-                list.ops.extend(a11y_annotations(&resolved, &order));
-                let a11y_image = format!("{stem}.a11y.png");
-                let path = opts.dir.join(&a11y_image);
+            let first = resolve_screen_in(project, id, bp.as_deref(), &chosen, &*renderer)?;
+            let mut shown = vec![(chosen.clone(), first)];
+            if opts.all_modes {
+                // The modes in use here are in the first image already.
+                let used = shown[0].1.0.modes.clone();
+                for (c, mode) in project.modes.variations() {
+                    if chosen.contains_key(&c.name) || used[&c.name] == mode {
+                        continue;
+                    }
+                    let mut modes = chosen.clone();
+                    modes.insert(c.name.clone(), mode.to_owned());
+                    let other = resolve_screen_in(project, id, bp.as_deref(), &modes, &*renderer)?;
+                    shown.push((modes, other));
+                }
+            }
+            for (modes, (resolved, diagnostics)) in shown {
+                let mut stem = id.clone();
+                let mut title = resolved.name.clone();
+                if let Some(bp) = &bp {
+                    stem.push_str(&format!("@{bp}"));
+                    title.push_str(&format!(" at {bp}"));
+                }
+                for (collection, mode) in &modes {
+                    let label = &labels[&(collection.as_str(), mode.as_str())];
+                    stem.push_str(&format!(".{label}"));
+                    title.push_str(&format!(", {collection} {mode}"));
+                }
+                let mut list = display_list(&resolved);
+                let image = format!("{stem}.png");
+                let path = opts.dir.join(&image);
                 let png = renderer.render_png(&list, &render_opts)?;
                 std::fs::write(&path, png).map_err(io(&path))?;
-                let notes = format!("{stem}.a11y.md");
-                let path = opts.dir.join(&notes);
-                let title = match &bp {
-                    Some(bp) => format!("{} at {bp}", resolved.name),
-                    None => resolved.name.clone(),
+                let a11y = if opts.a11y {
+                    let order = accessibility_tree(&resolved);
+                    let issues = check_screen_in(project, &resolved);
+                    list.ops.extend(a11y_annotations(&resolved, &order));
+                    let a11y_image = format!("{stem}.a11y.png");
+                    let path = opts.dir.join(&a11y_image);
+                    let png = renderer.render_png(&list, &render_opts)?;
+                    std::fs::write(&path, png).map_err(io(&path))?;
+                    let notes = format!("{stem}.a11y.md");
+                    let path = opts.dir.join(&notes);
+                    let md = a11y_notes(&title, &image, &a11y_image, &order, &issues);
+                    std::fs::write(&path, md).map_err(io(&path))?;
+                    Some(ExportedA11y {
+                        image: a11y_image,
+                        notes,
+                        reading_order: order,
+                        issues,
+                    })
+                } else {
+                    None
                 };
-                let md = a11y_notes(&title, &image, &a11y_image, &order, &issues);
-                std::fs::write(&path, md).map_err(io(&path))?;
-                Some(ExportedA11y {
-                    image: a11y_image,
-                    notes,
-                    reading_order: order,
-                    issues,
-                })
-            } else {
-                None
-            };
-            images.push(ExportedImage {
-                screen: id.clone(),
-                name: resolved.name.clone(),
-                breakpoint: bp,
-                width: resolved.width,
-                height: resolved.height,
-                image,
-                a11y,
-                diagnostics,
-            });
+                images.push(ExportedImage {
+                    screen: id.clone(),
+                    name: resolved.name.clone(),
+                    breakpoint: bp.clone(),
+                    modes: if opts.all_modes || !chosen.is_empty() {
+                        resolved.modes.clone()
+                    } else {
+                        Modes::new()
+                    },
+                    width: resolved.width,
+                    height: resolved.height,
+                    image,
+                    a11y,
+                    diagnostics,
+                });
+            }
         }
     }
     let report = ExportReport {
@@ -197,6 +245,42 @@ pub fn export(
     let json = serde_json::to_string_pretty(&report).expect("the report serializes");
     std::fs::write(&path, json + "\n").map_err(io(&path))?;
     Ok(report)
+}
+
+/// What each mode, by collection, is called in file names: the mode's name, or
+/// `<collection>-<mode>` when that alone could be mistaken for a mode of
+/// another collection or for the accessibility copy. No two are the same, even
+/// where file names ignore case, and none holds a `.` or a character a file
+/// name can't have.
+fn mode_labels(system: &ModeSystem) -> HashMap<(&str, &str), String> {
+    let safe =
+        |name: &str| name.replace(|c: char| c.is_control() || r#"./\:*?"<>|"#.contains(c), "-");
+    let all: Vec<(&str, &str)> = system
+        .variations()
+        .into_iter()
+        .map(|(c, mode)| (c.name.as_str(), mode))
+        .collect();
+    let mut uses: HashMap<String, usize> = HashMap::from([("a11y".into(), 1)]);
+    for (_, mode) in &all {
+        *uses.entry(safe(mode).to_lowercase()).or_default() += 1;
+    }
+    // Plain names are kept for the modes that can have them.
+    let mut taken: BTreeSet<String> = uses.keys().cloned().collect();
+    let mut labels = HashMap::new();
+    for (collection, mode) in all {
+        let mut label = safe(mode);
+        if uses[&label.to_lowercase()] > 1 {
+            let full = format!("{}-{label}", safe(collection));
+            label = full.clone();
+            let mut n = 2;
+            while !taken.insert(label.to_lowercase()) {
+                label = format!("{full}-{n}");
+                n += 1;
+            }
+        }
+        labels.insert((collection, mode), label);
+    }
+    labels
 }
 
 /// Markdown for a reviewer: the annotated image, then what a screen reader

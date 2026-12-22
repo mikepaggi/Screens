@@ -16,6 +16,7 @@
 - [MCP reference](mcp.md): connecting agents and each tool.
 - [Decision: agent format](decisions/agent-format.md): why files and replies stay
   JSON, with token counts for the alternatives.
+- [Images for the docs](images/README.md): where the README's pictures come from and how to regenerate them.
 - [Design references](design/): screenshots of the Mac app kept next to the code.
 
 To contribute, start with [CONTRIBUTING.md](../CONTRIBUTING.md).

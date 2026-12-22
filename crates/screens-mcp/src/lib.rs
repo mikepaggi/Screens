@@ -130,12 +130,14 @@ pub fn tools() -> Vec<Json> {
         ),
         tool(
             "screens_export",
-            "Export screenshots for review and handoff: each screen's base design and every breakpoint it defines as PNGs, plus index.json listing them. With `a11y`, also an annotated copy of each image (elements a screen reader announces, outlined and numbered in reading order) and a Markdown note of the reading order and accessibility issues. Returns what was written.",
+            "Export screenshots for review and handoff: each screen's base design and every breakpoint it defines as PNGs, plus index.json listing them. Images show the modes each screen is set to; pass `modes` to choose others, or `allModes` for light, dark and every other mode. With `a11y`, also an annotated copy of each image (elements a screen reader announces, outlined and numbered in reading order) and a Markdown note of the reading order and accessibility issues. Returns what was written.",
             json!({
                 "screens": { "type": "array", "items": { "type": "string" }, "description": "Screen ids to export; default every screen, in screen order" },
                 "dir": { "type": "string", "description": "Folder to write into, relative to the project folder unless absolute. Default `screenshots`" },
                 "scale": { "type": "number", "description": "Pixel density, default 2", "minimum": 0.25, "maximum": 4 },
                 "breakpoints": { "type": "boolean", "description": "Include each breakpoint, not just the base design. Default true" },
+                "modes": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Token modes to show every image in, by collection from screens_project, e.g. {\"color-mode\": \"dark\"}. Replaces the modes the screens use, in the images only; frames that set their own mode keep it" },
+                "allModes": { "type": "boolean", "description": "Also export each layout in every other mode, one collection at a time (not every combination). Collections in `modes` stay in that mode. Default false" },
                 "a11y": { "type": "boolean", "description": "Also write accessibility review images and notes. Default false" }
             }),
             &[],

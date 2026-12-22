@@ -88,7 +88,8 @@ Commands that show a screen or tokens (`screen`, `preview`, `a11y`, `hit`,
 optional `modes`, such as `{"color-mode": "dark"}`, to preview in place of the
 screen's own. The Mac app passes the same to `screens_render_metal`. Nothing
 about a preview is stored; `set_mode` is the edit. `publish_state` ignores
-`modes`: what the designer views is not shared with agents.
+`modes`: what the designer views is not shared with agents. `export` takes
+`modes` for its images, and `allModes` to add every other mode.
 
 ## The write guard
 

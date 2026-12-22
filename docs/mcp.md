@@ -48,7 +48,7 @@ Agents that cannot use MCP can call the same operations through the CLI with
 | `screens_validate` | none | Whole-project check: format, tokens, components, code links, accessibility. |
 | `screens_a11y` | `screen`, `breakpoint`?, `modes`? | What VoiceOver announces, in order, and accessibility problems. |
 | `screens_render` | `screen`, `breakpoint`?, `modes`?, `scale`? (0.25 to 3, default 1) | The screen as a PNG image. |
-| `screens_export` | `screens`?, `dir`?, `scale`? (default 2), `breakpoints`? (default true), `a11y`? | Write PNGs of each screen and its breakpoints, plus `index.json`, into `dir` (default `screenshots` in the project). With `a11y`, also reading-order annotated images and Markdown notes. Same as `screens export`. |
+| `screens_export` | `screens`?, `dir`?, `scale`? (default 2), `breakpoints`? (default true), `modes`?, `allModes`? (default false), `a11y`? | Write PNGs of each screen and its breakpoints, plus `index.json`, into `dir` (default `screenshots` in the project). `modes` shows every image in those modes; `allModes` adds an image for each other mode, one collection at a time. With `a11y`, also reading-order annotated images and Markdown notes. Same as [`screens export`](cli.md#export-screen--o-dir---scale-n---base-only--m-collectionmode---all-modes---a11y), which has the file names. |
 | `screens_set` | `screen`, `node`, `field`, `value`, `breakpoint`?, `force`? | Set one node field (`text`, `fill`, `layout.gap`, `layout.wrap`, `a11y.label`...). `null` removes it. With `breakpoint`, `childOrder` takes a frame's child ids in the order to use there. |
 | `screens_set_mode` | `screen`, `collection`, `mode`, `node`?, `breakpoint`?, `force`? | Save the mode a screen uses, or a frame or instance (`node`) and everything in it. `mode: null` inherits again. |
 | `screens_move` | `screen`, `node`, `dx`, `dy`, `breakpoint`?, `force`? | Move a node by dx/dy (not for nodes placed by auto layout). |
@@ -90,7 +90,7 @@ breakpoint up; adding a node at a breakpoint shows it only from there, and
 removing one hides it. See [Breakpoints](../spec/format-v0.md#breakpoints).
 
 `modes`, such as `{"color-mode": "dark"}`, previews token modes in one reply
-and changes no file. `screens_set_mode` is the edit that makes a design use a
+(or one export) and changes no design file. `screens_set_mode` is the edit that makes a design use a
 mode. Diagnostics that only show up in some modes carry them as `modes`. See
 [Collections and modes](../spec/format-v0.md#collections-and-modes).
 

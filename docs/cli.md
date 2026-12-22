@@ -61,12 +61,12 @@ before the extension (`home@md.dark.png`). `--scale` defaults to `2`.
 
 `-m` (`--mode`) shows the screen in a token mode, such as `-m color-mode=dark`,
 in place of the one it is set to. Repeat it for more collections. It changes no
-file, and works the same on `inspect`, `a11y` and `tokens list`. Frames that
+file, and works the same on `export`, `inspect`, `a11y` and `tokens list`. Frames that
 set a mode themselves keep it. To save a mode, use [`set-mode`](#set-mode-screen-collection-mode---node-id--b-breakpoint---force).
 
 JSON: `{"written": "<file>", "diagnostics": [...]}`.
 
-### `export [<screen>...] [-o <dir>] [--scale <n>] [--base-only] [--a11y]`
+### `export [<screen>...] [-o <dir>] [--scale <n>] [--base-only] [-m <collection>=<mode>] [--all-modes] [--a11y]`
 
 Exports screenshots for review and handoff: every screen (or the ones named,
 in that order) at its base design and at each breakpoint it defines, narrowest
@@ -75,15 +75,41 @@ first. Files are `<screen>.png` and `<screen>@<breakpoint>.png` in `<dir>`
 screen, breakpoint and size in points. `--scale` defaults to `2`;
 `--base-only` skips breakpoints.
 
+Images show the modes each screen is set to. Two options change that, and can
+be used together:
+
+- `-m` (`--mode`) shows every image in a token mode, as on `render`. The mode
+  goes in the file name: `home@md.dark.png`.
+- `--all-modes` adds an image of each layout for every other mode, **one
+  collection at a time**, with the other collections as they were. With color
+  mode (light, dark) and density (comfortable, compact), that is `home.png`,
+  `home.dark.png` and `home.compact.png`. `home.png` is already light and
+  comfortable, so those get no file of their own; for a screen set to dark,
+  the second would be `home.light.png`.
+
+Each layout therefore takes one image, plus one less than the number of modes
+in each collection, where every combination would multiply. A collection given
+with `-m` stays in that mode, so `-m color-mode=dark --all-modes` writes
+`home.dark.png` and `home.dark.compact.png`. The collection picked by width is
+not varied; its modes show at the breakpoints. Frames that set a mode
+themselves keep it.
+
+A mode name that two collections share, or `a11y`, gets its collection in
+front: `home.contrast-high.png`. Characters that would confuse a file name,
+such as `.` and `/`, become `-`. Use `modes` in `index.json`, not the file
+name, to tell what an image shows.
+
 `--a11y` adds an accessibility review copy of each layout:
 
 - `<name>.a11y.png`: the screen with every element a screen reader announces
   outlined and numbered in reading order (1 is read first).
 - `<name>.a11y.md`: the annotated image, a table of what is announced at each
-  number (role, name, hint, layer), and the screen's accessibility issues.
+  number (role, name, hint, layer), and the screen's accessibility issues, such
+  as contrast, in the modes shown.
 
 JSON: the contents of `index.json`, `{"dir": ..., "scale": ..., "images": [...]}`.
-Each image has `screen`, `name`, `breakpoint`?, `width`, `height`, `image`,
+Each image has `screen`, `name`, `breakpoint`?, `modes`? (the mode of every
+collection, with `-m` or `--all-modes`), `width`, `height`, `image`,
 `diagnostics`?, and with `--a11y`, `a11y: {image, notes, readingOrder, issues}`.
 
 ### `inspect <screen> [-b <breakpoint>] [-m <collection>=<mode>]`

@@ -12,6 +12,8 @@
   <a href="docs/building.md"><img src="https://img.shields.io/badge/macOS-26%2B-blue" alt="Mac app needs macOS 26 or newer"></a>
 </p>
 
+![The Screens app in dark mode with the starter project open: screens and layers on the left, a Welcome back sign-in screen on the canvas, and design settings on the right.](docs/images/app.png)
+
 Screens is for designers and developers who want designs to live next to the
 code. You draw on a Mac canvas, agents work through a command line tool or an
 MCP server, and both follow the same design system and accessibility rules.
@@ -79,6 +81,28 @@ Then ask for a change, such as "add a sign out button to the home screen". The
   announce, in order.
 - **Vectors:** a pen, a pencil and shape operations, with SVG import and export.
 - **Comments:** leave notes on the canvas, and copy them as a request for an agent.
+
+The starter project's home screen, exported with `screens export --a11y`:
+
+| Phone | Desktop | Accessibility review |
+| --- | --- | --- |
+| <img src="docs/images/home.png" width="200" alt="Home at phone width: a logo, the heading Welcome back, a card about shared libraries, and Sign in above Create account at the bottom."> | <img src="docs/images/home-lg.png" width="400" alt="The same screen at the lg breakpoint: the content is a centered column, with Sign in and Create account side by side."> | <img src="docs/images/home-a11y.png" width="200" alt="Home at phone width with seven elements outlined and numbered in the order a screen reader announces them, from the heading to Create account."> |
+
+Changes read clearly in git. Here someone shortened the home screen's intro and
+gave its card more padding (indentation trimmed):
+
+```diff
+@@ -79,3 +79,3 @@
+ "width": "fill",
+-"text": "Sign in to pick up where you left off.",
++"text": "Sign in to keep designing.",
+ "style": {
+@@ -95,3 +95,3 @@
+   "gap": "{space.sm}",
+-  "padding": "{space.md}"
++  "padding": "{space.lg}"
+ },
+```
 
 ## Questions
 
