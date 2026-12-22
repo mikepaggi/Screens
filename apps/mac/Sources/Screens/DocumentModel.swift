@@ -28,7 +28,10 @@ enum InspectorTab: String, CaseIterable, Identifiable {
 final class DocumentModel: ObservableObject {
     @Published private(set) var core: Core?
     @Published private(set) var project: ProjectInfo? {
-        didSet { showViewModes(reloading: reply != nil) }
+        didSet {
+            showViewModes(reloading: reply != nil)
+            showViewLocale(reloading: reply != nil)
+        }
     }
     @Published var screenID: String? {
         didSet {
@@ -107,6 +110,11 @@ final class DocumentModel: ObservableObject {
     /// What the Design tab picks for each collection: a mode, or "system"
     /// for the Mac's appearance. Kept in the app for this project.
     @Published var viewChoices: [String: String] = [:]
+    /// The language the canvas shows, or nil for the source. Like `viewModes`,
+    /// only a way of looking: no file has it, and agents don't see it.
+    @Published var viewLocale: String?
+    /// The language picked for this project, which may since be gone from it.
+    @Published var localeChoice: String?
     /// The project folder, which the app keeps view choices under.
     var viewModesKey: String?
     private var appearanceWatch: NSKeyValueObservation?
@@ -338,6 +346,7 @@ final class DocumentModel: ObservableObject {
         request["screen"] = screenID
         if let breakpoint { request["breakpoint"] = breakpoint }
         if !viewModes.isEmpty { request["modes"] = viewModes }
+        if let viewLocale { request["locale"] = viewLocale }
         return request
     }
 
@@ -371,6 +380,7 @@ final class DocumentModel: ObservableObject {
             viewModesKey = url.standardizedFileURL.path
             viewChoices = [:]
             componentID = nil
+            localeChoice = nil
             project = try core.call(["cmd": "project"], as: ProjectInfo.self)
             // "System" follows the Mac into and out of dark mode.
             appearanceWatch = NSApp.observe(\.effectiveAppearance) { [weak self] _, _ in
@@ -388,6 +398,7 @@ final class DocumentModel: ObservableObject {
             NSDocumentController.shared.noteNewRecentDocumentURL(url)
             screenID = project?.screens.first?.id
             loadViewModes()
+            loadViewLocale()
             reload(fit: true)
             refreshGit()
             startWatching()
@@ -415,7 +426,7 @@ final class DocumentModel: ObservableObject {
     }
 
     private func boardRequest(_ request: [String: Any]) -> [String: Any] {
-        ["cmd": "board", "screen": request["screen"] as Any, "modes": viewModes]
+        ["cmd": "board", "screen": request["screen"] as Any, "modes": viewModes, "locale": viewLocale ?? NSNull()]
     }
 
     func loadTokens() {
@@ -782,9 +793,10 @@ final class DocumentModel: ObservableObject {
         guard let core else { return }
         do {
             let reply = try core.call(["cmd": command])
-            reload()
-            // Undo can change the project too, such as the screen order.
+            // Undo can change the project too, such as the screen order or a
+            // language, which the canvas has to know before it asks for it.
             refreshProject()
+            reload()
             // Name an agent's or git's change, so it is clear whose edit went.
             if reply["outside"] as? Bool == true {
                 let files = reply["files"] as? [String] ?? []

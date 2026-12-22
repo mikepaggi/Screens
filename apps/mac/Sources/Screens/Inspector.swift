@@ -52,6 +52,10 @@ struct Inspector: View {
                     Text("\(i + 1).").monospacedDigit().foregroundStyle(.secondary)
                     Text(e.name.isEmpty ? "(no name)" : e.name)
                     Spacer()
+                    // Text with no translation, read in another language.
+                    if let lang = e.lang, lang != model.viewLocale {
+                        Text(languageName(lang)).font(.caption).foregroundStyle(.secondary)
+                    }
                     Text(e.level.map { "\(e.role) \($0)" } ?? e.role).font(.caption).foregroundStyle(.secondary)
                 }
                 .accessibilityElement(children: .combine)

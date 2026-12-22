@@ -60,6 +60,17 @@ extension UITests {
         check("the canvas behind it can’t be reached", window?.all.contains { $0.name == "Canvas" } == false)
         await screenshots("component")
 
+        group("Component: in another language")
+        let picture = { self.view?.all.first { $0.role == "Image" && $0.name == "Picture of Button" }?.frame.width ?? 0 }
+        let width = picture()
+        model.setViewLocale(testLocale)
+        await wait("a longer label") { picture() > width }
+        check("the picture follows the language", picture() > width, "\(width) then \(picture())")
+        check("the window says which", NSApp.mainWindow?.subtitle ?? "", is: "Button, Test Language")
+        await screenshot("component-language")
+        model.setViewLocale(nil)
+        await wait("the source again") { picture() == width }
+
         group("Component: keyboard")
         check("Tab reaches the list", await tab(to: "Uses of Button"))
         await press(.down)

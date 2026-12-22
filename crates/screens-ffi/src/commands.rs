@@ -6,6 +6,7 @@ use crate::outside::Outside;
 use screens_core::Diagnostic;
 use screens_core::a11y::{accessibility_tree, check_screen_in};
 use screens_core::breakpoints::{screen_at, system_breakpoints};
+use screens_core::diff::LayerState;
 use screens_core::display::display_list;
 use screens_core::edit;
 use screens_core::git::{
@@ -23,6 +24,7 @@ use screens_core::validate::{validate_project_with, validate_screen_with};
 use screens_render::export::{ExportOptions, export};
 use screens_render::{RenderOptions, Renderer, SkiaRasterRenderer};
 use serde_json::{Value as Json, json};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
@@ -1107,7 +1109,7 @@ impl Session {
                     "darkIsOwn": bg.background_dark.is_some(),
                 });
                 Ok(
-                    json!({ "name": p.manifest.name, "root": p.root, "breakpoints": system, "collections": p.modes.collections, "resolver": p.modes.file, "locales": p.strings.locales(), "screens": screens, "components": components, "canvas": canvas, "strictTokens": p.manifest.rules.strict_tokens }),
+                    json!({ "name": p.manifest.name, "root": p.root, "breakpoints": system, "collections": p.modes.collections, "resolver": p.modes.file, "locales": p.strings.locales(), "sourceLocale": p.strings.source_locale, "screens": screens, "components": components, "canvas": canvas, "strictTokens": p.manifest.rules.strict_tokens }),
                 )
             }
             // Everything the canvas needs to show one screen.
@@ -1821,8 +1823,23 @@ impl Session {
             }
             // The layers of one screen to point out, as it is shown.
             "outside_layers" => {
-                let (screen, modes) = (s("screen")?, modes?);
-                let layers = self.outside_group(req)?.marks(screen, bp, &modes);
+                let (screen, modes, locale) = (s("screen")?, modes?, locale?);
+                let mut layers = self.outside_group(req)?.marks(screen, bp, &modes);
+                // They were found in the source language. In another, layers
+                // can be somewhere else.
+                if locale.is_some() {
+                    let (shown, _) = self.resolve(screen, bp, &modes, locale.as_deref())?;
+                    let rects: HashMap<_, _> = shown
+                        .walk()
+                        .into_iter()
+                        .map(|(n, _)| (n.id.as_str(), n.rect))
+                        .collect();
+                    for layer in layers.iter_mut().filter(|l| l.state != LayerState::Removed) {
+                        if let Some(rect) = rects.get(layer.id.as_str()) {
+                            layer.rect = *rect;
+                        }
+                    }
+                }
                 Ok(json!({ "layers": layers }))
             }
             // The person has seen the group, so the next outside change

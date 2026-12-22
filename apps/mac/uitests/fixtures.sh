@@ -37,6 +37,18 @@ make_conflict() {
     git -C "$work/$1/theirs" push --quiet
 }
 
+# A title that is a string, in English, German and Arabic.
+make_languages() {
+    make_project "$1"
+    mine=$work/$1/mine
+    edit "$mine/screens/home.json" "Welcome back" "{strings.welcome}"
+    mkdir "$mine/strings"
+    echo '{ "@@locale": "en", "welcome": "Welcome back" }' >"$mine/strings/en.arb"
+    echo '{ "@@locale": "de", "welcome": "Willkommen zurück" }' >"$mine/strings/de.arb"
+    echo '{ "@@locale": "ar", "welcome": "مرحبا" }' >"$mine/strings/ar.arb"
+    commit "$mine" "Languages"
+}
+
 # A project on a branch with no pull request, and two open ones: #7 from
 # someone else, and #8, the person's own draft.
 make_pulls() {

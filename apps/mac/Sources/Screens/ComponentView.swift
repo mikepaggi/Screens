@@ -236,7 +236,7 @@ struct ComponentView: View {
 
     /// What the picture depends on.
     private struct RenderKey: Equatable {
-        let item: Item?, modes: [String: String], scale: CGFloat, revision: Int
+        let item: Item?, modes: [String: String], locale: String?, scale: CGFloat, revision: Int
     }
 
     private var previewPane: some View {
@@ -264,7 +264,7 @@ struct ComponentView: View {
                 // Always there, as a task on an empty view never runs.
                 Color.clear
                     .overlay { picture(scale: scale) }
-                    .task(id: RenderKey(item: picked, modes: model.viewModes, scale: scale * displayScale, revision: model.revision)) {
+                    .task(id: RenderKey(item: picked, modes: model.viewModes, locale: model.viewLocale, scale: scale * displayScale, revision: model.revision)) {
                         // Waits out a resize or a run of arrow keys.
                         if preview != nil { try? await Task.sleep(for: .milliseconds(60)) }
                         if !Task.isCancelled { draw(scale: scale * displayScale) }
@@ -334,6 +334,7 @@ struct ComponentView: View {
 
     private func request(_ item: Item, scale: CGFloat) -> [String: Any] {
         var request: [String: Any] = ["cmd": "component_preview", "component": component.id, "scale": scale, "modes": model.viewModes]
+        if let locale = model.viewLocale { request["locale"] = locale }
         if let (place, use) = find(item) {
             request["in"] = place.kind.rawValue
             request["id"] = place.placeID

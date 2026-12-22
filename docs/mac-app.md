@@ -49,7 +49,8 @@ follows Reduce Transparency, Increase Contrast and Reduce Motion.
   or Open goes to its screen with the layer selected, at a breakpoint that
   shows it. A template's uses can be seen but not opened. Escape, Back or the Layers tab
   returns to the screen you were on. VoiceOver says how many places use the
-  component, and reads each use with its screen.
+  component, and reads each use with its screen. Pictures follow the modes and
+  language in view.
 - Breakpoints: the bar floating over the top of the canvas switches between a screen's base
   design and the breakpoints from the design system's tokens, and adds or
   removes them. Edits at a breakpoint apply from that width up; Delete there
@@ -74,6 +75,15 @@ follows Reduce Transparency, Increase Contrast and Reduce Motion.
   own. Modes in the inspector sets the one a frame or instance always uses, and
   saves it. Problems that only show up in one
   mode are listed with its name.
+- Languages: Language, under View on the Design tab with nothing selected and in
+  the View menu, shows every screen in one of the project's
+  [languages](../spec/format-v0.md#strings-stringslanguagearb). Text sizes and
+  auto layout follow, the window's title says which language it is, and exported
+  pictures have it in their name. Like token modes, the app keeps the choice and
+  no file has it. Text with no translation stays in the source language, and the
+  Accessibility tab and VoiceOver say so. Test Language needs no translations:
+  it is your own text, longer and with accents, to show what translation would
+  break. Right-to-left languages are listed but can't be chosen yet.
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="images/app-inspector-dark.webp">
     <img src="images/app-inspector-light.webp" alt="The What’s new card selected on the canvas, with handles for its padding and gap. The inspector’s Design tab shows its size, a fill and corner radius set to design tokens, its modes, and its auto layout.">
