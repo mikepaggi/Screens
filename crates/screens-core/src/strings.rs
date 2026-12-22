@@ -7,6 +7,7 @@
 
 use crate::diagnostic::Diagnostic;
 use crate::project::{MANIFEST_FILE, rel, to_canonical_json};
+use serde::Serialize;
 use serde_json::{Map, Value};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
@@ -18,6 +19,10 @@ pub const STRINGS_DIR: &str = "strings";
 pub const STRINGS_SUFFIX: &str = ".arb";
 /// The source language when `sourceLocale` in `screens.json` is not set.
 pub const DEFAULT_LOCALE: &str = "en";
+
+/// A test language made from the source text, never saved. The name is the one
+/// Android uses.
+pub const PSEUDO_LOCALE: &str = "en-XA";
 
 const REF: &str = "{strings.";
 /// How many ids a message names before it only counts them.
@@ -32,6 +37,28 @@ pub struct StringFile {
     pub texts: BTreeMap<String, String>,
     /// The attributes of each string, such as `description`, from its `@` key.
     pub attributes: BTreeMap<String, Map<String, Value>>,
+}
+
+/// A language a project has a string file for.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Locale {
+    /// Its language tag, such as `pt-BR`.
+    pub locale: String,
+    /// The language the design is written in.
+    pub source: bool,
+    pub right_to_left: bool,
+}
+
+/// A text with its references to strings replaced.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Filled<'t> {
+    pub text: Cow<'t, str>,
+    /// The ids there is no string for, which stay as they are written.
+    pub unknown: Vec<String>,
+    /// The language of the text when it is not the one asked for, as when it
+    /// has no translation.
+    pub lang: Option<String>,
 }
 
 /// Every string of a project, in every language it has.
@@ -58,19 +85,68 @@ impl Strings {
         self.files.get(&self.source_locale)
     }
 
-    /// Puts the source text in place of each `{strings.id}` in `text`, and
-    /// gives the ids there is no string for, which stay as they are written.
-    pub fn fill<'t>(&self, text: &'t str) -> (Cow<'t, str>, Vec<String>) {
+    /// The languages there are files for, the source first.
+    pub fn locales(&self) -> Vec<Locale> {
+        let mut all: Vec<Locale> = self
+            .files
+            .keys()
+            .map(|l| Locale {
+                locale: l.clone(),
+                source: *l == self.source_locale,
+                right_to_left: is_right_to_left(l),
+            })
+            .collect();
+        all.sort_by_key(|l| !l.source);
+        all
+    }
+
+    /// A language to show a design in, as its file names it. It must be the
+    /// source, one with a file, or [`PSEUDO_LOCALE`].
+    pub fn locale(&self, asked: &str) -> Result<String, String> {
+        let asked = tag(asked.trim());
+        let known = std::iter::once(self.source_locale.as_str())
+            .chain(self.files.keys().map(String::as_str))
+            .chain([PSEUDO_LOCALE]);
+        let found = known.clone().find(|l| l.eq_ignore_ascii_case(&asked));
+        if is_right_to_left(found.unwrap_or(&asked)) {
+            return Err(format!(
+                "`{asked}` is written right to left, which Screens can't show yet"
+            ));
+        }
+        if let Some(found) = found {
+            return Ok(found.to_owned());
+        }
+        let mut names: Vec<&str> = Vec::new();
+        for l in known.filter(|l| !is_right_to_left(l)) {
+            if !names.contains(&l) {
+                names.push(l);
+            }
+        }
+        Err(format!(
+            "there is no {STRINGS_DIR}/{asked}{STRINGS_SUFFIX}; the languages are {}",
+            names.join(", ")
+        ))
+    }
+
+    /// Puts its text in place of each `{strings.id}` in `text`, in `locale`
+    /// or else the source language. A string with no translation shows the
+    /// source text.
+    pub fn fill<'t>(&self, text: &'t str, locale: Option<&str>) -> Filled<'t> {
+        let pseudo = locale == Some(PSEUDO_LOCALE);
         let mut out = String::new();
         let mut unknown = Vec::new();
+        let mut langs = BTreeSet::new();
         let mut rest = text;
         while let Some(at) = rest.find(REF) {
             let (before, found) = rest.split_at(at);
             let Some(end) = found.find('}') else { break };
             let id = &found[REF.len()..end];
             out.push_str(before);
-            match self.source().and_then(|f| f.shown(id)) {
-                Some(shown) => out.push_str(&shown),
+            match self.shown(id, locale) {
+                Some((shown, lang)) => {
+                    out.push_str(&shown);
+                    langs.insert(lang);
+                }
                 None => {
                     unknown.push(id.to_owned());
                     out.push_str(&found[..=end]);
@@ -78,11 +154,57 @@ impl Strings {
             }
             rest = &found[end + 1..];
         }
-        if out.is_empty() && unknown.is_empty() && rest.len() == text.len() {
-            return (Cow::Borrowed(text), unknown);
-        }
         out.push_str(rest);
-        (Cow::Owned(out), unknown)
+        let plain = langs.is_empty() && unknown.is_empty();
+        // Before a project has strings, all its text could be translated.
+        let shown = if plain && pseudo && self.files.is_empty() {
+            langs.insert(PSEUDO_LOCALE);
+            Cow::Owned(pseudo_text(text))
+        } else if plain {
+            Cow::Borrowed(text)
+        } else {
+            Cow::Owned(out)
+        };
+        // Numbers and symbols are in no language.
+        if langs.is_empty() && shown.chars().any(char::is_alphabetic) {
+            langs.insert(self.source_locale.as_str());
+        }
+        let lang = match (locale, langs.first()) {
+            (Some(locale), Some(lang)) if langs.len() == 1 => {
+                let same = *lang == locale
+                    || *lang == self.source_locale && self.is_source_variant(locale);
+                (!same).then(|| (*lang).to_owned())
+            }
+            _ => None,
+        };
+        Filled {
+            text: shown,
+            unknown,
+            lang,
+        }
+    }
+
+    /// A string's text in a language, and the language it is really in.
+    fn shown<'a>(&'a self, id: &str, locale: Option<&'a str>) -> Option<(String, &'a str)> {
+        let source = self.source()?;
+        let text = source.texts.get(id)?;
+        if locale == Some(PSEUDO_LOCALE) {
+            let text = with_examples(text, &[source], id);
+            let text = if is_icu(&text) {
+                text
+            } else {
+                pseudo_text(&text)
+            };
+            return Some((text, PSEUDO_LOCALE));
+        }
+        let translated = locale.and_then(|l| {
+            self.chain(l)
+                .find_map(|(lang, f)| Some((lang, f, f.texts.get(id)?)))
+        });
+        Some(match translated {
+            Some((lang, file, text)) => (with_examples(text, &[file, source], id), lang),
+            None => (with_examples(text, &[source], id), &self.source_locale),
+        })
     }
 
     /// Problems in how the languages fit together: strings with no
@@ -120,10 +242,9 @@ impl Strings {
                 continue;
             }
             // `en-GB` lists only what it changes when the source is `en`.
-            let variant = locale
-                .strip_prefix(&self.source_locale)
-                .is_some_and(|rest| rest.starts_with('-'));
-            let has = |id: &str| variant || self.chain(locale).any(|f| f.texts.contains_key(id));
+            let variant = self.is_source_variant(locale);
+            let has =
+                |id: &str| variant || self.chain(locale).any(|(_, f)| f.texts.contains_key(id));
             let missing = source.texts.keys().filter(|id| !has(id));
             push(
                 &mut diags,
@@ -159,40 +280,109 @@ impl Strings {
         diags
     }
 
-    /// The files a locale's text can come from before the source: its own,
-    /// then those of wider locales, such as `pt` for `pt-BR`.
-    fn chain<'a>(&'a self, locale: &'a str) -> impl Iterator<Item = &'a StringFile> {
+    /// Whether a language is a regional form of the source, as `en-GB` is of
+    /// `en`.
+    fn is_source_variant(&self, locale: &str) -> bool {
+        let rest = locale.strip_prefix(&self.source_locale);
+        locale != PSEUDO_LOCALE && rest.is_some_and(|r| r.starts_with('-'))
+    }
+
+    /// The files a locale's text can come from before the source, with their
+    /// locales: its own, then those of wider ones, such as `pt` for `pt-BR`.
+    fn chain<'a>(&'a self, locale: &'a str) -> impl Iterator<Item = (&'a str, &'a StringFile)> {
         std::iter::successors(Some(locale), |l| Some(l.rsplit_once('-')?.0))
             .filter(|l| *l != self.source_locale)
-            .filter_map(|l| self.files.get(l))
+            .filter_map(|l| Some((l, self.files.get(l)?)))
     }
 }
 
-impl StringFile {
-    /// A string's text as a design shows it: a placeholder such as `{name}`
-    /// is replaced by the `example` its attributes give.
-    fn shown(&self, id: &str) -> Option<String> {
-        let mut text = self.texts.get(id)?.clone();
-        if is_icu(&text) {
-            return Some(text);
-        }
-        let placeholders = self.attributes.get(id).and_then(|a| a.get("placeholders"));
-        let mut out = String::new();
-        // One pass, so an example with braces in it is not read again.
-        while let Some(open) = text.find('{') {
-            let Some(len) = text[open..].find('}') else {
-                break;
-            };
-            let close = open + len;
-            let example = placeholders
-                .and_then(|p| p.get(&text[open + 1..close])?.get("example"))
-                .and_then(Value::as_str);
-            out.push_str(&text[..open]);
-            out.push_str(example.unwrap_or(&text[open..=close]));
-            text.drain(..=close);
-        }
-        out.push_str(&text);
-        Some(out)
+/// A text as a design shows it: a placeholder such as `{name}` is replaced by
+/// the `example` of the first of `files` to give one.
+fn with_examples(text: &str, files: &[&StringFile], id: &str) -> String {
+    if is_icu(text) {
+        return text.to_owned();
+    }
+    let example = |name: &str| {
+        files.iter().find_map(|f| {
+            let placeholders = f.attributes.get(id)?.get("placeholders")?;
+            placeholders.get(name)?.get("example")?.as_str()
+        })
+    };
+    let mut out = String::new();
+    let mut rest = text;
+    // One pass, so an example with braces in it is not read again.
+    while let Some(open) = rest.find('{') {
+        let Some(len) = rest[open..].find('}') else {
+            break;
+        };
+        let close = open + len;
+        out.push_str(&rest[..open]);
+        out.push_str(example(&rest[open + 1..close]).unwrap_or(&rest[open..=close]));
+        rest = &rest[close + 1..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Text as [`PSEUDO_LOCALE`] shows it: accented, in brackets and longer, so a
+/// person can read it and see what a translation would break. Short text grows
+/// most, as it does in translation:
+/// <https://www.w3.org/International/articles/article-text-size>.
+fn pseudo_text(text: &str) -> String {
+    let length = text.trim().chars().count();
+    if length == 0 {
+        return text.to_owned();
+    }
+    let growth = match length {
+        1..=10 => 1.5,
+        11..=20 => 0.9,
+        21..=30 => 0.7,
+        31..=70 => 0.5,
+        _ => 0.3,
+    };
+    let mut out = String::from("[");
+    out.extend(text.chars().map(accented));
+    let words = ["one", "two", "three", "four", "five", "six", "seven"];
+    let mut words = words.iter().cycle();
+    let mut left = (length as f64 * growth).ceil() as usize;
+    while left > 0 {
+        // Whole words, so lines break where a translation's could.
+        let word = words.next().expect("words repeat");
+        out.push(' ');
+        out.push_str(word);
+        left = left.saturating_sub(word.len() + 1);
+    }
+    out.push(']');
+    out
+}
+
+fn accented(c: char) -> char {
+    const PLAIN: &str = "ACDEGHIJKLNORSTUWYZacdeghijklnorstuwyz";
+    const ACCENTED: &str = "ÅÇÐÉĜĤÎĴĶĻÑÖŔŠŢÛŴÝŽåçðéĝĥîĵķļñöŕšţûŵýž";
+    let at = PLAIN.chars().position(|p| p == c);
+    at.and_then(|i| ACCENTED.chars().nth(i)).unwrap_or(c)
+}
+
+/// Whether a language is written right to left, by its script when the tag
+/// has one, such as `az-Arab`.
+pub fn is_right_to_left(locale: &str) -> bool {
+    let is = |part: &str, of: &[&str]| of.iter().any(|o| o.eq_ignore_ascii_case(part));
+    let mut parts = locale.split('-');
+    let language = parts.next().unwrap_or_default();
+    match parts.next().filter(|p| p.len() == 4) {
+        Some(script) => is(
+            script,
+            &[
+                "Arab", "Hebr", "Thaa", "Syrc", "Nkoo", "Adlm", "Rohg", "Aran",
+            ],
+        ),
+        None => is(
+            language,
+            &[
+                "ar", "arc", "ckb", "dv", "fa", "he", "iw", "ji", "nqo", "ps", "sd", "ug", "ur",
+                "yi",
+            ],
+        ),
     }
 }
 

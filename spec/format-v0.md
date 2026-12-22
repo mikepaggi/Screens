@@ -739,7 +739,8 @@ The others hold translations. `source_text` is the text each was made from:
 - **Ids** use letters, digits, `_`, `-` and `.`. Keep to letters, digits and `_`
   for tools that turn ids into code.
 - **The source language** is `en`, or `sourceLocale` in `screens.json`. Its file
-  has every string. Designs show it; showing another language is planned.
+  has every string, and designs show it unless another language is asked for,
+  which never changes a file.
 - **An id with no string** in the source language is the error
   `unknown-string`, and the reference is shown as written.
 - **Placeholders** such as `{name}` show the `example` their `placeholders`
@@ -839,8 +840,8 @@ a screen, or lists one twice).
 
 ## Planned for v0.x
 
-- Showing, rendering and exporting a design in another language, with a
-  pseudo-locale and right-to-left layout. See the
+- Right-to-left layout. Until then, languages such as Arabic and Hebrew can have
+  string files but can't be shown. See the
   [decision](../docs/decisions/translations.md).
 - Min/max sizes and anchoring to the parent's edges.
 - An editor for collections, and for token scopes.

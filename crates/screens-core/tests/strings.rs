@@ -3,8 +3,11 @@
 use screens_core::a11y::accessibility_tree;
 use screens_core::diagnostic::{Diagnostic, has_errors};
 use screens_core::edit::create_component;
+use screens_core::model::Modes;
 use screens_core::project::Project;
-use screens_core::resolve::{ResolvedScreen, resolve_screen};
+use screens_core::resolve::{
+    EstimateMeasurer, ResolvedScreen, resolve_screen, resolve_screen_locale,
+};
 use screens_core::strings::canonical;
 use screens_core::validate::validate_project;
 use serde_json::{Value, json};
@@ -330,4 +333,164 @@ fn canonical_form_sorts_by_id_with_attributes_after() {
     assert_eq!(keys, ["@@locale", "a", "@a", "b", "@z"]);
     assert_eq!(canonical(&again), text);
     assert!(text.ends_with("}\n"));
+}
+
+/// The screen in a language, as front ends ask for it.
+fn home_in(p: &Project, locale: &str) -> ResolvedScreen {
+    let locale = p.strings.locale(locale).unwrap();
+    let modes = Modes::new();
+    resolve_screen_locale(p, "home", None, &modes, Some(&locale), &EstimateMeasurer)
+        .unwrap()
+        .0
+}
+
+fn texts_in(p: &Project, locale: &str) -> Vec<String> {
+    let screen = home_in(p, locale);
+    let texts = screen
+        .walk()
+        .into_iter()
+        .filter_map(|(n, _)| n.text.as_ref());
+    texts.map(|t| t.content.clone()).collect()
+}
+
+#[test]
+fn a_screen_in_another_language_falls_back_to_wider_ones_then_the_source() {
+    let children = json!([
+        text("a", "{strings.a}"),
+        text("b", "{strings.b}"),
+        text("c", "{strings.c}"),
+        text("d", "Plain"),
+        text("e", "42")
+    ]);
+    let files = [
+        ("en.arb", json!({ "a": "A", "b": "B", "c": "C" })),
+        ("pt.arb", json!({ "a": "pt a", "b": "pt b" })),
+        ("pt-BR.arb", json!({ "a": "br a" })),
+    ];
+    let (_dir, p) = project(children, &files);
+    assert_eq!(shown(&p), ["A", "B", "C", "Plain", "42"]);
+    assert_eq!(texts_in(&p, "pt-BR"), ["br a", "pt b", "C", "Plain", "42"]);
+    // Case and `_` don't matter; the file's spelling is used.
+    let screen = home_in(&p, "PT_br");
+    assert_eq!(screen.locale.as_deref(), Some("pt-BR"));
+    let langs: Vec<_> = screen.children.iter().map(|n| n.lang.as_deref()).collect();
+    assert_eq!(langs, [None, Some("pt"), Some("en"), Some("en"), None]);
+    assert_eq!(home(&p).0.locale, None);
+}
+
+#[test]
+fn a_longer_translation_moves_what_is_after_it() {
+    let row = json!([{
+        "id": "row", "type": "frame", "layout": { "direction": "row" },
+        "children": [text("a", "{strings.a}"), text("b", "End")]
+    }]);
+    let files = [
+        ("en.arb", json!({ "a": "Hi" })),
+        ("de.arb", json!({ "a": "Guten Morgen" })),
+    ];
+    let (_dir, p) = project(row, &files);
+    let x = |s: &ResolvedScreen| s.children[0].children[1].rect.x;
+    assert!(x(&home_in(&p, "de")) > x(&home(&p).0));
+}
+
+#[test]
+fn a_screen_reader_is_told_the_language_of_each_name() {
+    let button = |id: &str, children: Value| json!({ "id": id, "type": "frame", "a11y": { "role": "button" }, "children": children });
+    let mut labelled = text("l", "{strings.b}");
+    labelled["a11y"] = json!({ "label": "{strings.a}" });
+    let children = json!([
+        button(
+            "both",
+            json!([text("x", "{strings.a}"), text("y", "{strings.b}")])
+        ),
+        button("source", json!([text("z", "{strings.b}")])),
+        labelled
+    ]);
+    let files = [
+        ("en.arb", json!({ "a": "A", "b": "B" })),
+        ("de.arb", json!({ "a": "Ä" })),
+    ];
+    let (_dir, p) = project(children, &files);
+    let tree = accessibility_tree(&home_in(&p, "de"));
+    let got: Vec<_> = tree
+        .iter()
+        .map(|e| (e.name.as_str(), e.lang.as_deref()))
+        .collect();
+    assert_eq!(
+        got,
+        [("Ä B", Some("de")), ("B", Some("en")), ("Ä", Some("de"))]
+    );
+    assert!(
+        accessibility_tree(&home(&p).0)
+            .iter()
+            .all(|e| e.lang.is_none())
+    );
+}
+
+#[test]
+fn placeholder_examples_come_from_the_translation_or_the_source() {
+    let files = [
+        (
+            "en.arb",
+            json!({ "a": "{n} of {m}", "@a": { "placeholders": { "n": { "example": "1" }, "m": { "example": "2" } } } }),
+        ),
+        (
+            "de.arb",
+            json!({ "a": "{n} von {m}", "@a": { "placeholders": { "m": { "example": "zwei" } } } }),
+        ),
+    ];
+    let (_dir, p) = project(json!([text("t", "{strings.a}")]), &files);
+    assert_eq!(texts_in(&p, "de"), ["1 von zwei"]);
+}
+
+#[test]
+fn the_test_language_is_longer_and_still_readable() {
+    let plural = "{n, plural, other{# items}}";
+    let long = "This sentence is long enough that a translation of it grows less.";
+    let en = json!({ "ok": "OK", "n": plural, "long": long, "empty": "" });
+    let children = json!([
+        text("a", "{strings.ok}"),
+        text("b", "{strings.n}"),
+        text("c", "Plain"),
+        text("d", "{strings.empty}"),
+        text("e", "{strings.long}")
+    ]);
+    let (_dir, p) = project(children, &[("en.arb", en)]);
+    let got = texts_in(&p, "en-xa");
+    assert_eq!(got[..4], ["[ÖĶ one]", plural, "Plain", ""]);
+    let growth = got[4].chars().count() as f64 / long.chars().count() as f64;
+    assert!((1.4..1.7).contains(&growth), "{growth}");
+    // Text left plain is text nobody can translate, and is marked.
+    assert_eq!(home_in(&p, "en-XA").children[2].lang.as_deref(), Some("en"));
+
+    // Before there are strings, everything is changed.
+    let (_dir, p) = project(json!([text("a", "Plain")]), &[]);
+    assert_eq!(texts_in(&p, "en-XA"), ["[Þļåîñ one two]".replace('Þ', "P")]);
+}
+
+#[test]
+fn languages_that_cannot_be_shown_are_refused() {
+    let files = [
+        ("en.arb", json!({})),
+        ("de.arb", json!({})),
+        ("ar.arb", json!({})),
+        ("az-Arab.arb", json!({})),
+        ("uz-Latn.arb", json!({})),
+    ];
+    let (_dir, p) = project(json!([]), &files);
+    let error = |l: &str| p.strings.locale(l).unwrap_err();
+    for l in ["ar", "ar-EG", "he", "az-Arab", "ar-XB"] {
+        assert!(error(l).contains("right to left"), "{l}: {}", error(l));
+    }
+    let message = error("fr");
+    assert!(message.contains("strings/fr.arb"), "{message}");
+    assert!(message.ends_with("are en, de, uz-Latn, en-XA"), "{message}");
+    let all: Vec<_> = p
+        .strings
+        .locales()
+        .into_iter()
+        .map(|l| (l.locale, l.right_to_left))
+        .collect();
+    assert_eq!(all[0], ("en".into(), false));
+    assert!(all.contains(&("ar".into(), true)) && all.contains(&("az-Arab".into(), true)));
 }
