@@ -263,6 +263,56 @@ fn tokens_for_a_field() {
     assert_eq!(r["isError"], true, "{r}");
 }
 
+/// Agents write token references, so a color's other notations are only there
+/// when they ask.
+#[test]
+fn token_replies_are_short_unless_asked() {
+    let (_tmp, dir) = starter();
+    let file = dir.join("tokens/base.tokens.json");
+    let mut doc: Json = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    doc["color"]["vivid"] = json!({ "$value": {
+        "colorSpace": "display-p3", "components": [1.0, 0.0, 0.0]
+    }});
+    std::fs::write(&file, serde_json::to_string_pretty(&doc).unwrap()).unwrap();
+    let mut s = Server::open(&dir).unwrap();
+    let mut tokens = |args: Json| -> Vec<Json> {
+        let r = call(&mut s, "screens_tokens", args);
+        assert_eq!(r["isError"], false, "{r}");
+        r["structuredContent"]["tokens"].as_array().unwrap().clone()
+    };
+    let find = |list: &[Json], path: &str| -> Json {
+        list.iter().find(|t| t["path"] == path).unwrap().clone()
+    };
+
+    let short = tokens(json!({}));
+    assert_eq!(
+        find(&short, "color.accent.default"),
+        json!({
+            "path": "color.accent.default",
+            "type": "color",
+            "value": "#2457f5",
+            "fields": ["fill", "style.color"],
+            "modes": { "color-mode": ["dark"] },
+        })
+    );
+    // An empty list says not to use it directly, so it stays.
+    assert_eq!(find(&short, "color.neutral.200")["fields"], json!([]));
+    // Its hex value is only the nearest one.
+    assert_eq!(find(&short, "color.vivid")["inSrgb"], false);
+
+    let full = tokens(json!({ "details": true }));
+    assert_eq!(full.len(), short.len());
+    let accent = find(&full, "color.accent.default");
+    assert_eq!(accent["scopes"], json!(["fill", "text"]));
+    assert_eq!(accent["color"]["space"], "oklch");
+    assert!(accent["color"]["formats"]["hsl"].is_string());
+
+    let gaps = tokens(json!({ "field": "layout.gap", "details": false }));
+    assert!(gaps.iter().all(|t| t.get("scopes").is_none()));
+    let r = call(&mut s, "screens_tokens", json!({ "details": "yes" }));
+    assert_eq!(r["isError"], true);
+}
+
 #[test]
 fn export_writes_screenshots_inside_the_project() {
     let (_tmp, dir) = starter();
