@@ -383,10 +383,14 @@ impl Ctx<'_> {
 
     fn raw_value(&mut self, node: &str, field: &str, shown: &str) {
         if self.project.manifest.rules.strict_tokens {
-            let d = Diagnostic::error(
-                "raw-value",
-                format!("`{field}` uses raw value {shown}; use a design token"),
-            );
+            let message = format!("`{field}` uses raw value {shown}; use a design token");
+            let d = match Area::of(&self.file) {
+                Some(Area::Exploration) => Diagnostic::warning(
+                    "raw-value",
+                    format!("{message} before this becomes a production screen"),
+                ),
+                _ => Diagnostic::error("raw-value", message),
+            };
             self.push(d, node);
         }
     }

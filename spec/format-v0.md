@@ -28,6 +28,7 @@ my-app.screens/
   tokens/*.resolver.json  DTCG resolver: token collections and their modes (optional, at most one)
   components/*.json       one component per file, named <id>.json
   screens/*.json          one screen per file, named <id>.json
+  explorations/*.json     screens being explored, named <id>.json (optional)
   templates/*.json        screen documents new screens start from, named <id>.json
   strings/*.arb           strings layers refer to, one file per language, named <language>.arb (optional)
   assets/                 images and fonts, referenced by relative path
@@ -60,11 +61,11 @@ export names the family and does not embed the font.
 | `tokens` | string[] | Token files to load, in order, or one [resolver file](#collections-and-modes). Default: the resolver in `tokens/` if there is one, otherwise every `tokens/*.tokens.json` |
 | `codeRoot` | string | App source folder relative to the project, e.g. `".."`. Used to check `code.source` paths; without it they are not checked |
 | `breakpoints` | string | Token group that holds the design system's breakpoints (default `"breakpoint"`) |
-| `screens` | string[] | Screen ids in the order to show them, such as a flow. Screens not listed follow, by file name. Reordering edits this list, never file names |
+| `screens` | string[] | Screen ids in the order to show them, such as a flow. [Explorations](#explorations-explorationsidjson) are not listed. Screens not listed follow, by file name. Reordering edits this list, never file names |
 | `sourceLocale` | string | The language the design is written in, as a language tag such as `de` or `pt-BR` (default `"en"`). See [Strings](#strings-stringslanguagearb) |
 | `canvas.background` | string | Color behind the screens in a design tool in light appearance, as any CSS color, and in dark appearance too unless `backgroundDark` is set. Unset follows each person's app setting; set it to give everyone the same canvas |
 | `canvas.backgroundDark` | string | Canvas color in dark appearance. Unset uses `background` |
-| `rules.strictTokens` | bool | Raw colors and sizes are errors (default `false`) |
+| `rules.strictTokens` | bool | Raw colors and sizes are errors, or warnings in explorations (default `false`) |
 | `rules.contrastLevel` | `"AA"` \| `"AAA"` | WCAG contrast level (default `"AA"`) |
 | `rules.a11ySeverity` | `"error"` \| `"warning"` | Severity of accessibility failures (default `"error"`) |
 | `rules.minTouchTarget` | number | Recommended target size in points (default 44, Apple HIG) |
@@ -377,6 +378,34 @@ is not found. Set them on a screen or frame to have them checked.
 
 `code` links the screen to the route and file that implement it. `modes` sets
 the token modes it uses; see [Setting modes](#setting-modes).
+
+## Explorations: `explorations/<id>.json`
+
+An exploration is a screen document for trying an idea. It has the same fields
+as a screen, and one more:
+
+```json
+{ "format": "screens/0", "id": "checkout-b", "name": "Checkout B", "explores": "checkout", ... }
+```
+
+**The final version of a design is always the one in `screens/`.** `explores` is
+the id of that screen. Without it, the idea is for something new, which has no
+final version yet. The warning `explores` says when it names a screen that is not
+in `screens/`; in a file in `screens/`, having the field is an error.
+
+Ids are unique across both folders. If both have one, the screen in `screens/`
+is used and the other is a `duplicate-id` error. Explorations have no place in
+the screen order.
+
+Explorations are checked like screens, with two exceptions:
+
+- With `rules.strictTokens`, raw values are warnings. A component can't be made
+  from a layer that has them, as components are shared with production screens.
+- An accessibility problem that shows up only in modes the screen is not set to,
+  such as dark, is a warning. One in the modes it is set to, or in every mode, is
+  as severe as in production.
+
+Versions of Screens from before this folder ignore it.
 
 ## Nodes
 
@@ -855,8 +884,9 @@ Other codes: `layout`, `parse`, `format-version`, `file-name`, `duplicate-id`, `
 `missing-field`, `children`, `bad-value`, `bad-field`, `token`, `token-file`,
 `raw-value`, `unknown-component`, `unknown-prop`, `missing-prop`, `bad-prop`,
 `variant`, `component`, `component-depth`, `code-binding`, `code-source`,
-`comment-node`, `screen-order` (a warning: `screens` lists an id that is not
-a screen, or lists one twice).
+`comment-node`, `explores` (in an exploration, a warning: it names a screen that
+is not in production; in a production screen, an error), `screen-order` (a
+warning: `screens` lists an id that is not a production screen, or lists one twice).
 
 ### Text that does not fit
 

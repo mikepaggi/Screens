@@ -23,8 +23,8 @@ commands are in
 
 | Command | Writes | Purpose |
 | --- | --- | --- |
-| `project` | | Name, breakpoints, token collections, screens, components, canvas background |
-| `screen` | | Everything the canvas needs for one screen: resolved tree, document, overrides, reading order, diagnostics, and `textProblems`, the text that doesn't fit in the language and modes shown |
+| `project` | | Name, breakpoints, token collections, screens, `explorations`, components, canvas background |
+| `screen` | | Everything the canvas needs for one screen: resolved tree, document, overrides, reading order, diagnostics, `textProblems`, the text that doesn't fit in the language and modes shown, and its [area](#areas) |
 | `document`, `component`, `tokens`, `breakpoints` | | Stored documents and token values. Each token row lists the `fields` it is meant for and its `scopes`, if its file gives any; `tokens` with `field` returns only the tokens meant for that field |
 | `component_usages` | | Every place that uses a `component`, as `uses`. The same reply as [`screens usages --json`](cli.md#usages-component), which describes it |
 | `component_preview` | | A picture of a `component` with its default props and once for each variant or, with a use's `in`, `id`, `layer` and `through`, of that screen, component or template in the first layout that shows the use. Replies with `png` (base64), `width`, `height`, the `layout` shown, and `marks`: the `rect` of the use, or of each variant with its `label` |
@@ -48,7 +48,7 @@ commands are in
 | `reorder_node` | yes | Move a layer to `index` among its siblings; at a `breakpoint`, stored as its `childOrder`, and a null `index` removes that |
 | `move_into` | yes | Move a layer into another frame (`parent`; null for the top level) at `index` among the layers there, read in the order shown at `breakpoint`. The layer tree is shared, so it moves in every layout; in auto layout it loses `x` and `y`, elsewhere it keeps where it is drawn and a `fill` size becomes fixed. Its own frame: `reorder_node` |
 | `templates` | | Templates for new screens |
-| `new_screen` | yes | A new screen from a template, at a size |
+| `new_screen` | yes | A new screen from a `template`, or a copy of the screen `from`, at a size. `area` is `production` (the default) or `exploration` |
 | `add_breakpoint`, `remove_breakpoint` | yes | Breakpoints on a screen |
 | `comments` | | Open (or all) comments across the project |
 | `add_comment`, `reply_comment`, `resolve_comment`, `remove_comment` | yes | Review comments and their threads on a screen |
@@ -100,6 +100,20 @@ The same commands, except `tokens`, `git_compare` and `git_render`, take an
 optional `locale`, such as `de`, to show another language. `project` lists the
 project's as `locales`, and the design's own as `sourceLocale`. `export` also takes `allLocales`.
 `screens_render_metal` takes it too.
+
+### Areas
+
+Replies about one screen (`screen`, `document`, every edit, the screen in
+`app_state` and each row of `project`) say which version is final:
+
+- `area` is `production` for a screen in `screens/`, which is always the final
+  one, and `exploration` for one in `explorations/`.
+- An exploration has `explores`, the id of its final screen, or null when it has
+  none yet.
+- A production screen that has explorations lists their ids in `explorations`.
+
+`project` lists explorations apart from `screens`, which has only production
+screens, in order.
 
 ## The write guard
 

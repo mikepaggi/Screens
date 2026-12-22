@@ -4,7 +4,7 @@ use screens_core::Project;
 use screens_core::a11y::accessibility_tree;
 use screens_core::breakpoints::{screen_at, system_breakpoints};
 use screens_core::edit;
-use screens_core::model::{NodeType, Severity};
+use screens_core::model::{Area, NodeType, Severity};
 use screens_core::resolve::{EstimateMeasurer, ResolvedNode, ResolvedScreen, resolve_screen_at};
 use screens_core::validate::validate_screen;
 use serde_json::{Value, json};
@@ -430,7 +430,9 @@ fn reordering_at_a_breakpoint_stores_only_what_differs() {
 
     let before = std::fs::read(p.root.join("screens/s.json")).unwrap();
     let again = Project::open(&p.root).unwrap();
-    again.save_screen(&again.screens["s"].doc).unwrap();
+    again
+        .save_screen(&again.screens["s"].doc, Area::Production)
+        .unwrap();
     assert_eq!(
         before,
         std::fs::read(p.root.join("screens/s.json")).unwrap()

@@ -54,7 +54,7 @@ Outside the crates:
 | Module | What it does |
 | --- | --- |
 | `model` | The on-disk document types (manifest, screen, node, component). Field order is the order keys are written. |
-| `project` | Loads a project folder, saves files in canonical form. |
+| `project` | Loads a project folder, saves files in canonical form. `screens` holds production screens and explorations; `Loaded::area` tells them apart by folder. |
 | `tokens` | W3C DTCG tokens: groups, `$type` inheritance, `{alias}` references, and scopes (which fields a token is meant for, from Screens' `$extensions` key). |
 | `modes` | Token collections and modes, read from a DTCG resolver file: merges the token layers of one combination of modes, and checks them. |
 | `strings` | Strings layers refer to, read from one ARB file per language: references, placeholders, the `en-XA` and `ar-XB` test languages, which languages are right to left, checks between languages, canonical form. |
