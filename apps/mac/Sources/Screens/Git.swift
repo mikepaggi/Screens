@@ -776,6 +776,8 @@ struct LineCounts: View {
             if removed > 0 { Text("−\(removed)").font(font).foregroundStyle(Palette.removed) }
         }
         .font(.caption.monospacedDigit().weight(.semibold))
+        // The toolbar can leave its button too little room, which cut "+2" to "…".
+        .fixedSize()
         .accessibilityHidden(true)
     }
 }
