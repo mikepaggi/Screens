@@ -230,6 +230,8 @@ struct CompareBrowser: View {
     var changes: RangeChanges?
     /// Shows a Done button.
     var done: (() -> Void)?
+    /// Whether the layers get the keyboard when a change opens.
+    var takesFocus = true
 
     private enum Mode: String, CaseIterable { case visual = "Design", json = "JSON" }
     @State private var mode = Mode.visual
@@ -280,7 +282,7 @@ struct CompareBrowser: View {
                         ComparePanes(model: model, comparison: comparison, modes: modes, highlights: highlights, selection: $selection, range: range)
                     }
                     Divider()
-                    LayerChangeList(comparison: comparison, selection: $selection)
+                    LayerChangeList(comparison: comparison, selection: $selection, takesFocus: takesFocus)
                         .frame(width: 290)
                 }
             } else {
@@ -311,7 +313,7 @@ struct CompareBrowser: View {
             }
             .labelStyle(.iconOnly)
             .fixedSize()
-            Picker("Change", selection: $path) {
+            Picker("Change to review", selection: $path) {
                 ForEach(items) { Text($0.title).tag($0.path) }
                 // Committed or put back while this is open.
                 if !items.contains(where: { $0.path == path }) {
@@ -320,7 +322,6 @@ struct CompareBrowser: View {
             }
             .labelsHidden()
             .fixedSize()
-            .accessibilityLabel("Change to review")
             if let comparison {
                 Text(summary(comparison))
                     .foregroundStyle(.secondary)
@@ -328,13 +329,12 @@ struct CompareBrowser: View {
             }
             Spacer(minLength: 8)
             if isScreen {
-                Picker("Show", selection: $mode) {
+                Picker("Show changes as", selection: $mode) {
                     ForEach(Mode.allCases, id: \.self) { Text($0.rawValue) }
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
                 .fixedSize()
-                .accessibilityLabel("Show changes as")
             }
             if let done {
                 Button("Done", action: done)
@@ -345,29 +345,50 @@ struct CompareBrowser: View {
 
     /// What the design view shows: which breakpoint, and the outlines.
     private func designBar(_ comparison: Comparison) -> some View {
-        HStack(spacing: 10) {
-            if comparison.layouts.count > 1 {
-                Picker("Breakpoint", selection: $breakpoint) {
-                    ForEach(comparison.layouts, id: \.self) { Text($0.title).tag($0.breakpoint) }
-                }
-                .fixedSize()
+        // Beside the pull request list there isn't room for one row.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) {
+                layoutPickers(comparison)
+                Spacer(minLength: 0)
+                outlineToggle
             }
-            ForEach(model.collections) { c in
-                Picker(c.title, selection: Binding(
-                    get: { modes[c.name] ?? "" }, set: { modes[c.name] = $0.isEmpty ? nil : $0 })) {
-                    Text("As designed").tag("")
-                    ForEach(c.modes, id: \.self) { mode in
-                        let changed = comparison.screen.modes?[c.name]?.contains(mode) == true
-                        Text(changed ? "\(modeTitle(mode)): changed" : modeTitle(mode)).tag(mode)
-                    }
-                }
-                .fixedSize()
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 10) { layoutPickers(comparison) }
+                outlineToggle
             }
-            Spacer(minLength: 0)
-            Toggle("Outline Changes", isOn: $highlights)
-                .help("Outline the layers that are different")
+            VStack(alignment: .leading, spacing: 6) {
+                layoutPickers(comparison)
+                outlineToggle
+            }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .controlSize(.small)
+    }
+
+    private var outlineToggle: some View {
+        Toggle("Outline Changes", isOn: $highlights)
+            .help("Outline the layers that are different")
+    }
+
+    @ViewBuilder
+    private func layoutPickers(_ comparison: Comparison) -> some View {
+        if comparison.layouts.count > 1 {
+            Picker("Breakpoint", selection: $breakpoint) {
+                ForEach(comparison.layouts, id: \.self) { Text($0.title).tag($0.breakpoint) }
+            }
+            .fixedSize()
+        }
+        ForEach(model.collections) { c in
+            Picker(c.title, selection: Binding(
+                get: { modes[c.name] ?? "" }, set: { modes[c.name] = $0.isEmpty ? nil : $0 })) {
+                Text("As designed").tag("")
+                ForEach(c.modes, id: \.self) { mode in
+                    let changed = comparison.screen.modes?[c.name]?.contains(mode) == true
+                    Text(changed ? "\(modeTitle(mode)): changed" : modeTitle(mode)).tag(mode)
+                }
+            }
+            .fixedSize()
+        }
     }
 
     /// "Modified · 2 changed, 1 added", for the breakpoint shown.
@@ -757,6 +778,7 @@ private struct LayerChangeList: View {
     @Binding var selection: String?
     /// The list has the keyboard from the start, so the arrow keys step
     /// through the layers.
+    let takesFocus: Bool
     @FocusState private var focused: Bool
 
     private var groups: [(title: String, layers: [LayerChange])] {
@@ -790,7 +812,7 @@ private struct LayerChangeList: View {
             }
             .listStyle(.inset)
             .focused($focused)
-            .onAppear { focused = true }
+            .onAppear { if takesFocus { focused = true } }
             .accessibilityLabel("Layers that are different")
         }
     }
@@ -843,6 +865,7 @@ private struct LayerChangeRow: View {
         .padding(.vertical, 2)
         .help(layer.id)
         .accessibilityElement(children: .ignore)
+        .accessibilityAddTraits(.isStaticText)
         .accessibilityLabel("\(layer.title), \(layer.state.rawValue)")
         .accessibilityValue(([layer.note].compactMap { $0 } + layer.fields.map(\.spoken)).joined(separator: ". "))
     }
@@ -856,6 +879,9 @@ private struct LayerChangeRow: View {
 struct KeyboardScrolling: ViewModifier {
     var target: CGPoint?
     var targetID: String?
+    /// Takes the keyboard even when everything fits, for a view with nothing
+    /// else to give it to.
+    var always = false
     @State private var position = ScrollPosition()
     @State private var shown = CGRect.zero
     @State private var content = CGSize.zero
@@ -867,7 +893,7 @@ struct KeyboardScrolling: ViewModifier {
             .scrollPosition($position)
             .onScrollGeometryChange(for: CGRect.self, of: \.visibleRect) { shown = $1 }
             .onScrollGeometryChange(for: CGSize.self, of: \.contentSize) { content = $1 }
-            .focusable(overflows)
+            .focusable(overflows || always)
             .onKeyPress(keys: [.upArrow, .downArrow, .leftArrow, .rightArrow, .pageUp, .pageDown, .home, .end]) { press in
                 guard press.modifiers.isDisjoint(with: [.command, .option, .control]) else { return .ignored }
                 let page = shown.height * 0.9
@@ -1015,6 +1041,7 @@ private struct DiffLineView: View {
         .foregroundStyle(color)
         .background(word == nil ? Color.clear : color.opacity(0.08))
         .accessibilityElement(children: .ignore)
+        .accessibilityAddTraits(.isStaticText)
         .accessibilityLabel([word, line.text.trimmingCharacters(in: .whitespaces)].compactMap { $0 }.joined(separator: ": "))
     }
 }

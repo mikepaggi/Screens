@@ -12,7 +12,10 @@
   <a href="docs/building.md"><img src="https://img.shields.io/badge/macOS-26%2B-blue" alt="Mac app needs macOS 26 or newer"></a>
 </p>
 
-![The Screens app in dark mode with the starter project open: screens and layers on the left, a Welcome back sign-in screen on the canvas, and design settings on the right.](docs/images/app.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/app-dark.webp">
+  <img src="docs/images/app-light.webp" alt="The Screens app with the starter project open: screens and layers on the left, a Welcome back sign-in screen on the canvas, and design settings on the right.">
+</picture>
 
 Screens is for designers and developers who want designs to live next to the
 code. You draw on a Mac canvas, agents work through a command line tool or an
@@ -66,6 +69,13 @@ claude mcp add screens -- screens mcp -C ~/my-app.screens
 
 Then ask for a change, such as "add a sign out button to the home screen". The
 [MCP reference](docs/mcp.md) has the setup for other clients and the full tool list.
+
+Edits made through MCP are outlined on your canvas, with a note to undo them:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/app-agent-dark.webp">
+  <img src="docs/images/app-agent-light.webp" alt="The app just after an edit through MCP: the intro text and the card on the Home screen are outlined and marked as changed, on the canvas and in the layers list, and a note says 2 layers changed on Home, with an Undo button.">
+</picture>
 
 ## What it does
 

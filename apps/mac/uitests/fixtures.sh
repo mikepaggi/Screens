@@ -1,0 +1,102 @@
+#!/bin/sh
+# Scratch projects for the UI tests: the starter example in a repository with a
+# bare folder as its remote, and a stand-in for `gh`. Sourced by ../test-ui.sh.
+# Everything is under $work, and git reads none of the person's settings.
+
+starter=$(cd ../.. && pwd)/examples/starter.screens
+
+# `edit FILE FROM TO` replaces text in a file, and stops if it isn't there.
+edit() {
+    grep -qF "$2" "$1" || { echo "fixtures: no \"$2\" in $1" >&2; exit 1; }
+    sed "s/$2/$3/" "$1" >"$1.new" && mv "$1.new" "$1"
+}
+
+commit() { git -C "$1" add -A && git -C "$1" commit --quiet -m "$2"; }
+
+# `make_project NAME` makes $work/NAME/mine, a clone whose `main` is pushed.
+make_project() {
+    mkdir -p "$work/$1"
+    git init --quiet --bare --initial-branch=main "$work/$1/remote.git"
+    git clone --quiet "$work/$1/remote.git" "$work/$1/mine" 2>/dev/null
+    cp -R "$starter/." "$work/$1/mine"
+    git -C "$work/$1/mine" checkout --quiet -B main
+    commit "$work/$1/mine" "Start"
+    git -C "$work/$1/mine" push --quiet -u origin main
+}
+
+# A pull that has to ask about two layers and a token.
+make_conflict() {
+    make_project "$1"
+    git clone --quiet "$work/$1/remote.git" "$work/$1/theirs"
+    for side in theirs mine; do
+        edit "$work/$1/$side/screens/home.json" "Welcome back" "Title from $side"
+        edit "$work/$1/$side/screens/home.json" "Sign in to pick up where you left off." "Subtitle from $side"
+        edit "$work/$1/$side/screens/settings.json" '"name": "Settings"' "\"name\": \"Settings from $side\""
+        commit "$work/$1/$side" "Change it in $side"
+    done
+    git -C "$work/$1/theirs" push --quiet
+}
+
+# A project on a branch with no pull request, and two open ones: #7 from
+# someone else, and #8, the person's own draft.
+make_pulls() {
+    make_project "$1"
+    mine=$work/$1/mine
+    git -C "$mine" checkout --quiet -b agent/title
+    edit "$mine/screens/home.json" "Welcome back" "Hello again"
+    commit "$mine" "New title"
+    seven=$(git -C "$mine" rev-parse HEAD)
+    git -C "$mine" push --quiet origin HEAD:refs/pull/7/head HEAD:agent/title
+    git -C "$mine" checkout --quiet -b draft/settings main
+    edit "$mine/screens/settings.json" '"name": "Settings"' '"name": "Preferences"'
+    commit "$mine" "Rename settings"
+    eight=$(git -C "$mine" rev-parse HEAD)
+    git -C "$mine" push --quiet origin HEAD:refs/pull/8/head HEAD:draft/settings
+    git -C "$mine" checkout --quiet -b my-work main
+    edit "$mine/screens/home.json" "Create account" "Sign up"
+    commit "$mine" "Shorter button"
+
+    gh=$work/gh-replies
+    mkdir -p "$gh"
+    long=$(printf 'Friendlier than before.%s' "$(printf '\\nline%.0s' $(seq 40))")
+    pull 7 "Say hello again" "$long" agent agent/title "$seven" false APPROVED >"$gh/7.json"
+    pull 8 "Rename settings" "" me draft/settings "$eight" true REVIEW_REQUIRED >"$gh/8.json"
+    pull 9 "New" "" me my-work "$(git -C "$mine" rev-parse HEAD)" false REVIEW_REQUIRED >"$gh/9.json"
+    printf '[%s,%s]' "$(cat "$gh/8.json")" "$(cat "$gh/7.json")" >"$gh/list.json"
+    printf '[%s,%s,%s]' "$(cat "$gh/9.json")" "$(cat "$gh/8.json")" "$(cat "$gh/7.json")" >"$gh/list-created.json"
+    printf '[%s,%s]' "$(cat "$gh/9.json")" "$(cat "$gh/8.json")" >"$gh/list-merged.json"
+    make_gh
+}
+
+# `pull NUMBER TITLE BODY AUTHOR BRANCH COMMIT DRAFT DECISION`, as gh has it.
+pull() {
+    cat <<JSON
+{"number": $1, "title": "$2", "body": "$3", "author": {"login": "$4"}, "url": "https://github.com/example/starter/pull/$1",
+ "headRefName": "$5", "baseRefName": "main", "headRefOid": "$6", "isCrossRepository": false, "isDraft": $7,
+ "reviewDecision": "$8", "mergeable": "MERGEABLE", "statusCheckRollup": [{"status": "COMPLETED", "conclusion": "SUCCESS"}]}
+JSON
+}
+
+# Stands in for GitHub's `gh`. Writes down what it was asked, one command to a
+# line (the app runs several at once), and answers from the files above. What it doesn't know fails.
+make_gh() {
+    mkdir -p "$work/bin"
+    cat >"$work/bin/gh" <<SH
+#!/bin/sh
+cd "$work/gh-replies" || exit 1
+echo "\$*" >>log
+[ -f signed-out ] && exit 4
+case "\$1 \$2" in
+"pr list") cat list.json ;;
+"pr view") case "\$*" in *"--json state") echo '{"state": "MERGED"}' ;; *) cat "\$3.json" ;; esac ;;
+"pr create") cp list-created.json list.json; echo https://github.com/example/starter/pull/9 ;;
+"pr review") ;;
+"pr merge") cp list-merged.json list.json ;;
+"api user") echo me ;;
+"repo view") echo '{"defaultBranchRef": {"name": "main"}, "viewerDefaultMergeMethod": "SQUASH", "viewerPermission": "WRITE",
+  "mergeCommitAllowed": true, "squashMergeAllowed": true, "rebaseMergeAllowed": false}' ;;
+*) echo "the stand-in gh doesn't know: \$*" >&2; exit 1 ;;
+esac
+SH
+    chmod +x "$work/bin/gh"
+}

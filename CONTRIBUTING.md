@@ -87,9 +87,22 @@ unless there is a good reason, which then goes in a comment next to it.
 - **CLI** changes get a test in `crates/screens-cli/tests/cli.rs`, which runs
   the real binary.
 - **MCP** changes get a test in `crates/screens-mcp/tests/protocol.rs`.
-- **Mac app** changes have no automated UI tests yet. Describe in the pull
-  request what you checked by hand, and include a screenshot or a short
-  recording of anything visible.
+- **Mac app** changes to the conflict or pull requests sheet get a check in
+  `apps/mac/Sources/Screens/UITests/`. Run them with `apps/mac/build.sh`, then
+  `apps/mac/test-ui.sh` ([how it works](docs/building.md#testing-the-mac-app)).
+  When you change another sheet, add it there. For the rest of the app,
+  describe in the pull request what you checked by hand. Include a screenshot
+  or a short recording of anything visible.
+
+`test-ui.sh` covers keyboard use, focus, names, roles, reading order and
+controls cut off at the edges. These still need a person:
+
+- Looking over the screenshots it saves, in light and dark, each plain, with
+  Increase Contrast and with Reduce Transparency.
+- Listening to VoiceOver. The tests read what VoiceOver is given, not whether
+  it makes sense when spoken, and not the announcements the app makes.
+- Watching anything that moves with Reduce Motion on.
+- Opening, reviewing and merging a real pull request on GitHub.
 
 A bug fix should come with a test that fails without the fix.
 
