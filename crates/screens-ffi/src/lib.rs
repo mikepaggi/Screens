@@ -2005,7 +2005,10 @@ mod tests {
         assert_eq!(r["ok"], true, "{r}");
         // Tokens for text suit a path's paint too, as icons sit beside text.
         let r = call(h, json!({ "cmd": "screen", "screen": "home" }));
-        assert_eq!(r["diagnostics"], json!([]));
+        // Whether the starter's font is installed depends on the computer.
+        let mut found = r["diagnostics"].as_array().unwrap().clone();
+        found.retain(|d| d["code"] != "font-missing");
+        assert_eq!(found, Vec::<serde_json::Value>::new());
         let r = points("squiggle");
         let anchors = r["path"]["subpaths"][0]["anchors"].as_array().unwrap();
         assert!((2..12).contains(&anchors.len()), "{}", anchors.len());
