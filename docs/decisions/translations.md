@@ -4,8 +4,8 @@ Status: accepted, 2026-12-22. For
 [issue 39](https://github.com/mikepaggi/Screens/issues/39), and the export per
 locale left in [issue 38](https://github.com/mikepaggi/Screens/issues/38).
 Built so far: string files and references, and showing other languages in the
-CLI, exports, agent tools and Mac app (pull requests 2, 3 and the picker in 6
-below). The overlay in 6 waits for the checks in 1.
+CLI, exports, agent tools and Mac app, right to left too (pull requests 2, 3, 4
+and the picker in 6 below). The overlay in 6 waits for the checks in 1.
 
 ## Decision
 
@@ -174,8 +174,9 @@ problems, so color isn't the only sign. It is useful in every language.
   up to 10 characters, so our test was gentler than real translations can be.
 - `ar-XB`: English shown right to left, to check layout without a translation.
 
-They change references only, once a project has strings, so text left plain is
-text nobody can translate. Before that, they change all text.
+`en-XA` changes references only, once a project has strings, so text left plain is
+text nobody can translate. Before that, it changes all text. `ar-XB` changes no
+text, so people can still read it.
 
 ## Right to left
 
@@ -226,8 +227,7 @@ Direction comes from the locale.
 | 7 | Editing strings in the app | `Inspector.swift`, `CanvasTextEditor.swift` |
 
 **Order:** 6 comes right after 3, before right to left, so that people see their
-languages in the app soon. Until 4 lands, its menu lists right-to-left languages
-as unavailable and says why.
+languages in the app soon.
 
 **The smallest useful version is 1 to 3:** an agent can write `de.arb`, export
 every screen in German and see what broke. Until 4 lands, right-to-left locales

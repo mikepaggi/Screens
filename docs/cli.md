@@ -72,7 +72,10 @@ set a mode themselves keep it. To save a mode, use [`set-mode`](#set-mode-screen
 [languages](../spec/format-v0.md#strings-stringslanguagearb), such as `-l de`.
 It changes no file, and works the same on `export`, `inspect` and `a11y`. Text
 with no translation stays in the source language. Languages written right to
-left are refused, as they can't be shown properly yet.
+left, such as Arabic, [mirror the layout](../spec/format-v0.md#right-to-left).
+
+`-l ar-XB` is a test language that shows the source text as it is, laid out
+right to left, to check the layout before there is a translation.
 
 `-l en-XA` is a test language that needs no translations. It is made from the
 source text, accented, in brackets and longer, so you can still read it and see
@@ -124,8 +127,7 @@ For languages:
   `home@md.de.png`.
 - `--all-locales` adds an image of each layout for every other language with a
   string file, in the modes shown: `home.png`, `home.de.png`. It does not
-  multiply with `--all-modes`, and leaves out `en-XA`. Right-to-left languages
-  are left out too, and listed.
+  multiply with `--all-modes`, and leaves out `en-XA` and `ar-XB`.
 
 `--a11y` adds an accessibility review copy of each layout:
 
@@ -135,7 +137,7 @@ For languages:
   number (role, name, hint, layer), and the screen's accessibility issues, such
   as contrast, in the modes shown.
 
-JSON: the contents of `index.json`, `{"dir": ..., "scale": ..., "images": [...], "skippedLocales"?: [...]}`.
+JSON: the contents of `index.json`, `{"dir": ..., "scale": ..., "images": [...]}`.
 Each image has `screen`, `name`, `breakpoint`?, `modes`? (the mode of every
 collection, with `-m` or `--all-modes`), `locale`? (with `-l` or `--all-locales`), `width`, `height`, `image`,
 `diagnostics`?, and with `--a11y`, `a11y: {image, notes, readingOrder, issues}`.

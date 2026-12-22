@@ -144,10 +144,16 @@ impl SkiaRasterRenderer {
 
     fn paragraph(&self, text: &ResolvedText, wide: bool) -> textlayout::Paragraph {
         let mut pstyle = ParagraphStyle::new();
+        pstyle.set_text_direction(if text.right_to_left {
+            textlayout::TextDirection::RTL
+        } else {
+            textlayout::TextDirection::LTR
+        });
+        // `Start` and `End` follow the direction.
         pstyle.set_text_align(match text.align {
-            TextAlign::Start => textlayout::TextAlign::Left,
+            TextAlign::Start => textlayout::TextAlign::Start,
             TextAlign::Center => textlayout::TextAlign::Center,
-            TextAlign::End => textlayout::TextAlign::Right,
+            TextAlign::End => textlayout::TextAlign::End,
         });
         let mut style = textlayout::TextStyle::new();
         style.set_foreground_paint(&paint(ink(text.color, wide)));
@@ -323,14 +329,20 @@ impl SkiaRasterRenderer {
                 }
                 DrawOp::Text { rect, text, .. } => {
                     let mut para = self.paragraph(text, wide);
+                    let mut x = rect.x as f32;
                     if text.wrap {
                         para.layout(rect.w as f32);
                     } else {
                         para.layout(f32::INFINITY);
                         let natural = para.max_intrinsic_width().ceil() + 1.0;
-                        para.layout(natural.max(rect.w as f32));
+                        let width = natural.max(rect.w as f32);
+                        para.layout(width);
+                        // The spare point goes on the side lines end at.
+                        if text.right_to_left {
+                            x += rect.w as f32 - width;
+                        }
                     }
-                    para.paint(canvas, (rect.x as f32, rect.y as f32));
+                    para.paint(canvas, (x, rect.y as f32));
                 }
                 DrawOp::Image {
                     rect,
@@ -734,5 +746,63 @@ mod tests {
         assert_eq!(above(Color::BLACK, Color::BLACK), 255);
         assert_eq!(above(Color::WHITE, Color::BLACK), 0);
         assert_eq!(above(Color::WHITE, Color::WHITE), 0);
+    }
+
+    /// The first and last column with ink, for "ab" 40 points wide in a box
+    /// from 20 to 220. The test font leaves 2 points on each side.
+    fn ink_columns(align: TextAlign, right_to_left: bool, w: f64) -> (usize, usize) {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("assets")).unwrap();
+        let font = include_bytes!("../tests/fixtures/ScreensTest.ttf");
+        std::fs::write(dir.path().join("assets/ScreensTest.ttf"), font).unwrap();
+        let text = ResolvedText {
+            content: "ab".into(),
+            font_family: "Screens Test".into(),
+            font_size: 20.0,
+            font_weight: 400.0,
+            font_style: Default::default(),
+            line_height: 1.0,
+            color: Color::BLACK,
+            align,
+            wrap: false,
+            right_to_left,
+        };
+        let rect = Rect {
+            x: 20.0,
+            y: 0.0,
+            w,
+            h: 20.0,
+        };
+        let node = "t".to_owned();
+        let list = DisplayList {
+            width: 240.0,
+            height: 20.0,
+            background: Color::WHITE,
+            ops: vec![DrawOp::Text { node, rect, text }],
+        };
+        let info = ImageInfo::new((240, 20), ColorType::RGBA8888, AlphaType::Premul, None);
+        let mut surface = surfaces::raster(&info, None, None).unwrap();
+        SkiaRasterRenderer::for_project(dir.path()).paint_screen(
+            surface.canvas(),
+            &list,
+            dir.path(),
+        );
+        let mut px = vec![0u8; 240 * 20 * 4];
+        assert!(surface.read_pixels(&info, &mut px, 240 * 4, (0, 0)));
+        let dark = |x: &usize| (0..20).any(|y| px[(y * 240 + x) * 4] < 128);
+        let columns: Vec<usize> = (0..240).filter(dark).collect();
+        (columns[0], columns[columns.len() - 1] + 1)
+    }
+
+    #[test]
+    fn text_starts_at_the_right_when_it_runs_right_to_left() {
+        use TextAlign::{End, Start};
+        assert_eq!(ink_columns(Start, false, 200.0), (22, 58));
+        assert_eq!(ink_columns(End, false, 200.0), (182, 218));
+        assert_eq!(ink_columns(Start, true, 200.0), (182, 218));
+        assert_eq!(ink_columns(End, true, 200.0), (22, 58));
+        // A box that hugs its text has it in the same place either way.
+        assert_eq!(ink_columns(Start, false, 40.0), (22, 58));
+        assert_eq!(ink_columns(Start, true, 40.0), (22, 58));
     }
 }

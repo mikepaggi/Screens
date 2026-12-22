@@ -98,8 +98,11 @@ mode. Diagnostics that only show up in some modes carry them as `modes`. See
 `locale`, such as `de`, shows another of the project's languages in one reply
 (or one export), and changes no file. A layer or name with no translation has
 the `lang` it is really in. `en-XA` is a test language made from the source
-text, to see what translation would break before there is any. See
-[Strings](../spec/format-v0.md#strings-stringslanguagearb).
+text, to see what translation would break before there is any, and `ar-XB` is
+the source text laid out right to left. A screen that is right to left has
+`rightToLeft`, and `padding.left` is then on its right. See
+[Strings](../spec/format-v0.md#strings-stringslanguagearb) and
+[Right to left](../spec/format-v0.md#right-to-left).
 
 ## Two forms of each reply
 

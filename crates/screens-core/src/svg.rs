@@ -447,20 +447,28 @@ impl Writer<'_> {
 
     fn text(&mut self, rect: Rect, t: &ResolvedText) {
         let (anchor, x) = match t.align {
-            TextAlign::Start => ("start", rect.x),
             TextAlign::Center => ("middle", rect.x + rect.w / 2.0),
+            // `start` is the right edge in text with `direction="rtl"`.
+            TextAlign::Start if t.right_to_left => ("start", rect.x + rect.w),
+            TextAlign::End if t.right_to_left => ("end", rect.x),
+            TextAlign::Start => ("start", rect.x),
             TextAlign::End => ("end", rect.x + rect.w),
         };
         let x = round2(x - self.page.x);
         let line_height = t.font_size * t.line_height;
         let mut s = format!(
-            "<text font-family=\"{}\" font-size=\"{}\" font-weight=\"{}\"{} text-anchor=\"{anchor}\"{}>",
+            "<text font-family=\"{}\" font-size=\"{}\" font-weight=\"{}\"{} text-anchor=\"{anchor}\"{}{}>",
             escape(&t.font_family),
             round2(t.font_size),
             t.font_weight.round(),
             match t.font_style {
                 FontStyle::Normal => "",
                 FontStyle::Italic => " font-style=\"italic\"",
+            },
+            if t.right_to_left {
+                " direction=\"rtl\""
+            } else {
+                ""
             },
             paint("fill", t.color)
         );

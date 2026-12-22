@@ -8,6 +8,7 @@ use crate::model::*;
 use crate::modes;
 use crate::path::{PathData, Point};
 use crate::project::Project;
+use crate::strings::is_right_to_left;
 use crate::tokens::TokenSet;
 use serde::Serialize;
 use serde_json::{Map, Value as Json};
@@ -46,7 +47,10 @@ impl Rect {
 #[serde(rename_all = "camelCase")]
 pub struct Spacing {
     pub gap: f64,
+    /// As the design names the sides: right to left, `left` is on the right.
     pub padding: Insets,
+    /// The frame is laid out right to left.
+    pub right_to_left: bool,
     /// The gaps between children next to each other, then between lines when
     /// they wrap. Those `space-between` stretches past `gap` are left out, as
     /// `gap` does not set their size.
@@ -84,6 +88,9 @@ pub struct ResolvedText {
     pub align: TextAlign,
     /// Text wraps at the node width when one is set.
     pub wrap: bool,
+    /// Lines run and start from the right, so `align: start` is the right.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub right_to_left: bool,
 }
 
 /// A path where it is drawn: moved and stretched into its layer's box.
@@ -151,6 +158,9 @@ pub struct ResolvedScreen {
     /// The language shown, when one was asked for.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub locale: Option<String>,
+    /// Laid out right to left, as the language shown is written.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub right_to_left: bool,
     /// The mode of every token collection, for layers that do not set one.
     #[serde(skip_serializing_if = "Modes::is_empty")]
     pub modes: Modes,
@@ -250,6 +260,8 @@ struct Ctx<'a> {
     measurer: &'a dyn TextMeasurer,
     /// The language to show, or `None` for the source.
     locale: Option<&'a str>,
+    /// That language is written right to left.
+    rtl: bool,
     file: String,
     diags: Vec<Diagnostic>,
     /// The tokens in the screen's modes.
@@ -524,6 +536,7 @@ pub fn resolve_screen_locale(
         project,
         measurer,
         locale,
+        rtl: is_right_to_left(locale.unwrap_or(&project.strings.source_locale)),
         file: loaded.path.clone(),
         diags: Vec::new(),
         quiet: 0,
@@ -549,6 +562,7 @@ pub fn resolve_screen_locale(
         file: loaded.path.clone(),
         breakpoint: breakpoint.map(str::to_owned),
         locale: locale.map(str::to_owned),
+        right_to_left: ctx.rtl,
         modes: screen_modes,
         own_modes: screen.modes.clone(),
         width: screen.width,
@@ -918,8 +932,10 @@ fn place_children(
 ) -> (Vec<Option<Rect>>, Spacing) {
     let [pt, pr, pb, pl] = ctx.padding(n, layout);
     let gap = ctx.gap(n, layout);
+    // `left` is the side lines start from.
+    let rtl = ctx.rtl;
     let inner = Rect {
-        x: rect.x + pl,
+        x: rect.x + if rtl { pr } else { pl },
         y: rect.y + pt,
         w: (rect.w - pl - pr).max(0.0),
         h: (rect.h - pt - pb).max(0.0),
@@ -942,9 +958,10 @@ fn place_children(
         None
     };
 
-    // A box inside the padding, given along the main and cross axes.
+    // A box inside the padding, given along the main and cross axes. Right to
+    // left, everything is placed from the right edge instead.
     let along = |main_pos: f64, cross_pos: f64, main: f64, cross: f64| {
-        if row {
+        let mut r = if row {
             Rect {
                 x: inner.x + main_pos,
                 y: inner.y + cross_pos,
@@ -958,7 +975,11 @@ fn place_children(
                 w: cross,
                 h: main,
             }
+        };
+        if rtl {
+            r.x = inner.x + inner.w - (r.x - inner.x) - r.w;
         }
+        r
     };
 
     let mut out = vec![None; n.children.len()];
@@ -1025,6 +1046,7 @@ fn place_children(
             bottom: pb,
             left: pl,
         },
+        right_to_left: rtl,
         gaps: item_gaps,
     };
     (out, spacing)
@@ -1221,6 +1243,7 @@ fn resolve_text(ctx: &mut Ctx, node: &Node, id: &str) -> ResolvedText {
         color,
         align: style.align.unwrap_or_default(),
         wrap: false,
+        right_to_left: ctx.rtl,
     }
 }
 

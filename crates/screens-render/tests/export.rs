@@ -191,12 +191,15 @@ fn every_language_adds_one_image_and_does_not_multiply_with_modes() {
             "home.png",
             "home.dark.png",
             "home.theme-DE.png",
+            "home.ar.png",
             "home.de.png"
         ]
     );
     let locales: Vec<_> = report.images.iter().map(|i| i.locale.as_deref()).collect();
-    assert_eq!(locales, [Some("en"), Some("en"), Some("en"), Some("de")]);
-    assert_eq!(report.skipped_locales, ["ar"]);
+    assert_eq!(
+        locales,
+        [Some("en"), Some("en"), Some("en"), Some("ar"), Some("de")]
+    );
     let bytes = |f: &str| std::fs::read(p.root.join("out").join(f)).unwrap();
     assert_ne!(bytes("home.png"), bytes("home.de.png"));
     let notes = String::from_utf8(bytes("home.de.a11y.md")).unwrap();
@@ -226,11 +229,11 @@ fn one_language_for_every_image() {
 
     let mut renderer = SkiaRasterRenderer::for_project(&p.root);
     let dir = p.root.join("bad");
-    let arabic = ExportOptions {
-        locale: Some("ar".into()),
+    let unknown = ExportOptions {
+        locale: Some("fr".into()),
         ..Default::default()
     };
-    for opts in [german(true), arabic] {
+    for opts in [german(true), unknown] {
         let opts = ExportOptions {
             dir: dir.clone(),
             ..opts
