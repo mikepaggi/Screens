@@ -2,7 +2,7 @@
 # Tests the Mac app's keyboard use and accessibility, and takes screenshots to
 # look over. Prints pass or fail for each check; exits 1 when one fails.
 #   ./build.sh && ./test-ui.sh
-#   ./test-ui.sh conflicts    one part: main, languages, conflicts or pulls
+#   ./test-ui.sh conflicts    one part: main, languages, conflicts, pulls or component
 # Takes about two minutes. The app comes to the front and needs the keyboard, so
 # leave the Mac alone meanwhile.
 #
@@ -11,8 +11,8 @@
 set -eu
 cd "$(dirname "$0")"
 case "${1:-}" in
-"" | main | languages | conflicts | pulls) ;;
-*) echo "usage: test-ui.sh [main|languages|conflicts|pulls]" >&2; exit 2 ;;
+"" | main | languages | conflicts | pulls | component) ;;
+*) echo "usage: test-ui.sh [main|languages|conflicts|pulls|component]" >&2; exit 2 ;;
 esac
 
 built=.build/Screens.app
@@ -41,6 +41,7 @@ CONFIG
 make_changes main
 make_conflict conflict
 make_pulls pulls
+make_component component
 make_languages languages
 
 cp -R "$built" "$app"
@@ -57,6 +58,16 @@ open -n -W --stdout "$work/output.txt" --stderr "$work/output.txt" \
     "$app" --args "$work/main/mine" -AppleKeyboardUIMode 2 -ApplePersistenceIgnoreState YES || true
 defaults delete "$id" >/dev/null 2>&1 || true
 
+# Git commands end by themselves or when the app quits. Lists and stops those
+# that didn't: only ones working in these scratch projects.
+leftover() { ps -axo pid=,command= | grep -F "$work/" | grep -E '^ *[0-9]+ ([^ ]*/)?(git|gh)[- ]' || true; }
+tries=0
+while [ -n "$(leftover)" ] && [ "$tries" -lt 5 ]; do sleep 1; tries=$((tries + 1)); done
+left=$(leftover)
+if [ -n "$left" ]; then
+    echo "$left" | awk '{ print $1 }' | xargs kill -9 2>/dev/null || true
+fi
+
 report=$work/report.txt
 if [ ! -f "$report" ]; then
     echo "test-ui: the app didn't start; see $work/output.txt" >&2
@@ -69,6 +80,10 @@ echo
 echo "$passed passed, $failed failed. Screenshots and what VoiceOver finds: $work/results"
 if ! grep -q '^done$' "$report"; then
     echo "test-ui: the app stopped before the end; see $work/output.txt" >&2
+    exit 1
+fi
+if [ -n "$left" ]; then
+    printf 'test-ui: the app left these running:\n%s\n' "$left" >&2
     exit 1
 fi
 [ "$failed" -eq 0 ]

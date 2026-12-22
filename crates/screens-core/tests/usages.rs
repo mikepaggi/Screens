@@ -1,7 +1,10 @@
 //! Where a component is used.
 
 use screens_core::Project;
-use screens_core::usages::component_usages;
+use screens_core::resolve::EstimateMeasurer;
+use screens_core::usages::{
+    At, PlaceKind, Preview, component_usages, preview_component, preview_use,
+};
 use serde_json::{Value as Json, json};
 
 /// A project with the breakpoints `md` and `lg`, and these files.
@@ -275,4 +278,85 @@ fn components_that_use_each_other() {
     assert_eq!(uses(&p, "me")[0]["layers"], json!([{ "id": "again" }]));
     // Looking for something that is not in the circle ends too.
     assert_eq!(uses(&p, "other"), json!([]));
+}
+
+fn preview(p: &Project, component: &str, at: Option<At>) -> Result<Preview, String> {
+    let modes = Default::default();
+    match at {
+        None => preview_component(p, component, &modes, None, &EstimateMeasurer),
+        Some(at) => preview_use(p, component, &at, &modes, None, &EstimateMeasurer),
+    }
+}
+
+#[test]
+fn previews_show_the_component_and_each_use() {
+    let mut button = component("button", json!([]));
+    button["root"]["width"] = json!(120);
+    button["root"]["height"] = json!(40);
+    button["props"] =
+        json!({ "size": { "type": "enum", "default": "m", "options": ["s", "m", "l"] } });
+    // `s` looks like the default, so it is not shown again.
+    button["variants"] = json!({ "size": { "l": { "button": { "width": 600 } } } });
+    let mut card = component("card", json!([instance("ok", "button")]));
+    card["props"] =
+        json!({ "kind": { "type": "enum", "default": "plain", "options": ["plain", "full"] } });
+    card["root"]["children"][0]["visible"] = json!(false);
+    card["variants"] = json!({ "kind": { "full": { "ok": { "visible": true } } } });
+    let mut a = screen(
+        "a",
+        json!([instance("cta", "button"), instance("gone", "button")]),
+    );
+    a["children"][0]["visible"] = json!(false);
+    a["children"][1]["visible"] = json!(false);
+    a["breakpoints"] = json!({ "md": { "overrides": { "cta": { "visible": true } } } });
+    let (_dir, p) = project(&[
+        ("components/button.json", button),
+        ("components/card.json", card),
+        ("screens/a.json", a),
+        (
+            "templates/t.json",
+            screen("t", json!([instance("x", "button")])),
+        ),
+    ]);
+
+    let own = preview(&p, "button", None).unwrap();
+    let marks: Vec<_> = own
+        .marks
+        .iter()
+        .map(|m| (m.label.as_deref(), m.rect.w))
+        .collect();
+    assert_eq!(marks, [(None, 120.0), (Some("size=l"), 600.0)]);
+    // Everything fits, with the margin around it.
+    let last = own.marks[1].rect;
+    assert_eq!(
+        (own.screen.width, own.screen.height),
+        (last.x + last.w + 40.0, last.y + last.h + 40.0)
+    );
+
+    let at = |kind, id, layer| {
+        Some(At {
+            kind,
+            id,
+            layer,
+            through: None,
+        })
+    };
+    let used = preview(&p, "button", at(PlaceKind::Screen, "a", "cta")).unwrap();
+    assert_eq!(
+        (used.layout.as_deref(), used.marks.len(), used.screen.width),
+        (Some("md"), 1, 768.0)
+    );
+    let used = preview(&p, "button", at(PlaceKind::Component, "card", "ok")).unwrap();
+    assert_eq!(
+        (used.layout.as_deref(), used.marks.len()),
+        (Some("kind=full"), 1)
+    );
+    let used = preview(&p, "button", at(PlaceKind::Template, "t", "x")).unwrap();
+    assert_eq!((used.layout, used.marks.len()), (None, 1));
+    // Hidden everywhere: the place still shows, with nothing to point at.
+    let used = preview(&p, "button", at(PlaceKind::Screen, "a", "gone")).unwrap();
+    assert_eq!((used.layout, used.marks.len()), (None, 0));
+
+    assert!(preview(&p, "nope", None).is_err());
+    assert!(preview(&p, "card", at(PlaceKind::Screen, "a", "cta")).is_err());
 }

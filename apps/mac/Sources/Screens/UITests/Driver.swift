@@ -56,6 +56,7 @@ final class UITests {
         if ["", "languages"].contains(only) { await languages() }
         if ["", "conflicts"].contains(only) { await conflictSheet() }
         if ["", "pulls"].contains(only) { await pullRequestsSheet() }
+        if ["", "component"].contains(only) { await componentView() }
         // The script takes a report without this line as a crash.
         write("done")
     }
@@ -303,6 +304,8 @@ struct Element: Equatable {
         }
         return (value("AXValue") as? NSNumber)?.stringValue ?? ""
     }
+    /// What is said about it after its name.
+    var help: String { value("AXHelp") as? String ?? "" }
     /// The language it is to be read in, when it says one.
     var language: String? { value("AXLanguage") as? String }
     /// Where it is on the screen, in points from the top left.
@@ -314,6 +317,8 @@ struct Element: Equatable {
     }
     /// What VO-Space does.
     func press() { AXUIElementPerformAction(ax, kAXPressAction as CFString) }
+    /// What moving VoiceOver's cursor to it does.
+    func focus() { AXUIElementSetAttributeValue(ax, kAXFocusedAttribute as CFString, kCFBooleanTrue) }
     var enabled: Bool { value("AXEnabled") as? Bool ?? true }
     var parent: Element? { value("AXParent").map { Element($0 as! AXUIElement) } }
     /// An element that is going away can give the whole app as its child, which

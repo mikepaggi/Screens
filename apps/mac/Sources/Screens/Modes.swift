@@ -217,6 +217,9 @@ struct ViewModesSection: View {
         if model.project != nil {
             Section {
                 LanguageRow(model: model)
+                Toggle("Text boxes", isOn: Binding(get: { model.showTextBoxes }, set: { model.setTextBoxes($0) }))
+                    .help("Outline every text’s box, and mark text that doesn’t fit (⇧⌘T)")
+                    .accessibilityHint("Changes only what you see. Nothing is saved in the design.")
                 ForEach(model.collections) { c in
                     SizedPicker(c.title, selection: Binding(
                         get: { model.viewChoices[c.name] ?? "" },

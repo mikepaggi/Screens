@@ -71,31 +71,38 @@ struct Inspector: View {
         }
     }
 
-    private var checks: some View {
+    @ViewBuilder private var checks: some View {
+        // Text can fit in one language and not in another.
+        if let locale = model.viewLocale, !model.languageProblems.isEmpty {
+            Section("In \(languageName(locale))") { ForEach(model.languageProblems) { problem($0) } }
+        }
         Section(model.reply?.screen.name ?? "Checks") {
             if let diags = model.reply?.diagnostics, !diags.isEmpty {
-                ForEach(diags) { d in
-                    Button {
-                        if let node = d.node { model.selection = node.components(separatedBy: "/").first }
-                    } label: {
-                        HStack(alignment: .firstTextBaseline) {
-                            Image(systemName: d.isError ? "xmark.octagon.fill" : "exclamationmark.triangle.fill")
-                                .foregroundStyle(d.isError ? .red : .orange)
-                                .accessibilityLabel(d.isError ? "Error" : "Warning")
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(d.message)
-                                Text([d.code, d.node, d.breakpoint.map { "at \($0)" },
-                                      d.modes.flatMap { $0.isEmpty ? nil : "in \(modesSummary($0))" }].compactMap { $0 }.joined(separator: " · "))
-                                    .font(.ui(.caption1)).foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                    .buttonStyle(.plain)
-                }
+                ForEach(diags) { problem($0) }
             } else {
                 Label("No problems", systemImage: "checkmark.seal").foregroundStyle(.secondary)
             }
         }
+    }
+
+    /// Selects the layer it is about.
+    private func problem(_ d: Diagnostic) -> some View {
+        Button {
+            if let node = d.node { model.selection = node.components(separatedBy: "/").first }
+        } label: {
+            HStack(alignment: .firstTextBaseline) {
+                Image(systemName: d.isError ? "xmark.octagon.fill" : "exclamationmark.triangle.fill")
+                    .foregroundStyle(d.isError ? .red : .orange)
+                    .accessibilityLabel(d.isError ? "Error" : "Warning")
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(d.message)
+                    Text([d.code, d.node, d.breakpoint.map { "at \($0)" },
+                          d.modes.flatMap { $0.isEmpty ? nil : "in \(modesSummary($0))" }].compactMap { $0 }.joined(separator: " · "))
+                        .font(.ui(.caption1)).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .buttonStyle(.plain)
     }
 }
 
@@ -148,7 +155,7 @@ private struct BreakpointSection: View {
 /// final value is saved once, as one undo step. Escape puts the value back,
 /// and so does a save that is refused, so the field never shows a value the
 /// layer doesn't have.
-private struct CommitField: View {
+struct CommitField: View {
     let title: String
     let value: String
     var prompt: String?
@@ -244,9 +251,7 @@ private struct DesignSections: View {
         Section(node.displayName) {
             LabeledContent("Type", value: component.map { "Instance of \($0.name)" } ?? node.kind.capitalized)
             if node.kind == "text" {
-                CommitField(title: "Text", value: source["text"]?.string ?? "", preview: preview("text")) {
-                    model.set("text", $0, on: node.id)
-                }
+                TextRow(title: "Text", model: model, target: model.editableText("text", of: node.id))
             }
         }
         if let refusal = model.refusal, refusal.node == node.id { RefusalSection(refusal: refusal) }
@@ -451,9 +456,8 @@ private struct DesignSections: View {
                         setNumber("props.\(name)", $0)
                     }
                 default:
-                    CommitField(title: name.capitalized, value: value?.string ?? "", preview: preview("props.\(name)")) {
-                        model.set("props.\(name)", $0, on: node.id)
-                    }
+                    TextRow(title: name.capitalized, model: model,
+                            target: model.editableText("props.\(name)", of: node.id, inherited: prop.default?.string))
                 }
             }
         }
@@ -481,9 +485,8 @@ private struct AccessibilitySection: View {
                     set: { model.set("a11y.level", $0, on: node.id) }
                 ), in: 1...6)
             }
-            CommitField(title: "Label", value: node.a11y.label ?? "", prompt: "Read by VoiceOver") {
-                model.set("a11y.label", $0.isEmpty ? nil : $0, on: node.id)
-            }
+            TextRow(title: "Label", model: model, target: model.editableText("a11y.label", of: node.id),
+                    prompt: "Read by VoiceOver", previews: false)
             Toggle("Decorative (hidden from VoiceOver)", isOn: Binding(
                 get: { node.a11y.hidden ?? false },
                 set: { model.set("a11y.hidden", $0 ? true : nil, on: node.id) }
@@ -500,7 +503,7 @@ private struct ComponentSection: View {
     var body: some View {
         Section(component.name) {
             LabeledContent("File", value: component.file)
-            Text("Components open on the canvas in a later version. Place one on a screen as an instance.")
+            Text("To place it on a screen, choose it in Layer > Component Tool.")
                 .font(.ui(.caption1)).foregroundStyle(.secondary)
         }
         Section("Props") {

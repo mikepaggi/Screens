@@ -515,6 +515,23 @@ fn right_to_left_languages_mirror_the_screen() {
     assert!(!home_in(&p, "en").right_to_left);
 }
 
+#[test]
+fn a_wider_language_and_every_use_are_told() {
+    let mut both = text("a", "{strings.hi}");
+    both["a11y"] = json!({ "label": "{strings.hi}" });
+    let files = [
+        ("en.arb", json!({ "hi": "Hello", "no": "Unused" })),
+        ("pt.arb", json!({ "hi": "Olá" })),
+    ];
+    let (_dir, p) = project(json!([both, text("b", "{strings.hi}")]), &files);
+    let hi = |l: &str| p.strings.list(Some(l)).remove(0);
+    assert_eq!(hi("pt-BR").translation.as_deref(), Some("Olá"));
+    assert_eq!(hi("pt-BR").from.as_deref(), Some("pt"));
+    assert_eq!(hi("pt").from, None);
+    let uses = screens_core::strings::uses(&p);
+    assert_eq!((uses.get("hi"), uses.get("no")), (Some(&3), None));
+}
+
 /// Texts for `set_strings`; `None` removes one.
 fn texts<'a>(all: &[(&'a str, Option<&str>)]) -> BTreeMap<String, Option<String>> {
     let owned = |(id, text): &(&'a str, Option<&str>)| (id.to_string(), text.map(str::to_owned));

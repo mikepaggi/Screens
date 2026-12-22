@@ -16,6 +16,8 @@ final class CanvasNSView: NSView {
     private let selectionLayer = CAShapeLayer()
     private let hoverLayer = CAShapeLayer()
     /// The frames the selected layer is inside.
+    /// Every text's box, when they are shown.
+    private let textBoxesLayer = TextBoxOutlines()
     private let nestingLayer = NestingOutlines()
     /// Names above each frame when every breakpoint is shown.
     private let labelsLayer = CALayer()
@@ -101,6 +103,7 @@ final class CanvasNSView: NSView {
         // on their own, the last frame could be dropped and leave an old one up.
         metalLayer.presentsWithTransaction = true
         layer?.addSublayer(metalLayer)
+        layer?.addSublayer(textBoxesLayer)
         layer?.addSublayer(nestingLayer)
         for l in [hoverLayer, selectionLayer] {
             l.fillColor = nil
@@ -322,6 +325,7 @@ final class CanvasNSView: NSView {
         } else {
             selectionLayer.path = nil
         }
+        updateTextBoxes()
         updateNesting()
         updateSpacing()
         updatePaths()
@@ -330,6 +334,16 @@ final class CanvasNSView: NSView {
         updateOutside()
         positionTextEditor()
         CATransaction.commit()
+    }
+
+    /// In the layout being edited, the one the problems are known for.
+    private func updateTextBoxes() {
+        textBoxesLayer.isHidden = model?.showTextBoxes != true
+        guard let model, model.showTextBoxes, let screen = model.reply?.screen else { return }
+        let problems = Set(model.textProblems.compactMap(\.node))
+        textBoxesLayer.update(screen.flattened().filter { $0.0.text != nil }.map { node, _ in
+            (viewRect(node.rect.cgRect), problems.contains(node.id))
+        })
     }
 
     /// Outlines the frames around the selection, unless a layer or a spacing
@@ -982,16 +996,20 @@ final class CanvasNSView: NSView {
     /// Opens an editor over the selected text layer (double-click or Return).
     func beginTextEditing() {
         guard textEditor == nil, let model, let node = model.selectedNode, node.kind == "text",
-              let text = model.sources[node.id]?["text"]?.string else { return }
-        let id = node.id
-        let editor = CanvasTextEditor(nodeID: id, text: text, name: node.displayName,
+              model.sources[node.id]?["text"]?.string != nil else { return }
+        // A string is changed in the language shown, starting from the words
+        // on the canvas when it has no translation.
+        let target = model.editableText("text", of: node.id)
+        let language = target.locale.map(languageName)
+        let editor = CanvasTextEditor(nodeID: node.id, text: target.shown, name: node.displayName, language: language,
+                                      drawsText: target.shown != node.text?.content,
                                       style: node.text, fontFiles: model.fontFiles(for: node.text?.fontFamily), zoom: zoom)
-        editor.onChange = { [weak model] draft in model?.preview("text", draft, on: id) }
+        editor.onChange = { [weak model] draft in model?.preview(draft, in: target) }
         editor.onFinish = { [weak self, weak model] final in
             guard let self else { return }
             self.textEditor?.removeFromSuperview()
             self.textEditor = nil
-            if let final { model?.set("text", final, on: id) } else { model?.endPreview() }
+            if let final { model?.save(final, to: target) } else { model?.endPreview() }
             self.window?.makeFirstResponder(self)
             self.updateOverlay()
         }
@@ -999,7 +1017,8 @@ final class CanvasNSView: NSView {
         addSubview(editor)
         positionTextEditor()
         window?.makeFirstResponder(editor)
-        model.announce("Editing text. Return to save.")
+        let uses = target.string?.uses ?? 1
+        model.announce("Editing \(language.map { "\($0) " } ?? "")text\(uses > 1 ? ", used in \(uses) places" : ""). Return to save.")
     }
 
     /// Keeps the editor over its layer as the text reflows or the view moves.
@@ -1131,6 +1150,7 @@ final class CanvasNSView: NSView {
             el.setAccessibilityFrame(window.convertToScreen(convert(boardRect(f.rect), to: nil)))
             return el
         }
+        let unfit = model.textProblems(among: reply.readingOrder.map(\.node))
         a11yElements = frames + reply.readingOrder.compactMap { entry -> NSAccessibilityElement? in
             guard let node = reply.screen.node(entry.node) else { return nil }
             let el = LayerElement()
@@ -1148,7 +1168,7 @@ final class CanvasNSView: NSView {
             el.language = entry.lang
             el.setAccessibilityLabel(entry.name.isEmpty ? "Unlabeled \(entry.role)" : entry.name)
             let outside = id.flatMap { model.outside.state(ofLayer: $0) }.map { "\($0.rawValue.capitalized) outside the app" }
-            let help = [entry.hint, id.flatMap(model.nesting), outside].compactMap { $0 }
+            let help = [entry.hint, unfit[entry.node]?.joined(separator: ". "), id.flatMap(model.nesting), outside].compactMap { $0 }
             if !help.isEmpty { el.setAccessibilityHelp(help.joined(separator: ". ")) }
             let inWindow = convert(viewRect(node.rect.cgRect), to: nil)
             el.setAccessibilityFrame(window.convertToScreen(inWindow))
@@ -1273,6 +1293,8 @@ struct CanvasView: NSViewRepresentable {
 
     func updateNSView(_ view: CanvasNSView, context: Context) {
         view.model = model
+        // Out of reach of the keyboard and VoiceOver while a component covers it.
+        view.isHidden = model.selectedComponent != nil
         view.refreshCursor()
         if let id = model.commentRequest {
             DispatchQueue.main.async {

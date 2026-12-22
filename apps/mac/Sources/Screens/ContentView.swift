@@ -12,14 +12,15 @@ struct ContentView: View {
     @State private var bottomBars: CGFloat = 36
 
     private var subtitle: String {
-        guard let name = model.reply?.screen.name else { return "" }
-        let place = model.breakpoint.map { "\(name) at \($0)" } ?? name
+        guard let name = model.selectedComponent?.name ?? model.reply?.screen.name else { return "" }
+        let breakpoint = model.selectedComponent == nil ? model.breakpoint : nil
+        let place = breakpoint.map { "\(name) at \($0)" } ?? name
         return model.viewLocale.map { "\(place), \(languageName($0))" } ?? place
     }
 
     /// The breakpoint bar floats over the top of the canvas rather than sitting
     /// in the window toolbar, where macOS squeezed it and cut off segments.
-    private var showsBreakpoints: Bool { model.reply != nil && !model.systemBreakpoints.isEmpty }
+    private var showsBreakpoints: Bool { model.reply != nil && !model.systemBreakpoints.isEmpty && model.selectedComponent == nil }
 
     /// Keeps a fitted screen clear of the bars.
     private func canvasInsets(_ safe: EdgeInsets) -> EdgeInsets {
@@ -48,6 +49,11 @@ struct ContentView: View {
                     .ignoresSafeArea()
             }
             .overlay { CanvasFocusRing(canvas: canvas) }
+            .overlay {
+                if let component = model.selectedComponent {
+                    ComponentView(model: model, component: component, canvas: canvas).id(component.id)
+                }
+            }
             .overlay(alignment: .top) {
                 if showsBreakpoints {
                     ViewThatFits(in: .horizontal) {
@@ -60,8 +66,10 @@ struct ContentView: View {
             .overlay(alignment: .bottom) {
                 VStack(alignment: .trailing, spacing: 12) {
                     OutsideNote(outside: model.outside, model: model, canvas: canvas)
-                    CanvasBottomBars(model: model, canvas: canvas)
-                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bottomBars = $0 }
+                    if model.selectedComponent == nil {
+                        CanvasBottomBars(model: model, canvas: canvas)
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bottomBars = $0 }
+                    }
                 }
                 .padding([.horizontal, .bottom], 16)
             }
