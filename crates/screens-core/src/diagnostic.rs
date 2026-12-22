@@ -21,6 +21,9 @@ pub struct Diagnostic {
     /// in all of them.
     #[serde(skip_serializing_if = "Modes::is_empty")]
     pub modes: Modes,
+    /// The language the problem shows up in, when it is not the source language.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub locale: Option<String>,
 }
 
 impl Diagnostic {
@@ -33,6 +36,7 @@ impl Diagnostic {
             node: None,
             breakpoint: None,
             modes: Modes::new(),
+            locale: None,
         }
     }
 
@@ -69,6 +73,11 @@ impl Diagnostic {
         self.modes.insert(collection.into(), mode.into());
         self
     }
+
+    pub fn in_locale(mut self, locale: impl Into<String>) -> Self {
+        self.locale = Some(locale.into());
+        self
+    }
 }
 
 impl fmt::Display for Diagnostic {
@@ -94,6 +103,9 @@ impl fmt::Display for Diagnostic {
                 .map(|(c, m)| format!("{c}: {m}"))
                 .collect();
             write!(f, " ({})", modes.join(", "))?;
+        }
+        if let Some(locale) = &self.locale {
+            write!(f, " (language: {locale})")?;
         }
         write!(f, ": {}", self.message)
     }

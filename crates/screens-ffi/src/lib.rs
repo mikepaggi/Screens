@@ -405,6 +405,11 @@ mod tests {
             "{german}"
         );
         assert_eq!(shown(json!(null), json!(null))["textProblems"], json!([]));
+        // Checking the project looks at every language.
+        let checked = call(h, json!({ "cmd": "validate" }));
+        let all = checked["diagnostics"].as_array().unwrap();
+        let found = all.iter().find(|d| d["code"] == "text-broken-word");
+        assert_eq!(found.unwrap()["locale"], "de", "{checked}");
         // It goes with a preview, before anything is saved.
         let r = call(
             h,
