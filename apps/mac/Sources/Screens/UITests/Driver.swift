@@ -1,0 +1,359 @@
+import AppKit
+import ApplicationServices
+import ScreenCaptureKit
+import SwiftUI
+
+/// Tests the app from inside: sends key events to its own windows and reads
+/// its own accessibility tree, the way VoiceOver would, so macOS asks for no
+/// permission. Run it with `apps/mac/test-ui.sh`.
+///
+/// Off in the app people use. It starts only in the copy that script makes,
+/// which has a bundle identifier (and so preferences) of its own.
+@MainActor
+final class UITests {
+    private static var running: UITests?
+
+    static func startIfAsked(_ model: DocumentModel) {
+        guard Bundle.main.bundleIdentifier?.hasSuffix(".uitests") == true, running == nil,
+              let work = ProcessInfo.processInfo.environment["SCREENS_UI_TESTS"] else { return }
+        let tests = UITests(model, work: URL(fileURLWithPath: work))
+        running = tests
+        Task {
+            await tests.runAll()
+            exit(0)
+        }
+    }
+
+    let model: DocumentModel
+    /// The scratch folder, with a project for each scenario.
+    let work: URL
+    private let report: FileHandle
+    private let app = AXUIElementCreateApplication(getpid())
+
+    private init(_ model: DocumentModel, work: URL) {
+        self.model = model
+        self.work = work
+        let file = work.appendingPathComponent("report.txt")
+        FileManager.default.createFile(atPath: file.path, contents: nil)
+        report = try! FileHandle(forWritingTo: file)
+    }
+
+    private func runAll() async {
+        DisplaySettings.takeOver()
+        await wait("the window") { NSApp.keyWindow != nil }
+        // The smallest the window goes, where things are likeliest not to fit.
+        if let main = NSApp.mainWindow { main.setFrame(CGRect(origin: CGPoint(x: 60, y: 60), size: main.minSize), display: true) }
+        await displaySettings()
+        let only = ProcessInfo.processInfo.environment["SCREENS_UI_TESTS_ONLY"] ?? ""
+        if only != "pulls" { await conflictSheet() }
+        if only != "conflicts" { await pullRequestsSheet() }
+        // The script takes a report without this line as a crash.
+        write("done")
+    }
+
+    // MARK: Reporting
+
+    private func write(_ line: String) { report.write(Data((line + "\n").utf8)) }
+
+    func group(_ title: String) { write("\n\(title)") }
+
+    /// One line of the report. `detail` says what was found instead.
+    func check(_ name: String, _ passed: Bool, _ detail: @autoclosure () -> String = "") {
+        write((passed ? "pass  " : "FAIL  ") + name)
+        if !passed, !detail().isEmpty { write(detail().split(separator: "\n").map { "        \($0)" }.joined(separator: "\n")) }
+    }
+
+    func check<T: Equatable>(_ name: String, _ found: T, is wanted: T) {
+        check(name, found == wanted, "wanted: \(wanted)\nfound:  \(found)")
+    }
+
+    /// Same as `check`, for lists, showing only where they part.
+    func check(_ name: String, _ found: [String], are wanted: [String]) {
+        let lines = found.difference(from: wanted).map { change in
+            switch change {
+            case .insert(let at, let text, _): "extra at \(at + 1): \(text)"
+            case .remove(let at, let text, _): "missing at \(at + 1): \(text)"
+            }
+        }
+        check(name, found == wanted, lines.joined(separator: "\n"))
+    }
+
+    // MARK: Waiting
+
+    func pause(_ milliseconds: Int) async { try? await Task.sleep(for: .milliseconds(milliseconds)) }
+
+    /// Waits for something to be true, so a slow Mac doesn't fail a test.
+    @discardableResult
+    func wait(_ what: String, _ condition: () -> Bool) async -> Bool {
+        let end = Date().addingTimeInterval(5)
+        while Date() < end {
+            if condition() { return true }
+            await pause(40)
+        }
+        check("waiting for \(what)", false, "gave up after 5 seconds")
+        return false
+    }
+
+    // MARK: Keys
+
+    enum Key {
+        case left, right, down, up, tab, space, enter, escape, text(String)
+
+        /// What a US keyboard sends: characters, key code, and the flags that
+        /// come with the key itself.
+        var event: (String, UInt16, NSEvent.ModifierFlags) {
+            switch self {
+            case .left: ("\u{F702}", 123, [.numericPad, .function])
+            case .right: ("\u{F703}", 124, [.numericPad, .function])
+            case .down: ("\u{F701}", 125, [.numericPad, .function])
+            case .up: ("\u{F700}", 126, [.numericPad, .function])
+            case .tab: ("\t", 48, [])
+            case .space: (" ", 49, [])
+            case .enter: ("\r", 36, [])
+            case .escape: ("\u{1B}", 53, [])
+            case .text(let s): (s, s == "r" ? 15 : 0, [])
+            }
+        }
+    }
+
+    /// Presses a key in the window that has the keyboard. The event goes
+    /// through the app's queue, so shortcuts, menus and focus all see it.
+    func press(_ key: Key, _ modifiers: NSEvent.ModifierFlags = [], times: Int = 1) async {
+        for _ in 0..<times {
+            if !NSApp.isActive {
+                NSApp.activate(ignoringOtherApps: true)
+                await wait("the keyboard (click nothing while this runs)") { NSApp.isActive && NSApp.keyWindow != nil }
+            }
+            var (characters, code, flags) = key.event
+            if case .tab = key, modifiers.contains(.shift) { characters = "\u{19}" }
+            flags.formUnion(modifiers)
+            for type in [NSEvent.EventType.keyDown, .keyUp] {
+                let event = NSEvent.keyEvent(
+                    with: type, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: NSApp.keyWindow?.windowNumber ?? 0, context: nil, characters: characters,
+                    charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code)
+                if let event { NSApp.postEvent(event, atStart: false) }
+            }
+            await pause(70)
+        }
+    }
+
+    func type(_ text: String) async {
+        for character in text { await press(.text(String(character))) }
+    }
+
+    // MARK: Accessibility tree
+
+    /// The window that has the keyboard, as assistive technology sees it.
+    var window: Element? { element("AXFocusedWindow") }
+    /// SwiftUI gives the focused element its name once something has read the
+    /// tree around it, as VoiceOver does when a window opens.
+    var focused: Element? {
+        _ = window?.all
+        return element("AXFocusedUIElement")
+    }
+
+    private func element(_ attribute: String) -> Element? {
+        var value: AnyObject?
+        AXUIElementCopyAttributeValue(app, attribute as CFString, &value)
+        return value.map { Element($0 as! AXUIElement) }
+    }
+
+    /// The sheet or popover open now, if any.
+    var sheet: Element? { window.flatMap { $0.role == "Sheet" ? $0 : nil } }
+
+    /// Presses Tab until the focus is back where it was, and gives each stop.
+    /// Stops early where Tab gets stuck.
+    func tabStops(backwards: Bool = false) async -> [Element] {
+        guard let start = focused else { return [] }
+        var stops = [start]
+        for _ in 0..<60 {
+            await press(.tab, backwards ? .shift : [])
+            guard let now = focused, now != stops.last else { return stops + [stops.last!] }
+            if now == start { return stops }
+            stops.append(now)
+        }
+        return stops
+    }
+
+    /// Presses Tab until `name` has the focus.
+    @discardableResult
+    func tab(to name: String) async -> Bool {
+        for _ in 0..<40 {
+            if focused?.name == name { return true }
+            await press(.tab)
+        }
+        check("Tab reaches \(name)", false)
+        return false
+    }
+
+    /// Tab goes through these controls, in this order, and back to the first;
+    /// Shift-Tab goes the other way around.
+    func checkTab(_ what: String, _ wanted: [String]) async {
+        check("Tab \(what)", await tabStops().map(\.title), are: wanted)
+        check("Shift-Tab \(what)", await tabStops(backwards: true).map(\.title), are: wanted.prefix(1) + wanted.dropFirst().reversed())
+    }
+
+    /// What holds for any sheet: every control has a name, everything says what
+    /// it is, and nothing is cut off at the edges.
+    func checkBasics(_ sheet: Element) {
+        let all = sheet.reading
+        // The arrow of a button with a menu goes by the name of the pair.
+        let unnamed = all.filter { $0.isControl && $0.name.isEmpty && !($0.role == "MenuButton" && $0.parent?.name.isEmpty == false) }
+        check("every control has a name", unnamed.isEmpty, unnamed.map { "\($0.line) in \($0.parent?.line ?? "?")" }.joined(separator: "\n"))
+        let unknown = all.filter { $0.role == "Unknown" }
+        check("every element says what it is", unknown.isEmpty, unknown.map(\.line).joined(separator: "\n"))
+        let edges = sheet.frame.insetBy(dx: -1, dy: -1)
+        let cut = sheet.unscrolled.filter { !edges.contains($0.frame) }
+        check("nothing is cut off", cut.isEmpty, cut.map { "\($0.line) at \($0.frame), outside \(sheet.frame)" }.joined(separator: "\n"))
+    }
+
+    // MARK: Files
+
+    func save(_ text: String, as name: String) {
+        try? text.write(to: work.appendingPathComponent("results/\(name)"), atomically: true, encoding: .utf8)
+    }
+
+    /// Runs git in a scratch project.
+    func git(_ project: String, _ arguments: String...) -> String {
+        let git = Process(), pipe = Pipe()
+        git.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+        git.arguments = ["git", "-C", work.appendingPathComponent(project).path] + arguments
+        git.standardOutput = pipe
+        git.standardError = FileHandle.nullDevice
+        guard (try? git.run()) != nil else { return "" }
+        let out = pipe.fileHandleForReading.readDataToEndOfFile()
+        git.waitUntilExit()
+        return String(decoding: out, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    func read(_ path: String) -> String {
+        (try? String(contentsOf: work.appendingPathComponent(path), encoding: .utf8)) ?? ""
+    }
+
+    // MARK: Screenshots
+
+    /// Saves the main window with what is over it. An app may take pictures of
+    /// its own windows without the Screen Recording permission.
+    func screenshot(_ name: String) async {
+        do {
+            let content = try await SCShareableContent.currentProcess
+            guard let main = NSApp.mainWindow, let window = content.windows.first(where: { Int($0.windowID) == main.windowNumber }) else {
+                return check("screenshot \(name)", false, "no window")
+            }
+            let filter = SCContentFilter(desktopIndependentWindow: window), settings = SCStreamConfiguration()
+            settings.width = Int(main.frame.width * CGFloat(filter.pointPixelScale))
+            settings.height = Int(main.frame.height * CGFloat(filter.pointPixelScale))
+            settings.showsCursor = false
+            let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: settings)
+            let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
+            try png?.write(to: work.appendingPathComponent("results/\(name).png"))
+        } catch {
+            check("screenshot \(name)", false, error.localizedDescription)
+        }
+    }
+}
+
+// MARK: - Elements
+
+/// An element of the app's accessibility tree, read through the same interface
+/// VoiceOver uses.
+struct Element: Equatable {
+    private let ax: AXUIElement
+    init(_ ax: AXUIElement) { self.ax = ax }
+
+    static func == (a: Element, b: Element) -> Bool { CFEqual(a.ax, b.ax) }
+
+    private func value(_ attribute: String) -> AnyObject? {
+        var value: AnyObject?
+        AXUIElementCopyAttributeValue(ax, attribute as CFString, &value)
+        return value
+    }
+
+    /// Without the "AX" in front.
+    var role: String { (value("AXRole") as? String).map { String($0.dropFirst(2)) } ?? "" }
+    /// What it is called: its label, its title, or the text that titles it.
+    var name: String {
+        for attribute in ["AXDescription", "AXTitle"] {
+            if let text = value(attribute) as? String, !text.isEmpty { return text }
+        }
+        guard let title = value("AXTitleUIElement") else { return "" }
+        return Element(title as! AXUIElement).state
+    }
+    /// Its value in words: text, "1" for a chosen radio button, "41%".
+    var state: String {
+        for attribute in ["AXValueDescription", "AXValue"] {
+            if let text = value(attribute) as? String, !text.isEmpty { return text }
+        }
+        return (value("AXValue") as? NSNumber)?.stringValue ?? ""
+    }
+    /// Where it is on the screen, in points from the top left.
+    var frame: CGRect {
+        var frame = CGRect.zero
+        if let position = value("AXPosition") { AXValueGetValue(position as! AXValue, .cgPoint, &frame.origin) }
+        if let size = value("AXSize") { AXValueGetValue(size as! AXValue, .cgSize, &frame.size) }
+        return frame
+    }
+    var enabled: Bool { value("AXEnabled") as? Bool ?? true }
+    var parent: Element? { value("AXParent").map { Element($0 as! AXUIElement) } }
+    var children: [Element] { (value("AXChildren") as? [AXUIElement] ?? []).map(Element.init) }
+    /// Itself and everything in it, in reading order.
+    var all: [Element] { [self] + children.flatMap(\.all) }
+    /// What there is to read or use: no scroll bars, and no containers that
+    /// have nothing to say.
+    var reading: [Element] {
+        if role == "ScrollBar" { return [] }
+        let silent = !isControl && role != "Unknown" && name.isEmpty && state.isEmpty
+        return (silent ? [] : [self]) + children.flatMap(\.reading)
+    }
+
+    /// Everything in it but what is inside a scroll view, which may go on past
+    /// the edge.
+    var unscrolled: [Element] { [self] + (role == "ScrollArea" ? [] : children.flatMap(\.unscrolled)) }
+
+    var isControl: Bool {
+        ["Button", "PopUpButton", "MenuButton", "CheckBox", "RadioButton", "RadioGroup", "TextField", "TextArea",
+         "Link", "Outline", "Table", "List", "Slider", "ComboBox"].contains(role)
+    }
+
+    /// "Button Merge".
+    var title: String { [role, name].filter { !$0.isEmpty }.joined(separator: " ") }
+    /// "Button Merge", "RadioButton Yours = 1".
+    var line: String { title + (state.isEmpty ? "" : " = \(state)") + (enabled ? "" : " (dimmed)") }
+
+    func first(_ role: String, _ name: String) -> Element? { all.first { $0.role == role && $0.name == name } }
+
+    /// The tree as indented lines.
+    func outline(_ depth: Int = 0) -> String {
+        ([String(repeating: "  ", count: depth) + line] + children.map { $0.outline(depth + 1) }).joined(separator: "\n")
+    }
+}
+
+// MARK: - Display settings
+
+/// The display settings in System Settings > Accessibility, set for this
+/// process only: AppKit and SwiftUI read them through these four properties.
+@MainActor
+enum DisplaySettings: String, CaseIterable {
+    case increaseContrast = "IncreaseContrast"
+    case reduceTransparency = "ReduceTransparency"
+    case reduceMotion = "ReduceMotion"
+    case differentiateWithoutColor = "DifferentiateWithoutColor"
+
+    nonisolated(unsafe) private static var on: DisplaySettings?
+
+    /// Starts from everything off, whatever the Mac is set to.
+    static func takeOver() {
+        for setting in allCases {
+            guard let method = class_getInstanceMethod(NSWorkspace.self, Selector(("accessibilityDisplayShould" + setting.rawValue))) else { continue }
+            let get: @convention(block) (AnyObject) -> Bool = { _ in on == setting }
+            method_setImplementation(method, imp_implementationWithBlock(get))
+        }
+        use(nil)
+    }
+
+    static func use(_ setting: DisplaySettings?) {
+        on = setting
+        NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: NSWorkspace.shared)
+    }
+}
