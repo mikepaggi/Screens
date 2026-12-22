@@ -68,6 +68,7 @@ Agents that cannot use MCP can call the same operations through the CLI with
 | `screens_ungroup` | `screen`, `node`, `force`? | Replace a frame with its children, keeping where they are drawn. |
 | `screens_templates` | | The templates a new screen can start from: Blank plus the project's `templates/*.json`. |
 | `screens_new_screen` | `id`, `name`, `area`?, `from`?, `template`?, `width`?, `height`?, `force`? | Create a screen from a template, or as a copy of the screen `from`. With `area` `exploration` it is an idea to try, and production stays as it is. See [Which screen is final](#which-screen-is-final). |
+| `screens_promote` | `screen`, `asNew`?, `check`? | Make an exploration the production version, in place of the screen it explores or as a new one. Refused until it passes every production rule, with no `force`. `check` only lists what to fix. |
 | `screens_comments` | `screen`?, `all`? | Open review comments, with the layer or point each is pinned to. |
 | `screens_add_comment` | `screen`, `text`, `node`?, `x`?, `y`?, `w`?, `h`?, `author`? | Leave a comment on a layer, at a point, or on an area. |
 | `screens_reply_comment` | `screen`, `comment`, `text`, `author`? | Answer in a comment's thread. |
@@ -178,6 +179,9 @@ The MCP instructions tell agents to:
   exploration, and ask when there is no final version yet
 - edit the screen the person means: "make this bigger" changes the one open in
   the app, exploration or not
+
+`screens_promote` makes an exploration final. Its description tells agents to call
+it only when the person asks.
 
 ## What the designer sees
 

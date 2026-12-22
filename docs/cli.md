@@ -21,7 +21,7 @@ run it in place with `cargo run -p screens-cli -- <command>`.
 | Code | Meaning |
 | --- | --- |
 | `0` | Success |
-| `1` | The command ran and found errors (`validate`, `a11y`), or `fmt --check` found files to format |
+| `1` | The command ran and found errors (`validate`, `a11y`, `promote --check`), or `fmt --check` found files to format |
 | `2` | The command could not run: no project, unknown screen, unreadable file... |
 
 Warnings never change the exit code.
@@ -198,6 +198,25 @@ Comments and the link to code are not copied.
 ```sh
 screens explore checkout checkout-b --name "Checkout B"
 ```
+
+### `promote <exploration> [--as-new] [--check]`
+
+Makes an exploration the production version. It replaces the screen it explores,
+which keeps its id, name, description, code link and comments. With `--as-new`,
+or when it explores none, it becomes a screen of its own. The exploration's file
+is removed.
+
+It is refused while it breaks any production rule, such as a raw value or low
+contrast in dark mode. There is no `--force`. `--check` changes nothing: it lists
+what to fix, and exits with `1` if there is anything that stops it.
+
+```sh
+screens promote checkout-b --check
+screens promote checkout-b
+```
+
+JSON: `{"screen", "file", "replaced", "diagnostics", "area"}`, or with `--check`
+`{"screen", "replaces", "ready", "diagnostics"}`.
 
 ### `usages <component>`
 

@@ -57,6 +57,7 @@ commands are in
 | `strings` | | Every string, with its translation in `locale` and a `todo` (`untranslated` or `stale`); with `todo: true`, only those |
 | `set_strings` | yes | Set `strings`, an object of texts by id, in `locale` or the source language, and `descriptions`; null removes one. Checked against the whole project, and one undo step over every string file |
 | `extract_strings` | yes | Turn plain text into strings: `strings` is a list of `{node, field, id}` on a `screen` |
+| `promote` | yes | Make the exploration `screen` the production version. It replaces the screen it explores, or with `asNew` becomes one of its own. Refused while it has any error as a production screen, also with `force`. With `check` it writes nothing and replies `screen` (the id it would have), `replaces`, `ready` and `diagnostics` |
 | `reorder_screen` | yes | Move a screen to `index` in the screen order in `screens.json`; an undo step |
 | `set_strict_tokens` | yes | Turn the `strictTokens` rule `on` or off in `screens.json`; not an undo step |
 | `parse_color` | no | A CSS color (`css`) as the sRGB `hex` the canvas draws |

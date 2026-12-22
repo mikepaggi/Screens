@@ -20,7 +20,7 @@ use screens_core::resolve::{ResolvedNode, ResolvedScreen, resolve_screen_locale}
 use screens_core::review::{Committed, Review, Which};
 use screens_core::svg;
 use screens_core::usages::component_usages;
-use screens_core::validate::{validate_project_with, validate_screen_with};
+use screens_core::validate::{check_promotion, validate_project_with, validate_screen_with};
 use screens_render::export::{ExportOptions, export};
 use screens_render::{RenderOptions, Renderer, SkiaRasterRenderer};
 use serde_json::{Value as Json, json};
@@ -1537,6 +1537,57 @@ impl Session {
             }
             // What new screens can start from.
             "templates" => Ok(json!({ "templates": edit::templates(&self.project) })),
+            // Makes an exploration the production screen it explores, or with
+            // `asNew` a screen of its own, as one undo step. Refused while it
+            // has any error, which can't be forced. `check` only says what
+            // there is to fix.
+            "promote" => {
+                let id = s("screen")?;
+                let flag = |key: &str| match req.get(key) {
+                    None | Some(Json::Null) => Ok(false),
+                    Some(v) => v.as_bool().ok_or(format!("`{key}` must be true or false")),
+                };
+                let (as_new, check) = (flag("asNew")?, flag("check")?);
+                let (target, diagnostics) = check_promotion(&self.project, id, as_new, &self.fonts)
+                    .map_err(|e| e.to_string())?;
+                let replaces = self.project.is_production(&target);
+                let errors: Vec<Diagnostic> = diagnostics
+                    .iter()
+                    .filter(|d| d.severity == Severity::Error)
+                    .cloned()
+                    .collect();
+                if check {
+                    return Ok(
+                        json!({ "screen": target, "replaces": replaces, "ready": errors.is_empty(), "diagnostics": diagnostics }),
+                    );
+                }
+                if !errors.is_empty() {
+                    let list: Vec<String> = errors.iter().map(|d| d.to_string()).collect();
+                    let message = format!(
+                        "`{id}` is not ready for production: fix {} error(s) first. This can't be forced.\n{}",
+                        errors.len(),
+                        list.join("\n")
+                    );
+                    self.rejected = errors;
+                    return Err(message);
+                }
+                let root = &self.project.root;
+                let paths = vec![
+                    root.join("screens").join(format!("{target}.json")),
+                    root.join(&self.project.screens[id].path),
+                ];
+                self.guarded_paths(Some(&target), paths, false, |p| {
+                    edit::promote(p, id, as_new)
+                        .map(|_| ())
+                        .map_err(|e| e.to_string())
+                })?;
+                let mut reply = json!({ "screen": target, "file": self.project.screens[&target].path, "replaced": replaces });
+                // The exploration's file is gone, so these name the new one.
+                reply["diagnostics"] =
+                    json!(validate_screen_with(&self.project, &target, &self.fonts));
+                self.add_area(&target, &mut reply);
+                Ok(reply)
+            }
             // Creates a screen from a template, or with `from` a copy of
             // another screen, as one undo step. `area` is `production` unless
             // it says `exploration`. All but `id` and `name` are optional.

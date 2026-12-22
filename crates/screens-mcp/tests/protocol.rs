@@ -1006,3 +1006,27 @@ fn agents_can_extract_and_translate_strings() {
     assert_eq!(r["isError"], true, "{r}");
     assert_eq!(files(), now);
 }
+
+#[test]
+fn an_exploration_is_checked_and_promoted() {
+    let (_tmp, dir) = starter();
+    let mut s = Server::open(&dir).unwrap();
+    call(
+        &mut s,
+        "screens_new_screen",
+        json!({ "area": "exploration", "from": "home", "id": "home-b", "name": "Home B" }),
+    );
+    let mut promote = |args: Json| {
+        let r = call(&mut s, "screens_promote", args);
+        assert_eq!(r["isError"], false, "{r}");
+        r["structuredContent"].clone()
+    };
+    let r = promote(json!({ "screen": "home-b", "asNew": true, "check": true }));
+    assert_eq!(
+        r,
+        json!({ "screen": "home-b", "replaces": false, "ready": true, "diagnostics": [] })
+    );
+    let r = promote(json!({ "screen": "home-b", "asNew": true }));
+    assert_eq!(r["file"], "screens/home-b.json");
+    assert!(!dir.join("explorations/home-b.json").exists());
+}

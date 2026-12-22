@@ -613,6 +613,61 @@ mod tests {
     }
 
     #[test]
+    fn promoting_is_one_undo_step_and_refused_until_ready() {
+        use serde_json::json;
+        let dir = starter_copy();
+        let h = open(dir.path());
+        call(
+            h,
+            json!({ "cmd": "new_screen", "area": "exploration", "from": "home", "id": "home-b", "name": "Home B" }),
+        );
+        let fill = |value: &str| {
+            let r = call(
+                h,
+                json!({ "cmd": "set", "screen": "home-b", "node": "card", "field": "fill", "value": value }),
+            );
+            assert_eq!(r["ok"], true, "{r}");
+        };
+        let files = || {
+            ["screens/home.json", "explorations/home-b.json"]
+                .map(|f| std::fs::read(dir.path().join(f)).ok())
+        };
+        fill("#f5f6f8");
+        let before = files();
+        let check = json!({ "cmd": "promote", "screen": "home-b", "check": true });
+        let r = call(h, check.clone());
+        assert_eq!((&r["ready"], &r["replaces"]), (&json!(false), &json!(true)));
+        // `force` makes no difference.
+        let r = call(
+            h,
+            json!({ "cmd": "promote", "screen": "home-b", "force": true }),
+        );
+        assert_eq!(r["ok"], false);
+        assert!(r["error"].as_str().unwrap().contains("raw-value"), "{r}");
+        assert_eq!(files(), before);
+
+        fill("{color.surface.default}");
+        let before = files();
+        assert_eq!(call(h, check)["ready"], true);
+        assert_eq!(files(), before);
+        let r = call(h, json!({ "cmd": "promote", "screen": "home-b" }));
+        assert_eq!(r["ok"], true, "{r}");
+        assert_eq!(r["screen"], "home");
+        assert_eq!(r["replaced"], true);
+        assert_eq!(r["area"], "production");
+        assert!(files()[1].is_none());
+        let after = files();
+
+        call(h, json!({ "cmd": "undo" }));
+        assert_eq!(files(), before);
+        let r = call(h, json!({ "cmd": "screen", "screen": "home-b" }));
+        assert_eq!(r["explores"], "home", "{r}");
+        call(h, json!({ "cmd": "redo" }));
+        assert_eq!(files(), after);
+        unsafe { screens_close(h) };
+    }
+
+    #[test]
     fn an_exploration_written_outside_the_app_can_be_undone() {
         use serde_json::json;
         let dir = starter_copy();

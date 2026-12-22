@@ -4,9 +4,10 @@
 use screens_core::edit::{self, set_field};
 use screens_core::git::Repo;
 use screens_core::model::{Area, Severity};
+use screens_core::resolve::EstimateMeasurer;
 use screens_core::review::{Committed, Review, ScreenState};
 use screens_core::usages::component_usages;
-use screens_core::validate::{validate_project, validate_screen};
+use screens_core::validate::{check_promotion, validate_project, validate_screen};
 use screens_core::{Diagnostic, Project};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -228,16 +229,113 @@ fn a_review_shows_a_renamed_exploration_as_one_change() {
     let repo = Repo::open(root).unwrap();
     let before = Committed::load(&repo).unwrap();
     let status = repo.status().unwrap();
-    let review = Review::new(
-        &repo,
-        &before,
-        &after,
-        &status,
-        &screens_core::resolve::EstimateMeasurer,
-    );
+    let review = Review::new(&repo, &before, &after, &status, &EstimateMeasurer);
     let review = review.unwrap();
     let screens = review.screens();
     assert_eq!(screens.len(), 1, "{screens:?}");
     assert_eq!(screens[0].path, "explorations/home-z.json");
     assert_ne!(screens[0].state, ScreenState::Added);
+}
+
+// MARK: Promoting
+
+fn comment(project: &mut Project, screen: &str, text: &str) {
+    let comment = serde_json::from_value(json!({ "id": "", "text": text })).unwrap();
+    edit::add_comment(project, screen, comment).unwrap();
+}
+
+#[test]
+fn promoting_replaces_the_design_and_keeps_who_the_screen_is() {
+    let (_dir, mut project) = exploring();
+    explore(&mut project, "home", "home-c");
+    comment(&mut project, "home", "From production");
+    comment(&mut project, "home-b", "From the idea");
+    comment(&mut project, "home-b", "Another");
+    set_field(&mut project, "home-b", "title", "text", json!("Hi")).unwrap();
+    let old = project.screens["home"].doc.clone();
+
+    assert_eq!(
+        edit::promote(&mut project, "home-b", false).unwrap(),
+        "home"
+    );
+    let on_disk = Project::open(&project.root).unwrap();
+    for project in [&project, &on_disk] {
+        assert!(!project.screens.contains_key("home-b"));
+        let new = &project.screens["home"];
+        assert_eq!(new.path, "screens/home.json");
+        assert_eq!(new.doc.name, old.name);
+        assert_eq!(new.doc.description, old.description);
+        assert_eq!(new.doc.code, old.code);
+        assert_eq!(new.doc.explores, None);
+        let comments = new.doc.comments.iter();
+        let comments: Vec<_> = comments.map(|c| (c.id.as_str(), c.text.as_str())).collect();
+        assert_eq!(
+            comments,
+            [
+                ("c1", "From production"),
+                ("c2", "From the idea"),
+                ("c3", "Another")
+            ]
+        );
+        // The other idea is still about this screen.
+        assert_eq!(project.explorations_of("home"), ["home-c"]);
+        assert_eq!(project.screen_order(), ["home", "settings", "whats-new"]);
+    }
+    let text = std::fs::read_to_string(project.root.join("screens/home.json")).unwrap();
+    assert!(text.contains("\"Hi\""));
+    assert!(!project.root.join("explorations/home-b.json").exists());
+}
+
+#[test]
+fn promoting_as_new_leaves_the_explored_screen_alone() {
+    let (_dir, mut project) = exploring();
+    let home = || std::fs::read_to_string(project.root.join("screens/home.json")).unwrap();
+    let before = home();
+    let mut draft = project.clone();
+    assert_eq!(edit::promote(&mut draft, "home-b", true).unwrap(), "home-b");
+    assert_eq!(home(), before);
+    project = Project::open(&project.root).unwrap();
+    assert_eq!(project.screens["home-b"].path, "screens/home-b.json");
+    assert_eq!(project.screens["home-b"].doc.explores, None);
+    assert!(validate_project(&project).is_empty());
+}
+
+#[test]
+fn a_promotion_is_checked_as_production_and_changes_nothing() {
+    let (_dir, mut project) = exploring();
+    let check =
+        |project: &Project| check_promotion(project, "home-b", false, &EstimateMeasurer).unwrap();
+    assert_eq!(check(&project), ("home".into(), vec![]));
+
+    set_field(&mut project, "home-b", "card", "fill", json!("#fff4e5")).unwrap();
+    let (_, found) = check(&project);
+    assert!(with(&found, "raw-value").contains(&Severity::Error));
+    // Only in dark mode, where it was a warning.
+    assert!(with(&found, "a11y-contrast").contains(&Severity::Error));
+    for d in &found {
+        assert_eq!(d.file.as_deref(), Some("explorations/home-b.json"));
+    }
+    assert!(project.root.join("explorations/home-b.json").exists());
+    assert!(project.screens.contains_key("home-b"));
+}
+
+#[test]
+fn what_cannot_be_promoted() {
+    let (_dir, mut project) = exploring();
+    let error = |project: &mut Project, id: &str, as_new: bool| {
+        edit::promote(project, id, as_new).unwrap_err().to_string()
+    };
+    assert!(error(&mut project, "home", false).contains("already"));
+    assert!(error(&mut project, "gone", false).contains("does not exist"));
+
+    // A file that can't be read is not in the project, but is not lost.
+    let unreadable = project.root.join("screens/home-b.json");
+    std::fs::write(&unreadable, "{").unwrap();
+    assert!(error(&mut project, "home-b", true).contains("already exists"));
+    std::fs::remove_file(unreadable).unwrap();
+
+    std::fs::remove_file(project.root.join("screens/home.json")).unwrap();
+    let mut project = Project::open(&project.root).unwrap();
+    assert!(error(&mut project, "home-b", false).contains("nothing to replace"));
+    edit::promote(&mut project, "home-b", true).unwrap();
 }

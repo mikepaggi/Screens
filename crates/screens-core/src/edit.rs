@@ -12,8 +12,10 @@ use crate::resolve::{Rect, ResolvedNode, ResolvedScreen};
 use crate::strings::is_string_ref;
 use serde_json::Value as Json;
 
+mod promote;
 mod strings;
 mod vector;
+pub use promote::promote;
 pub use strings::{extract_string, replaced_string, set_strings, string_files};
 pub use vector::{add_path, combine_nodes, convert_to_path, edit_path_at};
 
@@ -419,17 +421,21 @@ pub fn add_comment(
                 reason: "an area needs x, y, w and h, with w and h zero or more".into(),
             });
         }
-        let mut n = screen.comments.len() + 1;
-        while screen.comments.iter().any(|c| c.id == format!("c{n}")) {
-            n += 1;
-        }
-        let id = format!("c{n}");
+        let id = next_comment_id(&screen.comments);
         screen.comments.push(crate::model::Comment {
             id: id.clone(),
             ..comment
         });
         Ok(id)
     })
+}
+
+fn next_comment_id(comments: &[crate::model::Comment]) -> String {
+    let mut n = comments.len() + 1;
+    while comments.iter().any(|c| c.id == format!("c{n}")) {
+        n += 1;
+    }
+    format!("c{n}")
 }
 
 /// Marks a comment resolved (or open again).

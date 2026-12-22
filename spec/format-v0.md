@@ -405,6 +405,12 @@ Explorations are checked like screens, with two exceptions:
   such as dark, is a warning. One in the modes it is set to, or in every mode, is
   as severe as in production.
 
+**Promoting** an exploration makes it production. It must first pass every
+production rule. By default it replaces the screen it `explores`, which keeps its
+`id`, `name`, `description` and `code`, and its comments followed by the
+exploration's. It can also become a screen of its own, with the id it has. Either
+way its file leaves `explorations/`, and `explores` is removed.
+
 Versions of Screens from before this folder ignore it.
 
 ## Nodes

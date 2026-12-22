@@ -1,6 +1,6 @@
 # Decision: sections and exploration on the canvas
 
-Status: accepted, 2026-12-22. Step 1 of the [plan](#plan) is built. Covers
+Status: accepted, 2026-12-22. Steps 1 and 2 of the [plan](#plan) are built. Covers
 [issue 35](https://github.com/mikepaggi/Screens/issues/35) (sections) and
 [issue 13](https://github.com/mikepaggi/Screens/issues/13) (exploration).
 

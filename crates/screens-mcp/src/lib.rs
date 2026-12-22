@@ -59,7 +59,7 @@ fn tool(
         "name": name,
         "description": description,
         "inputSchema": { "type": "object", "properties": properties, "required": required, "additionalProperties": false },
-        "annotations": { "readOnlyHint": read_only, "destructiveHint": !read_only && matches!(name, "screens_remove_node" | "screens_remove_breakpoint"), "idempotentHint": read_only },
+        "annotations": { "readOnlyHint": read_only, "destructiveHint": !read_only && matches!(name, "screens_remove_node" | "screens_remove_breakpoint" | "screens_promote"), "idempotentHint": read_only },
     })
 }
 
@@ -416,6 +416,17 @@ pub fn tools() -> Vec<Json> {
             false,
         ),
         tool(
+            "screens_promote",
+            "Make an exploration the production version. Only when the user asks for it: say which one they chose if that is unclear. It replaces the screen it `explores`, which keeps its id, name, code link and comments, or with `asNew` (and when it explores none) becomes a production screen of its own; the exploration's file is removed. Refused while it breaks any production rule, such as a raw value or low contrast in dark mode, and that can't be forced. Call it with `check` first to get what to fix, as `diagnostics`, and whether it is `ready`, without changing anything.",
+            json!({
+                "screen": { "type": "string", "description": "Id of the exploration, from `explorations` in screens_project" },
+                "asNew": { "type": "boolean", "description": "Add it beside the screen it explores instead of replacing that one. Default false." },
+                "check": { "type": "boolean", "description": "Only report what to fix first. Default false." }
+            }),
+            &["screen"],
+            false,
+        ),
+        tool(
             "screens_reorder_screen",
             "Move a screen to `index` (0 is first) in the project's screen order, as people see it in the app. Files are not renamed.",
             json!({ "screen": screen, "index": { "type": "integer", "minimum": 0 } }),
@@ -585,6 +596,7 @@ impl Server {
             "screens_promote_to_token" => "promote_to_token",
             "screens_set_strings" => "set_strings",
             "screens_extract_strings" => "extract_strings",
+            "screens_promote" => "promote",
             "screens_reorder_screen" => "reorder_screen",
             "screens_write_screen" => "write_screen",
             "screens_add_breakpoint" => "add_breakpoint",
