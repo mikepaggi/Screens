@@ -28,6 +28,16 @@ extension UITests {
         check("the canvas says it is one", window.all.contains { $0.name == "Canvas, Home B, exploration of Home" })
         check("the inspector leads to the final screen", window.first("Button", "Open the final screen, Home") != nil)
         await screenshots("exploration")
+        // The library lists where components are used, explorations too.
+        if let use = try? JSONDecoder().decode(ComponentPlace.Use.self, from: Data(#"{"id": "sign-in"}"#.utf8)) {
+            model.screenID = "home"
+            model.componentID = "button"
+            await pause(400)
+            model.show(use, on: "home-b", at: nil)
+            check("a component's use in one opens it", [model.screenID, model.selection, model.componentID], is: ["home-b", "sign-in", nil])
+            model.selection = nil
+            await pause(300)
+        }
         model.showAll = true
         await pause(500)
         await screenshot("exploration-all")
@@ -62,7 +72,9 @@ extension UITests {
 
     private func promoteSheet() async {
         group("Promote sheet: what VoiceOver finds")
+        model.componentID = "button"
         guard await openPromote(), let sheet else { return }
+        check("it opens over the exploration, not a component", model.componentID, is: nil)
         save(sheet.outline(), as: "promote-sheet.txt")
         checkBasics(sheet)
         func says(_ text: String) -> Bool { self.sheet?.all.contains { ($0.name + $0.state).contains(text) } == true }

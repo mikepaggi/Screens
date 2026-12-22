@@ -204,6 +204,7 @@ fn on_a_screen(
         id: id.clone(),
         name: String::new(),
         explores: None,
+        explores_version: None,
         description: None,
         width: WIDTH + 2.0 * MARGIN,
         height: WIDTH,
