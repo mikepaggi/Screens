@@ -196,7 +196,7 @@ struct ModesSection: View {
 
 // MARK: - Viewing
 
-/// The modes every screen of the project is shown in, on the Design tab
+/// The language and modes every screen of the project is shown in, on the Design tab
 /// when nothing is selected. Kept by the app for this project, not saved in
 /// the design: light, dark or compact is up to the people using the product.
 struct ViewModesSection: View {
@@ -214,8 +214,9 @@ struct ViewModesSection: View {
     }
 
     var body: some View {
-        if !model.collections.isEmpty {
+        if model.project != nil {
             Section {
+                LanguageRow(model: model)
                 ForEach(model.collections) { c in
                     SizedPicker(c.title, selection: Binding(
                         get: { model.viewChoices[c.name] ?? "" },
@@ -244,7 +245,7 @@ struct ViewModesSection: View {
             } header: {
                 Text("View")
             } footer: {
-                Text("How you see every screen in this project. Not saved in the design: people using the product choose these, as they choose light or dark on their Mac. Agents work in the defaults.")
+                Text("How you see every screen in this project. Not saved in the design: people using the product choose these, as they choose a language and light or dark on their Mac. Agents work in the defaults.")
                     .foregroundStyle(.secondary)
             }
         }

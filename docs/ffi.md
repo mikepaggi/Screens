@@ -26,6 +26,7 @@ commands are in
 | `project` | | Name, breakpoints, token collections, screens, components, canvas background |
 | `screen` | | Everything the canvas needs for one screen: resolved tree, document, overrides, reading order, diagnostics |
 | `document`, `component`, `tokens`, `breakpoints` | | Stored documents and token values. Each token row lists the `fields` it is meant for and its `scopes`, if its file gives any; `tokens` with `field` returns only the tokens meant for that field |
+| `component_usages` | | Every place that uses a `component`, as `uses`. The same reply as [`screens usages --json`](cli.md#usages-component), which describes it |
 | `snap` | | The step of a size `field`'s scale nearest to `value` points, or with `step` `next` or `previous` the one after or before it: `snap` with its `token`, `reference` and `value`, or null past the end. The scale is the tokens scoped to the field, or every size token when none is; `none: true` adds zero without a token (leave the field out). With `reach`, for projects that allow raw sizes, only a step nearer than that many points counts (and at most a quarter of the way to the next); otherwise `snap` is `value` as a whole number with no `token`. `tokens` is false when the design system has no size for the field |
 | `spacing` | | An auto layout frame's (`node`) `gap` and `padding` in points, and the `gaps` between its layers as `rect`s on the screen, `horizontal` ones between layers side by side. Null for other layers |
 | `path` | | A path's (`node`) `subpaths`, each with `closed` and its `anchors`: `x`, `y` and the handles `in` and `out`, all in screen points. Null for other layers |
@@ -36,7 +37,7 @@ commands are in
 | `board` | | Where each breakpoint's frame sits when all are shown side by side |
 | `render`, `export_png` | | A PNG as base64, or written to a path |
 | `export_svg` | | A screen, or one layer (`node`), as `svg` text, or written to `path` |
-| `set`, `move`, `add_node`, `remove_node`, `write_screen` | yes | Edits. `set` on one side of a padding, such as `layout.padding.top`, keeps the other sides, also when they were stored as one value |
+| `set`, `move`, `add_node`, `remove_node`, `write_screen` | yes | Edits. `set` on one side of a padding, such as `layout.padding.top`, keeps the other sides, also when they were stored as one value. `write_screen` refuses a document marked `partial`, which has only some of the layers |
 | `add_path` | yes | Add a path layer: `node` has its id and look, and the shape is in screen points as `subpaths`, as `d`, or as the `points` of a freehand stroke to fit curves to within `tolerance`, `closed` or not. Takes `parent` and `index` as `add_node` does |
 | `edit_path` | yes | Change a path's points with a list of `edits`, each with an `op`: `move`, `handle`, `removeHandle`, `insert`, `delete`, `smooth`, `corner` or `close` (`PathEdit` in `core::path`). Points are `[subpath, index]`; replies with the `points` to select. `preview` takes `edits` too |
 | `convert_to_path` | yes | Turn a rect or an ellipse into a path that looks the same |
@@ -90,6 +91,11 @@ screen's own. The Mac app passes the same to `screens_render_metal`. Nothing
 about a preview is stored; `set_mode` is the edit. `publish_state` ignores
 `modes`: what the designer views is not shared with agents. `export` takes
 `modes` for its images, and `allModes` to add every other mode.
+
+The same commands, except `tokens`, `git_compare` and `git_render`, take an
+optional `locale`, such as `de`, to show another language. `project` lists the
+project's as `locales`, and the design's own as `sourceLocale`. `export` also takes `allLocales`.
+`screens_render_metal` takes it too.
 
 ## The write guard
 

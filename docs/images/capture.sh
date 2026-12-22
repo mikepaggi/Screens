@@ -112,7 +112,8 @@ shot app-breakpoints : "menu=Show All Breakpoints" "menu=Zoom to Fit"
 # The fourth layer in reading order is the card.
 shot app-inspector : "menu=Select Next in Reading Order*3"
 shot app-checks break_rules "menu=Show Checks"
-shot app-agent : "run='$work/agent.sh'" "wait=0.5"
+# The outlines pulse for 2 seconds and go after 4. This lands between the two.
+shot app-agent : "run='$work/agent.sh'" "wait=1.9"
 
 wait
 for name in $only; do

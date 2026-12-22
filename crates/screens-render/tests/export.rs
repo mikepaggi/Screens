@@ -158,3 +158,84 @@ fn no_collections_means_one_image() {
     let report = run(&p, all_modes());
     assert_eq!(files(&report), ["home.png"]);
 }
+
+/// `project`, with its title in English, German and Arabic.
+fn translated(root: &Path, modifiers: Value) -> Project {
+    project(root, modifiers, json!({}));
+    let home = root.join("screens/home.json");
+    let text = std::fs::read_to_string(&home).unwrap();
+    std::fs::write(&home, text.replace("Hello", "{strings.hi}")).unwrap();
+    std::fs::create_dir(root.join("strings")).unwrap();
+    for (locale, hi) in [("en", "Hello"), ("de", "Guten Tag"), ("ar", "مرحبا")] {
+        let file = root.join(format!("strings/{locale}.arb"));
+        std::fs::write(file, json!({ "hi": hi }).to_string()).unwrap();
+    }
+    Project::open(root).unwrap()
+}
+
+#[test]
+fn every_language_adds_one_image_and_does_not_multiply_with_modes() {
+    let dir = tempfile::tempdir().unwrap();
+    // A mode with a language's name gets its collection in front.
+    let modes = json!({ "theme": { "contexts": { "light": [], "dark": [], "DE": [] }, "default": "light" } });
+    let p = translated(dir.path(), modes);
+    let opts = ExportOptions {
+        all_locales: true,
+        a11y: true,
+        ..all_modes()
+    };
+    let report = run(&p, opts);
+    assert_eq!(
+        files(&report),
+        [
+            "home.png",
+            "home.dark.png",
+            "home.theme-DE.png",
+            "home.de.png"
+        ]
+    );
+    let locales: Vec<_> = report.images.iter().map(|i| i.locale.as_deref()).collect();
+    assert_eq!(locales, [Some("en"), Some("en"), Some("en"), Some("de")]);
+    assert_eq!(report.skipped_locales, ["ar"]);
+    let bytes = |f: &str| std::fs::read(p.root.join("out").join(f)).unwrap();
+    assert_ne!(bytes("home.png"), bytes("home.de.png"));
+    let notes = String::from_utf8(bytes("home.de.a11y.md")).unwrap();
+    assert!(notes.contains("# Home, in de: "), "{notes}");
+    assert!(
+        notes.contains("| 1 | heading (level 1) | Guten Tag | de |  | `title` |"),
+        "{notes}"
+    );
+}
+
+#[test]
+fn one_language_for_every_image() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = translated(
+        dir.path(),
+        json!({ "theme": { "contexts": { "light": [], "dark": [] }, "default": "light" } }),
+    );
+    let german = |all_locales| ExportOptions {
+        locale: Some("DE".into()),
+        all_locales,
+        ..all_modes()
+    };
+    let report = run(&p, german(false));
+    assert_eq!(files(&report), ["home.de.png", "home.de.dark.png"]);
+    let plain = run(&p, ExportOptions::default());
+    assert!(plain.images[0].locale.is_none());
+
+    let mut renderer = SkiaRasterRenderer::for_project(&p.root);
+    let dir = p.root.join("bad");
+    let arabic = ExportOptions {
+        locale: Some("ar".into()),
+        ..Default::default()
+    };
+    for opts in [german(true), arabic] {
+        let opts = ExportOptions {
+            dir: dir.clone(),
+            ..opts
+        };
+        assert!(export(&p, &mut renderer, &opts).is_err());
+    }
+    assert!(!dir.exists(), "a bad language writes nothing");
+}

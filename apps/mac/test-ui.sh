@@ -2,8 +2,8 @@
 # Tests the Mac app's keyboard use and accessibility, and takes screenshots to
 # look over. Prints pass or fail for each check; exits 1 when one fails.
 #   ./build.sh && ./test-ui.sh
-#   ./test-ui.sh conflicts    one part: main, conflicts or pulls
-# Takes about a minute. The app comes to the front and needs the keyboard, so
+#   ./test-ui.sh conflicts    one part: main, languages, conflicts or pulls
+# Takes about two minutes. The app comes to the front and needs the keyboard, so
 # leave the Mac alone meanwhile.
 #
 # Everything happens in .build/ui-tests: a copy of the app with preferences of
@@ -11,8 +11,8 @@
 set -eu
 cd "$(dirname "$0")"
 case "${1:-}" in
-"" | main | conflicts | pulls) ;;
-*) echo "usage: test-ui.sh [main|conflicts|pulls]" >&2; exit 2 ;;
+"" | main | languages | conflicts | pulls) ;;
+*) echo "usage: test-ui.sh [main|languages|conflicts|pulls]" >&2; exit 2 ;;
 esac
 
 built=.build/Screens.app
@@ -41,6 +41,7 @@ CONFIG
 make_changes main
 make_conflict conflict
 make_pulls pulls
+make_languages languages
 
 cp -R "$built" "$app"
 /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $id" "$app/Contents/Info.plist"
