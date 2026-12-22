@@ -3,7 +3,7 @@
 Status: accepted, 2026-12-22. For
 [issue 39](https://github.com/mikepaggi/Screens/issues/39), and the export per
 locale left in [issue 38](https://github.com/mikepaggi/Screens/issues/38).
-Nothing here is built.
+Built so far: string files and references (pull request 2 below).
 
 ## Decision
 

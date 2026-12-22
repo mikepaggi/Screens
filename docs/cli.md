@@ -292,8 +292,8 @@ Prints the JSON Schema for a file kind. The committed copies in
 
 ### `fmt [--check]`
 
-Rewrites every screen and component file in canonical form: fixed key order,
-defaults left out, stable indentation. With `--check`, lists the files that
+Rewrites every screen, component and string file in canonical form: fixed key
+order, defaults left out, stable indentation. With `--check`, lists the files that
 would change and exits `1` without writing.
 
 JSON: `{"changed": [...], "check": true|false}`.

@@ -9,7 +9,7 @@
 //! This works on file contents and knows nothing about git. See
 //! [`crate::git::Repo::conflicts`] for where the versions come from.
 
-use crate::git::FileKind;
+use crate::git::{FileKind, is_json_file};
 use crate::model::{CHILD_ORDER, Component, Manifest, NodeType, Screen};
 use crate::project::to_canonical_json;
 use serde::de::DeserializeOwned;
@@ -131,7 +131,7 @@ pub fn merge(path: &str, versions: Versions, choices: &Choices) -> Merged {
     }
     let in_parts = || {
         let (base, mine, theirs) = (base?, mine?, theirs?);
-        if !path.ends_with(".json") {
+        if !is_json_file(path) {
             return None;
         }
         let mut ctx = Ctx {
@@ -152,6 +152,10 @@ pub fn merge(path: &str, versions: Versions, choices: &Choices) -> Merged {
             FileKind::Project => {
                 let [b, m, t] = typed::<Manifest>([base, mine, theirs])?;
                 canonical::<Manifest>(ctx.value(&b, &m, &t)?)?
+            }
+            FileKind::Strings => {
+                let [b, m, t] = typed::<Fields>([base, mine, theirs])?;
+                crate::strings::canonical(ctx.value(&b, &m, &t)?.as_object()?)
             }
             _ => {
                 let [b, m, t] = typed::<Value>([base, mine, theirs])?;

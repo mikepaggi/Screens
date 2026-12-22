@@ -587,3 +587,39 @@ fn svg_import_combine_and_export() {
     );
     assert!(run(&["validate"]).status.success());
 }
+
+#[test]
+fn strings_show_in_screens_and_are_formatted() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("demo.screens");
+    let p = project.to_str().unwrap();
+    let run = |args: &[&str]| {
+        let out = screens().args(["-C", p]).args(args).output().unwrap();
+        let text = String::from_utf8_lossy(&out.stdout).into_owned();
+        (out.status.success(), text)
+    };
+    assert!(screens().args(["init", p]).status().unwrap().success());
+    let home = project.join("screens/home.json");
+    let text = std::fs::read_to_string(&home).unwrap();
+    assert!(text.contains("\"Welcome back\""));
+    let text = text.replace("\"Welcome back\"", "\"{strings.welcome}\"");
+    std::fs::write(&home, text).unwrap();
+    assert!(!run(&["validate"]).0, "there is no such string yet");
+
+    std::fs::create_dir(project.join("strings")).unwrap();
+    let en = project.join("strings/en.arb");
+    std::fs::write(&en, r#"{"welcome":"Hello again","@@locale":"en"}"#).unwrap();
+    std::fs::write(project.join("strings/de.arb"), "{}\n").unwrap();
+    let (ok, out) = run(&["validate"]);
+    assert!(ok && out.contains("string-untranslated"), "{out}");
+    assert!(run(&["a11y", "home"]).1.contains("Hello again"));
+
+    let (ok, out) = run(&["fmt", "--check"]);
+    assert!(!ok && out.contains("strings/en.arb"), "{out}");
+    assert!(run(&["fmt"]).0 && run(&["fmt", "--check"]).0);
+    let text = std::fs::read_to_string(&en).unwrap();
+    assert_eq!(
+        text,
+        "{\n  \"@@locale\": \"en\",\n  \"welcome\": \"Hello again\"\n}\n"
+    );
+}
