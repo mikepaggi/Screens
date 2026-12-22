@@ -100,6 +100,7 @@ pub enum FileKind {
     Tokens,
     Template,
     Strings,
+    Section,
     Other,
 }
 
@@ -119,6 +120,7 @@ impl FileKind {
             "tokens" => FileKind::Tokens,
             "templates" => FileKind::Template,
             "strings" => FileKind::Strings,
+            "sections" => FileKind::Section,
             _ => FileKind::Other,
         }
     }
@@ -1899,7 +1901,9 @@ pub(crate) mod tests {
         let (a, b) = (Repo::open(&a_root).unwrap(), Repo::open(&b_root).unwrap());
         let write = |root: &Path, pick: fn(&Sides) -> String| {
             for file in files {
-                fs::write(root.join(file.0), pick(file)).unwrap();
+                let path = root.join(file.0);
+                fs::create_dir_all(path.parent().unwrap()).unwrap();
+                fs::write(path, pick(file)).unwrap();
             }
         };
         write(&a_root, |f| f.1.into());
@@ -1926,6 +1930,26 @@ pub(crate) mod tests {
         let s = b.status().unwrap();
         assert_eq!((s.ahead, s.behind, s.changes.len()), (2, 0, 0));
         b.push().unwrap();
+    }
+
+    #[test]
+    fn pull_keeps_the_screens_both_added_to_a_section() {
+        let section = |screens: &str| {
+            format!(
+                "{{\n  \"format\": \"screens/0\",\n  \"id\": \"flow\",\n  \"name\": \"Flow\",\n  \"screens\": [\n{screens}    \"z\"\n  ]\n}}\n"
+            )
+        };
+        let (base, mine, theirs) = (
+            section(""),
+            section("    \"b\",\n"),
+            section("    \"a\",\n"),
+        );
+        let (_dir, root, b) = diverged(&[("sections/flow.json", &base, &mine, &theirs)]);
+        assert_eq!(pull(&b).unwrap().commits, 1);
+        let merged = fs::read_to_string(root.join("sections/flow.json")).unwrap();
+        assert_eq!(merged, section("    \"a\",\n    \"b\",\n"));
+        fs::write(root.join("sections/flow.json"), base).unwrap();
+        assert_eq!(b.status().unwrap().changes[0].kind, FileKind::Section);
     }
 
     #[test]

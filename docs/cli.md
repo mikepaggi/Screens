@@ -187,11 +187,12 @@ JSON: `{"collections": [{"name", "description"?, "modes", "default",
 
 ### `list`
 
-Lists screens, explorations with the final screen each one explores, and
-components with their code bindings.
+Lists screens, explorations with the final screen each one explores, sections
+with their screens and notes, and components with their code bindings.
 
-JSON: `{"name", "screens": [...], "explorations": [...], "components": [...]}`.
-Screens are in the project's screen order.
+JSON: `{"name", "screens": [...], "explorations": [...], "sections": [...], "components": [...]}`.
+Screens and sections are in the order they are shown. Each section has its `id`,
+`name`, `file`, `screens`, `columns` and `notes`.
 
 ### `explore <screen> <id> [--name <name>]`
 
@@ -223,6 +224,41 @@ screens promote checkout-b
 
 JSON: `{"screen", "file", "replaced", "diagnostics", "area"}`, or with `--check`
 `{"screen", "replaces", "replacedChanged", "ready", "diagnostics"}`.
+
+### `sections new <name> [<screen>...] [--id <id>] [--columns <n>]`
+
+Groups screens in a [section](../spec/format-v0.md#sections-sectionsidjson), such as
+the steps of a flow. The id comes from the name when left out. Screens are shown in
+the project's screen order, `--columns` to a row. A screen is in one section at
+most, so it leaves any it was in. Grouping changes no screen and no rule.
+
+```sh
+screens sections new "Onboarding flow" welcome sign-up verify
+screens sections note onboarding-flow goal "Three steps at most" --after welcome
+```
+
+The JSON of `new`, `set`, `note` and `move` is `{"section", "diagnostics"}`.
+`screens list` shows every section.
+
+### `sections set <section> [--name <name>] [--add <screen>]... [--remove <screen>]... [--columns <n> | --auto-columns]`
+
+Changes only what is given. A note after a screen that is removed goes after the
+screen before it. `--auto-columns` leaves the screens in a row to the app.
+
+### `sections note <section> <note> [<text>] [--after <screen> | --first] [--remove]`
+
+Adds or changes the note with the id `<note>`. It is read after the screen in
+`--after`; a new one without it comes before the first screen. Leave the text out to
+only move a note. `--remove` deletes it.
+
+### `sections move <section> <index>`
+
+Moves the section's production screens together in the project's screen order (`screens`
+in `screens.json`), the first of them to `<index>` among the other screens.
+
+### `sections remove <section>`
+
+Deletes a section and its notes. Its screens stay. JSON: `{"removed"}`.
 
 ### `usages <component>`
 
@@ -436,14 +472,14 @@ collection, so its tokens can be used and modes still apply on top.
 
 JSON: `{"written", "tokens", "skipped", "listedIn"}`.
 
-### `schema <manifest|screen|component>`
+### `schema <manifest|screen|component|section>`
 
 Prints the JSON Schema for a file kind. The committed copies in
 [`spec/schema/`](../spec/schema/) are generated with this.
 
 ### `fmt [--check]`
 
-Rewrites every screen, component and string file in canonical form: fixed key
+Rewrites every screen, component, section and string file in canonical form: fixed key
 order, defaults left out, stable indentation. With `--check`, lists the files that
 would change and exits `1` without writing.
 

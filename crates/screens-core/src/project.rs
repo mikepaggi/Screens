@@ -8,6 +8,7 @@
 //!   components/*.json       one component per file
 //!   screens/*.json          one screen per file
 //!   explorations/*.json     screens being explored, not part of production
+//!   sections/*.json         groups of screens on the canvas, with notes
 //!   templates/*.json        screen documents that new screens start from
 //!   strings/*.arb           strings that layers refer to, one file per language
 //!   assets/                 images and fonts, referenced by relative path
@@ -15,7 +16,7 @@
 
 use crate::breakpoints::{DEFAULT_GROUP, plain_group};
 use crate::diagnostic::Diagnostic;
-use crate::model::{Area, Component, FORMAT_VERSION, Manifest, Screen};
+use crate::model::{Area, Component, FORMAT_VERSION, Manifest, Screen, Section};
 use crate::modes::{self, ModeSystem, RESOLVER_SUFFIX};
 use crate::strings::{self, STRINGS_DIR, STRINGS_SUFFIX, Strings};
 use crate::tokens::TokenSet;
@@ -27,6 +28,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 pub const MANIFEST_FILE: &str = "screens.json";
+pub const SECTIONS_DIR: &str = "sections";
 
 #[derive(Debug, thiserror::Error)]
 pub enum ProjectError {
@@ -62,6 +64,9 @@ pub struct Project {
     pub components: BTreeMap<String, Loaded<Component>>,
     /// Every screen, those being explored included: see [`Loaded::area`].
     pub screens: BTreeMap<String, Loaded<Screen>>,
+    /// Groups of screens. See [`Project::section_of`] for which one a screen
+    /// is in, and [`Project::ordered_sections`] for their order.
+    pub sections: BTreeMap<String, Loaded<Section>>,
     /// Screen documents to start new screens from (`templates/*.json`).
     pub templates: BTreeMap<String, Loaded<Screen>>,
     /// The strings that layers refer to, in every language.
@@ -118,6 +123,8 @@ impl Project {
                 }
             }
         }
+        let sections =
+            load_docs::<Section>(&root, SECTIONS_DIR, &mut diags, |s| (&s.id, &s.format))?;
         let templates =
             load_docs::<Screen>(&root, "templates", &mut diags, |s| (&s.id, &s.format))?;
         let strings = strings::load(
@@ -134,6 +141,7 @@ impl Project {
             modes,
             components,
             screens,
+            sections,
             templates,
             strings,
             load_diagnostics: diags,

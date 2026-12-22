@@ -23,7 +23,7 @@ commands are in
 
 | Command | Writes | Purpose |
 | --- | --- | --- |
-| `project` | | Name, breakpoints, token collections, screens, `explorations`, components, canvas background |
+| `project` | | Name, breakpoints, token collections, screens, `explorations`, [`sections`](#sections), components, canvas background |
 | `screen` | | Everything the canvas needs for one screen: resolved tree, document, overrides, reading order, diagnostics, `textProblems`, the text that doesn't fit in the language and modes shown, and its [area](#areas) |
 | `document`, `component`, `tokens`, `breakpoints` | | Stored documents and token values. Each token row lists the `fields` it is meant for and its `scopes`, if its file gives any; `tokens` with `field` returns only the tokens meant for that field |
 | `component_usages` | | Every place that uses a `component`, as `uses`. The same reply as [`screens usages --json`](cli.md#usages-component), which describes it |
@@ -60,6 +60,10 @@ commands are in
 | `extract_strings` | yes | Turn plain text into strings: `strings` is a list of `{node, field, id}` on a `screen` |
 | `promote` | yes | Make the exploration `screen` the production version. It replaces the screen it explores, or with `asNew` becomes one of its own. Refused while it has any error as a production screen, also with `force`. With `check` it writes nothing and replies `screen` (the id it would have), `replaces`, `replacedChanged` (the screen it replaces has another design than when this copy of it was made), `ready` and `diagnostics` |
 | `reorder_screen` | yes | Move a screen to `index` in the screen order in `screens.json`; an undo step |
+| `new_section` | yes | Make a [section](#sections) with a `name`, and optional `screens`, `columns` and `notes`. Without an `id` it gets one from the name. One undo step, also when screens leave another section |
+| `set_section` | yes | Change a `section`: only what is given of `name`, `columns` (null to clear), screens to `add` and `remove`, and `notes` by id, each with `text` and `after` (null deletes the note) |
+| `reorder_section` | yes | Move a `section` by moving its production screens together in the screen order, the first to `index` among the other screens. Writes only `screens.json` |
+| `remove_section` | yes | Delete a `section` and its notes; its screens stay. Replies with `removed` |
 | `set_strict_tokens` | yes | Turn the `strictTokens` rule `on` or off in `screens.json`; not an undo step |
 | `parse_color` | no | A CSS color (`css`) as the sRGB `hex` the canvas draws |
 | `undo`, `redo` | yes | Step through this session's edits and the outside changes it picked up; replies with `outside` (whether the step was an outside change) and `files` |
@@ -116,12 +120,29 @@ Replies about one screen (`screen`, `document`, every edit, the screen in
 `project` lists explorations apart from `screens`, which has only production
 screens, in order.
 
+### Sections
+
+`project` lists the [sections](../spec/format-v0.md#sections-sectionsidjson) in the
+order they are shown, and each screen in one has its id as `section`. A section
+has its `id`, `name`, `file` and `columns` (null when unset), and as they are shown:
+
+- `screens`: the ids in order, without those that don't exist or that another
+  section keeps.
+- `notes`: a list in reading order, each with its `id`, `text` and the screen it
+  comes `after`, or null before the first.
+
+`new_section`, `set_section` and `reorder_section` reply with that `section` and
+the `diagnostics` of its file. A screen added to a section leaves any other, and
+notes after a screen that leaves go after the screen before it. `promote` keeps
+the design in its section.
+
 ## The write guard
 
 Every write runs through `Session::guarded`: it records the
 screen's errors, applies the edit, and validates again. If the edit added any
 errors, the file is restored and the command fails with the new diagnostics,
-unless the request has `force: true`. This is how the design system is
+unless the request has `force: true`. An edit to a section is checked against the
+errors in section files instead, and can't be forced. This is how the design system is
 enforced for the canvas and agents alike.
 
 ## Undo
@@ -195,7 +216,7 @@ instead of reporting every layer as added or removed.
 When a pull conflicts, `git merge-tree` works out the merge without the working
 tree, and `core::merge` merges each conflicted project file by its parts. A
 layer is matched by id wherever it was moved to, and its breakpoint overrides
-belong to it. A choice decides only the fields the two sides disagree on. A file
+belong to it. A section keeps the screens and notes both sides added. A choice decides only the fields the two sides disagree on. A file
 that can't be taken apart (added by both, deleted by one, or not valid) is
 chosen whole.
 

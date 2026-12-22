@@ -25,6 +25,7 @@ const PROJECT_ENTRIES: &[&str] = &[
     "tokens",
     "components",
     "screens",
+    "sections",
     "templates",
     "assets",
 ];

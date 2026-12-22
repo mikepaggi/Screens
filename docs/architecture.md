@@ -53,8 +53,9 @@ Outside the crates:
 
 | Module | What it does |
 | --- | --- |
-| `model` | The on-disk document types (manifest, screen, node, component). Field order is the order keys are written. |
+| `model` | The on-disk document types (manifest, screen, node, component, section). Field order is the order keys are written. |
 | `project` | Loads a project folder, saves files in canonical form. `screens` holds production screens and explorations; `Loaded::area` tells them apart by folder. |
+| `sections` | Sections as they are shown: which one a screen is in, and the order of sections, their screens and notes, from the project's screen order. |
 | `tokens` | W3C DTCG tokens: groups, `$type` inheritance, `{alias}` references, and scopes (which fields a token is meant for, from Screens' `$extensions` key). |
 | `modes` | Token collections and modes, read from a DTCG resolver file: merges the token layers of one combination of modes, and checks them. |
 | `strings` | Strings layers refer to, read from one ARB file per language: references, placeholders, the `en-XA` and `ar-XB` test languages, which languages are right to left, checks between languages, canonical form. |
@@ -66,12 +67,12 @@ Outside the crates:
 | `display` | Flattens a resolved screen into a `DisplayList` of draw operations. Every renderer draws from this. |
 | `path` | Vector shapes as anchors and handles: reads and writes SVG path data, bounds, hit testing, point edits (`PathEdit`) and fitting curves to freehand strokes. Boolean operations go through its `PathOps` trait, which the renderer implements. |
 | `svg` | SVG files: imports one as a frame of path layers (parsed by `usvg`, which never opens what the file links to), and writes a screen or layer from its display list. |
-| `edit` | Edits used by every front end: set a field, move, insert, remove, write a screen, add or remove a breakpoint, in `edit/strings` write string files and turn text into strings, and in `edit/vector` draw, reshape, convert and combine paths. Edits write files but do not validate; the caller does. |
-| `validate` | Whole-project validation: structure, design-system rules, code links, accessibility and text that does not fit. |
+| `edit` | Edits used by every front end: set a field, move, insert, remove, write a screen, add or remove a breakpoint, in `edit/sections` group screens, in `edit/strings` write string files and turn text into strings, and in `edit/vector` draw, reshape, convert and combine paths. Edits write files but do not validate; the caller does. |
+| `validate` | Whole-project validation: structure, sections, design-system rules, code links, accessibility and text that does not fit. |
 | `a11y` | WCAG 2.2 checks and the accessibility tree a screen reader would see. |
 | `color` | sRGB colors, hex parsing and contrast math. |
 | `diff` | Compares two resolved screens layer by layer, matched by id: added, removed and changed layers with the old and new value of each field, and which ones only moved to make room. Knows nothing about git, so it works for any two versions |
-| `merge` | Merges two versions of a project file by layer, token and field, and lists the clashes a person has to pick a side for. Knows nothing about git. |
+| `merge` | Merges two versions of a project file by layer, token and field (and a section's screens and notes), and lists the clashes a person has to pick a side for. Knows nothing about git. |
 | `git` | Runs the person's own `git`: status, diffs, commits, branches, remotes, pulls with conflicts (through `merge`), and a temporary checkout of the project at a commit. `git::pulls` runs `gh` for pull requests, and `git::process` starts both and makes sure they end. |
 | `review` | The project against its last commit, or one commit against another: which screens look different and why, each version of a screen, and its layers through `diff`. |
 | `setup` | First-time project setup: finds apps and tokens in a folder, suggests a setup, and creates the project. See [Project setup](#project-setup). |

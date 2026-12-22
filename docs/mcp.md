@@ -39,7 +39,7 @@ Agents that cannot use MCP can call the same operations through the CLI with
 
 | Tool | Parameters | What it does |
 | --- | --- | --- |
-| `screens_project` | none | Breakpoints, token collections and their modes, languages (`locales`), screens (and the breakpoints each uses), `explorations`, components (typed props, code bindings). Start here. |
+| `screens_project` | none | Breakpoints, token collections and their modes, languages (`locales`), screens (and the breakpoints each uses), `explorations`, `sections` with their screens and notes, components (typed props, code bindings). Start here. |
 | `screens_selection` | none | What is open in the Screens app: the screen, the breakpoint and the selected layers, each with its frame after auto layout (in the design's default modes, whatever modes the app shows), its parent and its stored JSON at that breakpoint. `running: false` when the app has no window on the project. See [The app's selection](#the-apps-selection). |
 | `screens_get_screen` | `screen`, `node`?, `depth`? | The stored JSON of a screen, or [part of it](#reading-part-of-a-screen), plus its current diagnostics, and the source text of the `strings` it refers to. |
 | `screens_inspect_screen` | `screen`, `node`?, `depth`?, `breakpoint`?, `modes`?, `locale`? | The screen, or [part of it](#reading-part-of-a-screen), resolved: absolute frames after auto layout, token values, expanded instances. See [Inspect replies](#inspect-replies). |
@@ -79,13 +79,17 @@ Agents that cannot use MCP can call the same operations through the CLI with
 | `screens_set_strings` | `strings`, `locale`?, `descriptions`?, `force`? | Set the text of strings by id, in the source language or as translations in `locale`, which gets a file if it has none. `null` removes one. |
 | `screens_extract_strings` | `screen`, `strings`, `breakpoint`?, `force`? | Turn plain text in layers (`node`, `field`?, `id` each) into strings of the source language. |
 | `screens_reorder_screen` | `screen`, `index` | Move a screen in the project's screen order (`screens` in screens.json). |
+| `screens_new_section` | `name`, `id`?, `screens`?, `columns`?, `notes`? | Group screens in a new section, with notes. See [Sections](#sections). |
+| `screens_set_section` | `section`, `name`?, `add`?, `remove`?, `columns`?, `notes`? | Change a section's name, screens, screens in a row or notes. Only what is given changes. |
+| `screens_reorder_section` | `section`, `index` | Move a section, by moving its production screens together in the screen order. |
+| `screens_remove_section` | `section` | Delete a section and its notes. Its screens stay. |
 | `screens_add_breakpoint` | `screen`, `name`, `width`?, `height`?, `force`? | Add one of the design system's breakpoints to a screen, or change its frame size. |
 | `screens_remove_breakpoint` | `screen`, `name`, `force`? | Remove a breakpoint and its overrides from a screen. |
 
 Parameters marked `?` are optional. The read tools (the first eleven, and
 `screens_export_svg`) are
-marked `readOnlyHint`; `screens_remove_node` and `screens_remove_breakpoint`
-are marked `destructiveHint`. The full input schemas come from `tools/list`, or
+marked `readOnlyHint`; `screens_remove_node`, `screens_remove_breakpoint`,
+`screens_remove_section` and `screens_promote` are marked `destructiveHint`. The full input schemas come from `tools/list`, or
 from `tools()` in [`crates/screens-mcp/src/lib.rs`](../crates/screens-mcp/src/lib.rs).
 
 `screens_inspect_screen`, `screens_a11y`, `screens_render`, `screens_set`,
@@ -186,6 +190,17 @@ The MCP instructions tell agents to:
 
 `screens_promote` makes an exploration final. Its description tells agents to call
 it only when the person asks.
+
+## Sections
+
+People group screens in [sections](../spec/format-v0.md#sections-sectionsidjson),
+such as "Onboarding flow", and leave notes there. `screens_project` lists them in
+the order shown, each with its `screens` and `notes`, and a screen that is in one
+has its id as `section`. The MCP instructions tell agents that a request about a
+section is about its screens, and that its notes say what the designers want.
+
+A section only groups: it changes no screen and no rule. A screen is in one at
+most, so adding it to a section takes it out of any other.
 
 ## What the designer sees
 

@@ -1057,3 +1057,42 @@ fn an_exploration_is_checked_and_promoted() {
     assert_eq!(r["file"], "screens/home-b.json");
     assert!(!dir.join("explorations/home-b.json").exists());
 }
+
+#[test]
+fn sections_are_made_changed_and_read() {
+    let (_tmp, dir) = starter();
+    let mut s = Server::open(&dir).unwrap();
+    let mut ok = |name: &str, args: Json| {
+        let r = call(&mut s, name, args);
+        assert_eq!(r["isError"], false, "{r}");
+        r["structuredContent"].clone()
+    };
+    let r = ok(
+        "screens_new_section",
+        json!({ "name": "Main flow", "screens": ["home"], "notes": { "goal": { "text": "Keep it short" } } }),
+    );
+    assert_eq!(r["section"]["id"], "main-flow");
+    ok(
+        "screens_set_section",
+        json!({ "section": "main-flow", "add": ["settings"], "notes": { "goal": { "after": "home" } } }),
+    );
+    ok(
+        "screens_reorder_section",
+        json!({ "section": "main-flow", "index": 0 }),
+    );
+    let r = ok("screens_project", json!({}));
+    assert_eq!(
+        r["sections"],
+        json!([{ "id": "main-flow", "name": "Main flow", "file": "sections/main-flow.json", "screens": ["home", "settings"], "columns": null,
+            "notes": [{ "id": "goal", "text": "Keep it short", "after": "home" }] }])
+    );
+    assert_eq!(r["screens"][1]["section"], "main-flow");
+    ok("screens_remove_section", json!({ "section": "main-flow" }));
+    assert!(!dir.join("sections/main-flow.json").exists());
+    let r = call(
+        &mut s,
+        "screens_set_section",
+        json!({ "section": "main-flow", "name": "X" }),
+    );
+    assert_eq!(r["isError"], true);
+}

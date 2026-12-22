@@ -28,6 +28,7 @@ Edit at that breakpoint. If the app is not running or nothing is selected, ask w
 A screen with `area` `exploration` is an idea, not the design to use: `explores` names its final, production screen. \
 Generate code from the production screen unless the user names the exploration, and ask when `explores` is null, as there is no final version yet. \
 Edits go to the screen the user means, which for \"this\" is the one open in the app, exploration or not.
+The project's `sections` group screens, such as a flow: a request about one (\"tidy the onboarding flow\") is about its screens, and its `notes` say what the designers want from them.
 Use design tokens (`{color.text.primary}`, `{space.md}`) for colors, spacing, radii and type, never raw values: \
 the project may reject raw values. Prefer auto layout frames (`layout`) with `width: \"fill\"` children over absolute \
 positions, and reuse components (`type: \"instance\"`) from screens_project instead of redrawing them.
@@ -59,7 +60,7 @@ fn tool(
         "name": name,
         "description": description,
         "inputSchema": { "type": "object", "properties": properties, "required": required, "additionalProperties": false },
-        "annotations": { "readOnlyHint": read_only, "destructiveHint": !read_only && matches!(name, "screens_remove_node" | "screens_remove_breakpoint" | "screens_promote"), "idempotentHint": read_only },
+        "annotations": { "readOnlyHint": read_only, "destructiveHint": !read_only && matches!(name, "screens_remove_node" | "screens_remove_breakpoint" | "screens_promote" | "screens_remove_section"), "idempotentHint": read_only },
     })
 }
 
@@ -67,6 +68,20 @@ pub fn tools() -> Vec<Json> {
     let screen = json!({ "type": "string", "description": "Screen id, from screens_project" });
     let node = json!({ "type": "string", "description": "Node id. Nodes inside component instances cannot be edited directly; edit the instance." });
     let force = json!({ "type": "boolean", "description": "Keep the edit even if it adds validation errors. Avoid unless the user asked." });
+    let section = json!({ "type": "string", "description": "Section id, from `sections` in screens_project" });
+    let columns = json!({ "type": ["integer", "null"], "minimum": 1, "description": "Screens in a row on the canvas. null leaves it to the app." });
+    let notes = json!({
+        "type": "object",
+        "description": "Notes to add or change, by id, such as {\"goal\": {\"text\": \"Three steps at most\", \"after\": \"welcome\"}}. null deletes one.",
+        "additionalProperties": {
+            "type": ["object", "null"],
+            "properties": {
+                "text": { "type": "string", "description": "Needed for a new note" },
+                "after": { "type": ["string", "null"], "description": "The screen in the section that it follows. null puts it before the first one." }
+            },
+            "additionalProperties": false
+        }
+    });
     let part = json!({ "type": "string", "description": "Layer id. Returns only that layer and what is inside it, with the comments and diagnostics about them. Omit for the whole screen." });
     let depth = json!({ "type": "integer", "minimum": 0, "description": "How many levels of layers to return below the screen, or below `node`. A layer whose children are left out has `childCount` instead. Omit for all levels." });
     let bp = json!({ "type": "string", "description": "Breakpoint name from screens_project (e.g. `md`). Omit for the base design." });
@@ -76,7 +91,7 @@ pub fn tools() -> Vec<Json> {
     vec![
         tool(
             "screens_project",
-            "Overview of the project: the design system's breakpoints and token collections with their modes, the languages it has string files for (`locales`), screens and the breakpoints each one uses, `explorations` (ideas, each with the production screen it `explores`), components with their typed props and code bindings (React, SwiftUI...). Start here.",
+            "Overview of the project: the design system's breakpoints and token collections with their modes, the languages it has string files for (`locales`), screens and the breakpoints each one uses, `explorations` (ideas, each with the production screen it `explores`), `sections` (named groups of screens in the order shown, with their notes; each screen in one has its id as `section`), components with their typed props and code bindings (React, SwiftUI...). Start here.",
             json!({}),
             &[],
             true,
@@ -434,6 +449,47 @@ pub fn tools() -> Vec<Json> {
             false,
         ),
         tool(
+            "screens_new_section",
+            "Group screens in a new section, such as the steps of a flow, with notes about them. It changes how screens are grouped for people, not the screens or their rules, and can mix production screens and explorations. A screen is in one section at most: one that has a section moves to the new one.",
+            json!({
+                "name": { "type": "string", "description": "What people call it, such as `Onboarding flow`" },
+                "id": { "type": "string", "description": "File name and id: letters, digits, `-` and `_`. Made from the name if left out." },
+                "screens": { "type": "array", "items": { "type": "string" }, "description": "Ids of the screens to put in it. They are shown in the project's screen order, not in this one." },
+                "columns": columns,
+                "notes": notes
+            }),
+            &["name"],
+            false,
+        ),
+        tool(
+            "screens_set_section",
+            "Change a section: its name, screens, notes or how many screens are in a row. Only what is given changes. A note on a screen that is removed goes after the screen before it.",
+            json!({
+                "section": section,
+                "name": { "type": "string" },
+                "add": { "type": "array", "items": { "type": "string" }, "description": "Ids of screens to put in it, out of any other section" },
+                "remove": { "type": "array", "items": { "type": "string" }, "description": "Ids of screens to take out of it. The screens stay in the project." },
+                "columns": columns,
+                "notes": notes
+            }),
+            &["section"],
+            false,
+        ),
+        tool(
+            "screens_reorder_section",
+            "Move a section: its production screens go together in the project's screen order, the first at `index` (0 is first) among the other screens.",
+            json!({ "section": section, "index": { "type": "integer", "minimum": 0 } }),
+            &["section", "index"],
+            false,
+        ),
+        tool(
+            "screens_remove_section",
+            "Delete a section and its notes. Its screens stay in the project.",
+            json!({ "section": section }),
+            &["section"],
+            false,
+        ),
+        tool(
             "screens_write_screen",
             "Create a new production screen, or replace a screen or exploration, from a full screen document (format, id, name, width, height, fill, children).",
             json!({ "document": { "type": "object" }, "force": force }),
@@ -598,6 +654,10 @@ impl Server {
             "screens_extract_strings" => "extract_strings",
             "screens_promote" => "promote",
             "screens_reorder_screen" => "reorder_screen",
+            "screens_new_section" => "new_section",
+            "screens_set_section" => "set_section",
+            "screens_reorder_section" => "reorder_section",
+            "screens_remove_section" => "remove_section",
             "screens_write_screen" => "write_screen",
             "screens_add_breakpoint" => "add_breakpoint",
             "screens_remove_breakpoint" => "remove_breakpoint",

@@ -1,6 +1,6 @@
 # Decision: sections and exploration on the canvas
 
-Status: accepted, 2026-12-22. Steps 1 to 3 of the [plan](#plan) are built. Covers
+Status: accepted, 2026-12-22. Steps 1 to 4 of the [plan](#plan) are built. Covers
 [issue 35](https://github.com/mikepaggi/Screens/issues/35) (sections) and
 [issue 13](https://github.com/mikepaggi/Screens/issues/13) (exploration).
 
@@ -81,8 +81,8 @@ that means, and reads the note.
 | A Screens build from before the change | With `strictTokens` on, reports raw values in explorations as errors, so CI fails | Ignores explorations | Same as A |
 | Needs the new canvas first | For sections | For sections drawn on the canvas | For everything |
 
-The JSON below is illustrative. It follows the current conventions, but no
-schema covers it yet.
+The JSON below is illustrative. What was built is in the
+[file format](../../spec/format-v0.md#sections-sectionsidjson).
 
 ### A. One shared model
 

@@ -1,0 +1,331 @@
+//! Files in `sections/`: their order, their checks, and editing them.
+
+use screens_core::edit::{self, EditError, SectionChange};
+use screens_core::model::{Area, Severity};
+use screens_core::validate::{validate_project, validate_sections};
+use screens_core::{Diagnostic, Project};
+use serde_json::{Value, json};
+use std::path::Path;
+
+/// A project with the production screens a, b, c and d, in the order d, a, b, c,
+/// and explorations of b and of nothing.
+fn project() -> (tempfile::TempDir, Project) {
+    let dir = tempfile::tempdir().unwrap();
+    let write = |file: &str, doc: Value| write(dir.path(), file, &doc);
+    write(
+        "screens.json",
+        json!({ "format": "screens/0", "name": "P", "screens": ["d", "a", "b", "c"] }),
+    );
+    let screen = |id: &str| json!({ "format": "screens/0", "id": id, "name": id, "width": 100, "height": 100 });
+    for id in ["a", "b", "c", "d"] {
+        write(&format!("screens/{id}.json"), screen(id));
+    }
+    let mut copy = screen("b-2");
+    copy["explores"] = json!("b");
+    write("explorations/b-2.json", copy);
+    write("explorations/an-idea.json", screen("an-idea"));
+    let project = Project::open(dir.path()).unwrap();
+    (dir, project)
+}
+
+fn write(root: &Path, file: &str, doc: &Value) {
+    let path = root.join(file);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, doc.to_string()).unwrap();
+}
+
+fn section(id: &str, screens: Value) -> Value {
+    json!({ "format": "screens/0", "id": id, "name": id, "screens": screens })
+}
+
+fn change(value: Value) -> SectionChange {
+    serde_json::from_value(value).unwrap()
+}
+
+fn make(project: &mut Project, name: &str, screens: Value) -> String {
+    let change = change(json!({ "name": name, "add": screens }));
+    edit::new_section(project, None, &change).unwrap()
+}
+
+fn set(project: &mut Project, id: &str, value: Value) -> Result<(), EditError> {
+    edit::set_section(project, id, &change(value))
+}
+
+/// The screens a section shows, and each of its notes as `after:id`.
+fn shown(project: &Project, id: &str) -> (Vec<String>, Vec<String>) {
+    let section = project.section(id).unwrap();
+    let place = |after: Option<String>| after.unwrap_or_default();
+    let notes = section.notes.into_iter();
+    let notes = notes.map(|n| format!("{}:{}", place(n.after), n.id));
+    (section.screens, notes.collect())
+}
+
+fn order(project: &Project) -> Vec<String> {
+    let sections = project.ordered_sections().into_iter();
+    sections.map(|s| s.id).collect()
+}
+
+fn codes(diags: &[Diagnostic]) -> Vec<(&str, &str, Severity)> {
+    let of = |d| -> (&str, &str, Severity) {
+        let d: &Diagnostic = d;
+        (&d.code, d.file.as_deref().unwrap_or_default(), d.severity)
+    };
+    diags.iter().map(of).collect()
+}
+
+#[test]
+fn order_comes_from_the_screens_not_the_section() {
+    let (dir, plain) = project();
+    assert!(plain.ordered_sections().is_empty());
+    let before = validate_project(&plain);
+
+    write(
+        dir.path(),
+        "sections/x.json",
+        &section("x", json!(["an-idea", "b", "b-2", "c"])),
+    );
+    write(dir.path(), "sections/y.json", &section("y", json!(["d"])));
+    write(dir.path(), "sections/a.json", &section("a", json!([])));
+    let p = Project::open(dir.path()).unwrap();
+    // An exploration follows the screen it explores.
+    assert_eq!(shown(&p, "x").0, ["b", "b-2", "c", "an-idea"]);
+    assert_eq!(order(&p), ["y", "x", "a"]);
+    // Grouping screens changes nothing else.
+    assert_eq!(p.screen_order(), plain.screen_order());
+    assert_eq!(validate_project(&p), before);
+}
+
+#[test]
+fn what_two_people_did_is_a_warning() {
+    let (dir, _) = project();
+    let mut x = section("x", json!(["a", "b", "gone"]));
+    x["notes"] =
+        json!({ "n": { "text": "Hi", "after": "gone" }, "m": { "text": "Ho", "after": "c" } });
+    write(dir.path(), "sections/x.json", &x);
+    let mut y = section("y", json!(["b", "c"]));
+    y["columns"] = json!(0);
+    write(dir.path(), "sections/y.json", &y);
+    let p = Project::open(dir.path()).unwrap();
+    let found = validate_sections(&p);
+    assert_eq!(
+        codes(&found),
+        [
+            ("section-screen", "sections/x.json", Severity::Warning),
+            ("section-note", "sections/x.json", Severity::Warning),
+            ("bad-value", "sections/y.json", Severity::Error),
+            ("section-screen", "sections/y.json", Severity::Warning),
+        ]
+    );
+    assert!(found[3].message.contains("section `x`, which keeps it"));
+    let all = validate_project(&p);
+    assert!(found.iter().all(|d| all.contains(d)));
+    // The first section by id has it.
+    assert_eq!(p.section_of("b").unwrap().doc.id, "x");
+    assert_eq!(
+        shown(&p, "x"),
+        (vec!["a".into(), "b".into()], vec![":m".into(), ":n".into()])
+    );
+    assert_eq!(shown(&p, "y").0, ["c"]);
+}
+
+#[test]
+fn a_section_that_cannot_be_read_leaves_the_rest() {
+    let (dir, _) = project();
+    let mut bad = section("x", json!(["a"]));
+    bad["color"] = json!("red");
+    write(dir.path(), "sections/x.json", &bad);
+    let mut p = Project::open(dir.path()).unwrap();
+    assert_eq!(
+        codes(&p.load_diagnostics),
+        [("parse", "sections/x.json", Severity::Error)]
+    );
+    assert_eq!(p.screens.len(), 6);
+    // Its file is not written over.
+    let named = change(json!({ "name": "X" }));
+    assert!(edit::new_section(&mut p, Some("x"), &named).is_err());
+    assert_eq!(edit::new_section(&mut p, None, &named).unwrap(), "x-2");
+}
+
+#[test]
+fn a_new_section_is_named_and_written_in_canonical_form() {
+    let (dir, mut p) = project();
+    let first = change(json!({
+        "name": "Onboarding flow", "add": ["c", "a", "b"], "columns": 3,
+        "notes": { "goal": { "text": "Three steps at most", "after": "a" } }
+    }));
+    assert_eq!(
+        edit::new_section(&mut p, None, &first).unwrap(),
+        "onboarding-flow"
+    );
+    let text = std::fs::read_to_string(dir.path().join("sections/onboarding-flow.json")).unwrap();
+    let expected = r#"{
+  "format": "screens/0",
+  "id": "onboarding-flow",
+  "name": "Onboarding flow",
+  "screens": [
+    "a",
+    "b",
+    "c"
+  ],
+  "columns": 3,
+  "notes": {
+    "goal": {
+      "text": "Three steps at most",
+      "after": "a"
+    }
+  }
+}
+"#;
+    assert_eq!(text, expected);
+    assert_eq!(
+        make(&mut p, "Onboarding flow", json!([])),
+        "onboarding-flow-2"
+    );
+    assert_eq!(make(&mut p, "登録", json!([])), "section");
+    for bad in [
+        json!({}),
+        json!({ "name": " " }),
+        json!({ "name": "N", "add": ["gone"] }),
+        json!({ "name": "N", "add": ["a"], "notes": { "n": { "text": "T", "after": "b" } } }),
+        json!({ "name": "N", "notes": { "n": {} } }),
+        json!({ "name": "N", "notes": { "../n": { "text": "T" } } }),
+    ] {
+        assert!(
+            edit::new_section(&mut p, Some("n"), &change(bad.clone())).is_err(),
+            "{bad}"
+        );
+        assert!(!dir.path().join("sections/n.json").exists());
+    }
+    let named = change(json!({ "name": "N" }));
+    assert!(edit::new_section(&mut p, Some("../n"), &named).is_err());
+}
+
+#[test]
+fn a_screen_moves_between_sections_and_notes_keep_their_place() {
+    let (_dir, mut p) = project();
+    make(&mut p, "X", json!(["d", "a", "b"]));
+    make(&mut p, "Y", json!(["c"]));
+    let notes = json!({ "notes": {
+        "first": { "text": "1", "after": "d" },
+        "last": { "text": "2", "after": "b" }
+    } });
+    set(&mut p, "x", notes).unwrap();
+    assert_eq!(shown(&p, "x").1, ["d:first", "b:last"]);
+
+    set(&mut p, "y", json!({ "add": ["b"] })).unwrap();
+    assert_eq!(
+        shown(&p, "x"),
+        (
+            vec!["d".into(), "a".into()],
+            vec!["d:first".into(), "a:last".into()]
+        )
+    );
+    assert_eq!(shown(&p, "y").0, ["b", "c"]);
+    set(
+        &mut p,
+        "x",
+        json!({ "remove": ["d"], "name": "Z", "columns": 2 }),
+    )
+    .unwrap();
+    assert_eq!(
+        shown(&p, "x"),
+        (vec!["a".into()], vec![":first".into(), "a:last".into()])
+    );
+
+    // Only what is given changes.
+    set(
+        &mut p,
+        "x",
+        json!({ "notes": { "last": { "text": "3" }, "first": null } }),
+    )
+    .unwrap();
+    let info = p.section("x").unwrap();
+    assert_eq!((info.name.as_str(), info.columns), ("Z", Some(2)));
+    assert_eq!((info.notes.len(), info.notes[0].text.as_str()), (1, "3"));
+    assert_eq!(info.notes[0].after.as_deref(), Some("a"));
+    set(
+        &mut p,
+        "x",
+        json!({ "columns": null, "notes": { "last": { "after": null } } }),
+    )
+    .unwrap();
+    assert_eq!(p.section("x").unwrap().columns, None);
+    assert_eq!(shown(&p, "x").1, [":last"]);
+
+    assert!(set(&mut p, "x", json!({ "remove": ["c"] })).is_err());
+    assert!(set(&mut p, "x", json!({ "notes": { "gone": null } })).is_err());
+    assert!(matches!(
+        set(&mut p, "gone", json!({})),
+        Err(EditError::NoSection(_))
+    ));
+    assert_eq!(validate_sections(&p), []);
+    // What is in memory is what was written.
+    assert_eq!(
+        Project::open(&p.root).unwrap().ordered_sections(),
+        p.ordered_sections()
+    );
+}
+
+#[test]
+fn moving_a_section_moves_its_screens_together() {
+    let (_dir, mut p) = project();
+    make(&mut p, "X", json!(["a", "c", "b-2"]));
+    make(&mut p, "Ideas", json!(["an-idea"]));
+    edit::reorder_section(&mut p, "x", 0).unwrap();
+    assert_eq!(p.screen_order(), ["a", "c", "d", "b"]);
+    edit::reorder_section(&mut p, "x", 99).unwrap();
+    assert_eq!(p.screen_order(), ["d", "b", "a", "c"]);
+    // Explorations have no place in the order.
+    assert!(edit::reorder_section(&mut p, "ideas", 0).is_err());
+    let p = Project::open(&p.root).unwrap();
+    assert_eq!(p.manifest.screens, ["d", "b", "a", "c"]);
+}
+
+#[test]
+fn removing_a_section_keeps_its_screens() {
+    let (dir, mut p) = project();
+    make(&mut p, "X", json!(["a"]));
+    edit::remove_section(&mut p, "x").unwrap();
+    assert!(!dir.path().join("sections/x.json").exists());
+    assert!(p.sections.is_empty() && p.is_production("a"));
+    assert!(edit::remove_section(&mut p, "x").is_err());
+}
+
+#[test]
+fn promoting_leaves_a_screen_in_its_section() {
+    let note = json!({ "notes": { "n": { "text": "T", "after": "b-2" } } });
+    // Beside the screen it replaces, or alone, which that screen joins.
+    for screens in [json!(["b", "b-2", "c"]), json!(["b-2", "c"])] {
+        let (_dir, mut p) = project();
+        make(&mut p, "X", screens);
+        set(&mut p, "x", note.clone()).unwrap();
+        assert_eq!(edit::promote(&mut p.detached(), "b-2", false).unwrap(), "b");
+        assert!(
+            Project::open(&p.root).unwrap().sections["x"]
+                .doc
+                .screens
+                .contains("b-2")
+        );
+        edit::promote(&mut p, "b-2", false).unwrap();
+        assert_eq!(
+            shown(&p, "x"),
+            (vec!["b".into(), "c".into()], vec!["b:n".into()])
+        );
+        assert_eq!(validate_sections(&Project::open(&p.root).unwrap()), []);
+    }
+    // The screen it replaces stays where it is.
+    let (_dir, mut p) = project();
+    make(&mut p, "X", json!(["c", "b-2"]));
+    make(&mut p, "Y", json!(["b"]));
+    edit::promote(&mut p, "b-2", false).unwrap();
+    assert_eq!(
+        (shown(&p, "x").0, shown(&p, "y").0),
+        (vec!["c".into()], vec!["b".into()])
+    );
+    // As a screen of its own it has the same id.
+    let (_dir, mut p) = project();
+    make(&mut p, "X", json!(["b-2"]));
+    edit::promote(&mut p, "b-2", true).unwrap();
+    assert_eq!(shown(&p, "x").0, ["b-2"]);
+    assert_eq!(p.screens["b-2"].area(), Area::Production);
+}

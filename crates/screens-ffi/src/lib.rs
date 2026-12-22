@@ -752,6 +752,103 @@ mod tests {
         unsafe { screens_close(h) };
     }
 
+    /// Every file in the folders that section commands write.
+    fn section_files(dir: &Path) -> Vec<(String, String)> {
+        let mut files = vec!["screens.json".to_owned()];
+        for folder in ["sections", "screens", "explorations"] {
+            let read = std::fs::read_dir(dir.join(folder)).into_iter().flatten();
+            let names = read.map(|e| e.unwrap().file_name().into_string().unwrap());
+            files.extend(names.map(|name| format!("{folder}/{name}")));
+        }
+        files.sort();
+        let text = |f: &String| std::fs::read_to_string(dir.join(f)).unwrap();
+        files.into_iter().map(|f| (f.clone(), text(&f))).collect()
+    }
+
+    #[test]
+    fn each_section_edit_is_one_undo_step() {
+        use serde_json::json;
+        let dir = starter_copy();
+        let h = open(dir.path());
+        let project = || call(h, json!({ "cmd": "project" }));
+        assert_eq!(project()["sections"], json!([]));
+        assert!(!project()["screens"].to_string().contains("\"section\""));
+
+        let mut steps = vec![section_files(dir.path())];
+        for req in [
+            json!({ "cmd": "new_section", "name": "Main flow", "screens": ["settings", "home"], "notes": { "goal": { "text": "Keep it short", "after": "home" } } }),
+            json!({ "cmd": "new_screen", "area": "exploration", "from": "home" }),
+            // Takes screens out of the other section, so it writes two files.
+            json!({ "cmd": "new_section", "id": "ideas", "name": "Ideas", "screens": ["home-b", "home"] }),
+            json!({ "cmd": "reorder_section", "section": "main-flow", "index": 0 }),
+            json!({ "cmd": "promote", "screen": "home-b" }),
+            json!({ "cmd": "set_section", "section": "ideas", "columns": 2 }),
+            json!({ "cmd": "remove_section", "section": "main-flow" }),
+        ] {
+            let r = call(h, req.clone());
+            assert_eq!(r["ok"], true, "{req}: {r}");
+            steps.push(section_files(dir.path()));
+            assert_ne!(steps[steps.len() - 1], steps[steps.len() - 2], "{req}");
+        }
+        for step in steps.iter().rev().skip(1) {
+            assert_eq!(call(h, json!({ "cmd": "undo" }))["ok"], true);
+            assert_eq!(section_files(dir.path()), *step);
+        }
+        for step in &steps[1..] {
+            assert_eq!(call(h, json!({ "cmd": "redo" }))["ok"], true);
+            assert_eq!(section_files(dir.path()), *step);
+        }
+        unsafe { screens_close(h) };
+    }
+
+    #[test]
+    fn section_edits_are_checked_and_shown() {
+        use serde_json::json;
+        let dir = starter_copy();
+        let h = open(dir.path());
+        let r = call(
+            h,
+            json!({ "cmd": "new_section", "name": "Main", "screens": ["settings", "home"], "columns": 2 }),
+        );
+        let main = json!({ "id": "main", "name": "Main", "file": "sections/main.json", "screens": ["home", "settings"], "columns": 2, "notes": [] });
+        assert_eq!((&r["section"], &r["diagnostics"]), (&main, &json!([])));
+        let project = call(h, json!({ "cmd": "project" }));
+        assert_eq!(project["sections"], json!([main]));
+        assert_eq!(project["screens"][0]["section"], "main");
+
+        let before = section_files(dir.path());
+        for bad in [
+            json!({ "cmd": "set_section", "section": "main", "columns": 0 }),
+            json!({ "cmd": "set_section", "section": "main", "columns": -1 }),
+            json!({ "cmd": "set_section", "section": "main", "add": ["gone"] }),
+            json!({ "cmd": "set_section", "section": "main", "notes": { "n": { "txt": "x" } } }),
+            json!({ "cmd": "set_section", "section": "gone", "name": "X" }),
+            json!({ "cmd": "new_section", "id": "main", "name": "Main" }),
+            json!({ "cmd": "new_section", "id": 3, "name": "Main" }),
+            json!({ "cmd": "reorder_section", "section": "gone", "index": 0 }),
+            json!({ "cmd": "remove_section", "section": "gone" }),
+        ] {
+            let r = call(h, bad.clone());
+            assert_eq!(r["ok"], false, "{bad}");
+            assert_eq!(section_files(dir.path()), before, "{bad}");
+        }
+        let project = call(h, json!({ "cmd": "project" }));
+        assert_eq!(project["sections"], json!([main]));
+
+        // One written by another program is picked up, and can be undone.
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        let file = dir.path().join("sections/other.json");
+        let other =
+            json!({ "format": "screens/0", "id": "other", "name": "Other", "screens": ["home"] });
+        std::fs::write(&file, other.to_string()).unwrap();
+        call(h, json!({ "cmd": "reload_if_changed" }));
+        let checks = call(h, json!({ "cmd": "validate" }))["diagnostics"].to_string();
+        assert!(checks.contains("section-screen"), "{checks}");
+        assert_eq!(call(h, json!({ "cmd": "undo" }))["outside"], true);
+        assert!(!file.exists());
+        unsafe { screens_close(h) };
+    }
+
     #[test]
     fn an_exploration_written_outside_the_app_can_be_undone() {
         use serde_json::json;

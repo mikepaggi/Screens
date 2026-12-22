@@ -1,5 +1,6 @@
 //! Making an exploration the production version of a screen.
 
+use super::sections::replace_in_sections;
 use super::{EditError, next_comment_id, save_in};
 use crate::model::{Area, Screen};
 use crate::project::Project;
@@ -9,7 +10,8 @@ use crate::project::Project;
 /// explores none: then it is a screen of its own.
 ///
 /// A screen that is replaced keeps its id, name, description and link to code,
-/// and its comments, followed by the exploration's. Check it first with
+/// and its comments, followed by the exploration's. It stays in the section it
+/// is in, or else takes the exploration's place in its section. Check it first with
 /// [`crate::validate::check_promotion`].
 pub fn promote(project: &mut Project, id: &str, as_new: bool) -> Result<String, EditError> {
     let loaded = project
@@ -32,6 +34,7 @@ pub fn promote(project: &mut Project, id: &str, as_new: bool) -> Result<String, 
             )));
         }
         take_place_of(&mut screen, &project.screens[&explored].doc);
+        replace_in_sections(project, id, &explored)?;
     } else {
         let path = format!("{}/{id}.json", Area::Production.dir());
         if project.root.join(&path).exists() {
