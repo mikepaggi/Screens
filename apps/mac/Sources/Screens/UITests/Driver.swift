@@ -45,8 +45,9 @@ final class UITests {
         if let main = NSApp.mainWindow { main.setFrame(CGRect(origin: CGPoint(x: 60, y: 60), size: main.minSize), display: true) }
         await displaySettings()
         let only = ProcessInfo.processInfo.environment["SCREENS_UI_TESTS_ONLY"] ?? ""
-        if only != "pulls" { await conflictSheet() }
-        if only != "conflicts" { await pullRequestsSheet() }
+        if only.isEmpty || only == "conflicts" { await conflictSheet() }
+        if only.isEmpty || only == "pulls" { await pullRequestsSheet() }
+        if only.isEmpty || only == "component" { await componentView() }
         // The script takes a report without this line as a crash.
         write("done")
     }

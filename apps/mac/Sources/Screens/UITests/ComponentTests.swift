@@ -1,0 +1,103 @@
+import AppKit
+
+/// The places a component is used (`ComponentView.swift`), shown when it is
+/// picked in the library.
+extension UITests {
+    private var view: Element? { window?.first("Group", "Button component") }
+
+    /// Puts the keyboard on the sidebar's tabs or its list. Tab from the
+    /// canvas moves through layers, so it can't be used to get there.
+    private func focusSidebar<V: NSView>(_ type: V.Type) {
+        func find(_ view: NSView) -> V? {
+            if let found = view as? V, found is NSOutlineView || found.accessibilityLabel() == "Sidebar" { return found }
+            for child in view.subviews { if let found = find(child) { return found } }
+            return nil
+        }
+        guard let window = NSApp.mainWindow, let view = window.contentView.flatMap(find) else {
+            return check("the sidebar has a \(type)", false)
+        }
+        window.makeFirstResponder(view)
+    }
+
+    /// Chooses the sidebar tab beside the one shown.
+    private func switchTab(_ key: Key) async {
+        focusSidebar(NSSegmentedControl.self)
+        await press(key)
+        await press(.space)
+        await pause(300)
+    }
+
+    /// The way a person does: the Library tab, then the first component.
+    private func pickButton() async -> Bool {
+        await switchTab(.right)
+        await wait("the library") { window?.all.contains { $0.line == "Heading Components" } == true }
+        check("the Library tab alone keeps the screen", model.componentID, is: nil)
+        focusSidebar(NSOutlineView.self)
+        await press(.down)
+        return await wait("the component") { view?.all.contains { $0.role == "Image" && $0.name.hasPrefix("Picture of") } == true }
+    }
+
+    func componentView() async {
+        group("Component: what VoiceOver finds")
+        model.open(work.appendingPathComponent("component/mine"))
+        await wait("the project") { model.reply?.screen.id == "home" }
+        let opened = await pickButton()
+        save(window?.outline() ?? "", as: "component-window.txt")
+        guard opened, let view else { return }
+        save(view.outline(), as: "component.txt")
+        checkBasics(view)
+        check("reading order", view.reading.map(\.line), are: [
+            "Group Button component", "Heading Button, used in 4 screens, 1 component, 1 template", "Button Back to Home",
+            "Outline Uses of Button", "StaticText Button itself = components/button.json",
+            "Heading Home", "StaticText sign-in, in Home", "StaticText create-account, in Home",
+            "Heading Offers", "StaticText Offer, in Offers = Inside Card", "StaticText Wide, in Offers = Hidden at base design",
+            "Heading Settings", "StaticText sign-out, in Settings",
+            "Heading What's new", "StaticText open-library, in What's new",
+            "Heading Card component", "StaticText Action, in Card component = Hidden at kind: plain",
+            "Heading Form template", "StaticText primary, in Form template", "StaticText secondary, in Form template",
+            "Heading Button, Default and 1 variant", "Image Picture of Button = Default, variant: secondary",
+        ])
+        check("the canvas behind it can’t be reached", window?.all.contains { $0.name == "Canvas" } == false)
+        await screenshots("component")
+
+        group("Component: keyboard")
+        check("Tab reaches the list", await tab(to: "Uses of Button"))
+        await press(.down)
+        await wait("the first use") { self.view?.first("Button", "Open Home") != nil }
+        await pause(300)
+        await screenshots("component-use")
+        await press(.enter)
+        await wait("the screen") { model.componentID == nil }
+        check("Return opens the use on its screen", [model.screenID, model.breakpoint, model.selection], is: ["home", nil, model.selection])
+        check("with its layer selected", model.selectedNode?.component, is: "button")
+        await pause(300)
+        check("and the keyboard on the canvas", NSApp.keyWindow?.firstResponder is CanvasNSView)
+
+        guard await pickButton() else { return }
+        await tab(to: "Uses of Button")
+        let wanted = "Wide, in Offers"
+        for _ in 0..<12 where self.view?.first("Image", "Picture of Offers")?.state != "Wide is outlined" { await press(.down); await pause(150) }
+        check("arrows reach \(wanted)", self.view?.first("Image", "Picture of Offers")?.state ?? "", is: "Wide is outlined")
+        await press(.enter)
+        await wait("the screen") { model.componentID == nil }
+        check("a use only wider layouts show opens at the first of them", [model.screenID, model.breakpoint, model.selection], is: ["offers", "md", "wide"])
+
+        guard await pickButton() else { return }
+        await tab(to: "Uses of Button")
+        await press(.escape)
+        await pause(300)
+        check("Escape goes back to the screen", [model.componentID, model.screenID, model.breakpoint], is: [nil, "offers", "md"])
+
+        // Escape leaves the library open, to pick another.
+        await switchTab(.left)
+        guard await pickButton(), let main = NSApp.mainWindow else { return }
+        let size = main.frame
+        main.setFrame(CGRect(origin: size.origin, size: CGSize(width: 1400, height: 800)), display: true)
+        await pause(400)
+        if let view = self.view { checkBasics(view) }
+        await screenshots("component-wide")
+        main.setFrame(size, display: true)
+        await switchTab(.left)
+        check("so does the Layers tab", [model.componentID, model.screenID, model.breakpoint], is: [nil, "offers", "md"])
+    }
+}

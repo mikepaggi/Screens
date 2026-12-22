@@ -181,7 +181,8 @@ Rust library as a static library through a system-library target
 | `NestingCues.swift` | How deep the selection is nested: broken outlines around the frames it is in on the canvas, indent guides in the layers panel, and the level and frame VoiceOver reads |
 | `FlowSlot.swift` | Where a layer dragged over an auto layout frame drops, including between the lines of a wrapping one |
 | `ContentView.swift` | Window layout, toolbar, and the glass bars over the canvas: breakpoints, tools and zoom |
-| `Sidebar.swift` | Screens and layers |
+| `Sidebar.swift` | Screens and layers, and the library of components and tokens |
+| `ComponentView.swift` | What the canvas shows for a component picked in the library: a list of the places that use it, and a picture of the one picked |
 | `Inspector.swift` | Properties and checks for the selection |
 | `FontPickers.swift` | A text layer's font family, weight and italic in the inspector |
 | `Modes.swift` | Previewing token modes over the canvas, and setting them in the inspector |

@@ -1340,6 +1340,23 @@ mod tests {
         );
         assert_eq!(hit["node"], "sign-in");
 
+        // A component and its variant, then where one screen uses it.
+        let own = call(
+            h,
+            serde_json::json!({ "cmd": "component_preview", "component": "button" }),
+        );
+        assert_eq!(own["marks"][1]["label"], "variant=secondary");
+        assert!(own["png"].as_str().unwrap().len() > 1000);
+        let mut at = serde_json::json!({
+            "cmd": "component_preview", "component": "button",
+            "in": "screen", "id": "home", "layer": "sign-in",
+        });
+        let used = call(h, at.clone());
+        assert_eq!(used["width"], 390.0);
+        assert_eq!(used["marks"].as_array().unwrap().len(), 1);
+        at["in"] = "page".into();
+        assert_eq!(call(h, at)["ok"], false);
+
         let mv = call(
             h,
             serde_json::json!({ "cmd": "move", "screen": "home", "node": "page", "dx": 10, "dy": 0 }),

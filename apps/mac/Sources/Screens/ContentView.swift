@@ -8,13 +8,14 @@ struct ContentView: View {
     @Environment(\.appearsActive) private var appearsActive
 
     private var subtitle: String {
+        if let component = model.selectedComponent { return component.name }
         guard let name = model.reply?.screen.name else { return "" }
         return model.breakpoint.map { "\(name) at \($0)" } ?? name
     }
 
     /// The breakpoint bar floats over the top of the canvas rather than sitting
     /// in the window toolbar, where macOS squeezed it and cut off segments.
-    private var showsBreakpoints: Bool { model.reply != nil && !model.systemBreakpoints.isEmpty }
+    private var showsBreakpoints: Bool { model.reply != nil && !model.systemBreakpoints.isEmpty && model.selectedComponent == nil }
 
     /// Keeps a fitted screen clear of the breakpoint bar.
     private func canvasInsets(_ safe: EdgeInsets) -> EdgeInsets {
@@ -40,6 +41,11 @@ struct ContentView: View {
                 CanvasView(model: model, canvasRef: canvas, insets: canvasInsets(geo.safeAreaInsets))
                     .ignoresSafeArea()
             }
+            .overlay {
+                if let component = model.selectedComponent {
+                    ComponentView(model: model, component: component, canvas: canvas).id(component.id)
+                }
+            }
             .overlay(alignment: .top) {
                 if showsBreakpoints {
                     ViewThatFits(in: .horizontal) {
@@ -52,7 +58,7 @@ struct ContentView: View {
             .overlay(alignment: .bottom) {
                 VStack(alignment: .trailing, spacing: 12) {
                     OutsideNote(outside: model.outside, model: model, canvas: canvas)
-                    CanvasBottomBars(model: model, canvas: canvas)
+                    if model.selectedComponent == nil { CanvasBottomBars(model: model, canvas: canvas) }
                 }
                 .padding([.horizontal, .bottom], 16)
             }

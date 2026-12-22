@@ -27,6 +27,7 @@ commands are in
 | `screen` | | Everything the canvas needs for one screen: resolved tree, document, overrides, reading order, diagnostics |
 | `document`, `component`, `tokens`, `breakpoints` | | Stored documents and token values. Each token row lists the `fields` it is meant for and its `scopes`, if its file gives any; `tokens` with `field` returns only the tokens meant for that field |
 | `component_usages` | | Every place that uses a `component`, as `uses`. The same reply as [`screens usages --json`](cli.md#usages-component), which describes it |
+| `component_preview` | | A picture of a `component` with its default props and once for each variant or, with a use's `in`, `id`, `layer` and `through`, of that screen, component or template in the first layout that shows the use. Replies with `png` (base64), `width`, `height`, the `layout` shown, and `marks`: the `rect` of the use, or of each variant with its `label` |
 | `snap` | | The step of a size `field`'s scale nearest to `value` points, or with `step` `next` or `previous` the one after or before it: `snap` with its `token`, `reference` and `value`, or null past the end. The scale is the tokens scoped to the field, or every size token when none is; `none: true` adds zero without a token (leave the field out). With `reach`, for projects that allow raw sizes, only a step nearer than that many points counts (and at most a quarter of the way to the next); otherwise `snap` is `value` as a whole number with no `token`. `tokens` is false when the design system has no size for the field |
 | `spacing` | | An auto layout frame's (`node`) `gap` and `padding` in points, and the `gaps` between its layers as `rect`s on the screen, `horizontal` ones between layers side by side. Null for other layers |
 | `path` | | A path's (`node`) `subpaths`, each with `closed` and its `anchors`: `x`, `y` and the handles `in` and `out`, all in screen points. Null for other layers |
@@ -85,7 +86,7 @@ Screen commands take an optional `breakpoint`. Edits at a breakpoint are stored
 as overrides that apply from that breakpoint up.
 
 Commands that show a screen or tokens (`screen`, `preview`, `a11y`, `hit`,
-`board`, `tokens`, `path`, `render`, `export_png`, `export_svg`, `git_compare`, `git_render`) take
+`board`, `tokens`, `path`, `component_preview`, `render`, `export_png`, `export_svg`, `git_compare`, `git_render`) take
 optional `modes`, such as `{"color-mode": "dark"}`, to preview in place of the
 screen's own. The Mac app passes the same to `screens_render_metal`. Nothing
 about a preview is stored; `set_mode` is the edit. `publish_state` ignores

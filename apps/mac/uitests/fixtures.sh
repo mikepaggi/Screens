@@ -68,6 +68,30 @@ make_pulls() {
     make_gh
 }
 
+# The button, used on the starter's screens, inside a card that hides it in one
+# variant, and on a screen that shows it only from md up.
+make_component() {
+    make_project "$1"
+    mine=$work/$1/mine
+    cat >"$mine/components/card.json" <<'JSON'
+{"format": "screens/0", "id": "card", "name": "Card",
+ "props": {"kind": {"type": "enum", "default": "full", "options": ["full", "plain"]}},
+ "variants": {"kind": {"plain": {"action": {"visible": false}}}},
+ "root": {"id": "card", "type": "frame", "width": "fill", "fill": "{color.surface.subtle}", "radius": "{radius.md}",
+  "layout": {"direction": "column", "padding": "{space.md}"},
+  "children": [{"id": "action", "type": "instance", "name": "Action", "component": "button", "width": "fill"}]}}
+JSON
+    cat >"$mine/screens/offers.json" <<'JSON'
+{"format": "screens/0", "id": "offers", "name": "Offers", "width": 390, "height": 400, "fill": "{color.surface.default}",
+ "children": [{"id": "stack", "type": "frame", "x": 16, "y": 16, "width": 358,
+  "layout": {"direction": "column", "gap": "{space.md}"}, "children": [
+   {"id": "offer", "type": "instance", "name": "Offer", "component": "card", "width": "fill"},
+   {"id": "wide", "type": "instance", "name": "Wide", "component": "button", "visible": false}]}],
+ "breakpoints": {"md": {"overrides": {"wide": {"visible": true}}}}}
+JSON
+    commit "$mine" "Add a card"
+}
+
 # `pull NUMBER TITLE BODY AUTHOR BRANCH COMMIT DRAFT DECISION`, as gh has it.
 pull() {
     cat <<JSON
