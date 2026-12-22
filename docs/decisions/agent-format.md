@@ -1,6 +1,6 @@
 # Decision: which format agents read and write
 
-Status: proposed, 2026-12-22. Answers
+Status: accepted, 2026-12-22. Answers
 [issue 65](https://github.com/mikepaggi/Screens/issues/65).
 
 ## Recommendation
