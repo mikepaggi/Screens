@@ -12,7 +12,7 @@ use screens_core::color::contrast_ratio;
 use screens_core::display::{DisplayList, DrawOp, PathStroke};
 use screens_core::model::{FillRule, StrokeCap, StrokeJoin, TextAlign};
 use screens_core::path::{Anchor, BooleanOp, PathData, PathOps, Point, Subpath};
-use screens_core::resolve::{Rect, ResolvedText, TextMeasurer};
+use screens_core::resolve::{BrokenWord, Rect, ResolvedText, TextFit, TextMeasurer};
 use skia_safe::font_arguments::{VariationPosition, variation_position::Coordinate};
 use skia_safe::font_style::{Slant, Weight, Width};
 use skia_safe::textlayout::{self, FontCollection, ParagraphBuilder, ParagraphStyle};
@@ -144,10 +144,16 @@ impl SkiaRasterRenderer {
 
     fn paragraph(&self, text: &ResolvedText, wide: bool) -> textlayout::Paragraph {
         let mut pstyle = ParagraphStyle::new();
+        pstyle.set_text_direction(if text.right_to_left {
+            textlayout::TextDirection::RTL
+        } else {
+            textlayout::TextDirection::LTR
+        });
+        // `Start` and `End` follow the direction.
         pstyle.set_text_align(match text.align {
-            TextAlign::Start => textlayout::TextAlign::Left,
+            TextAlign::Start => textlayout::TextAlign::Start,
             TextAlign::Center => textlayout::TextAlign::Center,
-            TextAlign::End => textlayout::TextAlign::Right,
+            TextAlign::End => textlayout::TextAlign::End,
         });
         let mut style = textlayout::TextStyle::new();
         style.set_foreground_paint(&paint(ink(text.color, wide)));
@@ -175,6 +181,33 @@ impl SkiaRasterRenderer {
         builder.push_style(&style);
         builder.add_text(&text.content);
         builder.build()
+    }
+
+    /// A text's lines as they are drawn in a box `width` wide, and how far to
+    /// the right of the box's left edge they go.
+    fn laid_out(
+        &self,
+        text: &ResolvedText,
+        width: f64,
+        wide: bool,
+    ) -> (textlayout::Paragraph, f32) {
+        let mut para = self.paragraph(text, wide);
+        let width = width as f32;
+        if text.wrap {
+            para.layout(width);
+            return (para, 0.0);
+        }
+        para.layout(f32::INFINITY);
+        let natural = para.max_intrinsic_width().ceil() + 1.0;
+        let room = natural.max(width);
+        para.layout(room);
+        // The spare point goes on the side lines end at.
+        let x = if text.right_to_left {
+            width - room
+        } else {
+            0.0
+        };
+        (para, x)
     }
 
     /// Paints one screen at the canvas's current transform: its background,
@@ -322,15 +355,8 @@ impl SkiaRasterRenderer {
                     }
                 }
                 DrawOp::Text { rect, text, .. } => {
-                    let mut para = self.paragraph(text, wide);
-                    if text.wrap {
-                        para.layout(rect.w as f32);
-                    } else {
-                        para.layout(f32::INFINITY);
-                        let natural = para.max_intrinsic_width().ceil() + 1.0;
-                        para.layout(natural.max(rect.w as f32));
-                    }
-                    para.paint(canvas, (rect.x as f32, rect.y as f32));
+                    let (para, x) = self.laid_out(text, rect.w, wide);
+                    para.paint(canvas, (rect.x as f32 + x, rect.y as f32));
                 }
                 DrawOp::Image {
                     rect,
@@ -425,6 +451,78 @@ impl TextMeasurer for SkiaRasterRenderer {
             .entry(family.to_owned())
             .or_insert_with(|| FontMgr::new().match_family(family).count() > 0)
     }
+
+    fn fit(&self, text: &ResolvedText, width: f64, ink: bool) -> Option<TextFit> {
+        let (mut para, x) = self.laid_out(text, width, false);
+        // Skia splits a word only when it is wider than a whole line.
+        let broken = (text.wrap && para.min_intrinsic_width() > width as f32)
+            .then(|| broken_word(&para, &text.content))
+            .flatten();
+        Some(TextFit {
+            width: para.longest_line().into(),
+            height: para.height().into(),
+            ink: ink.then(|| ink_bounds(&mut para)).flatten().map(|r| Rect {
+                x: r.x + f64::from(x),
+                ..r
+            }),
+            broken,
+        })
+    }
+}
+
+/// What the letters of a laid out paragraph cover.
+fn ink_bounds(para: &mut textlayout::Paragraph) -> Option<Rect> {
+    // Bounds are padded to whole pixels, too much at the size of most text,
+    // so they are taken from large letters and scaled down.
+    const LARGE: f32 = 1000.0;
+    let mut ink: Option<skia_safe::Rect> = None;
+    para.visit(|_, run| {
+        let Some(run) = run else { return };
+        let Some(font) = run.font().with_size(LARGE) else {
+            return;
+        };
+        let scale = run.font().size() / LARGE;
+        let mut bounds = vec![skia_safe::Rect::default(); run.count()];
+        font.get_bounds(run.glyphs(), &mut bounds, None);
+        for (at, b) in run.positions().iter().zip(bounds) {
+            if !b.is_empty() {
+                let (w, h) = (b.width() * scale, b.height() * scale);
+                let glyph = skia_safe::Rect::from_xywh(b.left * scale, b.top * scale, w, h)
+                    .with_offset(run.origin() + *at);
+                ink = Some(ink.map_or(glyph, |i| skia_safe::Rect::join2(i, glyph)));
+            }
+        }
+    });
+    ink.map(|r| Rect {
+        x: r.left.into(),
+        y: r.top.into(),
+        w: r.width().into(),
+        h: r.height().into(),
+    })
+}
+
+/// The first word with a line end in it, and how many line ends are inside
+/// words. Between two letters or digits only: a line may end after a hyphen.
+fn broken_word(para: &textlayout::Paragraph, content: &str) -> Option<BrokenWord> {
+    let mut word = None;
+    let mut breaks = 0;
+    for line in 1..para.line_number() {
+        let at = para.get_actual_text_range(line, true).start;
+        let Some((before, after)) = content.split_at_checked(at) else {
+            continue;
+        };
+        let inside = before.ends_with(char::is_alphanumeric)
+            && after.starts_with(|c: char| c.is_alphanumeric());
+        if inside {
+            breaks += 1;
+            word.get_or_insert_with(|| {
+                let start = before.rsplit(char::is_whitespace).next();
+                let end = after.split(char::is_whitespace).next();
+                [start, end].into_iter().flatten().collect::<String>()
+            });
+        }
+    }
+    word.map(|word| BrokenWord { word, breaks })
 }
 
 /// Combines shapes with Skia's path operations.
@@ -734,5 +832,63 @@ mod tests {
         assert_eq!(above(Color::BLACK, Color::BLACK), 255);
         assert_eq!(above(Color::WHITE, Color::BLACK), 0);
         assert_eq!(above(Color::WHITE, Color::WHITE), 0);
+    }
+
+    /// The first and last column with ink, for "ab" 40 points wide in a box
+    /// from 20 to 220. The test font leaves 2 points on each side.
+    fn ink_columns(align: TextAlign, right_to_left: bool, w: f64) -> (usize, usize) {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("assets")).unwrap();
+        let font = include_bytes!("../tests/fixtures/ScreensTest.ttf");
+        std::fs::write(dir.path().join("assets/ScreensTest.ttf"), font).unwrap();
+        let text = ResolvedText {
+            content: "ab".into(),
+            font_family: "Screens Test".into(),
+            font_size: 20.0,
+            font_weight: 400.0,
+            font_style: Default::default(),
+            line_height: 1.0,
+            color: Color::BLACK,
+            align,
+            wrap: false,
+            right_to_left,
+        };
+        let rect = Rect {
+            x: 20.0,
+            y: 0.0,
+            w,
+            h: 20.0,
+        };
+        let node = "t".to_owned();
+        let list = DisplayList {
+            width: 240.0,
+            height: 20.0,
+            background: Color::WHITE,
+            ops: vec![DrawOp::Text { node, rect, text }],
+        };
+        let info = ImageInfo::new((240, 20), ColorType::RGBA8888, AlphaType::Premul, None);
+        let mut surface = surfaces::raster(&info, None, None).unwrap();
+        SkiaRasterRenderer::for_project(dir.path()).paint_screen(
+            surface.canvas(),
+            &list,
+            dir.path(),
+        );
+        let mut px = vec![0u8; 240 * 20 * 4];
+        assert!(surface.read_pixels(&info, &mut px, 240 * 4, (0, 0)));
+        let dark = |x: &usize| (0..20).any(|y| px[(y * 240 + x) * 4] < 128);
+        let columns: Vec<usize> = (0..240).filter(dark).collect();
+        (columns[0], columns[columns.len() - 1] + 1)
+    }
+
+    #[test]
+    fn text_starts_at_the_right_when_it_runs_right_to_left() {
+        use TextAlign::{End, Start};
+        assert_eq!(ink_columns(Start, false, 200.0), (22, 58));
+        assert_eq!(ink_columns(End, false, 200.0), (182, 218));
+        assert_eq!(ink_columns(Start, true, 200.0), (182, 218));
+        assert_eq!(ink_columns(End, true, 200.0), (22, 58));
+        // A box that hugs its text has it in the same place either way.
+        assert_eq!(ink_columns(Start, false, 40.0), (22, 58));
+        assert_eq!(ink_columns(Start, true, 40.0), (22, 58));
     }
 }

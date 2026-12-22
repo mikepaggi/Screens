@@ -24,6 +24,14 @@ make_project() {
     git -C "$work/$1/mine" push --quiet -u origin main
 }
 
+# A project with changes that aren't committed, and one comment.
+make_changes() {
+    make_project "$1"
+    mine=$work/$1/mine
+    edit "$mine/screens/home.json" "Welcome back" "Hello again"
+    edit "$mine/screens/settings.json" '"name": "Settings"' '"name": "Preferences"'
+}
+
 # A pull that has to ask about two layers and a token.
 make_conflict() {
     make_project "$1"
@@ -35,6 +43,18 @@ make_conflict() {
         commit "$work/$1/$side" "Change it in $side"
     done
     git -C "$work/$1/theirs" push --quiet
+}
+
+# A title that is a string, in English, German and Arabic.
+make_languages() {
+    make_project "$1"
+    mine=$work/$1/mine
+    edit "$mine/screens/home.json" "Welcome back" "{strings.welcome}"
+    mkdir "$mine/strings"
+    echo '{ "@@locale": "en", "welcome": "Welcome back" }' >"$mine/strings/en.arb"
+    echo '{ "@@locale": "de", "welcome": "Willkommen zurück" }' >"$mine/strings/de.arb"
+    echo '{ "@@locale": "ar", "welcome": "مرحبا" }' >"$mine/strings/ar.arb"
+    commit "$mine" "Languages"
 }
 
 # A project on a branch with no pull request, and two open ones: #7 from
@@ -66,6 +86,30 @@ make_pulls() {
     printf '[%s,%s,%s]' "$(cat "$gh/9.json")" "$(cat "$gh/8.json")" "$(cat "$gh/7.json")" >"$gh/list-created.json"
     printf '[%s,%s]' "$(cat "$gh/9.json")" "$(cat "$gh/8.json")" >"$gh/list-merged.json"
     make_gh
+}
+
+# The button, used on the starter's screens, inside a card that hides it in one
+# variant, and on a screen that shows it only from md up.
+make_component() {
+    make_project "$1"
+    mine=$work/$1/mine
+    cat >"$mine/components/card.json" <<'JSON'
+{"format": "screens/0", "id": "card", "name": "Card",
+ "props": {"kind": {"type": "enum", "default": "full", "options": ["full", "plain"]}},
+ "variants": {"kind": {"plain": {"action": {"visible": false}}}},
+ "root": {"id": "card", "type": "frame", "width": "fill", "fill": "{color.surface.subtle}", "radius": "{radius.md}",
+  "layout": {"direction": "column", "padding": "{space.md}"},
+  "children": [{"id": "action", "type": "instance", "name": "Action", "component": "button", "width": "fill"}]}}
+JSON
+    cat >"$mine/screens/offers.json" <<'JSON'
+{"format": "screens/0", "id": "offers", "name": "Offers", "width": 390, "height": 400, "fill": "{color.surface.default}",
+ "children": [{"id": "stack", "type": "frame", "x": 16, "y": 16, "width": 358,
+  "layout": {"direction": "column", "gap": "{space.md}"}, "children": [
+   {"id": "offer", "type": "instance", "name": "Offer", "component": "card", "width": "fill"},
+   {"id": "wide", "type": "instance", "name": "Wide", "component": "button", "visible": false}]}],
+ "breakpoints": {"md": {"overrides": {"wide": {"visible": true}}}}}
+JSON
+    commit "$mine" "Add a card"
 }
 
 # `pull NUMBER TITLE BODY AUTHOR BRANCH COMMIT DRAFT DECISION`, as gh has it.

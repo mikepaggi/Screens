@@ -84,6 +84,11 @@ struct ScreensApp: App {
                 Button("Wider Breakpoint") { model.stepBreakpoint(wider: true) }
                     .keyboardShortcut("]", modifiers: [.command, .control])
                     .disabled(model.breakpoint == model.screenBreakpoints.last?.name)
+                Divider()
+                LanguagePicker(model: model).disabled(model.project == nil)
+                Toggle("Show Text Boxes", isOn: Binding(get: { model.showTextBoxes }, set: { model.setTextBoxes($0) }))
+                    .keyboardShortcut("t", modifiers: [.command, .shift])
+                    .disabled(model.reply == nil)
             }
             CommandMenu("Layer") {
                 Button("Select Tool") { model.tool = .select }
@@ -154,9 +159,10 @@ struct ScreensApp: App {
     private func exportPanel() {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.png]
-        // The picture shows the modes in view, so its name says so.
+        // The picture shows the language and modes in view, so its name says so.
+        let language = model.viewLocale.map { ".\($0)" } ?? ""
         let modes = model.viewModes.sorted { $0.key < $1.key }.map { ".\($0.value)" }.joined()
-        let suffix = (model.breakpoint.map { "@\($0)" } ?? "") + modes
+        let suffix = (model.breakpoint.map { "@\($0)" } ?? "") + language + modes
         panel.nameFieldStringValue = "\(model.screenID ?? "screen")\(suffix).png"
         if panel.runModal() == .OK, let url = panel.url { model.exportPNG(to: url) }
     }

@@ -3,7 +3,8 @@
 Status: accepted, 2026-12-22. For
 [issue 39](https://github.com/mikepaggi/Screens/issues/39), and the export per
 locale left in [issue 38](https://github.com/mikepaggi/Screens/issues/38).
-Built so far: string files and references (pull request 2 below).
+Built: everything below except `validate` checking the fit in every language. The
+app and `screens_inspect_screen` check it in the language they show.
 
 ## Decision
 
@@ -91,9 +92,11 @@ only one copy.
 A's cost is that a screen's diff shows ids instead of words. To make up for it,
 `screens_get_screen` should also return the source text of the strings it uses.
 
-**What agents write:** a new `screens_set_string` (id, text, locale), and
-`screens_extract_string` to turn inline text into a string, like
-`screens_promote_to_token`. `screens_set` on `text` must not silently replace a
+**What agents write:** `screens_set_strings` (texts by id, locale), and
+`screens_extract_strings` to turn inline text into strings, like
+`screens_promote_to_token`. Both take several, so translating a language is one
+call and one undo step. `screens_strings` lists them, so agents can use an id
+again and see what is left to translate. `screens_set` on `text` must not silently replace a
 reference with plain text.
 
 ### Why ARB
@@ -172,8 +175,9 @@ problems, so color isn't the only sign. It is useful in every language.
   up to 10 characters, so our test was gentler than real translations can be.
 - `ar-XB`: English shown right to left, to check layout without a translation.
 
-They change references only, once a project has strings, so text left plain is
-text nobody can translate. Before that, they change all text.
+`en-XA` changes references only, once a project has strings, so text left plain is
+text nobody can translate. Before that, it changes all text. `ar-XB` changes no
+text, so people can still read it.
 
 ## Right to left
 
@@ -203,7 +207,8 @@ Direction comes from the locale.
   so it isn't read with the wrong voice.
 - **VoiceOver on the canvas:** macOS 26 has a
   [language attribute](https://developer.apple.com/documentation/appkit/nsaccessibility-swift.struct/attribute/languageattribute)
-  for elements, and the app already needs macOS 26. **We haven't tried it.**
+  for elements, and the app already needs macOS 26. The canvas sets it, and it can be read
+  back. **We haven't heard VoiceOver use it.**
 - **Locale picker:** a standard menu beside the token modes, also in the menu
   bar, with languages named in words. Changing it announces the language,
   direction and number of problems.
@@ -221,6 +226,9 @@ Direction comes from the locale.
 | 5 | Set and extract strings | `edit.rs`; FFI `commands.rs`; MCP `lib.rs` |
 | 6 | Picker and overlay in the app | FFI `commands.rs`; `Modes.swift`, `CanvasView.swift`, `DocumentModel.swift`, `ScreensApp.swift` |
 | 7 | Editing strings in the app | `Inspector.swift`, `CanvasTextEditor.swift` |
+
+**Order:** 6 comes right after 3, before right to left, so that people see their
+languages in the app soon.
 
 **The smallest useful version is 1 to 3:** an agent can write `de.arb`, export
 every screen in German and see what broke. Until 4 lands, right-to-left locales

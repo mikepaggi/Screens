@@ -21,14 +21,20 @@ extension DocumentModel {
     }
 }
 
-/// Names a new token for a raw value and saves it, inside the value picker.
+/// Names a new token or string for a value and saves it, inside a popover.
 /// Return or the button saves; the reason shows below when the core refuses.
-struct PromoteTokenField: View {
+struct NewNameField: View {
     let title: String
+    /// What is made: "token" or "string".
+    let kind: String
+    let prompt: String
+    let hint: String
+    let help: String
     /// A starting name, such as `color.surface.new`.
     let suggested: String
-    let promote: (String) -> String?
-    /// Called after the token is saved, to close the picker.
+    /// Saves it; returns why it failed.
+    let create: (String) -> String?
+    /// Called after it is saved, to close the popover.
     let done: () -> Void
 
     @State private var name = ""
@@ -36,27 +42,28 @@ struct PromoteTokenField: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Save as token").font(.caption).foregroundStyle(.secondary).accessibilityAddTraits(.isHeader)
+            Text("Save as \(kind)").font(.ui(.caption1)).foregroundStyle(.secondary).accessibilityAddTraits(.isHeader)
             HStack {
-                TextField("Token name", text: $name, prompt: Text("color.brand.primary"))
+                TextField("\(kind.capitalized) name", text: $name, prompt: Text(prompt))
                     .labelsHidden()
                     .textFieldStyle(.roundedBorder)
-                    .font(.body.monospaced())
-                    .accessibilityLabel("New token name for \(title)")
-                    .accessibilityHint("Dot-separated, such as color.brand.primary")
+                    .font(.ui(.body).monospaced())
+                    .accessibilityLabel("New \(kind) name for \(title)")
+                    .accessibilityHint(hint)
                     .onAppear { name = suggested }
                     .onChange(of: name) { problem = nil }
                     .onSubmit(save)
                 Button("Create", action: save)
+                    .sizedButtons()
                     .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
-                    .help("Add this value to the design system and use the token here")
+                    .help(help)
             }
             if let problem {
                 Label(problem, systemImage: "exclamationmark.triangle")
-                    .font(.caption)
+                    .font(.ui(.caption1))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityLabel("Token not created: \(problem)")
+                    .accessibilityLabel("\(kind.capitalized) not created: \(problem)")
             }
         }
     }
@@ -64,12 +71,12 @@ struct PromoteTokenField: View {
     private func save() {
         let path = name.trimmingCharacters(in: .whitespaces)
         guard !path.isEmpty else { return }
-        if let reason = promote(path) {
+        if let reason = create(path) {
             problem = reason
             NSAccessibility.post(
                 element: NSApp.mainWindow as Any,
                 notification: .announcementRequested,
-                userInfo: [.announcement: "Token not created. \(reason)",
+                userInfo: [.announcement: "\(kind.capitalized) not created. \(reason)",
                            .priority: NSAccessibilityPriorityLevel.high.rawValue])
         } else {
             done()

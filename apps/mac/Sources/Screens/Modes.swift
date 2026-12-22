@@ -162,9 +162,10 @@ struct ModesSection: View {
         if !model.collections.isEmpty {
             Section {
                 ForEach(model.collections) { c in
-                    Picker(c.title, selection: Binding(
+                    SizedPicker(c.title, selection: Binding(
                         get: { model.modeHere(of: c.name, on: node) ?? "" },
-                        set: { model.setMode($0.isEmpty ? nil : $0, of: c, on: node) })) {
+                        set: { model.setMode($0.isEmpty ? nil : $0, of: c, on: node) }),
+                        value: model.modeHere(of: c.name, on: node).map(modeTitle) ?? inherited(c)) {
                         Text(inherited(c)).tag("")
                         Divider()
                         ForEach(c.modes, id: \.self) { Text(modeTitle($0)).tag($0) }
@@ -195,23 +196,36 @@ struct ModesSection: View {
 
 // MARK: - Viewing
 
-/// The modes every screen of the project is shown in, on the Design tab
+/// The language and modes every screen of the project is shown in, on the Design tab
 /// when nothing is selected. Kept by the app for this project, not saved in
 /// the design: light, dark or compact is up to the people using the product.
 struct ViewModesSection: View {
     @ObservedObject var model: DocumentModel
 
+    /// What is chosen, by its name in the list.
+    private func shown(_ c: TokenCollection) -> String { title(model.viewChoices[c.name], c) }
+
+    private func title(_ choice: String?, _ c: TokenCollection) -> String {
+        switch choice {
+        case nil: "Default (\(modeTitle(c.default)))"
+        case systemModeChoice?: "System (\(model.systemMode(of: c).map(modeTitle) ?? "None"))"
+        case let mode?: modeTitle(mode)
+        }
+    }
+
     var body: some View {
-        if !model.collections.isEmpty {
+        if model.project != nil {
             Section {
+                LanguageRow(model: model)
+                Toggle("Text boxes", isOn: Binding(get: { model.showTextBoxes }, set: { model.setTextBoxes($0) }))
+                    .help("Outline every text’s box, and mark text that doesn’t fit (⇧⌘T)")
+                    .accessibilityHint("Changes only what you see. Nothing is saved in the design.")
                 ForEach(model.collections) { c in
-                    Picker(c.title, selection: Binding(
+                    SizedPicker(c.title, selection: Binding(
                         get: { model.viewChoices[c.name] ?? "" },
-                        set: { model.setViewMode($0.isEmpty ? nil : $0, of: c.name) })) {
-                        if model.followsSystem(c) {
-                            Text("System (\(model.systemMode(of: c).map(modeTitle) ?? "None"))").tag(systemModeChoice)
-                        }
-                        Text("Default (\(modeTitle(c.default)))").tag("")
+                        set: { model.setViewMode($0.isEmpty ? nil : $0, of: c.name) }), value: shown(c)) {
+                        if model.followsSystem(c) { Text(title(systemModeChoice, c)).tag(systemModeChoice) }
+                        Text(title(nil, c)).tag("")
                         Divider()
                         ForEach(c.modes, id: \.self) { Text(modeTitle($0)).tag($0) }
                     }
@@ -221,11 +235,12 @@ struct ViewModesSection: View {
                     if let saved = model.ownMode(of: c.name, on: nil) {
                         HStack {
                             Text("This screen’s file sets \(modeTitle(saved)).")
-                                .font(.caption)
+                                .font(.ui(.caption1))
                                 .foregroundStyle(.secondary)
                             Spacer()
                             Button("Remove") { model.setMode(nil, of: c, on: nil) }
-                                .controlSize(.small)
+                                .controlSize(TextSize.control(.small))
+                                .sizedButtons()
                                 .help("Leave the \(c.title.lowercased()) to the people using the product")
                         }
                     }
@@ -233,7 +248,7 @@ struct ViewModesSection: View {
             } header: {
                 Text("View")
             } footer: {
-                Text("How you see every screen in this project. Not saved in the design: people using the product choose these, as they choose light or dark on their Mac. Agents work in the defaults.")
+                Text("How you see every screen in this project. Not saved in the design: people using the product choose these, as they choose a language and light or dark on their Mac. Agents work in the defaults.")
                     .foregroundStyle(.secondary)
             }
         }

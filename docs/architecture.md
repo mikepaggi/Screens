@@ -54,24 +54,25 @@ Outside the crates:
 | Module | What it does |
 | --- | --- |
 | `model` | The on-disk document types (manifest, screen, node, component). Field order is the order keys are written. |
-| `project` | Loads a project folder, saves files in canonical form. |
+| `project` | Loads a project folder, saves files in canonical form. `screens` holds production screens and explorations; `Loaded::area` tells them apart by folder. |
 | `tokens` | W3C DTCG tokens: groups, `$type` inheritance, `{alias}` references, and scopes (which fields a token is meant for, from Screens' `$extensions` key). |
 | `modes` | Token collections and modes, read from a DTCG resolver file: merges the token layers of one combination of modes, and checks them. |
-| `strings` | Strings layers refer to, read from one ARB file per language: references, placeholders, checks between languages, canonical form. |
+| `strings` | Strings layers refer to, read from one ARB file per language: references, placeholders, the `en-XA` and `ar-XB` test languages, which languages are right to left, checks between languages, canonical form. |
 | `import` | Imports DTCG files (Figma variables, Tokens Studio, Style Dictionary) and CSS custom properties. |
 | `breakpoints` | Reads breakpoints from the design system's tokens and cascades a screen's per-breakpoint overrides and layer order onto its base design. |
 | `resolve` | Turns a screen into absolute geometry: runs auto layout, resolves tokens and props, expands component instances. Takes a `TextMeasurer` so text is measured with real fonts. |
 | `part` | Cuts a screen or document, as JSON, down to one layer or a few levels, for agents reading large screens. |
+| `usages` | Finds every place that uses a component: screens, other components and templates, directly or through another component, in each breakpoint and variant. |
 | `display` | Flattens a resolved screen into a `DisplayList` of draw operations. Every renderer draws from this. |
 | `path` | Vector shapes as anchors and handles: reads and writes SVG path data, bounds, hit testing, point edits (`PathEdit`) and fitting curves to freehand strokes. Boolean operations go through its `PathOps` trait, which the renderer implements. |
 | `svg` | SVG files: imports one as a frame of path layers (parsed by `usvg`, which never opens what the file links to), and writes a screen or layer from its display list. |
-| `edit` | Edits used by every front end: set a field, move, insert, remove, write a screen, add or remove a breakpoint, and in `edit/vector` draw, reshape, convert and combine paths. Edits write files but do not validate; the caller does. |
-| `validate` | Whole-project validation: structure, design-system rules, code links and accessibility. |
+| `edit` | Edits used by every front end: set a field, move, insert, remove, write a screen, add or remove a breakpoint, in `edit/strings` write string files and turn text into strings, and in `edit/vector` draw, reshape, convert and combine paths. Edits write files but do not validate; the caller does. |
+| `validate` | Whole-project validation: structure, design-system rules, code links, accessibility and text that does not fit. |
 | `a11y` | WCAG 2.2 checks and the accessibility tree a screen reader would see. |
 | `color` | sRGB colors, hex parsing and contrast math. |
 | `diff` | Compares two resolved screens layer by layer, matched by id: added, removed and changed layers with the old and new value of each field, and which ones only moved to make room. Knows nothing about git, so it works for any two versions |
 | `merge` | Merges two versions of a project file by layer, token and field, and lists the clashes a person has to pick a side for. Knows nothing about git. |
-| `git` | Runs the person's own `git`: status, diffs, commits, branches, remotes, pulls with conflicts (through `merge`), and a temporary checkout of the project at a commit. `git::pulls` runs `gh` for pull requests. |
+| `git` | Runs the person's own `git`: status, diffs, commits, branches, remotes, pulls with conflicts (through `merge`), and a temporary checkout of the project at a commit. `git::pulls` runs `gh` for pull requests, and `git::process` starts both and makes sure they end. |
 | `review` | The project against its last commit, or one commit against another: which screens look different and why, each version of a screen, and its layers through `diff`. |
 | `setup` | First-time project setup: finds apps and tokens in a folder, suggests a setup, and creates the project. See [Project setup](#project-setup). |
 | `diagnostic` | The `Diagnostic` type: stable `code`, severity, file and node. |
@@ -131,7 +132,8 @@ also implements the core's `PathOps`, so boolean operations use Skia's geometry.
 `fonts.rs` loads the font files in the project's `assets/`, which come before
 installed ones. Measuring and drawing share them, through
 `SkiaRasterRenderer::for_project`, and the renderer tells the core which
-families are missing (`TextMeasurer::has_font`). A session lists the files again
+families are missing (`TextMeasurer::has_font`) and how text fits its box
+(`TextMeasurer::fit`). A session lists the files again
 when it checks for outside changes.
 
 `export` renders a whole project for review and handoff (`screens export`, the
@@ -180,9 +182,14 @@ Rust library as a static library through a system-library target
 | `NestingCues.swift` | How deep the selection is nested: broken outlines around the frames it is in on the canvas, indent guides in the layers panel, and the level and frame VoiceOver reads |
 | `FlowSlot.swift` | Where a layer dragged over an auto layout frame drops, including between the lines of a wrapping one |
 | `ContentView.swift` | Window layout, toolbar, and the glass bars over the canvas: breakpoints, tools and zoom |
-| `Sidebar.swift` | Screens and layers |
+| `Sidebar.swift` | Screens and layers, and the library of components and tokens |
+| `ComponentView.swift` | What the canvas shows for a component picked in the library: a list of the places that use it, and a picture of the one picked |
+| `TextSize.swift` | The text size from Settings, as fonts (`Font.ui`), lengths and control sizes, and versions of buttons, pop-up menus, form rows, list sections and empty states that follow it |
 | `Inspector.swift` | Properties and checks for the selection |
 | `FontPickers.swift` | A text layer's font family, weight and italic in the inspector |
+| `Languages.swift` | Showing the canvas in another language: the Design tab's and View menu's Language |
+| `TextBoxes.swift` | Outlining every text's box on the canvas, and marking text that doesn't fit |
+| `StringEditing.swift` | Editing text that is a string, in the language shown, and making strings from plain text |
 | `Modes.swift` | Previewing token modes over the canvas, and setting them in the inspector |
 | `Tokens.swift` | Token swatches and labels used by the pickers |
 | `Git.swift` | The window toolbar's Changes button (branch, lines added and removed) and popover: switch or create a branch, push and pull, changed files with line counts, screens they affect, commit and discard |

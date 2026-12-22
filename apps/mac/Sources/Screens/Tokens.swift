@@ -34,7 +34,7 @@ struct Swatch: View {
         RoundedRectangle(cornerRadius: 4)
             .fill(fill)
             .strokeBorder(.secondary.opacity(0.5), lineWidth: 1)
-            .frame(width: 16, height: 16)
+            .frame(width: TextSize.scaled(16), height: TextSize.scaled(16))
             .accessibilityHidden(true)
     }
 }
@@ -55,7 +55,7 @@ extension Color {
 struct GamutWarning: View {
     var body: some View {
         Image(systemName: "exclamationmark.triangle.fill")
-            .font(.caption2)
+            .font(.ui(.caption2))
             .foregroundStyle(.orange)
             .help("Outside sRGB: sRGB displays and exports show the closest sRGB color")
             .accessibilityLabel("Outside sRGB")
@@ -75,7 +75,7 @@ struct TokenLabel: View {
             Spacer(minLength: 8)
             if token.isWideGamut { GamutWarning() }
             if let detail {
-                Text(detail).font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                Text(detail).font(.ui(.caption1)).monospacedDigit().foregroundStyle(.secondary)
                     .lineLimit(1).truncationMode(.middle)
             }
         }
@@ -94,6 +94,7 @@ struct SearchField: View {
             .labelsHidden()
             .multilineTextAlignment(.leading)
             .textFieldStyle(.roundedBorder)
+            .accessibilityLabel(prompt)
     }
 }
 
@@ -169,7 +170,7 @@ struct TokenPicker: View {
                     Text(isRaw && current?.number != nil ? "\(valueText) pt" : valueText)
                         .lineLimit(1).truncationMode(.head)
                         // Raw values read as code; token names as names.
-                        .font(isRaw ? .body.monospaced() : .body)
+                        .font(isRaw ? .ui().monospaced() : .ui())
                     if selected?.isWideGamut == true { GamutWarning() }
                     if isRaw && hasTokens {
                         Image(systemName: "exclamationmark.triangle").help("Not a design token")
@@ -177,7 +178,7 @@ struct TokenPicker: View {
                     if outOfScope {
                         Image(systemName: "exclamationmark.triangle").help("This token is meant for other fields")
                     }
-                    Image(systemName: "chevron.up.chevron.down").font(.caption2).foregroundStyle(.secondary)
+                    Image(systemName: "chevron.up.chevron.down").font(.ui(.caption2)).foregroundStyle(.secondary)
                 }
             }
             .help(valueText)
@@ -197,7 +198,7 @@ struct TokenPicker: View {
             HStack(spacing: 8) {
                 SearchField(prompt: "Filter tokens", text: $query)
                 if type == "color" {
-                    Picker("Color Format", selection: $format) {
+                    SizedPicker("Color Format", selection: $format, value: format.label) {
                         ForEach(ColorFormat.allCases) { Text($0.label).tag($0) }
                     }
                     .labelsHidden()
@@ -217,7 +218,7 @@ struct TokenPicker: View {
                         row(selected: false, reference: nil) { pick(nil) } label: { Text("None") }
                     }
                     ForEach(TokenGroup.make(matching, scopedFirst: true)) { group in
-                        Text(group.name).font(.caption).foregroundStyle(.secondary)
+                        Text(group.name).font(.ui(.caption1)).foregroundStyle(.secondary)
                             .padding(.horizontal, 8).padding(.top, 8)
                             .accessibilityAddTraits(.isHeader)
                         ForEach(group.tokens) { token in
@@ -250,14 +251,18 @@ struct TokenPicker: View {
             }
             if isRaw, let promote, type == "color" || type == "dimension" {
                 Divider()
-                PromoteTokenField(title: title, suggested: suggestedToken, promote: promote) {
+                NewNameField(title: title, kind: "token", prompt: "color.brand.primary",
+                             hint: "Dot-separated, such as color.brand.primary",
+                             help: "Add this value to the design system and use the token here",
+                             suggested: suggestedToken, create: promote) {
                     open = false
                     previewing = false
                 }
                 .padding(12)
             }
         }
-        .frame(width: 320, height: isRaw && promote != nil ? 420 : 340)
+        .followsTextSize()
+        .frame(width: TextSize.panel(320, growth: 0.6), height: TextSize.panel(isRaw && promote != nil ? 420 : 340, growth: 0.6))
         .onHover { inside in if !inside { endPreview() } }
         .onDisappear {
             query = ""
@@ -276,7 +281,7 @@ struct TokenPicker: View {
                      @ViewBuilder label: () -> some View) -> some View {
         Button(action: action) {
             HStack(spacing: 6) {
-                Image(systemName: "checkmark").font(.caption).opacity(selected ? 1 : 0).accessibilityHidden(true)
+                Image(systemName: "checkmark").font(.ui(.caption1)).opacity(selected ? 1 : 0).accessibilityHidden(true)
                 label()
                 Spacer(minLength: 0)
             }
@@ -312,14 +317,15 @@ struct TokenPicker: View {
     /// A raw value: a color well and CSS text for colors, points for sizes.
     @ViewBuilder private var rawEditor: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Raw value").font(.caption).foregroundStyle(.secondary).accessibilityAddTraits(.isHeader)
+            Text("Raw value").font(.ui(.caption1)).foregroundStyle(.secondary).accessibilityAddTraits(.isHeader)
             if strict && (type == "color" || type == "dimension") {
                 // Say why up front instead of refusing after the user types.
                 Text("This project only allows design tokens.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.ui(.caption1)).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 if let allowRaw {
                     Button("Allow Raw Values in This Project") { allowRaw() }
+                        .sizedButtons()
                         .help("Turns off strictTokens in screens.json. You can turn it back on in the inspector with nothing selected.")
                 }
             } else if type == "color" {
@@ -346,7 +352,7 @@ struct TokenPicker: View {
                 }
             } else {
                 Text("Pick a \(type) token; raw \(type) values aren't supported yet.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.ui(.caption1)).foregroundStyle(.secondary)
             }
         }
     }
@@ -423,7 +429,7 @@ struct RawSwatch: View {
         Rectangle()
             .fill(color)
             .strokeBorder(.secondary.opacity(0.5), lineWidth: 1)
-            .frame(width: 16, height: 16)
+            .frame(width: TextSize.scaled(16), height: TextSize.scaled(16))
             .accessibilityHidden(true)
     }
 }
@@ -443,7 +449,7 @@ private struct RawField: View {
         TextField(title, text: $text, prompt: Text(prompt))
             .labelsHidden()
             .textFieldStyle(.roundedBorder)
-            .font(.body.monospaced())
+            .font(.ui(.body).monospaced())
             .accessibilityLabel(title)
             .onAppear { text = initial }
             .onChange(of: text) { _, new in

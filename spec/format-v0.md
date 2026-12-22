@@ -28,6 +28,7 @@ my-app.screens/
   tokens/*.resolver.json  DTCG resolver: token collections and their modes (optional, at most one)
   components/*.json       one component per file, named <id>.json
   screens/*.json          one screen per file, named <id>.json
+  explorations/*.json     screens being explored, named <id>.json (optional)
   templates/*.json        screen documents new screens start from, named <id>.json
   strings/*.arb           strings layers refer to, one file per language, named <language>.arb (optional)
   assets/                 images and fonts, referenced by relative path
@@ -60,11 +61,11 @@ export names the family and does not embed the font.
 | `tokens` | string[] | Token files to load, in order, or one [resolver file](#collections-and-modes). Default: the resolver in `tokens/` if there is one, otherwise every `tokens/*.tokens.json` |
 | `codeRoot` | string | App source folder relative to the project, e.g. `".."`. Used to check `code.source` paths; without it they are not checked |
 | `breakpoints` | string | Token group that holds the design system's breakpoints (default `"breakpoint"`) |
-| `screens` | string[] | Screen ids in the order to show them, such as a flow. Screens not listed follow, by file name. An id listed twice keeps its first place. Reordering edits this list, never file names |
+| `screens` | string[] | Screen ids in the order to show them, such as a flow. [Explorations](#explorations-explorationsidjson) are not listed. Screens not listed follow, by file name. An id listed twice keeps its first place. Reordering edits this list, never file names |
 | `sourceLocale` | string | The language the design is written in, as a language tag such as `de` or `pt-BR` (default `"en"`). See [Strings](#strings-stringslanguagearb) |
 | `canvas.background` | string | Color behind the screens in a design tool in light appearance, as any CSS color, and in dark appearance too unless `backgroundDark` is set. Unset follows each person's app setting; set it to give everyone the same canvas |
 | `canvas.backgroundDark` | string | Canvas color in dark appearance. Unset uses `background` |
-| `rules.strictTokens` | bool | Raw colors and sizes are errors (default `false`) |
+| `rules.strictTokens` | bool | Raw colors and sizes are errors, or warnings in explorations (default `false`) |
 | `rules.contrastLevel` | `"AA"` \| `"AAA"` | WCAG contrast level (default `"AA"`) |
 | `rules.a11ySeverity` | `"error"` \| `"warning"` | Severity of accessibility failures (default `"error"`) |
 | `rules.minTouchTarget` | number | Recommended target size in points (default 44, Apple HIG) |
@@ -378,6 +379,34 @@ is not found. Set them on a screen or frame to have them checked.
 `code` links the screen to the route and file that implement it. `modes` sets
 the token modes it uses; see [Setting modes](#setting-modes).
 
+## Explorations: `explorations/<id>.json`
+
+An exploration is a screen document for trying an idea. It has the same fields
+as a screen, and one more:
+
+```json
+{ "format": "screens/0", "id": "checkout-b", "name": "Checkout B", "explores": "checkout", ... }
+```
+
+**The final version of a design is always the one in `screens/`.** `explores` is
+the id of that screen. Without it, the idea is for something new, which has no
+final version yet. The warning `explores` says when it names a screen that is not
+in `screens/`; in a file in `screens/`, having the field is an error.
+
+Ids are unique across both folders. If both have one, the screen in `screens/`
+is used and the other is a `duplicate-id` error. Explorations have no place in
+the screen order.
+
+Explorations are checked like screens, with two exceptions:
+
+- With `rules.strictTokens`, raw values are warnings. A component can't be made
+  from a layer that has them, as components are shared with production screens.
+- An accessibility problem that shows up only in modes the screen is not set to,
+  such as dark, is a warning. One in the modes it is set to, or in every mode, is
+  as severe as in production.
+
+Versions of Screens from before this folder ignore it.
+
 ## Nodes
 
 Every node is one flat object. `type` decides which fields apply.
@@ -466,7 +495,7 @@ flexbox. Designs built this way read the same as the code that builds them.
 | `direction` | `row`, `column` | `flex-direction` | `HStack` / `VStack` |
 | `wrap` | `true`, `false` (default): children that do not fit start a new line | `flex-wrap: wrap` | a custom `Layout`, or a lazy grid |
 | `gap` | number or token: between children, and between lines when wrapping | `gap` | `spacing:` |
-| `padding` | number, token, or `{ top, right, bottom, left }` | `padding` | `.padding()` |
+| `padding` | number, token, or `{ top, right, bottom, left }`; [right to left](#right-to-left), `left` and `right` swap | `padding` | `.padding()` |
 | `align` | `start`, `center`, `end`, `stretch` (cross axis) | `align-items` | stack `alignment:` |
 | `justify` | `start`, `center`, `end`, `space-between` (main axis) | `justify-content` | `Spacer()` placement |
 | child `width`/`height: "hug"` | size to content | `fit-content` | default sizing |
@@ -739,7 +768,8 @@ The others hold translations. `source_text` is the text each was made from:
 - **Ids** use letters, digits, `_`, `-` and `.`. Keep to letters, digits and `_`
   for tools that turn ids into code.
 - **The source language** is `en`, or `sourceLocale` in `screens.json`. Its file
-  has every string. Designs show it; showing another language is planned.
+  has every string, and designs show it unless another language is asked for,
+  which never changes a file.
 - **An id with no string** in the source language is the error
   `unknown-string`, and the reference is shown as written.
 - **Placeholders** such as `{name}` show the `example` their `placeholders`
@@ -755,6 +785,24 @@ The others hold translations. `source_text` is the text each was made from:
   warning per file, with a count.
 - **Canonical form:** `@@` keys first, then the strings by id, each followed by
   its `@` attributes, so people adding strings rarely change the same lines.
+
+### Right to left
+
+A screen shown in a language written right to left, such as Arabic, Hebrew,
+Persian or Urdu, is mirrored. The language decides, so nothing in a design says
+so: one with `"sourceLocale": "ar"` is always right to left.
+
+| Mirrored | Not mirrored |
+| --- | --- |
+| Auto layout: rows run from the right, and wrapped lines start there | `x` and `y`, outside auto layout and of `absolute` layers |
+| `start` and `end`, in `layout.align`, `layout.justify` and `style.align` | Images and paths |
+| `padding.left` and `padding.right`: `left` is the side lines start from | Numbers inside the text |
+
+- `padding.left` is SwiftUI's `.leading` and CSS's `padding-inline-start`, not
+  CSS's `padding-left`.
+- The order of layers, and so the reading order, does not change.
+- Text with no translation is laid out right to left too, so its last full stop
+  is on the left, as it would be in an app.
 
 ## Accessibility
 
@@ -830,18 +878,52 @@ string the source language does not have), and the warnings `string-locale`
 `string-stale`, `string-extra` and `string-unsupported`.
 Font code: the warning `font-missing` (a font that is neither in `assets/` nor
 installed on this computer, so the result depends on where the check runs).
+Text codes, all warnings: `text-clipped`, `text-overflow`, `text-broken-word`
+and `screen-overflow`. See [Text that does not fit](#text-that-does-not-fit).
 Other codes: `layout`, `parse`, `format-version`, `file-name`, `duplicate-id`, `bad-id`,
 `missing-field`, `children`, `bad-value`, `bad-field`, `token`, `token-file`,
 `raw-value`, `unknown-component`, `unknown-prop`, `missing-prop`, `bad-prop`,
 `variant`, `component`, `component-depth`, `code-binding`, `code-source`,
-`comment-node`, `screen-order` (a warning: `screens` lists an id that is not
-a screen, or lists one twice).
+`comment-node`, `explores` (in an exploration, a warning: it names a screen that
+is not in production; in a production screen, an error), `screen-order` (a
+warning: `screens` lists an id that is not a production screen, or lists one twice).
+
+### Text that does not fit
+
+| Code | Warns when |
+| --- | --- |
+| `text-clipped` | Letters are past the top or a side of the screen, or outside a frame around them that clips |
+| `text-overflow` | The lines of the text are taller, or wider, than its own box |
+| `text-broken-word` | A word is split across lines because its box is too narrow for it |
+| `screen-overflow` | Text goes past the bottom of the screen. Given once for the screen, with the height that shows all of it |
+
+- They are checked in the source language only, in the base design, at every
+  breakpoint and in every mode. One found in the base design is not repeated for
+  a breakpoint, even if the sizes in its message differ there.
+- A long page needs a `height` that holds it, as there is no scrolling and
+  renders and exports end at the bottom edge. `screen-overflow` names the texts
+  the edge cuts through, or else the first one below it, which is also its
+  `node`. When it is found at several breakpoints and not in the base design,
+  only the narrowest is reported. A clipping frame that covers the screen and
+  ends with it counts as the screen. Any other clipping frame gives
+  `text-clipped` for each text.
+- One cause gives one warning, the one closest to the fix. When a broken word is
+  all that makes a text too tall, only `text-broken-word` is given. When text
+  is cut off only where it leaves its own box, only `text-overflow` is, and its
+  message says that part is cut off.
+- Less than 1 point too much is ignored, as sizes are rounded.
+- Layers that are not drawn (`visible: false`, or an opacity of 0) are skipped.
+  Those with `a11y.hidden` are checked, as people see them.
+- A frame's rounded corners are not taken into account.
+- Text is measured with real fonts, as the app, the CLI and the MCP server do.
+  The core's own estimate of text widths (`EstimateMeasurer`) is too rough, so
+  with it these warnings are never given. When `font-missing` is given too,
+  they are about the font shown in its place.
 
 ## Planned for v0.x
 
-- Showing, rendering and exporting a design in another language, with a
-  pseudo-locale and right-to-left layout. See the
-  [decision](../docs/decisions/translations.md).
+- A way to say that an icon, such as a back arrow, is mirrored
+  [right to left](#right-to-left).
 - Min/max sizes and anchoring to the parent's edges.
 - An editor for collections, and for token scopes.
 - Shadows, gradients, borders and blur as DTCG composite tokens.

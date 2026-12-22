@@ -23,11 +23,13 @@ commands are in
 
 | Command | Writes | Purpose |
 | --- | --- | --- |
-| `project` | | Name, breakpoints, token collections, screens, components, canvas background |
-| `screen` | | Everything the canvas needs for one screen: resolved tree, document, overrides, reading order, diagnostics |
+| `project` | | Name, breakpoints, token collections, screens, `explorations`, components, canvas background |
+| `screen` | | Everything the canvas needs for one screen: resolved tree, document, overrides, reading order, diagnostics, `textProblems`, the text that doesn't fit in the language and modes shown, and its [area](#areas) |
 | `document`, `component`, `tokens`, `breakpoints` | | Stored documents and token values. Each token row lists the `fields` it is meant for and its `scopes`, if its file gives any; `tokens` with `field` returns only the tokens meant for that field |
+| `component_usages` | | Every place that uses a `component`, as `uses`. The same reply as [`screens usages --json`](cli.md#usages-component), which describes it |
+| `component_preview` | | A picture of a `component` with its default props and once for each variant or, with a use's `in`, `id`, `layer` and `through`, of that screen, component or template in the first layout that shows the use. Replies with `png` (base64), `width`, `height`, the `layout` shown, and `marks`: the `rect` of the use, or of each variant with its `label` |
 | `snap` | | The step of a size `field`'s scale nearest to `value` points, or with `step` `next` or `previous` the one after or before it: `snap` with its `token`, `reference` and `value`, or null past the end. The scale is the tokens scoped to the field, or every size token when none is; `none: true` adds zero without a token (leave the field out). With `reach`, for projects that allow raw sizes, only a step nearer than that many points counts (and at most a quarter of the way to the next); otherwise `snap` is `value` as a whole number with no `token`. `tokens` is false when the design system has no size for the field |
-| `spacing` | | An auto layout frame's (`node`) `gap` and `padding` in points, and the `gaps` between its layers as `rect`s on the screen, `horizontal` ones between layers side by side. Null for other layers |
+| `spacing` | | An auto layout frame's (`node`) `gap` and `padding` in points, and the `gaps` between its layers as `rect`s on the screen, `horizontal` ones between layers side by side. With `rightToLeft`, the padding's `left` is on the right. Null for other layers |
 | `path` | | A path's (`node`) `subpaths`, each with `closed` and its `anchors`: `x`, `y` and the handles `in` and `out`, all in screen points. Null for other layers |
 | `fonts` | | The font families in the project's `assets/`, each with its `family` name and `files`, and the names of the others `installed` on the computer |
 | `font_styles` | | The `styles` a font `family` comes in: its `weights`, in hundreds, and whether it has an `italic`. Null when it is missing |
@@ -36,7 +38,7 @@ commands are in
 | `board` | | Where each breakpoint's frame sits when all are shown side by side |
 | `render`, `export_png` | | A PNG as base64, or written to a path |
 | `export_svg` | | A screen, or one layer (`node`), as `svg` text, or written to `path` |
-| `set`, `move`, `add_node`, `remove_node`, `write_screen` | yes | Edits. `set` on one side of a padding, such as `layout.padding.top`, keeps the other sides, also when they were stored as one value. `write_screen` refuses a document marked `partial`, which has only some of the layers |
+| `set`, `move`, `add_node`, `remove_node`, `write_screen` | yes | Edits. `set` on one side of a padding, such as `layout.padding.top`, keeps the other sides, also when they were stored as one value. With `keepStrings: true` and no `force`, it refuses plain text over a reference to a string. `write_screen` refuses a document marked `partial`, which has only some of the layers |
 | `add_path` | yes | Add a path layer: `node` has its id and look, and the shape is in screen points as `subpaths`, as `d`, or as the `points` of a freehand stroke to fit curves to within `tolerance`, `closed` or not. Takes `parent` and `index` as `add_node` does |
 | `edit_path` | yes | Change a path's points with a list of `edits`, each with an `op`: `move`, `handle`, `removeHandle`, `insert`, `delete`, `smooth`, `corner` or `close` (`PathEdit` in `core::path`). Points are `[subpath, index]`; replies with the `points` to select. `preview` takes `edits` too |
 | `convert_to_path` | yes | Turn a rect or an ellipse into a path that looks the same |
@@ -46,13 +48,16 @@ commands are in
 | `reorder_node` | yes | Move a layer to `index` among its siblings; at a `breakpoint`, stored as its `childOrder`, and a null `index` removes that |
 | `move_into` | yes | Move a layer into another frame (`parent`; null for the top level) at `index` among the layers there, read in the order shown at `breakpoint`. The layer tree is shared, so it moves in every layout; in auto layout it loses `x` and `y`, elsewhere it keeps where it is drawn and a `fill` size becomes fixed. Its own frame: `reorder_node` |
 | `templates` | | Templates for new screens |
-| `new_screen` | yes | A new screen from a template, at a size |
+| `new_screen` | yes | A new screen from a `template`, or a copy of the screen `from`, at a size. `area` is `production` (the default) or `exploration` |
 | `add_breakpoint`, `remove_breakpoint` | yes | Breakpoints on a screen |
 | `comments` | | Open (or all) comments across the project |
 | `add_comment`, `reply_comment`, `resolve_comment`, `remove_comment` | yes | Review comments and their threads on a screen |
 | `create_component` | yes | Turn a layer into a component and an instance, as one undo step over both files |
 | `set_canvas_background` | yes | Set or clear (`null`) the project's canvas color for `appearance` `light` or `dark` in `screens.json`; not an undo step |
 | `promote_to_token` | yes | Turn a layer's raw color or size (`field`) into a new token (`token`) and point the field at it, as one undo step over the screen and the token file; replies with `file` and `reference` |
+| `strings` | | Every string, with its translation in `locale` and a `todo` (`untranslated` or `stale`), the wider language it is `from` if any, and `uses`, how many places refer to it; with `todo: true`, only those. `preview` takes `strings` and `stringsLocale` in place of a field, to show words before `set_strings` saves them |
+| `set_strings` | yes | Set `strings`, an object of texts by id, in `locale` or the source language, and `descriptions`; null removes one. Checked against the whole project, and one undo step over every string file |
+| `extract_strings` | yes | Turn plain text into strings: `strings` is a list of `{node, field, id}` on a `screen` |
 | `reorder_screen` | yes | Move a screen to `index` in the screen order in `screens.json`; an undo step |
 | `set_strict_tokens` | yes | Turn the `strictTokens` rule `on` or off in `screens.json`; not an undo step |
 | `parse_color` | no | A CSS color (`css`) as the sRGB `hex` the canvas draws |
@@ -84,12 +89,31 @@ Screen commands take an optional `breakpoint`. Edits at a breakpoint are stored
 as overrides that apply from that breakpoint up.
 
 Commands that show a screen or tokens (`screen`, `preview`, `a11y`, `hit`,
-`board`, `tokens`, `path`, `render`, `export_png`, `export_svg`, `git_compare`, `git_render`) take
+`board`, `tokens`, `path`, `component_preview`, `render`, `export_png`, `export_svg`, `git_compare`, `git_render`) take
 optional `modes`, such as `{"color-mode": "dark"}`, to preview in place of the
 screen's own. The Mac app passes the same to `screens_render_metal`. Nothing
 about a preview is stored; `set_mode` is the edit. `publish_state` ignores
 `modes`: what the designer views is not shared with agents. `export` takes
 `modes` for its images, and `allModes` to add every other mode.
+
+The same commands, except `tokens`, `git_compare` and `git_render`, take an
+optional `locale`, such as `de`, to show another language. `project` lists the
+project's as `locales`, and the design's own as `sourceLocale`. `export` also takes `allLocales`.
+`screens_render_metal` takes it too.
+
+### Areas
+
+Replies about one screen (`screen`, `document`, every edit, the screen in
+`app_state` and each row of `project`) say which version is final:
+
+- `area` is `production` for a screen in `screens/`, which is always the final
+  one, and `exploration` for one in `explorations/`.
+- An exploration has `explores`, the id of its final screen, or null when it has
+  none yet.
+- A production screen that has explorations lists their ids in `explorations`.
+
+`project` lists explorations apart from `screens`, which has only production
+screens, in order.
 
 ## The write guard
 
@@ -126,6 +150,22 @@ note is dismissed.
 credentials, hooks and signing apply) and limits everything to the project
 folder, which can be a subfolder of a bigger repo. Paths in and out are
 relative to the project folder.
+
+Commands that use the network (`git_fetch`, `git_push` and the `pr_` ones) have
+no time limit, so a slow fetch or a sign-in window can take as long as it needs.
+They end early in two cases:
+
+- The remote is silent for two minutes. The reply is an error that says so.
+  Your own `http.lowSpeedLimit`, `http.lowSpeedTime`, `core.sshCommand` or the
+  matching `GIT_` variables are used instead when set. A push over https and
+  `gh` have no such limit.
+- The app quits. Git is asked to stop and removes its locks. Commands that work
+  on this computer only, such as a commit or a merge, are left to finish. If the
+  app crashes or is forced to quit, a running command goes on until it is done.
+
+Every command starts with no signals blocked, whichever thread it is called
+from. macOS blocks them on background threads, and git can't stop its own
+helpers then: a fetch that failed never ended.
 
 `core::review` shows how a screen looked at the last commit. It writes that
 commit's project files to a temporary folder, through an index of its own, and

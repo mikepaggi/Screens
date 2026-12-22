@@ -614,6 +614,43 @@ fn strings_show_in_screens_and_are_formatted() {
     assert!(ok && out.contains("string-untranslated"), "{out}");
     assert!(run(&["a11y", "home"]).1.contains("Hello again"));
 
+    std::fs::write(
+        project.join("strings/de.arb"),
+        r#"{"welcome":"Willkommen zurück"}"#,
+    )
+    .unwrap();
+    let out = run(&["a11y", "home", "--locale", "de"]).1;
+    assert!(
+        out.contains("Willkommen zurück\n") && out.contains(" (en)\n"),
+        "{out}"
+    );
+    let out = run(&["inspect", "home", "-l", "de"]).1;
+    let reply: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(reply["screen"]["locale"], "de");
+    assert!(out.contains("Willkommen zurück"));
+    let png = project.join("de.png");
+    assert!(run(&["render", "home", "-l", "de", "-o", png.to_str().unwrap()]).0);
+    let shots = project.join("shots");
+    let export = |args: &[&str]| {
+        let mut all = vec![
+            "export",
+            "home",
+            "--base-only",
+            "-o",
+            shots.to_str().unwrap(),
+        ];
+        all.extend(args);
+        run(&all)
+    };
+    let (ok, out) = export(&["--all-locales"]);
+    assert!(
+        ok && out.contains("Wrote home.png\nWrote home.de.png\n"),
+        "{out}"
+    );
+    assert!(export(&["--locale", "en-XA"]).1.contains("home.en-XA.png"));
+    assert!(!export(&["--locale", "de", "--all-locales"]).0);
+    assert!(!run(&["inspect", "home", "--locale", "ar"]).0);
+
     let (ok, out) = run(&["fmt", "--check"]);
     assert!(!ok && out.contains("strings/en.arb"), "{out}");
     assert!(run(&["fmt"]).0 && run(&["fmt", "--check"]).0);
@@ -622,6 +659,53 @@ fn strings_show_in_screens_and_are_formatted() {
         text,
         "{\n  \"@@locale\": \"en\",\n  \"welcome\": \"Hello again\"\n}\n"
     );
+}
+
+#[test]
+fn strings_are_extracted_translated_and_listed() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("demo.screens");
+    let p = project.to_str().unwrap();
+    assert!(screens().args(["init", p]).status().unwrap().success());
+    let run = |args: &[&str]| {
+        let out = screens().args(["-C", p]).args(args).output().unwrap();
+        let text = [out.stdout, out.stderr].concat();
+        (out.status.success(), String::from_utf8(text).unwrap())
+    };
+    let (ok, out) = run(&["strings", "extract", "home", "title", "welcome"]);
+    assert!(ok, "{out}");
+    let args = [
+        "strings",
+        "extract",
+        "home",
+        "sign-in",
+        "sign_in",
+        "--field",
+        "props.label",
+    ];
+    assert!(run(&args).0);
+    let set = ["strings", "set", "welcome", "Willkommen", "-l", "de"];
+    let (ok, out) = run(&set);
+    assert!(ok && out.contains("1 string with no translation"), "{out}");
+    let list = |args: &[&str]| {
+        let out = screens()
+            .args(["-C", p, "--json", "strings", "list"])
+            .args(args)
+            .output();
+        serde_json::from_slice::<serde_json::Value>(&out.unwrap().stdout).unwrap()
+    };
+    assert_eq!(list(&["-l", "de"])[1]["translation"], "Willkommen");
+    assert_eq!(list(&["-l", "de", "--todo"]).as_array().unwrap().len(), 1);
+    assert!(!run(&["strings", "list", "--todo"]).0);
+
+    // Used strings and references are not lost by mistake.
+    assert!(!run(&["strings", "remove", "welcome"]).0);
+    assert!(run(&["strings", "remove", "welcome", "-l", "de"]).0);
+    let (ok, out) = run(&["set", "home", "title", "text", "Hi"]);
+    assert!(!ok && out.contains("{strings.welcome}"), "{out}");
+    assert!(run(&["set", "home", "title", "text", "Hi", "--force"]).0);
+    assert!(run(&["strings", "remove", "welcome"]).0);
+    assert!(run(&["fmt", "--check"]).0, "files are written as fmt would");
 }
 
 #[test]
@@ -684,4 +768,70 @@ fn schemas_match_the_files_in_the_spec() {
         // Windows checkouts may have other line endings.
         assert_eq!(printed.trim(), file.replace("\r\n", "\n").trim(), "{kind}");
     }
+}
+
+/// The same answer as the shared command, which the MCP tool passes on.
+#[test]
+fn lists_where_a_component_is_used() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("demo.screens");
+    let p = project.to_str().unwrap();
+    assert!(screens().args(["init", p]).status().unwrap().success());
+    let run = |args: &[&str]| screens().args(["-C", p]).args(args).output().unwrap();
+
+    let out = run(&["--json", "usages", "button"]);
+    assert!(out.status.success());
+    let found: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let mut session = screens_ffi::Session::open(&project).unwrap();
+    let mut shared =
+        session.handle(&serde_json::json!({ "cmd": "component_usages", "component": "button" }));
+    shared.as_object_mut().unwrap().remove("ok");
+    assert_eq!(found, shared);
+    assert!(!found["uses"].as_array().unwrap().is_empty());
+
+    let out = run(&["usages", "button"]);
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert!(text.starts_with("screen home (Home)\n  "), "{text}");
+
+    let out = run(&["--json", "usages", "nope"]);
+    assert_eq!(out.status.code(), Some(2));
+    let text = [out.stdout, out.stderr].concat();
+    assert!(String::from_utf8_lossy(&text).contains("component `nope` does not exist"));
+}
+
+#[test]
+fn explore_copies_a_screen_that_exports_leave_out() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("demo.screens");
+    let p = project.to_str().unwrap();
+    let run = |args: &[&str]| {
+        let out = screens().args(["-C", p]).args(args).output().unwrap();
+        let text = String::from_utf8_lossy(&out.stdout).into_owned();
+        assert!(out.status.success(), "{args:?}: {out:?}");
+        text
+    };
+    let created = screens().args(["init", p]).status().unwrap();
+    assert!(created.success());
+
+    run(&["explore", "home", "home-b", "--name", "Home B"]);
+    assert!(project.join("explorations/home-b.json").is_file());
+    assert!(run(&["list"]).contains("explores home"));
+    let list: serde_json::Value = serde_json::from_str(&run(&["list", "--json"])).unwrap();
+    assert_eq!(list["explorations"][0]["explores"], "home");
+    run(&["fmt", "--check"]);
+    run(&["validate"]);
+
+    let out = dir.path().join("shots");
+    let export = |names: &[&str]| {
+        let to = [
+            "-o",
+            out.to_str().unwrap(),
+            "--scale",
+            "0.25",
+            "--base-only",
+        ];
+        run(&[&["export"], names, &to].concat())
+    };
+    assert!(!export(&[]).contains("home-b"));
+    assert!(export(&["home-b"]).contains("home-b"));
 }

@@ -17,7 +17,9 @@ final class CanvasTextEditor: NSTextView, NSTextViewDelegate {
     /// sideways instead of wrapping, so no character hides on a second line.
     let wraps: Bool
 
-    init(nodeID: String, text: String, name: String, style: TextInfo?, fontFiles: [URL], zoom: CGFloat) {
+    /// `drawsText` is for words the canvas shows differently, such as with
+    /// examples in place of placeholders, so the cursor has nothing to match.
+    init(nodeID: String, text: String, name: String, language: String?, drawsText: Bool, style: TextInfo?, fontFiles: [URL], zoom: CGFloat) {
         self.nodeID = nodeID
         original = text
         wraps = style?.wrap ?? false
@@ -40,9 +42,10 @@ final class CanvasTextEditor: NSTextView, NSTextViewDelegate {
         let paragraph = NSMutableParagraphStyle()
         paragraph.alignment = switch style?.align ?? "start" {
         case "center": .center
-        case "end": .right
-        default: .left
+        case "end": style?.rightToLeft == true ? .left : .right
+        default: style?.rightToLeft == true ? .right : .left
         }
+        paragraph.baseWritingDirection = style?.rightToLeft == true ? .rightToLeft : .leftToRight
         if let lineHeight = style?.lineHeight {
             paragraph.minimumLineHeight = size * CGFloat(lineHeight)
             paragraph.maximumLineHeight = size * CGFloat(lineHeight)
@@ -65,13 +68,19 @@ final class CanvasTextEditor: NSTextView, NSTextViewDelegate {
             .backgroundColor: NSColor.controlAccentColor.withAlphaComponent(0.3),
             .foregroundColor: NSColor.clear,
         ]
+        if drawsText {
+            drawsBackground = true
+            backgroundColor = .textBackgroundColor
+            textColor = .textColor
+            selectedTextAttributes = [.backgroundColor: NSColor.selectedTextBackgroundColor, .foregroundColor: NSColor.selectedTextColor]
+        }
         textContainerInset = NSSize(width: 0, height: 0)
         focusRingType = .exterior
         wantsLayer = true
         layer?.borderWidth = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast ? 2 : 1
         layer?.borderColor = NSColor.controlAccentColor.cgColor
         delegate = self
-        setAccessibilityLabel("Text of \(name)")
+        setAccessibilityLabel("\(language.map { "\($0) text" } ?? "Text") of \(name)")
         selectAll(nil)
     }
 

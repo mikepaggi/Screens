@@ -28,7 +28,10 @@ enum InspectorTab: String, CaseIterable, Identifiable {
 final class DocumentModel: ObservableObject {
     @Published private(set) var core: Core?
     @Published private(set) var project: ProjectInfo? {
-        didSet { showViewModes(reloading: reply != nil) }
+        didSet {
+            showViewModes(reloading: reply != nil)
+            showViewLocale(reloading: reply != nil)
+        }
     }
     @Published var screenID: String? {
         didSet {
@@ -38,6 +41,7 @@ final class DocumentModel: ObservableObject {
                 return
             }
             if oldValue != screenID {
+                componentID = nil
                 selection = nil
                 // Each screen opens on its base design.
                 if breakpoint != nil { breakpoint = nil } else { reload(fit: true) }
@@ -52,6 +56,7 @@ final class DocumentModel: ObservableObject {
                 return
             }
             if oldValue != breakpoint {
+                componentID = nil
                 // With every breakpoint shown, the view stays put and the
                 // highlighted frame changes.
                 reload(fit: !showAll)
@@ -91,6 +96,7 @@ final class DocumentModel: ObservableObject {
     @Published var showAll = false {
         didSet {
             if oldValue != showAll {
+                componentID = nil
                 reload(fit: true)
                 announce(showAll ? "Showing all breakpoints" : "Showing \(breakpointTitle)")
             }
@@ -104,6 +110,13 @@ final class DocumentModel: ObservableObject {
     /// What the Design tab picks for each collection: a mode, or "system"
     /// for the Mac's appearance. Kept in the app for this project.
     @Published var viewChoices: [String: String] = [:]
+    /// The language the canvas shows, or nil for the source. Like `viewModes`,
+    /// only a way of looking: no file has it, and agents don't see it.
+    @Published var viewLocale: String?
+    /// The language picked for this project, which may since be gone from it.
+    @Published var localeChoice: String?
+    /// Whether the canvas outlines every text's box; see `TextBoxes.swift`.
+    @Published var showTextBoxes = UserDefaults.standard.bool(forKey: DocumentModel.textBoxesKey)
     /// The project folder, which the app keeps view choices under.
     var viewModesKey: String?
     private var appearanceWatch: NSKeyValueObservation?
@@ -132,8 +145,12 @@ final class DocumentModel: ObservableObject {
             layer(at: CGPoint(x: p.x - $0.x, y: p.y - $0.y), slack: slack, in: $0).map(isPath) == true
         }
     }
-    /// A component shown in the inspector (components are not drawn on the canvas yet).
-    @Published var componentID: String?
+    /// The component picked in the library, shown in place of the screen
+    /// (`ComponentView`) and in the inspector. Anything done to the screen
+    /// brings the screen back.
+    @Published var componentID: String? {
+        didSet { if componentID != nil, tool != .select { tool = .select } }
+    }
     @Published private(set) var reply: ScreenReply?
     @Published var selection: String? {
         didSet {
@@ -153,6 +170,8 @@ final class DocumentModel: ObservableObject {
     @Published private(set) var refusal: Refusal?
     var errorTitle = ""
     @Published private(set) var tokens: [TokenInfo] = []
+    /// The project's strings by id, with their words in the language shown.
+    @Published var strings: [String: StringInfo] = [:]
     @Published private(set) var fonts = FontsReply(fonts: [], installed: [])
     /// What each family asked about so far comes in.
     private var fontStyles: [String: FontStylesReply.Styles?] = [:]
@@ -161,7 +180,10 @@ final class DocumentModel: ObservableObject {
         didSet {
             // Another tool keeps what the pen has drawn so far.
             if tool != .pen, penDraft != nil { finishPen(thenSelect: false) }
-            if tool != .select { stopEditingPath() }
+            if tool != .select {
+                stopEditingPath()
+                componentID = nil
+            }
         }
     }
     /// The path whose points are being edited, and which of them are selected.
@@ -328,6 +350,7 @@ final class DocumentModel: ObservableObject {
         request["screen"] = screenID
         if let breakpoint { request["breakpoint"] = breakpoint }
         if !viewModes.isEmpty { request["modes"] = viewModes }
+        if let viewLocale { request["locale"] = viewLocale }
         return request
     }
 
@@ -338,7 +361,7 @@ final class DocumentModel: ObservableObject {
         componentID.flatMap { id in project?.components.first { $0.id == id } }
     }
     var errors: Int { reply?.diagnostics.filter(\.isError).count ?? 0 }
-    var warnings: Int { (reply?.diagnostics.count ?? 0) - errors }
+    var warnings: Int { (reply?.diagnostics.count ?? 0) - errors + languageProblems.count }
 
     /// "All checks pass", or e.g. "2 errors, 1 warning".
     var checksSummary: String {
@@ -360,6 +383,8 @@ final class DocumentModel: ObservableObject {
             self.core = core
             viewModesKey = url.standardizedFileURL.path
             viewChoices = [:]
+            componentID = nil
+            localeChoice = nil
             project = try core.call(["cmd": "project"], as: ProjectInfo.self)
             // "System" follows the Mac into and out of dark mode.
             appearanceWatch = NSApp.observe(\.effectiveAppearance) { [weak self] _, _ in
@@ -377,6 +402,7 @@ final class DocumentModel: ObservableObject {
             NSDocumentController.shared.noteNewRecentDocumentURL(url)
             screenID = project?.screens.first?.id
             loadViewModes()
+            loadViewLocale()
             reload(fit: true)
             refreshGit()
             startWatching()
@@ -392,6 +418,7 @@ final class DocumentModel: ObservableObject {
             reply = try core.call(request, as: ScreenReply.self)
             board = showAll ? (try core.call(boardRequest(request), as: BoardReply.self)).frames : []
             indexSources()
+            loadStrings()
             updateTokens()
             if let sel = selection, reply?.screen.node(sel) == nil { selection = nil }
             revision += 1
@@ -404,7 +431,7 @@ final class DocumentModel: ObservableObject {
     }
 
     private func boardRequest(_ request: [String: Any]) -> [String: Any] {
-        ["cmd": "board", "screen": request["screen"] as Any, "modes": viewModes]
+        ["cmd": "board", "screen": request["screen"] as Any, "modes": viewModes, "locale": viewLocale ?? NSNull()]
     }
 
     func loadTokens() {
@@ -569,8 +596,15 @@ final class DocumentModel: ObservableObject {
     @discardableResult
     func set(_ field: String, _ value: Any?, on node: String) -> Bool {
         // The layer can be gone when a field commits late.
-        guard let core, sources[node] != nil,
+        guard sources[node] != nil,
               let request = command("set", ["node": node, "field": field, "value": value ?? NSNull()]) else { return false }
+        return apply(request, field, on: node)
+    }
+
+    /// Runs an edit to what a layer's field shows. False when it was refused,
+    /// which the inspector then says.
+    func apply(_ request: [String: Any], _ field: String, on node: String) -> Bool {
+        guard let core else { return false }
         do {
             try core.call(request)
             refusal = nil
@@ -602,7 +636,7 @@ final class DocumentModel: ObservableObject {
         preview(["edits": edits], "d", on: node)
     }
 
-    private func preview(_ change: [String: Any], _ field: String, on node: String) {
+    func preview(_ change: [String: Any], _ field: String, on node: String) {
         guard let core, sources[node] != nil,
               let request = command("preview", change.merging(["node": node]) { $1 }),
               let shown = try? core.call(request, as: ScreenReply.self) else { return }
@@ -724,7 +758,8 @@ final class DocumentModel: ObservableObject {
         let layout = sources[frame]?["layout"]
         guard let slot = FlowSlot(at: p, among: placed.map(\.element.rect.cgRect),
                                   row: layout?["direction"]?.string == "row",
-                                  wraps: layout?["wrap"]?.bool == true) else { return nil }
+                                  wraps: layout?["wrap"]?.bool == true,
+                                  rightToLeft: reply?.screen.rightToLeft == true) else { return nil }
         // Layers outside the flow can sit between the ones in it.
         let index = slot.index < placed.count ? placed[slot.index].offset : placed[slot.index - 1].offset + 1
         return (index, slot.line)
@@ -771,9 +806,10 @@ final class DocumentModel: ObservableObject {
         guard let core else { return }
         do {
             let reply = try core.call(["cmd": command])
-            reload()
-            // Undo can change the project too, such as the screen order.
+            // Undo can change the project too, such as the screen order or a
+            // language, which the canvas has to know before it asks for it.
             refreshProject()
+            reload()
             // Name an agent's or git's change, so it is clear whose edit went.
             if reply["outside"] as? Bool == true {
                 let files = reply["files"] as? [String] ?? []
@@ -788,12 +824,23 @@ final class DocumentModel: ObservableObject {
         }
     }
 
-    /// Tab order: the reading order VoiceOver uses.
-    func selectNext(backwards: Bool = false) {
-        guard let order = reply?.readingOrder.map(\.node), !order.isEmpty else { return }
-        let ids = order.map { $0.components(separatedBy: "/").first ?? $0 }.reduce(into: [String]()) { acc, id in
+    /// The screen's layers in the order VoiceOver reads them.
+    private var layersInOrder: [String] {
+        (reply?.readingOrder ?? []).map { $0.node.components(separatedBy: "/").first ?? $0.node }.reduce(into: []) { acc, id in
             if acc.last != id { acc.append(id) }
         }
+    }
+
+    /// Whether there is a layer to select before starting over.
+    func hasNext(backwards: Bool) -> Bool {
+        let ids = layersInOrder
+        return !ids.isEmpty && (selection == nil || selection != (backwards ? ids.first : ids.last))
+    }
+
+    /// Tab order: the reading order VoiceOver uses.
+    func selectNext(backwards: Bool = false) {
+        let ids = layersInOrder
+        guard !ids.isEmpty else { return }
         guard let current = selection, let i = ids.firstIndex(of: current) else {
             selection = backwards ? ids.last : ids.first
             return

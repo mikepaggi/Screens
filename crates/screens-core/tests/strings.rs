@@ -2,12 +2,16 @@
 
 use screens_core::a11y::accessibility_tree;
 use screens_core::diagnostic::{Diagnostic, has_errors};
-use screens_core::edit::create_component;
+use screens_core::edit::{create_component, extract_string, replaced_string, set_strings};
+use screens_core::model::Modes;
 use screens_core::project::Project;
-use screens_core::resolve::{ResolvedScreen, resolve_screen};
-use screens_core::strings::canonical;
+use screens_core::resolve::{
+    EstimateMeasurer, ResolvedScreen, resolve_screen, resolve_screen_locale,
+};
+use screens_core::strings::{Todo, canonical};
 use screens_core::validate::validate_project;
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 use std::path::Path;
 
 fn write(root: &Path, path: &str, doc: Value) {
@@ -330,4 +334,333 @@ fn canonical_form_sorts_by_id_with_attributes_after() {
     assert_eq!(keys, ["@@locale", "a", "@a", "b", "@z"]);
     assert_eq!(canonical(&again), text);
     assert!(text.ends_with("}\n"));
+}
+
+/// The screen in a language, as front ends ask for it.
+fn home_in(p: &Project, locale: &str) -> ResolvedScreen {
+    let locale = p.strings.locale(locale).unwrap();
+    let modes = Modes::new();
+    resolve_screen_locale(p, "home", None, &modes, Some(&locale), &EstimateMeasurer)
+        .unwrap()
+        .0
+}
+
+fn texts_in(p: &Project, locale: &str) -> Vec<String> {
+    let screen = home_in(p, locale);
+    let texts = screen
+        .walk()
+        .into_iter()
+        .filter_map(|(n, _)| n.text.as_ref());
+    texts.map(|t| t.content.clone()).collect()
+}
+
+#[test]
+fn a_screen_in_another_language_falls_back_to_wider_ones_then_the_source() {
+    let children = json!([
+        text("a", "{strings.a}"),
+        text("b", "{strings.b}"),
+        text("c", "{strings.c}"),
+        text("d", "Plain"),
+        text("e", "42")
+    ]);
+    let files = [
+        ("en.arb", json!({ "a": "A", "b": "B", "c": "C" })),
+        ("pt.arb", json!({ "a": "pt a", "b": "pt b" })),
+        ("pt-BR.arb", json!({ "a": "br a" })),
+    ];
+    let (_dir, p) = project(children, &files);
+    assert_eq!(shown(&p), ["A", "B", "C", "Plain", "42"]);
+    assert_eq!(texts_in(&p, "pt-BR"), ["br a", "pt b", "C", "Plain", "42"]);
+    // Case and `_` don't matter; the file's spelling is used.
+    let screen = home_in(&p, "PT_br");
+    assert_eq!(screen.locale.as_deref(), Some("pt-BR"));
+    let langs: Vec<_> = screen.children.iter().map(|n| n.lang.as_deref()).collect();
+    assert_eq!(langs, [None, Some("pt"), Some("en"), Some("en"), None]);
+    assert_eq!(home(&p).0.locale, None);
+}
+
+#[test]
+fn a_longer_translation_moves_what_is_after_it() {
+    let row = json!([{
+        "id": "row", "type": "frame", "layout": { "direction": "row" },
+        "children": [text("a", "{strings.a}"), text("b", "End")]
+    }]);
+    let files = [
+        ("en.arb", json!({ "a": "Hi" })),
+        ("de.arb", json!({ "a": "Guten Morgen" })),
+    ];
+    let (_dir, p) = project(row, &files);
+    let x = |s: &ResolvedScreen| s.children[0].children[1].rect.x;
+    assert!(x(&home_in(&p, "de")) > x(&home(&p).0));
+}
+
+#[test]
+fn a_screen_reader_is_told_the_language_of_each_name() {
+    let button = |id: &str, children: Value| json!({ "id": id, "type": "frame", "a11y": { "role": "button" }, "children": children });
+    let mut labelled = text("l", "{strings.b}");
+    labelled["a11y"] = json!({ "label": "{strings.a}" });
+    let children = json!([
+        button(
+            "both",
+            json!([text("x", "{strings.a}"), text("y", "{strings.b}")])
+        ),
+        button("source", json!([text("z", "{strings.b}")])),
+        labelled
+    ]);
+    let files = [
+        ("en.arb", json!({ "a": "A", "b": "B" })),
+        ("de.arb", json!({ "a": "Ä" })),
+    ];
+    let (_dir, p) = project(children, &files);
+    let tree = accessibility_tree(&home_in(&p, "de"));
+    let got: Vec<_> = tree
+        .iter()
+        .map(|e| (e.name.as_str(), e.lang.as_deref()))
+        .collect();
+    assert_eq!(
+        got,
+        [("Ä B", Some("de")), ("B", Some("en")), ("Ä", Some("de"))]
+    );
+    assert!(
+        accessibility_tree(&home(&p).0)
+            .iter()
+            .all(|e| e.lang.is_none())
+    );
+}
+
+#[test]
+fn placeholder_examples_come_from_the_translation_or_the_source() {
+    let files = [
+        (
+            "en.arb",
+            json!({ "a": "{n} of {m}", "@a": { "placeholders": { "n": { "example": "1" }, "m": { "example": "2" } } } }),
+        ),
+        (
+            "de.arb",
+            json!({ "a": "{n} von {m}", "@a": { "placeholders": { "m": { "example": "zwei" } } } }),
+        ),
+    ];
+    let (_dir, p) = project(json!([text("t", "{strings.a}")]), &files);
+    assert_eq!(texts_in(&p, "de"), ["1 von zwei"]);
+}
+
+#[test]
+fn the_test_language_is_longer_and_still_readable() {
+    let plural = "{n, plural, other{# items}}";
+    let long = "This sentence is long enough that a translation of it grows less.";
+    let en = json!({ "ok": "OK", "n": plural, "long": long, "empty": "" });
+    let children = json!([
+        text("a", "{strings.ok}"),
+        text("b", "{strings.n}"),
+        text("c", "Plain"),
+        text("d", "{strings.empty}"),
+        text("e", "{strings.long}")
+    ]);
+    let (_dir, p) = project(children, &[("en.arb", en)]);
+    let got = texts_in(&p, "en-xa");
+    assert_eq!(got[..4], ["[ÖĶ one]", plural, "Plain", ""]);
+    let growth = got[4].chars().count() as f64 / long.chars().count() as f64;
+    assert!((1.4..1.7).contains(&growth), "{growth}");
+    // Text left plain is text nobody can translate, and is marked.
+    assert_eq!(home_in(&p, "en-XA").children[2].lang.as_deref(), Some("en"));
+
+    // Before there are strings, everything is changed.
+    let (_dir, p) = project(json!([text("a", "Plain")]), &[]);
+    assert_eq!(texts_in(&p, "en-XA"), ["[Þļåîñ one two]".replace('Þ', "P")]);
+}
+
+#[test]
+fn right_to_left_languages_mirror_the_screen() {
+    let files = [
+        ("en.arb", json!({ "hi": "Hello", "only": "Only" })),
+        ("ar.arb", json!({ "hi": "مرحبا" })),
+        ("az-Arab.arb", json!({})),
+        ("uz-Latn.arb", json!({})),
+    ];
+    let children = json!([text("a", "{strings.hi}"), text("b", "{strings.only}")]);
+    let (dir, p) = project(children, &files);
+    for (asked, rtl) in [
+        ("ar", true),
+        ("az-Arab", true),
+        ("uz-Latn", false),
+        ("en", false),
+    ] {
+        assert_eq!(p.strings.locale(asked).unwrap(), asked);
+        let screen = home_in(&p, asked);
+        assert_eq!(screen.right_to_left, rtl, "{asked}");
+        // Text with no translation is in a right-to-left paragraph too.
+        for n in &screen.children {
+            assert_eq!(n.text.as_ref().unwrap().right_to_left, rtl, "{asked}");
+        }
+    }
+    assert_eq!(home_in(&p, "ar").children[1].lang.as_deref(), Some("en"));
+
+    // The test language keeps the source text, even with Arabic there.
+    assert_eq!(p.strings.locale("ar-xb").unwrap(), "ar-XB");
+    assert_eq!(texts_in(&p, "ar-XB"), ["Hello", "Only"]);
+    let test = home_in(&p, "ar-XB");
+    assert!(test.right_to_left);
+    assert_eq!(test.children[0].lang.as_deref(), Some("en"));
+
+    let message = p.strings.locale("fr").unwrap_err();
+    assert!(message.contains("strings/fr.arb"), "{message}");
+    let names = "are en, ar, az-Arab, uz-Latn, en-XA, ar-XB";
+    assert!(message.ends_with(names), "{message}");
+
+    // A design written in Arabic is right to left without asking.
+    let manifest = json!({ "format": "screens/0", "name": "T", "sourceLocale": "ar" });
+    write(dir.path(), "screens.json", manifest);
+    let p = Project::open(dir.path()).unwrap();
+    assert!(home(&p).0.right_to_left);
+    assert!(!home_in(&p, "en").right_to_left);
+}
+
+#[test]
+fn a_wider_language_and_every_use_are_told() {
+    let mut both = text("a", "{strings.hi}");
+    both["a11y"] = json!({ "label": "{strings.hi}" });
+    let files = [
+        ("en.arb", json!({ "hi": "Hello", "no": "Unused" })),
+        ("pt.arb", json!({ "hi": "Olá" })),
+    ];
+    let (_dir, p) = project(json!([both, text("b", "{strings.hi}")]), &files);
+    let hi = |l: &str| p.strings.list(Some(l)).remove(0);
+    assert_eq!(hi("pt-BR").translation.as_deref(), Some("Olá"));
+    assert_eq!(hi("pt-BR").from.as_deref(), Some("pt"));
+    assert_eq!(hi("pt").from, None);
+    let uses = screens_core::strings::uses(&p);
+    assert_eq!((uses.get("hi"), uses.get("no")), (Some(&3), None));
+}
+
+/// Texts for `set_strings`; `None` removes one.
+fn texts<'a>(all: &[(&'a str, Option<&str>)]) -> BTreeMap<String, Option<String>> {
+    let owned = |(id, text): &(&'a str, Option<&str>)| (id.to_string(), text.map(str::to_owned));
+    all.iter().map(owned).collect()
+}
+
+fn stored(p: &Project, file: &str) -> Value {
+    let text = std::fs::read_to_string(p.root.join("strings").join(file)).unwrap();
+    serde_json::from_str(&text).unwrap()
+}
+
+#[test]
+fn strings_are_set_translated_and_removed() {
+    let none = BTreeMap::new();
+    let (_dir, mut p) = project(json!([text("a", "{strings.hi}")]), &[]);
+    let about = BTreeMap::from([("hi".to_owned(), "Greeting".to_owned())]);
+    let source = texts(&[("hi", Some("Hello")), ("bye", Some("Bye"))]);
+    set_strings(&mut p, None, &source, &about).unwrap();
+    let german = texts(&[("hi", Some("Hallo"))]);
+    set_strings(&mut p, Some("de"), &german, &none).unwrap();
+    assert_eq!(
+        stored(&p, "en.arb"),
+        json!({ "@@locale": "en", "bye": "Bye", "hi": "Hello", "@hi": { "description": "Greeting" } })
+    );
+    assert_eq!(
+        stored(&p, "de.arb"),
+        json!({ "@@locale": "de", "hi": "Hallo", "@hi": { "source_text": "Hello" } })
+    );
+    assert_eq!(texts_in(&p, "de"), ["Hallo"]);
+    // What is in memory is what a new read gives.
+    assert_eq!(Project::open(&p.root).unwrap().strings, p.strings);
+
+    let todo = |p: &Project, l: &str| -> Vec<_> {
+        let list = p.strings.list(Some(l)).into_iter();
+        list.map(|e| (e.id, e.todo)).collect()
+    };
+    let untranslated = Some(Todo::Untranslated);
+    assert_eq!(
+        todo(&p, "de"),
+        [("bye".into(), untranslated), ("hi".into(), None)]
+    );
+    assert_eq!(todo(&p, "fr")[1].1, untranslated, "a language with no file");
+    assert_eq!(todo(&p, "en-GB")[1].1, None, "uses the source");
+    set_strings(&mut p, None, &texts(&[("hi", Some("Hi"))]), &none).unwrap();
+    assert_eq!(todo(&p, "de")[1].1, Some(Todo::Stale));
+    assert_eq!(
+        p.strings.list(Some("de"))[1].description.as_deref(),
+        Some("Greeting")
+    );
+
+    // Removing it from the source leaves no translation behind.
+    set_strings(&mut p, None, &texts(&[("hi", None)]), &none).unwrap();
+    assert_eq!(
+        stored(&p, "en.arb"),
+        json!({ "@@locale": "en", "bye": "Bye" })
+    );
+    assert_eq!(stored(&p, "de.arb"), json!({ "@@locale": "de" }));
+}
+
+#[test]
+fn setting_strings_refuses_what_makes_no_sense_and_writes_nothing() {
+    let files = [
+        ("en.arb", json!({ "hi": "Hello" })),
+        ("pt-BR.arb", json!({})),
+    ];
+    let (_dir, mut p) = project(json!([]), &files);
+    let before = p.strings.clone();
+    let none = BTreeMap::new();
+    let mut error = |locale: Option<&str>, all: &[(&str, Option<&str>)]| {
+        let e = set_strings(&mut p, locale, &texts(all), &none).unwrap_err();
+        assert_eq!(Project::open(&p.root).unwrap().strings, before);
+        e.to_string()
+    };
+    assert!(
+        error(Some("de"), &[("hi", Some("Hallo")), ("no", Some("x"))])
+            .contains("add it there first")
+    );
+    assert!(error(Some("en-xa"), &[("hi", Some("x"))]).contains("made from the source text"));
+    assert!(error(Some("not a language"), &[("hi", Some("x"))]).contains("language tag"));
+    assert!(error(None, &[("two words", Some("x"))]).contains("not a string id"));
+    assert!(error(None, &[("no", None)]).contains("has no `no`"));
+    let about = BTreeMap::from([("hi".to_owned(), "x".to_owned())]);
+    assert!(set_strings(&mut p, Some("pt-BR"), &texts(&[]), &about).is_err());
+    // A language is the one whose file there is, however it is written.
+    set_strings(&mut p, Some("pt_br"), &texts(&[("hi", Some("Oi"))]), &none).unwrap();
+    assert_eq!(stored(&p, "pt-BR.arb")["hi"], "Oi");
+}
+
+#[test]
+fn text_becomes_a_string() {
+    let mut title = text("a", "Hello");
+    title["a11y"] = json!({ "label": "Hello there" });
+    let children = json!([
+        title,
+        text("b", "Hello"),
+        text("c", "Other"),
+        text("d", " ")
+    ]);
+    let (_dir, mut p) = project(children, &[]);
+    let go = |p: &mut Project, node: &str, field: &str, id: &str| {
+        extract_string(p, "home", node, field, id, None).map_err(|e| e.to_string())
+    };
+    go(&mut p, "a", "text", "hi").unwrap();
+    go(&mut p, "a", "a11y.label", "hi_label").unwrap();
+    go(&mut p, "b", "text", "hi").unwrap();
+    assert_eq!(
+        stored(&p, "en.arb"),
+        json!({ "@@locale": "en", "hi": "Hello", "hi_label": "Hello there" })
+    );
+    let a = &p.screens["home"].doc.children[0];
+    assert_eq!(a.text.as_deref(), Some("{strings.hi}"));
+    assert_eq!(
+        a.a11y.as_ref().unwrap().label.as_deref(),
+        Some("{strings.hi_label}")
+    );
+    assert_eq!(shown(&p), ["Hello", "Hello", "Other", " "]);
+
+    let mut error = |node: &str, field: &str, id: &str| go(&mut p, node, field, id).unwrap_err();
+    assert!(error("a", "text", "again").contains("already shows a string"));
+    assert!(error("c", "text", "hi").contains("says \"Hello\""));
+    assert!(error("d", "text", "blank").contains("no text of its own"));
+    assert!(error("c", "name", "x").contains("can be strings"));
+    assert!(error("c", "props.label", "x").contains("not a text prop"));
+
+    // Plain text over a reference is noticed, also inside an object.
+    let lost = |field: &str, value: Value| replaced_string(&p, "home", "a", field, &value, None);
+    assert_eq!(lost("text", json!("Hi")).as_deref(), Some("{strings.hi}"));
+    assert!(lost("a11y", json!({ "label": "Hi" })).is_some());
+    assert_eq!(lost("text", json!("{strings.hi_label}")), None);
+    assert_eq!(lost("text", Value::Null), None);
+    assert_eq!(lost("style.color", json!("#000000")), None);
 }

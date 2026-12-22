@@ -41,35 +41,58 @@ screens init demo.screens --name Demo
 
 Checks every file against the format, the design system and accessibility
 rules, and prints each diagnostic with its stable code. Exits `1` on any error.
-Use it in CI.
+Use it in CI. It also warns about [text that does not
+fit](../spec/format-v0.md#text-that-does-not-fit).
 
 JSON: `{"ok", "errors", "warnings", "diagnostics": [...]}`.
 
-### `a11y <screen> [-b <breakpoint>] [-m <collection>=<mode>]`
+### `a11y <screen> [-b <breakpoint>] [-m <collection>=<mode>] [-l <language>]`
 
 Prints what a screen reader announces on the screen, in order, with each
 element's role and name, then the screen's accessibility problems. Exits `1` on
 any error.
 
-JSON: `{"readingOrder": [...], "diagnostics": [...]}`.
+In another language (`-l`), a name with no translation is followed by the
+language it is in, such as `(en)`.
 
-### `render <screen> [-b <breakpoint>] [-m <collection>=<mode>] [-o <file>] [--scale <n>]`
+JSON: `{"readingOrder": [...], "diagnostics": [...]}`. With `-l`, each element
+has the `lang` of its name.
+
+### `render <screen> [-b <breakpoint>] [-m <collection>=<mode>] [-l <language>] [-o <file>] [--scale <n>]`
 
 Renders the screen to PNG with the CPU renderer. The default file is
-`<screen>.png`, or `<screen>@<breakpoint>.png` at a breakpoint, with any modes
-before the extension (`home@md.dark.png`). `--scale` defaults to `2`.
+`<screen>.png`, or `<screen>@<breakpoint>.png` at a breakpoint, with the
+language and any modes before the extension (`home@md.de.dark.png`). `--scale` defaults to `2`.
 
 `-m` (`--mode`) shows the screen in a token mode, such as `-m color-mode=dark`,
 in place of the one it is set to. Repeat it for more collections. It changes no
 file, and works the same on `export`, `inspect`, `a11y` and `tokens list`. Frames that
 set a mode themselves keep it. To save a mode, use [`set-mode`](#set-mode-screen-collection-mode---node-id--b-breakpoint---force).
 
+`-l` (`--locale`) shows the screen in another of the project's
+[languages](../spec/format-v0.md#strings-stringslanguagearb), such as `-l de`.
+It changes no file, and works the same on `export`, `inspect` and `a11y`. Text
+with no translation stays in the source language. Languages written right to
+left, such as Arabic, [mirror the layout](../spec/format-v0.md#right-to-left).
+
+`-l ar-XB` is a test language that shows the source text as it is, laid out
+right to left, to check the layout before there is a translation.
+
+`-l en-XA` is a test language that needs no translations. It is made from the
+source text, accented, in brackets and longer, so you can still read it and see
+what a translation would break:
+
+- Text without accents is not a string yet, so nobody can translate it. Until a
+  project has string files, all its text is changed.
+- A missing bracket means text is cut off.
+- Short text grows most, as it does in translation.
+
 JSON: `{"written": "<file>", "diagnostics": [...]}`.
 
-### `export [<screen>...] [-o <dir>] [--scale <n>] [--base-only] [-m <collection>=<mode>] [--all-modes] [--a11y]`
+### `export [<screen>...] [-o <dir>] [--scale <n>] [--base-only] [-m <collection>=<mode>] [--all-modes] [-l <language> | --all-locales] [--a11y]`
 
-Exports screenshots for review and handoff: every screen (or the ones named,
-in that order) at its base design and at each breakpoint it defines, narrowest
+Exports screenshots for review and handoff: every production screen (or the ones
+named, in that order, which can be explorations) at its base design and at each breakpoint it defines, narrowest
 first. Files are `<screen>.png` and `<screen>@<breakpoint>.png` in `<dir>`
 (default `screenshots`), plus `index.json`, which lists each image with its
 screen, breakpoint and size in points. `--scale` defaults to `2`;
@@ -94,10 +117,18 @@ with `-m` stays in that mode, so `-m color-mode=dark --all-modes` writes
 not varied; its modes show at the breakpoints. Frames that set a mode
 themselves keep it.
 
-A mode name that two collections share, or `a11y`, gets its collection in
+A mode name that two collections share, `a11y`, or a language in the export, gets its collection in
 front: `home.contrast-high.png`. Characters that would confuse a file name,
 such as `.` and `/`, become `-`. Use `modes` in `index.json`, not the file
 name, to tell what an image shows.
+
+For languages:
+
+- `-l` (`--locale`) shows every image in one, as on `render`:
+  `home@md.de.png`.
+- `--all-locales` adds an image of each layout for every other language with a
+  string file, in the modes shown: `home.png`, `home.de.png`. It does not
+  multiply with `--all-modes`, and leaves out `en-XA` and `ar-XB`.
 
 `--a11y` adds an accessibility review copy of each layout:
 
@@ -109,15 +140,18 @@ name, to tell what an image shows.
 
 JSON: the contents of `index.json`, `{"dir": ..., "scale": ..., "images": [...]}`.
 Each image has `screen`, `name`, `breakpoint`?, `modes`? (the mode of every
-collection, with `-m` or `--all-modes`), `width`, `height`, `image`,
+collection, with `-m` or `--all-modes`), `locale`? (with `-l` or `--all-locales`), `width`, `height`, `image`,
 `diagnostics`?, and with `--a11y`, `a11y: {image, notes, readingOrder, issues}`.
 
-### `inspect <screen> [-b <breakpoint>] [-m <collection>=<mode>] [--node <id>] [--depth <n>]`
+### `inspect <screen> [-b <breakpoint>] [-m <collection>=<mode>] [-l <language>] [--node <id>] [--depth <n>]`
 
 Prints the screen fully resolved: absolute positions and sizes after auto
 layout, token values and expanded component instances. Always JSON:
 `{"screen": {...}, "diagnostics": [...]}`. Useful for agents and for generating
 code.
+
+With `-l`, the screen has its `locale`, and a layer whose text has no
+translation has the `lang` it is in.
 
 For part of a large screen, `--node` prints one layer with what is inside it and
 the diagnostics about them, and `--depth` only that many levels of layers below
@@ -150,10 +184,56 @@ JSON: `{"collections": [{"name", "description"?, "modes", "default",
 
 ### `list`
 
-Lists screens and components, with each component's code bindings.
+Lists screens, explorations with the final screen each one explores, and
+components with their code bindings.
 
-JSON: `{"name", "screens": [...], "components": [...]}`. Screens are in the
-project's screen order.
+JSON: `{"name", "screens": [...], "explorations": [...], "components": [...]}`.
+Screens are in the project's screen order.
+
+### `explore <screen> <id> [--name <name>]`
+
+Copies a screen to `explorations/<id>.json`, to try an idea without changing the
+production screen, which stays the final version. Raw values are warnings there.
+Comments and the link to code are not copied.
+
+```sh
+screens explore checkout checkout-b --name "Checkout B"
+```
+
+### `usages <component>`
+
+Lists every place that uses a component: screens in screen order, then other
+components, then templates. Prints a note when nothing uses it, and exits `2`
+when there is no such component.
+
+```sh
+screens usages button
+# screen home (Home)
+#   save, hidden at md
+# component card (Card)
+#   action, only at default props, kind=plain
+# template form (Form)
+#   footer, through card
+```
+
+JSON: `{"uses": [{"in", "id", "name", "layers": [{"id", "name"?, "through"?,
+"at"?, "hiddenAt"?}]}]}`, with an empty `uses` when nothing uses it. Same as the
+MCP tool `screens_component_usages`.
+
+- `in` is `screen`, `component` or `template`.
+- Each layer is one in that file, never one inside an instance. Without
+  `through`, it is an instance of the component. With it, it is an instance of
+  the component `through` names, which has this one somewhere inside. It is
+  listed once, however many are in there.
+- `at` lists the only layouts that use the component, when a breakpoint or a
+  variant swaps it for another. Without it, all of them do.
+- `hiddenAt` lists the layouts that use it but don't show it, because the layer
+  or one around it has `visible: false`.
+- A layout is a breakpoint, or in a component a prop value such as
+  `size=small`, tried one prop at a time. `null` is the base design, or the
+  default props.
+- Components that use each other are listed too, so a component can be among its
+  own uses.
 
 ### `selection`
 
@@ -173,6 +253,9 @@ Sets one field of a layer, in the base design or from a breakpoint up. The
 value is JSON; anything that is not JSON is taken as text. `null` removes the
 field, or the breakpoint's override. An edit that would add errors is refused
 and nothing is written, unless `--force` is given.
+
+Plain text over a string such as `{strings.title}` is refused too, as it would
+leave the translations behind. Use [`strings set`](#strings-set-id-text--l-language---description-text---force).
 
 ```sh
 screens set home chips layout.wrap true           # wrap onto new lines
@@ -255,6 +338,40 @@ DTCG `color` (kept in the color space it was written in, with a `hex`
 fallback), a `dimension` in px, or a `number` for `opacity`. The name must
 not be taken. With `--breakpoint`, a value that breakpoint overrides is
 promoted there; otherwise the base value is.
+
+### `strings list [-l <language>] [--todo]`
+
+Lists every [string](../spec/format-v0.md#strings-stringslanguagearb) with its
+source text. With `-l`, also its translation, or `untranslated`, or `stale` when
+the source text changed since. `--todo` lists only those two. The language needs
+no file yet.
+
+JSON: an array of `{"id", "text", "description"?, "translation"?, "from"?, "todo"?, "uses"}`.
+`from` is the wider language a translation comes from, such as `pt` for `pt-BR`.
+`uses` is how many places in the design refer to the string.
+
+### `strings set <id> <text> [-l <language>] [--description <text>] [--force]`
+
+Sets a string's text, which changes it everywhere it is used. With `-l`, sets
+its translation, and adds the language's file when there is none. A translation
+notes the source text it was made from, as `source_text`.
+
+### `strings remove <id> [-l <language>] [--force]`
+
+Removes a string and all its translations, or with `-l` one translation. Refused
+while a layer uses the string.
+
+### `strings extract <screen> <node> <id> [--field <field>] [-b <breakpoint>] [--force]`
+
+Turns a layer's plain text into a string of the source language, and refers to
+it. The field is `text`, or with `--field` `a11y.label`, `a11y.hint` or a text
+prop such as `props.label`. An id that already has the same text is used again.
+With `-b`, text that breakpoint overrides is what is turned.
+
+```sh
+screens strings extract home title welcome
+screens strings set welcome "Willkommen zurück" -l de
+```
 
 ### `reorder-screen <screen> <index>`
 

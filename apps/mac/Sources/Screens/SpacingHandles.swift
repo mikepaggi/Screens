@@ -16,7 +16,9 @@ struct Spacing: Decodable {
         let horizontal: Bool
     }
     let gap: Double
+    /// As the design names the sides: right to left, `left` is on the right.
     let padding: Insets
+    let rightToLeft: Bool
     let gaps: [Gap]
 
     /// Points, or nil for a padding whose sides differ.
@@ -272,7 +274,10 @@ struct SpacingHandle {
     /// the frame's content.
     static func all(for spacing: Spacing, frame: CGRect, zoom: CGFloat, viewRect: (CGRect) -> CGRect) -> [SpacingHandle] {
         let p = spacing.padding
-        let (top, right, bottom, left) = (p.top * zoom, p.right * zoom, p.bottom * zoom, p.left * zoom)
+        let (top, bottom) = (p.top * zoom, p.bottom * zoom)
+        // Where they are on the screen.
+        let left = (spacing.rightToLeft ? p.right : p.left) * zoom
+        let right = (spacing.rightToLeft ? p.left : p.right) * zoom
         let sideHeight = max(frame.height - top - bottom, 0)
         var handles: [SpacingHandle?] = []
         if frame.height >= 40 {
@@ -285,14 +290,15 @@ struct SpacingHandle {
         }
         if frame.width >= 40 {
             handles += [
-                SpacingHandle(.left, area: CGRect(x: frame.minX, y: frame.minY + top, width: left, height: sideHeight),
+                SpacingHandle(spacing.rightToLeft ? .right : .left, area: CGRect(x: frame.minX, y: frame.minY + top, width: left, height: sideHeight),
                               horizontal: true, sign: 1, inset: 6),
-                SpacingHandle(.right, area: CGRect(x: frame.maxX - right, y: frame.minY + top, width: right, height: sideHeight),
+                SpacingHandle(spacing.rightToLeft ? .left : .right, area: CGRect(x: frame.maxX - right, y: frame.minY + top, width: right, height: sideHeight),
                               horizontal: true, sign: -1, inset: 6),
             ]
         }
         handles += spacing.gaps.enumerated().map { i, gap in
-            SpacingHandle(.gap, index: i, area: viewRect(gap.rect.cgRect), horizontal: gap.horizontal, sign: 1)
+            SpacingHandle(.gap, index: i, area: viewRect(gap.rect.cgRect), horizontal: gap.horizontal,
+                          sign: gap.horizontal && spacing.rightToLeft ? -1 : 1)
         }
         return handles.compactMap { $0 }
     }

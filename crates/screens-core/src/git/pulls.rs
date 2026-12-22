@@ -5,7 +5,7 @@
 //! no sign-in or token to keep here. Without it, or on another host, the
 //! reply has a web page to open instead. Everything uses the network.
 
-use super::{Change, GitError, Repo, failed, run};
+use super::{Change, GitError, Repo, failed, process, run};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::PathBuf;
@@ -227,7 +227,9 @@ mergeCommitAllowed,squashMergeAllowed,rebaseMergeAllowed";
             format!("refs/pull/{number}/head"),
             format!("refs/heads/{}", pull.base),
         ];
-        let base = self.repo.git(&["ls-remote", &remote.name, &refs[1]])?;
+        let base = self
+            .repo
+            .git_network(&["ls-remote", &remote.name, &refs[1]])?;
         let base = String::from_utf8_lossy(&base);
         let base = base.split_whitespace().next().unwrap_or_default();
         if base.is_empty() {
@@ -235,7 +237,7 @@ mergeCommitAllowed,squashMergeAllowed,rebaseMergeAllowed";
         }
         let args = ["fetch", "--quiet", "--no-tags", "--no-write-fetch-head"];
         let args = [&args[..], &[&remote.name, &refs[0], &refs[1]]].concat();
-        self.repo.git(&args)?;
+        self.repo.git_network(&args)?;
         let before = self.repo.git(&["merge-base", base, &pull.head])?;
         Ok(FetchedPull {
             before: String::from_utf8_lossy(&before).trim().to_owned(),
@@ -365,7 +367,7 @@ mergeCommitAllowed,squashMergeAllowed,rebaseMergeAllowed";
         if let Ok(path) = std::env::join_paths(folders()) {
             command.env("PATH", path);
         }
-        let out = command
+        command
             .args(args)
             .current_dir(&self.repo.root)
             // Never wait on a question nobody can see.
@@ -374,8 +376,8 @@ mergeCommitAllowed,squashMergeAllowed,rebaseMergeAllowed";
             .env("GH_NO_UPDATE_NOTIFIER", "1")
             .env("NO_COLOR", "1")
             .env_remove("GH_FORCE_TTY")
-            .stdin(Stdio::null())
-            .output()
+            .stdin(Stdio::null());
+        let out = process::network(&mut command)
             .map_err(|e| GitError::Failed(format!("gh could not be started: {e}")))?;
         match out.status.code() {
             Some(0) => Ok(out.stdout),

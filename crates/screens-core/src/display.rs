@@ -292,6 +292,7 @@ pub fn a11y_annotations(
                 color: Color::WHITE,
                 align: crate::model::TextAlign::Center,
                 wrap: false,
+                right_to_left: false,
             },
         });
     }

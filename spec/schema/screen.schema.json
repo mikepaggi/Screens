@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Screen",
-  "description": "One file in `screens/`.",
+  "description": "One file in `screens/` or `explorations/`.",
   "type": "object",
   "properties": {
     "format": {
@@ -12,6 +12,13 @@
     },
     "name": {
       "type": "string"
+    },
+    "explores": {
+      "description": "Only in `explorations/`: the id of the production screen this one\nexplores, which is the final version of it.",
+      "type": [
+        "string",
+        "null"
+      ]
     },
     "description": {
       "type": [

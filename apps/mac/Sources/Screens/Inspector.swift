@@ -13,6 +13,7 @@ struct Inspector: View {
             }
         }
         .formStyle(.grouped)
+        .followsTextSize()
         .safeAreaBar(edge: .top) {
             NeutralTabs(label: "Inspector", tabs: InspectorTab.allCases,
                         title: { $0 == .checks ? model.checksTabTitle : $0.rawValue },
@@ -52,7 +53,11 @@ struct Inspector: View {
                     Text("\(i + 1).").monospacedDigit().foregroundStyle(.secondary)
                     Text(e.name.isEmpty ? "(no name)" : e.name)
                     Spacer()
-                    Text(e.level.map { "\(e.role) \($0)" } ?? e.role).font(.caption).foregroundStyle(.secondary)
+                    // Text with no translation, read in another language.
+                    if let lang = e.lang, lang != model.viewLocale {
+                        Text(languageName(lang)).font(.ui(.caption1)).foregroundStyle(.secondary)
+                    }
+                    Text(e.level.map { "\(e.role) \($0)" } ?? e.role).font(.ui(.caption1)).foregroundStyle(.secondary)
                 }
                 .accessibilityElement(children: .combine)
             }
@@ -66,31 +71,38 @@ struct Inspector: View {
         }
     }
 
-    private var checks: some View {
+    @ViewBuilder private var checks: some View {
+        // Text can fit in one language and not in another.
+        if let locale = model.viewLocale, !model.languageProblems.isEmpty {
+            Section("In \(languageName(locale))") { ForEach(model.languageProblems) { problem($0) } }
+        }
         Section(model.reply?.screen.name ?? "Checks") {
             if let diags = model.reply?.diagnostics, !diags.isEmpty {
-                ForEach(diags) { d in
-                    Button {
-                        if let node = d.node { model.selection = node.components(separatedBy: "/").first }
-                    } label: {
-                        HStack(alignment: .firstTextBaseline) {
-                            Image(systemName: d.isError ? "xmark.octagon.fill" : "exclamationmark.triangle.fill")
-                                .foregroundStyle(d.isError ? .red : .orange)
-                                .accessibilityLabel(d.isError ? "Error" : "Warning")
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(d.message)
-                                Text([d.code, d.node, d.breakpoint.map { "at \($0)" },
-                                      d.modes.flatMap { $0.isEmpty ? nil : "in \(modesSummary($0))" }].compactMap { $0 }.joined(separator: " · "))
-                                    .font(.caption).foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                    .buttonStyle(.plain)
-                }
+                ForEach(diags) { problem($0) }
             } else {
                 Label("No problems", systemImage: "checkmark.seal").foregroundStyle(.secondary)
             }
         }
+    }
+
+    /// Selects the layer it is about.
+    private func problem(_ d: Diagnostic) -> some View {
+        Button {
+            if let node = d.node { model.selection = node.components(separatedBy: "/").first }
+        } label: {
+            HStack(alignment: .firstTextBaseline) {
+                Image(systemName: d.isError ? "xmark.octagon.fill" : "exclamationmark.triangle.fill")
+                    .foregroundStyle(d.isError ? .red : .orange)
+                    .accessibilityLabel(d.isError ? "Error" : "Warning")
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(d.message)
+                    Text([d.code, d.node, d.breakpoint.map { "at \($0)" },
+                          d.modes.flatMap { $0.isEmpty ? nil : "in \(modesSummary($0))" }].compactMap { $0 }.joined(separator: " · "))
+                        .font(.ui(.caption1)).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .buttonStyle(.plain)
     }
 }
 
@@ -112,11 +124,13 @@ private struct BreakpointSection: View {
                 LabeledContent("Changed here", value: fields.keys.sorted()
                     .map { $0 == "childOrder" ? "layer order" : $0 }.joined(separator: ", "))
                 Button("Reset Layer to Narrower Layout") { model.resetOverrides(on: node) }
+                    .sizedButtons()
                     .help("Remove this breakpoint’s changes to the layer")
             }
             if model.reordersScreen {
                 LabeledContent("Screen’s layer order") {
                     Button("Reset") { model.resetScreenOrder() }
+                        .sizedButtons()
                         .accessibilityLabel("Reset the screen’s layer order")
                 }
                 .help("This breakpoint orders the screen’s top-level layers differently. Reset to use the narrower layout’s order.")
@@ -124,6 +138,7 @@ private struct BreakpointSection: View {
             ForEach(model.hiddenHere, id: \.self) { id in
                 LabeledContent {
                     Button("Show") { model.set("visible", nil, on: id) }
+                        .sizedButtons()
                         .accessibilityLabel("Show \(id)")
                 } label: {
                     Label(id, systemImage: "eye.slash")
@@ -140,7 +155,7 @@ private struct BreakpointSection: View {
 /// final value is saved once, as one undo step. Escape puts the value back,
 /// and so does a save that is refused, so the field never shows a value the
 /// layer doesn't have.
-private struct CommitField: View {
+struct CommitField: View {
     let title: String
     let value: String
     var prompt: String?
@@ -212,7 +227,7 @@ private struct RefusalSection: View {
         Section {
             Label {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(refusal.title).font(.headline)
+                    Text(refusal.title).font(.ui(.headline))
                     ForEach(refusal.reasons, id: \.self) { Text($0).foregroundStyle(.secondary) }
                 }
             } icon: {
@@ -236,9 +251,7 @@ private struct DesignSections: View {
         Section(node.displayName) {
             LabeledContent("Type", value: component.map { "Instance of \($0.name)" } ?? node.kind.capitalized)
             if node.kind == "text" {
-                CommitField(title: "Text", value: source["text"]?.string ?? "", preview: preview("text")) {
-                    model.set("text", $0, on: node.id)
-                }
+                TextRow(title: "Text", model: model, target: model.editableText("text", of: node.id))
             }
         }
         if let refusal = model.refusal, refusal.node == node.id { RefusalSection(refusal: refusal) }
@@ -273,10 +286,10 @@ private struct DesignSections: View {
         if node.kind == "frame" || component != nil { ModesSection(model: model, node: node.id) }
         if source["layout"] != nil {
             Section("Auto layout") {
-                Picker("Direction", selection: Binding(
+                SizedPicker("Direction", selection: Binding(
                     get: { source["layout.direction"]?.string ?? "column" },
                     set: { model.set("layout.direction", $0, on: node.id) }
-                )) {
+                ), value: source["layout.direction"]?.string == "row" ? "Row" : "Column") {
                     Text("Row").tag("row")
                     Text("Column").tag("column")
                 }
@@ -300,16 +313,18 @@ private struct DesignSections: View {
             Button(editing ? "Done Editing Points" : "Edit Points") {
                 if editing { model.stopEditingPath() } else { model.editPoints(of: node.id) }
             }
+            .sizedButtons()
         }
     }
 
     /// One of a few named values, the first being the default.
     private func choice(_ title: String, _ field: String, _ options: [(value: String, name: String)]) -> some View {
-        Picker(title, selection: Binding(
-            get: { source[field]?.string ?? options[0].value },
+        let chosen = source[field]?.string ?? options[0].value
+        return SizedPicker(title, selection: Binding(
+            get: { chosen },
             // At a breakpoint, leaving it out means what narrower layouts have.
             set: { model.set(field, $0 == options[0].value && model.breakpoint == nil ? nil : $0, on: node.id) }
-        )) {
+        ), value: options.first { $0.value == chosen }?.name ?? chosen) {
             ForEach(options, id: \.value) { Text($0.name).tag($0.value) }
         }
     }
@@ -328,7 +343,7 @@ private struct DesignSections: View {
             .accessibilityHint(what)
         if on, column, source["height"] == nil || source["height"]?.string == "hug" {
             Text("This column hugs its height, so it never runs out of room. Give it a height to wrap.")
-                .font(.caption)
+                .font(.ui(.caption1))
                 .foregroundStyle(.secondary)
         }
     }
@@ -402,13 +417,13 @@ private struct DesignSections: View {
                 if mode == "fixed" && raw?.string == nil {
                     number("\(title) in points", field, shown: shown)
                         .labelsHidden()
-                        .frame(width: 64)
+                        .frame(width: TextSize.scaled(64))
                 } else {
                     Text(formatted(shown)).monospacedDigit()
                 }
-                Picker("\(title) sizing", selection: Binding(get: { mode }, set: { new in
+                SizedPicker("\(title) sizing", selection: Binding(get: { mode }, set: { new in
                     model.set(field, new == "fixed" ? shown.rounded() as Any : new, on: node.id)
-                })) {
+                }), value: mode.capitalized) {
                     Text("Fixed").tag("fixed")
                     if mode == "hug" || source["layout"] != nil || ["text", "path"].contains(node.kind) || node.component != nil {
                         Text("Hug").tag("hug")
@@ -427,9 +442,9 @@ private struct DesignSections: View {
                 let value = source["props.\(name)"] ?? prop.default
                 switch prop.type {
                 case "enum":
-                    Picker(name.capitalized, selection: Binding(
+                    SizedPicker(name.capitalized, selection: Binding(
                         get: { value?.string ?? "" }, set: { model.set("props.\(name)", $0, on: node.id) }
-                    )) {
+                    ), value: (value?.string ?? "").capitalized) {
                         ForEach(prop.options ?? [], id: \.self) { Text($0.capitalized).tag($0) }
                     }
                 case "boolean":
@@ -441,9 +456,8 @@ private struct DesignSections: View {
                         setNumber("props.\(name)", $0)
                     }
                 default:
-                    CommitField(title: name.capitalized, value: value?.string ?? "", preview: preview("props.\(name)")) {
-                        model.set("props.\(name)", $0, on: node.id)
-                    }
+                    TextRow(title: name.capitalized, model: model,
+                            target: model.editableText("props.\(name)", of: node.id, inherited: prop.default?.string))
                 }
             }
         }
@@ -456,10 +470,10 @@ private struct AccessibilitySection: View {
 
     var body: some View {
         Section(node.displayName) {
-            Picker("Role", selection: Binding(
+            SizedPicker("Role", selection: Binding(
                 get: { node.a11y.role ?? "" },
                 set: { model.set("a11y.role", $0.isEmpty ? nil : $0, on: node.id) }
-            )) {
+            ), value: node.a11y.role ?? "Automatic") {
                 Text("Automatic").tag("")
                 ForEach(["button", "link", "heading", "image", "text", "textfield", "checkbox", "switch", "radio",
                          "slider", "tab", "list", "listitem", "navigation", "header", "main", "footer", "group", "none"],
@@ -471,9 +485,8 @@ private struct AccessibilitySection: View {
                     set: { model.set("a11y.level", $0, on: node.id) }
                 ), in: 1...6)
             }
-            CommitField(title: "Label", value: node.a11y.label ?? "", prompt: "Read by VoiceOver") {
-                model.set("a11y.label", $0.isEmpty ? nil : $0, on: node.id)
-            }
+            TextRow(title: "Label", model: model, target: model.editableText("a11y.label", of: node.id),
+                    prompt: "Read by VoiceOver", previews: false)
             Toggle("Decorative (hidden from VoiceOver)", isOn: Binding(
                 get: { node.a11y.hidden ?? false },
                 set: { model.set("a11y.hidden", $0 ? true : nil, on: node.id) }
@@ -490,8 +503,8 @@ private struct ComponentSection: View {
     var body: some View {
         Section(component.name) {
             LabeledContent("File", value: component.file)
-            Text("Components open on the canvas in a later version. Place one on a screen as an instance.")
-                .font(.caption).foregroundStyle(.secondary)
+            Text("To place it on a screen, choose it in Layer > Component Tool.")
+                .font(.ui(.caption1)).foregroundStyle(.secondary)
         }
         Section("Props") {
             let props = (component.props ?? [:]).sorted { $0.key < $1.key }
@@ -506,8 +519,8 @@ private struct ComponentSection: View {
             ForEach(code, id: \.key) { framework, binding in
                 VStack(alignment: .leading, spacing: 2) {
                     Text("\(framework): \(binding.name)")
-                    if let from = binding.import { Text("import from \(from)").font(.caption).foregroundStyle(.secondary) }
-                    if let source = binding.source { Text(source).font(.caption).foregroundStyle(.secondary) }
+                    if let from = binding.import { Text("import from \(from)").font(.ui(.caption1)).foregroundStyle(.secondary) }
+                    if let source = binding.source { Text(source).font(.ui(.caption1)).foregroundStyle(.secondary) }
                 }
                 .accessibilityElement(children: .combine)
             }
@@ -560,7 +573,7 @@ private struct CanvasSection: View {
         return LabeledContent(title) {
             HStack {
                 Text(source)
-                    .font(own == nil ? .body : .caption.monospaced())
+                    .font(own == nil ? .ui() : .ui(.caption1).monospaced())
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                 ColorPicker("\(title) canvas background", selection: Binding(

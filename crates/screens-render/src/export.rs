@@ -13,7 +13,7 @@ use screens_core::display::{a11y_annotations, display_list};
 use screens_core::model::Modes;
 use screens_core::modes::ModeSystem;
 use screens_core::project::Project;
-use screens_core::resolve::resolve_screen_in;
+use screens_core::resolve::resolve_screen_locale;
 use serde::Serialize;
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
@@ -39,6 +39,12 @@ pub struct ExportOptions {
     /// leaves out, one collection at a time. The number of images grows with
     /// the number of modes, where every combination would multiply.
     pub all_modes: bool,
+    /// Language to show every image in, in place of the source language.
+    pub locale: Option<String>,
+    /// Also export each layout in every other language the project has a
+    /// string file for. It adds to the images of `all_modes` rather than
+    /// multiplying them, and does not go with `locale`.
+    pub all_locales: bool,
     /// Also write `<name>.a11y.png` (reading-order outlines and badges) and
     /// `<name>.a11y.md` (what a screen reader announces, and the issues).
     pub a11y: bool,
@@ -53,6 +59,8 @@ impl Default for ExportOptions {
             breakpoints: true,
             modes: Modes::new(),
             all_modes: false,
+            locale: None,
+            all_locales: false,
             a11y: false,
         }
     }
@@ -65,6 +73,9 @@ pub enum ExportError {
     /// A collection or mode the design system does not have.
     #[error("{0}")]
     Mode(String),
+    /// A language the project does not have or that can't be shown yet.
+    #[error("{0}")]
+    Locale(String),
     #[error("{0}")]
     Breakpoint(#[from] screens_core::breakpoints::BreakpointError),
     #[error(transparent)]
@@ -89,6 +100,9 @@ pub struct ExportedImage {
     /// exports that ask for modes.
     #[serde(skip_serializing_if = "Modes::is_empty")]
     pub modes: Modes,
+    /// The language shown. Only in exports that ask for languages.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub locale: Option<String>,
     /// Size in points; the image is this times the scale in pixels.
     pub width: f64,
     pub height: f64,
@@ -140,7 +154,28 @@ pub fn export(
         .modes
         .named(&opts.modes)
         .map_err(ExportError::Mode)?;
-    let labels = mode_labels(&project.modes);
+    let strings = &project.strings;
+    let locale = match &opts.locale {
+        Some(_) if opts.all_locales => {
+            return Err(ExportError::Locale(
+                "choose one language or all of them, not both".into(),
+            ));
+        }
+        Some(asked) => Some(strings.locale(asked).map_err(ExportError::Locale)?),
+        None => None,
+    };
+    // The source language is in the first image of each layout.
+    let others: Vec<String> = strings
+        .locales()
+        .into_iter()
+        .filter(|l| opts.all_locales && !l.source)
+        .map(|l| l.locale)
+        .collect();
+    let first_locale = locale
+        .clone()
+        .or_else(|| opts.all_locales.then(|| strings.source_locale.clone()));
+    let named: Vec<&str> = locale.iter().chain(&others).map(String::as_str).collect();
+    let labels = mode_labels(&project.modes, &named);
     let io = |path: &Path| {
         let path = path.to_path_buf();
         move |source| ExportError::Io { path, source }
@@ -165,27 +200,39 @@ pub fn export(
             );
         }
         for bp in layouts {
-            let first = resolve_screen_in(project, id, bp.as_deref(), &chosen, &*renderer)?;
-            let mut shown = vec![(chosen.clone(), first)];
+            let resolve = |modes: &Modes, locale: Option<&str>| {
+                resolve_screen_locale(project, id, bp.as_deref(), modes, locale, &*renderer)
+            };
+            let first = resolve(&chosen, first_locale.as_deref())?;
+            // With the modes and language that go in the file name.
+            let mut shown = vec![(chosen.clone(), locale.clone(), first)];
             if opts.all_modes {
                 // The modes in use here are in the first image already.
-                let used = shown[0].1.0.modes.clone();
+                let used = shown[0].2.0.modes.clone();
                 for (c, mode) in project.modes.variations() {
                     if chosen.contains_key(&c.name) || used[&c.name] == mode {
                         continue;
                     }
                     let mut modes = chosen.clone();
                     modes.insert(c.name.clone(), mode.to_owned());
-                    let other = resolve_screen_in(project, id, bp.as_deref(), &modes, &*renderer)?;
-                    shown.push((modes, other));
+                    let other = resolve(&modes, first_locale.as_deref())?;
+                    shown.push((modes, locale.clone(), other));
                 }
             }
-            for (modes, (resolved, diagnostics)) in shown {
+            for other in &others {
+                let resolved = resolve(&chosen, Some(other))?;
+                shown.push((chosen.clone(), Some(other.clone()), resolved));
+            }
+            for (modes, locale, (resolved, diagnostics)) in shown {
                 let mut stem = id.clone();
                 let mut title = resolved.name.clone();
                 if let Some(bp) = &bp {
                     stem.push_str(&format!("@{bp}"));
                     title.push_str(&format!(" at {bp}"));
+                }
+                if let Some(locale) = &locale {
+                    stem.push_str(&format!(".{locale}"));
+                    title.push_str(&format!(", in {locale}"));
                 }
                 for (collection, mode) in &modes {
                     let label = &labels[&(collection.as_str(), mode.as_str())];
@@ -227,6 +274,7 @@ pub fn export(
                     } else {
                         Modes::new()
                     },
+                    locale: resolved.locale.clone(),
                     width: resolved.width,
                     height: resolved.height,
                     image,
@@ -249,10 +297,13 @@ pub fn export(
 
 /// What each mode, by collection, is called in file names: the mode's name, or
 /// `<collection>-<mode>` when that alone could be mistaken for a mode of
-/// another collection or for the accessibility copy. No two are the same, even
+/// another collection, for a language or for the accessibility copy. No two are the same, even
 /// where file names ignore case, and none holds a `.` or a character a file
 /// name can't have.
-fn mode_labels(system: &ModeSystem) -> HashMap<(&str, &str), String> {
+fn mode_labels<'a>(
+    system: &'a ModeSystem,
+    locales: &[&str],
+) -> HashMap<(&'a str, &'a str), String> {
     let safe =
         |name: &str| name.replace(|c: char| c.is_control() || r#"./\:*?"<>|"#.contains(c), "-");
     let all: Vec<(&str, &str)> = system
@@ -261,6 +312,7 @@ fn mode_labels(system: &ModeSystem) -> HashMap<(&str, &str), String> {
         .map(|(c, mode)| (c.name.as_str(), mode))
         .collect();
     let mut uses: HashMap<String, usize> = HashMap::from([("a11y".into(), 1)]);
+    uses.extend(locales.iter().map(|l| (l.to_lowercase(), 1)));
     for (_, mode) in &all {
         *uses.entry(safe(mode).to_lowercase()).or_default() += 1;
     }
@@ -303,7 +355,16 @@ pub fn a11y_notes(
     if order.is_empty() {
         md.push_str("A screen reader announces nothing on this screen.\n\n");
     } else {
-        md.push_str("| # | Role | Name | Hint | Layer |\n| --- | --- | --- | --- | --- |\n");
+        // On a screen shown in a chosen language, the language of each name.
+        let langs = order.iter().any(|e| e.lang.is_some());
+        let (title, line) = if langs {
+            (" Language |", " --- |")
+        } else {
+            ("", "")
+        };
+        md.push_str(&format!(
+            "| # | Role | Name |{title} Hint | Layer |\n| --- | --- | --- |{line} --- | --- |\n"
+        ));
         for (i, e) in order.iter().enumerate() {
             let role = serde_json::to_value(e.role)
                 .ok()
@@ -318,8 +379,13 @@ pub fn a11y_notes(
             } else {
                 cell(&e.name)
             };
+            let lang = match &e.lang {
+                Some(lang) => format!(" {lang} |"),
+                None if langs => " |".into(),
+                None => String::new(),
+            };
             md.push_str(&format!(
-                "| {} | {role} | {name} | {} | `{}` |\n",
+                "| {} | {role} | {name} |{lang} {} | `{}` |\n",
                 i + 1,
                 cell(e.hint.as_deref().unwrap_or("")),
                 e.node

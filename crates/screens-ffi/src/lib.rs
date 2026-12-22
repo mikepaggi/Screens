@@ -116,12 +116,13 @@ pub const ALL_BREAKPOINTS: &str = "*";
 
 /// Draws a screen, at a breakpoint when `breakpoint` is not NULL, into a Metal
 /// texture. `modes` previews token modes, as the JSON the commands take
-/// (`{"color-mode":"dark"}`), or is NULL. Returns false if it could not draw.
+/// (`{"color-mode":"dark"}`), or is NULL. `locale` shows another language, such
+/// as `de`, or is NULL. Returns false if it could not draw.
 ///
 /// # Safety
 /// `device`, `queue` and `texture` must be valid Metal objects; the texture
-/// must be BGRA8 and `width` x `height` pixels. `breakpoint` and
-/// `modes` are NULL or NUL-terminated strings.
+/// must be BGRA8 and `width` x `height` pixels. `breakpoint`, `modes` and
+/// `locale` are NULL or NUL-terminated strings.
 #[cfg(all(target_os = "macos", feature = "metal"))]
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
@@ -130,6 +131,7 @@ pub unsafe extern "C" fn screens_render_metal(
     screen: *const c_char,
     breakpoint: *const c_char,
     modes: *const c_char,
+    locale: *const c_char,
     device: *mut std::ffi::c_void,
     queue: *mut std::ffi::c_void,
     texture: *mut std::ffi::c_void,
@@ -153,6 +155,12 @@ pub unsafe extern "C" fn screens_render_metal(
     let Ok(modes) = handle.session.preview_modes(modes.as_ref()) else {
         return false;
     };
+    let locale = (!locale.is_null())
+        .then(|| serde_json::json!(unsafe { CStr::from_ptr(locale) }.to_string_lossy()));
+    let Ok(locale) = handle.session.preview_locale(locale.as_ref()) else {
+        return false;
+    };
+    let locale = locale.as_deref();
     if handle.metal.is_none() {
         handle.metal = unsafe { screens_render::metal::MetalRenderer::new(device, queue) };
     }
@@ -162,7 +170,7 @@ pub unsafe extern "C" fn screens_render_metal(
     // "*" draws every layout of the screen side by side.
     let frames: Vec<(screens_core::display::DisplayList, (f64, f64))> =
         if breakpoint.as_deref() == Some(ALL_BREAKPOINTS) {
-            let Ok(board) = handle.session.board(&screen, &modes) else {
+            let Ok(board) = handle.session.board(&screen, &modes, locale) else {
                 return false;
             };
             board
@@ -170,9 +178,10 @@ pub unsafe extern "C" fn screens_render_metal(
                 .map(|(f, r)| (screens_core::display::display_list(r), (f.x, f.y)))
                 .collect()
         } else {
-            let Ok((resolved, _)) = handle
-                .session
-                .resolve(&screen, breakpoint.as_deref(), &modes)
+            let Ok((resolved, _)) =
+                handle
+                    .session
+                    .resolve(&screen, breakpoint.as_deref(), &modes, locale)
             else {
                 return false;
             };
@@ -291,6 +300,117 @@ mod tests {
         assert!(!doc["document"].to_string().contains("{radius.card}"));
         let list = call(h, serde_json::json!({ "cmd": "tokens" })).to_string();
         assert!(!list.contains("radius.card"), "{list}");
+        unsafe { screens_close(h) };
+    }
+
+    #[test]
+    fn string_edits_are_one_undo_step_over_every_file() {
+        use serde_json::json;
+        let dir = starter_copy();
+        let h = open(dir.path());
+        let read = |file: &str| std::fs::read_to_string(dir.path().join(file)).ok();
+        let files = || ["screens/home.json", "strings/en.arb", "strings/de.arb"].map(read);
+        let before = files();
+        let list =
+            json!([{ "node": "title", "id": "welcome" }, { "node": "subtitle", "id": "intro" }]);
+        let mut steps = vec![before];
+        for req in [
+            json!({ "cmd": "extract_strings", "screen": "home", "strings": list }),
+            json!({ "cmd": "set_strings", "strings": { "welcome": "Willkommen", "intro": "Los" }, "locale": "de" }),
+            json!({ "cmd": "set", "screen": "home", "node": "title", "field": "text", "value": "{strings.intro}" }),
+            json!({ "cmd": "set_strings", "strings": { "welcome": null } }),
+        ] {
+            let r = call(h, req);
+            assert_eq!(r["ok"], true, "{r}");
+            steps.push(files());
+        }
+        for step in steps.iter().rev().skip(1) {
+            assert_eq!(call(h, json!({ "cmd": "undo" }))["ok"], true);
+            assert_eq!(files(), *step);
+        }
+        for step in &steps[1..] {
+            assert_eq!(call(h, json!({ "cmd": "redo" }))["ok"], true);
+            assert_eq!(files(), *step);
+        }
+        unsafe { screens_close(h) };
+    }
+
+    #[test]
+    fn typing_a_translation_shows_before_it_is_saved() {
+        use serde_json::json;
+        let dir = starter_copy();
+        let h = open(dir.path());
+        let list = json!([{ "node": "title", "id": "welcome" }]);
+        call(
+            h,
+            json!({ "cmd": "extract_strings", "screen": "home", "strings": list }),
+        );
+        call(
+            h,
+            json!({ "cmd": "set_strings", "strings": { "welcome": "Hallo" }, "locale": "de" }),
+        );
+        let file = dir.path().join("strings/de.arb");
+        let before = std::fs::read_to_string(&file).unwrap();
+        let shown = |cmd: &str, texts: serde_json::Value| {
+            let r = call(
+                h,
+                json!({ "cmd": cmd, "screen": "home", "node": "title", "locale": "de", "strings": texts, "stringsLocale": "de" }),
+            );
+            assert_eq!(r["ok"], true, "{r}");
+            r["screen"].to_string()
+        };
+        assert!(shown("preview", json!({ "welcome": "Willkommen" })).contains("Willkommen"));
+        // Emptied, it shows the source text again.
+        assert!(shown("preview", json!({ "welcome": null })).contains("Welcome back"));
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), before);
+        call(h, json!({ "cmd": "end_preview" }));
+        assert!(shown("screen", json!(null)).contains("Hallo"));
+        unsafe { screens_close(h) };
+    }
+
+    #[test]
+    fn a_screen_says_what_does_not_fit_in_the_language_shown() {
+        use serde_json::json;
+        let dir = starter_copy();
+        let h = open(dir.path());
+        let list = json!([{ "node": "title", "id": "welcome" }]);
+        call(
+            h,
+            json!({ "cmd": "extract_strings", "screen": "home", "strings": list }),
+        );
+        let long = json!({ "welcome": "Donaudampfschifffahrt" });
+        call(
+            h,
+            json!({ "cmd": "set_strings", "strings": long, "locale": "de" }),
+        );
+        call(
+            h,
+            json!({ "cmd": "set", "screen": "home", "node": "title", "field": "width", "value": 200 }),
+        );
+        let shown = |locale: serde_json::Value, bp: serde_json::Value| {
+            call(
+                h,
+                json!({ "cmd": "screen", "screen": "home", "locale": locale, "breakpoint": bp }),
+            )
+        };
+        let german = shown(json!("de"), json!(null));
+        assert_eq!(
+            german["textProblems"][0]["code"], "text-broken-word",
+            "{german}"
+        );
+        assert_eq!(german["textProblems"][0]["node"], "title");
+        // The checks of the whole screen are in the source language.
+        assert!(
+            !german["diagnostics"].to_string().contains("text-"),
+            "{german}"
+        );
+        assert_eq!(shown(json!(null), json!(null))["textProblems"], json!([]));
+        // It goes with a preview, before anything is saved.
+        let r = call(
+            h,
+            json!({ "cmd": "preview", "screen": "home", "node": "title", "strings": { "welcome": "Hallo" }, "stringsLocale": "de", "locale": "de" }),
+        );
+        assert_eq!(r["textProblems"], json!([]), "{r}");
         unsafe { screens_close(h) };
     }
 
@@ -515,6 +635,85 @@ mod tests {
     }
 
     #[test]
+    fn an_exploration_is_one_undo_step_and_names_the_final_screen() {
+        use serde_json::json;
+        let dir = starter_copy();
+        let h = open(dir.path());
+        let explore = json!({ "cmd": "new_screen", "area": "exploration", "from": "home", "id": "home-b", "name": "Home B" });
+        let r = call(h, explore.clone());
+        assert_eq!(r["ok"], true, "{r}");
+        assert_eq!(r["area"], "exploration");
+        assert_eq!(r["explores"], "home");
+        let file = dir.path().join("explorations/home-b.json");
+        assert!(file.is_file());
+        assert_eq!(call(h, explore)["ok"], false);
+
+        let project = call(h, json!({ "cmd": "project" }));
+        let screens = project["screens"].as_array().unwrap();
+        assert!(screens.iter().all(|s| s["area"] == "production"));
+        assert_eq!(screens[0]["explorations"], json!(["home-b"]));
+        assert_eq!(project["explorations"][0]["explores"], "home");
+
+        // Raw values are kept there, and still refused in production.
+        let raw = |id: &str| {
+            call(
+                h,
+                json!({ "cmd": "set", "screen": id, "node": "card", "field": "fill", "value": "#f5f6f8" }),
+            )
+        };
+        assert_eq!(raw("home")["ok"], false);
+        assert_eq!(raw("home-b")["ok"], true);
+        // So is text that can't be read.
+        let pale = json!({ "cmd": "set", "screen": "home-b", "node": "title", "field": "style.color", "value": "#dddddd" });
+        assert_eq!(call(h, pale)["ok"], false);
+
+        call(h, json!({ "cmd": "undo" }));
+        call(h, json!({ "cmd": "undo" }));
+        assert!(!file.exists());
+
+        // An idea with no production screen has no final version.
+        let r = call(
+            h,
+            json!({ "cmd": "new_screen", "area": "exploration", "id": "idea", "name": "Idea" }),
+        );
+        assert_eq!(r["ok"], true, "{r}");
+        assert!(r.as_object().unwrap().contains_key("explores") && r["explores"].is_null());
+        for bad in [
+            json!({ "area": "draft" }),
+            json!({ "from": "home", "template": "form" }),
+            json!({ "from": "gone" }),
+        ] {
+            let mut request = json!({ "cmd": "new_screen", "id": "x", "name": "X" });
+            let fields = bad.as_object().unwrap().clone();
+            request.as_object_mut().unwrap().extend(fields);
+            assert_eq!(call(h, request)["ok"], false, "{bad}");
+        }
+        unsafe { screens_close(h) };
+    }
+
+    #[test]
+    fn an_exploration_written_outside_the_app_can_be_undone() {
+        use serde_json::json;
+        let dir = starter_copy();
+        let h = open(dir.path());
+        let mut doc: serde_json::Value = serde_json::from_slice(
+            &std::fs::read(dir.path().join("screens/settings.json")).unwrap(),
+        )
+        .unwrap();
+        doc["id"] = json!("settings-b");
+        doc["explores"] = json!("settings");
+        std::fs::create_dir(dir.path().join("explorations")).unwrap();
+        let file = dir.path().join("explorations/settings-b.json");
+        std::fs::write(&file, doc.to_string()).unwrap();
+        call(h, json!({ "cmd": "reload_if_changed" }));
+        let r = call(h, json!({ "cmd": "screen", "screen": "settings-b" }));
+        assert_eq!(r["explores"], "settings", "{r}");
+        call(h, json!({ "cmd": "undo" }));
+        assert!(!file.exists());
+        unsafe { screens_close(h) };
+    }
+
+    #[test]
     fn outside_changes_between_polls_are_their_own_undo_step() {
         let dir = starter_copy();
         let h = open(dir.path());
@@ -591,6 +790,18 @@ mod tests {
         assert_eq!(r["screens"][0]["name"], "Home", "{r}");
         let shown = call(h, json!({ "cmd": "screen", "screen": "home" })).to_string();
         assert!(shown.contains("Good morning"));
+
+        // In another language, the outline is where the layer is there.
+        let outline = |locale: &str| {
+            let group = &r["group"]["id"];
+            let req = json!({ "cmd": "outside_layers", "group": group, "screen": "home", "locale": locale });
+            let layers = call(h, req)["layers"].clone();
+            let screen = json!({ "cmd": "screen", "screen": "home", "locale": locale });
+            let screen = call(h, screen)["screen"].to_string();
+            assert!(screen.contains(&layers[0]["rect"].to_string()), "{layers}");
+            layers[0]["rect"]["h"].as_f64().unwrap()
+        };
+        assert!(outline("en-XA") > outline("en"), "the longer text wraps");
         assert_eq!(call(h, json!({ "cmd": "undo" }))["ok"], true);
         assert!(std::fs::read_to_string(&en).unwrap().contains("Hello"));
     }
@@ -1339,6 +1550,29 @@ mod tests {
             serde_json::json!({ "cmd": "hit", "screen": "home", "x": 100, "y": 730 }),
         );
         assert_eq!(hit["node"], "sign-in");
+
+        // A component and its variant, then where one screen uses it.
+        let own = call(
+            h,
+            serde_json::json!({ "cmd": "component_preview", "component": "button" }),
+        );
+        assert_eq!(own["marks"][1]["label"], "variant=secondary");
+        assert!(own["png"].as_str().unwrap().len() > 1000);
+        let mut at = serde_json::json!({
+            "cmd": "component_preview", "component": "button",
+            "in": "screen", "id": "home", "layer": "sign-in",
+        });
+        let used = call(h, at.clone());
+        assert_eq!(used["width"], 390.0);
+        assert_eq!(used["marks"].as_array().unwrap().len(), 1);
+        // The test language makes the label longer, and an unknown one is refused.
+        at["locale"] = "en-XA".into();
+        assert_ne!(call(h, at.clone())["png"], used["png"]);
+        at["locale"] = "not a tag".into();
+        assert_eq!(call(h, at.clone())["ok"], false);
+        at.as_object_mut().unwrap().remove("locale");
+        at["in"] = "page".into();
+        assert_eq!(call(h, at)["ok"], false);
 
         let mv = call(
             h,

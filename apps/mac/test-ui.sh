@@ -2,8 +2,8 @@
 # Tests the Mac app's keyboard use and accessibility, and takes screenshots to
 # look over. Prints pass or fail for each check; exits 1 when one fails.
 #   ./build.sh && ./test-ui.sh
-#   ./test-ui.sh conflicts    only one sheet: conflicts or pulls
-# Takes about a minute. The app comes to the front and needs the keyboard, so
+#   ./test-ui.sh conflicts    one part: main, languages, conflicts, pulls or component
+# Takes about two minutes. The app comes to the front and needs the keyboard, so
 # leave the Mac alone meanwhile.
 #
 # Everything happens in .build/ui-tests: a copy of the app with preferences of
@@ -11,8 +11,8 @@
 set -eu
 cd "$(dirname "$0")"
 case "${1:-}" in
-"" | conflicts | pulls) ;;
-*) echo "usage: test-ui.sh [conflicts|pulls]" >&2; exit 2 ;;
+"" | main | languages | conflicts | pulls | component) ;;
+*) echo "usage: test-ui.sh [main|languages|conflicts|pulls|component]" >&2; exit 2 ;;
 esac
 
 built=.build/Screens.app
@@ -38,8 +38,11 @@ cat >"$work/gitconfig" <<'CONFIG'
     email = test@example.com
 CONFIG
 . uitests/fixtures.sh
+make_changes main
 make_conflict conflict
 make_pulls pulls
+make_component component
+make_languages languages
 
 cp -R "$built" "$app"
 /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $id" "$app/Contents/Info.plist"
@@ -52,8 +55,18 @@ open -n -W --stdout "$work/output.txt" --stderr "$work/output.txt" \
     --env "SCREENS_UI_TESTS=$work" --env "SCREENS_UI_TESTS_ONLY=${1:-}" --env "SCREENS_STATE_DIR=$work/state" \
     --env "PATH=$work/bin:/usr/bin:/bin" --env "GH_CONFIG_DIR=$work/gh-config" --env GH_TOKEN= \
     --env "GIT_CONFIG_GLOBAL=$GIT_CONFIG_GLOBAL" --env GIT_CONFIG_NOSYSTEM=1 \
-    "$app" --args "$work/conflict/mine" -AppleKeyboardUIMode 2 -ApplePersistenceIgnoreState YES || true
+    "$app" --args "$work/main/mine" -AppleKeyboardUIMode 2 -ApplePersistenceIgnoreState YES || true
 defaults delete "$id" >/dev/null 2>&1 || true
+
+# Git commands end by themselves or when the app quits. Lists and stops those
+# that didn't: only ones working in these scratch projects.
+leftover() { ps -axo pid=,command= | grep -F "$work/" | grep -E '^ *[0-9]+ ([^ ]*/)?(git|gh)[- ]' || true; }
+tries=0
+while [ -n "$(leftover)" ] && [ "$tries" -lt 5 ]; do sleep 1; tries=$((tries + 1)); done
+left=$(leftover)
+if [ -n "$left" ]; then
+    echo "$left" | awk '{ print $1 }' | xargs kill -9 2>/dev/null || true
+fi
 
 report=$work/report.txt
 if [ ! -f "$report" ]; then
@@ -67,6 +80,10 @@ echo
 echo "$passed passed, $failed failed. Screenshots and what VoiceOver finds: $work/results"
 if ! grep -q '^done$' "$report"; then
     echo "test-ui: the app stopped before the end; see $work/output.txt" >&2
+    exit 1
+fi
+if [ -n "$left" ]; then
+    printf 'test-ui: the app left these running:\n%s\n' "$left" >&2
     exit 1
 fi
 [ "$failed" -eq 0 ]

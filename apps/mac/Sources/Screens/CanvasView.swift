@@ -16,6 +16,8 @@ final class CanvasNSView: NSView {
     private let selectionLayer = CAShapeLayer()
     private let hoverLayer = CAShapeLayer()
     /// The frames the selected layer is inside.
+    /// Every text's box, when they are shown.
+    private let textBoxesLayer = TextBoxOutlines()
     private let nestingLayer = NestingOutlines()
     /// Names above each frame when every breakpoint is shown.
     private let labelsLayer = CALayer()
@@ -36,6 +38,7 @@ final class CanvasNSView: NSView {
     private(set) var zoom: CGFloat = 1
     private(set) var offset = CGPoint(x: 40, y: 40)
     var onZoomChange: ((CGFloat) -> Void)?
+    var onKeyboardFocus: ((Bool) -> Void)?
 
     /// Space covered by the glass sidebar, toolbar and inspector.
     var obstructed = NSEdgeInsetsZero {
@@ -100,6 +103,7 @@ final class CanvasNSView: NSView {
         // on their own, the last frame could be dropped and leave an old one up.
         metalLayer.presentsWithTransaction = true
         layer?.addSublayer(metalLayer)
+        layer?.addSublayer(textBoxesLayer)
         layer?.addSublayer(nestingLayer)
         for l in [hoverLayer, selectionLayer] {
             l.fillColor = nil
@@ -119,6 +123,7 @@ final class CanvasNSView: NSView {
         }
         commentsLayer.lineWidth = 1.5
         layer?.addSublayer(commentsLayer)
+        setAccessibilityElement(true)
         setAccessibilityRole(.layoutArea)
         setAccessibilityLabel("Canvas")
         NotificationCenter.default.addObserver(
@@ -191,7 +196,7 @@ final class CanvasNSView: NSView {
             pixel_scale: Double(window?.backingScaleFactor ?? 2))
         let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         let pasteboard = model.canvasBackground(dark: dark)
-        if core.render(screen: screen, breakpoint: model.showAll ? "*" : model.breakpoint, modes: model.viewModes, device: device, queue: queue, texture: drawable.texture, view: view, pasteboard: pasteboard) {
+        if core.render(screen: screen, breakpoint: model.showAll ? "*" : model.breakpoint, modes: model.viewModes, locale: model.viewLocale, device: device, queue: queue, texture: drawable.texture, view: view, pasteboard: pasteboard) {
             let buffer = queue.makeCommandBuffer()!
             buffer.commit()
             buffer.waitUntilScheduled()
@@ -320,6 +325,7 @@ final class CanvasNSView: NSView {
         } else {
             selectionLayer.path = nil
         }
+        updateTextBoxes()
         updateNesting()
         updateSpacing()
         updatePaths()
@@ -328,6 +334,16 @@ final class CanvasNSView: NSView {
         updateOutside()
         positionTextEditor()
         CATransaction.commit()
+    }
+
+    /// In the layout being edited, the one the problems are known for.
+    private func updateTextBoxes() {
+        textBoxesLayer.isHidden = model?.showTextBoxes != true
+        guard let model, model.showTextBoxes, let screen = model.reply?.screen else { return }
+        let problems = Set(model.textProblems.compactMap(\.node))
+        textBoxesLayer.update(screen.flattened().filter { $0.0.text != nil }.map { node, _ in
+            (viewRect(node.rect.cgRect), problems.contains(node.id))
+        })
     }
 
     /// Outlines the frames around the selection, unless a layer or a spacing
@@ -484,6 +500,7 @@ final class CanvasNSView: NSView {
     override func mouseDown(with event: NSEvent) {
         textEditor?.finish()
         window?.makeFirstResponder(self)
+        onKeyboardFocus?(false)
         // The key itself is checked too: it may have gone down while the
         // keyboard was in a panel, and a pan must not move a layer instead.
         if spaceHeld || CGEventSource.keyState(.combinedSessionState, key: 49) {
@@ -635,7 +652,8 @@ final class CanvasNSView: NSView {
         guard frame != model.parents[id] else { return nil }
         let r = node.rect.cgRect.insetBy(dx: 4, dy: 4)
         let row = model.sources[frame]?["layout"]?["direction"]?.string == "row"
-        let line = row ? CGRect(x: r.minX, y: r.minY, width: 0, height: r.height)
+        let start = model.reply?.screen.rightToLeft == true ? r.maxX : r.minX
+        let line = row ? CGRect(x: start, y: r.minY, width: 0, height: r.height)
             : CGRect(x: r.minX, y: r.minY, width: r.width, height: 0)
         return (frame, 0, line)
     }
@@ -978,16 +996,20 @@ final class CanvasNSView: NSView {
     /// Opens an editor over the selected text layer (double-click or Return).
     func beginTextEditing() {
         guard textEditor == nil, let model, let node = model.selectedNode, node.kind == "text",
-              let text = model.sources[node.id]?["text"]?.string else { return }
-        let id = node.id
-        let editor = CanvasTextEditor(nodeID: id, text: text, name: node.displayName,
+              model.sources[node.id]?["text"]?.string != nil else { return }
+        // A string is changed in the language shown, starting from the words
+        // on the canvas when it has no translation.
+        let target = model.editableText("text", of: node.id)
+        let language = target.locale.map(languageName)
+        let editor = CanvasTextEditor(nodeID: node.id, text: target.shown, name: node.displayName, language: language,
+                                      drawsText: target.shown != node.text?.content,
                                       style: node.text, fontFiles: model.fontFiles(for: node.text?.fontFamily), zoom: zoom)
-        editor.onChange = { [weak model] draft in model?.preview("text", draft, on: id) }
+        editor.onChange = { [weak model] draft in model?.preview(draft, in: target) }
         editor.onFinish = { [weak self, weak model] final in
             guard let self else { return }
             self.textEditor?.removeFromSuperview()
             self.textEditor = nil
-            if let final { model?.set("text", final, on: id) } else { model?.endPreview() }
+            if let final { model?.save(final, to: target) } else { model?.endPreview() }
             self.window?.makeFirstResponder(self)
             self.updateOverlay()
         }
@@ -995,7 +1017,8 @@ final class CanvasNSView: NSView {
         addSubview(editor)
         positionTextEditor()
         window?.makeFirstResponder(editor)
-        model.announce("Editing text. Return to save.")
+        let uses = target.string?.uses ?? 1
+        model.announce("Editing \(language.map { "\($0) " } ?? "")text\(uses > 1 ? ", used in \(uses) places" : ""). Return to save.")
     }
 
     /// Keeps the editor over its layer as the text reflows or the view moves.
@@ -1035,8 +1058,15 @@ final class CanvasNSView: NSView {
         case .rightArrow?: model?.moveSelection(dx: step, dy: 0)
         case .upArrow?: model?.moveSelection(dx: 0, dy: -step)
         case .downArrow?: model?.moveSelection(dx: 0, dy: step)
-        case .tab?: model?.selectNext()
-        case .backTab?: model?.selectNext(backwards: true)
+        case .tab?, .backTab?:
+            // Past the last layer Tab goes on to the next control, and with
+            // Control from any layer, so the keyboard is never stuck here.
+            let backwards = event.specialKey == .backTab
+            if event.modifierFlags.contains(.control) || model?.hasNext(backwards: backwards) != true {
+                if backwards { window?.selectKeyView(preceding: self) } else { window?.selectKeyView(following: self) }
+            } else {
+                model?.selectNext(backwards: backwards)
+            }
         default:
             switch event.keyCode {
             case 53 where spacingDrag != nil: endSpacingDrag(save: false)
@@ -1079,8 +1109,15 @@ final class CanvasNSView: NSView {
         }
     }
 
+    override func becomeFirstResponder() -> Bool {
+        let key = NSApp.currentEvent.flatMap { $0.type == .keyDown ? $0.specialKey : nil }
+        onKeyboardFocus?(key == .tab || key == .backTab)
+        return super.becomeFirstResponder()
+    }
+
     override func resignFirstResponder() -> Bool {
         releaseSpace()
+        onKeyboardFocus?(false)
         return super.resignFirstResponder()
     }
 
@@ -1113,6 +1150,7 @@ final class CanvasNSView: NSView {
             el.setAccessibilityFrame(window.convertToScreen(convert(boardRect(f.rect), to: nil)))
             return el
         }
+        let unfit = model.textProblems(among: reply.readingOrder.map(\.node))
         a11yElements = frames + reply.readingOrder.compactMap { entry -> NSAccessibilityElement? in
             guard let node = reply.screen.node(entry.node) else { return nil }
             let el = LayerElement()
@@ -1127,9 +1165,10 @@ final class CanvasNSView: NSView {
             if entry.role == "heading", let level = entry.level {
                 el.setAccessibilityRoleDescription("heading level \(level)")
             }
+            el.language = entry.lang
             el.setAccessibilityLabel(entry.name.isEmpty ? "Unlabeled \(entry.role)" : entry.name)
             let outside = id.flatMap { model.outside.state(ofLayer: $0) }.map { "\($0.rawValue.capitalized) outside the app" }
-            let help = [entry.hint, id.flatMap(model.nesting), outside].compactMap { $0 }
+            let help = [entry.hint, unfit[entry.node]?.joined(separator: ". "), id.flatMap(model.nesting), outside].compactMap { $0 }
             if !help.isEmpty { el.setAccessibilityHelp(help.joined(separator: ". ")) }
             let inWindow = convert(viewRect(node.rect.cgRect), to: nil)
             el.setAccessibilityFrame(window.convertToScreen(inWindow))
@@ -1189,6 +1228,22 @@ final class CanvasNSView: NSView {
 private final class LayerElement: NSAccessibilityElement {
     var press: (() -> Void)?
     var showMenu: (() -> Void)?
+    /// What language its label is in, when the canvas shows a chosen one.
+    var language: String?
+
+    /// `NSAccessibilityLanguageAttribute`, which Swift has no name for.
+    private static let languageAttribute = NSAccessibility.Attribute(rawValue: "AXLanguage")
+
+    // There is no newer way to give an element's language.
+    @available(macOS, deprecated: 10.10)
+    override func accessibilityAttributeNames() -> [NSAccessibility.Attribute] {
+        super.accessibilityAttributeNames() + (language == nil ? [] : [Self.languageAttribute])
+    }
+
+    @available(macOS, deprecated: 10.10)
+    override func accessibilityAttributeValue(_ attribute: NSAccessibility.Attribute) -> Any? {
+        attribute == Self.languageAttribute ? language : super.accessibilityAttributeValue(attribute)
+    }
 
     override func accessibilityPerformPress() -> Bool {
         press?()
@@ -1227,6 +1282,9 @@ struct CanvasView: NSViewRepresentable {
         canvasRef.view = view
         model.outside.onChange = { [weak view] in view?.outsideChanged() }
         // Layout can trigger this during a SwiftUI update, so publish afterwards.
+        view.onKeyboardFocus = { [weak canvasRef] focus in
+            DispatchQueue.main.async { if canvasRef?.keyboardFocus != focus { canvasRef?.keyboardFocus = focus } }
+        }
         view.onZoomChange = { [weak canvasRef] zoom in
             DispatchQueue.main.async { if canvasRef?.zoom != zoom { canvasRef?.zoom = zoom } }
         }
@@ -1235,6 +1293,8 @@ struct CanvasView: NSViewRepresentable {
 
     func updateNSView(_ view: CanvasNSView, context: Context) {
         view.model = model
+        // Out of reach of the keyboard and VoiceOver while a component covers it.
+        view.isHidden = model.selectedComponent != nil
         view.refreshCursor()
         if let id = model.commentRequest {
             DispatchQueue.main.async {
@@ -1268,6 +1328,8 @@ struct CanvasView: NSViewRepresentable {
 final class CanvasRef: ObservableObject {
     weak var view: CanvasNSView?
     @Published var zoom: CGFloat = 1
+    /// The canvas has the keyboard, and got it from Tab rather than a click.
+    @Published var keyboardFocus = false
 }
 
 extension CanvasNSView: NSPopoverDelegate {

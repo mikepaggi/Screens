@@ -632,3 +632,28 @@ fn anchors_read_and_write_as_json() {
         }
     );
 }
+
+#[test]
+fn right_to_left_text_is_exported_from_its_right_edge() {
+    let (_dir, p) = project_with(
+        json!([
+            { "id": "t", "type": "text", "text": "Hi", "x": 10, "y": 0, "width": 200 }
+        ]),
+        json!({}),
+    );
+    let (screen, _) = screens_core::resolve::resolve_screen_locale(
+        &p,
+        "s",
+        None,
+        &Default::default(),
+        Some("ar-XB"),
+        &EstimateMeasurer,
+    )
+    .unwrap();
+    let svg = svg::export_screen(&screen, &EstimateMeasurer, p.root.as_path());
+    assert!(
+        svg.contains(r#"text-anchor="start" direction="rtl""#),
+        "{svg}"
+    );
+    assert!(svg.contains(r#"<tspan x="210""#), "{svg}");
+}
