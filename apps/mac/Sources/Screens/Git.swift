@@ -365,8 +365,8 @@ struct GitToolbarButton: View {
             HStack(spacing: 4) {
                 Image(systemName: "arrow.triangle.branch")
                 if let git = model.git, git.repo {
-                    Text(git.branchTitle).lineLimit(1)
-                    if count > 0 { LineCounts(added: git.added, removed: git.removed) }
+                    Text(git.branchTitle).font(.control(upTo: 1.3)).lineLimit(1)
+                    if count > 0 { LineCounts(added: git.added, removed: git.removed, upTo: 1.3) }
                 }
             }
             .padding(.horizontal, 4)
@@ -412,7 +412,8 @@ struct GitPopover: View {
                 if git.branch != nil, !git.initial { syncRow(git) }
                 if git.upstream != nil || git.remote != nil {
                     Button("Pull Requests…", systemImage: "arrow.triangle.pull") { model.openPulls() }
-                        .controlSize(.small)
+                        .controlSize(TextSize.control(.small))
+                        .sizedButtons()
                         .disabled(model.gitSync != nil)
                         .help("Open a pull request from this branch, or review one")
                 }
@@ -432,13 +433,14 @@ struct GitPopover: View {
             if let error = model.gitError {
                 Label(error.prefix(1).uppercased() + error.dropFirst(), systemImage: "exclamationmark.triangle")
                     .foregroundStyle(.red)
-                    .font(.callout)
+                    .font(.ui(.callout))
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(14)
-        .frame(width: 400)
+        .followsTextSize()
+        .frame(width: TextSize.panel(400, growth: 0.6))
         // Cleared on closing, not opening: a push or pull can fail after the
         // popover closes, and opening it again should say so.
         .onDisappear {
@@ -475,9 +477,9 @@ struct GitPopover: View {
     /// always on offer, since only asking the remote says what is new.
     private func syncRow(_ git: GitStatus) -> some View {
         HStack(spacing: 8) {
-            if model.gitSync != nil { ProgressView().controlSize(.small).accessibilityHidden(true) }
+            if model.gitSync != nil { ProgressView().controlSize(TextSize.control(.small)).accessibilityHidden(true) }
             Text(model.gitSync?.title ?? (git.ahead + git.behind == 0 ? model.gitNote : nil) ?? git.syncTitle)
-                .font(.callout)
+                .font(.ui(.callout))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .truncationMode(.middle)
@@ -495,7 +497,8 @@ struct GitPopover: View {
                 }
             }
             .labelStyle(.titleAndIcon)
-            .controlSize(.small)
+            .sizedButtons()
+            .controlSize(TextSize.control(.small))
             .disabled(model.gitSync != nil)
         }
     }
@@ -530,12 +533,12 @@ struct GitPopover: View {
                 }
             }
         } label: {
-            Label(git.branchTitle, systemImage: "arrow.triangle.branch")
+            Label { Text(git.branchTitle).font(.ui(.headline)) } icon: { Image(systemName: "arrow.triangle.branch") }
                 .labelStyle(.titleAndIcon)
                 .lineLimit(1)
                 .truncationMode(.middle)
         }
-        .font(.headline)
+        .font(.ui(.headline))
         .fixedSize(horizontal: git.branchTitle.count < 30, vertical: true)
         .help("Switch to another branch, or make a new one")
         .accessibilityLabel("Branch")
@@ -561,14 +564,15 @@ struct GitPopover: View {
                 .onExitCommand { newBranch = nil }
                 .accessibilityLabel("New branch name")
                 Button("Cancel") { newBranch = nil }
+                    .sizedButtons()
                     .keyboardShortcut(.cancelAction)
                 Button("Create", action: createBranch)
-                    .buttonStyle(.borderedProminent)
+                    .sizedButtons(prominent: true)
                     .disabled(newBranchName.isEmpty)
                     .help("Create the branch and switch to it")
             }
             Text(newBranchNote(git))
-                .font(.caption)
+                .font(.ui(.caption1))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -596,10 +600,11 @@ struct GitPopover: View {
     private func changeList(_ git: GitStatus) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text(git.changesTitle).font(.subheadline.weight(.semibold))
+                Text(git.changesTitle).font(.ui(.subheadline).weight(.semibold))
                 Spacer()
                 Button("Discard All…") { confirmDiscard = DiscardTarget(change: nil) }
-                    .controlSize(.small)
+                    .controlSize(TextSize.control(.small))
+                    .sizedButtons()
                     .help("Put every file back as it was in the last commit")
             }
             ScrollView {
@@ -611,7 +616,7 @@ struct GitPopover: View {
                     }
                     if !model.affectedScreens.isEmpty {
                         Text("Also look different")
-                            .font(.subheadline.weight(.semibold))
+                            .font(.ui(.subheadline).weight(.semibold))
                             .padding(.top, 8)
                             .accessibilityAddTraits(.isHeader)
                         ForEach(model.affectedScreens) { AffectedRow(model: model, screen: $0) }
@@ -640,7 +645,7 @@ struct GitPopover: View {
                 Text(git.changes.count == 1 ? "Commit 1 File" : "Commit \(git.changes.count) Files")
             }
             .keyboardShortcut(.return, modifiers: .command)
-            .buttonStyle(.borderedProminent)
+            .sizedButtons(prominent: true)
             .disabled(model.gitMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             .help("Commit every change in this project (Cmd-Return)")
         }
@@ -648,7 +653,7 @@ struct GitPopover: View {
 
     private var notARepo: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Not in a git repository").font(.headline)
+            Text("Not in a git repository").font(.ui(.headline))
             Text(model.git?.error ?? "Put the project folder in a git repository to review, commit and discard changes here.")
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -672,7 +677,7 @@ private struct ChangeRow: View {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(model.gitTitle(change)).lineLimit(1)
                         Text(change.oldPath.map { "\($0) → \(change.path)" } ?? change.path)
-                            .font(.caption)
+                            .font(.ui(.caption1))
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                             .truncationMode(.middle)
@@ -727,7 +732,7 @@ private struct AffectedRow: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(screen.name).lineLimit(1)
                     Text("Uses \(model.causesTitle(screen))")
-                        .font(.caption)
+                        .font(.ui(.caption1))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.tail)
@@ -750,7 +755,7 @@ private struct AffectedRow: View {
 private struct OpenChevron: View {
     var body: some View {
         Image(systemName: "chevron.right")
-            .font(.caption.weight(.semibold))
+            .font(.ui(.caption1).weight(.semibold))
             .foregroundStyle(.secondary)
             .accessibilityHidden(true)
     }
@@ -761,13 +766,16 @@ private struct OpenChevron: View {
 struct LineCounts: View {
     let added: Int
     let removed: Int
+    /// The most it grows with the text size: the toolbar has little room.
+    var upTo: CGFloat = .infinity
+
+    private var font: Font { .ui(.caption1, upTo: upTo).monospacedDigit().weight(.semibold) }
 
     var body: some View {
         HStack(spacing: 4) {
-            if added > 0 || removed == 0 { Text("+\(added)").foregroundStyle(Palette.added) }
-            if removed > 0 { Text("−\(removed)").foregroundStyle(Palette.removed) }
+            if added > 0 || removed == 0 { Text("+\(added)").font(font).foregroundStyle(Palette.added) }
+            if removed > 0 { Text("−\(removed)").font(font).foregroundStyle(Palette.removed) }
         }
-        .font(.caption.monospacedDigit().weight(.semibold))
         // The toolbar can leave its button too little room, which cut "+2" to "…".
         .fixedSize()
         .accessibilityHidden(true)

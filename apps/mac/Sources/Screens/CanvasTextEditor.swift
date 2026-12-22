@@ -40,9 +40,10 @@ final class CanvasTextEditor: NSTextView, NSTextViewDelegate {
         let paragraph = NSMutableParagraphStyle()
         paragraph.alignment = switch style?.align ?? "start" {
         case "center": .center
-        case "end": .right
-        default: .left
+        case "end": style?.rightToLeft == true ? .left : .right
+        default: style?.rightToLeft == true ? .right : .left
         }
+        paragraph.baseWritingDirection = style?.rightToLeft == true ? .rightToLeft : .leftToRight
         if let lineHeight = style?.lineHeight {
             paragraph.minimumLineHeight = size * CGFloat(lineHeight)
             paragraph.maximumLineHeight = size * CGFloat(lineHeight)

@@ -5,15 +5,15 @@ import AppKit
 extension UITests {
     private var view: Element? { window?.first("Group", "Button component") }
 
-    /// Puts the keyboard on the sidebar's tabs or its list. Tab from the
-    /// canvas moves through layers, so it can't be used to get there.
+    /// Puts the keyboard on the sidebar's tabs or its list. `MainWindowTests`
+    /// checks that Tab gets there.
     private func focusSidebar<V: NSView>(_ type: V.Type) {
         func find(_ view: NSView) -> V? {
             if let found = view as? V, found is NSOutlineView || found.accessibilityLabel() == "Sidebar" { return found }
             for child in view.subviews { if let found = find(child) { return found } }
             return nil
         }
-        guard let window = NSApp.mainWindow, let view = window.contentView.flatMap(find) else {
+        guard let window = mainWindow, let view = window.contentView.flatMap(find) else {
             return check("the sidebar has a \(type)", false)
         }
         window.makeFirstResponder(view)
@@ -57,7 +57,7 @@ extension UITests {
             "Heading Form template", "StaticText primary, in Form template", "StaticText secondary, in Form template",
             "Heading Button, Default and 1 variant", "Image Picture of Button = Default, variant: secondary",
         ])
-        check("the canvas behind it can’t be reached", window?.all.contains { $0.name == "Canvas" } == false)
+        check("the canvas behind it can’t be reached", window?.all.contains { $0.name.hasPrefix("Canvas") } == false)
         await screenshots("component")
 
         group("Component: in another language")
@@ -66,10 +66,27 @@ extension UITests {
         model.setViewLocale(testLocale)
         await wait("a longer label") { picture() > width }
         check("the picture follows the language", picture() > width, "\(width) then \(picture())")
-        check("the window says which", NSApp.mainWindow?.subtitle ?? "", is: "Button, Test Language")
+        check("the window says which", mainWindow?.subtitle ?? "", is: "Button, Test Language")
         await screenshot("component-language")
+        model.setViewLocale(rightToLeftTestLocale)
+        await pause(500)
+        await screenshot("component-right-to-left")
         model.setViewLocale(nil)
         await wait("the source again") { picture() == width }
+
+        group("Component: large text")
+        TextSize.shared.step = .largest
+        await pause(500)
+        // Its variants need room for their names, so it no longer fits.
+        check("Tab reaches a picture that scrolls", await tab(to: "Picture of Button"))
+        let top = { self.view?.all.first { $0.role == "Image" && $0.name == "Picture of Button" }?.frame.minY ?? 0 }
+        let before = top()
+        await press(.down)
+        await pause(300)
+        check("↓ scrolls it", top() < before, "\(before) then \(top())")
+        await screenshot("component-large-text")
+        TextSize.shared.step = .standard
+        await wait("the usual size") { picture() == width }
 
         group("Component: keyboard")
         check("Tab reaches the list", await tab(to: "Uses of Button"))
@@ -101,7 +118,7 @@ extension UITests {
 
         // Escape leaves the library open, to pick another.
         await switchTab(.left)
-        guard await pickButton(), let main = NSApp.mainWindow else { return }
+        guard await pickButton(), let main = mainWindow else { return }
         let size = main.frame
         main.setFrame(CGRect(origin: size.origin, size: CGSize(width: 1400, height: 800)), display: true)
         await pause(400)

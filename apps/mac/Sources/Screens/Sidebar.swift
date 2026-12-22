@@ -20,6 +20,18 @@ struct Sidebar: View {
     @State private var tab = Tab.layers
     @State private var collapsed: Set<String> = []
     @State private var query = ""
+    /// Sidebar icon size in System Settings > Appearance.
+    @Environment(\.sidebarRowSize) private var rowSize
+
+    /// Rows start from the size macOS gives sidebars and grow from there. Nil
+    /// at the default text size, where the list does it.
+    private var rowFont: Font? {
+        switch rowSize {
+        case .small: .control(.subheadline)
+        case .large: .control(.title3)
+        default: .control()
+        }
+    }
 
     private var selection: Binding<SidebarItem?> {
         Binding(
@@ -50,16 +62,20 @@ struct Sidebar: View {
 
     var body: some View {
         List(selection: selection) {
-            switch tab {
-            case .layers: layers
-            case .library: library
+            // The list sets a font of its own, so this goes inside it.
+            Group {
+                switch tab {
+                case .layers: layers
+                case .library: library
+                }
             }
+            .font(rowFont)
         }
         .listStyle(.sidebar)
         .safeAreaBar(edge: .top) {
             VStack(spacing: 8) {
                 NeutralTabs(label: "Sidebar", tabs: Tab.allCases, title: \.rawValue, selection: $tab)
-                if tab == .library { SearchField(prompt: "Filter library", text: $query) }
+                if tab == .library { SearchField(prompt: "Filter library", text: $query).followsTextSize() }
             }
             .padding(.horizontal, 12)
             .padding(.bottom, 8)
@@ -190,6 +206,7 @@ struct Sidebar: View {
                 }
                     .tag(SidebarItem.screen(screen.id))
                     .accessibilityElement(children: .ignore)
+                    .accessibilityAddTraits(.isStaticText)
                     .accessibilityLabel(screen.name)
                     .accessibilityValue(OutsideBadge.spoken(outside.state(ofScreen: screen.id)) ?? "")
                     .accessibilityHint("\(Int(screen.width)) by \(Int(screen.height)) points")
@@ -203,10 +220,10 @@ struct Sidebar: View {
                 model.reorderScreen(screens[i].id, to: to > i ? to - 1 : to)
             }
         } header: {
-            Text("Screens")
+            header("Screens")
         }
         if let reply = model.reply {
-            Section("Layers") {
+            Section {
                 let visible = rows(reply.screen)
                 let around = Set(model.selection.map(model.ancestors) ?? [])
                 ForEach(visible, id: \.node.id) { row in
@@ -216,6 +233,8 @@ struct Sidebar: View {
                         .contextMenu { LayerActionItems(model: model, id: row.node.id) }
                 }
                 .onMove { from, to in move(from, to, in: visible) }
+            } header: {
+                header("Layers")
             }
         }
     }
@@ -223,16 +242,19 @@ struct Sidebar: View {
     @ViewBuilder private var library: some View {
         let components = (model.project?.components ?? []).filter { matches($0.name) }
         if !components.isEmpty {
-            Section("Components") {
+            Section {
                 ForEach(components) { c in
                     NeutralLabel(title: c.name, symbol: "square.on.square", isComponent: true).tag(SidebarItem.component(c.id))
                 }
+            } header: {
+                header("Components")
             }
         }
         ForEach(TokenGroup.make(model.tokens.filter { matches($0.path) })) { group in
-            Section(group.name) {
+            Section {
                 ForEach(group.tokens) { token in
                     TokenLabel(token: token)
+                        .accessibilityAddTraits(.isStaticText)
                         .contextMenu {
                             Button("Copy Reference") {
                                 NSPasteboard.general.clearContents()
@@ -240,8 +262,14 @@ struct Sidebar: View {
                             }
                         }
                 }
+            } header: {
+                header(group.name)
             }
         }
+    }
+
+    private func header(_ title: String) -> some View {
+        Text(title).font(.control(.subheadline).map { $0.weight(.semibold) })
     }
 
     private func matches(_ name: String) -> Bool {
@@ -281,12 +309,12 @@ private struct LayerRow: View {
     private var isOpen: Bool { !collapsed.contains(node.id) }
 
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(alignment: TextSize.scale > 1 ? .firstTextBaseline : .center, spacing: 4) {
             Button(action: toggle) {
                 Image(systemName: "chevron.right")
-                    .font(.caption2.bold())
+                    .font(.ui(.caption2).bold())
                     .rotationEffect(.degrees(isOpen ? 90 : 0))
-                    .frame(width: 14, height: 20)
+                    .frame(width: TextSize.panel(14, growth: 0.5), height: TextSize.scaled(20))
                     .contentShape(.rect)
             }
             .buttonStyle(.plain)
@@ -294,13 +322,15 @@ private struct LayerRow: View {
             .opacity(isGroup ? 1 : 0)
             .disabled(!isGroup)
             NeutralLabel(title: node.displayName, symbol: node.symbol, isComponent: node.component != nil, isStrong: around.contains(node.id))
-                .lineLimit(1)
+                .lineLimit(TextSize.scale >= 1.3 ? 2 : 1)
             OutsideBadge(state: changed)
         }
         .padding(.leading, CGFloat(path.count) * IndentGuides.step)
         // Reaches past the row's own margins, so the lines of rows join up.
         .background(alignment: .leading) { IndentGuides(path: path, selected: around).padding(.vertical, -6) }
         .accessibilityElement(children: .ignore)
+        // Without a role of its own, VoiceOver can't say what the row is.
+        .accessibilityAddTraits(.isStaticText)
         .accessibilityLabel(node.displayName)
         .accessibilityValue(["Level \(path.count + 1)", isGroup ? (isOpen ? "expanded" : "collapsed") : nil, OutsideBadge.spoken(changed)]
             .compactMap { $0 }.joined(separator: ", "))

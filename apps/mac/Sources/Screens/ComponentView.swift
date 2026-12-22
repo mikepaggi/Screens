@@ -100,6 +100,9 @@ struct ComponentView: View {
     /// What `preview` is of; the last one stays up while the next is drawn.
     @State private var shown: Item?
     @State private var problem: String?
+    /// Where a picture larger than its pane is scrolled to.
+    @State private var position = ScrollPosition()
+    @State private var offset = CGPoint.zero
     @Environment(\.displayScale) private var displayScale
 
     var body: some View {
@@ -108,16 +111,17 @@ struct ComponentView: View {
             Divider()
             GeometryReader { geo in
                 // Beside each other when both have room to be useful.
-                let wide = geo.size.width >= 640
+                let wide = geo.size.width >= TextSize.panel(640)
                 let layout = wide ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
                 layout {
                     list
-                        .frame(width: wide ? 260 : nil, height: wide ? nil : geo.size.height * 0.45)
+                        .frame(width: wide ? TextSize.panel(260) : nil, height: wide ? nil : geo.size.height * 0.45)
                     Divider()
                     previewPane
                 }
             }
         }
+        .followsTextSize()
         .background(Color(nsColor: .windowBackgroundColor), ignoresSafeAreaEdges: .all)
         .onExitCommand { model.closeComponent() }
         .onAppear {
@@ -130,27 +134,31 @@ struct ComponentView: View {
     }
 
     private var header: some View {
-        HStack(spacing: 12) {
+        // The button goes below in large text, where it would squeeze the name.
+        let layout = TextSize.stacks ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
+        return layout {
             VStack(alignment: .leading, spacing: 2) {
                 Label {
                     Text(component.name)
                 } icon: {
                     Image(systemName: "square.on.square").foregroundStyle(Color.component)
                 }
-                .font(.headline)
-                Text(ComponentPlace.summary(places)).font(.subheadline).foregroundStyle(.secondary)
+                .font(.ui(.headline))
+                Text(ComponentPlace.summary(places)).font(.ui(.subheadline)).foregroundStyle(.secondary)
             }
-            .lineLimit(1)
+            .lineLimit(TextSize.stacks ? 3 : 1)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("\(component.name), \(ComponentPlace.summary(places).lowercasedFirst)")
             .accessibilityAddTraits(.isHeader)
-            Spacer(minLength: 0)
+            if !TextSize.stacks { Spacer(minLength: 0) }
             if let screen = model.reply?.screen.name {
                 Button("Back to \(screen)") { model.closeComponent() }
+                    .sizedButtons()
                     .lineLimit(1)
                     .help("Show the screen that was open (Escape)")
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
     }
@@ -172,7 +180,7 @@ struct ComponentView: View {
                             .tag(item)
                     }
                 } header: {
-                    Text(place.title).accessibilityAddTraits(.isHeader)
+                    Text(place.title).font(.control(.subheadline).map { $0.weight(.semibold) }).accessibilityAddTraits(.isHeader)
                 }
             }
         }
@@ -189,10 +197,11 @@ struct ComponentView: View {
 
     private func row(_ title: String, detail: String, place: ComponentPlace? = nil) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
-            ComponentIcon()
+            // Given here, as the list sets a font of its own around the row.
+            ComponentIcon().font(.ui(upTo: 1.5))
             VStack(alignment: .leading, spacing: 1) {
-                Text(title)
-                if !detail.isEmpty { Text(detail).font(.caption).foregroundStyle(.secondary) }
+                Text(title).font(.ui())
+                if !detail.isEmpty { Text(detail).font(.ui(.caption1)).foregroundStyle(.secondary) }
             }
         }
         .accessibilityElement(children: .ignore)
@@ -243,8 +252,8 @@ struct ComponentView: View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(previewTitle).font(.headline)
-                    if !previewCaption.isEmpty { Text(previewCaption).font(.caption).foregroundStyle(.secondary) }
+                    Text(previewTitle).font(.ui(.headline))
+                    if !previewCaption.isEmpty { Text(previewCaption).font(.ui(.caption1)).foregroundStyle(.secondary) }
                 }
                 .lineLimit(1)
                 .accessibilityElement(children: .combine)
@@ -252,6 +261,7 @@ struct ComponentView: View {
                 Spacer(minLength: 0)
                 if let picked, let (place, _) = find(picked), place.kind != .template {
                     Button("Open") { open(picked) }
+                        .sizedButtons()
                         .accessibilityLabel("Open \(place.title)")
                         .help(place.kind == .screen ? "Show this layer on its screen (Return)" : "Show this component (Return)")
                 }
@@ -263,7 +273,7 @@ struct ComponentView: View {
                 let scale = fit(in: geo.size)
                 // Always there, as a task on an empty view never runs.
                 Color.clear
-                    .overlay { picture(scale: scale) }
+                    .overlay { pane(scale: scale, area: geo.size) }
                     .task(id: RenderKey(item: picked, modes: model.viewModes, locale: model.viewLocale, scale: scale * displayScale, revision: model.revision)) {
                         // Waits out a resize or a run of arrow keys.
                         if preview != nil { try? await Task.sleep(for: .milliseconds(60)) }
@@ -292,7 +302,37 @@ struct ComponentView: View {
     private func fit(in area: CGSize) -> CGFloat {
         guard let preview else { return 1 }
         let scale = min((area.width - 48) / preview.width, (area.height - 48) / preview.height)
-        return min(max(scale, 0.05), 1)
+        // No smaller than leaves room for each variant's name above it.
+        let least = shown == .component && preview.marks.count > 1 ? Marks.leastScale : 0.05
+        return min(max(scale, least), 1)
+    }
+
+    /// The picture, which scrolls when it is larger than its pane.
+    @ViewBuilder private func pane(scale: CGFloat, area: CGSize) -> some View {
+        if problem == nil, let preview, preview.width * scale > area.width || preview.height * scale > area.height {
+            ScrollView([.horizontal, .vertical]) {
+                picture(scale: scale)
+                    .focusable()
+                    .onKeyPress(keys: [.upArrow, .downArrow, .leftArrow, .rightArrow], phases: [.down, .repeat]) { press in
+                        let step: CGFloat = 40
+                        let by: CGPoint = switch press.key {
+                        case .upArrow: CGPoint(x: 0, y: -step)
+                        case .downArrow: CGPoint(x: 0, y: step)
+                        case .leftArrow: CGPoint(x: -step, y: 0)
+                        default: CGPoint(x: step, y: 0)
+                        }
+                        let most = CGPoint(x: max(preview.width * scale + 48 - area.width, 0), y: max(preview.height * scale + 48 - area.height, 0))
+                        position.scrollTo(point: CGPoint(x: min(max(offset.x + by.x, 0), most.x), y: min(max(offset.y + by.y, 0), most.y)))
+                        return .handled
+                    }
+                    .padding(24)
+                    .frame(minWidth: area.width, minHeight: area.height)
+            }
+            .scrollPosition($position)
+            .onScrollGeometryChange(for: CGPoint.self) { $0.contentOffset } action: { offset = $1 }
+        } else {
+            picture(scale: scale)
+        }
     }
 
     @ViewBuilder private func picture(scale: CGFloat) -> some View {
@@ -401,6 +441,10 @@ private struct Marks: View {
     /// Fixed, as it sits on the design's colors and not the app's: 5:1 on white.
     private static let ink = Color(nsColor: NSColor(srgbRed: 0x6A / 255, green: 0x1F / 255, blue: 0xD0 / 255, alpha: 1))
 
+    /// The core leaves 40 points above each variant. This keeps a line of text
+    /// and its padding within that.
+    @MainActor static var leastScale: CGFloat { min((TextSize.scaled(13, upTo: 1.5) + 12) / 40, 1) }
+
     var body: some View {
         Canvas { context, size in
             for mark in marks {
@@ -413,9 +457,10 @@ private struct Marks: View {
                     context.stroke(path, with: .color(Self.ink), style: StrokeStyle(lineWidth: width))
                 } else if marks.count > 1 {
                     let name = mark.label?.replacingOccurrences(of: "=", with: ": ") ?? "Default"
-                    let text = context.resolve(Text(name).font(.caption.weight(.medium)).foregroundStyle(.white))
-                    let fits = text.measure(in: CGSize(width: size.width - rect.minX - 12, height: 40))
-                    let tag = CGRect(x: rect.minX, y: max(rect.minY - fits.height - 8, 0), width: fits.width + 10, height: fits.height + 4)
+                    let text = context.resolve(Text(name).font(.ui(.caption1, upTo: 1.5).weight(.medium)).foregroundStyle(.white))
+                    let fits = text.measure(in: CGSize(width: size.width - 12, height: 40))
+                    // Kept inside the picture, as right to left a component is at its edge.
+                    let tag = CGRect(x: max(min(rect.minX, size.width - fits.width - 12), 0), y: max(rect.minY - fits.height - 8, 0), width: fits.width + 10, height: fits.height + 4)
                     context.fill(Path(roundedRect: tag, cornerRadius: 4), with: .color(Self.ink))
                     context.draw(text, in: tag.insetBy(dx: 5, dy: 2))
                 }

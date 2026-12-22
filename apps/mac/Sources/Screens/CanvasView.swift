@@ -36,6 +36,7 @@ final class CanvasNSView: NSView {
     private(set) var zoom: CGFloat = 1
     private(set) var offset = CGPoint(x: 40, y: 40)
     var onZoomChange: ((CGFloat) -> Void)?
+    var onKeyboardFocus: ((Bool) -> Void)?
 
     /// Space covered by the glass sidebar, toolbar and inspector.
     var obstructed = NSEdgeInsetsZero {
@@ -119,6 +120,7 @@ final class CanvasNSView: NSView {
         }
         commentsLayer.lineWidth = 1.5
         layer?.addSublayer(commentsLayer)
+        setAccessibilityElement(true)
         setAccessibilityRole(.layoutArea)
         setAccessibilityLabel("Canvas")
         NotificationCenter.default.addObserver(
@@ -484,6 +486,7 @@ final class CanvasNSView: NSView {
     override func mouseDown(with event: NSEvent) {
         textEditor?.finish()
         window?.makeFirstResponder(self)
+        onKeyboardFocus?(false)
         // The key itself is checked too: it may have gone down while the
         // keyboard was in a panel, and a pan must not move a layer instead.
         if spaceHeld || CGEventSource.keyState(.combinedSessionState, key: 49) {
@@ -635,7 +638,8 @@ final class CanvasNSView: NSView {
         guard frame != model.parents[id] else { return nil }
         let r = node.rect.cgRect.insetBy(dx: 4, dy: 4)
         let row = model.sources[frame]?["layout"]?["direction"]?.string == "row"
-        let line = row ? CGRect(x: r.minX, y: r.minY, width: 0, height: r.height)
+        let start = model.reply?.screen.rightToLeft == true ? r.maxX : r.minX
+        let line = row ? CGRect(x: start, y: r.minY, width: 0, height: r.height)
             : CGRect(x: r.minX, y: r.minY, width: r.width, height: 0)
         return (frame, 0, line)
     }
@@ -1035,8 +1039,15 @@ final class CanvasNSView: NSView {
         case .rightArrow?: model?.moveSelection(dx: step, dy: 0)
         case .upArrow?: model?.moveSelection(dx: 0, dy: -step)
         case .downArrow?: model?.moveSelection(dx: 0, dy: step)
-        case .tab?: model?.selectNext()
-        case .backTab?: model?.selectNext(backwards: true)
+        case .tab?, .backTab?:
+            // Past the last layer Tab goes on to the next control, and with
+            // Control from any layer, so the keyboard is never stuck here.
+            let backwards = event.specialKey == .backTab
+            if event.modifierFlags.contains(.control) || model?.hasNext(backwards: backwards) != true {
+                if backwards { window?.selectKeyView(preceding: self) } else { window?.selectKeyView(following: self) }
+            } else {
+                model?.selectNext(backwards: backwards)
+            }
         default:
             switch event.keyCode {
             case 53 where spacingDrag != nil: endSpacingDrag(save: false)
@@ -1079,8 +1090,15 @@ final class CanvasNSView: NSView {
         }
     }
 
+    override func becomeFirstResponder() -> Bool {
+        let key = NSApp.currentEvent.flatMap { $0.type == .keyDown ? $0.specialKey : nil }
+        onKeyboardFocus?(key == .tab || key == .backTab)
+        return super.becomeFirstResponder()
+    }
+
     override func resignFirstResponder() -> Bool {
         releaseSpace()
+        onKeyboardFocus?(false)
         return super.resignFirstResponder()
     }
 
@@ -1244,6 +1262,9 @@ struct CanvasView: NSViewRepresentable {
         canvasRef.view = view
         model.outside.onChange = { [weak view] in view?.outsideChanged() }
         // Layout can trigger this during a SwiftUI update, so publish afterwards.
+        view.onKeyboardFocus = { [weak canvasRef] focus in
+            DispatchQueue.main.async { if canvasRef?.keyboardFocus != focus { canvasRef?.keyboardFocus = focus } }
+        }
         view.onZoomChange = { [weak canvasRef] zoom in
             DispatchQueue.main.async { if canvasRef?.zoom != zoom { canvasRef?.zoom = zoom } }
         }
@@ -1287,6 +1308,8 @@ struct CanvasView: NSViewRepresentable {
 final class CanvasRef: ObservableObject {
     weak var view: CanvasNSView?
     @Published var zoom: CGFloat = 1
+    /// The canvas has the keyboard, and got it from Tab rather than a click.
+    @Published var keyboardFocus = false
 }
 
 extension CanvasNSView: NSPopoverDelegate {

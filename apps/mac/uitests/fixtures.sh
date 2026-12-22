@@ -24,6 +24,14 @@ make_project() {
     git -C "$work/$1/mine" push --quiet -u origin main
 }
 
+# A project with changes that aren't committed, and one comment.
+make_changes() {
+    make_project "$1"
+    mine=$work/$1/mine
+    edit "$mine/screens/home.json" "Welcome back" "Hello again"
+    edit "$mine/screens/settings.json" '"name": "Settings"' '"name": "Preferences"'
+}
+
 # A pull that has to ask about two layers and a token.
 make_conflict() {
     make_project "$1"
