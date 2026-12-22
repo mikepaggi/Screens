@@ -12,7 +12,7 @@ use crate::path::PathData;
 use crate::project::Project;
 use crate::resolve::{
     EstimateMeasurer, Rect, ResolvedNode, ResolvedScreen, ResolvedText, TextMeasurer,
-    resolve_screen_in,
+    resolve_screen_in, resolve_screen_locale,
 };
 use std::collections::{BTreeSet, HashSet};
 
@@ -23,6 +23,24 @@ pub fn validate_project(project: &Project) -> Vec<Diagnostic> {
 }
 
 pub fn validate_project_with(project: &Project, measurer: &dyn TextMeasurer) -> Vec<Diagnostic> {
+    check_project(project, |id| validate_screen_with(project, id, measurer))
+}
+
+/// [`validate_project_with`] without the languages the project is translated
+/// into. Those only add warnings, so this finds every error, sooner.
+pub fn validate_project_in_source(
+    project: &Project,
+    measurer: &dyn TextMeasurer,
+) -> Vec<Diagnostic> {
+    check_project(project, |id| {
+        validate_screen_in_source(project, id, measurer)
+    })
+}
+
+fn check_project(
+    project: &Project,
+    check_screen: impl Fn(&str) -> Vec<Diagnostic>,
+) -> Vec<Diagnostic> {
     let mut diags = project.load_diagnostics.clone();
     diags.extend(validate_manifest(project));
     diags.extend(modes::check(project));
@@ -32,7 +50,7 @@ pub fn validate_project_with(project: &Project, measurer: &dyn TextMeasurer) -> 
         diags.extend(validate_component(project, id));
     }
     for id in project.screens.keys() {
-        diags.extend(validate_screen_with(project, id, measurer));
+        diags.extend(check_screen(id));
     }
     diags
 }
@@ -110,6 +128,19 @@ pub fn validate_screen_with(
     screen_id: &str,
     measurer: &dyn TextMeasurer,
 ) -> Vec<Diagnostic> {
+    let mut diags = validate_screen_in_source(project, screen_id, measurer);
+    let translated = check_languages(project, screen_id, &diags, measurer);
+    diags.extend(translated);
+    diags
+}
+
+/// [`validate_screen_with`] without the languages the project is translated
+/// into. Those only add warnings, so this finds every error, sooner.
+pub fn validate_screen_in_source(
+    project: &Project,
+    screen_id: &str,
+    measurer: &dyn TextMeasurer,
+) -> Vec<Diagnostic> {
     let Some(loaded) = project.screen(screen_id) else {
         return vec![Diagnostic::error(
             "unknown-screen",
@@ -179,9 +210,7 @@ pub fn validate_screen_with(
     // A screen too short for its content is reported once, where it is narrowest.
     let base: Vec<Diagnostic> = diags.clone();
     let widths = breakpoints::system_breakpoints(project).0;
-    let mut names: Vec<&String> = screen.breakpoints.keys().collect();
-    names.sort_by_key(|name| widths.iter().position(|b| b.name == **name));
-    for name in names {
+    for name in breakpoint_names(screen, &widths) {
         let Some(checked) = check_layout(project, screen_id, Some(name), measurer) else {
             continue; // not in the design system; reported above
         };
@@ -230,6 +259,96 @@ pub fn check_promotion(
         }
     }
     Ok((target, diags))
+}
+
+/// The breakpoints a screen changes at, narrowest first.
+fn breakpoint_names<'a>(screen: &'a Screen, widths: &[breakpoints::Breakpoint]) -> Vec<&'a String> {
+    let mut names: Vec<&String> = screen.breakpoints.keys().collect();
+    names.sort_by_key(|name| widths.iter().position(|b| b.name == **name));
+    names
+}
+
+/// Text that does not fit in the languages the project is translated into, in
+/// every layout, in the modes the screen is set to. Only what the source
+/// language does not already show, and what a language shares with a wider one
+/// it falls back to (`de-AT` with `de`) is reported for that one. `in_source` is
+/// what the source language shows, in every mode.
+fn check_languages(
+    project: &Project,
+    screen_id: &str,
+    in_source: &[Diagnostic],
+    measurer: &dyn TextMeasurer,
+) -> Vec<Diagnostic> {
+    let locales = project.strings.locales();
+    let Some(loaded) = project.screen(screen_id) else {
+        return Vec::new();
+    };
+    if !locales.iter().any(|l| !l.source) {
+        return Vec::new();
+    }
+    let widths = breakpoints::system_breakpoints(project).0;
+    let names = breakpoint_names(&loaded.doc, &widths);
+    let layouts: Vec<Option<&str>> = std::iter::once(None)
+        .chain(names.into_iter().map(|n| Some(n.as_str())))
+        .collect();
+    let fit = |locale: Option<&str>| -> Vec<Diagnostic> {
+        let mut out = Vec::new();
+        for layout in &layouts {
+            let resolved =
+                resolve_screen_locale(project, screen_id, *layout, &Modes::new(), locale, measurer);
+            // A breakpoint the design system lacks is reported for the source.
+            let Ok((resolved, _)) = resolved else {
+                continue;
+            };
+            for mut d in check_text_fit(&resolved, measurer) {
+                d.breakpoint = layout.map(str::to_owned);
+                out.push(d);
+            }
+        }
+        out
+    };
+    // Whether `d` is no news after `seen`, problems in the order of `layouts`.
+    let known = |seen: &[Diagnostic], d: &Diagnostic| {
+        let place = |d: &Diagnostic| layouts.iter().position(|l| *l == d.breakpoint.as_deref());
+        seen.iter().any(|s| {
+            let covers = s.breakpoint.is_none()
+                || s.breakpoint == d.breakpoint
+                || d.code == SCREEN_OVERFLOW && place(s) < place(d);
+            covers && same_problem(s, d)
+        })
+    };
+
+    // One in some modes only may not be there in the modes the screen is set to.
+    // To tell, the source is laid out again, only when that can matter.
+    let (always, sometimes): (Vec<_>, Vec<_>) = in_source
+        .iter()
+        .filter(|d| d.code == SCREEN_OVERFLOW || TEXT_FIT.contains(&d.code.as_str()))
+        .cloned()
+        .partition(|d| d.modes.is_empty());
+    let mut source: Option<Vec<Diagnostic>> = None;
+    let mut others: Vec<(&str, Vec<Diagnostic>)> = Vec::new();
+    let mut out = Vec::new();
+    for locale in locales.iter().filter(|l| !l.source) {
+        let locale = locale.locale.as_str();
+        let found = fit(Some(locale));
+        for (i, d) in found.iter().enumerate() {
+            let wider = |l: &str| locale.strip_prefix(l).is_some_and(|r| r.starts_with('-'));
+            if known(&always, d)
+                || known(&found[..i], d)
+                || others.iter().any(|(l, seen)| wider(l) && known(seen, d))
+            {
+                continue;
+            }
+            if sometimes.iter().any(|s| same_problem(s, d))
+                && known(source.get_or_insert_with(|| fit(None)), d)
+            {
+                continue;
+            }
+            out.push(d.clone().in_locale(locale));
+        }
+        others.push((locale, found));
+    }
+    out
 }
 
 /// Checks one layout as it is drawn: in the modes it is set to, and then once
@@ -362,7 +481,7 @@ const FIT_SLACK: f64 = 1.0;
 /// screen is one cause: the screen is shorter than what is on it.
 ///
 /// This is one layout, in the language and modes it was resolved in.
-/// [`validate_screen_with`] checks every layout, in the source language.
+/// [`validate_screen_with`] checks every layout and language.
 pub fn check_text_fit(screen: &ResolvedScreen, measurer: &dyn TextMeasurer) -> Vec<Diagnostic> {
     fn go<'a>(
         n: &'a ResolvedNode,

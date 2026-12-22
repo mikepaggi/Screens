@@ -19,6 +19,35 @@ fn check(children: Value, extra: Value) -> Vec<Diagnostic> {
 
 /// [`check`] for a project whose source language is `locale`.
 fn check_in(locale: &str, children: Value, extra: Value) -> Vec<Diagnostic> {
+    check_with(locale, &[], children, extra)
+}
+
+/// [`check_in`] with the string `hi` in each of `languages`.
+fn check_with(
+    locale: &str,
+    languages: &[(&str, &str)],
+    children: Value,
+    extra: Value,
+) -> Vec<Diagnostic> {
+    let files: Vec<(String, Value)> = languages
+        .iter()
+        .map(|(l, hi)| {
+            (
+                format!("strings/{l}.arb"),
+                json!({ "@@locale": l, "hi": hi }),
+            )
+        })
+        .collect();
+    check_files(locale, &files, children, extra)
+}
+
+/// [`check_in`] with more files in the project.
+fn check_files(
+    locale: &str,
+    files: &[(String, Value)],
+    children: Value,
+    extra: Value,
+) -> Vec<Diagnostic> {
     let dir = tempfile::tempdir().unwrap();
     let write = |path: &str, bytes: &[u8]| {
         let path = dir.path().join(path);
@@ -54,6 +83,9 @@ fn check_in(locale: &str, children: Value, extra: Value) -> Vec<Diagnostic> {
     let fields = screen.as_object_mut().unwrap();
     fields.extend(extra.as_object().cloned().unwrap_or_default());
     write_json("screens/s.json", &screen);
+    for (path, file) in files {
+        write_json(path, file);
+    }
 
     let project = Project::open(dir.path()).unwrap();
     let fonts = SkiaRasterRenderer::for_project(dir.path());
@@ -200,6 +232,13 @@ fn a_word_wider_than_its_box_is_broken() {
         "{}",
         d[0].message
     );
+    // Too wide by one letter, and then not.
+    let word = |width: f64| found(json!([text("t", "Word", json!({ "width": width }))]));
+    assert_eq!(word(39.0), one("text-broken-word", "t"));
+    assert_eq!(word(40.0), []);
+    // Japanese wraps between letters, which breaks no word.
+    let japanese = json!([text("t", "設定を変更する", json!({ "width": 30 }))]);
+    assert_eq!(found(japanese), []);
 }
 
 #[test]
@@ -419,4 +458,147 @@ fn right_to_left_text_is_checked_where_it_is_drawn() {
         check_in("ar", json!([label]), json!({})).len()
     };
     assert_eq!([hug(0.0), hug(361.5), hug(363.0)], [0, 0, 1]);
+}
+
+/// Code, layer, breakpoint and language of each warning for a screen with the
+/// text `{strings.hi}`, "Word" in English, 60 points wide unless `node` says
+/// otherwise.
+fn translated(node: Value, texts: &[(&str, &str)], extra: Value) -> Vec<String> {
+    let mut fields = json!({ "width": 60 });
+    let map = fields.as_object_mut().unwrap();
+    map.extend(node.as_object().cloned().unwrap());
+    let mut files = vec![("en", "Word")];
+    files.extend(texts);
+    let d = check_with(
+        "en",
+        &files,
+        json!([text("t", "{strings.hi}", fields)]),
+        extra,
+    );
+    d.into_iter()
+        .map(|d| {
+            let at = d.breakpoint.map(|b| format!(" @{b}")).unwrap_or_default();
+            let locale = d.locale.as_deref().unwrap_or("source");
+            format!("{} {}{at} {locale}", d.code, d.node.unwrap())
+        })
+        .collect()
+}
+
+#[test]
+fn every_language_is_checked() {
+    let long = "Longerword";
+    assert_eq!(
+        translated(json!({}), &[("de", long), ("fr", "Mot")], json!({})),
+        ["text-broken-word t de"]
+    );
+    // Not again for a variant that shows the same text, but for one of its own.
+    assert_eq!(
+        translated(json!({}), &[("de", long), ("de-AT", long)], json!({})),
+        ["text-broken-word t de"]
+    );
+    assert_eq!(
+        translated(json!({}), &[("de", "Wort"), ("de-AT", long)], json!({})),
+        ["text-broken-word t de-AT"]
+    );
+    // What the source language shows too is reported for it alone.
+    assert_eq!(
+        translated(json!({ "width": 30 }), &[("de", long)], json!({})),
+        ["text-broken-word t source"]
+    );
+}
+
+#[test]
+fn languages_are_checked_at_every_breakpoint() {
+    let md = |width: f64| json!({ "breakpoints": { "md": { "width": 600, "overrides": { "t": { "width": width } } } } });
+    let de = [("de", "Longerword")];
+    assert_eq!(
+        translated(json!({ "width": 100 }), &de, md(60.0)),
+        ["text-broken-word t @md de"]
+    );
+    // Once when the base design has it too.
+    assert_eq!(
+        translated(json!({}), &de, md(50.0)),
+        ["text-broken-word t de"]
+    );
+    // English breaks at `md` only, German in the base design as well.
+    assert_eq!(
+        translated(json!({}), &de, md(30.0)),
+        ["text-broken-word t @md source", "text-broken-word t de"]
+    );
+}
+
+#[test]
+fn right_to_left_languages_are_checked_mirrored() {
+    // The English starts at the left of a box that sticks out at the right.
+    let d = check_with(
+        "en",
+        &[("en", "Word"), ("ar", "Word")],
+        json!([frame(
+            "box",
+            60.0,
+            20.0,
+            json!([text("t", "{strings.hi}", json!({ "width": 100 }))])
+        )]),
+        json!({}),
+    );
+    assert_eq!(d.len(), 1, "{d:#?}");
+    assert_eq!(d[0].locale.as_deref(), Some("ar"));
+    assert!(d[0].to_string().contains(" (language: ar): "), "{}", d[0]);
+}
+
+#[test]
+fn a_long_page_is_reported_for_the_source_language_alone() {
+    let check = |height: f64| {
+        let extra = json!({ "height": height });
+        let words = [("en", "Word"), ("de", "Lang lang lang")];
+        let t = text("t", "{strings.hi}", json!({ "width": 40, "y": 30 }));
+        let d = check_with("en", &words, json!([t]), extra);
+        d.into_iter()
+            .map(|d| (d.code, d.locale))
+            .collect::<Vec<_>>()
+    };
+    let one =
+        |locale: Option<&str>| vec![("screen-overflow".to_owned(), locale.map(str::to_owned))];
+    assert_eq!(check(35.0), one(None));
+    assert_eq!(check(45.0), one(Some("de")));
+    assert_eq!(check(60.0), []);
+}
+
+#[test]
+fn a_language_is_compared_in_the_modes_the_screen_is_set_to() {
+    let size = |px: f64| json!({ "type": { "$type": "dimension", "t": { "$value": { "value": px, "unit": "px" } } } });
+    let check = |de: &str| {
+        let files = [
+            ("strings/en.arb", json!({ "@@locale": "en", "hi": "Word" })),
+            ("strings/de.arb", json!({ "@@locale": "de", "hi": de })),
+            ("tokens/base.tokens.json", size(10.0)),
+            ("tokens/large.tokens.json", size(20.0)),
+            (
+                "tokens/app.resolver.json",
+                json!({
+                    "version": "2025.10",
+                    "sets": { "base": { "sources": [{ "$ref": "base.tokens.json" }, { "$ref": "t.tokens.json" }] } },
+                    "modifiers": { "size": {
+                        "contexts": { "normal": [], "large": [{ "$ref": "large.tokens.json" }] },
+                        "default": "normal"
+                    } },
+                    "resolutionOrder": [{ "$ref": "#/sets/base" }, { "$ref": "#/modifiers/size" }]
+                }),
+            ),
+        ]
+        .map(|(path, file)| (path.to_owned(), file));
+        let mut t = text("t", "{strings.hi}", json!({ "width": 60 }));
+        t["style"]["fontSize"] = json!("{type.t}");
+        let d = check_files("en", &files, json!([t]), json!({}));
+        d.into_iter()
+            .map(|d| (d.modes.get("size").cloned(), d.locale))
+            .collect::<Vec<_>>()
+    };
+    // English breaks in large text only, so German in normal text is news.
+    let large = || (Some("large".to_owned()), None);
+    assert_eq!(check("Wort"), [large()]);
+    assert_eq!(
+        check("Longerword"),
+        [large(), (None, Some("de".to_owned()))]
+    );
 }

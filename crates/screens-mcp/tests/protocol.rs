@@ -983,6 +983,13 @@ fn agents_can_extract_and_translate_strings() {
     ok("screens_set_strings", long);
     let r = ok("screens_inspect_screen", inspect);
     assert_eq!(r["textProblems"][0]["code"], "text-broken-word", "{r}");
+    // So do the check of the project and the reply to an edit.
+    let wide = json!({ "screen": "home", "node": "title", "field": "width", "value": 200 });
+    for r in [ok("screens_validate", json!({})), ok("screens_set", wide)] {
+        let broken = |d: &&serde_json::Value| d["code"] == "text-broken-word";
+        let found = r["diagnostics"].as_array().unwrap().iter().find(broken);
+        assert_eq!(found.unwrap()["locale"], "de", "{r}");
+    }
 
     // Plain text does not take a reference's place by mistake.
     let mut set = json!({ "screen": "home", "node": "title", "field": "text", "value": "Hi" });
