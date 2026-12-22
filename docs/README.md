@@ -14,8 +14,12 @@
   project, with [JSON Schemas](../spec/schema/).
 - [CLI reference](cli.md): every `screens` command.
 - [MCP reference](mcp.md): connecting agents and each tool.
+- [Decision: canvas areas](decisions/canvas-areas.md): how sections and exploration
+  will be stored, what exploration relaxes, and the plan for building them.
 - [Decision: agent format](decisions/agent-format.md): why files and replies stay
   JSON, with token counts for the alternatives.
+- [Decision: translations](decisions/translations.md): how strings, locales and
+  right-to-left preview will work. Not built yet.
 - [Images for the docs](images/README.md): where the README's pictures come from and how to regenerate them.
 - [Design references](design/): screenshots of the Mac app kept next to the code.
 
