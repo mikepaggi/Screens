@@ -3,8 +3,10 @@
 
 use screens_core::Project;
 use screens_core::edit;
-use screens_core::model::{Direction, NumValue};
-use screens_core::resolve::{Rect, ResolvedNode, Spacing, resolve_screen};
+use screens_core::model::{Direction, Modes, NumValue};
+use screens_core::resolve::{
+    EstimateMeasurer, Rect, ResolvedNode, Spacing, resolve_screen, resolve_screen_locale,
+};
 use screens_core::validate::validate_screen;
 use serde_json::{Value, json};
 
@@ -600,4 +602,86 @@ fn space_between_gaps_only_count_when_gap_sizes_them() {
     };
     assert_eq!(between(json!(200)), 0);
     assert_eq!(between(json!("hug")), 1);
+}
+
+/// A box of a fixed size.
+fn block(id: &str, w: f64) -> Value {
+    json!({ "id": id, "type": "rect", "width": w, "height": 20 })
+}
+
+/// Where everything is right to left, and the space in the first layer.
+fn mirrored(p: &Project) -> (std::collections::HashMap<String, Rect>, Spacing) {
+    let at = resolve_screen_locale(
+        p,
+        "s",
+        None,
+        &Modes::new(),
+        Some("ar-XB"),
+        &EstimateMeasurer,
+    );
+    let (screen, _) = at.unwrap();
+    let spacing = screen.children[0].spacing.clone().unwrap();
+    let nodes = screen.walk().into_iter();
+    (
+        nodes.map(|(n, _)| (n.id.clone(), n.rect)).collect(),
+        spacing,
+    )
+}
+
+#[test]
+fn right_to_left_mirrors_a_row() {
+    let (_d, p) = project_with(json!([{
+        "id": "row", "type": "frame", "x": 10, "y": 0, "width": 200, "height": 40,
+        "layout": { "direction": "row", "gap": 8, "padding": { "left": 32, "right": 4 } },
+        "children": [
+            block("a", 30.0), block("b", 50.0),
+            { "id": "badge", "type": "rect", "absolute": true, "x": 5, "y": 6, "width": 10, "height": 10 }
+        ]
+    }]));
+    let (at, spacing) = mirrored(&p);
+    // The frame itself, and what is outside its flow, stay.
+    assert_eq!(at["row"], r(10.0, 0.0, 200.0, 40.0));
+    assert_eq!(at["badge"], r(15.0, 6.0, 10.0, 10.0));
+    // The first layer is 32 in from the right edge, at 210.
+    assert_eq!(at["a"], r(148.0, 0.0, 30.0, 20.0));
+    assert_eq!(at["b"], r(90.0, 0.0, 50.0, 20.0));
+    assert!(spacing.right_to_left);
+    assert_eq!((spacing.padding.left, spacing.padding.right), (32.0, 4.0));
+    assert_eq!(spacing.gaps[0].rect, r(140.0, 0.0, 8.0, 40.0));
+    // The source is as it was.
+    assert_eq!(rects(&p)["a"], r(42.0, 0.0, 30.0, 20.0));
+}
+
+#[test]
+fn right_to_left_mirrors_alignment_wrapping_and_overflow() {
+    let column = |align: &str| {
+        let (_d, p) = project_with(json!([{
+            "id": "col", "type": "frame", "width": 100, "height": 60,
+            "layout": { "direction": "column", "align": align }, "children": [block("a", 30.0)]
+        }]));
+        mirrored(&p).0["a"].x
+    };
+    assert_eq!(
+        [column("start"), column("center"), column("end")],
+        [70.0, 35.0, 0.0]
+    );
+
+    let row = |wrap: bool| {
+        let (_d, p) = project_with(json!([{
+            "id": "row", "type": "frame", "width": 100, "height": 40,
+            "layout": { "direction": "row", "wrap": wrap },
+            "children": [block("a", 60.0), block("b", 60.0)]
+        }]));
+        let at = mirrored(&p).0;
+        (at["a"], at["b"])
+    };
+    // Each line starts at the right, and what doesn't fit goes past the left.
+    assert_eq!(
+        row(true),
+        (r(40.0, 0.0, 60.0, 20.0), r(40.0, 20.0, 60.0, 20.0))
+    );
+    assert_eq!(
+        row(false),
+        (r(40.0, 0.0, 60.0, 20.0), r(-20.0, 0.0, 60.0, 20.0))
+    );
 }

@@ -14,7 +14,6 @@ use screens_core::model::Modes;
 use screens_core::modes::ModeSystem;
 use screens_core::project::Project;
 use screens_core::resolve::resolve_screen_locale;
-use screens_core::strings::is_right_to_left;
 use serde::Serialize;
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
@@ -133,10 +132,6 @@ pub struct ExportReport {
     pub dir: PathBuf,
     pub scale: f32,
     pub images: Vec<ExportedImage>,
-    /// Languages `all_locales` left out, as they are written right to left,
-    /// which can't be shown yet.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub skipped_locales: Vec<String>,
 }
 
 /// Renders the screens `opts` names into `opts.dir`, and writes `index.json`.
@@ -170,16 +165,15 @@ pub fn export(
         None => None,
     };
     // The source language is in the first image of each layout.
-    let (skipped_locales, others): (Vec<String>, Vec<String>) = strings
+    let others: Vec<String> = strings
         .locales()
         .into_iter()
         .filter(|l| opts.all_locales && !l.source)
         .map(|l| l.locale)
-        .partition(|l| is_right_to_left(l));
-    let first_locale = locale.clone().or_else(|| {
-        let source = &strings.source_locale;
-        (opts.all_locales && !is_right_to_left(source)).then(|| source.clone())
-    });
+        .collect();
+    let first_locale = locale
+        .clone()
+        .or_else(|| opts.all_locales.then(|| strings.source_locale.clone()));
     let named: Vec<&str> = locale.iter().chain(&others).map(String::as_str).collect();
     let labels = mode_labels(&project.modes, &named);
     let io = |path: &Path| {
@@ -294,7 +288,6 @@ pub fn export(
         dir: opts.dir.clone(),
         scale: opts.scale,
         images,
-        skipped_locales,
     };
     let path = opts.dir.join(INDEX_FILE);
     let json = serde_json::to_string_pretty(&report).expect("the report serializes");

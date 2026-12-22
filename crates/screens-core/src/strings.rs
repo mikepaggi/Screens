@@ -23,6 +23,9 @@ pub const DEFAULT_LOCALE: &str = "en";
 /// A test language made from the source text, never saved. The name is the one
 /// Android uses.
 pub const PSEUDO_LOCALE: &str = "en-XA";
+/// A test language that shows the source text as it is, laid out right to left.
+/// Also Android's name.
+pub const PSEUDO_RTL_LOCALE: &str = "ar-XB";
 
 const REF: &str = "{strings.";
 /// How many ids a message names before it only counts them.
@@ -101,23 +104,18 @@ impl Strings {
     }
 
     /// A language to show a design in, as its file names it. It must be the
-    /// source, one with a file, or [`PSEUDO_LOCALE`].
+    /// source, one with a file, [`PSEUDO_LOCALE`] or [`PSEUDO_RTL_LOCALE`].
     pub fn locale(&self, asked: &str) -> Result<String, String> {
         let asked = tag(asked.trim());
         let known = std::iter::once(self.source_locale.as_str())
             .chain(self.files.keys().map(String::as_str))
-            .chain([PSEUDO_LOCALE]);
+            .chain([PSEUDO_LOCALE, PSEUDO_RTL_LOCALE]);
         let found = known.clone().find(|l| l.eq_ignore_ascii_case(&asked));
-        if is_right_to_left(found.unwrap_or(&asked)) {
-            return Err(format!(
-                "`{asked}` is written right to left, which Screens can't show yet"
-            ));
-        }
         if let Some(found) = found {
             return Ok(found.to_owned());
         }
         let mut names: Vec<&str> = Vec::new();
-        for l in known.filter(|l| !is_right_to_left(l)) {
+        for l in known {
             if !names.contains(&l) {
                 names.push(l);
             }
@@ -284,13 +282,16 @@ impl Strings {
     /// `en`.
     fn is_source_variant(&self, locale: &str) -> bool {
         let rest = locale.strip_prefix(&self.source_locale);
-        locale != PSEUDO_LOCALE && rest.is_some_and(|r| r.starts_with('-'))
+        ![PSEUDO_LOCALE, PSEUDO_RTL_LOCALE].contains(&locale)
+            && rest.is_some_and(|r| r.starts_with('-'))
     }
 
     /// The files a locale's text can come from before the source, with their
     /// locales: its own, then those of wider ones, such as `pt` for `pt-BR`.
     fn chain<'a>(&'a self, locale: &'a str) -> impl Iterator<Item = (&'a str, &'a StringFile)> {
-        std::iter::successors(Some(locale), |l| Some(l.rsplit_once('-')?.0))
+        // `ar-XB` is not Arabic.
+        let first = (locale != PSEUDO_RTL_LOCALE).then_some(locale);
+        std::iter::successors(first, |l| Some(l.rsplit_once('-')?.0))
             .filter(|l| *l != self.source_locale)
             .filter_map(|l| Some((l, self.files.get(l)?)))
     }

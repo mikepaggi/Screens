@@ -466,7 +466,7 @@ flexbox. Designs built this way read the same as the code that builds them.
 | `direction` | `row`, `column` | `flex-direction` | `HStack` / `VStack` |
 | `wrap` | `true`, `false` (default): children that do not fit start a new line | `flex-wrap: wrap` | a custom `Layout`, or a lazy grid |
 | `gap` | number or token: between children, and between lines when wrapping | `gap` | `spacing:` |
-| `padding` | number, token, or `{ top, right, bottom, left }` | `padding` | `.padding()` |
+| `padding` | number, token, or `{ top, right, bottom, left }`; [right to left](#right-to-left), `left` and `right` swap | `padding` | `.padding()` |
 | `align` | `start`, `center`, `end`, `stretch` (cross axis) | `align-items` | stack `alignment:` |
 | `justify` | `start`, `center`, `end`, `space-between` (main axis) | `justify-content` | `Spacer()` placement |
 | child `width`/`height: "hug"` | size to content | `fit-content` | default sizing |
@@ -757,6 +757,24 @@ The others hold translations. `source_text` is the text each was made from:
 - **Canonical form:** `@@` keys first, then the strings by id, each followed by
   its `@` attributes, so people adding strings rarely change the same lines.
 
+### Right to left
+
+A screen shown in a language written right to left, such as Arabic, Hebrew,
+Persian or Urdu, is mirrored. The language decides, so nothing in a design says
+so: one with `"sourceLocale": "ar"` is always right to left.
+
+| Mirrored | Not mirrored |
+| --- | --- |
+| Auto layout: rows run from the right, and wrapped lines start there | `x` and `y`, outside auto layout and of `absolute` layers |
+| `start` and `end`, in `layout.align`, `layout.justify` and `style.align` | Images and paths |
+| `padding.left` and `padding.right`: `left` is the side lines start from | Numbers inside the text |
+
+- `padding.left` is SwiftUI's `.leading` and CSS's `padding-inline-start`, not
+  CSS's `padding-left`.
+- The order of layers, and so the reading order, does not change.
+- Text with no translation is laid out right to left too, so its last full stop
+  is on the left, as it would be in an app.
+
 ## Accessibility
 
 Accessibility is part of the format, not an add-on, so designers, agents and
@@ -840,9 +858,8 @@ a screen, or lists one twice).
 
 ## Planned for v0.x
 
-- Right-to-left layout. Until then, languages such as Arabic and Hebrew can have
-  string files but can't be shown. See the
-  [decision](../docs/decisions/translations.md).
+- A way to say that an icon, such as a back arrow, is mirrored
+  [right to left](#right-to-left).
 - Min/max sizes and anchoring to the parent's edges.
 - An editor for collections, and for token scopes.
 - Shadows, gradients, borders and blur as DTCG composite tokens.

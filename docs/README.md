@@ -19,7 +19,7 @@
 - [Decision: agent format](decisions/agent-format.md): why files and replies stay
   JSON, with token counts for the alternatives.
 - [Decision: translations](decisions/translations.md): how strings, locales and
-  right-to-left preview will work. Not built yet.
+  right-to-left preview work, and what is still to build.
 - [Images for the docs](images/README.md): where the README's pictures come from and how to regenerate them.
 - [Design references](design/): screenshots of the Mac app kept next to the code.
 
