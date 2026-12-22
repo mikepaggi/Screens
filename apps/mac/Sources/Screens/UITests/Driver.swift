@@ -183,6 +183,8 @@ final class UITests {
         var stops = [start]
         for _ in 0..<60 {
             await press(.tab, backwards ? .shift : [])
+            // A busy Mac can take longer than the pause after a key.
+            for _ in 0..<20 where focused == stops.last { await pause(50) }
             guard let now = focused, now != stops.last else { return stops + [stops.last!] }
             if now == start { return stops }
             stops.append(now)
