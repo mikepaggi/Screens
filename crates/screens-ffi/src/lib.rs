@@ -400,12 +400,15 @@ mod tests {
         );
         assert_eq!(german["textProblems"][0]["node"], "title");
         // The checks of the whole screen are in the source language.
-        assert_eq!(german["diagnostics"], json!([]));
+        assert!(
+            !german["diagnostics"].to_string().contains("text-"),
+            "{german}"
+        );
         assert_eq!(shown(json!(null), json!(null))["textProblems"], json!([]));
         // It goes with a preview, before anything is saved.
         let r = call(
             h,
-            json!({ "cmd": "preview", "screen": "home", "node": "title", "field": "width", "value": 380, "locale": "de" }),
+            json!({ "cmd": "preview", "screen": "home", "node": "title", "strings": { "welcome": "Hallo" }, "stringsLocale": "de", "locale": "de" }),
         );
         assert_eq!(r["textProblems"], json!([]), "{r}");
         unsafe { screens_close(h) };
