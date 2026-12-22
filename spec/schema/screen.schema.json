@@ -581,6 +581,16 @@
             }
           ]
         },
+        "fontStyle": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FontStyle"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "lineHeight": {
           "anyOf": [
             {
@@ -613,6 +623,14 @@
         }
       },
       "additionalProperties": false
+    },
+    "FontStyle": {
+      "description": "Whether text is upright or italic. DTCG typography tokens have no part for\nit, so it is set on the layer.",
+      "type": "string",
+      "enum": [
+        "normal",
+        "italic"
+      ]
     },
     "TextAlign": {
       "type": "string",

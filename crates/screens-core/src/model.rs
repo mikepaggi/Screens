@@ -592,11 +592,23 @@ pub struct TextStyle {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub font_weight: Option<NumValue>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub font_style: Option<FontStyle>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub line_height: Option<NumValue>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<ColorValue>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub align: Option<TextAlign>,
+}
+
+/// Whether text is upright or italic. DTCG typography tokens have no part for
+/// it, so it is set on the layer.
+#[derive(Serialize, Deserialize, JsonSchema, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum FontStyle {
+    #[default]
+    Normal,
+    Italic,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema, Clone, Copy, Debug, PartialEq, Eq, Default)]

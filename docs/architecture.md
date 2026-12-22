@@ -146,6 +146,7 @@ Rust library as a static library through a system-library target
 | `ContentView.swift` | Window layout, toolbar, and the glass bars over the canvas: breakpoints, tools and zoom |
 | `Sidebar.swift` | Screens and layers |
 | `Inspector.swift` | Properties and checks for the selection |
+| `FontPickers.swift` | A text layer's font family, weight and italic in the inspector |
 | `Modes.swift` | Previewing token modes over the canvas, and setting them in the inspector |
 | `Tokens.swift` | Token swatches and labels used by the pickers |
 | `Git.swift` | The window toolbar's Changes button (branch, lines added and removed) and popover: switch or create a branch, push and pull, changed files with line counts, screens they affect, commit and discard |

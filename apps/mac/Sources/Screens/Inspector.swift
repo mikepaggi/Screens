@@ -256,6 +256,7 @@ private struct DesignSections: View {
         if node.kind == "text" {
             Section("Type") {
                 token("Style", "style.typography", type: "typography")
+                FontPickers(model: model, node: node, source: source)
                 token("Color", "style.color", type: "color")
             }
         } else if component == nil {

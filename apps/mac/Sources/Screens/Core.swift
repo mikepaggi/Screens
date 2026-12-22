@@ -366,6 +366,8 @@ struct TextInfo: Decodable {
     let fontSize: Double
     let fontFamily: String?
     let fontWeight: Double?
+    /// "normal" or "italic".
+    let fontStyle: String?
     let lineHeight: Double?
     /// "start", "center" or "end".
     let align: String?
@@ -373,14 +375,26 @@ struct TextInfo: Decodable {
     let wrap: Bool?
 }
 
-/// The font families that come with the project, from `fonts`.
+/// What a font family comes in, from `font_styles`; no styles when it is missing.
+struct FontStylesReply: Decodable {
+    struct Styles: Decodable {
+        let weights: [Int]
+        let italic: Bool
+    }
+    let styles: Styles?
+}
+
+/// The font families to choose from, from `fonts`.
 struct FontsReply: Decodable {
     struct Family: Decodable {
         let family: String
         /// Paths of the files it is in.
         let files: [String]
     }
+    /// The ones that come with the project.
     let fonts: [Family]
+    /// The names of the others on this Mac.
+    let installed: [String]
 }
 
 struct DocNode: Decodable {

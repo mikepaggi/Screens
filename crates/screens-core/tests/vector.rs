@@ -593,7 +593,7 @@ fn exports_what_is_drawn_and_reads_it_back() {
         json!([{ "id": "g", "type": "frame", "name": "A & B", "x": 50, "y": 60, "width": 40, "height": 40, "children": [
             { "id": "hole", "type": "path", "x": 5, "y": 5, "fill": "#ff0000", "fillRule": "evenodd",
               "d": "M0 0H30V30H0Z M10 10H20V20H10Z" },
-            { "id": "t", "type": "text", "text": "a < b" }
+            { "id": "t", "type": "text", "text": "a < b", "style": { "fontStyle": "italic" } }
         ]}]),
         json!({}),
     );
@@ -603,6 +603,7 @@ fn exports_what_is_drawn_and_reads_it_back() {
         whole.contains("viewBox=\"0 0 400 800\"") && whole.contains("a &lt; b"),
         "{whole}"
     );
+    assert!(whole.contains("font-style=\"italic\""), "{whole}");
     let layer = svg::export_layer(&screen.children[0], &EstimateMeasurer, p.root.as_path());
     assert!(layer.contains("viewBox=\"0 0 40 40\"") && layer.contains("<title>A &amp; B</title>"));
     let back = import(&p, &layer, None).unwrap().node;

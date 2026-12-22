@@ -84,6 +84,7 @@ const PREVIEW_KEEPS: &[&str] = &[
     "project",
     "screen",
     "fonts",
+    "font_styles",
     "validate",
     "a11y",
     "hit",
@@ -1122,8 +1123,14 @@ impl Session {
                 Ok(reply)
             }
             "end_preview" => Ok(json!({})),
-            // The font families in the project's `assets/`, and their files.
-            "fonts" => Ok(json!({ "fonts": self.fonts.project_fonts().collect::<Vec<_>>() })),
+            // The font families in the project's `assets/`, and their files,
+            // then the names of the others installed here.
+            "fonts" => Ok(json!({
+                "fonts": self.fonts.project_fonts().collect::<Vec<_>>(),
+                "installed": self.fonts.installed_families(),
+            })),
+            // The weights and styles `family` comes in, null if it is missing.
+            "font_styles" => Ok(json!({ "styles": self.fonts.font_styles(s("family")?) })),
             "validate" => {
                 Ok(json!({ "diagnostics": validate_project_with(self.shown(), &self.fonts) }))
             }

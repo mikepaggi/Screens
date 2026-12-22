@@ -1,8 +1,9 @@
 //! The fonts a project carries in `assets/`, so its text measures and draws
 //! the same on every computer.
 
+use skia_safe::font_style::Slant;
 use skia_safe::textlayout::TypefaceFontProvider;
-use skia_safe::{FontMgr, Typeface, font_arguments::variation_position::Coordinate};
+use skia_safe::{FontMgr, FontStyle, Typeface, font_arguments::variation_position::Coordinate};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -19,9 +20,41 @@ pub struct ProjectFont {
     pub family: String,
     /// The files it was read from, as absolute paths if the root is one.
     pub files: BTreeSet<PathBuf>,
+    #[serde(skip)]
+    pub(crate) styles: FontStyles,
+}
+
+/// The weights and styles a font family comes in.
+#[derive(serde::Serialize, Clone, Debug, Default, PartialEq)]
+pub struct FontStyles {
+    /// The CSS weights (100 to 900) to choose from, in hundreds. A variable
+    /// font can show the ones between them too.
+    pub weights: BTreeSet<i32>,
+    /// It has an italic. Without one, italic text has its letters slanted.
+    pub italic: bool,
     /// Some of its files have a weight axis.
     #[serde(skip)]
     pub(crate) variable: bool,
+}
+
+impl FontStyles {
+    pub(crate) fn add(&mut self, style: FontStyle) {
+        self.italic |= style.slant() != Slant::Upright;
+        // Some fonts have weights such as 390, which text at 400 gets.
+        let hundreds = (f64::from(*style.weight()) / 100.0).round() as i32;
+        self.weights.insert(hundreds.clamp(1, 9) * 100);
+    }
+
+    fn add_face(&mut self, face: &Typeface) {
+        self.add(face.font_style());
+        let axes = face.variation_design_parameters().unwrap_or_default();
+        for a in axes.iter().filter(|a| a.tag == Coordinate::wght) {
+            self.variable = true;
+            let hundreds = (1..=9).map(|h| h * 100);
+            self.weights
+                .extend(hundreds.filter(|w| (a.min..=a.max).contains(&(*w as f32))));
+        }
+    }
 }
 
 /// A font file and what tells one version of it from another.
@@ -54,10 +87,10 @@ impl ProjectFonts {
                     .or_insert_with(|| ProjectFont {
                         family: name,
                         files: BTreeSet::new(),
-                        variable: false,
+                        styles: FontStyles::default(),
                     });
                 font.files.insert(path.clone());
-                font.variable |= has_weight_axis(&face);
+                font.styles.add_face(&face);
                 provider.register_typeface(face, font.family.as_str());
             }
         }
@@ -85,11 +118,6 @@ fn faces(system: &FontMgr, path: &Path, bytes: &[u8]) -> Vec<Typeface> {
     (0..count)
         .filter_map(|i| system.new_from_bytes(bytes, i))
         .collect()
-}
-
-fn has_weight_axis(face: &Typeface) -> bool {
-    let axes = face.variation_design_parameters().unwrap_or_default();
-    axes.iter().any(|a| a.tag == Coordinate::wght)
 }
 
 fn has_font_extension(path: &Path) -> bool {

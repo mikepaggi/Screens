@@ -50,6 +50,11 @@ follows Reduce Transparency, Increase Contrast and Reduce Motion.
   and Cmd-[) leaves narrower layouts as they were. Control-Cmd-[ and ] step narrower and wider.
   Show All (Option-Cmd-B) lays the base design and every breakpoint side by
   side; click a frame to edit it.
+- Text: under Type in the inspector, Font, Weight and Italic change one part of a
+  text layer's typography token and leave the rest. Font lists the project's
+  font tokens, then the fonts in its `assets/` folder, then the ones on this
+  Mac, and Weight what that font comes in. A note says when a font is missing
+  or has no italic.
 - Token modes, such as light and dark or comfortable and compact: View on the
   Design tab, with nothing selected, picks the ones every screen of the project
   is shown in, or System to follow your Mac's light or dark appearance. The app

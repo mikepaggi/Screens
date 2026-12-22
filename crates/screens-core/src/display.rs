@@ -287,6 +287,7 @@ pub fn a11y_annotations(
                 font_family: crate::resolve::DEFAULT_FONT_FAMILY.to_owned(),
                 font_size,
                 font_weight: 700.0,
+                font_style: Default::default(),
                 line_height: d / font_size,
                 color: Color::WHITE,
                 align: crate::model::TextAlign::Center,

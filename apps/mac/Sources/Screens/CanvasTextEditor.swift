@@ -35,7 +35,7 @@ final class CanvasTextEditor: NSTextView, NSTextViewDelegate {
         // Match the canvas's font, size, weight, line height and alignment so
         // the caret and selection land on the glyphs the canvas draws.
         let size = CGFloat(style?.fontSize ?? 16) * zoom
-        let editorFont = Self.font(family: style?.fontFamily, weight: style?.fontWeight, size: size, files: fontFiles)
+        let editorFont = Self.font(family: style?.fontFamily, weight: style?.fontWeight, italic: style?.fontStyle == "italic", size: size, files: fontFiles)
         font = editorFont
         let paragraph = NSMutableParagraphStyle()
         paragraph.alignment = switch style?.align ?? "start" {
@@ -78,7 +78,7 @@ final class CanvasTextEditor: NSTextView, NSTextViewDelegate {
     /// The project's own font (`files`) when it has the family, else the
     /// installed one, else the system font, at the CSS weight (100–900) the
     /// layer uses.
-    static func font(family: String?, weight: Double?, size: CGFloat, files: [URL] = []) -> NSFont {
+    static func font(family: String?, weight: Double?, italic: Bool, size: CGFloat, files: [URL]) -> NSFont {
         let cssWeight = weight ?? 400
         let nsWeight: NSFont.Weight = switch cssWeight {
         case ..<150: .ultraLight
@@ -91,31 +91,39 @@ final class CanvasTextEditor: NSTextView, NSTextViewDelegate {
         case ..<850: .heavy
         default: .black
         }
-        if let family, let font = projectFont(family: family, weight: nsWeight, size: size, files: files) { return font }
+        if let family, let font = projectFont(family: family, weight: nsWeight, cssWeight: cssWeight, italic: italic, size: size, files: files) { return font }
         if let family, NSFontManager.shared.availableFontFamilies.contains(family) {
             let descriptor = NSFontDescriptor(fontAttributes: [
                 .family: family,
                 .traits: [NSFontDescriptor.TraitKey.weight: nsWeight],
             ])
+            if italic, let font = NSFont(descriptor: descriptor.withSymbolicTraits(.italic), size: size) { return font }
             if let font = NSFont(descriptor: descriptor, size: size) { return font }
         }
         return .systemFont(ofSize: size, weight: nsWeight)
     }
 
-    /// The upright font in `files` closest to a weight. The files are read
+    /// The font in `files` closest to a weight, italic or upright as asked if
+    /// there is one. The files are read
     /// without registering them, so one project's fonts never show up in
     /// another project's window.
-    private static func projectFont(family: String, weight: NSFont.Weight, size: CGFloat, files: [URL]) -> NSFont? {
+    private static func projectFont(family: String, weight: NSFont.Weight, cssWeight: Double, italic: Bool, size: CGFloat, files: [URL]) -> NSFont? {
         func distance(_ font: NSFontDescriptor) -> CGFloat {
             let traits = font.object(forKey: .traits) as? [NSFontDescriptor.TraitKey: Any]
             let own = (traits?[.weight] as? NSNumber).map { CGFloat($0.doubleValue) } ?? 0
-            return abs(own - weight.rawValue) + (font.symbolicTraits.contains(.italic) ? 10 : 0)
+            return abs(own - weight.rawValue) + (font.symbolicTraits.contains(.italic) == italic ? 0 : 10)
         }
         let closest = files
             .flatMap { CTFontManagerCreateFontDescriptorsFromURL($0 as CFURL) as? [NSFontDescriptor] ?? [] }
             .filter { ($0.object(forKey: .family) as? String)?.caseInsensitiveCompare(family) == .orderedSame }
             .min { distance($0) < distance($1) }
-        return closest.flatMap { NSFont(descriptor: $0, size: size) }
+        guard let closest, let font = NSFont(descriptor: closest, size: size) else { return nil }
+        // The weights a variable font has names for are only some of them.
+        let weightAxis = 0x7767_6874 // "wght"
+        let axes = CTFontCopyVariationAxes(font) as? [[String: Any]] ?? []
+        guard axes.contains(where: { $0[kCTFontVariationAxisIdentifierKey as String] as? Int == weightAxis }) else { return font }
+        let exact = font.fontDescriptor.addingAttributes([.variation: [weightAxis: cssWeight]])
+        return NSFont(descriptor: exact, size: size) ?? font
     }
 
     /// Width the text needs on one line, plus room for the caret.

@@ -5,8 +5,8 @@
 //! Mac canvas will use Skia on Metal, and another backend (such as Vello) can
 //! be added later without touching the core.
 
-pub use fonts::ProjectFont;
 use fonts::ProjectFonts;
+pub use fonts::{FontStyles, ProjectFont};
 use screens_core::Color;
 use screens_core::color::contrast_ratio;
 use screens_core::display::{DisplayList, DrawOp, PathStroke};
@@ -115,6 +115,33 @@ impl SkiaRasterRenderer {
         self.project.iter()
     }
 
+    /// The families installed on this computer, sorted, without the system's
+    /// hidden ones and the ones the project has itself.
+    pub fn installed_families(&self) -> Vec<String> {
+        let mut names: Vec<String> = FontMgr::new()
+            .family_names()
+            .filter(|n| !n.is_empty() && !n.starts_with(['.', '@']))
+            .filter(|n| self.project.get(n).is_none())
+            .collect();
+        names.sort_by_key(|n| n.to_lowercase());
+        names.dedup();
+        names
+    }
+
+    /// What `family` comes in, from the project's files if they have it, or
+    /// `None` when it can't be found.
+    pub fn font_styles(&self, family: &str) -> Option<FontStyles> {
+        if let Some(own) = self.project.get(family) {
+            return Some(own.styles.clone());
+        }
+        let mut set = FontMgr::new().match_family(family);
+        let mut styles = FontStyles::default();
+        for i in 0..set.count() {
+            styles.add(set.style(i).0);
+        }
+        (set.count() > 0).then_some(styles)
+    }
+
     fn paragraph(&self, text: &ResolvedText, wide: bool) -> textlayout::Paragraph {
         let mut pstyle = ParagraphStyle::new();
         pstyle.set_text_align(match text.align {
@@ -127,9 +154,13 @@ impl SkiaRasterRenderer {
         style.set_font_size(text.font_size as f32);
         let own = self.project.get(&text.font_family);
         style.set_font_families(&[own.map_or(text.font_family.as_str(), |f| &f.family)]);
+        let slant = match text.font_style {
+            screens_core::model::FontStyle::Normal => Slant::Upright,
+            screens_core::model::FontStyle::Italic => Slant::Italic,
+        };
         let weight = Weight::from(text.font_weight.round() as i32);
         // One variable file holds every weight, so it has to be told which.
-        if own.is_some_and(|f| f.variable) {
+        if own.is_some_and(|f| f.styles.variable) {
             let at = [Coordinate {
                 axis: Coordinate::wght,
                 value: text.font_weight as f32,
@@ -137,7 +168,7 @@ impl SkiaRasterRenderer {
             let position = VariationPosition { coordinates: &at };
             style.set_font_arguments(&FontArguments::new().set_variation_design_position(position));
         }
-        style.set_font_style(FontStyle::new(weight, Width::NORMAL, Slant::Upright));
+        style.set_font_style(FontStyle::new(weight, Width::NORMAL, slant));
         style.set_height_override(true);
         style.set_height(text.line_height as f32);
         let mut builder = ParagraphBuilder::new(&pstyle, &self.fonts);
