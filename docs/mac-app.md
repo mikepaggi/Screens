@@ -54,7 +54,8 @@ follows Reduce Transparency, Increase Contrast and Reduce Motion.
   text layer's typography token and leave the rest. Font lists the project's
   font tokens, then the fonts in its `assets/` folder, then the ones on this
   Mac, and Weight what that font comes in. A note says when a font is missing
-  or has no italic.
+  or has no italic. From style goes back to the token; at a breakpoint, Same as
+  narrower layout takes away what was chosen there.
 - Token modes, such as light and dark or comfortable and compact: View on the
   Design tab, with nothing selected, picks the ones every screen of the project
   is shown in, or System to follow your Mac's light or dark appearance. The app
