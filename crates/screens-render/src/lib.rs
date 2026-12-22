@@ -12,7 +12,7 @@ use screens_core::color::contrast_ratio;
 use screens_core::display::{DisplayList, DrawOp, PathStroke};
 use screens_core::model::{FillRule, StrokeCap, StrokeJoin, TextAlign};
 use screens_core::path::{Anchor, BooleanOp, PathData, PathOps, Point, Subpath};
-use screens_core::resolve::{Rect, ResolvedText, TextMeasurer};
+use screens_core::resolve::{BrokenWord, Rect, ResolvedText, TextFit, TextMeasurer};
 use skia_safe::font_arguments::{VariationPosition, variation_position::Coordinate};
 use skia_safe::font_style::{Slant, Weight, Width};
 use skia_safe::textlayout::{self, FontCollection, ParagraphBuilder, ParagraphStyle};
@@ -177,6 +177,19 @@ impl SkiaRasterRenderer {
         builder.build()
     }
 
+    /// A text's lines as they are drawn in a box `width` wide.
+    fn laid_out(&self, text: &ResolvedText, width: f64, wide: bool) -> textlayout::Paragraph {
+        let mut para = self.paragraph(text, wide);
+        if text.wrap {
+            para.layout(width as f32);
+        } else {
+            para.layout(f32::INFINITY);
+            let natural = para.max_intrinsic_width().ceil() + 1.0;
+            para.layout(natural.max(width as f32));
+        }
+        para
+    }
+
     /// Paints one screen at the canvas's current transform: its background,
     /// then its contents clipped to its bounds. The raster and Metal paths both
     /// use this, so the canvas and exported PNGs match.
@@ -322,14 +335,7 @@ impl SkiaRasterRenderer {
                     }
                 }
                 DrawOp::Text { rect, text, .. } => {
-                    let mut para = self.paragraph(text, wide);
-                    if text.wrap {
-                        para.layout(rect.w as f32);
-                    } else {
-                        para.layout(f32::INFINITY);
-                        let natural = para.max_intrinsic_width().ceil() + 1.0;
-                        para.layout(natural.max(rect.w as f32));
-                    }
+                    let para = self.laid_out(text, rect.w, wide);
                     para.paint(canvas, (rect.x as f32, rect.y as f32));
                 }
                 DrawOp::Image {
@@ -425,6 +431,75 @@ impl TextMeasurer for SkiaRasterRenderer {
             .entry(family.to_owned())
             .or_insert_with(|| FontMgr::new().match_family(family).count() > 0)
     }
+
+    fn fit(&self, text: &ResolvedText, width: f64, ink: bool) -> Option<TextFit> {
+        let mut para = self.laid_out(text, width, false);
+        // Skia splits a word only when it is wider than a whole line.
+        let broken = (text.wrap && para.min_intrinsic_width() > width as f32)
+            .then(|| broken_word(&para, &text.content))
+            .flatten();
+        Some(TextFit {
+            width: para.longest_line().into(),
+            height: para.height().into(),
+            ink: ink.then(|| ink_bounds(&mut para)).flatten(),
+            broken,
+        })
+    }
+}
+
+/// What the letters of a laid out paragraph cover.
+fn ink_bounds(para: &mut textlayout::Paragraph) -> Option<Rect> {
+    // Bounds are padded to whole pixels, too much at the size of most text,
+    // so they are taken from large letters and scaled down.
+    const LARGE: f32 = 1000.0;
+    let mut ink: Option<skia_safe::Rect> = None;
+    para.visit(|_, run| {
+        let Some(run) = run else { return };
+        let Some(font) = run.font().with_size(LARGE) else {
+            return;
+        };
+        let scale = run.font().size() / LARGE;
+        let mut bounds = vec![skia_safe::Rect::default(); run.count()];
+        font.get_bounds(run.glyphs(), &mut bounds, None);
+        for (at, b) in run.positions().iter().zip(bounds) {
+            if !b.is_empty() {
+                let (w, h) = (b.width() * scale, b.height() * scale);
+                let glyph = skia_safe::Rect::from_xywh(b.left * scale, b.top * scale, w, h)
+                    .with_offset(run.origin() + *at);
+                ink = Some(ink.map_or(glyph, |i| skia_safe::Rect::join2(i, glyph)));
+            }
+        }
+    });
+    ink.map(|r| Rect {
+        x: r.left.into(),
+        y: r.top.into(),
+        w: r.width().into(),
+        h: r.height().into(),
+    })
+}
+
+/// The first word with a line end in it, and how many line ends are inside
+/// words. Between two letters or digits only: a line may end after a hyphen.
+fn broken_word(para: &textlayout::Paragraph, content: &str) -> Option<BrokenWord> {
+    let mut word = None;
+    let mut breaks = 0;
+    for line in 1..para.line_number() {
+        let at = para.get_actual_text_range(line, true).start;
+        let Some((before, after)) = content.split_at_checked(at) else {
+            continue;
+        };
+        let inside = before.ends_with(char::is_alphanumeric)
+            && after.starts_with(|c: char| c.is_alphanumeric());
+        if inside {
+            breaks += 1;
+            word.get_or_insert_with(|| {
+                let start = before.rsplit(char::is_whitespace).next();
+                let end = after.split(char::is_whitespace).next();
+                [start, end].into_iter().flatten().collect::<String>()
+            });
+        }
+    }
+    word.map(|word| BrokenWord { word, breaks })
 }
 
 /// Combines shapes with Skia's path operations.

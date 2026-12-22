@@ -765,12 +765,38 @@ Scope code: the warning `token-scope` (a token used in a field its scopes
 leave out, or a scope name no field has).
 Font code: the warning `font-missing` (a font that is neither in `assets/` nor
 installed on this computer, so the result depends on where the check runs).
+Text codes, all warnings: `text-clipped`, `text-overflow` and
+`text-broken-word`. See [Text that does not fit](#text-that-does-not-fit).
 Other codes: `layout`, `parse`, `format-version`, `file-name`, `duplicate-id`, `bad-id`,
 `missing-field`, `children`, `bad-value`, `bad-field`, `token`, `token-file`,
 `raw-value`, `unknown-component`, `unknown-prop`, `missing-prop`, `bad-prop`,
 `variant`, `component`, `component-depth`, `code-binding`, `code-source`,
 `comment-node`, `screen-order` (a warning: `screens` lists an id that is not
 a screen, or lists one twice).
+
+### Text that does not fit
+
+| Code | Warns when |
+| --- | --- |
+| `text-clipped` | Letters are outside the screen, or outside a frame around them that clips |
+| `text-overflow` | The lines of the text are taller, or wider, than its own box |
+| `text-broken-word` | A word is split across lines because its box is too narrow for it |
+
+- They are checked in the base design, at every breakpoint and in every mode.
+  One found in the base design is not repeated for a breakpoint, even if the
+  sizes in its message differ there.
+- One cause gives one warning, the one closest to the fix. When a broken word is
+  all that makes a text too tall, only `text-broken-word` is given. When text
+  is cut off only where it leaves its own box, only `text-overflow` is, and its
+  message says that part is cut off.
+- Less than 1 point too much is ignored, as sizes are rounded.
+- Layers that are not drawn (`visible: false`, or an opacity of 0) are skipped.
+  Those with `a11y.hidden` are checked, as people see them.
+- A frame's rounded corners are not taken into account.
+- Text is measured with real fonts, as the app, the CLI and the MCP server do.
+  The core's own estimate of text widths (`EstimateMeasurer`) is too rough, so
+  with it these warnings are never given. When `font-missing` is given too,
+  they are about the font shown in its place.
 
 ## Planned for v0.x
 

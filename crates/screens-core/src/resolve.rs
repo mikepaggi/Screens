@@ -34,6 +34,30 @@ impl Rect {
         self.contains_point(0.0, 0.0) && self.contains_point(width, height)
     }
 
+    /// Whether `other` is inside this, give or take `slack` on each side.
+    pub fn contains_rect(&self, other: &Rect, slack: f64) -> bool {
+        other.x >= self.x - slack
+            && other.y >= self.y - slack
+            && other.x + other.w <= self.x + self.w + slack
+            && other.y + other.h <= self.y + self.h + slack
+    }
+
+    /// Whether no part of `other` is inside this.
+    pub fn is_apart_from(&self, other: &Rect) -> bool {
+        other.x >= self.x + self.w
+            || other.y >= self.y + self.h
+            || other.x + other.w <= self.x
+            || other.y + other.h <= self.y
+    }
+
+    /// The part of this that is inside `other`, if any.
+    pub fn intersect(&self, other: &Rect) -> Option<Rect> {
+        let (x, y) = (self.x.max(other.x), self.y.max(other.y));
+        let w = (self.x + self.w).min(other.x + other.w) - x;
+        let h = (self.y + self.h).min(other.y + other.h) - y;
+        (w > 0.0 && h > 0.0).then_some(Rect { x, y, w, h })
+    }
+
     pub fn center(&self) -> (f64, f64) {
         (self.x + self.w / 2.0, self.y + self.h / 2.0)
     }
@@ -202,6 +226,35 @@ pub trait TextMeasurer {
     fn has_font(&self, _family: &str) -> bool {
         true
     }
+
+    /// Where `text` ends up when it is drawn in a box `width` wide, to check
+    /// that it fits. `ink` asks for [`TextFit::ink`] too, which takes longer and
+    /// few texts need. `None` from one that only guesses at widths: whether text
+    /// fits can come down to a point, so a guess would be wrong too often.
+    fn fit(&self, _text: &ResolvedText, _width: f64, _ink: bool) -> Option<TextFit> {
+        None
+    }
+}
+
+/// Text as it is drawn in its box, for checking that it fits.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TextFit {
+    /// The width of the longest line and the height of all lines.
+    pub width: f64,
+    pub height: f64,
+    /// What the letters cover, from the box's top left corner, if asked for.
+    /// `None` too when there is nothing to see.
+    pub ink: Option<Rect>,
+    pub broken: Option<BrokenWord>,
+}
+
+/// A word that did not fit on a line of its own.
+#[derive(Clone, Debug, PartialEq)]
+pub struct BrokenWord {
+    /// The first one in the text.
+    pub word: String,
+    /// How many line ends are inside words, in the whole text.
+    pub breaks: usize,
 }
 
 /// Approximates glyphs as 0.55em wide. Deterministic, needs no fonts.

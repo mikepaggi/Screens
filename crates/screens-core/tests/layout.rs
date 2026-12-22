@@ -601,3 +601,20 @@ fn space_between_gaps_only_count_when_gap_sizes_them() {
     assert_eq!(between(json!(200)), 0);
     assert_eq!(between(json!("hug")), 1);
 }
+
+/// Estimated widths are too rough to say whether text fits.
+#[test]
+fn the_estimate_measurer_never_warns_about_text_that_does_not_fit() {
+    let (_d, p) = project_with(json!([{
+        "id": "box", "type": "frame", "width": 20, "height": 20,
+        "children": [
+            text("wide", "Far too wide for its frame"),
+            { "id": "word", "type": "text", "text": "Unbreakable", "width": 20, "height": 20 }
+        ]
+    }]));
+    let found = validate_screen(&p, "s");
+    assert!(
+        !found.iter().any(|d| d.code.starts_with("text-")),
+        "{found:#?}"
+    );
+}

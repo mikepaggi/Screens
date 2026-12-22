@@ -41,7 +41,8 @@ screens init demo.screens --name Demo
 
 Checks every file against the format, the design system and accessibility
 rules, and prints each diagnostic with its stable code. Exits `1` on any error.
-Use it in CI.
+Use it in CI. It also warns about [text that does not
+fit](../spec/format-v0.md#text-that-does-not-fit).
 
 JSON: `{"ok", "errors", "warnings", "diagnostics": [...]}`.
 
