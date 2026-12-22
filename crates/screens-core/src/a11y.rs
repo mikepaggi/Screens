@@ -27,6 +27,9 @@ pub struct A11yEntry {
     pub level: Option<u8>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hint: Option<String>,
+    /// The language of `name`, on a screen shown in a chosen language.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lang: Option<String>,
 }
 
 fn is_hidden(n: &ResolvedNode) -> bool {
@@ -36,33 +39,52 @@ fn is_hidden(n: &ResolvedNode) -> bool {
 /// The accessible name: an explicit label, else the node's text, else its
 /// descendants' text joined in order.
 pub fn accessible_name(n: &ResolvedNode) -> String {
-    if let Some(label) = &n.a11y.label {
-        return label.trim().to_owned();
-    }
-    fn collect(n: &ResolvedNode, out: &mut Vec<String>) {
+    let parts: Vec<String> = name_parts(n).into_iter().map(|(p, _)| p).collect();
+    parts.join(" ")
+}
+
+/// The language of a layer's name, on a screen shown in `locale`: the one all
+/// its parts are in, or else `locale`.
+fn name_lang(n: &ResolvedNode, locale: &str) -> Option<String> {
+    let mut langs = name_parts(n)
+        .into_iter()
+        .map(|(_, lang)| lang.unwrap_or(locale));
+    let first = langs.next()?;
+    let one = langs.all(|l| l == first);
+    Some(if one { first } else { locale }.to_owned())
+}
+
+/// What an accessible name is made of, with the language of each part when it
+/// is not the screen's.
+fn name_parts(n: &ResolvedNode) -> Vec<(String, Option<&str>)> {
+    fn collect<'a>(n: &'a ResolvedNode, out: &mut Vec<(String, Option<&'a str>)>) {
         if is_hidden(n) {
             return;
         }
         if let Some(l) = &n.a11y.label {
-            out.push(l.trim().to_owned());
+            out.push((l.trim().to_owned(), n.lang.as_deref()));
             return;
         }
         if let Some(t) = &n.text {
-            out.push(t.content.trim().to_owned());
+            out.push((t.content.trim().to_owned(), n.lang.as_deref()));
         }
         n.children.iter().for_each(|c| collect(c, out));
     }
     let mut parts = Vec::new();
-    collect(n, &mut parts);
-    parts.retain(|p| !p.is_empty());
-    parts.join(" ")
+    match &n.a11y.label {
+        // A label is the name even on a layer whose own text is hidden.
+        Some(label) => parts.push((label.trim().to_owned(), n.lang.as_deref())),
+        None => collect(n, &mut parts),
+    }
+    parts.retain(|(p, _)| !p.is_empty());
+    parts
 }
 
 /// Flattens a screen into what a screen reader announces. Interactive elements
 /// and images are leaves: their children are folded into their name.
 pub fn accessibility_tree(screen: &ResolvedScreen) -> Vec<A11yEntry> {
     let mut items: Vec<(i32, usize, A11yEntry)> = Vec::new();
-    fn go(n: &ResolvedNode, items: &mut Vec<(i32, usize, A11yEntry)>) {
+    fn go(n: &ResolvedNode, locale: Option<&str>, items: &mut Vec<(i32, usize, A11yEntry)>) {
         if is_hidden(n) {
             return;
         }
@@ -79,6 +101,7 @@ pub fn accessibility_tree(screen: &ResolvedScreen) -> Vec<A11yEntry> {
                     name: accessible_name(n),
                     level: n.a11y.level,
                     hint: n.a11y.hint.clone(),
+                    lang: locale.and_then(|l| name_lang(n, l)),
                 };
                 let idx = items.len();
                 items.push((n.a11y.order.unwrap_or(i32::MAX), idx, entry));
@@ -87,9 +110,13 @@ pub fn accessibility_tree(screen: &ResolvedScreen) -> Vec<A11yEntry> {
                 return;
             }
         }
-        n.children.iter().for_each(|c| go(c, items));
+        n.children.iter().for_each(|c| go(c, locale, items));
     }
-    screen.children.iter().for_each(|n| go(n, &mut items));
+    let locale = screen.locale.as_deref();
+    screen
+        .children
+        .iter()
+        .for_each(|n| go(n, locale, &mut items));
     // Explicit `order` wins; everything else keeps layer order.
     items.sort_by_key(|(order, idx, _)| (*order, *idx));
     items.into_iter().map(|(_, _, e)| e).collect()

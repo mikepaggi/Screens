@@ -614,6 +614,43 @@ fn strings_show_in_screens_and_are_formatted() {
     assert!(ok && out.contains("string-untranslated"), "{out}");
     assert!(run(&["a11y", "home"]).1.contains("Hello again"));
 
+    std::fs::write(
+        project.join("strings/de.arb"),
+        r#"{"welcome":"Willkommen zurück"}"#,
+    )
+    .unwrap();
+    let out = run(&["a11y", "home", "--locale", "de"]).1;
+    assert!(
+        out.contains("Willkommen zurück\n") && out.contains(" (en)\n"),
+        "{out}"
+    );
+    let out = run(&["inspect", "home", "-l", "de"]).1;
+    let reply: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(reply["screen"]["locale"], "de");
+    assert!(out.contains("Willkommen zurück"));
+    let png = project.join("de.png");
+    assert!(run(&["render", "home", "-l", "de", "-o", png.to_str().unwrap()]).0);
+    let shots = project.join("shots");
+    let export = |args: &[&str]| {
+        let mut all = vec![
+            "export",
+            "home",
+            "--base-only",
+            "-o",
+            shots.to_str().unwrap(),
+        ];
+        all.extend(args);
+        run(&all)
+    };
+    let (ok, out) = export(&["--all-locales"]);
+    assert!(
+        ok && out.contains("Wrote home.png\nWrote home.de.png\n"),
+        "{out}"
+    );
+    assert!(export(&["--locale", "en-XA"]).1.contains("home.en-XA.png"));
+    assert!(!export(&["--locale", "de", "--all-locales"]).0);
+    assert!(!run(&["inspect", "home", "--locale", "ar"]).0);
+
     let (ok, out) = run(&["fmt", "--check"]);
     assert!(!ok && out.contains("strings/en.arb"), "{out}");
     assert!(run(&["fmt"]).0 && run(&["fmt", "--check"]).0);

@@ -67,10 +67,11 @@ pub fn tools() -> Vec<Json> {
     let bp = json!({ "type": "string", "description": "Breakpoint name from screens_project (e.g. `md`). Omit for the base design." });
     let bp_edit = json!({ "type": "string", "description": "Breakpoint name from screens_project. The change applies from this breakpoint up and leaves narrower layouts alone; the breakpoint is added to the screen if needed. Omit to edit the base design, which every breakpoint inherits." });
     let modes = json!({ "type": "object", "additionalProperties": { "type": "string" }, "description": "Preview token modes, by collection from screens_project, e.g. {\"color-mode\": \"dark\"}. Replaces the modes the screen uses, for this reply only, and changes no file; frames that set their own mode keep it. Omit to see the modes the screen is set to." });
+    let locale = json!({ "type": "string", "description": "Show the screen in this language, e.g. `de`, one of the `locales` in screens_project. Text with no translation stays in the source language. `en-XA` is a test language made from the source text, longer and accented, that shows what translation would break. Changes no file. Omit for the source language." });
     vec![
         tool(
             "screens_project",
-            "Overview of the project: the design system's breakpoints and token collections with their modes, screens and the breakpoints each one uses, components with their typed props and code bindings (React, SwiftUI...). Start here.",
+            "Overview of the project: the design system's breakpoints and token collections with their modes, the languages it has string files for (`locales`), screens and the breakpoints each one uses, components with their typed props and code bindings (React, SwiftUI...). Start here.",
             json!({}),
             &[],
             true,
@@ -92,7 +93,7 @@ pub fn tools() -> Vec<Json> {
         tool(
             "screens_inspect_screen",
             "A screen fully resolved, at its base design or a breakpoint: absolute positions and sizes after auto layout, token values and expanded component instances. Fields a layer leaves out are empty or at their default: `opacity` 1, `radius` 0, `clip` false. At a breakpoint, `document` is the screen's document with that breakpoint's overrides applied; for the base design's document call screens_get_screen, and for the reading order screens_a11y. On a large screen, read part of it: `depth` 2 first for an overview, then `node` for the layer you need. Use it to check layout or to generate code.",
-            json!({ "screen": screen, "node": part, "depth": depth, "breakpoint": bp, "modes": modes }),
+            json!({ "screen": screen, "node": part, "depth": depth, "breakpoint": bp, "modes": modes, "locale": locale }),
             &["screen"],
             true,
         ),
@@ -120,20 +121,20 @@ pub fn tools() -> Vec<Json> {
         tool(
             "screens_a11y",
             "What a screen reader announces on a screen, in reading order, plus accessibility problems (contrast, labels, target sizes, headings).",
-            json!({ "screen": screen, "breakpoint": bp, "modes": modes }),
+            json!({ "screen": screen, "breakpoint": bp, "modes": modes, "locale": locale }),
             &["screen"],
             true,
         ),
         tool(
             "screens_render",
             "Render a screen to a PNG image so you can see it.",
-            json!({ "screen": screen, "breakpoint": bp, "modes": modes, "scale": { "type": "number", "description": "Pixel density, default 1", "minimum": 0.25, "maximum": 3 } }),
+            json!({ "screen": screen, "breakpoint": bp, "modes": modes, "locale": locale, "scale": { "type": "number", "description": "Pixel density, default 1", "minimum": 0.25, "maximum": 3 } }),
             &["screen"],
             true,
         ),
         tool(
             "screens_export",
-            "Export screenshots for review and handoff: each screen's base design and every breakpoint it defines as PNGs, plus index.json listing them. Images show the modes each screen is set to; pass `modes` to choose others, or `allModes` for light, dark and every other mode. With `a11y`, also an annotated copy of each image (elements a screen reader announces, outlined and numbered in reading order) and a Markdown note of the reading order and accessibility issues. Returns what was written.",
+            "Export screenshots for review and handoff: each screen's base design and every breakpoint it defines as PNGs, plus index.json listing them. Images show the modes each screen is set to; pass `modes` to choose others, or `allModes` for light, dark and every other mode. `locale` shows another language, and `allLocales` adds every one. With `a11y`, also an annotated copy of each image (elements a screen reader announces, outlined and numbered in reading order) and a Markdown note of the reading order and accessibility issues. Returns what was written.",
             json!({
                 "screens": { "type": "array", "items": { "type": "string" }, "description": "Screen ids to export; default every screen, in screen order" },
                 "dir": { "type": "string", "description": "Folder to write into, relative to the project folder unless absolute. Default `screenshots`" },
@@ -141,6 +142,8 @@ pub fn tools() -> Vec<Json> {
                 "breakpoints": { "type": "boolean", "description": "Include each breakpoint, not just the base design. Default true" },
                 "modes": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Token modes to show every image in, by collection from screens_project, e.g. {\"color-mode\": \"dark\"}. Replaces the modes the screens use, in the images only; frames that set their own mode keep it" },
                 "allModes": { "type": "boolean", "description": "Also export each layout in every other mode, one collection at a time (not every combination). Collections in `modes` stay in that mode. Default false" },
+                "locale": { "type": "string", "description": "Language to show every image in, e.g. `de`, or `en-XA` for a test language made from the source text" },
+                "allLocales": { "type": "boolean", "description": "Also export each layout in every other language the project has, in the modes shown. Not together with `locale`. Default false" },
                 "a11y": { "type": "boolean", "description": "Also write accessibility review images and notes. Default false" }
             }),
             &[],
@@ -267,7 +270,7 @@ pub fn tools() -> Vec<Json> {
         tool(
             "screens_export_svg",
             "A screen, or one layer with everything in it, as SVG text.",
-            json!({ "screen": screen, "node": { "type": "string", "description": "Layer to export; omit for the whole screen" }, "breakpoint": bp, "modes": modes }),
+            json!({ "screen": screen, "node": { "type": "string", "description": "Layer to export; omit for the whole screen" }, "breakpoint": bp, "modes": modes, "locale": locale }),
             &["screen"],
             true,
         ),

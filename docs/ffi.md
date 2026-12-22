@@ -91,6 +91,11 @@ about a preview is stored; `set_mode` is the edit. `publish_state` ignores
 `modes`: what the designer views is not shared with agents. `export` takes
 `modes` for its images, and `allModes` to add every other mode.
 
+The same commands, except `tokens`, `git_compare` and `git_render`, take an
+optional `locale`, such as `de`, to show another language. `project` lists the
+project's as `locales`. `export` also takes `allLocales`.
+`screens_render_metal` can't show other languages yet.
+
 ## The write guard
 
 Every write runs through `Session::guarded`: it records the

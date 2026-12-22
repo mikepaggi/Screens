@@ -39,16 +39,16 @@ Agents that cannot use MCP can call the same operations through the CLI with
 
 | Tool | Parameters | What it does |
 | --- | --- | --- |
-| `screens_project` | none | Breakpoints, token collections and their modes, screens (and the breakpoints each uses), components (typed props, code bindings). Start here. |
+| `screens_project` | none | Breakpoints, token collections and their modes, languages (`locales`), screens (and the breakpoints each uses), components (typed props, code bindings). Start here. |
 | `screens_selection` | none | What is open in the Screens app: the screen, the breakpoint and the selected layers, each with its frame after auto layout (in the design's default modes, whatever modes the app shows), its parent and its stored JSON at that breakpoint. `running: false` when the app has no window on the project. See [The app's selection](#the-apps-selection). |
 | `screens_get_screen` | `screen`, `node`?, `depth`? | The stored JSON of a screen, or [part of it](#reading-part-of-a-screen), plus its current diagnostics. |
-| `screens_inspect_screen` | `screen`, `node`?, `depth`?, `breakpoint`?, `modes`? | The screen, or [part of it](#reading-part-of-a-screen), resolved: absolute frames after auto layout, token values, expanded instances. See [Inspect replies](#inspect-replies). |
+| `screens_inspect_screen` | `screen`, `node`?, `depth`?, `breakpoint`?, `modes`?, `locale`? | The screen, or [part of it](#reading-part-of-a-screen), resolved: absolute frames after auto layout, token values, expanded instances. See [Inspect replies](#inspect-replies). |
 | `screens_get_component` | `component` | A component's full document. |
 | `screens_tokens` | `modes`?, `field`?, `details`? | Every token with its resolved value, the `fields` it is meant for (empty when it is not for direct use), and the modes that change it. With `field`, only the tokens meant for that field. Colors are hex, with `inSrgb: false` when that is only the nearest color. With `details`, also each color in OKLCH, Display P3 and HSL, and the token's `scopes`. |
 | `screens_validate` | none | Whole-project check: format, tokens, components, code links, accessibility. |
-| `screens_a11y` | `screen`, `breakpoint`?, `modes`? | What VoiceOver announces, in order, and accessibility problems. |
-| `screens_render` | `screen`, `breakpoint`?, `modes`?, `scale`? (0.25 to 3, default 1) | The screen as a PNG image. |
-| `screens_export` | `screens`?, `dir`?, `scale`? (default 2), `breakpoints`? (default true), `modes`?, `allModes`? (default false), `a11y`? | Write PNGs of each screen and its breakpoints, plus `index.json`, into `dir` (default `screenshots` in the project). `modes` shows every image in those modes; `allModes` adds an image for each other mode, one collection at a time. With `a11y`, also reading-order annotated images and Markdown notes. Same as [`screens export`](cli.md#export-screen--o-dir---scale-n---base-only--m-collectionmode---all-modes---a11y), which has the file names. |
+| `screens_a11y` | `screen`, `breakpoint`?, `modes`?, `locale`? | What VoiceOver announces, in order, and accessibility problems. |
+| `screens_render` | `screen`, `breakpoint`?, `modes`?, `locale`?, `scale`? (0.25 to 3, default 1) | The screen as a PNG image. |
+| `screens_export` | `screens`?, `dir`?, `scale`? (default 2), `breakpoints`? (default true), `modes`?, `allModes`? (default false), `locale`?, `allLocales`? (default false), `a11y`? | Write PNGs of each screen and its breakpoints, plus `index.json`, into `dir` (default `screenshots` in the project). `modes` shows every image in those modes; `allModes` adds an image for each other mode, one collection at a time. `locale` and `allLocales` do the same for languages. With `a11y`, also reading-order annotated images and Markdown notes. Same as [`screens export`](cli.md#export-screen--o-dir---scale-n---base-only--m-collectionmode---all-modes--l-language----all-locales---a11y), which has the file names. |
 | `screens_set` | `screen`, `node`, `field`, `value`, `breakpoint`?, `force`? | Set one node field (`text`, `fill`, `layout.gap`, `layout.wrap`, `a11y.label`...). `null` removes it. With `breakpoint`, `childOrder` takes a frame's child ids in the order to use there. |
 | `screens_set_mode` | `screen`, `collection`, `mode`, `node`?, `breakpoint`?, `force`? | Save the mode a screen uses, or a frame or instance (`node`) and everything in it. `mode: null` inherits again. |
 | `screens_move` | `screen`, `node`, `dx`, `dy`, `breakpoint`?, `force`? | Move a node by dx/dy (not for nodes placed by auto layout). |
@@ -62,7 +62,7 @@ Agents that cannot use MCP can call the same operations through the CLI with
 | `screens_combine` | `screen`, `nodes`, `op`, `force`? | Combine sibling shapes into one path: `union`, `subtract`, `intersect` or `exclude`. |
 | `screens_convert_to_path` | `screen`, `node`, `force`? | Turn a rect or an ellipse into a path. |
 | `screens_import_svg` | `screen`, `svg`, `id`, `name`?, `label`?, `ink`?, `parent`?, `index`?, `x`?, `y`?, `breakpoint`?, `force`? | Add an SVG as a frame of path layers, with colors that match a token as references to it. |
-| `screens_export_svg` | `screen`, `node`?, `breakpoint`?, `modes`? | A screen or one layer as SVG text. |
+| `screens_export_svg` | `screen`, `node`?, `breakpoint`?, `modes`?, `locale`? | A screen or one layer as SVG text. |
 | `screens_ungroup` | `screen`, `node`, `force`? | Replace a frame with its children, keeping where they are drawn. |
 | `screens_templates` | | The templates a new screen can start from: Blank plus the project's `templates/*.json`. |
 | `screens_new_screen` | `id`, `name`, `template`?, `width`?, `height`?, `force`? | Create a screen from a template at a size. |
@@ -93,6 +93,12 @@ removing one hides it. See [Breakpoints](../spec/format-v0.md#breakpoints).
 (or one export) and changes no design file. `screens_set_mode` is the edit that makes a design use a
 mode. Diagnostics that only show up in some modes carry them as `modes`. See
 [Collections and modes](../spec/format-v0.md#collections-and-modes).
+
+`locale`, such as `de`, shows another of the project's languages in one reply
+(or one export), and changes no file. A layer or name with no translation has
+the `lang` it is really in. `en-XA` is a test language made from the source
+text, to see what translation would break before there is any. See
+[Strings](../spec/format-v0.md#strings-stringslanguagearb).
 
 ## Two forms of each reply
 
