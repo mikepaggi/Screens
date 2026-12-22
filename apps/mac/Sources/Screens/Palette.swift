@@ -78,8 +78,10 @@ struct NeutralLabel: View {
 
     private var text: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(title)
-            if let caption { Text(caption).font(.ui(.caption1)).foregroundStyle(.secondary) }
+            // A sidebar list makes the selected row bold, which is wider, so a
+            // long name would wrap onto another line when it is picked.
+            Text(title).fontWeight(.regular)
+            if let caption { Text(caption).font(.ui(.caption1)).fontWeight(.regular).foregroundStyle(.secondary) }
         }
     }
 

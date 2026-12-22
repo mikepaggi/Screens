@@ -52,9 +52,15 @@ extension UITests {
         TextSize.shared.step = .standard
         await pause(500)
 
-        model.pick(.section("flow"))
+        func size() -> CGSize? { sidebar?.first("StaticText", "Three steps at most")?.frame.size }
+        let before = size()
+        model.pick(.note(section: "flow", id: "goal"))
         await pause(300)
         sidebar?.focus()
+        await pause(200)
+        check("picking a row keeps its text the same size", size(), is: before)
+        model.pick(.section("flow"))
+        await pause(300)
         await press(.left)
         await pause(300)
         check("Left Arrow closes a section", rows.prefix(3).map { $0 }, are: ["Heading Screens", "StaticText Main flow = Section, 3 screens, collapsed", "StaticText Settings"])
