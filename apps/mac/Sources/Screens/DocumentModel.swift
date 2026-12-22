@@ -36,7 +36,7 @@ final class DocumentModel: ObservableObject {
     @Published var screenID: String? {
         didSet {
             // Only real screens can be opened on the canvas.
-            if let id = screenID, project?.screens.contains(where: { $0.id == id }) == false {
+            if let id = screenID, let project, project.screen(id) == nil {
                 screenID = oldValue
                 return
             }
@@ -154,6 +154,8 @@ final class DocumentModel: ObservableObject {
             }
         }
     }
+    /// The exploration the Promote sheet is open for.
+    @Published var promoting: String?
     @Published var errorMessage: String?
     /// Why the last change to a field was refused, or would be when the
     /// draft being previewed is saved. The inspector shows it beside the
@@ -240,7 +242,7 @@ final class DocumentModel: ObservableObject {
 
     /// The design system's breakpoints.
     var systemBreakpoints: [BreakpointInfo] { project?.breakpoints ?? [] }
-    var currentScreen: ProjectInfo.ScreenInfo? { project?.screens.first { $0.id == screenID } }
+    var currentScreen: ProjectInfo.ScreenInfo? { screenID.flatMap { project?.screen($0) } }
     /// The breakpoints the open screen uses, narrowest first.
     var screenBreakpoints: [ProjectInfo.ScreenInfo.Breakpoint] { currentScreen?.breakpoints ?? [] }
     /// System breakpoints the open screen does not use yet.
@@ -387,7 +389,7 @@ final class DocumentModel: ObservableObject {
             gitMessage = ""
             UserDefaults.standard.set(url.path, forKey: "lastProject")
             NSDocumentController.shared.noteNewRecentDocumentURL(url)
-            screenID = project?.screens.first?.id
+            screenID = project?.allScreens.first?.id
             loadViewModes()
             loadViewLocale()
             reload(fit: true)
@@ -509,12 +511,11 @@ final class DocumentModel: ObservableObject {
     /// the screen and breakpoint when they are still there.
     func showProjectFromDisk() {
         guard let core else { return }
+        let before = project
         project = try? core.call(["cmd": "project"], as: ProjectInfo.self)
         loadTokens()
         loadFonts()
-        if let id = screenID, project?.screens.contains(where: { $0.id == id }) != true {
-            screenID = project?.screens.first?.id
-        }
+        leaveMissingScreen(before)
         // The breakpoint may have been removed, or taken out of the design system.
         if let bp = breakpoint, !screenBreakpoints.contains(where: { $0.name == bp }) {
             breakpoint = nil
@@ -795,7 +796,9 @@ final class DocumentModel: ObservableObject {
             let reply = try core.call(["cmd": command])
             // Undo can change the project too, such as the screen order or a
             // language, which the canvas has to know before it asks for it.
+            let before = project
             refreshProject()
+            leaveMissingScreen(before)
             reload()
             // Name an agent's or git's change, so it is clear whose edit went.
             if reply["outside"] as? Bool == true {

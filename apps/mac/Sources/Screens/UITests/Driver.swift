@@ -54,6 +54,7 @@ final class UITests {
         let only = ProcessInfo.processInfo.environment["SCREENS_UI_TESTS_ONLY"] ?? ""
         if ["", "main"].contains(only) { await mainWindow() }
         if ["", "languages"].contains(only) { await languages() }
+        if ["", "explorations"].contains(only) { await explorations() }
         if ["", "conflicts"].contains(only) { await conflictSheet() }
         if ["", "pulls"].contains(only) { await pullRequestsSheet() }
         // The script takes a report without this line as a crash.
@@ -120,7 +121,7 @@ final class UITests {
             case .space: (" ", 49, [])
             case .enter: ("\r", 36, [])
             case .escape: ("\u{1B}", 53, [])
-            case .text(let s): (s, s == "r" ? 15 : 0, [])
+            case .text(let s): (s, ["r": 15, "n": 45][s] ?? 0, [])
             }
         }
     }

@@ -57,20 +57,29 @@ extension Color {
 struct NeutralLabel: View {
     let title: String
     let symbol: String
+    /// A second, smaller line.
+    var caption: String?
     var isComponent = false
     /// A darker icon, for the frames around the selected layer.
     var isStrong = false
 
     var body: some View {
         if TextSize.scale == 1 {
-            Label { Text(title) } icon: { icon }
+            Label { text } icon: { icon }
         } else {
             // A sidebar list keeps the space for an icon the same at any text
             // size, so a large one would run into the title.
             HStack(alignment: .firstTextBaseline, spacing: TextSize.panel(6)) {
                 icon.font(.ui(upTo: 1.5)).frame(minWidth: TextSize.scaled(20, upTo: 1.5))
-                Text(title)
+                text
             }
+        }
+    }
+
+    private var text: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(title)
+            if let caption { Text(caption).font(.ui(.caption1)).foregroundStyle(.secondary) }
         }
     }
 

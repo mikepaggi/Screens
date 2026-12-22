@@ -24,6 +24,7 @@ pub fn promote(project: &mut Project, id: &str, as_new: bool) -> Result<String, 
     }
     let file = loaded.path.clone();
     let mut screen = loaded.doc.clone();
+    screen.explores_version = None;
     if let Some(explored) = screen.explores.take().filter(|_| !as_new) {
         if !project.is_production(&explored) {
             return Err(invalid(format!(
@@ -44,6 +45,77 @@ pub fn promote(project: &mut Project, id: &str, as_new: bool) -> Result<String, 
         project.screens.remove(id);
     }
     Ok(target)
+}
+
+/// Whether the screen an exploration would replace has another design than
+/// when the exploration was copied from it, so promoting would drop what was
+/// done to it since. False when that isn't known, as in a file written by hand.
+pub fn explored_changed(project: &Project, id: &str) -> bool {
+    let Some(screen) = project.screen(id).map(|s| &s.doc) else {
+        return false;
+    };
+    match (&screen.explores, &screen.explores_version) {
+        (Some(explored), Some(then)) if project.is_production(explored) => {
+            version(&project.screens[explored].doc) != *then
+        }
+        _ => false,
+    }
+}
+
+/// A fingerprint of what promoting replaces: the design, without the name,
+/// description, code link and comments that a replaced screen keeps.
+pub(super) fn version(screen: &Screen) -> String {
+    let design = Screen {
+        id: String::new(),
+        name: String::new(),
+        explores: None,
+        explores_version: None,
+        description: None,
+        code: None,
+        comments: vec![],
+        ..screen.clone()
+    };
+    let text = serde_json::to_string(&design).unwrap_or_default();
+    // FNV-1a: files keep it, so it must be the same in every build.
+    let hash = text.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+    });
+    format!("{hash:016x}")
+}
+
+/// An id and a name for the next exploration of a screen, such as `home-b` and
+/// "Home B". For a copy of an exploration, they follow the screen it explores.
+pub fn next_exploration(project: &Project, from: &str) -> Result<(String, String), EditError> {
+    let source = project
+        .screen(from)
+        .ok_or_else(|| EditError::NoScreen(from.to_owned()))?;
+    let of = source.doc.explores.as_deref();
+    let of = of.and_then(|id| project.screen(id)).unwrap_or(source);
+    let (id, name) = (&of.doc.id, &of.doc.name);
+    let free = |id: &str, name: &str| {
+        !project
+            .screens
+            .values()
+            .any(|s| s.doc.id == id || s.doc.name == name)
+            && !Area::ALL.iter().any(|a| {
+                project
+                    .root
+                    .join(a.dir())
+                    .join(format!("{id}.json"))
+                    .exists()
+            })
+    };
+    let letters = ('b'..='z').map(String::from);
+    Ok(letters
+        .chain((27..).map(|n: u32| n.to_string()))
+        .map(|mark| {
+            (
+                format!("{id}-{mark}"),
+                format!("{name} {}", mark.to_uppercase()),
+            )
+        })
+        .find(|(id, name)| free(id, name))
+        .expect("numbers never run out"))
 }
 
 fn take_place_of(screen: &mut Screen, old: &Screen) {

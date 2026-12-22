@@ -1571,8 +1571,10 @@ impl Session {
                     .cloned()
                     .collect();
                 if check {
+                    // Replacing drops what was done to that screen since.
+                    let changed = replaces && edit::explored_changed(&self.project, id);
                     return Ok(
-                        json!({ "screen": target, "replaces": replaces, "ready": errors.is_empty(), "diagnostics": diagnostics }),
+                        json!({ "screen": target, "replaces": replaces, "replacedChanged": changed, "ready": errors.is_empty(), "diagnostics": diagnostics }),
                     );
                 }
                 if !errors.is_empty() {
@@ -1604,9 +1606,9 @@ impl Session {
             }
             // Creates a screen from a template, or with `from` a copy of
             // another screen, as one undo step. `area` is `production` unless
-            // it says `exploration`. All but `id` and `name` are optional.
+            // it says `exploration`. All but `id` and `name` are optional, and
+            // so are those for an exploration made `from` a screen.
             "new_screen" => {
-                let (id, name) = (s("id")?, s("name")?);
                 let text = |key: &str| match req.get(key) {
                     None | Some(Json::Null) => Ok(None),
                     Some(v) => v.as_str().map(Some).ok_or(format!("`{key}` must be text")),
@@ -1616,6 +1618,16 @@ impl Session {
                     None | Some("production") => Area::Production,
                     Some("exploration") => Area::Exploration,
                     Some(_) => return Err("`area` must be `production` or `exploration`".into()),
+                };
+                let next = match (from, area) {
+                    (Some(from), Area::Exploration) => Some(
+                        edit::next_exploration(&self.project, from).map_err(|e| e.to_string())?,
+                    ),
+                    _ => None,
+                };
+                let (id, name) = match (&next, text("id")?, text("name")?) {
+                    (Some((id, name)), None, given) => (id.as_str(), given.unwrap_or(name)),
+                    _ => (s("id")?, s("name")?),
                 };
                 let (width, height) = (num("width"), num("height"));
                 let doc = match from {
@@ -1638,9 +1650,12 @@ impl Session {
                 if file.exists() {
                     return Err(format!("{}/{id}.json already exists", area.dir()));
                 }
-                self.guarded_files(id, &[file], force, |p| {
+                let mut reply = self.guarded_files(id, &[file], force, |p| {
                     edit::write_new_screen(p, doc, area).map_err(|e| e.to_string())
-                })
+                })?;
+                reply["id"] = json!(id);
+                reply["name"] = json!(name);
+                Ok(reply)
             }
             "write_screen" => {
                 // Saving it would delete the layers that were left out.

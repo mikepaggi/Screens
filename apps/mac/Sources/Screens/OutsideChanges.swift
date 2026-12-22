@@ -120,7 +120,7 @@ extension OutsideReport {
     /// Where it was done, and in which shared files: one edited token can
     /// change many screens.
     var caption: String {
-        let shared = (group?.files ?? []).filter { !$0.hasPrefix("screens/") }
+        let shared = (group?.files ?? []).filter { !$0.hasPrefix("screens/") && !$0.hasPrefix("explorations/") }
         var text = "Outside the app"
         if !shown.isEmpty, !shared.isEmpty { text += ", in \(fileNames(shared))" }
         if shown.isEmpty { text += ". The design looks the same." }

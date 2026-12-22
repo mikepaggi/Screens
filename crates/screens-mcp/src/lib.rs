@@ -417,7 +417,7 @@ pub fn tools() -> Vec<Json> {
         ),
         tool(
             "screens_promote",
-            "Make an exploration the production version. Only when the user asks for it: say which one they chose if that is unclear. It replaces the screen it `explores`, which keeps its id, name, code link and comments, or with `asNew` (and when it explores none) becomes a production screen of its own; the exploration's file is removed. Refused while it breaks any production rule, such as a raw value or low contrast in dark mode, and that can't be forced. Call it with `check` first to get what to fix, as `diagnostics`, and whether it is `ready`, without changing anything.",
+            "Make an exploration the production version. Only when the user asks for it: say which one they chose if that is unclear. It replaces the screen it `explores`, which keeps its id, name, code link and comments, or with `asNew` (and when it explores none) becomes a production screen of its own; the exploration's file is removed. Refused while it breaks any production rule, such as a raw value or low contrast in dark mode, and that can't be forced. Call it with `check` first to get what to fix, as `diagnostics`, and whether it is `ready`, without changing anything. If `replacedChanged` is true, the screen it replaces was changed after this copy was made and promoting drops those changes: tell the user and ask first.",
             json!({
                 "screen": { "type": "string", "description": "Id of the exploration, from `explorations` in screens_project" },
                 "asNew": { "type": "boolean", "description": "Add it beside the screen it explores instead of replacing that one. Default false." },

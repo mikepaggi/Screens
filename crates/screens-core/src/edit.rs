@@ -15,7 +15,7 @@ use serde_json::Value as Json;
 mod promote;
 mod strings;
 mod vector;
-pub use promote::promote;
+pub use promote::{explored_changed, next_exploration, promote};
 pub use strings::{extract_string, replaced_string, set_strings, string_files};
 pub use vector::{add_path, combine_nodes, convert_to_path, edit_path_at};
 
@@ -782,6 +782,7 @@ pub fn screen_from_template(
     screen.id = id.to_owned();
     screen.name = name.to_owned();
     screen.explores = None;
+    screen.explores_version = None;
     screen.description = None;
     screen.code = None;
     // The new screen keeps no breakpoint frames sized for the template.
@@ -811,11 +812,18 @@ pub fn screen_from_copy(
         .ok_or_else(|| EditError::NoScreen(from.to_owned()))?;
     let mut screen = source.doc.clone();
     size_new_screen(&mut screen, width, height)?;
-    screen.explores = match (area, source.area()) {
-        (Area::Production, _) => None,
-        (Area::Exploration, Area::Production) => Some(from.to_owned()),
-        (Area::Exploration, Area::Exploration) => screen.explores,
-    };
+    match (area, source.area()) {
+        (Area::Production, _) => {
+            screen.explores = None;
+            screen.explores_version = None;
+        }
+        (Area::Exploration, Area::Production) => {
+            screen.explores = Some(from.to_owned());
+            screen.explores_version = Some(promote::version(&source.doc));
+        }
+        // It is about the same screen, and started from the same design of it.
+        (Area::Exploration, Area::Exploration) => {}
+    }
     screen.id = id.to_owned();
     screen.name = name.to_owned();
     screen.code = None;
@@ -882,6 +890,8 @@ pub fn write_screen(project: &mut Project, mut screen: Screen) -> Result<(), Edi
         if area == Area::Exploration && screen.explores.is_none() {
             screen.explores = old.doc.explores.clone();
         }
+        let same = area == Area::Exploration && screen.explores == old.doc.explores;
+        screen.explores_version = old.doc.explores_version.clone().filter(|_| same);
     }
     save_in(project, screen, area)
 }

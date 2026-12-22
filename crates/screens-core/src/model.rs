@@ -198,6 +198,10 @@ pub struct Screen {
     /// explores, which is the final version of it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub explores: Option<String>,
+    /// With `explores`: a fingerprint of that screen's design when this copy
+    /// of it was made, to tell whether it has changed since. Screens writes it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub explores_version: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
     pub width: f64,

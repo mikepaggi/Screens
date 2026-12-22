@@ -86,7 +86,7 @@ cargo test --workspace --features screens-ffi/metal
 ```sh
 apps/mac/build.sh
 apps/mac/test-ui.sh            # about two minutes
-apps/mac/test-ui.sh main       # one part: main, languages, conflicts or pulls
+apps/mac/test-ui.sh main       # one part: main, languages, explorations, conflicts or pulls
 ```
 
 It prints pass or fail for each check and exits 1 when one fails or the app

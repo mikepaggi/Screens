@@ -309,7 +309,7 @@ struct ConflictSheet: View {
 
     private func title(_ file: GitConflicts.File) -> String {
         switch file.kind {
-        case .screen: model.project?.screens.first { $0.file == file.path }?.name ?? file.path
+        case .screen: model.project?.allScreens.first { $0.file == file.path }?.name ?? file.path
         case .component: (model.project?.components.first { $0.file == file.path }?.name).map { "\($0) component" } ?? file.path
         default: file.path
         }

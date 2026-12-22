@@ -39,6 +39,14 @@ follows Reduce Transparency, Increase Contrast and Reduce Motion.
 - Drag screens in the sidebar, or right-click one for Move Up / Down / to Top /
   to Bottom, to put them in flow order. The order is saved in `screens.json`;
   files are not renamed.
+- Explorations: File > Explore a Copy (Option-Cmd-N), or right-click a screen, makes
+  a copy to try an idea in and leaves the screen alone. Explorations have their
+  own group in the sidebar, and a label and a dashed outline on the canvas, and
+  say which screen is the final one. Raw values are allowed in them, with
+  warnings. File > Promote to Production, also in the inspector with nothing
+  selected, puts the design in the final screen or adds it as a new one, as one
+  undo step. It lists what to fix first, and warns when the final screen was
+  changed after the copy was made.
 - Turn on Wrap in the inspector to let an auto layout frame's layers flow onto
   new lines when they don't fit, in the base design or from a breakpoint up.
 - Right-click (or Control-click) a layer on the canvas or in the layers panel

@@ -339,3 +339,52 @@ fn what_cannot_be_promoted() {
     assert!(error(&mut project, "home-b", false).contains("nothing to replace"));
     edit::promote(&mut project, "home-b", true).unwrap();
 }
+
+#[test]
+fn an_exploration_knows_when_the_final_screen_changed_since() {
+    let (_dir, mut project) = exploring();
+    let changed = |project: &Project, id: &str| edit::explored_changed(project, id);
+    // What a replaced screen keeps doesn't count, and neither does the copy's own design.
+    comment(&mut project, "home", "A note");
+    project.screens.get_mut("home").unwrap().doc.name.push('!');
+    set_field(&mut project, "home-b", "title", "text", json!("Hi")).unwrap();
+    assert!(!changed(&project, "home-b"));
+
+    set_field(&mut project, "home", "title", "text", json!("Hello")).unwrap();
+    assert!(changed(&project, "home-b"));
+    assert!(changed(&Project::open(&project.root).unwrap(), "home-b"));
+
+    // A copy of the copy started from the same design; a new copy is up to date.
+    explore(&mut project, "home-b", "home-c");
+    explore(&mut project, "home", "home-d");
+    assert!(changed(&project, "home-c"));
+    assert!(!changed(&project, "home-d"));
+
+    // An agent writing the whole document can't say it is up to date.
+    let mut doc = project.screens["home-b"].doc.clone();
+    doc.explores_version = None;
+    edit::write_screen(&mut project, doc).unwrap();
+    assert!(changed(&project, "home-b"));
+
+    // Promoting one changes the screen for the others.
+    edit::promote(&mut project, "home-b", false).unwrap();
+    assert!(changed(&project, "home-d"));
+    let promoted = read(project.root.join("screens/home.json"));
+    assert!(promoted.get("exploresVersion").is_none());
+}
+
+#[test]
+fn explorations_are_named_after_the_final_screen() {
+    let (_dir, mut project) = exploring();
+    let next = |project: &Project, from: &str| edit::next_exploration(project, from).unwrap();
+    let c = ("home-c".to_owned(), "Home C".to_owned());
+    assert_eq!(next(&project, "home"), c);
+    assert_eq!(next(&project, "home-b"), c);
+    // A file that can't be read still has its name.
+    std::fs::write(project.root.join("explorations/home-c.json"), "{").unwrap();
+    assert_eq!(next(&project, "home").0, "home-d");
+    for mark in 'd'..='z' {
+        explore(&mut project, "home", &format!("home-{mark}"));
+    }
+    assert_eq!(next(&project, "home"), ("home-27".into(), "Home 27".into()));
+}

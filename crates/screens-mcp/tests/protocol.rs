@@ -1024,7 +1024,7 @@ fn an_exploration_is_checked_and_promoted() {
     let r = promote(json!({ "screen": "home-b", "asNew": true, "check": true }));
     assert_eq!(
         r,
-        json!({ "screen": "home-b", "replaces": false, "ready": true, "diagnostics": [] })
+        json!({ "screen": "home-b", "replaces": false, "replacedChanged": false, "ready": true, "diagnostics": [] })
     );
     let r = promote(json!({ "screen": "home-b", "asNew": true }));
     assert_eq!(r["file"], "screens/home-b.json");

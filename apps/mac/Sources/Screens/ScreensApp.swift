@@ -30,6 +30,11 @@ struct ScreensApp: App {
                 Button("New Screen…") { model.creatingScreen = true }
                     .keyboardShortcut("n")
                     .disabled(model.core == nil)
+                Button("Explore a Copy") { model.screenID.map(model.exploreCopy) }
+                    .keyboardShortcut("n", modifiers: [.command, .option])
+                    .disabled(model.reply == nil)
+                Button("Promote to Production…") { model.screenID.map(model.startPromoting) }
+                    .disabled(model.currentScreen?.isExploration != true)
                 Button("Open Project…") { openPanel() }.keyboardShortcut("o")
             }
             CommandGroup(replacing: .undoRedo) {

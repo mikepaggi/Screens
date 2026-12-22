@@ -158,7 +158,7 @@ extension DocumentModel {
     func gitTitle(_ change: GitStatus.Change) -> String {
         switch change.kind {
         case .screen:
-            return project?.screens.first { $0.file == change.path }?.name
+            return project?.allScreens.first { $0.file == change.path }?.name
                 ?? gitScreens.first { $0.path == change.path }?.name
                 ?? change.name
         case .component:

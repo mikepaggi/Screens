@@ -177,6 +177,11 @@ struct ProjectInfo: Decodable {
         let width: Double
         let height: Double
         let breakpoints: [Breakpoint]
+        /// `production`, or `exploration` for one that tries an idea.
+        let area: String?
+        /// For an exploration: the id of its final, production screen, if any.
+        let explores: String?
+        var isExploration: Bool { area == "exploration" }
     }
     struct ComponentInfo: Decodable, Identifiable {
         struct Prop: Decodable {
@@ -206,11 +211,16 @@ struct ProjectInfo: Decodable {
     /// The language the design is written in, which may have no file.
     let sourceLocale: String
     let screens: [ScreenInfo]
+    /// Screens that try an idea, kept apart from the final ones in `screens`.
+    let explorations: [ScreenInfo]
     let components: [ComponentInfo]
     /// The project's own canvas colors, when it sets them in `screens.json`.
     let canvas: Canvas
     /// The `strictTokens` rule: raw colors and sizes are refused.
     let strictTokens: Bool?
+
+    var allScreens: [ScreenInfo] { screens + explorations }
+    func screen(_ id: String) -> ScreenInfo? { allScreens.first { $0.id == id } }
 
     struct Canvas: Decodable, Equatable {
         struct Swatch: Decodable, Equatable {

@@ -1168,6 +1168,11 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                     println!("{}", serde_json::from_value::<Diagnostic>(d.clone())?);
                 }
                 let screen = reply["screen"].as_str().unwrap_or_default();
+                if reply["replacedChanged"] == true {
+                    println!(
+                        "note: {screen} was changed after {exploration} was copied from it; replacing it drops those changes"
+                    );
+                }
                 match (
                     *check,
                     ready,

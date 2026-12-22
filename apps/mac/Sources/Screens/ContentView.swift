@@ -12,7 +12,8 @@ struct ContentView: View {
     @State private var bottomBars: CGFloat = 36
 
     private var subtitle: String {
-        guard let name = model.reply?.screen.name else { return "" }
+        guard var name = model.reply?.screen.name else { return "" }
+        if let of = model.openExploration { name += ", \(of.lowercasedFirst)" }
         let place = model.breakpoint.map { "\(name) at \($0)" } ?? name
         return model.viewLocale.map { "\(place), \(languageName($0))" } ?? place
     }
@@ -110,6 +111,9 @@ struct ContentView: View {
         }
         .sheet(isPresented: $model.showingPulls) { PullRequestsSheet(model: model) }
         .sheet(isPresented: $model.creatingScreen) { NewScreenSheet(model: model) }
+        .sheet(item: Binding(get: { model.promoting.map(RenameTarget.init) }, set: { model.promoting = $0?.id })) { target in
+            PromoteSheet(model: model, id: target.id)
+        }
         .sheet(item: Binding(get: { model.componentizing.map(RenameTarget.init) }, set: { model.componentizing = $0?.id })) { target in
             CreateComponentSheet(model: model, id: target.id)
         }

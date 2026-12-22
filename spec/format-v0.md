@@ -393,6 +393,10 @@ the id of that screen. Without it, the idea is for something new, which has no
 final version yet. The warning `explores` says when it names a screen that is not
 in `screens/`; in a file in `screens/`, having the field is an error.
 
+Screens also writes `exploresVersion`, a fingerprint of that screen's design when
+the copy was made. It is how promoting can say that the screen has changed since.
+Leave it as it is; without it, there is no such warning.
+
 Ids are unique across both folders. If both have one, the screen in `screens/`
 is used and the other is a `duplicate-id` error. Explorations have no place in
 the screen order.
@@ -409,7 +413,8 @@ Explorations are checked like screens, with two exceptions:
 production rule. By default it replaces the screen it `explores`, which keeps its
 `id`, `name`, `description` and `code`, and its comments followed by the
 exploration's. It can also become a screen of its own, with the id it has. Either
-way its file leaves `explorations/`, and `explores` is removed.
+way its file leaves `explorations/`, and `explores` and `exploresVersion` are
+removed.
 
 Versions of Screens from before this folder ignore it.
 
