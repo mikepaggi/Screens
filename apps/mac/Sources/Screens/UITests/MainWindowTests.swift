@@ -146,6 +146,21 @@ extension UITests {
         check("the default size is as it was", height("Width"), is: before)
     }
 
+    /// The sheet that is open now, in large text: checks and a picture of each
+    /// step, then back to the default size.
+    func largeText(_ name: String) async {
+        for step in [TextSize.Step.larger, .largest] {
+            TextSize.shared.step = step
+            await pause(700)
+            guard let sheet else { return check("\(name), \(step): the sheet", false) }
+            checkBasics(sheet, in: "\(name), \(step)")
+            checkFits(sheet, in: "\(name), \(step)")
+            await screenshot("text-\(step)-\(name)")
+        }
+        TextSize.shared.step = .standard
+        await pause(500)
+    }
+
     /// Nothing runs into what is next to it, or goes past the side of the
     /// panel it scrolls in.
     private func checkFits(_ window: Element, in place: String) {
@@ -201,6 +216,11 @@ extension UITests {
             Place(name: "new screen", show: { self.model.creatingScreen = true }, hide: { await closed { self.model.creatingScreen = false } }),
             Place(name: "rename", show: { self.model.renaming = "title" }, hide: { await closed { self.model.renaming = nil } }),
             Place(name: "create component", show: { self.model.componentizing = "card" }, hide: { await closed { self.model.componentizing = nil } }),
+            Place(name: "compare", show: { await self.compare() }, hide: { await self.closeCompare() }),
+            Place(name: "compare JSON", show: {
+                await self.compare()
+                self.press(tab: "JSON")
+            }, hide: { await self.closeCompare() }),
             Place(name: "breakpoint", show: { self.model.breakpoint = "md" }, hide: { self.model.breakpoint = nil }),
             Place(name: "outside change", show: {
                 let file = self.work.appendingPathComponent("main/mine/screens/home.json")
@@ -226,6 +246,20 @@ extension UITests {
     }
 
     private var settings: NSWindow? { NSApp.windows.first { $0.isVisible && $0.styleMask.contains(.titled) && $0 !== mainWindow && $0.sheetParent == nil } }
+
+    private func compare() async {
+        model.comparing = CompareTarget(path: "screens/home.json")
+        await wait("the comparison") { sheet?.first("Image", "Home, after") != nil }
+    }
+
+    /// The changes it opens from come back after it.
+    private func closeCompare() async {
+        model.comparing = nil
+        await wait("the sheet to close") { sheet == nil }
+        await pause(500)
+        model.showingGit = false
+        await pause(500)
+    }
 
     private func press(tab: String) { window?.first("RadioButton", tab)?.press() }
 }
