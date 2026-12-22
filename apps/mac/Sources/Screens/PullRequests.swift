@@ -97,7 +97,6 @@ extension DocumentModel {
 /// this is open.
 struct PullRequestsSheet: View {
     @ObservedObject var model: DocumentModel
-    @State private var size = wideSheetSize()
     @Environment(\.dismiss) private var dismiss
     @State private var list: PullList?
     @State private var failure: String?
@@ -114,8 +113,8 @@ struct PullRequestsSheet: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
-                Text("Pull Requests").font(.headline).accessibilityAddTraits(.isHeader)
-                if loading { ProgressView().controlSize(.small).accessibilityLabel("Loading") }
+                Text("Pull Requests").font(.ui(.headline)).accessibilityAddTraits(.isHeader)
+                if loading { ProgressView().controlSize(TextSize.control(.small)).accessibilityLabel("Loading") }
                 if let note { Text(note).foregroundStyle(.secondary).lineLimit(1) }
                 Spacer()
                 Button { Task { await load() } } label: { Label("Refresh", systemImage: "arrow.clockwise") }
@@ -123,29 +122,30 @@ struct PullRequestsSheet: View {
                     .keyboardShortcut("r")
                     .help("Ask GitHub again (⌘R)")
                     .disabled(loading)
-                Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
+                    .sizedButtons()
+                Button("Done") { dismiss() }.keyboardShortcut(.cancelAction).sizedButtons()
             }
             .padding(12)
             Divider()
             content.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .frame(width: size.width, height: size.height)
+        .wideSheet()
         .task { await load() }
     }
 
     @ViewBuilder
     private var content: some View {
         if let failure {
-            ContentUnavailableView("Can’t read pull requests", systemImage: "exclamationmark.triangle", description: Text(failure))
+            SizedUnavailableView("Can’t read pull requests", systemImage: "exclamationmark.triangle", text: failure)
         } else if let list {
             if let why = list.unavailable {
                 unavailable(why, web: list.web)
             } else if list.open.isEmpty, !canOpen(list) {
-                ContentUnavailableView("No open pull requests", systemImage: "arrow.triangle.pull",
-                                       description: Text("Switch to a branch of its own to open one from here."))
+                SizedUnavailableView("No open pull requests", systemImage: "arrow.triangle.pull",
+                                     text: "Switch to a branch of its own to open one from here.")
             } else {
                 HStack(spacing: 0) {
-                    sidebar(list).frame(width: 230)
+                    sidebar(list).frame(width: TextSize.panel(230))
                     Divider()
                     detail(list).frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
@@ -158,18 +158,18 @@ struct PullRequestsSheet: View {
     private func sidebar(_ list: PullList) -> some View {
         List(selection: $selection) {
             if let branch = model.git?.branch, canOpen(list) {
-                Section("This branch") {
-                    Label("New from \(branch)", systemImage: "plus").tag(Item.new)
+                SizedSection("This branch") {
+                    Label { Text("New from \(branch)").font(.ui()) } icon: { Image(systemName: "plus").font(.ui()) }.tag(Item.new)
                 }
             }
-            Section("Open") {
+            SizedSection("Open") {
                 ForEach(list.open) { pull in
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(pull.title).lineLimit(2)
+                        Text(pull.title).font(.ui()).lineLimit(2)
                         Text("#\(String(pull.number)) by \(pull.author)\(pull.current ? ", this branch" : "")")
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(.ui(.caption1)).foregroundStyle(.secondary)
                         if let fact = pull.facts.first {
-                            Label(fact.text, systemImage: fact.symbol).font(.caption).foregroundStyle(.secondary)
+                            Label(fact.text, systemImage: fact.symbol).font(.ui(.caption1)).foregroundStyle(.secondary)
                         }
                     }
                     .padding(.vertical, 2)
@@ -206,7 +206,7 @@ struct PullRequestsSheet: View {
                 .id(number)
             }
         case nil:
-            ContentUnavailableView("Choose a pull request", systemImage: "arrow.triangle.pull")
+            SizedUnavailableView("Choose a pull request", systemImage: "arrow.triangle.pull")
         }
     }
 
@@ -224,11 +224,7 @@ struct PullRequestsSheet: View {
         case .notGithub: ("This repository isn’t on GitHub", "Pull requests here work with GitHub only.")
         case .noRemote: ("No remote", "Add a remote to this repository to share your work.")
         }
-        return ContentUnavailableView {
-            Label(title, systemImage: "arrow.triangle.pull")
-        } description: {
-            Text(text).textSelection(.enabled)
-        } actions: {
+        return SizedUnavailableView(title, systemImage: "arrow.triangle.pull", text: text) {
             if let url = web.flatMap(URL.init(string:)) { Link("Continue in Browser", destination: url) }
         }
     }
@@ -286,8 +282,8 @@ private struct NewPullForm: View {
                 TextField("Title", text: $title, prompt: Text("What this changes"))
                     .focused($titleFocused)
                 TextField("Description", text: $text, prompt: Text("Why, and anything to look at"), axis: .vertical)
-                    .lineLimit(5...12)
-                Picker("Into", selection: $base) { ForEach(bases, id: \.self) { Text($0) } }
+                    .lineLimit((TextSize.stacks ? 1 : 5)...12)
+                SizedPicker("Into", selection: $base, value: base) { ForEach(bases, id: \.self) { Text($0) } }
                 Toggle("Draft, not ready for review", isOn: $draft)
             } footer: {
                 VStack(alignment: .leading, spacing: 6) {
@@ -299,15 +295,15 @@ private struct NewPullForm: View {
                     if let failure { FailureLabel(text: failure) }
                     HStack {
                         Spacer()
-                        if busy { ProgressView().controlSize(.small) }
+                        if busy { ProgressView().controlSize(TextSize.control(.small)) }
                         Button("Open Pull Request") { Task { await open() } }
                             .keyboardShortcut(.return, modifiers: .command)
-                            .buttonStyle(.borderedProminent)
+                            .sizedButtons(prominent: true)
                             .disabled(busy || title.trimmingCharacters(in: .whitespaces).isEmpty)
                             .help("Push and open the pull request (Cmd-Return)")
                     }
                 }
-                .font(.callout)
+                .font(.ui(.callout))
                 .foregroundStyle(.secondary)
             }
         }
@@ -338,7 +334,7 @@ private struct FailureLabel: View {
     var body: some View {
         Label(text.prefix(1).uppercased() + text.dropFirst(), systemImage: "exclamationmark.triangle")
             .foregroundStyle(.red)
-            .font(.callout)
+            .font(.ui(.callout))
             .textSelection(.enabled)
             .fixedSize(horizontal: false, vertical: true)
     }
@@ -357,7 +353,8 @@ private struct DescriptionPopover: View {
             .modifier(KeyboardScrolling(always: true))
             .focused($focused)
             .focusEffectDisabled()
-            .frame(width: 460, height: 320)
+            .followsTextSize()
+            .frame(width: TextSize.panel(460), height: TextSize.panel(320))
             .onAppear { focused = true }
     }
 }
@@ -385,9 +382,24 @@ private struct PullDetail: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            about.padding(12)
-            Divider()
-            design.frame(maxWidth: .infinity, maxHeight: .infinity)
+            if TextSize.stacks {
+                // What large text leaves of the sheet is too low for a design,
+                // so this scrolls and the design keeps some height.
+                GeometryReader { geo in
+                    ScrollView {
+                        VStack(spacing: 0) {
+                            about.padding(12)
+                            Divider()
+                            design.frame(maxWidth: .infinity).frame(height: max(geo.size.height * 0.9, 340))
+                        }
+                    }
+                    .modifier(KeyboardScrolling())
+                }
+            } else {
+                about.padding(12)
+                Divider()
+                design.frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
             Divider()
             actions.padding(12)
         }
@@ -406,26 +418,30 @@ private struct PullDetail: View {
     private var about: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Text(pull.title).font(.title3.weight(.semibold)).lineLimit(2).accessibilityAddTraits(.isHeader)
+                Text(pull.title).font(.ui(.title3).weight(.semibold)).lineLimit(2).accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 8)
                 if !pull.body.isEmpty {
                     Button("Description") { showingBody = true }
+                        .sizedButtons()
                         .popover(isPresented: $showingBody) {
                             DescriptionPopover(text: pull.body)
                         }
                 }
                 if let url = URL(string: pull.url) { Link("View on GitHub", destination: url) }
             }
-            .controlSize(.small)
-            HStack(spacing: 12) {
+            .controlSize(TextSize.control(.small))
+            let facts = TextSize.stacks ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 12))
+            facts {
                 Text("\(pull.author) wants to merge \(pull.branch) into \(pull.base)").lineLimit(1).truncationMode(.middle)
-                ForEach(pull.facts, id: \.self) { Label($0.text, systemImage: $0.symbol).fixedSize() }
+                HStack(spacing: 12) {
+                    ForEach(pull.facts, id: \.self) { Label($0.text, systemImage: $0.symbol).fixedSize() }
+                }
             }
-            .font(.callout)
+            .font(.ui(.callout))
             .foregroundStyle(.secondary)
             if let changes, changes.others > 0 {
                 Text("Also changes \(changes.others) file\(changes.others == 1 ? "" : "s") outside this design project. See \(changes.others == 1 ? "it" : "them") on GitHub.")
-                    .font(.callout)
+                    .font(.ui(.callout))
                     .foregroundStyle(.secondary)
             }
         }
@@ -435,7 +451,7 @@ private struct PullDetail: View {
     @ViewBuilder
     private var design: some View {
         if let failure {
-            ContentUnavailableView("Can’t show the changes", systemImage: "exclamationmark.triangle", description: Text(failure))
+            SizedUnavailableView("Can’t show the changes", systemImage: "exclamationmark.triangle", text: failure)
         } else if let fetched, let changes {
             if let first = changes.screens.first?.path ?? changes.files.first?.path {
                 CompareBrowser(model: model, path: first,
@@ -443,8 +459,8 @@ private struct PullDetail: View {
                                changes: changes, takesFocus: false)
                     .id(fetched.after)
             } else {
-                ContentUnavailableView("No design changes", systemImage: "equal.circle",
-                                       description: Text("This pull request doesn’t change anything in this design project."))
+                SizedUnavailableView("No design changes", systemImage: "equal.circle",
+                                     text: "This pull request doesn’t change anything in this design project.")
             }
         } else {
             ProgressView("Getting the changes…")
@@ -459,20 +475,24 @@ private struct PullDetail: View {
                     .lineLimit(1...4)
                     .textFieldStyle(.roundedBorder)
                     .accessibilityLabel("Review comment")
-                if busy { ProgressView().controlSize(.small).accessibilityLabel("Sending") }
-                Button("Comment") { review("comment") }
-                    .disabled(noComment)
-                if !pull.mine {
-                    Button("Request Changes") { review("requestChanges") }
-                        .disabled(noComment)
-                        .help("Ask for changes, with your comment")
-                    Button("Approve") { review("approve") }
-                        .help("Approve the changes shown, with your comment if you wrote one")
+                if busy { ProgressView().controlSize(TextSize.control(.small)).accessibilityLabel("Sending") }
+                if TextSize.scale >= 1.3, !pull.mine {
+                    // Beside three buttons there is no room left to write.
+                    Menu { reviewButtons } label: { Text("Review").font(.control()) }
+                        .fixedSize()
+                } else {
+                    reviewButtons.sizedButtons()
                 }
                 if let usual = methods.first {
-                    Menu("Merge…") {
-                        ForEach(methods, id: \.self) { method in Button("\(method.title)…") { confirmMerge = method } }
-                    } primaryAction: { confirmMerge = usual }
+                    let choices = ForEach(methods, id: \.self) { method in Button("\(method.title)…") { confirmMerge = method } }
+                    Group {
+                        // A menu that is also a button has a title of one size.
+                        if TextSize.scale > 1 {
+                            Menu { choices } label: { Text("Merge…").font(.ui()) }
+                        } else {
+                            Menu("Merge…") { choices } primaryAction: { confirmMerge = usual }
+                        }
+                    }
                     .fixedSize()
                     .accessibilityLabel("Merge")
                     .disabled(pull.draft || pull.conflicts == true)
@@ -481,6 +501,19 @@ private struct PullDetail: View {
             }
             // Only what has been shown can be reviewed.
             .disabled(busy || fetched == nil || changes == nil)
+        }
+    }
+
+    @ViewBuilder
+    private var reviewButtons: some View {
+        Button("Comment") { review("comment") }
+            .disabled(noComment)
+        if !pull.mine {
+            Button("Request Changes") { review("requestChanges") }
+                .disabled(noComment)
+                .help("Ask for changes, with your comment")
+            Button("Approve") { review("approve") }
+                .help("Approve the changes shown, with your comment if you wrote one")
         }
     }
 
