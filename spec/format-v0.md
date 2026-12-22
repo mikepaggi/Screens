@@ -765,8 +765,8 @@ Scope code: the warning `token-scope` (a token used in a field its scopes
 leave out, or a scope name no field has).
 Font code: the warning `font-missing` (a font that is neither in `assets/` nor
 installed on this computer, so the result depends on where the check runs).
-Text codes, all warnings: `text-clipped`, `text-overflow` and
-`text-broken-word`. See [Text that does not fit](#text-that-does-not-fit).
+Text codes, all warnings: `text-clipped`, `text-overflow`, `text-broken-word`
+and `screen-overflow`. See [Text that does not fit](#text-that-does-not-fit).
 Other codes: `layout`, `parse`, `format-version`, `file-name`, `duplicate-id`, `bad-id`,
 `missing-field`, `children`, `bad-value`, `bad-field`, `token`, `token-file`,
 `raw-value`, `unknown-component`, `unknown-prop`, `missing-prop`, `bad-prop`,
@@ -778,13 +778,21 @@ a screen, or lists one twice).
 
 | Code | Warns when |
 | --- | --- |
-| `text-clipped` | Letters are outside the screen, or outside a frame around them that clips |
+| `text-clipped` | Letters are past the top or a side of the screen, or outside a frame around them that clips |
 | `text-overflow` | The lines of the text are taller, or wider, than its own box |
 | `text-broken-word` | A word is split across lines because its box is too narrow for it |
+| `screen-overflow` | Text goes past the bottom of the screen. Given once for the screen, with the height that shows all of it |
 
 - They are checked in the base design, at every breakpoint and in every mode.
   One found in the base design is not repeated for a breakpoint, even if the
   sizes in its message differ there.
+- A long page needs a `height` that holds it, as there is no scrolling and
+  renders and exports end at the bottom edge. `screen-overflow` names the texts
+  the edge cuts through, or else the first one below it, which is also its
+  `node`. When it is found at several breakpoints and not in the base design,
+  only the narrowest is reported. A clipping frame that covers the screen and
+  ends with it counts as the screen. Any other clipping frame gives
+  `text-clipped` for each text.
 - One cause gives one warning, the one closest to the fix. When a broken word is
   all that makes a text too tall, only `text-broken-word` is given. When text
   is cut off only where it leaves its own box, only `text-overflow` is, and its

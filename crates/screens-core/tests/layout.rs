@@ -611,10 +611,12 @@ fn the_estimate_measurer_never_warns_about_text_that_does_not_fit() {
             text("wide", "Far too wide for its frame"),
             { "id": "word", "type": "text", "text": "Unbreakable", "width": 20, "height": 20 }
         ]
-    }]));
+    }, { "id": "below", "type": "text", "text": "Below", "y": 900 }]));
     let found = validate_screen(&p, "s");
     assert!(
-        !found.iter().any(|d| d.code.starts_with("text-")),
+        !found
+            .iter()
+            .any(|d| d.code.starts_with("text-") || d.code == "screen-overflow"),
         "{found:#?}"
     );
 }

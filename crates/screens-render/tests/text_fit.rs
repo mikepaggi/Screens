@@ -12,7 +12,7 @@ use serde_json::{Map, Value, json};
 const FONT: &[u8] = include_bytes!("fixtures/ScreensTest.ttf");
 
 /// The fit warnings of a project of one screen, 400 by 300 with the
-/// breakpoint `md` at 600, after merging `extra` into it.
+/// breakpoints `md` at 600 and `lg` at 1000, after merging `extra` into it.
 fn check(children: Value, extra: Value) -> Vec<Diagnostic> {
     let dir = tempfile::tempdir().unwrap();
     let write = |path: &str, bytes: &[u8]| {
@@ -28,7 +28,7 @@ fn check(children: Value, extra: Value) -> Vec<Diagnostic> {
     );
     write_json(
         "tokens/t.tokens.json",
-        &json!({ "breakpoint": { "$type": "dimension", "md": { "$value": { "value": 600, "unit": "px" } } } }),
+        &json!({ "breakpoint": { "$type": "dimension", "md": { "$value": { "value": 600, "unit": "px" } }, "lg": { "$value": { "value": 1000, "unit": "px" } } } }),
     );
     write_json(
         "components/tag.json",
@@ -58,7 +58,7 @@ fn check(children: Value, extra: Value) -> Vec<Diagnostic> {
         .filter(|d| d.severity == Severity::Error)
         .collect();
     assert!(errors.is_empty(), "{errors:#?}");
-    found.retain(|d| d.code.starts_with("text-"));
+    found.retain(|d| d.code.starts_with("text-") || d.code == "screen-overflow");
     found
 }
 
@@ -141,10 +141,9 @@ fn text_past_the_edge_of_the_screen_is_clipped() {
     let part = "part of the text is outside the screen, which cuts it off";
     assert_eq!(at(370.0, 0.0), [part]);
     assert_eq!(at(-10.0, 0.0), [part]);
-    assert_eq!(
-        at(0.0, 400.0),
-        ["the text is outside the screen, which cuts it off"]
-    );
+    let all = "the text is outside the screen, which cuts it off";
+    assert_eq!(at(400.0, 0.0), [all]);
+    assert_eq!(at(0.0, -20.0), [all]);
     // Only the space around the letters is outside, or less than a point.
     assert_eq!(at(361.5, 0.0), [""; 0]);
 }
@@ -283,4 +282,111 @@ fn breakpoints_report_only_what_the_base_does_not() {
         .map(|d| (d.node.as_deref().unwrap(), d.breakpoint.as_deref()))
         .collect();
     assert_eq!(d, [("both", None), ("tall", None), ("wide", Some("md"))]);
+}
+
+/// Ten texts 40 points apart, on a screen 300 tall: the last three are below.
+fn long_page() -> Vec<Value> {
+    (0..10)
+        .map(|i| text(&format!("t{i}"), "word", json!({ "y": i * 40 })))
+        .collect()
+}
+
+#[test]
+fn a_long_page_gets_one_warning() {
+    let mut page = long_page();
+    let d = check(json!(page), json!({}));
+    assert_eq!(d.len(), 1, "{d:#?}");
+    assert_eq!(d[0].code, "screen-overflow");
+    assert_eq!(d[0].severity, Severity::Warning);
+    assert_eq!(d[0].node.as_deref(), Some("t8"));
+    assert_eq!(
+        d[0].message,
+        "2 texts are cut off by the bottom of the screen at 300pt, starting with `t8`; to show all text, make the screen at least 370pt tall"
+    );
+    // Doing what it says solves it.
+    assert_eq!(check(json!(page), json!({ "height": 370 })), []);
+
+    // Texts with problems of their own are still reported, wherever they are.
+    let label = |id: &str| json!([text(id, "ten letter", json!({}))]);
+    for (id, y) in [("in", 10.0), ("low", 340.0)] {
+        let mut clip = frame(&format!("clip-{id}"), 60.0, 20.0, label(id));
+        clip["x"] = json!(100);
+        clip["y"] = json!(y);
+        page.push(clip);
+    }
+    page.push(text("side", "word", json!({ "x": 380, "y": 340 })));
+    page.push(text(
+        "word",
+        "tenletters",
+        json!({ "x": 200, "y": 340, "width": 60 }),
+    ));
+    page.push(text(
+        "lines",
+        "a\nb",
+        json!({ "x": 300, "y": 340, "height": 10 }),
+    ));
+    let found = found(json!(page));
+    let expected = [
+        ("text-clipped", "in"),
+        ("text-clipped", "low"),
+        ("text-clipped", "side"),
+        ("text-broken-word", "word"),
+        ("text-overflow", "lines"),
+        ("screen-overflow", "t8"),
+    ];
+    assert_eq!(found, expected.map(|(c, n)| (c.to_owned(), n.to_owned())));
+}
+
+#[test]
+fn text_the_bottom_edge_cuts_through_is_named() {
+    let mut page = long_page();
+    page.push(text("cut", "word", json!({ "y": 296 })));
+    let d = check(json!(page), json!({}));
+    assert_eq!(d.len(), 1, "{d:#?}");
+    assert_eq!(d[0].node.as_deref(), Some("cut"));
+    assert!(d[0].message.contains("3 texts are"), "{}", d[0].message);
+    assert!(
+        d[0].message.contains("cutting through `cut`;"),
+        "{}",
+        d[0].message
+    );
+    // Only the space under the letters is past the edge.
+    assert_eq!(found(json!([text("t", "word", json!({ "y": 291.5 }))])), []);
+}
+
+#[test]
+fn a_frame_that_fills_the_screen_counts_as_the_screen() {
+    let page = frame("page", 400.0, 300.0, json!(long_page()));
+    let d = check(json!([page]), json!({}));
+    assert_eq!(d.len(), 1, "{d:#?}");
+    assert_eq!(d[0].code, "screen-overflow");
+    assert!(
+        d[0].message
+            .ends_with("make the screen and `page` at least 370pt tall"),
+        "{}",
+        d[0].message
+    );
+    // A smaller frame clips as usual, and what it hides is not below the screen.
+    let part = frame("part", 400.0, 200.0, json!(long_page()));
+    let codes: Vec<_> = found(json!([part])).into_iter().map(|(c, _)| c).collect();
+    assert_eq!(codes, ["text-clipped"; 5]);
+}
+
+#[test]
+fn a_long_page_is_reported_at_one_breakpoint_at_most() {
+    let screen = |height: f64, md: f64, lg: f64| {
+        let extra = json!({ "height": height, "breakpoints": {
+            "lg": { "width": 1000, "height": lg },
+            "md": { "width": 600, "height": md, "overrides": { "t8": { "visible": false } } }
+        } });
+        let d = check(json!(long_page()), extra);
+        d.into_iter()
+            .map(|d| (d.code, d.breakpoint))
+            .collect::<Vec<_>>()
+    };
+    let one = |bp: Option<&str>| vec![("screen-overflow".to_owned(), bp.map(str::to_owned))];
+    assert_eq!(screen(300.0, 300.0, 300.0), one(None));
+    assert_eq!(screen(400.0, 300.0, 200.0), one(Some("md")));
+    assert_eq!(screen(400.0, 400.0, 200.0), one(Some("lg")));
+    assert_eq!(screen(400.0, 400.0, 400.0), []);
 }
