@@ -161,6 +161,8 @@ final class DocumentModel: ObservableObject {
     @Published private(set) var refusal: Refusal?
     var errorTitle = ""
     @Published private(set) var tokens: [TokenInfo] = []
+    /// The project's strings by id, with their words in the language shown.
+    @Published var strings: [String: StringInfo] = [:]
     @Published private(set) var fonts = FontsReply(fonts: [], installed: [])
     /// What each family asked about so far comes in.
     private var fontStyles: [String: FontStylesReply.Styles?] = [:]
@@ -403,6 +405,7 @@ final class DocumentModel: ObservableObject {
             reply = try core.call(request, as: ScreenReply.self)
             board = showAll ? (try core.call(boardRequest(request), as: BoardReply.self)).frames : []
             indexSources()
+            loadStrings()
             updateTokens()
             if let sel = selection, reply?.screen.node(sel) == nil { selection = nil }
             revision += 1
@@ -580,8 +583,15 @@ final class DocumentModel: ObservableObject {
     @discardableResult
     func set(_ field: String, _ value: Any?, on node: String) -> Bool {
         // The layer can be gone when a field commits late.
-        guard let core, sources[node] != nil,
+        guard sources[node] != nil,
               let request = command("set", ["node": node, "field": field, "value": value ?? NSNull()]) else { return false }
+        return apply(request, field, on: node)
+    }
+
+    /// Runs an edit to what a layer's field shows. False when it was refused,
+    /// which the inspector then says.
+    func apply(_ request: [String: Any], _ field: String, on node: String) -> Bool {
+        guard let core else { return false }
         do {
             try core.call(request)
             refusal = nil
@@ -613,7 +623,7 @@ final class DocumentModel: ObservableObject {
         preview(["edits": edits], "d", on: node)
     }
 
-    private func preview(_ change: [String: Any], _ field: String, on node: String) {
+    func preview(_ change: [String: Any], _ field: String, on node: String) {
         guard let core, sources[node] != nil,
               let request = command("preview", change.merging(["node": node]) { $1 }),
               let shown = try? core.call(request, as: ScreenReply.self) else { return }

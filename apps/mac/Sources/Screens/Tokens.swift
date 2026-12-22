@@ -251,7 +251,10 @@ struct TokenPicker: View {
             }
             if isRaw, let promote, type == "color" || type == "dimension" {
                 Divider()
-                PromoteTokenField(title: title, suggested: suggestedToken, promote: promote) {
+                NewNameField(title: title, kind: "token", prompt: "color.brand.primary",
+                             hint: "Dot-separated, such as color.brand.primary",
+                             help: "Add this value to the design system and use the token here",
+                             suggested: suggestedToken, create: promote) {
                     open = false
                     previewing = false
                 }

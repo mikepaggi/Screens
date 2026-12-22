@@ -925,7 +925,7 @@ fn agents_can_extract_and_translate_strings() {
     let left = ok("screens_strings", todo.clone())["strings"].clone();
     assert_eq!(
         left[0],
-        json!({ "id": "sign_in", "text": "Sign in", "todo": "untranslated" })
+        json!({ "id": "sign_in", "text": "Sign in", "todo": "untranslated", "uses": 1 })
     );
     let german = json!({ "welcome": "Willkommen zurück", "sign_in": "Anmelden" });
     ok(
