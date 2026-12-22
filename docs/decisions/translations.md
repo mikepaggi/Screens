@@ -3,9 +3,10 @@
 Status: accepted, 2026-12-22. For
 [issue 39](https://github.com/mikepaggi/Screens/issues/39), and the export per
 locale left in [issue 38](https://github.com/mikepaggi/Screens/issues/38).
-Built so far: string files and references, and showing other languages in the
-CLI, exports, agent tools and Mac app, right to left too, and tools for agents to write strings (pull requests 2, 3, 4, 5
-and the picker in 6 below). The overlay in 6 waits for the checks in 1.
+Built so far: string files and references, and showing other languages in the CLI,
+exports, agent tools and Mac app, right to left too, tools for agents to write
+strings, and editing them in the app (pull requests 2, 3, 4, 5, 7 and the picker in
+6 below). The overlay in 6 waits for the checks in 1.
 
 ## Decision
 

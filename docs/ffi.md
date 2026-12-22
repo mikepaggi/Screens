@@ -54,7 +54,7 @@ commands are in
 | `create_component` | yes | Turn a layer into a component and an instance, as one undo step over both files |
 | `set_canvas_background` | yes | Set or clear (`null`) the project's canvas color for `appearance` `light` or `dark` in `screens.json`; not an undo step |
 | `promote_to_token` | yes | Turn a layer's raw color or size (`field`) into a new token (`token`) and point the field at it, as one undo step over the screen and the token file; replies with `file` and `reference` |
-| `strings` | | Every string, with its translation in `locale` and a `todo` (`untranslated` or `stale`); with `todo: true`, only those |
+| `strings` | | Every string, with its translation in `locale` and a `todo` (`untranslated` or `stale`), the wider language it is `from` if any, and `uses`, how many places refer to it; with `todo: true`, only those. `preview` takes `strings` and `stringsLocale` in place of a field, to show words before `set_strings` saves them |
 | `set_strings` | yes | Set `strings`, an object of texts by id, in `locale` or the source language, and `descriptions`; null removes one. Checked against the whole project, and one undo step over every string file |
 | `extract_strings` | yes | Turn plain text into strings: `strings` is a list of `{node, field, id}` on a `screen` |
 | `promote` | yes | Make the exploration `screen` the production version. It replaces the screen it explores, or with `asNew` becomes one of its own. Refused while it has any error as a production screen, also with `force`. With `check` it writes nothing and replies `screen` (the id it would have), `replaces`, `ready` and `diagnostics` |
@@ -150,6 +150,22 @@ note is dismissed.
 credentials, hooks and signing apply) and limits everything to the project
 folder, which can be a subfolder of a bigger repo. Paths in and out are
 relative to the project folder.
+
+Commands that use the network (`git_fetch`, `git_push` and the `pr_` ones) have
+no time limit, so a slow fetch or a sign-in window can take as long as it needs.
+They end early in two cases:
+
+- The remote is silent for two minutes. The reply is an error that says so.
+  Your own `http.lowSpeedLimit`, `http.lowSpeedTime`, `core.sshCommand` or the
+  matching `GIT_` variables are used instead when set. A push over https and
+  `gh` have no such limit.
+- The app quits. Git is asked to stop and removes its locks. Commands that work
+  on this computer only, such as a commit or a merge, are left to finish. If the
+  app crashes or is forced to quit, a running command goes on until it is done.
+
+Every command starts with no signals blocked, whichever thread it is called
+from. macOS blocks them on background threads, and git can't stop its own
+helpers then: a fetch that failed never ended.
 
 `core::review` shows how a screen looked at the last commit. It writes that
 commit's project files to a temporary folder, through an index of its own, and
