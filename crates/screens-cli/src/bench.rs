@@ -98,7 +98,7 @@ fn time<T>(f: impl FnOnce() -> Result<T>) -> Result<(T, f64)> {
 
 /// Runs each stage `iterations` times over the project at `dir`.
 pub fn run(dir: &Path, screens: usize, layers: usize, iterations: usize) -> Result<Results> {
-    let mut renderer = SkiaRasterRenderer::new();
+    let mut renderer = SkiaRasterRenderer::for_project(dir);
     let (mut load, mut layout, mut validate, mut render) = (vec![], vec![], vec![], vec![]);
     for _ in 0..iterations.max(1) {
         let (project, ms) = time(|| Ok(Project::open(dir)?))?;

@@ -17,7 +17,7 @@ final class CanvasTextEditor: NSTextView, NSTextViewDelegate {
     /// sideways instead of wrapping, so no character hides on a second line.
     let wraps: Bool
 
-    init(nodeID: String, text: String, name: String, style: TextInfo?, zoom: CGFloat) {
+    init(nodeID: String, text: String, name: String, style: TextInfo?, fontFiles: [URL], zoom: CGFloat) {
         self.nodeID = nodeID
         original = text
         wraps = style?.wrap ?? false
@@ -35,7 +35,7 @@ final class CanvasTextEditor: NSTextView, NSTextViewDelegate {
         // Match the canvas's font, size, weight, line height and alignment so
         // the caret and selection land on the glyphs the canvas draws.
         let size = CGFloat(style?.fontSize ?? 16) * zoom
-        let editorFont = Self.font(family: style?.fontFamily, weight: style?.fontWeight, size: size)
+        let editorFont = Self.font(family: style?.fontFamily, weight: style?.fontWeight, size: size, files: fontFiles)
         font = editorFont
         let paragraph = NSMutableParagraphStyle()
         paragraph.alignment = switch style?.align ?? "start" {
@@ -75,9 +75,10 @@ final class CanvasTextEditor: NSTextView, NSTextViewDelegate {
         selectAll(nil)
     }
 
-    /// The installed family when there is one, else the system font, at the
-    /// CSS weight (100–900) the layer uses.
-    static func font(family: String?, weight: Double?, size: CGFloat) -> NSFont {
+    /// The project's own font (`files`) when it has the family, else the
+    /// installed one, else the system font, at the CSS weight (100–900) the
+    /// layer uses.
+    static func font(family: String?, weight: Double?, size: CGFloat, files: [URL] = []) -> NSFont {
         let cssWeight = weight ?? 400
         let nsWeight: NSFont.Weight = switch cssWeight {
         case ..<150: .ultraLight
@@ -90,6 +91,7 @@ final class CanvasTextEditor: NSTextView, NSTextViewDelegate {
         case ..<850: .heavy
         default: .black
         }
+        if let family, let font = projectFont(family: family, weight: nsWeight, size: size, files: files) { return font }
         if let family, NSFontManager.shared.availableFontFamilies.contains(family) {
             let descriptor = NSFontDescriptor(fontAttributes: [
                 .family: family,
@@ -98,6 +100,22 @@ final class CanvasTextEditor: NSTextView, NSTextViewDelegate {
             if let font = NSFont(descriptor: descriptor, size: size) { return font }
         }
         return .systemFont(ofSize: size, weight: nsWeight)
+    }
+
+    /// The upright font in `files` closest to a weight. The files are read
+    /// without registering them, so one project's fonts never show up in
+    /// another project's window.
+    private static func projectFont(family: String, weight: NSFont.Weight, size: CGFloat, files: [URL]) -> NSFont? {
+        func distance(_ font: NSFontDescriptor) -> CGFloat {
+            let traits = font.object(forKey: .traits) as? [NSFontDescriptor.TraitKey: Any]
+            let own = (traits?[.weight] as? NSNumber).map { CGFloat($0.doubleValue) } ?? 0
+            return abs(own - weight.rawValue) + (font.symbolicTraits.contains(.italic) ? 10 : 0)
+        }
+        let closest = files
+            .flatMap { CTFontManagerCreateFontDescriptorsFromURL($0 as CFURL) as? [NSFontDescriptor] ?? [] }
+            .filter { ($0.object(forKey: .family) as? String)?.caseInsensitiveCompare(family) == .orderedSame }
+            .min { distance($0) < distance($1) }
+        return closest.flatMap { NSFont(descriptor: $0, size: size) }
     }
 
     /// Width the text needs on one line, plus room for the caret.

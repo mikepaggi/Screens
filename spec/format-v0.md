@@ -37,6 +37,19 @@ JSON Schemas: [`schema/manifest.schema.json`](schema/manifest.schema.json),
 [`schema/component.schema.json`](schema/component.schema.json)
 (regenerate with `screens schema <kind>`).
 
+### Fonts
+
+Font files (`.ttf`, `.otf`, `.ttc`, `.otc`) anywhere in `assets/` are used for
+text in their family, before fonts installed on the computer, so the project
+measures and draws the same everywhere. Nothing has to list them: a `fontFamily`
+names the family, such as `"Inter"`. In a variable font, `fontWeight` sets the
+weight axis. Only add fonts whose license lets you share them.
+
+Text in a family that is neither in `assets/` nor installed is shown in another
+font, and `font-missing` warns about it. Generic names such as `sans-serif` and
+`system-ui` ask for whatever the computer has, so they get no warning. SVG
+export names the family and does not embed the font.
+
 ## Manifest: `screens.json`
 
 | Field | Type | Meaning |
@@ -748,6 +761,8 @@ a warning when it has a modifier that is not in `resolutionOrder`),
 warnings `mode-missing`, `mode-scope` and `token-unlisted`.
 Scope code: the warning `token-scope` (a token used in a field its scopes
 leave out, or a scope name no field has).
+Font code: the warning `font-missing` (a font that is neither in `assets/` nor
+installed on this computer, so the result depends on where the check runs).
 Other codes: `layout`, `parse`, `format-version`, `file-name`, `duplicate-id`, `bad-id`,
 `missing-field`, `children`, `bad-value`, `bad-field`, `token`, `token-file`,
 `raw-value`, `unknown-component`, `unknown-prop`, `missing-prop`, `bad-prop`,

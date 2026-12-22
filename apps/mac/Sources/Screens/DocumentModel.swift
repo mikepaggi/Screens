@@ -504,6 +504,13 @@ final class DocumentModel: ObservableObject {
         reload()
     }
 
+    /// The project's own files for a font family; empty when it has none.
+    func fontFiles(for family: String?) -> [URL] {
+        guard let core, let family, let reply = try? core.call(["cmd": "fonts"], as: FontsReply.self) else { return [] }
+        let own = reply.fonts.first { $0.family.caseInsensitiveCompare(family) == .orderedSame }
+        return (own?.files ?? []).map { URL(fileURLWithPath: $0) }
+    }
+
     // MARK: Editing
 
     func select(at point: CGPoint, slack: Double) {

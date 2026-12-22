@@ -12,7 +12,7 @@ use crate::project::Project;
 use crate::resolve::{
     EstimateMeasurer, ResolvedNode, ResolvedScreen, TextMeasurer, resolve_screen_in,
 };
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 
 /// Validates with estimated text metrics. Pass a renderer's measurer to
 /// [`validate_project_with`] for exact layout.
@@ -200,6 +200,7 @@ fn check_layout(
         let (resolved, mut found) =
             resolve_screen_in(project, screen_id, breakpoint, preview, measurer).ok()?;
         found.extend(a11y::check_screen_in(project, &resolved));
+        found.extend(check_fonts(project, &resolved, measurer));
         Some((resolved, found))
     };
     let (screen, mut found) = check(&Modes::new())?;
@@ -240,6 +241,51 @@ fn check_layout(
         }
     }
     Some(found)
+}
+
+/// CSS names for whatever font of a kind a computer has. Using one is asking
+/// for text to differ from one computer to another.
+const GENERIC_FONTS: [&str; 10] = [
+    "serif",
+    "sans-serif",
+    "monospace",
+    "cursive",
+    "fantasy",
+    "system-ui",
+    "ui-serif",
+    "ui-sans-serif",
+    "ui-monospace",
+    "ui-rounded",
+];
+
+/// Warns once for each font a screen uses that can't be found: its text is
+/// measured and drawn in another one, so the layout differs from what people
+/// who have the font see.
+fn check_fonts(
+    project: &Project,
+    screen: &ResolvedScreen,
+    measurer: &dyn TextMeasurer,
+) -> Vec<Diagnostic> {
+    let file = project.screen(&screen.id).map(|s| s.path.as_str());
+    let families: BTreeSet<&str> = screen
+        .walk()
+        .into_iter()
+        .filter_map(|(n, _)| n.text.as_ref())
+        .map(|t| t.font_family.as_str())
+        .collect();
+    families
+        .into_iter()
+        .filter(|f| !GENERIC_FONTS.contains(f) && !measurer.has_font(f))
+        .map(|f| {
+            Diagnostic::warning(
+                "font-missing",
+                format!(
+                    "the font `{f}` is not in the project's `assets/` folder or installed on this computer, so its text is shown in another font"
+                ),
+            )
+            .in_file(file.unwrap_or_default())
+        })
+        .collect()
 }
 
 /// Adds the modes that the frames around a layer set, when they are not the

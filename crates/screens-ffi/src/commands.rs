@@ -83,6 +83,7 @@ const PREVIEW_KEEPS: &[&str] = &[
     "export_svg",
     "project",
     "screen",
+    "fonts",
     "validate",
     "a11y",
     "hit",
@@ -287,9 +288,10 @@ impl Session {
         let project = Project::open(path).map_err(|e| e.to_string())?;
         let fingerprint = fingerprint(&project.root);
         let known = snapshot(&project.root);
+        let fonts = SkiaRasterRenderer::for_project(&project.root);
         Ok(Session {
             project,
-            fonts: SkiaRasterRenderer::new(),
+            fonts,
             fingerprint,
             known,
             rejected: Vec::new(),
@@ -591,6 +593,7 @@ impl Session {
     fn synced(&mut self) {
         self.fingerprint = fingerprint(&self.project.root);
         self.known = snapshot(&self.project.root);
+        self.fonts.refresh_fonts(&self.project.root);
     }
 
     /// Picks up files changed outside the app (an agent over MCP, the CLI,
@@ -600,6 +603,13 @@ impl Session {
     /// person has not seen yet; see [`Outside`].
     fn absorb_outside_changes(&mut self) -> Result<(), String> {
         let now = fingerprint(&self.project.root);
+        // Fonts change how the design looks, like the tokens do, but they are
+        // not design files, so there is no undo step for them.
+        let new_fonts = self.fonts.refresh_fonts(&self.project.root);
+        if new_fonts {
+            self.unreported.get_or_insert(Json::Null);
+            self.reviewed = None;
+        }
         if now == self.fingerprint {
             return Ok(());
         }
@@ -1112,6 +1122,8 @@ impl Session {
                 Ok(reply)
             }
             "end_preview" => Ok(json!({})),
+            // The font families in the project's `assets/`, and their files.
+            "fonts" => Ok(json!({ "fonts": self.fonts.project_fonts().collect::<Vec<_>>() })),
             "validate" => {
                 Ok(json!({ "diagnostics": validate_project_with(self.shown(), &self.fonts) }))
             }
