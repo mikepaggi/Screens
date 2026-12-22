@@ -151,6 +151,48 @@ fn export_writes_screenshots_inside_the_project() {
 }
 
 #[test]
+fn export_takes_modes() {
+    let (_tmp, dir) = starter();
+    let mut s = Server::open(&dir).unwrap();
+    let mut export = |args: Json| {
+        let mut all = json!({ "screens": ["settings"], "breakpoints": false, "scale": 1 });
+        let more = args.as_object().unwrap().clone();
+        all.as_object_mut().unwrap().extend(more);
+        call(&mut s, "screens_export", all)
+    };
+    let shown = |r: &Json| -> Vec<(String, Json)> {
+        assert_eq!(r["isError"], false, "{r}");
+        let images = r["structuredContent"]["images"].as_array().unwrap();
+        let one = |i: &Json| (i["image"].as_str().unwrap().to_owned(), i["modes"].clone());
+        images.iter().map(one).collect()
+    };
+    let modes = |color: &str, density: &str| json!({ "color-mode": color, "density": density });
+    let r = export(json!({ "modes": { "color-mode": "dark" } }));
+    assert_eq!(
+        shown(&r),
+        [("settings.dark.png".into(), modes("dark", "comfortable"))]
+    );
+    let r = export(json!({ "allModes": true }));
+    assert_eq!(
+        shown(&r),
+        [
+            ("settings.png".into(), modes("light", "comfortable")),
+            ("settings.dark.png".into(), modes("dark", "comfortable")),
+            ("settings.compact.png".into(), modes("light", "compact")),
+        ]
+    );
+    assert!(dir.join("screenshots/settings.compact.png").is_file());
+    for bad in [
+        json!({ "theme": "dark" }),
+        json!({ "color-mode": "dim" }),
+        json!("dark"),
+    ] {
+        let r = export(json!({ "modes": bad }));
+        assert_eq!(r["isError"], true, "{r}");
+    }
+}
+
+#[test]
 fn edits_are_saved_and_bad_edits_rolled_back() {
     let (_tmp, dir) = starter();
     let mut s = Server::open(&dir).unwrap();
