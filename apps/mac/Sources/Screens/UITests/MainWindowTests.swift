@@ -56,7 +56,11 @@ extension UITests {
         check("the canvas has a name", focused?.name ?? "", is: "Canvas, Home")
         var visited: [String] = []
         for _ in 0..<30 {
+            let before = model.selection
             await press(.tab)
+            // A busy Mac can take longer than the pause after a key. One that
+            // really stays put shows up below, as the same layer twice.
+            for _ in 0..<20 where mainWindow?.firstResponder === canvas && model.selection == before { await pause(50) }
             guard mainWindow?.firstResponder === canvas, let layer = model.selection else { break }
             visited.append(layer)
         }
@@ -227,11 +231,21 @@ extension UITests {
             }, hide: { self.model.outside.dismiss() }),
             Place(name: "settings", show: {
                 await self.press(.text(","), .command)
-                await self.pause(500)
+                await self.wait("Settings") { self.settings?.isKeyWindow == true && self.window?.first("Button", "Appearance") != nil }
                 self.window?.first("Button", "Appearance")?.press()
-            }, hide: { await closed { NSApp.keyWindow?.close() } }),
+            }, hide: {
+                // By name: the key window can be another one for a moment, and
+                // Settings left open would get the keys meant for the canvas.
+                self.settings?.close()
+                await self.wait("Settings to close") { self.settings == nil }
+                self.mainWindow?.makeKeyAndOrderFront(nil)
+                await self.wait("the main window") { self.mainWindow?.isKeyWindow == true }
+                await self.pause(300)
+            }),
         ]
     }
+
+    private var settings: NSWindow? { NSApp.windows.first { $0.isVisible && $0.styleMask.contains(.titled) && $0 !== mainWindow && $0.sheetParent == nil } }
 
     private func compare() async {
         model.comparing = CompareTarget(path: "screens/home.json")
