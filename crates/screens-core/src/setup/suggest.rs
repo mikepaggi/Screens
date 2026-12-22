@@ -1,0 +1,295 @@
+//! Turns what a scan found into a setup to confirm.
+
+use super::detect::parent;
+use super::{
+    BreakpointWidth, Content, Found, FoundApp, FoundTokens, Platform, Setup, SetupError,
+    TokenSource, in_the_way,
+};
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+
+/// What a person already decided, which the rest of a suggestion follows. The
+/// default leaves everything to the suggestion: one project for all apps found.
+/// For a project per app or per platform, ask once for each.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase", default, deny_unknown_fields)]
+pub struct Choices {
+    /// The apps the project is for, by their `file`. Empty means all of them.
+    pub apps: Vec<String>,
+    /// The platforms to design for, the first one first. Empty means those of
+    /// the apps.
+    pub platforms: Vec<Platform>,
+}
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct Suggestion {
+    pub setup: Setup,
+    /// False when the scan found no app and no tokens to go by, so the values
+    /// are only defaults.
+    pub recognized: bool,
+    /// Why the setup has the values it has.
+    pub reasons: Vec<Reason>,
+    /// What [`super::create`] would refuse to replace in the setup's folder.
+    pub in_the_way: Vec<String>,
+    /// What `codeRoot` would be if it is wanted: the scanned folder, relative
+    /// to the project. The setup leaves it out.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub code_root: Option<String>,
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Reason {
+    /// The setup's field, as in JSON.
+    pub field: &'static str,
+    pub message: String,
+    /// The files it comes from, relative to the scanned folder.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<String>,
+}
+
+/// Suggests a setup for a project in `folder`. Writes nothing.
+pub fn suggest(found: &Found, folder: &Path, choices: &Choices) -> Result<Suggestion, SetupError> {
+    let folder = crate::modes::tidy(&std::path::absolute(folder).map_err(SetupError::at(folder))?);
+    if let Some(unknown) = choices
+        .apps
+        .iter()
+        .find(|file| !found.apps.iter().any(|a| a.file == **file))
+    {
+        return Err(SetupError::invalid(
+            "apps",
+            format!("no app was found in `{unknown}`"),
+        ));
+    }
+    // A library's platforms count only when there is no app to go by.
+    let has_app = found.apps.iter().any(|a| !a.library);
+    let apps: Vec<&FoundApp> = found
+        .apps
+        .iter()
+        .filter(|a| match choices.apps.is_empty() {
+            true => !(has_app && a.library),
+            false => choices.apps.contains(&a.file),
+        })
+        .collect();
+
+    let mut reasons = Vec::new();
+    let mut because = |field, message: String, files: Vec<String>| {
+        reasons.push(Reason {
+            field,
+            message,
+            files,
+        });
+    };
+
+    let folder_name = found.root.file_name().map(|n| n.to_string_lossy());
+    let name = match apps.as_slice() {
+        [app] if app.name.is_some() => {
+            because("name", "The app's name".into(), vec![app.file.clone()]);
+            app.name.clone().unwrap_or_default()
+        }
+        _ => {
+            because("name", "The name of the scanned folder".into(), Vec::new());
+            folder_name.map_or_else(|| "Untitled".to_owned(), |n| n.into_owned())
+        }
+    };
+
+    let platforms = if choices.platforms.is_empty() {
+        let mut all: Vec<Platform> = apps.iter().flat_map(|a| a.platforms.clone()).collect();
+        all.sort();
+        all.dedup();
+        all
+    } else {
+        let mut unique = Vec::new();
+        for p in &choices.platforms {
+            if !unique.contains(p) {
+                unique.push(*p);
+            }
+        }
+        unique
+    };
+    if !choices.platforms.is_empty() {
+        because("platforms", "Chosen".into(), Vec::new());
+    } else if apps.is_empty() {
+        because(
+            "platforms",
+            "No app setup recognizes was found, so these are general defaults".into(),
+            Vec::new(),
+        );
+    }
+    if choices.platforms.is_empty() {
+        for app in &apps {
+            let labels: Vec<&str> = app.platforms.iter().map(|p| p.label()).collect();
+            let message = match labels.is_empty() {
+                true => format!("{}, which doesn't say its platforms", app.made_with),
+                false => format!("{}: {}", app.made_with, labels.join(", ")),
+            };
+            because("platforms", message, vec![app.file.clone()]);
+        }
+    }
+
+    // With nothing to go by, a phone-sized screen that also works on the web.
+    let first = platforms.first().copied().unwrap_or(Platform::Web);
+    let screen = first.profile().screen;
+    let min_touch_target = platforms
+        .iter()
+        .map(|p| p.profile().touch_target)
+        .reduce(f64::max)
+        .unwrap_or(first.profile().touch_target);
+    if !platforms.is_empty() {
+        because(
+            "screen",
+            format!("{} is designed first", first.label()),
+            Vec::new(),
+        );
+        because(
+            "minTouchTarget",
+            "The largest that the platforms recommend".into(),
+            Vec::new(),
+        );
+    }
+
+    let imported = tokens_for(found, &apps);
+    let files = |tokens: &[&FoundTokens]| tokens.iter().map(|t| t.file.clone()).collect();
+    let mut breakpoints: Vec<BreakpointWidth> = imported
+        .iter()
+        .flat_map(|t| t.breakpoints.clone())
+        .collect();
+    if breakpoints.is_empty() {
+        let used = match platforms.is_empty() {
+            true => vec![first],
+            false => platforms.clone(),
+        };
+        for (name, min_width) in used.iter().flat_map(|p| p.profile().breakpoints) {
+            if *min_width > screen.width && !breakpoints.iter().any(|b| b.name == *name) {
+                breakpoints.push(BreakpointWidth {
+                    name: (*name).to_owned(),
+                    min_width: *min_width,
+                });
+            }
+        }
+        let message = match breakpoints.is_empty() {
+            true => "No wider layout is needed, so the format's defaults stay",
+            false => "Where layouts for the wider screens start",
+        };
+        because("breakpoints", message.into(), Vec::new());
+    } else {
+        because(
+            "breakpoints",
+            "Already among the tokens".into(),
+            files(&imported),
+        );
+    }
+    breakpoints.sort_by(|a, b| a.min_width.total_cmp(&b.min_width));
+
+    let (tokens, content) = if imported.is_empty() {
+        because(
+            "tokens",
+            "No tokens to import were found".into(),
+            Vec::new(),
+        );
+        (TokenSource::Starter, Content::Starter)
+    } else {
+        let count: usize = imported.iter().map(|t| t.count).sum();
+        because(
+            "tokens",
+            format!("{count} tokens can be imported"),
+            files(&imported),
+        );
+        because(
+            "content",
+            "The starter screens need the starter tokens".into(),
+            Vec::new(),
+        );
+        let files = imported.iter().map(|t| found.root.join(&t.file)).collect();
+        (TokenSource::Import { files }, Content::Blank)
+    };
+    if !found.projects.is_empty() {
+        because(
+            "folder",
+            "There is already a Screens project here, which could be opened instead".into(),
+            found
+                .projects
+                .iter()
+                .map(|p| match p.as_str() {
+                    "" => crate::project::MANIFEST_FILE.to_owned(),
+                    p => format!("{p}/{}", crate::project::MANIFEST_FILE),
+                })
+                .collect(),
+        );
+    }
+
+    Ok(Suggestion {
+        recognized: !apps.is_empty() || !imported.is_empty(),
+        reasons,
+        in_the_way: in_the_way(&folder),
+        code_root: code_root(&found.root, &folder),
+        setup: Setup {
+            name,
+            folder,
+            platforms,
+            screen,
+            breakpoints,
+            min_touch_target,
+            tokens,
+            content,
+            code_root: None,
+        },
+    })
+}
+
+/// The token files to import: the best one, and those beside it that add to it.
+/// A file that defines the same tokens again is another theme or a copy, which
+/// would replace the first one's values.
+fn tokens_for<'a>(found: &'a Found, apps: &[&FoundApp]) -> Vec<&'a FoundTokens> {
+    let inside = |folder: &str, file: &str| {
+        folder.is_empty()
+            || file
+                .strip_prefix(folder)
+                .is_some_and(|rest| rest.starts_with('/'))
+    };
+    // The app a file belongs to is the one with the deepest folder around it.
+    let owner = |file: &str| {
+        found
+            .apps
+            .iter()
+            .filter(|a| inside(&a.folder, file))
+            .map(|a| a.folder.as_str())
+            .max_by_key(|folder| folder.len())
+    };
+    let selected = |folder: &str| apps.iter().any(|a| a.folder == folder);
+    // Another app's tokens are its own. A library's are there to be shared.
+    let mut usable: Vec<&FoundTokens> = found
+        .tokens
+        .iter()
+        .filter(|t| {
+            owner(&t.file).is_none_or(|folder| {
+                selected(folder) || found.apps.iter().all(|a| a.folder != folder || a.library)
+            })
+        })
+        .collect();
+    usable.sort_by_key(|t| {
+        let own = owner(&t.file).is_some_and(selected);
+        (t.kind, !own, std::cmp::Reverse(t.count))
+    });
+    let Some(best) = usable.first().copied() else {
+        return Vec::new();
+    };
+    let mut chosen = vec![best];
+    for t in usable {
+        if t.kind == best.kind
+            && parent(&t.file) == parent(&best.file)
+            && chosen.iter().all(|c| c.paths.is_disjoint(&t.paths))
+        {
+            chosen.push(t);
+        }
+    }
+    chosen
+}
+
+/// `..` for each folder between the project and the scanned folder around it.
+fn code_root(root: &Path, folder: &Path) -> Option<String> {
+    let depth = folder.strip_prefix(root).ok()?.components().count();
+    let up: PathBuf = std::iter::repeat_n("..", depth).collect();
+    (depth > 0).then(|| up.to_string_lossy().replace('\\', "/"))
+}

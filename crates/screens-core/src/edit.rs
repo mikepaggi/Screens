@@ -746,32 +746,43 @@ pub fn screen_from_template(
         width.unwrap_or(screen.width),
         height.unwrap_or(screen.height),
     );
-    for (size, from, to) in [(true, screen.width, w), (false, screen.height, h)] {
-        if !to.is_finite() || to <= 0.0 {
+    for (field, v) in [("width", w), ("height", h)] {
+        if !v.is_finite() || v <= 0.0 {
             return Err(EditError::Invalid {
-                field: if size { "width" } else { "height" }.into(),
+                field: field.into(),
                 reason: "must be a positive number".into(),
             });
         }
-        for n in &mut screen.children {
-            let v = if size { &mut n.width } else { &mut n.height };
-            if matches!(v, Some(crate::model::NumValue::Num(x)) if *x == from) {
-                *v = Some(crate::model::NumValue::Num(to));
-            }
-        }
     }
+    resize_screen(&mut screen, w, h);
     screen.id = id.to_owned();
     screen.name = name.to_owned();
     screen.description = None;
     screen.code = None;
-    screen.width = w;
-    screen.height = h;
     // The new screen keeps no breakpoint frames sized for the template.
     for bp in screen.breakpoints.values_mut() {
         bp.width = None;
         bp.height = None;
     }
     Ok(screen)
+}
+
+/// Changes the size of a screen's base design, and of the layers that fill its
+/// full width or height with it.
+pub(crate) fn resize_screen(screen: &mut Screen, width: f64, height: f64) {
+    use crate::model::NumValue::Num;
+    for n in &mut screen.children {
+        for (v, from, to) in [
+            (&mut n.width, screen.width, width),
+            (&mut n.height, screen.height, height),
+        ] {
+            if matches!(v, Some(Num(x)) if *x == from) {
+                *v = Some(Num(to));
+            }
+        }
+    }
+    screen.width = width;
+    screen.height = height;
 }
 
 pub fn write_screen(project: &mut Project, screen: Screen) -> Result<(), EditError> {

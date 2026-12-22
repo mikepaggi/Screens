@@ -36,29 +36,14 @@ pub fn import_tokens(src: &Path, project_root: &Path) -> Result<ImportReport, Im
         .file_name()
         .and_then(|n| n.to_str())
         .unwrap_or("imported");
-    let stem = name
-        .trim_end_matches(".json")
-        .trim_end_matches(".tokens")
-        .trim_end_matches(".css");
-    let (doc, skipped) = if name.ends_with(".css") {
-        let (mut doc, skipped) = css_to_dtcg(&text);
-        if text.contains("@theme") {
-            tailwind_scopes(&mut doc);
-        }
-        (doc, skipped)
-    } else {
-        let mut doc: Json = serde_json::from_str(&text)
-            .map_err(|e| ImportError::Invalid(format!("{name}: {e}")))?;
-        figma_scopes(&mut doc);
-        (doc, Vec::new())
-    };
+    let (doc, skipped) = convert(name, &text)?;
     let mut set = TokenSet::default();
     let count = set
         .add_document(&doc, src)
         .map_err(|e| ImportError::Invalid(e.to_string()))?;
     let dir = project_root.join("tokens");
     std::fs::create_dir_all(&dir)?;
-    let written = dir.join(format!("{stem}.tokens.json"));
+    let written = dir.join(format!("{}.tokens.json", stem(name)));
     std::fs::write(&written, to_canonical_json(&doc))?;
     let listed_in = list_in_resolver(project_root, &written)?;
     Ok(ImportReport {
@@ -67,6 +52,29 @@ pub fn import_tokens(src: &Path, project_root: &Path) -> Result<ImportReport, Im
         skipped,
         listed_in,
     })
+}
+
+/// The name an imported file's tokens are saved under, without its extension.
+pub(crate) fn stem(name: &str) -> &str {
+    name.trim_end_matches(".json")
+        .trim_end_matches(".tokens")
+        .trim_end_matches(".css")
+}
+
+/// The tokens in a file's text as a DTCG document, and the declarations that
+/// could not be converted. `name` tells CSS from DTCG JSON.
+pub(crate) fn convert(name: &str, text: &str) -> Result<(Json, Vec<String>), ImportError> {
+    if name.ends_with(".css") {
+        let (mut doc, skipped) = css_to_dtcg(text);
+        if text.contains("@theme") {
+            tailwind_scopes(&mut doc);
+        }
+        return Ok((doc, skipped));
+    }
+    let mut doc: Json =
+        serde_json::from_str(text).map_err(|e| ImportError::Invalid(format!("{name}: {e}")))?;
+    figma_scopes(&mut doc);
+    Ok((doc, Vec::new()))
 }
 
 /// With token collections, only files the resolver names load. Adds `file` to
@@ -300,7 +308,7 @@ fn insert_path(root: &mut Map<String, Json>, path: &[&str], token: Json) -> Resu
     Ok(())
 }
 
-fn strip_css_comments(s: &str) -> String {
+pub(crate) fn strip_css_comments(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut rest = s;
     while let Some(start) = rest.find("/*") {

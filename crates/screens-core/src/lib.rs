@@ -20,6 +20,7 @@ pub mod path;
 pub mod project;
 pub mod resolve;
 pub mod review;
+pub mod setup;
 pub mod svg;
 pub mod tokens;
 pub mod validate;
