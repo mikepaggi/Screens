@@ -1,3 +1,4 @@
+# The Mac app is built in mac.yml, not here: GitHub is short of Mac runners.
 name: CI
 
 on:
@@ -89,23 +90,3 @@ jobs:
             '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' \
             | cargo run -q -p screens-cli -- mcp -C examples/starter.screens | tee mcp.out
           grep -q '"screens_render"' mcp.out
-
-  mac:
-    name: Mac app (macOS)
-    runs-on: macos-26
-    steps:
-      - uses: actions/checkout@v7
-      - name: Install toolchain from rust-toolchain.toml
-        run: rustup show active-toolchain || rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
-      - name: Test (with Metal renderer)
-        run: cargo test --workspace --features screens-ffi/metal
-      - name: Build the app
-        run: apps/mac/build.sh
-      - name: Check the app bundle has its icon
-        run: |
-          cat apps/mac/.build/actool.log
-          test -f apps/mac/.build/Screens.app/Contents/Resources/Assets.car
-          test -f apps/mac/.build/Screens.app/Contents/Resources/AppIcon.icns
-          xcrun assetutil --info apps/mac/.build/Screens.app/Contents/Resources/Assets.car | grep -q AppIcon
-          plutil -lint apps/mac/.build/Screens.app/Contents/Info.plist
