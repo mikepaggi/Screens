@@ -1,6 +1,7 @@
 # Decision: sections and exploration on the canvas
 
-Status: **proposed**, 2026-12-22. Nothing here is built. Covers
+Status: **proposed**, 2026-12-22. The model is chosen (B, separate storage); four
+questions are open. Nothing here is built. Covers
 [issue 35](https://github.com/mikepaggi/Screens/issues/35) (sections) and
 [issue 13](https://github.com/mikepaggi/Screens/issues/13) (exploration).
 
@@ -23,9 +24,8 @@ Status: **proposed**, 2026-12-22. Nothing here is built. Covers
 
 ## Questions for you
 
-1. **Which model: A, B or C?** *Suggested: B, the one above.* Choose
-   [A](#three-models) if one concept matters more than keeping variations beside
-   production screens.
+1. **Which model: A, B or C?** **Decided 2026-12-22: B,** the one above. The
+   others are kept [below](#three-models) for the record.
 2. **Should accessibility errors still block edits in exploration?** *Suggested:
    yes.* The alternative is warnings until promotion: looser sketching, and more
    to fix later.
@@ -69,7 +69,7 @@ that means, and reads the note.
 
 ## Three models
 
-| | A. One shared model | B. Separate (recommended) | C. Boards |
+| | A. One shared model | B. Separate (chosen) | C. Boards |
 | --- | --- | --- | --- |
 | Idea | A section has a kind. Its kind sets the rules for its screens | A folder sets the rules. Sections only group | Pages, each a free canvas with its own rules |
 | Variation beside its production screen | No, they need different sections | Yes | Only if the board mixes rules |
