@@ -71,31 +71,38 @@ struct Inspector: View {
         }
     }
 
-    private var checks: some View {
+    @ViewBuilder private var checks: some View {
+        // Text can fit in one language and not in another.
+        if let locale = model.viewLocale, !model.languageProblems.isEmpty {
+            Section("In \(languageName(locale))") { ForEach(model.languageProblems) { problem($0) } }
+        }
         Section(model.reply?.screen.name ?? "Checks") {
             if let diags = model.reply?.diagnostics, !diags.isEmpty {
-                ForEach(diags) { d in
-                    Button {
-                        if let node = d.node { model.selection = node.components(separatedBy: "/").first }
-                    } label: {
-                        HStack(alignment: .firstTextBaseline) {
-                            Image(systemName: d.isError ? "xmark.octagon.fill" : "exclamationmark.triangle.fill")
-                                .foregroundStyle(d.isError ? .red : .orange)
-                                .accessibilityLabel(d.isError ? "Error" : "Warning")
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(d.message)
-                                Text([d.code, d.node, d.breakpoint.map { "at \($0)" },
-                                      d.modes.flatMap { $0.isEmpty ? nil : "in \(modesSummary($0))" }].compactMap { $0 }.joined(separator: " · "))
-                                    .font(.ui(.caption1)).foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                    .buttonStyle(.plain)
-                }
+                ForEach(diags) { problem($0) }
             } else {
                 Label("No problems", systemImage: "checkmark.seal").foregroundStyle(.secondary)
             }
         }
+    }
+
+    /// Selects the layer it is about.
+    private func problem(_ d: Diagnostic) -> some View {
+        Button {
+            if let node = d.node { model.selection = node.components(separatedBy: "/").first }
+        } label: {
+            HStack(alignment: .firstTextBaseline) {
+                Image(systemName: d.isError ? "xmark.octagon.fill" : "exclamationmark.triangle.fill")
+                    .foregroundStyle(d.isError ? .red : .orange)
+                    .accessibilityLabel(d.isError ? "Error" : "Warning")
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(d.message)
+                    Text([d.code, d.node, d.breakpoint.map { "at \($0)" },
+                          d.modes.flatMap { $0.isEmpty ? nil : "in \(modesSummary($0))" }].compactMap { $0 }.joined(separator: " · "))
+                        .font(.ui(.caption1)).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .buttonStyle(.plain)
     }
 }
 

@@ -38,7 +38,7 @@ Breakpoints come from the design system (screens_project lists them). A screen's
 Design systems can have token collections with modes, such as color mode (light, dark) or density (screens_project lists them). \
 Passing `modes` to a read tool only previews them and changes no file. To make a design use a mode, call screens_set_mode: \
 it saves the mode on a screen, frame or instance, and everything inside inherits it. Never swap tokens for raw values to imitate a mode. \
-Edits are checked in every mode the screen can appear in; a problem found only in one carries its `modes`.
+Edits are checked in every mode the screen can appear in; a problem found only in one carries its `modes`. They are in the source language: after translating, call screens_inspect_screen with `locale`, which lists text that doesn't fit in `textProblems`.
 Text can be a string that is translated, such as `{strings.settings_title}`; screens_get_screen gives its words. Change them with screens_set_strings, never by writing plain text over the reference. In a project that has `locales`, make new text a string too (screens_extract_strings).";
 
 pub struct Server {
@@ -692,7 +692,7 @@ fn trim_inspect(reply: &mut Json) {
             // At the base design, the same as screens_get_screen. At a
             // breakpoint it has the overrides applied, which no other tool shows.
             "document" => !base,
-            "breakpoint" | "overrides" => !is_empty(value),
+            "breakpoint" | "overrides" | "textProblems" => !is_empty(value),
             _ => true,
         });
     }

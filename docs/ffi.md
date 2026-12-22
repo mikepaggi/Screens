@@ -24,7 +24,7 @@ commands are in
 | Command | Writes | Purpose |
 | --- | --- | --- |
 | `project` | | Name, breakpoints, token collections, screens, components, canvas background |
-| `screen` | | Everything the canvas needs for one screen: resolved tree, document, overrides, reading order, diagnostics |
+| `screen` | | Everything the canvas needs for one screen: resolved tree, document, overrides, reading order, diagnostics, and `textProblems`, the text that doesn't fit in the language and modes shown |
 | `document`, `component`, `tokens`, `breakpoints` | | Stored documents and token values. Each token row lists the `fields` it is meant for and its `scopes`, if its file gives any; `tokens` with `field` returns only the tokens meant for that field |
 | `component_usages` | | Every place that uses a `component`, as `uses`. The same reply as [`screens usages --json`](cli.md#usages-component), which describes it |
 | `snap` | | The step of a size `field`'s scale nearest to `value` points, or with `step` `next` or `previous` the one after or before it: `snap` with its `token`, `reference` and `value`, or null past the end. The scale is the tokens scoped to the field, or every size token when none is; `none: true` adds zero without a token (leave the field out). With `reach`, for projects that allow raw sizes, only a step nearer than that many points counts (and at most a quarter of the way to the next); otherwise `snap` is `value` as a whole number with no `token`. `tokens` is false when the design system has no size for the field |
