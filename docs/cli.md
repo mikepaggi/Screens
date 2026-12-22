@@ -186,6 +186,41 @@ Lists screens and components, with each component's code bindings.
 JSON: `{"name", "screens": [...], "components": [...]}`. Screens are in the
 project's screen order.
 
+### `usages <component>`
+
+Lists every place that uses a component: screens in screen order, then other
+components, then templates. Prints a note when nothing uses it, and exits `2`
+when there is no such component.
+
+```sh
+screens usages button
+# screen home (Home)
+#   save, hidden at md
+# component card (Card)
+#   action, only at default props, kind=plain
+# template form (Form)
+#   footer, through card
+```
+
+JSON: `{"uses": [{"in", "id", "name", "layers": [{"id", "name"?, "through"?,
+"at"?, "hiddenAt"?}]}]}`, with an empty `uses` when nothing uses it. Same as the
+MCP tool `screens_component_usages`.
+
+- `in` is `screen`, `component` or `template`.
+- Each layer is one in that file, never one inside an instance. Without
+  `through`, it is an instance of the component. With it, it is an instance of
+  the component `through` names, which has this one somewhere inside. It is
+  listed once, however many are in there.
+- `at` lists the only layouts that use the component, when a breakpoint or a
+  variant swaps it for another. Without it, all of them do.
+- `hiddenAt` lists the layouts that use it but don't show it, because the layer
+  or one around it has `visible: false`.
+- A layout is a breakpoint, or in a component a prop value such as
+  `size=small`, tried one prop at a time. `null` is the base design, or the
+  default props.
+- Components that use each other are listed too, so a component can be among its
+  own uses.
+
 ### `selection`
 
 Shows what is open in the Screens app on this project: the screen, the

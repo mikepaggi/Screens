@@ -14,7 +14,8 @@ use serde_json::{Map, Value as Json};
 use std::collections::HashMap;
 use std::sync::Arc;
 
-const MAX_COMPONENT_DEPTH: usize = 16;
+/// How deep components can be nested, which also ends one that uses itself.
+pub(crate) const MAX_COMPONENT_DEPTH: usize = 16;
 
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Default)]
 pub struct Rect {
@@ -1290,14 +1291,9 @@ fn expand_instance(ctx: &mut Ctx, inst: &Node, id: &str, depth: usize) -> Option
     };
     let comp = comp.doc.clone();
 
-    let mut props = Map::new();
-    for (name, def) in &comp.props {
-        if let Some(d) = &def.default {
-            props.insert(name.clone(), d.clone());
-        }
-    }
-    for (name, value) in inst.props.clone().unwrap_or_default() {
-        match comp.props.get(&name) {
+    let props = given_props(&comp, inst.props.as_ref());
+    for (name, value) in inst.props.iter().flatten() {
+        match comp.props.get(name) {
             None => ctx.push(
                 Diagnostic::error("unknown-prop", format!("`{comp_id}` has no prop `{name}`")),
                 id,
@@ -1326,7 +1322,6 @@ fn expand_instance(ctx: &mut Ctx, inst: &Node, id: &str, depth: usize) -> Option
                 }
             }
         }
-        props.insert(name, value);
     }
     for (name, def) in &comp.props {
         if !props.contains_key(name) {
@@ -1340,28 +1335,16 @@ fn expand_instance(ctx: &mut Ctx, inst: &Node, id: &str, depth: usize) -> Option
         }
     }
 
-    let mut root = serde_json::to_value(&comp.root).ok()?;
-    for (prop, by_value) in &comp.variants {
-        let Some(value) = props.get(prop).and_then(Json::as_str) else {
-            continue;
-        };
-        if let Some(patches) = by_value.get(value) {
-            for (node_id, fields) in patches {
-                if !patch_node(&mut root, node_id, fields) {
-                    ctx.push(
-                        Diagnostic::error(
-                            "variant",
-                            format!("variant `{prop}={value}` patches unknown node `{node_id}`"),
-                        ),
-                        id,
-                    );
-                }
-            }
-        }
-    }
-    substitute_props(&mut root, &props);
-
-    let mut node: Node = match serde_json::from_value(root) {
+    let filled = fill_component(&comp, &props, |prop, value, node_id| {
+        ctx.push(
+            Diagnostic::error(
+                "variant",
+                format!("variant `{prop}={value}` patches unknown node `{node_id}`"),
+            ),
+            id,
+        );
+    });
+    let mut node = match filled {
         Ok(n) => n,
         Err(e) => {
             ctx.push(
@@ -1404,6 +1387,45 @@ fn expand_instance(ctx: &mut Ctx, inst: &Node, id: &str, depth: usize) -> Option
         prefix_ids(c, &prefix);
     }
     Some(node)
+}
+
+/// The props an instance has: the component's defaults, then its own.
+pub(crate) fn given_props(comp: &Component, own: Option<&Map<String, Json>>) -> Map<String, Json> {
+    let mut props = Map::new();
+    for (name, def) in &comp.props {
+        if let Some(d) = &def.default {
+            props.insert(name.clone(), d.clone());
+        }
+    }
+    for (name, value) in own.into_iter().flatten() {
+        props.insert(name.clone(), value.clone());
+    }
+    props
+}
+
+/// A component's layers with these props: variant overrides, then
+/// `{props.name}` substitution. Calls `unknown` with the prop, its value and
+/// the node id for each override of a node that is not there.
+pub(crate) fn fill_component(
+    comp: &Component,
+    props: &Map<String, Json>,
+    mut unknown: impl FnMut(&str, &str, &str),
+) -> serde_json::Result<Node> {
+    let mut root = serde_json::to_value(&comp.root)?;
+    for (prop, by_value) in &comp.variants {
+        let Some(value) = props.get(prop).and_then(Json::as_str) else {
+            continue;
+        };
+        if let Some(patches) = by_value.get(value) {
+            for (node_id, fields) in patches {
+                if !patch_node(&mut root, node_id, fields) {
+                    unknown(prop, value, node_id);
+                }
+            }
+        }
+    }
+    substitute_props(&mut root, props);
+    serde_json::from_value(root)
 }
 
 fn prefix_ids(node: &mut Node, prefix: &str) {

@@ -44,6 +44,7 @@ Agents that cannot use MCP can call the same operations through the CLI with
 | `screens_get_screen` | `screen`, `node`?, `depth`? | The stored JSON of a screen, or [part of it](#reading-part-of-a-screen), plus its current diagnostics. |
 | `screens_inspect_screen` | `screen`, `node`?, `depth`?, `breakpoint`?, `modes`?, `locale`? | The screen, or [part of it](#reading-part-of-a-screen), resolved: absolute frames after auto layout, token values, expanded instances. See [Inspect replies](#inspect-replies). |
 | `screens_get_component` | `component` | A component's full document. |
+| `screens_component_usages` | `component` | Every screen, component and template that uses a component, and the layers that place it. The same reply as [`screens usages --json`](cli.md#usages-component), which describes it. |
 | `screens_tokens` | `modes`?, `field`?, `details`? | Every token with its resolved value, the `fields` it is meant for (empty when it is not for direct use), and the modes that change it. With `field`, only the tokens meant for that field. Colors are hex, with `inSrgb: false` when that is only the nearest color. With `details`, also each color in OKLCH, Display P3 and HSL, and the token's `scopes`. |
 | `screens_validate` | none | Whole-project check: format, tokens, components, code links, accessibility. |
 | `screens_a11y` | `screen`, `breakpoint`?, `modes`?, `locale`? | What VoiceOver announces, in order, and accessibility problems. |
@@ -77,7 +78,7 @@ Agents that cannot use MCP can call the same operations through the CLI with
 | `screens_add_breakpoint` | `screen`, `name`, `width`?, `height`?, `force`? | Add one of the design system's breakpoints to a screen, or change its frame size. |
 | `screens_remove_breakpoint` | `screen`, `name`, `force`? | Remove a breakpoint and its overrides from a screen. |
 
-Parameters marked `?` are optional. The read tools (the first nine, and
+Parameters marked `?` are optional. The read tools (the first ten, and
 `screens_export_svg`) are
 marked `readOnlyHint`; `screens_remove_node` and `screens_remove_breakpoint`
 are marked `destructiveHint`. The full input schemas come from `tools/list`, or

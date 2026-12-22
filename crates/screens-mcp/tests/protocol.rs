@@ -843,3 +843,51 @@ fn screens_can_be_read_in_another_language() {
         assert_eq!(r["isError"], true, "{r}");
     }
 }
+
+#[test]
+fn component_usages_lists_every_place() {
+    let (_tmp, dir) = starter();
+    let mut s = Server::open(&dir).unwrap();
+    let r = call(
+        &mut s,
+        "screens_component_usages",
+        json!({ "component": "button" }),
+    );
+    assert_eq!(r["isError"], false);
+    let reply = &r["structuredContent"];
+    let places: Vec<(&str, &str)> = reply["uses"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| (p["in"].as_str().unwrap(), p["id"].as_str().unwrap()))
+        .collect();
+    assert_eq!(
+        places,
+        [
+            ("screen", "home"),
+            ("screen", "settings"),
+            ("screen", "whats-new"),
+            ("template", "form")
+        ]
+    );
+    // Nothing but the uses, and no empty fields.
+    assert_eq!(reply.as_object().unwrap().len(), 1);
+    assert!(!r["content"][0]["text"].as_str().unwrap().contains("null"));
+
+    let blank = json!({ "format": "screens/0", "id": "spare", "name": "Spare", "root": { "id": "spare", "type": "frame" } });
+    std::fs::write(dir.join("components/spare.json"), blank.to_string()).unwrap();
+    let r = call(
+        &mut s,
+        "screens_component_usages",
+        json!({ "component": "spare" }),
+    );
+    assert_eq!(r["structuredContent"], json!({ "uses": [] }));
+
+    let r = call(
+        &mut s,
+        "screens_component_usages",
+        json!({ "component": "nope" }),
+    );
+    assert_eq!(r["isError"], true);
+    assert_eq!(r["content"][0]["text"], "component `nope` does not exist");
+}
