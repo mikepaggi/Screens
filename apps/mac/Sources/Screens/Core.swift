@@ -499,6 +499,8 @@ struct ScreenReply: Decodable {
     let overrides: [String: JSONValue]
     let readingOrder: [ReadingEntry]
     let diagnostics: [Diagnostic]
+    /// Text that doesn't fit in the layout, language and modes shown.
+    let textProblems: [Diagnostic]
     /// From a preview: the errors the change would add, so saving it would be refused.
     let rejected: [Diagnostic]?
 }

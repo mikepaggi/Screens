@@ -57,6 +57,7 @@ final class UITests {
         if ["", "explorations"].contains(only) { await explorations() }
         if ["", "conflicts"].contains(only) { await conflictSheet() }
         if ["", "pulls"].contains(only) { await pullRequestsSheet() }
+        if ["", "component"].contains(only) { await componentView() }
         // The script takes a report without this line as a crash.
         write("done")
     }
@@ -304,6 +305,8 @@ struct Element: Equatable {
         }
         return (value("AXValue") as? NSNumber)?.stringValue ?? ""
     }
+    /// What is said about it after its name.
+    var help: String { value("AXHelp") as? String ?? "" }
     /// The language it is to be read in, when it says one.
     var language: String? { value("AXLanguage") as? String }
     /// Where it is on the screen, in points from the top left.

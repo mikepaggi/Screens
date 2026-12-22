@@ -91,6 +91,9 @@ struct ScreensApp: App {
                     .disabled(model.breakpoint == model.screenBreakpoints.last?.name)
                 Divider()
                 LanguagePicker(model: model).disabled(model.project == nil)
+                Toggle("Show Text Boxes", isOn: Binding(get: { model.showTextBoxes }, set: { model.setTextBoxes($0) }))
+                    .keyboardShortcut("t", modifiers: [.command, .shift])
+                    .disabled(model.reply == nil)
             }
             CommandMenu("Layer") {
                 Button("Select Tool") { model.tool = .select }

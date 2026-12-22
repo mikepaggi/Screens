@@ -72,21 +72,28 @@ struct Inspector: View {
         }
     }
 
-    private var checks: some View {
+    @ViewBuilder private var checks: some View {
+        // Text can fit in one language and not in another.
+        if let locale = model.viewLocale, !model.languageProblems.isEmpty {
+            Section("In \(languageName(locale))") { ForEach(model.languageProblems) { problem($0) } }
+        }
         Section(model.reply?.screen.name ?? "Checks") {
             if let diags = model.reply?.diagnostics, !diags.isEmpty {
-                ForEach(diags) { d in
-                    Button {
-                        if let node = d.node { model.selection = node.components(separatedBy: "/").first }
-                    } label: {
-                        DiagnosticLabel(diagnostic: d)
-                    }
-                    .buttonStyle(.plain)
-                }
+                ForEach(diags) { problem($0) }
             } else {
                 Label("No problems", systemImage: "checkmark.seal").foregroundStyle(.secondary)
             }
         }
+    }
+
+    /// Selects the layer it is about.
+    private func problem(_ d: Diagnostic) -> some View {
+        Button {
+            if let node = d.node { model.selection = node.components(separatedBy: "/").first }
+        } label: {
+            DiagnosticLabel(diagnostic: d)
+        }
+        .buttonStyle(.plain)
     }
 }
 
@@ -507,7 +514,7 @@ private struct ComponentSection: View {
     var body: some View {
         Section(component.name) {
             LabeledContent("File", value: component.file)
-            Text("Components open on the canvas in a later version. Place one on a screen as an instance.")
+            Text("To place it on a screen, choose it in Layer > Component Tool.")
                 .font(.ui(.caption1)).foregroundStyle(.secondary)
         }
         Section("Props") {

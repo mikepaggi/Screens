@@ -1,6 +1,6 @@
 {
   "load_ms": 50,
   "layout_ms": 400,
-  "validate_ms": 400,
+  "validate_ms": 500,
   "render_ms": 1500
 }

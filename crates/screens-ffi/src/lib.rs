@@ -369,6 +369,57 @@ mod tests {
     }
 
     #[test]
+    fn a_screen_says_what_does_not_fit_in_the_language_shown() {
+        use serde_json::json;
+        let dir = starter_copy();
+        let h = open(dir.path());
+        let list = json!([{ "node": "title", "id": "welcome" }]);
+        call(
+            h,
+            json!({ "cmd": "extract_strings", "screen": "home", "strings": list }),
+        );
+        let long = json!({ "welcome": "Donaudampfschifffahrt" });
+        call(
+            h,
+            json!({ "cmd": "set_strings", "strings": long, "locale": "de" }),
+        );
+        call(
+            h,
+            json!({ "cmd": "set", "screen": "home", "node": "title", "field": "width", "value": 200 }),
+        );
+        let shown = |locale: serde_json::Value, bp: serde_json::Value| {
+            call(
+                h,
+                json!({ "cmd": "screen", "screen": "home", "locale": locale, "breakpoint": bp }),
+            )
+        };
+        let german = shown(json!("de"), json!(null));
+        assert_eq!(
+            german["textProblems"][0]["code"], "text-broken-word",
+            "{german}"
+        );
+        assert_eq!(german["textProblems"][0]["node"], "title");
+        // The checks of the whole screen are in the source language.
+        assert!(
+            !german["diagnostics"].to_string().contains("text-"),
+            "{german}"
+        );
+        assert_eq!(shown(json!(null), json!(null))["textProblems"], json!([]));
+        // Checking the project looks at every language.
+        let checked = call(h, json!({ "cmd": "validate" }));
+        let all = checked["diagnostics"].as_array().unwrap();
+        let found = all.iter().find(|d| d["code"] == "text-broken-word");
+        assert_eq!(found.unwrap()["locale"], "de", "{checked}");
+        // It goes with a preview, before anything is saved.
+        let r = call(
+            h,
+            json!({ "cmd": "preview", "screen": "home", "node": "title", "strings": { "welcome": "Hallo" }, "stringsLocale": "de", "locale": "de" }),
+        );
+        assert_eq!(r["textProblems"], json!([]), "{r}");
+        unsafe { screens_close(h) };
+    }
+
+    #[test]
     fn tokens_for_a_field_follow_their_scopes() {
         let dir = starter_copy();
         let h = open(dir.path());
@@ -1560,6 +1611,29 @@ mod tests {
             serde_json::json!({ "cmd": "hit", "screen": "home", "x": 100, "y": 730 }),
         );
         assert_eq!(hit["node"], "sign-in");
+
+        // A component and its variant, then where one screen uses it.
+        let own = call(
+            h,
+            serde_json::json!({ "cmd": "component_preview", "component": "button" }),
+        );
+        assert_eq!(own["marks"][1]["label"], "variant=secondary");
+        assert!(own["png"].as_str().unwrap().len() > 1000);
+        let mut at = serde_json::json!({
+            "cmd": "component_preview", "component": "button",
+            "in": "screen", "id": "home", "layer": "sign-in",
+        });
+        let used = call(h, at.clone());
+        assert_eq!(used["width"], 390.0);
+        assert_eq!(used["marks"].as_array().unwrap().len(), 1);
+        // The test language makes the label longer, and an unknown one is refused.
+        at["locale"] = "en-XA".into();
+        assert_ne!(call(h, at.clone())["png"], used["png"]);
+        at["locale"] = "not a tag".into();
+        assert_eq!(call(h, at.clone())["ok"], false);
+        at.as_object_mut().unwrap().remove("locale");
+        at["in"] = "page".into();
+        assert_eq!(call(h, at)["ok"], false);
 
         let mv = call(
             h,

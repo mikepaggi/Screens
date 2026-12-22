@@ -7,11 +7,15 @@
 //! the breakpoints of a screen, or the default props of a component and each
 //! other value of a prop.
 
+mod preview;
+
+pub use preview::{At, Mark, Preview, preview_component, preview_use};
+
 use crate::breakpoints::screen_at;
 use crate::model::{Component, Node, NodeType, PropType};
 use crate::project::Project;
 use crate::resolve::{MAX_COMPONENT_DEPTH, fill_component, given_props};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value as Json};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -30,7 +34,7 @@ pub struct Place {
     pub layers: Vec<Use>,
 }
 
-#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum PlaceKind {
     Screen,

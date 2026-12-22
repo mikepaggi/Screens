@@ -47,7 +47,7 @@ Agents that cannot use MCP can call the same operations through the CLI with
 | `screens_component_usages` | `component` | Every screen, component and template that uses a component, and the layers that place it. The same reply as [`screens usages --json`](cli.md#usages-component), which describes it. |
 | `screens_tokens` | `modes`?, `field`?, `details`? | Every token with its resolved value, the `fields` it is meant for (empty when it is not for direct use), and the modes that change it. With `field`, only the tokens meant for that field. Colors are hex, with `inSrgb: false` when that is only the nearest color. With `details`, also each color in OKLCH, Display P3 and HSL, and the token's `scopes`. |
 | `screens_strings` | `locale`?, `todo`? | Every [string](../spec/format-v0.md#strings-stringslanguagearb) by id, with its source text, description and how many places use it (`uses`). With `locale`, its translation and what is left to do: `untranslated`, or `stale` when the source text changed since. With `todo`, only those. |
-| `screens_validate` | none | Whole-project check: format, tokens, components, code links, accessibility. |
+| `screens_validate` | none | Whole-project check: format, tokens, components, code links, accessibility, and text that does not fit, in every language. A problem only in a translation has its `locale`. |
 | `screens_a11y` | `screen`, `breakpoint`?, `modes`?, `locale`? | What VoiceOver announces, in order, and accessibility problems. |
 | `screens_render` | `screen`, `breakpoint`?, `modes`?, `locale`?, `scale`? (0.25 to 3, default 1) | The screen as a PNG image. |
 | `screens_export` | `screens`?, `dir`?, `scale`? (default 2), `breakpoints`? (default true), `modes`?, `allModes`? (default false), `locale`?, `allLocales`? (default false), `a11y`? | Write PNGs of each screen and its breakpoints, plus `index.json`, into `dir` (default `screenshots` in the project). `modes` shows every image in those modes; `allModes` adds an image for each other mode, one collection at a time. `locale` and `allLocales` do the same for languages. With `a11y`, also reading-order annotated images and Markdown notes. Same as [`screens export`](cli.md#export-screen--o-dir---scale-n---base-only--m-collectionmode---all-modes--l-language----all-locales---a11y), which has the file names. |
@@ -127,7 +127,11 @@ replies are the longest:
   which no other tool returns.
 
 `breakpoint` and `overrides` are there only at a breakpoint, and `overrides`
-only when it has some. `diagnostics` is always there. The `screen` command the
+only when it has some. `diagnostics` is always there. `textProblems` lists
+[text that does not fit](../spec/format-v0.md#text-that-does-not-fit) in the
+layout, language and modes asked for, when there is any; `diagnostics` checks
+every layout, but only in the source language. `screens_validate`, and the
+reply to an edit of a screen, check every language. The `screen` command the
 Mac app uses still returns all of this, and `screens inspect` still prints every
 layer field.
 

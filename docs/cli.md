@@ -42,7 +42,10 @@ screens init demo.screens --name Demo
 Checks every file against the format, the design system and accessibility
 rules, and prints each diagnostic with its stable code. Exits `1` on any error.
 Use it in CI. It also warns about [text that does not
-fit](../spec/format-v0.md#text-that-does-not-fit).
+fit](../spec/format-v0.md#text-that-does-not-fit), in every language that has a
+string file. One that the source language doesn't have too carries its language,
+shown as `(language: de)` and `"locale": "de"` in JSON. More languages take
+longer, as every screen is laid out again in each.
 
 JSON: `{"ok", "errors", "warnings", "diagnostics": [...]}`.
 
@@ -449,7 +452,8 @@ JSON: `{"changed": [...], "check": true|false}`.
 ### `bench [--screens <n>] [--layers <n>] [--iterations <n>] [--budget <file>]`
 
 Generates a large project in a temporary folder (the starter plus `--screens`
-screens of about `--layers` auto layout layers each, default 20 × 200) and
+screens of about `--layers` auto layout layers each, default 20 × 200, with
+titles translated into one language) and
 reports the median time to load it, lay out every screen, validate it and
 render every screen. Ignores `-C`. Build with `--release` for real numbers.
 

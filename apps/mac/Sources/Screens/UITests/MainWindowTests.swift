@@ -203,6 +203,10 @@ extension UITests {
             Place(name: "text layer") { self.model.selection = "title" },
             Place(name: "frame") { self.model.selection = "card" },
             Place(name: "library", show: { self.press(tab: "Library") }, hide: { self.press(tab: "Layers") }),
+            Place(name: "component", show: {
+                self.press(tab: "Library")
+                self.model.componentID = "button"
+            }, hide: { self.press(tab: "Layers") }),
             Place(name: "accessibility") { self.model.inspectorTab = .accessibility },
             Place(name: "checks") { self.model.inspectorTab = .checks },
             Place(name: "token picker", show: {

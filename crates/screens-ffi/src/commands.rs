@@ -19,8 +19,11 @@ use screens_core::project::{Loaded, Project};
 use screens_core::resolve::{ResolvedNode, ResolvedScreen, resolve_screen_locale};
 use screens_core::review::{Committed, Review, Which};
 use screens_core::svg;
-use screens_core::usages::component_usages;
-use screens_core::validate::{check_promotion, validate_project_with, validate_screen_with};
+use screens_core::usages::{At, component_usages, preview_component, preview_use};
+use screens_core::validate::{
+    check_promotion, check_text_fit, validate_project_in_source, validate_project_with,
+    validate_screen_in_source, validate_screen_with,
+};
 use screens_render::export::{ExportOptions, export};
 use screens_render::{RenderOptions, Renderer, SkiaRasterRenderer};
 use serde_json::{Value as Json, json};
@@ -169,7 +172,7 @@ fn errors_in(project: &Project, screen: &str, fonts: &SkiaRasterRenderer) -> Vec
     if !project.screens.contains_key(screen) {
         return Vec::new();
     }
-    validate_screen_with(project, screen, fonts)
+    validate_screen_in_source(project, screen, fonts)
         .into_iter()
         .filter(|d| d.severity == Severity::Error)
         .collect()
@@ -279,6 +282,9 @@ pub struct Session {
     /// Whether to keep what `outside_changes` needs, which is another copy of
     /// the project. An MCP server has no one to show it to.
     tracking: bool,
+    /// Whether the reply to an edit checks the fit in every language. The Mac
+    /// app shows only the language in view, so it needn't wait for the others.
+    every_language: bool,
     /// The outside changes a person may not have seen yet, as one group.
     outside: Option<Outside>,
     /// A change shown on the canvas while a person is still typing or
@@ -323,6 +329,7 @@ impl Session {
             next_step: 1,
             unreported: None,
             tracking: false,
+            every_language: false,
             outside: None,
             preview: None,
             state_dir: app_state::default_state_dir(),
@@ -331,6 +338,11 @@ impl Session {
             two_commits: None,
             reviewed: None,
         })
+    }
+
+    /// Has the reply to an edit say what doesn't fit in every language.
+    pub fn check_every_language(&mut self) {
+        self.every_language = true;
     }
 
     /// Shares app state through another folder than the per-user one (tests).
@@ -390,7 +402,9 @@ impl Session {
             .and_then(|b| at.screen.breakpoints.get(b))
             .map(|e| json!(e.overrides))
             .unwrap_or(json!({}));
-        let diagnostics = validate_screen_with(self.shown(), id, &self.fonts);
+        // This runs for every key typed, so other languages wait for `validate`.
+        let diagnostics = validate_screen_in_source(self.shown(), id, &self.fonts);
+        let text_problems = check_text_fit(&resolved, &self.fonts);
         let mut reply = json!({
             "screen": resolved,
             "document": at.screen,
@@ -398,6 +412,9 @@ impl Session {
             "overrides": overrides,
             "readingOrder": accessibility_tree(&resolved),
             "diagnostics": diagnostics,
+            // Text that doesn't fit as it is shown here. `diagnostics` is
+            // about every layout, but only in the source language.
+            "textProblems": text_problems,
         });
         self.add_area(id, &mut reply);
         Ok(reply)
@@ -567,7 +584,12 @@ impl Session {
             });
         let paths = std::iter::once(path).chain(other.iter().cloned()).collect();
         self.guarded_paths(Some(screen), paths, force, edit)?;
-        let diagnostics = validate_screen_with(&self.project, screen, &self.fonts);
+        let check = if self.every_language {
+            validate_screen_with
+        } else {
+            validate_screen_in_source
+        };
+        let diagnostics = check(&self.project, screen, &self.fonts);
         let mut reply = json!({ "diagnostics": diagnostics });
         self.add_area(screen, &mut reply);
         Ok(reply)
@@ -578,7 +600,7 @@ impl Session {
     fn errors_for(&self, screen: Option<&str>) -> Vec<Diagnostic> {
         match screen {
             Some(screen) => self.errors_on(screen),
-            None => validate_project_with(&self.project, &self.fonts)
+            None => validate_project_in_source(&self.project, &self.fonts)
                 .into_iter()
                 .filter(|d| d.severity == Severity::Error)
                 .collect(),
@@ -1782,6 +1804,53 @@ impl Session {
             "component_usages" => {
                 let uses = component_usages(&self.project, s("component")?);
                 Ok(json!({ "uses": uses.map_err(|e| e.to_string())? }))
+            }
+            // A picture of a component and its variants or, with `in`, `id`,
+            // `layer` and `through` from `component_usages`, of one use.
+            "component_preview" => {
+                let (component, modes, locale) = (s("component")?, modes?, locale?);
+                let shown = self.shown();
+                let preview = match req.get("in").filter(|v| !v.is_null()) {
+                    None => {
+                        preview_component(shown, component, &modes, locale.as_deref(), &self.fonts)?
+                    }
+                    Some(kind) => {
+                        let at = At {
+                            kind: serde_json::from_value(kind.clone())
+                                .map_err(|_| "`in` must be screen, component or template")?,
+                            id: s("id")?,
+                            layer: s("layer")?,
+                            through: req.get("through").and_then(Json::as_str),
+                        };
+                        preview_use(
+                            shown,
+                            component,
+                            &at,
+                            &modes,
+                            locale.as_deref(),
+                            &self.fonts,
+                        )?
+                    }
+                };
+                let (width, height) = (preview.screen.width, preview.screen.height);
+                // Sharp enough to read, without a huge image.
+                let largest = 4000.0 / width.max(height).max(1.0);
+                let opts = RenderOptions {
+                    scale: n("scale").unwrap_or(1.0).min(largest) as f32,
+                    assets_root: self.project.root.clone(),
+                };
+                let png = self
+                    .fonts
+                    .render_png(&display_list(&preview.screen), &opts)
+                    .map_err(|e| e.to_string())?;
+                use base64::Engine;
+                Ok(json!({
+                    "png": base64::engine::general_purpose::STANDARD.encode(png),
+                    "width": width,
+                    "height": height,
+                    "layout": preview.layout,
+                    "marks": preview.marks,
+                }))
             }
             // Values are those in `modes`, or else each collection's default.
             // A row's own `modes` are the ones that change the token.

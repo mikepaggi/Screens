@@ -41,6 +41,7 @@ final class DocumentModel: ObservableObject {
                 return
             }
             if oldValue != screenID {
+                componentID = nil
                 selection = nil
                 // Each screen opens on its base design.
                 if breakpoint != nil { breakpoint = nil } else { reload(fit: true) }
@@ -55,6 +56,7 @@ final class DocumentModel: ObservableObject {
                 return
             }
             if oldValue != breakpoint {
+                componentID = nil
                 // With every breakpoint shown, the view stays put and the
                 // highlighted frame changes.
                 reload(fit: !showAll)
@@ -94,6 +96,7 @@ final class DocumentModel: ObservableObject {
     @Published var showAll = false {
         didSet {
             if oldValue != showAll {
+                componentID = nil
                 reload(fit: true)
                 announce(showAll ? "Showing all breakpoints" : "Showing \(breakpointTitle)")
             }
@@ -112,6 +115,8 @@ final class DocumentModel: ObservableObject {
     @Published var viewLocale: String?
     /// The language picked for this project, which may since be gone from it.
     @Published var localeChoice: String?
+    /// Whether the canvas outlines every text's box; see `TextBoxes.swift`.
+    @Published var showTextBoxes = UserDefaults.standard.bool(forKey: DocumentModel.textBoxesKey)
     /// The project folder, which the app keeps view choices under.
     var viewModesKey: String?
     private var appearanceWatch: NSKeyValueObservation?
@@ -140,8 +145,12 @@ final class DocumentModel: ObservableObject {
             layer(at: CGPoint(x: p.x - $0.x, y: p.y - $0.y), slack: slack, in: $0).map(isPath) == true
         }
     }
-    /// A component shown in the inspector (components are not drawn on the canvas yet).
-    @Published var componentID: String?
+    /// The component picked in the library, shown in place of the screen
+    /// (`ComponentView`) and in the inspector. Anything done to the screen
+    /// brings the screen back.
+    @Published var componentID: String? {
+        didSet { if componentID != nil, tool != .select { tool = .select } }
+    }
     @Published private(set) var reply: ScreenReply?
     @Published var selection: String? {
         didSet {
@@ -173,7 +182,10 @@ final class DocumentModel: ObservableObject {
         didSet {
             // Another tool keeps what the pen has drawn so far.
             if tool != .pen, penDraft != nil { finishPen(thenSelect: false) }
-            if tool != .select { stopEditingPath() }
+            if tool != .select {
+                stopEditingPath()
+                componentID = nil
+            }
         }
     }
     /// The path whose points are being edited, and which of them are selected.
@@ -351,7 +363,7 @@ final class DocumentModel: ObservableObject {
         componentID.flatMap { id in project?.components.first { $0.id == id } }
     }
     var errors: Int { reply?.diagnostics.filter(\.isError).count ?? 0 }
-    var warnings: Int { (reply?.diagnostics.count ?? 0) - errors }
+    var warnings: Int { (reply?.diagnostics.count ?? 0) - errors + languageProblems.count }
 
     /// "All checks pass", or e.g. "2 errors, 1 warning".
     var checksSummary: String {
@@ -373,6 +385,7 @@ final class DocumentModel: ObservableObject {
             self.core = core
             viewModesKey = url.standardizedFileURL.path
             viewChoices = [:]
+            componentID = nil
             localeChoice = nil
             project = try core.call(["cmd": "project"], as: ProjectInfo.self)
             // "System" follows the Mac into and out of dark mode.
