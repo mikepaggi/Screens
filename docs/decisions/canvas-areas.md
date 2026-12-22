@@ -1,7 +1,6 @@
 # Decision: sections and exploration on the canvas
 
-Status: **proposed**, 2026-12-22. The model is chosen (B, separate storage); four
-questions are open. Nothing here is built. Covers
+Status: accepted, 2026-12-22. Nothing here is built yet. Covers
 [issue 35](https://github.com/mikepaggi/Screens/issues/35) (sections) and
 [issue 13](https://github.com/mikepaggi/Screens/issues/13) (exploration).
 
@@ -22,22 +21,20 @@ questions are open. Nothing here is built. Covers
   describes them do: **the canvas shows one screen at a time today**, and showing
   several is the largest piece of this work.
 
-## Questions for you
+## What was decided
 
-1. **Which model: A, B or C?** **Decided 2026-12-22: B,** the one above. The
-   others are kept [below](#three-models) for the record.
-2. **Should accessibility errors still block edits in exploration?** *Suggested:
-   yes.* The alternative is warnings until promotion: looser sketching, and more
-   to fix later.
-3. **May a section mix production and exploration?** *Suggested: yes, each
-   labeled.* If "kept apart" must be literal, promoting also takes the screen out
-   of its section.
-4. **Automatic placement, or drag anywhere?** *Suggested: automatic.* Free
-   placement needs coordinates, brings more conflicts, and makes reading order a
-   guess. Layers inside an exploration can be placed freely either way.
-5. **Build the multi-screen canvas now?** *Suggested: decide after step 5 of the
-   [plan](#plan),* once exploration and sidebar sections have been used on a real
-   project.
+1. **Model: B, separate storage.** [A and C](#three-models) are kept below for the
+   record.
+2. **Accessibility errors still block edits in exploration,** in the modes the
+   screen is set to. Warnings until promotion would allow looser sketching, but
+   leave more to fix later.
+3. **A section may mix production and exploration,** each screen labeled.
+   Promoting a screen leaves it in its section.
+4. **Placement is automatic.** Free placement needs coordinates, brings more
+   conflicts, and makes reading order a guess. Layers inside an exploration can
+   be placed freely either way.
+5. **The multi-screen canvas waits.** Decide after step 5 of the [plan](#plan),
+   once exploration and sidebar sections have been used on a real project.
 
 ## How it works today
 
