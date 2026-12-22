@@ -1,6 +1,7 @@
 # Decision: translations and right-to-left preview
 
-Status: **proposed**, 2026-12-22. For
+Status: **proposed**, 2026-12-22. Agreed so far: source text moves into string
+files (A). The other [questions](#questions-for-you) are open. For
 [issue 39](https://github.com/mikepaggi/Screens/issues/39), and the export per
 locale left in [issue 38](https://github.com/mikepaggi/Screens/issues/38).
 Nothing here is built.
@@ -46,7 +47,7 @@ Inline text stays valid, so existing projects don't change.
 
 ## Where strings live
 
-**A. References (recommended).** The source language is a file like any other.
+**A. References (agreed).** The source language is a file like any other.
 
 ```json
 { "id": "title", "type": "text", "text": "{strings.settings_title}" }
@@ -232,9 +233,8 @@ start after it merges.
 
 ## Questions for you
 
-1. **Move source text out of screens (A), or keep it inline (B)?** Suggested: A.
-   Choose B if seeing the words in a screen's diff matters more than having each
-   string once.
+1. **Move source text out of screens (A), or keep it inline (B)?** Agreed on
+   2026-12-22: A. Each string is stored once, and a screen's diff shows ids.
 2. **ARB for the files?** Suggested: yes. If your apps already use i18next or
    Xcode catalogs, tell us which, and that converter comes first.
 3. **Should a missing translation fail `validate`?** Suggested: no, a warning.
