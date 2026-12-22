@@ -7,6 +7,7 @@
 //! Dual-era: answers the legacy `initialize` handshake (2025-11-25 and
 //! earlier) and modern per-request `_meta` (2026-07-28 with `server/discover`).
 
+use screens_core::part::Part;
 use screens_ffi::Session;
 use serde_json::{Value as Json, json};
 use std::io::{BufRead, Write};
@@ -61,6 +62,8 @@ pub fn tools() -> Vec<Json> {
     let screen = json!({ "type": "string", "description": "Screen id, from screens_project" });
     let node = json!({ "type": "string", "description": "Node id. Nodes inside component instances cannot be edited directly; edit the instance." });
     let force = json!({ "type": "boolean", "description": "Keep the edit even if it adds validation errors. Avoid unless the user asked." });
+    let part = json!({ "type": "string", "description": "Layer id. Returns only that layer and what is inside it, with the comments and diagnostics about them. Omit for the whole screen." });
+    let depth = json!({ "type": "integer", "minimum": 0, "description": "How many levels of layers to return below the screen, or below `node`. A layer whose children are left out has `childCount` instead. Omit for all levels." });
     let bp = json!({ "type": "string", "description": "Breakpoint name from screens_project (e.g. `md`). Omit for the base design." });
     let bp_edit = json!({ "type": "string", "description": "Breakpoint name from screens_project. The change applies from this breakpoint up and leaves narrower layouts alone; the breakpoint is added to the screen if needed. Omit to edit the base design, which every breakpoint inherits." });
     let modes = json!({ "type": "object", "additionalProperties": { "type": "string" }, "description": "Preview token modes, by collection from screens_project, e.g. {\"color-mode\": \"dark\"}. Replaces the modes the screen uses, for this reply only, and changes no file; frames that set their own mode keep it. Omit to see the modes the screen is set to." });
@@ -81,15 +84,15 @@ pub fn tools() -> Vec<Json> {
         ),
         tool(
             "screens_get_screen",
-            "The editable JSON document of a screen, exactly as stored (base design plus `breakpoints` overrides), plus its current diagnostics. Edit with the other tools, or send a full revised document to screens_write_screen.",
-            json!({ "screen": screen }),
+            "The editable JSON document of a screen, exactly as stored (base design plus `breakpoints` overrides), plus its current diagnostics. Edit with the other tools, or send a full revised document to screens_write_screen. On a large screen, read part of it: `depth` 2 first for an overview, then `node` for the layer you need. A partial document is marked `partial`, has only the overrides of the layers it shows, and cannot be written back.",
+            json!({ "screen": screen, "node": part, "depth": depth }),
             &["screen"],
             true,
         ),
         tool(
             "screens_inspect_screen",
-            "A screen fully resolved, at its base design or a breakpoint: absolute positions and sizes after auto layout, token values and expanded component instances. Fields a layer leaves out are empty or at their default: `opacity` 1, `radius` 0, `clip` false. At a breakpoint, `document` is the screen's document with that breakpoint's overrides applied; for the base design's document call screens_get_screen, and for the reading order screens_a11y. Use it to check layout or to generate code.",
-            json!({ "screen": screen, "breakpoint": bp, "modes": modes }),
+            "A screen fully resolved, at its base design or a breakpoint: absolute positions and sizes after auto layout, token values and expanded component instances. Fields a layer leaves out are empty or at their default: `opacity` 1, `radius` 0, `clip` false. At a breakpoint, `document` is the screen's document with that breakpoint's overrides applied; for the base design's document call screens_get_screen, and for the reading order screens_a11y. On a large screen, read part of it: `depth` 2 first for an overview, then `node` for the layer you need. Use it to check layout or to generate code.",
+            json!({ "screen": screen, "node": part, "depth": depth, "breakpoint": bp, "modes": modes }),
             &["screen"],
             true,
         ),
@@ -102,8 +105,8 @@ pub fn tools() -> Vec<Json> {
         ),
         tool(
             "screens_tokens",
-            "Every design token with its type and resolved value. Use token references like `{color.text.primary}` in documents. Values are those of each collection's default mode unless `modes` says otherwise; a token that modes change lists them in its own `modes`. Pass `field` (such as `radius`, `fill`, `layout.gap`) to get only the tokens meant for that field, most specific first: pick from those. Each token's `fields` lists where it is meant to go; using it elsewhere is the warning `token-scope`.",
-            json!({ "modes": modes, "field": { "type": "string", "description": "A field such as `fill`, `stroke`, `style.color`, `radius`, `strokeWidth`, `layout.gap`, `layout.padding`, `width`, `style.fontSize`" } }),
+            "Every design token with its type and resolved value. Use token references like `{color.text.primary}` in documents. Values are those of each collection's default mode unless `modes` says otherwise; a token that modes change lists them in its own `modes`. Pass `field` (such as `radius`, `fill`, `layout.gap`) to get only the tokens meant for that field, most specific first: pick from those. Each token's `fields` lists where it is meant to go; using it elsewhere is the warning `token-scope`. Colors are given as hex; `inSrgb: false` marks one that hex can only come close to. Pass `details` for the exact color in other notations.",
+            json!({ "modes": modes, "field": { "type": "string", "description": "A field such as `fill`, `stroke`, `style.color`, `radius`, `strokeWidth`, `layout.gap`, `layout.padding`, `width`, `style.fontSize`" }, "details": { "type": "boolean", "description": "Add each color in OKLCH, Display P3 and HSL, and each token's own `scopes`. Default false: these make the reply about four times longer." } }),
             &[],
             true,
         ),
@@ -536,6 +539,18 @@ impl Server {
             return error_result("arguments must be an object".into());
         };
         obj.insert("cmd".into(), json!(cmd));
+        let part = match cmd {
+            "screen" | "document" => match Part::from_request(&args) {
+                Ok(part) => Some(part),
+                Err(e) => return error_result(e),
+            },
+            _ => None,
+        };
+        let details = match args.get("details").filter(|_| cmd == "tokens") {
+            None | Some(Json::Null) => false,
+            Some(Json::Bool(details)) => *details,
+            Some(_) => return error_result("`details` must be true or false".into()),
+        };
         // Pick up edits made by people, git or other agents since the last call.
         self.session.handle(&json!({ "cmd": "reload_if_changed" }));
         let mut reply = self.session.handle(&args);
@@ -571,14 +586,22 @@ impl Server {
             let data = reply["png"].as_str().unwrap_or_default().to_owned();
             return json!({ "content": [{ "type": "image", "data": data, "mimeType": "image/png" }], "isError": false });
         }
+        if let Some(part) = part
+            && let Err(e) = part.keep(&mut reply)
+        {
+            return error_result(e);
+        }
         if cmd == "screen" {
             trim_inspect(&mut reply);
+        }
+        if cmd == "tokens" && !details {
+            trim_tokens(&mut reply);
         }
         if let Some(o) = reply.as_object_mut() {
             o.remove("ok");
         }
         json!({
-            "content": [{ "type": "text", "text": serde_json::to_string_pretty(&reply).unwrap() }],
+            "content": [{ "type": "text", "text": reply.to_string() }],
             "structuredContent": reply,
             "isError": false,
         })
@@ -619,6 +642,22 @@ fn trim_layer(layer: &mut Json) {
     });
     if let Some(children) = o.get_mut("children").and_then(Json::as_array_mut) {
         children.iter_mut().for_each(trim_layer);
+    }
+}
+
+/// Shortens the `tokens` command's reply for agents, who use tokens by name.
+/// `fields` stays when it is empty: that says not to use the token directly.
+fn trim_tokens(reply: &mut Json) {
+    let tokens = reply["tokens"].as_array_mut().into_iter().flatten();
+    for token in tokens.filter_map(Json::as_object_mut) {
+        let in_srgb = token
+            .get("color")
+            .is_none_or(|c| c["inSrgb"] != json!(false));
+        // `fields` already says what `scopes` allow.
+        token.retain(|key, _| key != "color" && key != "scopes");
+        if !in_srgb {
+            token.insert("inSrgb".into(), json!(false));
+        }
     }
 }
 

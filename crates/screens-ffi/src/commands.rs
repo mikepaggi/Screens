@@ -12,6 +12,7 @@ use screens_core::git::{
     Change as FileDiff, GitError, MergeMethod, NewPull, Pulls, Repo, Resolution, Verdict,
 };
 use screens_core::model::{Modes, Node, Screen, Severity};
+use screens_core::part;
 use screens_core::path::{BooleanOp, PathData, PathEdit, Point, Subpath};
 use screens_core::project::Project;
 use screens_core::resolve::{ResolvedNode, ResolvedScreen, resolve_screen_in};
@@ -1394,6 +1395,10 @@ impl Session {
                 })
             }
             "write_screen" => {
+                // Saving it would delete the layers that were left out.
+                if req["document"].get(part::PARTIAL).is_some() {
+                    return Err("this document has only part of the screen, so writing it would delete the rest: read the whole screen, or change single layers instead".into());
+                }
                 let doc: Screen =
                     serde_json::from_value(req.get("document").cloned().unwrap_or(Json::Null))
                         .map_err(|e| format!("invalid screen document: {e}"))?;
@@ -1998,9 +2003,9 @@ impl Session {
 
 /// Changes whenever a project file is added, removed or modified.
 /// Folders whose files are part of the design, beside `screens.json`.
-const DESIGN_DIRS: &[&str] = &["screens", "components", "tokens", "templates"];
+const DESIGN_DIRS: &[&str] = &["screens", "components", "tokens", "templates", "strings"];
 
-/// The design's JSON files and their bytes: what an outside change can be
+/// The design's files and their bytes: what an outside change can be
 /// undone over. Other JSON the fingerprint watches (such as an export's
 /// `index.json`) still reloads the project, but is not an undo step.
 fn snapshot(root: &Path) -> Vec<(PathBuf, Vec<u8>)> {
@@ -2026,7 +2031,7 @@ fn fingerprint(root: &Path) -> u64 {
     h.finish()
 }
 
-/// The JSON files in a project folder and one or two levels below it, sorted,
+/// The JSON and string files in a project folder and one or two levels below it, sorted,
 /// with when each was last modified and its size.
 fn project_files(root: &Path) -> Vec<(PathBuf, SystemTime, u64)> {
     let mut stack = vec![root.to_path_buf()];
@@ -2046,7 +2051,7 @@ fn project_files(root: &Path) -> Vec<(PathBuf, SystemTime, u64)> {
                 if dir == root || path.parent().is_some_and(|p| p.parent() == Some(root)) {
                     stack.push(path);
                 }
-            } else if path.extension().is_some_and(|x| x == "json") {
+            } else if path.extension().is_some_and(|x| x == "json" || x == "arb") {
                 let meta = e.metadata().ok();
                 let modified = meta
                     .as_ref()

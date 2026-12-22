@@ -35,7 +35,7 @@ when the others (or git) change it.
 | `screens-core` | — | The format and everything that understands it. No graphics or I/O beyond the project folder. |
 | `screens-render` | core | Turns a display list into pixels with Skia. |
 | `screens-ffi` | core, render | The JSON command set, edit guard and undo history, exposed as a C library for native shells. |
-| `screens-mcp` | ffi | MCP server that maps tools onto the ffi command set. |
+| `screens-mcp` | core, ffi | MCP server that maps tools onto the ffi command set. |
 | `screens-cli` | core, render, mcp | The `screens` binary. `screens mcp` runs the MCP server. |
 
 Outside the crates:
@@ -45,7 +45,7 @@ Outside the crates:
 | `spec/format-v0.md` | The file format |
 | `spec/schema/` | JSON Schemas for each file kind |
 | `apps/mac` | The Mac app (SwiftUI + AppKit, canvas drawn by Skia on Metal) |
-| `examples/starter.screens` | Starter project used by `screens init` and the tests |
+| `examples/starter.screens` | Starter project used by `screens init`, guided setup and the tests |
 
 ### screens-core
 
@@ -57,9 +57,11 @@ Outside the crates:
 | `project` | Loads a project folder, saves files in canonical form. |
 | `tokens` | W3C DTCG tokens: groups, `$type` inheritance, `{alias}` references, and scopes (which fields a token is meant for, from Screens' `$extensions` key). |
 | `modes` | Token collections and modes, read from a DTCG resolver file: merges the token layers of one combination of modes, and checks them. |
+| `strings` | Strings layers refer to, read from one ARB file per language: references, placeholders, checks between languages, canonical form. |
 | `import` | Imports DTCG files (Figma variables, Tokens Studio, Style Dictionary) and CSS custom properties. |
 | `breakpoints` | Reads breakpoints from the design system's tokens and cascades a screen's per-breakpoint overrides and layer order onto its base design. |
 | `resolve` | Turns a screen into absolute geometry: runs auto layout, resolves tokens and props, expands component instances. Takes a `TextMeasurer` so text is measured with real fonts. |
+| `part` | Cuts a screen or document, as JSON, down to one layer or a few levels, for agents reading large screens. |
 | `display` | Flattens a resolved screen into a `DisplayList` of draw operations. Every renderer draws from this. |
 | `path` | Vector shapes as anchors and handles: reads and writes SVG path data, bounds, hit testing, point edits (`PathEdit`) and fitting curves to freehand strokes. Boolean operations go through its `PathOps` trait, which the renderer implements. |
 | `svg` | SVG files: imports one as a frame of path layers (parsed by `usvg`, which never opens what the file links to), and writes a screen or layer from its display list. |
@@ -71,6 +73,7 @@ Outside the crates:
 | `merge` | Merges two versions of a project file by layer, token and field, and lists the clashes a person has to pick a side for. Knows nothing about git. |
 | `git` | Runs the person's own `git`: status, diffs, commits, branches, remotes, pulls with conflicts (through `merge`), and a temporary checkout of the project at a commit. `git::pulls` runs `gh` for pull requests. |
 | `review` | The project against its last commit, or one commit against another: which screens look different and why, each version of a screen, and its layers through `diff`. |
+| `setup` | First-time project setup: finds apps and tokens in a folder, suggests a setup, and creates the project. See [Project setup](#project-setup). |
 | `diagnostic` | The `Diagnostic` type: stable `code`, severity, file and node. |
 
 The pipeline for showing a screen is always the same:
@@ -81,6 +84,38 @@ screen JSON ──resolve──► ResolvedScreen ──display_list──► Di
                               ├──► validate / a11y checks
                               └──► inspect output for agents
 ```
+
+#### Project setup
+
+`setup` has three steps, for a front end to run in order. The app, CLI and MCP
+server don't call it yet; `screens init` shares only its starter files
+(`setup::starter`).
+
+1. `scan(root)` reads a folder and returns `Found`: apps with their platforms,
+   token files, and Screens projects already there, each with the file it came
+   from.
+2. `suggest(found, folder, choices)` returns a `Setup` to show, with a reason for
+   each value and what is in the way in that folder. `Choices` narrows it to some
+   apps or platforms, so a front end can make one project for a repo or one for
+   each app.
+3. `create(setup)` writes the project the person confirmed, with any value
+   changed.
+
+The front end always gives both folders. Detected platforms are returned but not
+saved, since the format has no field for them, and `codeRoot` is offered next to
+the setup rather than in it.
+
+- **Scanning** writes nothing and runs nothing, not even `git`, whose config in
+  an untrusted repo can name programs to run. The `ignore` crate reads
+  `.gitignore` rules. Hidden, dependency and build folders are skipped, links are
+  never followed, and `Limits` bounds depth, entries and bytes. A file that can't
+  be read is listed in `skipped`; it never fails the scan.
+- **Creating** builds the project in a temporary folder next to its place,
+  validates it, and then moves it in. It refuses if the folder has a manifest or
+  any of a project's own folders, and leaves nothing behind when it fails.
+- **Starter screens** need the starter tokens, so imported tokens start with a
+  blank screen. For a wide first platform, the starter's widest layout that fits
+  becomes the base design.
 
 ### screens-render
 
@@ -170,6 +205,9 @@ an agent or the CLI, it goes in Rust and the app calls it.
   goes through `guarded`, then an MCP tool and the app UI.
 - **A new check:** `validate` or `a11y`, with a new stable diagnostic code
   listed in the spec.
+- **A new platform in project setup:** a `Platform` variant with its `Profile`
+  in `setup.rs` (screen size, touch target, breakpoints), and an entry in `APPS`
+  in `setup/detect.rs` that recognizes one of its files.
 - **A new platform shell:** link `screens-ffi` and drive it with JSON commands,
   as the Mac app does. A renderer for that platform's GPU API goes in
   `screens-render` behind a feature.

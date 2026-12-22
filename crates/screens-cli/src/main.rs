@@ -8,12 +8,15 @@ use screens_core::breakpoints::system_breakpoints;
 use screens_core::diagnostic::{Diagnostic, has_errors};
 use screens_core::display::display_list;
 use screens_core::model::{Modes, Severity};
+use screens_core::part::Part;
 use screens_core::project::{MANIFEST_FILE, to_canonical_json};
 use screens_core::resolve::resolve_screen_in;
+use screens_core::strings::canonical;
 use screens_core::validate::{validate_project_with, validate_screen_with};
 use screens_core::{ColorSpace, Project, SchemaKind, import, json_schema};
 use screens_render::export::{ExportOptions, export};
 use screens_render::{RenderOptions, Renderer, SkiaRasterRenderer};
+use std::io::IsTerminal;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -107,6 +110,13 @@ enum Command {
         /// collections. This changes no file.
         #[arg(short, long = "mode", value_name = "COLLECTION=MODE")]
         modes: Vec<String>,
+        /// Print only this layer and what is inside it.
+        #[arg(long)]
+        node: Option<String>,
+        /// Print only this many levels of layers. One whose children are left
+        /// out has `childCount` instead.
+        #[arg(long)]
+        depth: Option<usize>,
     },
     /// List the design system's breakpoints and the screens that use each.
     Breakpoints,
@@ -486,7 +496,17 @@ fn print_selection(state: &serde_json::Value) {
     }
 }
 
+/// Prints JSON indented for a person at a terminal, and on one line for the
+/// agents and scripts that read it through a pipe or from a file.
 fn print_json(v: &impl serde::Serialize) {
+    if std::io::stdout().is_terminal() {
+        print_indented_json(v);
+    } else {
+        println!("{}", serde_json::to_string(v).expect("serializable"));
+    }
+}
+
+fn print_indented_json(v: &impl serde::Serialize) {
     println!("{}", serde_json::to_string_pretty(v).expect("serializable"));
 }
 
@@ -679,6 +699,8 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             screen,
             breakpoint,
             modes,
+            node,
+            depth,
         } => {
             let project = open(cli)?;
             let (resolved, diags) = resolve_screen_in(
@@ -688,7 +710,13 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 &modes_in(&project, modes)?,
                 &SkiaRasterRenderer::for_project(&project.root),
             )?;
-            print_json(&serde_json::json!({ "screen": resolved, "diagnostics": diags }));
+            let mut reply = serde_json::json!({ "screen": resolved, "diagnostics": diags });
+            let part = Part {
+                node: node.clone(),
+                depth: *depth,
+            };
+            part.keep(&mut reply).map_err(anyhow::Error::msg)?;
+            print_json(&reply);
             Ok(ExitCode::SUCCESS)
         }
         Command::Breakpoints => {
@@ -1139,7 +1167,8 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 Kind::Screen => SchemaKind::Screen,
                 Kind::Component => SchemaKind::Component,
             };
-            print_json(&json_schema(kind));
+            // The files in `spec/schema/` are written from this.
+            print_indented_json(&json_schema(kind));
             Ok(ExitCode::SUCCESS)
         }
         Command::Fmt { check } => {
@@ -1160,6 +1189,10 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             }
             for c in project.components.values() {
                 fmt_file(&c.path, to_canonical_json(&c.doc))?;
+            }
+            for f in project.strings.files.values() {
+                let text = std::fs::read_to_string(project.root.join(&f.path))?;
+                fmt_file(&f.path, canonical(&serde_json::from_str(&text)?))?;
             }
             if cli.json {
                 print_json(&serde_json::json!({ "changed": changed, "check": check }));

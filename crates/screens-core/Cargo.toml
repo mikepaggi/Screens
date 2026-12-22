@@ -14,3 +14,5 @@ schemars = "1"
 tempfile = "3"
 # Reads SVG files: resolves styles, `use`, units and shapes down to plain paths.
 usvg = { version = "0.51", default-features = false }
+# Reads `.gitignore` rules, so setup scans what the repo itself would keep.
+ignore = "0.4.35"

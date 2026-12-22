@@ -8,6 +8,7 @@
 //!   components/*.json       one component per file
 //!   screens/*.json          one screen per file
 //!   templates/*.json        screen documents that new screens start from
+//!   strings/*.arb           strings that layers refer to, one file per language
 //!   assets/                 images and fonts, referenced by relative path
 //! ```
 
@@ -15,6 +16,7 @@ use crate::breakpoints::{DEFAULT_GROUP, plain_group};
 use crate::diagnostic::Diagnostic;
 use crate::model::{Component, FORMAT_VERSION, Manifest, Screen};
 use crate::modes::{self, ModeSystem, RESOLVER_SUFFIX};
+use crate::strings::{self, STRINGS_DIR, STRINGS_SUFFIX, Strings};
 use crate::tokens::TokenSet;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -53,6 +55,8 @@ pub struct Project {
     pub screens: BTreeMap<String, Loaded<Screen>>,
     /// Screen documents to start new screens from (`templates/*.json`).
     pub templates: BTreeMap<String, Loaded<Screen>>,
+    /// The strings that layers refer to, in every language.
+    pub strings: Strings,
     /// Problems found while reading files that did not stop the load.
     pub load_diagnostics: Vec<Diagnostic>,
     /// Edits stay in memory and are never written, for previews.
@@ -92,6 +96,12 @@ impl Project {
         let screens = load_docs::<Screen>(&root, "screens", &mut diags, |s| (&s.id, &s.format))?;
         let templates =
             load_docs::<Screen>(&root, "templates", &mut diags, |s| (&s.id, &s.format))?;
+        let strings = strings::load(
+            &root,
+            list_files(&root.join(STRINGS_DIR), STRINGS_SUFFIX)?,
+            manifest.source_locale.as_deref(),
+            &mut diags,
+        );
 
         Ok(Project {
             root,
@@ -101,6 +111,7 @@ impl Project {
             components,
             screens,
             templates,
+            strings,
             load_diagnostics: diags,
             detached: false,
         })

@@ -1,0 +1,851 @@
+//! Guided setup, on small repos built in a temporary folder.
+
+use screens_core::model::Severity;
+use screens_core::project::to_canonical_json;
+use screens_core::setup::{
+    BreakpointWidth, Choices, Content, Found, FoundApp, Limits, Platform, Setup, SetupError, Size,
+    Suggestion, TokenKind, TokenSource, create, in_the_way, scan, scan_with, starter, suggest,
+};
+use screens_core::validate::validate_project;
+use screens_core::{Diagnostic, Project, breakpoints::system_breakpoints};
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+use std::path::Path;
+
+const NEXT: &str =
+    r#"{ "name": "@acme/shop", "dependencies": { "next": "16", "react-dom": "19" } }"#;
+const THEME: &str = "@import \"tailwindcss\";\n@theme {\n  --color-brand: oklch(0.55 0.2 260);\n  --spacing-md: 1rem;\n  --breakpoint-tab: 700px;\n  --breakpoint-desk: 70rem;\n  --shadow-card: 0 1px 2px black;\n}\n";
+
+fn pbxproj(settings: &str) -> String {
+    format!(
+        "// !$*UTF8*$!\n{{\n\tobjects = {{\n\t\tA1 /* Debug */ = {{\n\t\t\tbuildSettings = {{\n{settings}\n\t\t\t}};\n\t\t}};\n\t}};\n}}\n"
+    )
+}
+
+fn iphone() -> String {
+    pbxproj("SDKROOT = iphoneos;\nTARGETED_DEVICE_FAMILY = 1;")
+}
+
+fn put(root: &Path, files: &[(&str, &str)]) {
+    for (path, contents) in files {
+        let path = root.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, contents).unwrap();
+    }
+}
+
+/// A repo called `shop-repo` with these files.
+fn repo(files: &[(&str, &str)]) -> (tempfile::TempDir, std::path::PathBuf) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("shop-repo");
+    std::fs::create_dir(&root).unwrap();
+    put(&root, files);
+    (dir, root)
+}
+
+/// Every file and folder below a folder, with what files contain.
+fn snapshot(dir: &Path) -> BTreeMap<String, Option<Vec<u8>>> {
+    fn walk(root: &Path, dir: &Path, out: &mut BTreeMap<String, Option<Vec<u8>>>) {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            let rel = path.strip_prefix(root).unwrap();
+            let rel = rel.to_string_lossy().replace('\\', "/");
+            if path.is_dir() {
+                out.insert(rel, None);
+                walk(root, &path, out);
+            } else {
+                out.insert(rel, Some(std::fs::read(&path).unwrap()));
+            }
+        }
+    }
+    let mut out = BTreeMap::new();
+    walk(dir, dir, &mut out);
+    out
+}
+
+fn suggested(found: &Found) -> Suggestion {
+    suggest(
+        found,
+        &found.root.join("design/shop.screens"),
+        &Choices::default(),
+    )
+    .unwrap()
+}
+
+fn errors(diags: Vec<Diagnostic>) -> Vec<Diagnostic> {
+    let is_error = |d: &Diagnostic| d.severity == Severity::Error;
+    diags.into_iter().filter(is_error).collect()
+}
+
+/// Creates the project and checks what every created project has to be: valid,
+/// in canonical form, and with nothing else left in the folders around it.
+fn created(setup: &Setup) -> Project {
+    let made = create(setup).unwrap_or_else(|e| panic!("{setup:#?}\n{e}"));
+    let project = Project::open(&made.folder).unwrap();
+    let found = errors(validate_project(&project));
+    assert!(found.is_empty(), "{setup:#?}\n{found:#?}");
+    assert!(project.screens.contains_key(&made.screen));
+    for (path, contents) in snapshot(&made.folder) {
+        let Some(contents) = contents else { continue };
+        let text = String::from_utf8(contents).unwrap();
+        let canonical = if path == "screens.json" {
+            to_canonical_json(&project.manifest)
+        } else if path.starts_with("tokens/") {
+            to_canonical_json(&serde_json::from_str::<Value>(&text).unwrap())
+        } else {
+            let screens = project.screens.values().chain(project.templates.values());
+            screens
+                .filter(|s| s.path == path)
+                .map(|s| to_canonical_json(&s.doc))
+                .chain(
+                    (project.components.values())
+                        .filter(|c| c.path == path)
+                        .map(|c| to_canonical_json(&c.doc)),
+                )
+                .next()
+                .unwrap_or_else(|| panic!("unexpected {path}"))
+        };
+        assert_eq!(text, canonical, "{path}");
+    }
+    for dir in [&made.folder, &made.folder.parent().unwrap().to_owned()] {
+        let left = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .find(|n| n.starts_with(".screens-setup"));
+        assert_eq!(left, None);
+    }
+    project
+}
+
+fn widths(project: &Project) -> Vec<(String, f64)> {
+    system_breakpoints(project)
+        .0
+        .into_iter()
+        .filter(|b| !b.default)
+        .map(|b| (b.name, b.min_width))
+        .collect()
+}
+
+/// A setup with nothing found, to change one value of.
+fn plain(folder: &Path) -> Setup {
+    Setup {
+        name: "Plain".into(),
+        folder: folder.to_owned(),
+        platforms: vec![],
+        screen: Size {
+            width: 390.0,
+            height: 844.0,
+        },
+        breakpoints: vec![],
+        min_touch_target: 44.0,
+        tokens: TokenSource::Starter,
+        content: Content::Starter,
+        code_root: None,
+    }
+}
+
+fn bp(name: &str, min_width: f64) -> BreakpointWidth {
+    BreakpointWidth {
+        name: name.into(),
+        min_width,
+    }
+}
+
+// MARK: Whole repos
+
+#[test]
+fn a_web_repo_with_a_tailwind_theme() {
+    let (_dir, root) = repo(&[("package.json", NEXT), ("app/globals.css", THEME)]);
+    let before = snapshot(&root);
+    let found = scan(&root).unwrap();
+    assert_eq!(
+        found.apps,
+        [FoundApp {
+            file: "package.json".into(),
+            folder: "".into(),
+            name: Some("shop".into()),
+            made_with: "Next.js".into(),
+            platforms: vec![Platform::Web],
+            library: false,
+        }]
+    );
+    assert_eq!(found.tokens.len(), 1);
+    assert_eq!(found.tokens[0].file, "app/globals.css");
+    assert_eq!(found.tokens[0].kind, TokenKind::Tailwind);
+    assert_eq!(found.tokens[0].count, 4);
+    assert_eq!(found.tokens[0].skipped.len(), 1);
+    assert!(!found.truncated && found.skipped.is_empty());
+
+    let s = suggested(&found);
+    assert!(s.recognized);
+    assert_eq!(s.setup.name, "shop");
+    assert_eq!(s.setup.platforms, [Platform::Web]);
+    assert_eq!(
+        s.setup.tokens,
+        TokenSource::Import {
+            files: vec![found.root.join("app/globals.css")]
+        }
+    );
+    assert_eq!(s.setup.content, Content::Blank);
+    assert_eq!(s.setup.breakpoints, [bp("tab", 700.0), bp("desk", 1120.0)]);
+    // Offered, but not decided.
+    assert_eq!(s.code_root.as_deref(), Some("../.."));
+    assert_eq!(s.setup.code_root, None);
+    let reason = s.reasons.iter().find(|r| r.field == "tokens").unwrap();
+    assert_eq!(reason.files, ["app/globals.css"]);
+    assert_eq!(snapshot(&root), before, "nothing is written before create");
+
+    let project = created(&s.setup);
+    assert_eq!(project.manifest.name, "shop");
+    assert_eq!(project.tokens.dimension("spacing.md").unwrap(), 16.0);
+    assert_eq!(
+        widths(&project),
+        [("tab".into(), 700.0), ("desk".into(), 1120.0)]
+    );
+    assert!(project.components.is_empty());
+    // The rest of the repo is as it was.
+    let mut after = snapshot(&root);
+    after.retain(|path, _| !path.starts_with("design"));
+    assert_eq!(after, before);
+}
+
+#[test]
+fn an_ios_repo() {
+    let (_dir, root) = repo(&[("Shop.xcodeproj/project.pbxproj", &iphone())]);
+    let found = scan(&root).unwrap();
+    assert_eq!(found.apps[0].file, "Shop.xcodeproj/project.pbxproj");
+    assert_eq!(found.apps[0].folder, "");
+    let s = suggested(&found);
+    assert_eq!(s.setup.name, "Shop");
+    assert_eq!(s.setup.platforms, [Platform::Ios]);
+    assert_eq!(s.setup.breakpoints, []);
+    assert_eq!(s.setup.min_touch_target, 44.0);
+    assert_eq!(s.setup.tokens, TokenSource::Starter);
+    let project = created(&s.setup);
+    assert_eq!(project.screens.len(), 3);
+    assert!(widths(&project).is_empty());
+    for screen in project.screens.values() {
+        assert!(screen.doc.breakpoints.is_empty());
+        // Example links to code that this repo doesn't have.
+        assert!(screen.doc.code.is_none());
+    }
+    // Platforms are not part of the format.
+    let manifest = std::fs::read_to_string(project.root.join("screens.json")).unwrap();
+    assert!(!manifest.contains("ios"));
+}
+
+#[test]
+fn a_repo_with_web_and_ios() {
+    let (_dir, root) = repo(&[
+        ("web/package.json", NEXT),
+        ("ios/Shop.xcodeproj/project.pbxproj", &iphone()),
+    ]);
+    let found = scan(&root).unwrap();
+    let s = suggested(&found);
+    // Neither app's name fits both.
+    assert_eq!(s.setup.name, "shop-repo");
+    assert_eq!(s.setup.platforms, [Platform::Ios, Platform::Web]);
+    assert_eq!(s.setup.screen.width, 390.0);
+    assert_eq!(s.setup.breakpoints, [bp("md", 768.0), bp("lg", 1024.0)]);
+    let project = created(&s.setup);
+    assert_eq!(project.screens["home"].doc.breakpoints.len(), 2);
+
+    // Or a project for one of them.
+    let choices = Choices {
+        platforms: vec![Platform::Ios],
+        ..Default::default()
+    };
+    let s = suggest(&found, &root.join("ios.screens"), &choices).unwrap();
+    assert_eq!(s.setup.platforms, [Platform::Ios]);
+    assert_eq!(s.setup.breakpoints, []);
+    created(&s.setup);
+}
+
+#[test]
+fn a_monorepo() {
+    let (_dir, root) = repo(&[
+        (
+            "package.json",
+            r#"{ "name": "acme", "workspaces": ["apps/*"] }"#,
+        ),
+        ("apps/shop/package.json", NEXT),
+        ("apps/shop/app/globals.css", ":root { --shop-ink: #111; }"),
+        (
+            "apps/admin/package.json",
+            r#"{ "name": "admin", "devDependencies": { "vue": "3" } }"#,
+        ),
+        (
+            "apps/admin/src/main.css",
+            ":root { --a: 1px; --b: 2px; --c: 3px; }",
+        ),
+        (
+            "packages/ui/package.json",
+            r#"{ "name": "@acme/ui", "peerDependencies": { "react": "19" }, "devDependencies": { "react-dom": "19" } }"#,
+        ),
+    ]);
+    let found = scan(&root).unwrap();
+    let files: Vec<_> = found.apps.iter().map(|a| (&*a.file, a.library)).collect();
+    assert_eq!(
+        files,
+        [
+            ("apps/admin/package.json", false),
+            ("apps/shop/package.json", false),
+            ("packages/ui/package.json", true),
+        ]
+    );
+    assert_eq!(suggested(&found).setup.name, "shop-repo");
+
+    // For one app, another's tokens are left alone even when it has more.
+    let choices = Choices {
+        apps: vec!["apps/shop/package.json".into()],
+        ..Default::default()
+    };
+    let s = suggest(&found, &root.join("apps/shop/design.screens"), &choices).unwrap();
+    assert_eq!(s.setup.name, "shop");
+    let shop = found.root.join("apps/shop/app/globals.css");
+    assert_eq!(s.setup.tokens, TokenSource::Import { files: vec![shop] });
+    assert_eq!(s.code_root.as_deref(), Some("../../.."));
+    created(&s.setup);
+
+    let unknown = Choices {
+        apps: vec!["apps/gone/package.json".into()],
+        ..Default::default()
+    };
+    let err = suggest(&found, &root.join("x.screens"), &unknown).unwrap_err();
+    assert!(matches!(err, SetupError::Invalid { field: "apps", .. }));
+}
+
+#[test]
+fn shared_tokens_of_a_library_are_used_for_an_app() {
+    let color = |v: &str| json!({ "$type": "color", "$value": v });
+    let light = json!({ "ink": color("#111111") }).to_string();
+    let dark = json!({ "ink": color("#eeeeee") }).to_string();
+    let space = json!({ "gap": { "$type": "dimension", "$value": { "value": 8, "unit": "px" } } });
+    let (_dir, root) = repo(&[
+        ("apps/shop/package.json", NEXT),
+        ("apps/shop/app/globals.css", THEME),
+        (
+            "packages/ui/package.json",
+            r#"{ "peerDependencies": { "vue": "3" }, "devDependencies": { "vue": "3" } }"#,
+        ),
+        ("packages/ui/tokens/dark.tokens.json", &dark),
+        ("packages/ui/tokens/light.tokens.json", &light),
+        ("packages/ui/tokens/space.tokens.json", &space.to_string()),
+    ]);
+    let found = scan(&root).unwrap();
+    let TokenSource::Import { files } = suggested(&found).setup.tokens else {
+        panic!("tokens were found")
+    };
+    let names: Vec<_> = files.iter().map(|f| f.file_name().unwrap()).collect();
+    // `light` defines what `dark` already does.
+    assert_eq!(names, ["dark.tokens.json", "space.tokens.json"]);
+}
+
+#[test]
+fn nothing_recognized() {
+    let (_dir, root) = repo(&[
+        ("README.md", "# Notes"),
+        (
+            "package.json",
+            r#"{ "name": "tool", "dependencies": { "express": "5" } }"#,
+        ),
+        ("card.css", ".card { --pad: 4px; }"),
+    ]);
+    let found = scan(&root).unwrap();
+    assert!(found.apps.is_empty() && found.tokens.is_empty());
+    let s = suggested(&found);
+    assert!(!s.recognized);
+    assert!(s.setup.platforms.is_empty());
+    let reason = s.reasons.iter().find(|r| r.field == "platforms").unwrap();
+    assert!(reason.message.starts_with("No app"), "{}", reason.message);
+    assert_eq!(s.setup.name, "shop-repo");
+    assert_eq!(s.setup.content, Content::Starter);
+    created(&s.setup);
+}
+
+// MARK: Detection
+
+#[test]
+fn xcode_platforms() {
+    let platforms = |settings: &str| {
+        let (_dir, root) = repo(&[("A.xcodeproj/project.pbxproj", &pbxproj(settings))]);
+        scan(&root)
+            .unwrap()
+            .apps
+            .first()
+            .map(|a| a.platforms.clone())
+    };
+    use Platform::*;
+    assert_eq!(
+        platforms("SDKROOT = iphoneos;\nTARGETED_DEVICE_FAMILY = \"1,2\";"),
+        Some(vec![Ios, Ipados])
+    );
+    assert_eq!(
+        platforms("SDKROOT = iphoneos;\nTARGETED_DEVICE_FAMILY = 2;"),
+        Some(vec![Ipados])
+    );
+    assert_eq!(platforms("SDKROOT = iphoneos;"), Some(vec![Ios]));
+    assert_eq!(platforms("SDKROOT = macosx;"), Some(vec![Macos]));
+    assert_eq!(
+        platforms(
+            "SDKROOT = auto;\nSUPPORTED_PLATFORMS = \"iphoneos iphonesimulator macosx\";\nTARGETED_DEVICE_FAMILY = \"1,2\";"
+        ),
+        Some(vec![Ios, Ipados, Macos])
+    );
+    assert_eq!(
+        platforms("SDKROOT = iphoneos;\nSUPPORTS_MACCATALYST = YES;"),
+        Some(vec![Ios, Macos])
+    );
+    // Only for a watch; and one that keeps its settings in .xcconfig files.
+    assert_eq!(platforms("SDKROOT = watchos;"), None);
+    assert_eq!(platforms("PRODUCT_NAME = A;"), Some(vec![]));
+}
+
+#[test]
+fn swift_packages() {
+    let (_dir, root) = repo(&[
+        (
+            "App/Package.swift",
+            "// swift-tools-version: 6.0\nlet package = Package(\n  name: \"Notes\",\n  platforms: [.macOS(.v15)], // not .iOS(.v17)\n  targets: [.executableTarget(name: \"Notes\")]\n)",
+        ),
+        (
+            "Kit/Package.swift",
+            "let package = Package(name: \"Kit\", platforms: [.iOS(.v17), .macOS(.v14)], products: [.library(name: \"Kit\", targets: [\"Kit\"])])",
+        ),
+        (
+            "Server/Package.swift",
+            "let package = Package(name: \"Server\", targets: [.executableTarget(name: \"S\")])",
+        ),
+    ]);
+    let found = scan(&root).unwrap();
+    let apps: Vec<_> = found
+        .apps
+        .iter()
+        .map(|a| (a.name.as_deref().unwrap(), &a.platforms[..], a.library))
+        .collect();
+    use Platform::*;
+    assert_eq!(
+        apps,
+        [
+            ("Notes", &[Macos][..], false),
+            ("Kit", &[Ios, Macos][..], true)
+        ]
+    );
+    // The library doesn't add a platform the app doesn't have.
+    let s = suggested(&found);
+    assert_eq!(s.setup.platforms, [Macos]);
+    assert_eq!(s.setup.min_touch_target, 28.0);
+    let project = created(&s.setup);
+    let home = &project.screens["home"].doc;
+    assert_eq!((home.width, home.height), (1280.0, 800.0));
+    assert!(home.breakpoints.is_empty());
+    // The starter's wide layout, rather than its phone layout stretched.
+    let page = serde_json::to_value(&home.children[0]).unwrap();
+    assert_eq!(page["layout"]["align"], "center");
+}
+
+#[test]
+fn a_react_native_app_is_not_a_web_app() {
+    let (_dir, root) = repo(&[(
+        "package.json",
+        r#"{ "dependencies": { "react": "19", "react-native": "0.83" } }"#,
+    )]);
+    assert!(scan(&root).unwrap().apps.is_empty());
+}
+
+// MARK: Scanning safely
+
+#[test]
+fn ignored_and_dependency_folders_are_not_scanned() {
+    let (_dir, root) = repo(&[
+        (".git/HEAD", "ref: refs/heads/main"),
+        (".gitignore", "/generated\n*.gen.css\n!keep.gen.css\n"),
+        ("node_modules/x/package.json", NEXT),
+        ("ios/Pods/Pods.xcodeproj/project.pbxproj", &iphone()),
+        (".cache/package.json", NEXT),
+        ("generated/package.json", NEXT),
+        ("web/generated/package.json", NEXT),
+        ("web/.gitignore", "old/\n"),
+        ("web/old/package.json", NEXT),
+        ("web/a.gen.css", ":root { --a: 1px }"),
+        ("web/keep.gen.css", ":root { --a: 1px }"),
+    ]);
+    let files = |root: &Path| -> Vec<String> {
+        let found = scan(root).unwrap();
+        let apps = found.apps.into_iter().map(|a| a.file);
+        apps.chain(found.tokens.into_iter().map(|t| t.file))
+            .collect()
+    };
+    assert_eq!(
+        files(&root),
+        ["web/generated/package.json", "web/keep.gen.css"]
+    );
+    // The repo's rules hold when only a folder of it is scanned.
+    assert_eq!(
+        files(&root.join("web")),
+        ["generated/package.json", "keep.gen.css"]
+    );
+}
+
+#[test]
+fn odd_files_are_reported_and_the_rest_is_still_found() {
+    let (_dir, root) = repo(&[
+        ("a/package.json", "{ not json"),
+        ("b/package.json", "[]"),
+        ("c/package.json", &format!("\u{feff}{NEXT}")),
+        ("d/x.tokens.json", r#"{ "a": 1 }"#),
+        ("e/package.json/inside.txt", ""),
+        (
+            "big.css",
+            &format!(":root {{ --a: 1px }}{}", " ".repeat(5000)),
+        ),
+    ]);
+    std::fs::write(root.join("f.css"), b":root { /* \xff */ --gap: 4px; }").unwrap();
+    let limits = Limits {
+        file_bytes: 4096,
+        ..Default::default()
+    };
+    let found = scan_with(&root, &limits).unwrap();
+    assert_eq!(found.apps.len(), 1);
+    assert_eq!(found.apps[0].file, "c/package.json");
+    assert_eq!(found.tokens.len(), 1);
+    assert_eq!(found.tokens[0].file, "f.css");
+    let skipped: Vec<_> = found.skipped.iter().map(|s| s.path.as_str()).collect();
+    assert_eq!(skipped, ["a/package.json", "big.css", "d/x.tokens.json"]);
+
+    // Odd files can still be imported when they were found.
+    let mut setup = plain(&root.join("p.screens"));
+    setup.content = Content::Blank;
+    setup.tokens = TokenSource::Import {
+        files: vec![root.join("f.css")],
+    };
+    created(&setup);
+
+    let missing = scan(&root.join("nope")).unwrap_err();
+    assert!(matches!(missing, SetupError::NotAFolder(_)));
+}
+
+#[test]
+fn a_scan_stops_at_its_limits() {
+    let (_dir, root) = repo(&[("package.json", NEXT), ("a/b/c/package.json", NEXT)]);
+    let default = Limits::default();
+    let run = |limits| {
+        let found = scan_with(&root, &limits).unwrap();
+        (found.apps.len(), found.truncated)
+    };
+    assert_eq!(run(default), (2, false));
+    // What is nearest the root is read first.
+    assert_eq!(
+        run(Limits {
+            depth: 2,
+            ..default
+        }),
+        (1, true)
+    );
+    assert_eq!(
+        run(Limits {
+            entries: 3,
+            ..default
+        }),
+        (1, true)
+    );
+    assert_eq!(
+        run(Limits {
+            total_bytes: 1,
+            ..default
+        }),
+        (1, true)
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn links_are_not_followed() {
+    use std::os::unix::fs::symlink;
+    let (dir, root) = repo(&[("web/package.json", NEXT)]);
+    put(
+        dir.path(),
+        &[("outside/package.json", NEXT), ("theme.css", THEME)],
+    );
+    symlink(dir.path().join("outside"), root.join("linked")).unwrap();
+    symlink(dir.path().join("theme.css"), root.join("theme.css")).unwrap();
+    symlink(&root, root.join("web/loop")).unwrap();
+    let found = scan(&root).unwrap();
+    assert_eq!(found.apps.len(), 1);
+    assert!(found.tokens.is_empty());
+
+    // Nor does a project replace a link that leads nowhere.
+    symlink("nowhere", root.join("design")).unwrap();
+    assert_eq!(in_the_way(&root.join("design")), ["."]);
+    let err = create(&plain(&root.join("design"))).unwrap_err();
+    assert!(matches!(err, SetupError::InTheWay { .. }));
+}
+
+#[cfg(unix)]
+#[test]
+fn an_unreadable_folder_is_skipped() {
+    use std::os::unix::fs::PermissionsExt;
+    let (_dir, root) = repo(&[("web/package.json", NEXT), ("locked/package.json", NEXT)]);
+    let locked = root.join("locked");
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let readable = std::fs::read_dir(&locked).is_ok(); // when tests run as root
+    let found = scan(&root).unwrap();
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
+    if !readable {
+        assert_eq!(found.apps.len(), 1);
+        assert_eq!(found.skipped[0].path, "locked");
+    }
+}
+
+#[test]
+fn an_existing_project_is_reported_and_not_scanned() {
+    let (_dir, root) = repo(&[("package.json", NEXT)]);
+    created(&plain(&root.join("design/app.screens")));
+    // Another tool's file of the same name.
+    put(&root, &[("other/screens.json", r#"{ "screens": [] }"#)]);
+    let found = scan(&root).unwrap();
+    assert_eq!(found.projects, ["design/app.screens"]);
+    assert!(found.tokens.is_empty());
+    let s = suggest(
+        &found,
+        &root.join("design/app.screens"),
+        &Choices::default(),
+    )
+    .unwrap();
+    assert!(s.in_the_way.contains(&"screens.json".to_owned()));
+    let reason = s.reasons.iter().find(|r| r.field == "folder").unwrap();
+    assert_eq!(reason.files, ["design/app.screens/screens.json"]);
+}
+
+// MARK: Creating
+
+#[test]
+fn nothing_is_overwritten() {
+    let (_dir, root) = repo(&[("notes.txt", "mine")]);
+    let folder = root.join("app.screens");
+    created(&plain(&folder));
+    let before = snapshot(&root);
+    let err = create(&plain(&folder)).unwrap_err();
+    assert!(err.to_string().contains("screens.json"), "{err}");
+    assert_eq!(snapshot(&root), before);
+
+    // Any one of a project's folders is enough, even without a manifest.
+    for name in ["tokens/brand.css", "screens/a.txt", "assets/logo.svg"] {
+        let folder = root.join(name.split('/').next().unwrap().to_owned() + "-repo");
+        put(&folder, &[(name, "mine")]);
+        let before = snapshot(&root);
+        let err = create(&plain(&folder)).unwrap_err();
+        assert!(matches!(err, SetupError::InTheWay { .. }), "{err}");
+        assert_eq!(snapshot(&root), before);
+    }
+
+    let err = create(&plain(&root.join("notes.txt"))).unwrap_err();
+    assert!(matches!(err, SetupError::InTheWay { .. }), "{err}");
+}
+
+#[test]
+fn a_project_can_go_in_a_folder_with_other_files() {
+    let (_dir, root) = repo(&[("README.md", "# Mine"), ("src/main.rs", "fn main() {}")]);
+    let made = create(&plain(&root)).unwrap();
+    assert_eq!(made.folder, root);
+    let project = Project::open(&root).unwrap();
+    assert!(errors(validate_project(&project)).is_empty());
+    let files = snapshot(&root);
+    assert_eq!(files["README.md"].as_deref(), Some(&b"# Mine"[..]));
+    assert!(files.contains_key("src/main.rs"));
+    assert!(!files.keys().any(|f| f.starts_with(".screens-setup")));
+}
+
+#[test]
+fn a_failure_leaves_nothing_behind() {
+    let (_dir, root) = repo(&[
+        ("ok.css", ":root { --a: 1px }"),
+        ("bad.tokens.json", "{ oops"),
+    ]);
+    let before = snapshot(&root);
+    for folder in ["new/deep/p.screens", "."] {
+        let mut setup = plain(&root.join(folder));
+        setup.content = Content::Blank;
+        setup.tokens = TokenSource::Import {
+            files: vec![root.join("ok.css"), root.join("bad.tokens.json")],
+        };
+        let err = create(&setup).unwrap_err();
+        assert!(err.to_string().contains("bad.tokens.json"), "{err}");
+        assert_eq!(snapshot(&root), before);
+    }
+    // A project that would have errors is one too.
+    let mut setup = plain(&root.join("new/p.screens"));
+    setup.screen.width = 20.0;
+    let err = create(&setup).unwrap_err();
+    assert!(matches!(err, SetupError::Check(_)), "{err}");
+    assert_eq!(snapshot(&root), before);
+}
+
+#[test]
+fn values_that_cannot_be_used_name_their_field() {
+    let (_dir, root) = repo(&[]);
+    let field = |change: &dyn Fn(&mut Setup)| {
+        let mut setup = plain(&root.join("p.screens"));
+        change(&mut setup);
+        match create(&setup).unwrap_err() {
+            SetupError::Invalid { field, .. } => field,
+            e => panic!("{e}"),
+        }
+    };
+    assert_eq!(field(&|s| s.name = " ".into()), "name");
+    assert_eq!(field(&|s| s.folder = "".into()), "folder");
+    assert_eq!(field(&|s| s.screen.height = f64::NAN), "screen");
+    assert_eq!(field(&|s| s.min_touch_target = 0.0), "minTouchTarget");
+    assert_eq!(
+        field(&|s| s.breakpoints = vec![bp("a.b", 1.0)]),
+        "breakpoints"
+    );
+    assert_eq!(
+        field(&|s| s.breakpoints = vec![bp("a", 1.0), bp("a", 2.0)]),
+        "breakpoints"
+    );
+    assert_eq!(field(&|s| s.tokens = TokenSource::None), "content");
+    assert_eq!(
+        field(&|s| s.content = Content::Template { id: "nope".into() }),
+        "content"
+    );
+    assert_eq!(
+        field(&|s| {
+            s.content = Content::Blank;
+            s.tokens = TokenSource::Import { files: vec![] };
+        }),
+        "tokens"
+    );
+    assert!(snapshot(&root).is_empty());
+}
+
+#[test]
+fn every_platform_and_content_gives_a_valid_project() {
+    let (_dir, root) = repo(&[]);
+    let found = scan(&root).unwrap();
+    let all = [
+        Platform::Ios,
+        Platform::Web,
+        Platform::Ipados,
+        Platform::Macos,
+    ];
+    let mut n = 0;
+    for first in all {
+        for second in all {
+            for content in [
+                Content::Starter,
+                Content::Blank,
+                Content::Template { id: "form".into() },
+                Content::Template { id: "list".into() },
+            ] {
+                n += 1;
+                let choices = Choices {
+                    platforms: vec![first, second],
+                    ..Default::default()
+                };
+                let folder = root.join(format!("{n}.screens"));
+                let mut setup = suggest(&found, &folder, &choices).unwrap().setup;
+                assert_eq!(setup.platforms[0], first);
+                setup.content = content;
+                let project = created(&setup);
+                let warnings = validate_project(&project);
+                // The dividers in the `list` template use tokens scoped to strokes.
+                let odd: Vec<_> = warnings
+                    .iter()
+                    .filter(|d| d.code != "font-missing" && d.code != "token-scope")
+                    .collect();
+                assert!(odd.is_empty(), "{setup:#?}\n{odd:#?}");
+                for screen in project.screens.values().chain(project.templates.values()) {
+                    assert_eq!(screen.doc.width, first.profile().screen.width);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn breakpoints_can_be_changed_for_any_token_source() {
+    let (_dir, root) = repo(&[("theme.css", THEME)]);
+    let want = vec![bp("tab", 700.0), bp("lg", 1024.0), bp("wide", 1500.5)];
+    let expected: Vec<_> = want.iter().map(|b| (b.name.clone(), b.min_width)).collect();
+    let sources = [
+        TokenSource::Starter,
+        TokenSource::None,
+        TokenSource::Import {
+            files: vec![root.join("theme.css")],
+        },
+    ];
+    for (n, tokens) in sources.into_iter().enumerate() {
+        let mut setup = plain(&root.join(format!("{n}.screens")));
+        if tokens != TokenSource::Starter {
+            setup.content = Content::Blank;
+        }
+        setup.tokens = tokens;
+        setup.breakpoints = want.clone();
+        let project = created(&setup);
+        assert_eq!(widths(&project), expected);
+        if setup.content == Content::Starter {
+            let home = &project.screens["home"].doc;
+            assert_eq!(home.breakpoints.keys().collect::<Vec<_>>(), ["lg"]);
+        }
+    }
+}
+
+#[test]
+fn imported_files_with_the_same_name_are_both_kept() {
+    let (_dir, root) = repo(&[
+        ("a/theme.css", ":root { --one: 1px }"),
+        ("b/theme.css", ":root { --two: 2px; --odd: url(x) }"),
+    ]);
+    let mut setup = plain(&root.join("p.screens"));
+    setup.content = Content::Blank;
+    setup.tokens = TokenSource::Import {
+        files: vec![root.join("a/theme.css"), root.join("b/theme.css")],
+    };
+    let made = create(&setup).unwrap();
+    assert_eq!(made.skipped.len(), 1);
+    let project = Project::open(made.folder).unwrap();
+    assert_eq!(project.tokens.dimension("one").unwrap(), 1.0);
+    assert_eq!(project.tokens.dimension("two").unwrap(), 2.0);
+}
+
+#[test]
+fn code_root_is_written_only_when_asked_for() {
+    let (_dir, root) = repo(&[]);
+    let project = created(&plain(&root.join("a.screens")));
+    assert_eq!(project.manifest.code_root, None);
+    let mut setup = plain(&root.join("b.screens"));
+    setup.code_root = Some("..".into());
+    let project = created(&setup);
+    assert_eq!(project.manifest.code_root.as_deref(), Some(".."));
+}
+
+#[test]
+fn a_setup_survives_json() {
+    let (_dir, root) = repo(&[("package.json", NEXT), ("app/globals.css", THEME)]);
+    let found = scan(&root).unwrap();
+    let s = suggested(&found);
+    let sent = serde_json::to_value(&s).unwrap();
+    assert_eq!(sent["setup"]["tokens"]["kind"], "import");
+    assert_eq!(sent["setup"]["platforms"], json!(["web"]));
+    let back: Setup = serde_json::from_value(sent["setup"].clone()).unwrap();
+    assert_eq!(back, s.setup);
+    serde_json::to_value(&found).unwrap();
+}
+
+#[test]
+fn the_starter_files_are_the_example_project() {
+    let example = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../examples/starter.screens"
+    );
+    let mut on_disk = snapshot(Path::new(example));
+    on_disk.retain(|_, contents| contents.is_some());
+    let built_in: BTreeMap<_, _> = starter::files("Starter")
+        .map(|(path, text)| (path.to_owned(), Some(text.into_bytes())))
+        .collect();
+    assert_eq!(built_in, on_disk);
+    let quoted = starter::files("A \"B\"").next().unwrap().1;
+    let manifest: Value = serde_json::from_str(&quoted).unwrap();
+    assert_eq!(manifest["name"], "A \"B\"");
+}

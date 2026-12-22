@@ -2,7 +2,7 @@
 
 Status: draft, December 2026 (v0.1 adds auto layout, v0.2 breakpoints, v0.3
 wrapping and layer order per breakpoint, v0.4 token collections and modes, v0.5
-token scopes, v0.6 vector paths). Format id: `screens/0`.
+token scopes, v0.6 vector paths, v0.7 strings). Format id: `screens/0`.
 
 A Screens project is a folder of JSON files that people, agents and code all
 read the same way. It is designed to sit inside an app's repository, next to the
@@ -29,6 +29,7 @@ my-app.screens/
   components/*.json       one component per file, named <id>.json
   screens/*.json          one screen per file, named <id>.json
   templates/*.json        screen documents new screens start from, named <id>.json
+  strings/*.arb           strings layers refer to, one file per language, named <language>.arb (optional)
   assets/                 images and fonts, referenced by relative path
 ```
 
@@ -60,6 +61,7 @@ export names the family and does not embed the font.
 | `codeRoot` | string | App source folder relative to the project, e.g. `".."`. Used to check `code.source` paths; without it they are not checked |
 | `breakpoints` | string | Token group that holds the design system's breakpoints (default `"breakpoint"`) |
 | `screens` | string[] | Screen ids in the order to show them, such as a flow. Screens not listed follow, by file name. An id listed twice keeps its first place. Reordering edits this list, never file names |
+| `sourceLocale` | string | The language the design is written in, as a language tag such as `de` or `pt-BR` (default `"en"`). See [Strings](#strings-stringslanguagearb) |
 | `canvas.background` | string | Color behind the screens in a design tool in light appearance, as any CSS color, and in dark appearance too unless `backgroundDark` is set. Unset follows each person's app setting; set it to give everyone the same canvas |
 | `canvas.backgroundDark` | string | Canvas color in dark appearance. Unset uses `background` |
 | `rules.strictTokens` | bool | Raw colors and sizes are errors (default `false`) |
@@ -696,6 +698,64 @@ Inside a screen, nodes of an instance get ids of the form `instanceId/nodeId`.
 The instance's `x`, `y`, `width`, `height`, `opacity`, `name`, `modes` and `a11y`
 override the component root.
 
+## Strings: `strings/<language>.arb`
+
+Text that is translated, or used in several places, can be a string with an id.
+A layer refers to it the way it refers to a token:
+
+```json
+{ "id": "title", "type": "text", "text": "{strings.settings_title}" }
+```
+
+Each language has one file, named after its language tag, such as `en.arb`,
+`de.arb` or `pt-BR.arb`. The files are
+[ARB](https://github.com/google/app-resource-bundle/wiki/ApplicationResourceBundleSpecification)
+(Application Resource Bundle) as it stands, with no Screens extension. The
+source language's file has the text the design shows:
+
+```json
+{
+  "@@locale": "en",
+  "settings_title": "Settings",
+  "@settings_title": { "description": "Title of the settings screen" }
+}
+```
+
+The others hold translations. `source_text` is the text each was made from:
+
+```json
+{
+  "@@locale": "de",
+  "settings_title": "Einstellungen",
+  "@settings_title": { "source_text": "Settings" }
+}
+```
+
+- **References** work in `text`, `a11y.label` and `a11y.hint`, in props and
+  their defaults, and in variants and breakpoint overrides of these. One can sit
+  inside other text, but a sentence built from parts is hard to translate, so
+  give the whole sentence one id.
+- **Text without a reference stays valid**, and a project needs no strings.
+- **Ids** use letters, digits, `_`, `-` and `.`. Keep to letters, digits and `_`
+  for tools that turn ids into code.
+- **The source language** is `en`, or `sourceLocale` in `screens.json`. Its file
+  has every string. Designs show it; showing another language is planned.
+- **An id with no string** in the source language is the error
+  `unknown-string`, and the reference is shown as written.
+- **Placeholders** such as `{name}` show the `example` their `placeholders`
+  attribute gives, or stay as written without one.
+- **Plurals and other ICU syntax** are kept and shown as written, with the
+  warning `string-unsupported`.
+- **A regional language** such as `pt-BR` uses `pt` for what it leaves out, and
+  one of the source language, such as `en-GB`, uses the source.
+- **A string with no translation** falls back to the source text. It is the
+  warning `string-untranslated`. One whose `source_text` is no longer the source
+  text is `string-stale`; without `source_text` that can't be known. A
+  translation of an id the source does not have is `string-extra`. Each is one
+  warning per file, with a count.
+- **Canonical form:** `@@` keys first, then the strings by id, each followed by
+  its `@` attributes, so people adding strings rarely change the same lines.
+
 ## Accessibility
 
 Accessibility is part of the format, not an add-on, so designers, agents and
@@ -763,6 +823,11 @@ a warning when it has a modifier that is not in `resolutionOrder`),
 warnings `mode-missing`, `mode-scope` and `token-unlisted`.
 Scope code: the warning `token-scope` (a token used in a field its scopes
 leave out, or a scope name no field has).
+String codes: `string-file` (a string file, or an entry in it, that can't be
+used, or no file for the source language), `unknown-string` (a reference to a
+string the source language does not have), and the warnings `string-locale`
+(`@@locale` is not the language in the file's name), `string-untranslated`,
+`string-stale`, `string-extra` and `string-unsupported`.
 Font code: the warning `font-missing` (a font that is neither in `assets/` nor
 installed on this computer, so the result depends on where the check runs).
 Other codes: `layout`, `parse`, `format-version`, `file-name`, `duplicate-id`, `bad-id`,
@@ -774,6 +839,9 @@ a screen, or lists one twice).
 
 ## Planned for v0.x
 
+- Showing, rendering and exporting a design in another language, with a
+  pseudo-locale and right-to-left layout. See the
+  [decision](../docs/decisions/translations.md).
 - Min/max sizes and anchoring to the parent's edges.
 - An editor for collections, and for token scopes.
 - Shadows, gradients, borders and blur as DTCG composite tokens.

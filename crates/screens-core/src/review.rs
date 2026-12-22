@@ -11,7 +11,7 @@
 
 use crate::breakpoints::{screen_at, system_breakpoints};
 use crate::diff::{FieldChange, LayerChange, LayerState, ScreenDiff, all_layers, compare_with};
-use crate::git::{Change, ChangeState, Checkout, FileKind, GitError, Repo, Status};
+use crate::git::{Change, ChangeState, Checkout, FileKind, GitError, Repo, Status, is_json_file};
 use crate::model::{Modes, Node, NodeType, Screen, Severity};
 use crate::modes;
 use crate::project::{MANIFEST_FILE, Project, ProjectError};
@@ -57,7 +57,9 @@ impl Committed {
         let mut paths = vec![MANIFEST_FILE.to_owned()];
         checkout.write(&checkout.list(&paths)?)?;
         let manifest = checkout.root().join(MANIFEST_FILE);
-        paths = ["tokens", "components", "screens"].map(String::from).into();
+        paths = ["tokens", "components", "screens", "strings"]
+            .map(String::from)
+            .into();
         // Token files can be anywhere the manifest says.
         if let Ok(text) = std::fs::read_to_string(manifest)
             && let Ok(doc) = serde_json::from_str::<serde_json::Value>(&text)
@@ -66,7 +68,7 @@ impl Committed {
             paths.extend(listed.iter().filter_map(|t| t.as_str().map(str::to_owned)));
         }
         let mut files = checkout.list(&paths)?;
-        files.retain(|f| f.ends_with(".json"));
+        files.retain(|f| is_json_file(f));
         checkout.write(&files)?;
         // A resolver file can name more, anywhere in the project.
         let mut more = Vec::new();
@@ -799,12 +801,21 @@ impl<'a> Review<'a> {
                     .into_iter()
                     .flatten()
                     .any(|p| p.modes.sources.contains(&change.path));
-            if listed || (change.kind == FileKind::Tokens && change.path.ends_with(".json")) {
+            let source = [self.before.project(), Some(self.after)]
+                .into_iter()
+                .flatten()
+                .filter_map(|p| p.strings.source())
+                .any(|f| f.path == change.path);
+            if listed
+                || source
+                || (change.kind == FileKind::Tokens && change.path.ends_with(".json"))
+            {
                 add(&change.path);
             }
         }
         if let [Some(b), Some(a)] = manifests
-            && (&b.tokens, &b.breakpoints) != (&a.tokens, &a.breakpoints)
+            && (&b.tokens, &b.breakpoints, &b.source_locale)
+                != (&a.tokens, &a.breakpoints, &a.source_locale)
         {
             add(MANIFEST_FILE);
         }

@@ -587,3 +587,101 @@ fn svg_import_combine_and_export() {
     );
     assert!(run(&["validate"]).status.success());
 }
+
+#[test]
+fn strings_show_in_screens_and_are_formatted() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("demo.screens");
+    let p = project.to_str().unwrap();
+    let run = |args: &[&str]| {
+        let out = screens().args(["-C", p]).args(args).output().unwrap();
+        let text = String::from_utf8_lossy(&out.stdout).into_owned();
+        (out.status.success(), text)
+    };
+    assert!(screens().args(["init", p]).status().unwrap().success());
+    let home = project.join("screens/home.json");
+    let text = std::fs::read_to_string(&home).unwrap();
+    assert!(text.contains("\"Welcome back\""));
+    let text = text.replace("\"Welcome back\"", "\"{strings.welcome}\"");
+    std::fs::write(&home, text).unwrap();
+    assert!(!run(&["validate"]).0, "there is no such string yet");
+
+    std::fs::create_dir(project.join("strings")).unwrap();
+    let en = project.join("strings/en.arb");
+    std::fs::write(&en, r#"{"welcome":"Hello again","@@locale":"en"}"#).unwrap();
+    std::fs::write(project.join("strings/de.arb"), "{}\n").unwrap();
+    let (ok, out) = run(&["validate"]);
+    assert!(ok && out.contains("string-untranslated"), "{out}");
+    assert!(run(&["a11y", "home"]).1.contains("Hello again"));
+
+    let (ok, out) = run(&["fmt", "--check"]);
+    assert!(!ok && out.contains("strings/en.arb"), "{out}");
+    assert!(run(&["fmt"]).0 && run(&["fmt", "--check"]).0);
+    let text = std::fs::read_to_string(&en).unwrap();
+    assert_eq!(
+        text,
+        "{\n  \"@@locale\": \"en\",\n  \"welcome\": \"Hello again\"\n}\n"
+    );
+}
+
+#[test]
+fn inspects_part_of_a_screen() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("demo.screens");
+    let p = project.to_str().unwrap();
+    assert!(screens().args(["init", p]).status().unwrap().success());
+    let run = |args: &[&str]| {
+        let mut all = vec!["-C", p, "inspect", "home"];
+        all.extend(args);
+        screens().args(all).output().unwrap()
+    };
+    let json =
+        |args: &[&str]| -> serde_json::Value { serde_json::from_slice(&run(args).stdout).unwrap() };
+    let whole = json(&[]);
+    assert!(whole["screen"].get("partial").is_none());
+    let r = json(&["--node", "actions", "--depth", "1"]);
+    let actions = &r["screen"]["children"][0];
+    assert_eq!(actions["id"], "actions");
+    assert_eq!(
+        actions["rect"],
+        whole["screen"]["children"][0]["children"][1]["rect"]
+    );
+    assert_eq!(actions["children"][0]["childCount"], 1);
+    assert_eq!(r["screen"]["partial"], true);
+    let out = run(&["--node", "nope"]);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("nope"));
+}
+
+/// Output that is not for a terminal goes to agents and scripts, which gain
+/// nothing from indentation.
+#[test]
+fn piped_json_is_one_line() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("demo.screens");
+    let p = project.to_str().unwrap();
+    assert!(screens().args(["init", p]).status().unwrap().success());
+    for args in [
+        &["inspect", "home"][..],
+        &["tokens", "list", "--json"],
+        &["validate", "--json"],
+    ] {
+        let out = screens().args(["-C", p]).args(args).output().unwrap();
+        let text = String::from_utf8(out.stdout).unwrap();
+        let value: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(text, format!("{value}\n"), "{args:?}");
+    }
+}
+
+/// `screens schema` writes the files in `spec/schema/`, so it stays indented.
+#[test]
+fn schemas_match_the_files_in_the_spec() {
+    let spec = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../spec/schema");
+    for kind in ["manifest", "screen", "component"] {
+        let out = screens().args(["schema", kind]).output().unwrap();
+        let printed = String::from_utf8(out.stdout).unwrap();
+        let file = std::fs::read_to_string(spec.join(format!("{kind}.schema.json"))).unwrap();
+        // Windows checkouts may have other line endings.
+        assert_eq!(printed.trim(), file.replace("\r\n", "\n").trim(), "{kind}");
+    }
+}

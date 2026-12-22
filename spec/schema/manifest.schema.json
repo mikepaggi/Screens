@@ -38,6 +38,13 @@
         "type": "string"
       }
     },
+    "sourceLocale": {
+      "description": "The language the design is written in, as a language tag. Its strings\nare in `strings/<tag>.arb`. Default `\"en\"`.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "canvas": {
       "description": "How the project looks in a design tool, apart from its screens.",
       "$ref": "#/$defs/Canvas"
