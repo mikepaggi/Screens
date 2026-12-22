@@ -123,6 +123,8 @@ extension UITests {
 
     private func sectionKeyboard() async {
         group("Sections: keyboard")
+        model.pick(.note(section: "flow", id: "goal"))
+        await pause(300)
         for title in ["File", "Screen"] {
             if let menu = NSApp.mainMenu?.items.first(where: { $0.title == title })?.submenu {
                 menu.delegate?.menuNeedsUpdate?(menu)
@@ -134,6 +136,7 @@ extension UITests {
         await pause(300)
         await press(.up, [.command, .control])
         await wait("the move") { order.first == "settings" }
+        check("⌃⌘↑ moves the open screen, though the menu was last open for a note", order, is: ["settings", "home", "whats-new"])
         await press(.text("z"), .command)
         await wait("undo") { order.first == "home" }
 
@@ -162,6 +165,8 @@ extension UITests {
         check("it can't be empty", sheet.first("Button", "Add")?.enabled, is: false)
         await screenshots("note")
         await largeText("note")
+        // Changing the size remakes the form's rows, which lose the focus.
+        await tab(to: "Note")
         await type("Skip it")
         await press(.enter)
         await wait("the sheet to close") { self.sheet == nil }

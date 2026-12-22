@@ -215,6 +215,9 @@ extension DocumentModel {
         return moves(from: project.places.firstIndex(of: .screen(id)), of: project.places.count) { self.placeScreen(id, in: nil, at: $0) }
     }
 
+    /// For the section or note picked in the sidebar, or else the open screen.
+    var pickedMoves: Moves { sectionRow.map(moves(of:)) ?? screenID.map(moves(ofScreen:)) ?? Moves() }
+
     func moves(of row: SectionRow) -> Moves {
         guard let project else { return Moves() }
         switch row {
@@ -233,12 +236,10 @@ extension DocumentModel {
 /// Move Up, Move Down, Move to Top and Move to Bottom.
 struct MoveItems: View {
     let moves: DocumentModel.Moves
-    /// Only one place can have the shortcuts: the menu bar.
-    var shortcuts = false
 
     var body: some View {
-        item("Move Up", moves.up).keyboardShortcut(shortcuts ? KeyboardShortcut(.upArrow, modifiers: [.command, .control]) : nil)
-        item("Move Down", moves.down).keyboardShortcut(shortcuts ? KeyboardShortcut(.downArrow, modifiers: [.command, .control]) : nil)
+        item("Move Up", moves.up)
+        item("Move Down", moves.down)
         item("Move to Top", moves.top)
         item("Move to Bottom", moves.bottom)
     }
@@ -292,17 +293,27 @@ struct ScreenMenu: View {
     @ObservedObject var model: DocumentModel
 
     var body: some View {
+        // SwiftUI brings a menu up to date only when it opens, but its shortcuts
+        // work before that. So these look up what is picked when they are used,
+        // and beep where there is nowhere to go, as a dimmed item would ignore
+        // its shortcut long after something else was picked.
+        Button("Move Up") { move(model.pickedMoves.up) }
+            .keyboardShortcut(.upArrow, modifiers: [.command, .control])
+        Button("Move Down") { move(model.pickedMoves.down) }
+            .keyboardShortcut(.downArrow, modifiers: [.command, .control])
+        Button("Move to Top") { move(model.pickedMoves.top) }.disabled(model.pickedMoves.top == nil)
+        Button("Move to Bottom") { move(model.pickedMoves.bottom) }.disabled(model.pickedMoves.bottom == nil)
         if let row = model.sectionRow {
-            MoveItems(moves: model.moves(of: row), shortcuts: true)
             Divider()
             SectionItems(model: model, row: row)
-        } else {
-            MoveItems(moves: model.screenID.map(model.moves(ofScreen:)) ?? .init(), shortcuts: true)
-            if let screen = model.currentScreen {
-                Divider()
-                ScreenSectionItems(model: model, screen: screen)
-            }
+        } else if let screen = model.currentScreen {
+            Divider()
+            ScreenSectionItems(model: model, screen: screen)
         }
+    }
+
+    private func move(_ move: (() -> Void)?) {
+        if let move { move() } else { NSSound.beep() }
     }
 }
 
