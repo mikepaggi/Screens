@@ -1034,10 +1034,17 @@ fn an_exploration_is_checked_and_promoted() {
         assert_eq!(r["isError"], false, "{r}");
         r["structuredContent"].clone()
     };
-    let r = promote(json!({ "screen": "home-b", "asNew": true, "check": true }));
+    let mut r = promote(json!({ "screen": "home-b", "asNew": true, "check": true }));
+    // Without the design's font on this computer, there is a warning.
+    let diagnostics = r["diagnostics"].take();
+    let mut severities = diagnostics.as_array().unwrap().iter();
+    assert!(
+        severities.all(|d| d["severity"] == "warning"),
+        "{diagnostics}"
+    );
     assert_eq!(
         r,
-        json!({ "screen": "home-b", "replaces": false, "ready": true, "diagnostics": [] })
+        json!({ "screen": "home-b", "replaces": false, "ready": true, "diagnostics": null })
     );
     let r = promote(json!({ "screen": "home-b", "asNew": true }));
     assert_eq!(r["file"], "screens/home-b.json");
