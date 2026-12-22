@@ -794,6 +794,57 @@ fn vector_tools() {
 }
 
 #[test]
+fn screens_can_be_read_in_another_language() {
+    let (_dir, root) = starter();
+    let home = root.join("screens/home.json");
+    let text = std::fs::read_to_string(&home).unwrap();
+    std::fs::write(&home, text.replace("Welcome back", "{strings.hi}")).unwrap();
+    std::fs::create_dir(root.join("strings")).unwrap();
+    for (locale, hi) in [("en", "Welcome back"), ("de", "Willkommen")] {
+        let file = root.join(format!("strings/{locale}.arb"));
+        std::fs::write(file, json!({ "hi": hi }).to_string()).unwrap();
+    }
+    let mut server = Server::open(&root).unwrap();
+    let r = call(&mut server, "screens_project", json!({}));
+    assert_eq!(
+        r["structuredContent"]["locales"],
+        json!([
+            { "locale": "en", "source": true, "rightToLeft": false },
+            { "locale": "de", "source": false, "rightToLeft": false }
+        ])
+    );
+    let german = json!({ "screen": "home", "locale": "de" });
+    for tool in [
+        "screens_inspect_screen",
+        "screens_a11y",
+        "screens_export_svg",
+    ] {
+        let r = call(&mut server, tool, german.clone());
+        assert_eq!(r["isError"], false, "{tool}: {r}");
+        assert!(r.to_string().contains("Willkommen"), "{tool}");
+    }
+    let picture = |server: &mut Server, args: Json| {
+        call(server, "screens_render", args)["content"][0]["data"].clone()
+    };
+    let source = picture(&mut server, json!({ "screen": "home" }));
+    assert_ne!(picture(&mut server, german), source);
+    let args = json!({ "screens": ["home"], "breakpoints": false, "allLocales": true, "scale": 1 });
+    let r = call(&mut server, "screens_export", args);
+    let images = r["structuredContent"]["images"].as_array().unwrap();
+    let names: Vec<_> = images.iter().map(|i| &i["image"]).collect();
+    assert_eq!(names, ["home.png", "home.de.png"]);
+
+    for bad in [json!("fr"), json!("ar"), json!(3)] {
+        let r = call(
+            &mut server,
+            "screens_a11y",
+            json!({ "screen": "home", "locale": bad }),
+        );
+        assert_eq!(r["isError"], true, "{r}");
+    }
+}
+
+#[test]
 fn component_usages_lists_every_place() {
     let (_tmp, dir) = starter();
     let mut s = Server::open(&dir).unwrap();

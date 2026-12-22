@@ -162,7 +162,7 @@ pub unsafe extern "C" fn screens_render_metal(
     // "*" draws every layout of the screen side by side.
     let frames: Vec<(screens_core::display::DisplayList, (f64, f64))> =
         if breakpoint.as_deref() == Some(ALL_BREAKPOINTS) {
-            let Ok(board) = handle.session.board(&screen, &modes) else {
+            let Ok(board) = handle.session.board(&screen, &modes, None) else {
                 return false;
             };
             board
@@ -170,9 +170,10 @@ pub unsafe extern "C" fn screens_render_metal(
                 .map(|(f, r)| (screens_core::display::display_list(r), (f.x, f.y)))
                 .collect()
         } else {
-            let Ok((resolved, _)) = handle
-                .session
-                .resolve(&screen, breakpoint.as_deref(), &modes)
+            let Ok((resolved, _)) =
+                handle
+                    .session
+                    .resolve(&screen, breakpoint.as_deref(), &modes, None)
             else {
                 return false;
             };
