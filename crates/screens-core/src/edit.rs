@@ -12,7 +12,9 @@ use crate::resolve::{Rect, ResolvedNode, ResolvedScreen};
 use crate::strings::is_string_ref;
 use serde_json::Value as Json;
 
+mod strings;
 mod vector;
+pub use strings::{extract_string, replaced_string, set_strings, string_files};
 pub use vector::{add_path, combine_nodes, convert_to_path, edit_path_at};
 
 #[derive(Debug, thiserror::Error)]
@@ -2161,19 +2163,15 @@ pub fn add_token(
     Ok(file)
 }
 
-/// Turns a layer's raw value into a new design token and points the field
-/// at it. At a breakpoint, a value the breakpoint overrides is promoted
-/// there; otherwise the base value is, so every breakpoint uses the token.
-/// Returns the token file written.
-pub fn promote_to_token(
-    project: &mut Project,
+/// A layer's stored value for a field, null when it has none, and whether it
+/// is the breakpoint's own rather than the base design's.
+fn stored_value(
+    project: &Project,
     screen_id: &str,
     node_id: &str,
     field: &str,
-    token_path: &str,
     breakpoint: Option<&str>,
-) -> Result<std::path::PathBuf, EditError> {
-    check_editable(node_id)?;
+) -> Result<(bool, Json), EditError> {
     let screen = &project
         .screens
         .get(screen_id)
@@ -2189,16 +2187,30 @@ pub fn promote_to_token(
         let fields = screen.breakpoints.get(bp)?.overrides.get(node_id)?;
         lookup(&Json::Object(fields.clone()))
     });
-    let at = overridden.as_ref().and(breakpoint);
-    let value = match overridden {
-        Some(v) => v,
-        None => {
-            let mut nodes = screen.children.clone();
-            let node =
-                find(&mut nodes, node_id).ok_or_else(|| EditError::NoNode(node_id.to_owned()))?;
-            lookup(&serde_json::to_value(&*node).expect("nodes serialize")).unwrap_or(Json::Null)
-        }
-    };
+    if let Some(value) = overridden {
+        return Ok((true, value));
+    }
+    let mut nodes = screen.children.clone();
+    let node = find(&mut nodes, node_id).ok_or_else(|| EditError::NoNode(node_id.to_owned()))?;
+    let value = lookup(&serde_json::to_value(&*node).expect("nodes serialize"));
+    Ok((false, value.unwrap_or(Json::Null)))
+}
+
+/// Turns a layer's raw value into a new design token and points the field
+/// at it. At a breakpoint, a value the breakpoint overrides is promoted
+/// there; otherwise the base value is, so every breakpoint uses the token.
+/// Returns the token file written.
+pub fn promote_to_token(
+    project: &mut Project,
+    screen_id: &str,
+    node_id: &str,
+    field: &str,
+    token_path: &str,
+    breakpoint: Option<&str>,
+) -> Result<std::path::PathBuf, EditError> {
+    check_editable(node_id)?;
+    let (own, value) = stored_value(project, screen_id, node_id, field, breakpoint)?;
+    let at = breakpoint.filter(|_| own);
     let (kind, token) = token_value_for(field, &value)?;
     let file = add_token(project, token_path, kind, token)?;
     set_field_at(

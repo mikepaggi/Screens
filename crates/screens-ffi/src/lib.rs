@@ -304,6 +304,38 @@ mod tests {
     }
 
     #[test]
+    fn string_edits_are_one_undo_step_over_every_file() {
+        use serde_json::json;
+        let dir = starter_copy();
+        let h = open(dir.path());
+        let read = |file: &str| std::fs::read_to_string(dir.path().join(file)).ok();
+        let files = || ["screens/home.json", "strings/en.arb", "strings/de.arb"].map(read);
+        let before = files();
+        let list =
+            json!([{ "node": "title", "id": "welcome" }, { "node": "subtitle", "id": "intro" }]);
+        let mut steps = vec![before];
+        for req in [
+            json!({ "cmd": "extract_strings", "screen": "home", "strings": list }),
+            json!({ "cmd": "set_strings", "strings": { "welcome": "Willkommen", "intro": "Los" }, "locale": "de" }),
+            json!({ "cmd": "set", "screen": "home", "node": "title", "field": "text", "value": "{strings.intro}" }),
+            json!({ "cmd": "set_strings", "strings": { "welcome": null } }),
+        ] {
+            let r = call(h, req);
+            assert_eq!(r["ok"], true, "{r}");
+            steps.push(files());
+        }
+        for step in steps.iter().rev().skip(1) {
+            assert_eq!(call(h, json!({ "cmd": "undo" }))["ok"], true);
+            assert_eq!(files(), *step);
+        }
+        for step in &steps[1..] {
+            assert_eq!(call(h, json!({ "cmd": "redo" }))["ok"], true);
+            assert_eq!(files(), *step);
+        }
+        unsafe { screens_close(h) };
+    }
+
+    #[test]
     fn tokens_for_a_field_follow_their_scopes() {
         let dir = starter_copy();
         let h = open(dir.path());

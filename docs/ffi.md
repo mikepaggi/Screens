@@ -37,7 +37,7 @@ commands are in
 | `board` | | Where each breakpoint's frame sits when all are shown side by side |
 | `render`, `export_png` | | A PNG as base64, or written to a path |
 | `export_svg` | | A screen, or one layer (`node`), as `svg` text, or written to `path` |
-| `set`, `move`, `add_node`, `remove_node`, `write_screen` | yes | Edits. `set` on one side of a padding, such as `layout.padding.top`, keeps the other sides, also when they were stored as one value. `write_screen` refuses a document marked `partial`, which has only some of the layers |
+| `set`, `move`, `add_node`, `remove_node`, `write_screen` | yes | Edits. `set` on one side of a padding, such as `layout.padding.top`, keeps the other sides, also when they were stored as one value. With `keepStrings: true` and no `force`, it refuses plain text over a reference to a string. `write_screen` refuses a document marked `partial`, which has only some of the layers |
 | `add_path` | yes | Add a path layer: `node` has its id and look, and the shape is in screen points as `subpaths`, as `d`, or as the `points` of a freehand stroke to fit curves to within `tolerance`, `closed` or not. Takes `parent` and `index` as `add_node` does |
 | `edit_path` | yes | Change a path's points with a list of `edits`, each with an `op`: `move`, `handle`, `removeHandle`, `insert`, `delete`, `smooth`, `corner` or `close` (`PathEdit` in `core::path`). Points are `[subpath, index]`; replies with the `points` to select. `preview` takes `edits` too |
 | `convert_to_path` | yes | Turn a rect or an ellipse into a path that looks the same |
@@ -54,6 +54,9 @@ commands are in
 | `create_component` | yes | Turn a layer into a component and an instance, as one undo step over both files |
 | `set_canvas_background` | yes | Set or clear (`null`) the project's canvas color for `appearance` `light` or `dark` in `screens.json`; not an undo step |
 | `promote_to_token` | yes | Turn a layer's raw color or size (`field`) into a new token (`token`) and point the field at it, as one undo step over the screen and the token file; replies with `file` and `reference` |
+| `strings` | | Every string, with its translation in `locale` and a `todo` (`untranslated` or `stale`); with `todo: true`, only those |
+| `set_strings` | yes | Set `strings`, an object of texts by id, in `locale` or the source language, and `descriptions`; null removes one. Checked against the whole project, and one undo step over every string file |
+| `extract_strings` | yes | Turn plain text into strings: `strings` is a list of `{node, field, id}` on a `screen` |
 | `reorder_screen` | yes | Move a screen to `index` in the screen order in `screens.json`; an undo step |
 | `set_strict_tokens` | yes | Turn the `strictTokens` rule `on` or off in `screens.json`; not an undo step |
 | `parse_color` | no | A CSS color (`css`) as the sRGB `hex` the canvas draws |

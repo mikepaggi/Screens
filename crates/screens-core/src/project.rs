@@ -251,6 +251,20 @@ impl Project {
         Ok(())
     }
 
+    /// Writes a file's text at a path relative to the project. A detached
+    /// project writes nothing.
+    pub(crate) fn save_text(&self, path: &str, text: &str) -> Result<(), ProjectError> {
+        if self.detached {
+            return Ok(());
+        }
+        let path = self.root.join(path);
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        std::fs::write(path, text)?;
+        Ok(())
+    }
+
     /// Writes a screen to `<id>.json` in its area's folder, in canonical form.
     /// A detached project writes nothing and returns the path it would have
     /// written.
