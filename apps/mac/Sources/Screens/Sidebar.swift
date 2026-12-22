@@ -90,7 +90,12 @@ struct Sidebar: View {
             return clipboardItems()
         }
         .onPasteCommand(of: [.plainText]) { _ in model.paste(near: model.selection) }
+        .onExitCommand { model.closeComponent() }
         .onChange(of: model.selection) { _, id in reveal(id) }
+        // Back to Layers is back to the screen, and a use of a component
+        // opened on its screen is a layer.
+        .onChange(of: tab) { if tab == .layers { model.closeComponent() } }
+        .onChange(of: model.componentID) { if model.componentID == nil, model.selection != nil { tab = .layers } }
     }
 
     private func clipboardItems() -> [NSItemProvider] {
