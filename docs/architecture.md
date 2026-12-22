@@ -186,6 +186,7 @@ Rust library as a static library through a system-library target
 | `Inspector.swift` | Properties and checks for the selection |
 | `FontPickers.swift` | A text layer's font family, weight and italic in the inspector |
 | `Languages.swift` | Showing the canvas in another language: the Design tab's and View menu's Language |
+| `StringEditing.swift` | Editing text that is a string, in the language shown, and making strings from plain text |
 | `Modes.swift` | Previewing token modes over the canvas, and setting them in the inspector |
 | `Tokens.swift` | Token swatches and labels used by the pickers |
 | `Git.swift` | The window toolbar's Changes button (branch, lines added and removed) and popover: switch or create a branch, push and pull, changed files with line counts, screens they affect, commit and discard |

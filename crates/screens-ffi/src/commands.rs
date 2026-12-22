@@ -1164,6 +1164,13 @@ impl Session {
                     let (resolved, _) = self.resolve(screen, bp, &Modes::new(), None)?;
                     edit::edit_path_at(&mut draft, screen, &resolved, node, &path_edits(req)?, bp)
                         .map_err(|e| e.to_string())?;
+                } else if req.get("strings").is_some() {
+                    // The words of strings instead of a field, as `set_strings`
+                    // has. `locale` is the language shown.
+                    let written = req["stringsLocale"].as_str();
+                    let texts = by_id(req, "strings")?;
+                    edit::set_strings(&mut draft, written, &texts, &BTreeMap::new())
+                        .map_err(|e| e.to_string())?;
                 } else {
                     let value = req.get("value").cloned().unwrap_or(Json::Null);
                     edit::set_field_at(&mut draft, screen, node, s("field")?, value, bp)
@@ -1390,6 +1397,13 @@ impl Session {
                 }
                 let mut list = strings.list(locale.as_deref());
                 list.retain(|e| !todo || e.todo.is_some());
+                let uses = screens_core::strings::uses(&self.project);
+                let list = list.iter().map(|e| {
+                    let mut entry = json!(e);
+                    entry["uses"] = json!(uses.get(&e.id).copied().unwrap_or(0));
+                    entry
+                });
+                let list: Vec<Json> = list.collect();
                 Ok(json!({ "sourceLocale": strings.source_locale, "strings": list }))
             }
             // Sets `strings`, an object of texts by id, in `locale` or else

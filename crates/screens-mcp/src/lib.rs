@@ -122,7 +122,7 @@ pub fn tools() -> Vec<Json> {
         ),
         tool(
             "screens_strings",
-            "Every string in the project's string files, which layers show as `{strings.id}`: its `id`, source `text` and `description`. With `locale`, also its `translation` and, when there is work left, `todo`: `untranslated`, or `stale` when the source text changed since. Call it before adding strings, to use an id again when it means the same thing, and before translating.",
+            "Every string in the project's string files, which layers show as `{strings.id}`: its `id`, source `text`, `description` and how many places use it (`uses`). With `locale`, also its `translation` and, when there is work left, `todo`: `untranslated`, or `stale` when the source text changed since. Call it before adding strings, to use an id again when it means the same thing, and before translating.",
             json!({ "locale": { "type": "string", "description": "Language to list translations in, e.g. `de`. It needs no file yet" }, "todo": { "type": "boolean", "description": "Only strings with a `todo`. Needs `locale`. Default false" } }),
             &[],
             true,

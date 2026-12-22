@@ -6,7 +6,7 @@
 //! file has the text it shows; the others hold translations of it.
 
 use crate::diagnostic::Diagnostic;
-use crate::project::{MANIFEST_FILE, rel, to_canonical_json};
+use crate::project::{MANIFEST_FILE, Project, rel, to_canonical_json};
 use serde::Serialize;
 use serde_json::{Map, Value};
 use std::borrow::Cow;
@@ -83,6 +83,10 @@ pub struct Entry {
     pub description: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub translation: Option<String>,
+    /// The wider language the translation is from, such as `pt` for `pt-BR`,
+    /// when the language asked for has none of its own.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
     /// What is left to do in the language asked for.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub todo: Option<Todo>,
@@ -226,6 +230,9 @@ impl Strings {
                 text: text.clone(),
                 description: about.and_then(Value::as_str).map(str::to_owned),
                 translation: found.map(|(_, f)| f.texts[id].clone()),
+                from: found
+                    .map(|(l, _)| l.to_owned())
+                    .filter(|l| Some(l.as_str()) != locale),
                 todo,
             }
         };
@@ -546,6 +553,36 @@ pub fn has_string_ref(text: &str) -> bool {
 pub fn string_ids(text: &str) -> impl Iterator<Item = &str> {
     let parts = text.split(REF).skip(1);
     parts.filter_map(|part| Some(part.split_once('}')?.0))
+}
+
+/// How many places in the design refer to each string: a text, label or prop,
+/// at the base design or a breakpoint, in screens, components and templates.
+pub fn uses(project: &Project) -> BTreeMap<String, usize> {
+    fn count(value: &Value, out: &mut BTreeMap<String, usize>) {
+        match value {
+            Value::String(text) => {
+                for id in string_ids(text) {
+                    *out.entry(id.to_owned()).or_default() += 1;
+                }
+            }
+            Value::Array(all) => all.iter().for_each(|v| count(v, out)),
+            // What people say about the design is not the design.
+            Value::Object(all) => all
+                .iter()
+                .filter(|(key, _)| *key != "comments")
+                .for_each(|(_, v)| count(v, out)),
+            _ => {}
+        }
+    }
+    let screens = project.screens.values().chain(project.templates.values());
+    let screens = screens.map(|s| serde_json::to_value(&s.doc));
+    let components = project.components.values();
+    let components = components.map(|c| serde_json::to_value(&c.doc));
+    let mut out = BTreeMap::new();
+    for doc in screens.chain(components) {
+        count(&doc.expect("documents always serialize"), &mut out);
+    }
+    out
 }
 
 /// `pt_BR` and `pt-BR` are the same locale; Screens writes the second.

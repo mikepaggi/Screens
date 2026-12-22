@@ -54,7 +54,7 @@ commands are in
 | `create_component` | yes | Turn a layer into a component and an instance, as one undo step over both files |
 | `set_canvas_background` | yes | Set or clear (`null`) the project's canvas color for `appearance` `light` or `dark` in `screens.json`; not an undo step |
 | `promote_to_token` | yes | Turn a layer's raw color or size (`field`) into a new token (`token`) and point the field at it, as one undo step over the screen and the token file; replies with `file` and `reference` |
-| `strings` | | Every string, with its translation in `locale` and a `todo` (`untranslated` or `stale`); with `todo: true`, only those |
+| `strings` | | Every string, with its translation in `locale` and a `todo` (`untranslated` or `stale`), the wider language it is `from` if any, and `uses`, how many places refer to it; with `todo: true`, only those. `preview` takes `strings` and `stringsLocale` in place of a field, to show words before `set_strings` saves them |
 | `set_strings` | yes | Set `strings`, an object of texts by id, in `locale` or the source language, and `descriptions`; null removes one. Checked against the whole project, and one undo step over every string file |
 | `extract_strings` | yes | Turn plain text into strings: `strings` is a list of `{node, field, id}` on a `screen` |
 | `reorder_screen` | yes | Move a screen to `index` in the screen order in `screens.json`; an undo step |

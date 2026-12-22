@@ -334,7 +334,9 @@ source text. With `-l`, also its translation, or `untranslated`, or `stale` when
 the source text changed since. `--todo` lists only those two. The language needs
 no file yet.
 
-JSON: an array of `{"id", "text", "description"?, "translation"?, "todo"?}`.
+JSON: an array of `{"id", "text", "description"?, "translation"?, "from"?, "todo"?, "uses"}`.
+`from` is the wider language a translation comes from, such as `pt` for `pt-BR`.
+`uses` is how many places in the design refer to the string.
 
 ### `strings set <id> <text> [-l <language>] [--description <text>] [--force]`
 
