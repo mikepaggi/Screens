@@ -197,6 +197,15 @@ fn shown_layer<'a>(screen: &'a ResolvedScreen, id: &str) -> Result<&'a ResolvedN
         .ok_or_else(|| format!("no layer `{id}` is shown on `{}`", screen.id))
 }
 
+/// A request's `modes` as written, not yet checked against the design system.
+fn modes_as_typed(modes: Option<&Json>) -> Result<Modes, String> {
+    match modes {
+        None | Some(Json::Null) => Ok(Modes::new()),
+        Some(m) => serde_json::from_value(m.clone())
+            .map_err(|_| "`modes` must map collection names to mode names".into()),
+    }
+}
+
 fn path_edits(req: &Json) -> Result<Vec<PathEdit>, String> {
     serde_json::from_value(req.get("edits").cloned().unwrap_or(Json::Null))
         .map_err(|e| format!("invalid `edits`: {e}"))
@@ -337,14 +346,7 @@ impl Session {
     /// Reads a request's `modes`, such as `{ "color-mode": "dark" }`: token
     /// modes to show a screen in. It is a way of looking, never written.
     pub fn preview_modes(&self, modes: Option<&Json>) -> Result<Modes, String> {
-        match modes {
-            None | Some(Json::Null) => Ok(Modes::new()),
-            Some(m) => {
-                let modes = serde_json::from_value(m.clone())
-                    .map_err(|_| "`modes` must map collection names to mode names")?;
-                self.shown().modes.named(&modes)
-            }
-        }
+        self.shown().modes.named(&modes_as_typed(modes)?)
     }
 
     /// Everything the canvas and inspector need to show one screen, as shown.
@@ -1797,6 +1799,8 @@ impl Session {
                     screens,
                     scale: n("scale").unwrap_or(2.0) as f32,
                     breakpoints: flag("breakpoints", true),
+                    modes: modes_as_typed(req.get("modes"))?,
+                    all_modes: flag("allModes", false),
                     a11y: flag("a11y", false),
                 };
                 let report =
