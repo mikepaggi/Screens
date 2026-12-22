@@ -39,7 +39,7 @@ Agents that cannot use MCP can call the same operations through the CLI with
 
 | Tool | Parameters | What it does |
 | --- | --- | --- |
-| `screens_project` | none | Breakpoints, token collections and their modes, languages (`locales`), screens (and the breakpoints each uses), components (typed props, code bindings). Start here. |
+| `screens_project` | none | Breakpoints, token collections and their modes, languages (`locales`), screens (and the breakpoints each uses), `explorations`, components (typed props, code bindings). Start here. |
 | `screens_selection` | none | What is open in the Screens app: the screen, the breakpoint and the selected layers, each with its frame after auto layout (in the design's default modes, whatever modes the app shows), its parent and its stored JSON at that breakpoint. `running: false` when the app has no window on the project. See [The app's selection](#the-apps-selection). |
 | `screens_get_screen` | `screen`, `node`?, `depth`? | The stored JSON of a screen, or [part of it](#reading-part-of-a-screen), plus its current diagnostics, and the source text of the `strings` it refers to. |
 | `screens_inspect_screen` | `screen`, `node`?, `depth`?, `breakpoint`?, `modes`?, `locale`? | The screen, or [part of it](#reading-part-of-a-screen), resolved: absolute frames after auto layout, token values, expanded instances. See [Inspect replies](#inspect-replies). |
@@ -67,7 +67,7 @@ Agents that cannot use MCP can call the same operations through the CLI with
 | `screens_export_svg` | `screen`, `node`?, `breakpoint`?, `modes`?, `locale`? | A screen or one layer as SVG text. |
 | `screens_ungroup` | `screen`, `node`, `force`? | Replace a frame with its children, keeping where they are drawn. |
 | `screens_templates` | | The templates a new screen can start from: Blank plus the project's `templates/*.json`. |
-| `screens_new_screen` | `id`, `name`, `template`?, `width`?, `height`?, `force`? | Create a screen from a template at a size. |
+| `screens_new_screen` | `id`, `name`, `area`?, `from`?, `template`?, `width`?, `height`?, `force`? | Create a screen from a template, or as a copy of the screen `from`. With `area` `exploration` it is an idea to try, and production stays as it is. See [Which screen is final](#which-screen-is-final). |
 | `screens_comments` | `screen`?, `all`? | Open review comments, with the layer or point each is pinned to. |
 | `screens_add_comment` | `screen`, `text`, `node`?, `x`?, `y`?, `w`?, `h`?, `author`? | Leave a comment on a layer, at a point, or on an area. |
 | `screens_reply_comment` | `screen`, `comment`, `text`, `author`? | Answer in a comment's thread. |
@@ -169,6 +169,20 @@ longer on the screen (an agent deleted them) are listed in `missing`. The MCP
 instructions tell agents to call it first when a request doesn't name what it
 means.
 
+## Which screen is final
+
+A project can have several versions of a screen: the production one, and
+explorations of it. Replies about a screen have its `area`. An `exploration`
+names the final screen in `explores`, or has null when there is none yet, and a
+`production` screen is final and lists its `explorations`.
+
+The MCP instructions tell agents to:
+
+- generate code from the production screen, unless the person names an
+  exploration, and ask when there is no final version yet
+- edit the screen the person means: "make this bigger" changes the one open in
+  the app, exploration or not
+
 ## What the designer sees
 
 An edit made over MCP shows in an open Mac app window within half a second. The
@@ -185,6 +199,9 @@ with no label, a button too small to tap...), the file is restored and the tool
 returns `isError: true` with the diagnostics, so the agent can fix and retry.
 Pass `force: true` to keep an edit anyway; agents are told to do that only
 when the person asks.
+
+In an exploration raw values are warnings, so they are kept. Accessibility
+failures are still refused, except in modes the screen is not set to.
 
 Files are written in canonical form, so agent edits make small, readable git
 diffs. The server reloads the project before each call, so it sees changes made

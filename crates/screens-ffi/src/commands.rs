@@ -12,10 +12,10 @@ use screens_core::edit;
 use screens_core::git::{
     Change as FileDiff, GitError, MergeMethod, NewPull, Pulls, Repo, Resolution, Verdict,
 };
-use screens_core::model::{Modes, Node, Screen, Severity};
+use screens_core::model::{Area, Modes, Node, Screen, Severity};
 use screens_core::part;
 use screens_core::path::{BooleanOp, PathData, PathEdit, Point, Subpath};
-use screens_core::project::Project;
+use screens_core::project::{Loaded, Project};
 use screens_core::resolve::{ResolvedNode, ResolvedScreen, resolve_screen_locale};
 use screens_core::review::{Committed, Review, Which};
 use screens_core::svg;
@@ -405,7 +405,7 @@ impl Session {
         // This runs for every key typed, so other languages wait for `validate`.
         let diagnostics = validate_screen_in_source(self.shown(), id, &self.fonts);
         let text_problems = check_text_fit(&resolved, &self.fonts);
-        Ok(json!({
+        let mut reply = json!({
             "screen": resolved,
             "document": at.screen,
             "breakpoint": at.breakpoint,
@@ -415,7 +415,9 @@ impl Session {
             // Text that doesn't fit as it is shown here. `diagnostics` is
             // about every layout, but only in the source language.
             "textProblems": text_problems,
-        }))
+        });
+        self.add_area(id, &mut reply);
+        Ok(reply)
     }
 
     /// What the designer is looking at in the app, for agents: the screen,
@@ -449,7 +451,9 @@ impl Session {
         if let Some(id) = front.screen.as_deref()
             && let Some(loaded) = self.shown().screen(id)
         {
-            reply["screen"] = json!({ "id": id, "name": loaded.doc.name, "file": loaded.path });
+            let mut screen = json!({ "id": id, "name": loaded.doc.name, "file": loaded.path });
+            self.add_area(id, &mut screen);
+            reply["screen"] = screen;
             let bp = front.breakpoint.as_deref();
             let resolved = self.resolve(id, bp, &modes, None).ok().map(|r| r.0);
             let at = screen_at(self.shown(), id, bp).ok().map(|r| r.0);
@@ -586,7 +590,9 @@ impl Session {
             validate_screen_in_source
         };
         let diagnostics = check(&self.project, screen, &self.fonts);
-        Ok(json!({ "diagnostics": diagnostics }))
+        let mut reply = json!({ "diagnostics": diagnostics });
+        self.add_area(screen, &mut reply);
+        Ok(reply)
     }
 
     /// The errors an edit may not add to: a screen's, or the whole project's
@@ -651,6 +657,26 @@ impl Session {
         self.record(files, false);
         self.synced();
         Ok(())
+    }
+
+    /// Says in a reply about a screen whether it is the version to use, or
+    /// which one is. `explores` is null in an exploration of something new,
+    /// which has no final version yet.
+    fn add_area(&self, screen: &str, reply: &mut Json) {
+        let project = self.shown();
+        let Some(loaded) = project.screen(screen) else {
+            return;
+        };
+        let area = loaded.area();
+        reply["area"] = json!(area);
+        if area == Area::Exploration {
+            reply["explores"] = json!(loaded.doc.explores);
+            return;
+        }
+        let explorations = project.explorations_of(screen);
+        if !explorations.is_empty() {
+            reply["explorations"] = json!(explorations);
+        }
     }
 
     /// Adds a step to the undo history. A new step ends what could be redone.
@@ -1132,19 +1158,22 @@ impl Session {
             "project" => {
                 let p = &self.project;
                 let (system, _) = system_breakpoints(p);
-                let screens: Vec<Json> = p
-                    .ordered_screens()
-                    .into_iter()
-                    .map(|s| {
+                let list = |screens: Vec<&Loaded<Screen>>| -> Vec<Json> {
+                    screens.into_iter().map(|s| {
                         // The screen's breakpoints in the system's order, with frame sizes.
                         let bps: Vec<Json> = system
                             .iter()
                             .filter_map(|b| s.doc.breakpoints.get(&b.name).map(|e| (b, e)))
                             .map(|(b, e)| json!({ "name": b.name, "width": e.width.unwrap_or(b.min_width), "height": e.height.unwrap_or(s.doc.height) }))
                             .collect();
-                        json!({ "id": s.doc.id, "name": s.doc.name, "file": s.path, "width": s.doc.width, "height": s.doc.height, "breakpoints": bps })
+                        let mut row = json!({ "id": s.doc.id, "name": s.doc.name, "file": s.path, "width": s.doc.width, "height": s.doc.height, "breakpoints": bps });
+                        self.add_area(&s.doc.id, &mut row);
+                        row
                     })
-                    .collect();
+                    .collect()
+                };
+                let screens = list(p.ordered_screens());
+                let explorations = list(p.explorations());
                 let components: Vec<Json> = p
                     .components
                     .values()
@@ -1165,7 +1194,7 @@ impl Session {
                     "darkIsOwn": bg.background_dark.is_some(),
                 });
                 Ok(
-                    json!({ "name": p.manifest.name, "root": p.root, "breakpoints": system, "collections": p.modes.collections, "resolver": p.modes.file, "locales": p.strings.locales(), "sourceLocale": p.strings.source_locale, "screens": screens, "components": components, "canvas": canvas, "strictTokens": p.manifest.rules.strict_tokens }),
+                    json!({ "name": p.manifest.name, "root": p.root, "breakpoints": system, "collections": p.modes.collections, "resolver": p.modes.file, "locales": p.strings.locales(), "sourceLocale": p.strings.source_locale, "screens": screens, "explorations": explorations, "components": components, "canvas": canvas, "strictTokens": p.manifest.rules.strict_tokens }),
                 )
             }
             // Everything the canvas needs to show one screen.
@@ -1544,22 +1573,44 @@ impl Session {
             }
             // What new screens can start from.
             "templates" => Ok(json!({ "templates": edit::templates(&self.project) })),
-            // Creates a screen from a template, as one undo step. `template`,
-            // `width` and `height` are optional.
+            // Creates a screen from a template, or with `from` a copy of
+            // another screen, as one undo step. `area` is `production` unless
+            // it says `exploration`. All but `id` and `name` are optional.
             "new_screen" => {
                 let (id, name) = (s("id")?, s("name")?);
-                let template = req.get("template").and_then(Json::as_str);
-                let doc = edit::screen_from_template(
-                    &self.project,
-                    template,
-                    id,
-                    name,
-                    num("width"),
-                    num("height"),
-                )
+                let text = |key: &str| match req.get(key) {
+                    None | Some(Json::Null) => Ok(None),
+                    Some(v) => v.as_str().map(Some).ok_or(format!("`{key}` must be text")),
+                };
+                let (template, from) = (text("template")?, text("from")?);
+                let area = match text("area")? {
+                    None | Some("production") => Area::Production,
+                    Some("exploration") => Area::Exploration,
+                    Some(_) => return Err("`area` must be `production` or `exploration`".into()),
+                };
+                let (width, height) = (num("width"), num("height"));
+                let doc = match from {
+                    Some(_) if template.is_some() => {
+                        return Err("give `template` or `from`, not both".into());
+                    }
+                    Some(from) => {
+                        edit::screen_from_copy(&self.project, from, id, name, area, width, height)
+                    }
+                    None => {
+                        edit::screen_from_template(&self.project, template, id, name, width, height)
+                    }
+                }
                 .map_err(|e| e.to_string())?;
-                self.guarded(id, force, |p| {
-                    edit::write_screen(p, doc).map_err(|e| e.to_string())
+                let file = self
+                    .project
+                    .root
+                    .join(area.dir())
+                    .join(format!("{id}.json"));
+                if file.exists() {
+                    return Err(format!("{}/{id}.json already exists", area.dir()));
+                }
+                self.guarded_files(id, &[file], force, |p| {
+                    edit::write_new_screen(p, doc, area).map_err(|e| e.to_string())
                 })
             }
             "write_screen" => {
@@ -1671,7 +1722,9 @@ impl Session {
                     .screens
                     .get(id)
                     .ok_or_else(|| format!("screen `{id}` does not exist"))?;
-                Ok(json!({ "file": loaded.path, "document": loaded.doc }))
+                let mut reply = json!({ "file": loaded.path, "document": loaded.doc });
+                self.add_area(id, &mut reply);
+                Ok(reply)
             }
             "component" => {
                 let id = s("component")?;
@@ -2239,7 +2292,14 @@ impl Session {
 
 /// Changes whenever a project file is added, removed or modified.
 /// Folders whose files are part of the design, beside `screens.json`.
-const DESIGN_DIRS: &[&str] = &["screens", "components", "tokens", "templates", "strings"];
+const DESIGN_DIRS: &[&str] = &[
+    "screens",
+    "explorations",
+    "components",
+    "tokens",
+    "templates",
+    "strings",
+];
 
 /// The design's files and their bytes: what an outside change can be
 /// undone over. Other JSON the fingerprint watches (such as an export's

@@ -121,7 +121,7 @@ fn inspect_leaves_out_repeats_and_defaults() {
     );
     let base = &r["structuredContent"];
     let keys: Vec<&String> = base.as_object().unwrap().keys().collect();
-    assert_eq!(keys, ["screen", "diagnostics"]);
+    assert_eq!(keys, ["screen", "diagnostics", "area"]);
     // Both forms of the reply are trimmed.
     let text: Json = serde_json::from_str(r["content"][0]["text"].as_str().unwrap()).unwrap();
     assert_eq!(&text, base);
@@ -890,6 +890,33 @@ fn component_usages_lists_every_place() {
     );
     assert_eq!(r["isError"], true);
     assert_eq!(r["content"][0]["text"], "component `nope` does not exist");
+}
+
+#[test]
+fn agents_are_told_which_screen_is_final() {
+    let (_tmp, dir) = starter();
+    let mut s = Server::open(&dir).unwrap();
+    let r = call(
+        &mut s,
+        "screens_new_screen",
+        json!({ "area": "exploration", "from": "home", "id": "home-b", "name": "Home B" }),
+    );
+    assert_eq!(r["isError"], false, "{r}");
+    let mut read = |tool: &str, args: Json| call(&mut s, tool, args)["structuredContent"].clone();
+    // Also when only part of the screen is read.
+    for tool in ["screens_get_screen", "screens_inspect_screen"] {
+        for depth in [json!(null), json!(1)] {
+            let r = read(tool, json!({ "screen": "home-b", "depth": depth }));
+            assert_eq!(r["area"], "exploration", "{tool}");
+            assert_eq!(r["explores"], "home", "{tool}");
+            let r = read(tool, json!({ "screen": "home", "depth": depth }));
+            assert_eq!(r["area"], "production", "{tool}");
+            assert_eq!(r["explorations"], json!(["home-b"]), "{tool}");
+        }
+    }
+    let project = read("screens_project", json!({}));
+    assert_eq!(project["explorations"][0]["id"], "home-b");
+    assert_eq!(project["explorations"][0]["explores"], "home");
 }
 
 /// An agent makes a screen translatable, then translates it.

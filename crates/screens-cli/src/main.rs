@@ -181,8 +181,19 @@ enum Command {
         #[command(subcommand)]
         command: StringsCommand,
     },
-    /// List screens and components.
+    /// List screens, explorations and components.
     List,
+    /// Copy a screen into explorations/, to try an idea without changing the
+    /// production screen. Raw values are warnings there.
+    Explore {
+        /// The screen to copy; it stays the final version.
+        screen: String,
+        /// Id for the exploration, such as `checkout-b`.
+        id: String,
+        /// Defaults to the id.
+        #[arg(long)]
+        name: Option<String>,
+    },
     /// List every place that uses a component: screens, other components and
     /// templates, with the layers that place it.
     Usages { component: String },
@@ -1121,6 +1132,10 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 serde_json::json!({ "cmd": "set", "screen": screen, "node": node, "field": field, "value": value, "breakpoint": breakpoint, "force": force, "keepStrings": true }),
             )
         }
+        Command::Explore { screen, id, name } => edit(
+            cli,
+            serde_json::json!({ "cmd": "new_screen", "area": "exploration", "from": screen, "id": id, "screen": id, "name": name.as_ref().unwrap_or(id) }),
+        ),
         Command::ReorderNode {
             screen,
             node,
@@ -1188,6 +1203,11 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 .into_iter()
                 .map(|s| serde_json::json!({ "id": s.doc.id, "name": s.doc.name, "file": s.path, "code": s.doc.code }))
                 .collect();
+            let explorations: Vec<_> = project
+                .explorations()
+                .into_iter()
+                .map(|s| serde_json::json!({ "id": s.doc.id, "name": s.doc.name, "file": s.path, "explores": s.doc.explores }))
+                .collect();
             let components: Vec<_> = project
                 .components
                 .values()
@@ -1195,13 +1215,23 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 .collect();
             if cli.json {
                 print_json(
-                    &serde_json::json!({ "name": project.manifest.name, "screens": screens, "components": components }),
+                    &serde_json::json!({ "name": project.manifest.name, "screens": screens, "explorations": explorations, "components": components }),
                 );
             } else {
                 println!("{}", project.manifest.name);
                 println!("Screens:");
                 for s in project.ordered_screens() {
                     println!("  {:<20} {}  ({})", s.doc.id, s.doc.name, s.path);
+                }
+                if !explorations.is_empty() {
+                    println!("Explorations:");
+                }
+                for s in project.explorations() {
+                    let of = match &s.doc.explores {
+                        Some(id) => format!("explores {id}"),
+                        None => "no final screen yet".to_owned(),
+                    };
+                    println!("  {:<20} {}  ({}), {of}", s.doc.id, s.doc.name, s.path);
                 }
                 println!("Components:");
                 for c in project.components.values() {

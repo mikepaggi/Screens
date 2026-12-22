@@ -4,8 +4,8 @@
 
 use crate::breakpoints::{self, BreakpointError, FIXED_FIELDS, system_breakpoints};
 use crate::model::{
-    CHILD_ORDER, Component, Direction, FILL, HUG, Layout, Modes, Node, NodeType, NumValue, Padding,
-    Screen, ScreenBreakpoint, token_ref,
+    Area, CHILD_ORDER, Component, Direction, FILL, HUG, Layout, Modes, Node, NodeType, NumValue,
+    Padding, Screen, ScreenBreakpoint, Severity, token_ref,
 };
 use crate::project::{Project, ProjectError};
 use crate::resolve::{Rect, ResolvedNode, ResolvedScreen};
@@ -160,9 +160,10 @@ fn with_screen<T>(
         .screens
         .get_mut(screen_id)
         .ok_or_else(|| EditError::NoScreen(screen_id.to_owned()))?;
+    let area = loaded.area();
     let mut doc = loaded.doc.clone();
     let out = f(&mut doc)?;
-    project.save_screen(&doc)?;
+    project.save_screen(&doc, area)?;
     project.screens.get_mut(screen_id).unwrap().doc = doc;
     Ok(out)
 }
@@ -173,6 +174,35 @@ fn check_editable(id: &str) -> Result<(), EditError> {
     } else {
         Ok(())
     }
+}
+
+/// An exploration may use raw values where production may not, but components
+/// are shared by both.
+fn refuse_raw_values(
+    project: &Project,
+    screen_id: &str,
+    node_id: &str,
+    inner: &[String],
+) -> Result<(), EditError> {
+    let (_, found) = crate::resolve::resolve_screen(project, screen_id)
+        .ok_or_else(|| EditError::NoScreen(screen_id.to_owned()))?;
+    let raw: Vec<String> = found
+        .iter()
+        .filter(|d| d.code == "raw-value" && d.severity == Severity::Warning)
+        .filter_map(|d| Some((editable_id(d.node.as_deref()?), d)))
+        .filter(|(id, _)| *id == node_id || inner.iter().any(|i| i == id))
+        .map(|(id, d)| format!("#{id}: {}", d.message))
+        .collect();
+    if raw.is_empty() {
+        return Ok(());
+    }
+    Err(EditError::Invalid {
+        field: "node".into(),
+        reason: format!(
+            "components are shared with production screens, so they can't have raw values\n{}",
+            raw.join("\n")
+        ),
+    })
 }
 
 /// Turns a layer into a new component, `components/<component_id>.json`,
@@ -231,6 +261,8 @@ pub fn create_component(
             ),
         });
     }
+
+    refuse_raw_values(project, screen_id, node_id, &inner)?;
 
     let mut root = serde_json::to_value(node).expect("nodes serialize");
     let obj = root.as_object_mut().expect("a node is an object");
@@ -728,12 +760,7 @@ pub fn screen_from_template(
     width: Option<f64>,
     height: Option<f64>,
 ) -> Result<Screen, EditError> {
-    if project.screens.contains_key(id) {
-        return Err(EditError::Invalid {
-            field: "id".into(),
-            reason: format!("a screen `{id}` already exists"),
-        });
-    }
+    require_new_id(project, id)?;
     let template_id = template.unwrap_or(BLANK_TEMPLATE);
     let mut screen = match project.templates.get(template_id) {
         Some(t) => t.doc.clone(),
@@ -745,6 +772,66 @@ pub fn screen_from_template(
             });
         }
     };
+    size_new_screen(&mut screen, width, height)?;
+    screen.id = id.to_owned();
+    screen.name = name.to_owned();
+    screen.explores = None;
+    screen.description = None;
+    screen.code = None;
+    // The new screen keeps no breakpoint frames sized for the template.
+    for bp in screen.breakpoints.values_mut() {
+        bp.width = None;
+        bp.height = None;
+    }
+    Ok(screen)
+}
+
+/// A new screen document with the design of another screen, breakpoints and
+/// modes included, but not its comments or link to code. In
+/// [`Area::Exploration`] it explores that screen, or the one that screen
+/// explores itself. Not written: pass it to [`write_new_screen`].
+pub fn screen_from_copy(
+    project: &Project,
+    from: &str,
+    id: &str,
+    name: &str,
+    area: Area,
+    width: Option<f64>,
+    height: Option<f64>,
+) -> Result<Screen, EditError> {
+    require_new_id(project, id)?;
+    let source = project
+        .screen(from)
+        .ok_or_else(|| EditError::NoScreen(from.to_owned()))?;
+    let mut screen = source.doc.clone();
+    size_new_screen(&mut screen, width, height)?;
+    screen.explores = match (area, source.area()) {
+        (Area::Production, _) => None,
+        (Area::Exploration, Area::Production) => Some(from.to_owned()),
+        (Area::Exploration, Area::Exploration) => screen.explores,
+    };
+    screen.id = id.to_owned();
+    screen.name = name.to_owned();
+    screen.code = None;
+    screen.comments.clear();
+    Ok(screen)
+}
+
+fn require_new_id(project: &Project, id: &str) -> Result<(), EditError> {
+    if project.screens.contains_key(id) {
+        return Err(EditError::Invalid {
+            field: "id".into(),
+            reason: format!("a screen `{id}` already exists"),
+        });
+    }
+    Ok(())
+}
+
+fn size_new_screen(
+    screen: &mut Screen,
+    width: Option<f64>,
+    height: Option<f64>,
+) -> Result<(), EditError> {
     let (w, h) = (
         width.unwrap_or(screen.width),
         height.unwrap_or(screen.height),
@@ -757,17 +844,8 @@ pub fn screen_from_template(
             });
         }
     }
-    resize_screen(&mut screen, w, h);
-    screen.id = id.to_owned();
-    screen.name = name.to_owned();
-    screen.description = None;
-    screen.code = None;
-    // The new screen keeps no breakpoint frames sized for the template.
-    for bp in screen.breakpoints.values_mut() {
-        bp.width = None;
-        bp.height = None;
-    }
-    Ok(screen)
+    resize_screen(screen, w, h);
+    Ok(())
 }
 
 /// Changes the size of a screen's base design, and of the layers that fill its
@@ -788,7 +866,31 @@ pub(crate) fn resize_screen(screen: &mut Screen, width: f64, height: f64) {
     screen.height = height;
 }
 
-pub fn write_screen(project: &mut Project, screen: Screen) -> Result<(), EditError> {
+/// Writes a whole screen document: over the screen with its id, in the area
+/// that one is in, or as a new production screen. An exploration keeps the
+/// screen it explores when the document leaves that out.
+pub fn write_screen(project: &mut Project, mut screen: Screen) -> Result<(), EditError> {
+    let mut area = Area::Production;
+    if let Some(old) = project.screen(&screen.id) {
+        area = old.area();
+        if area == Area::Exploration && screen.explores.is_none() {
+            screen.explores = old.doc.explores.clone();
+        }
+    }
+    save_in(project, screen, area)
+}
+
+/// Writes a screen the project does not have yet, in an area.
+pub fn write_new_screen(
+    project: &mut Project,
+    screen: Screen,
+    area: Area,
+) -> Result<(), EditError> {
+    require_new_id(project, &screen.id)?;
+    save_in(project, screen, area)
+}
+
+fn save_in(project: &mut Project, screen: Screen, area: Area) -> Result<(), EditError> {
     if screen.id.is_empty()
         || !screen
             .id
@@ -800,7 +902,7 @@ pub fn write_screen(project: &mut Project, screen: Screen) -> Result<(), EditErr
             reason: "use letters, digits, `-` and `_`".into(),
         });
     }
-    let path = project.save_screen(&screen)?;
+    let path = project.save_screen(&screen, area)?;
     let rel = path
         .strip_prefix(&project.root)
         .unwrap_or(&path)
@@ -1439,6 +1541,14 @@ pub fn reorder_screen(
 ) -> Result<(), EditError> {
     if !project.screens.contains_key(screen_id) {
         return Err(EditError::NoScreen(screen_id.into()));
+    }
+    if !project.is_production(screen_id) {
+        return Err(EditError::Invalid {
+            field: "screen".into(),
+            reason: format!(
+                "`{screen_id}` is an exploration, so it has no place in the screen order"
+            ),
+        });
     }
     let mut order = project.screen_order();
     order.retain(|id| id != screen_id);

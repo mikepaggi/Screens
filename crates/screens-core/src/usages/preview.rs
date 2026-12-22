@@ -203,6 +203,7 @@ fn on_a_screen(
         format: FORMAT_VERSION.to_owned(),
         id: id.clone(),
         name: String::new(),
+        explores: None,
         description: None,
         width: WIDTH + 2.0 * MARGIN,
         height: WIDTH,

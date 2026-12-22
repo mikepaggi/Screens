@@ -91,7 +91,8 @@ pub fn component_usages(
             });
         }
     };
-    for screen in project.ordered_screens() {
+    let screens = project.ordered_screens().into_iter();
+    for screen in screens.chain(project.explorations()) {
         let doc = &screen.doc;
         let layouts = screen_layouts(project, &doc.id);
         add(PlaceKind::Screen, &doc.id, &doc.name, &layouts);

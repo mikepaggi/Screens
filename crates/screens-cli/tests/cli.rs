@@ -798,3 +798,40 @@ fn lists_where_a_component_is_used() {
     let text = [out.stdout, out.stderr].concat();
     assert!(String::from_utf8_lossy(&text).contains("component `nope` does not exist"));
 }
+
+#[test]
+fn explore_copies_a_screen_that_exports_leave_out() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("demo.screens");
+    let p = project.to_str().unwrap();
+    let run = |args: &[&str]| {
+        let out = screens().args(["-C", p]).args(args).output().unwrap();
+        let text = String::from_utf8_lossy(&out.stdout).into_owned();
+        assert!(out.status.success(), "{args:?}: {out:?}");
+        text
+    };
+    let created = screens().args(["init", p]).status().unwrap();
+    assert!(created.success());
+
+    run(&["explore", "home", "home-b", "--name", "Home B"]);
+    assert!(project.join("explorations/home-b.json").is_file());
+    assert!(run(&["list"]).contains("explores home"));
+    let list: serde_json::Value = serde_json::from_str(&run(&["list", "--json"])).unwrap();
+    assert_eq!(list["explorations"][0]["explores"], "home");
+    run(&["fmt", "--check"]);
+    run(&["validate"]);
+
+    let out = dir.path().join("shots");
+    let export = |names: &[&str]| {
+        let to = [
+            "-o",
+            out.to_str().unwrap(),
+            "--scale",
+            "0.25",
+            "--base-only",
+        ];
+        run(&[&["export"], names, &to].concat())
+    };
+    assert!(!export(&[]).contains("home-b"));
+    assert!(export(&["home-b"]).contains("home-b"));
+}
