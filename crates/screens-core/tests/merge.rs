@@ -429,3 +429,27 @@ fn files_that_can_only_be_picked_whole() {
     // Not a screen at all.
     pick([&base, &json!({ "a": 1 }), &theirs], Side::Mine);
 }
+
+#[test]
+fn strings_merge_by_id() {
+    let path = "strings/en.arb";
+    let base = json!({ "@@locale": "en", "a": "A", "b": "B" });
+    let (mut mine, mut theirs) = (base.clone(), base.clone());
+    mine["a"] = json!("Mine");
+    mine["d"] = json!("D");
+    theirs["b"] = json!("Theirs");
+    theirs["c"] = json!("C");
+    theirs["@c"] = json!({ "description": "New" });
+    let merged = clean(path, &base, &mine, &theirs);
+    let keys: Vec<&String> = merged.as_object().unwrap().keys().collect();
+    assert_eq!(keys, ["@@locale", "a", "b", "c", "@c", "d"]);
+    assert_eq!(
+        (&merged["a"], &merged["b"]),
+        (&json!("Mine"), &json!("Theirs"))
+    );
+
+    theirs["a"] = json!("Other");
+    let (clash, m, t) = one_clash(path, [&base, &mine, &theirs]);
+    assert_eq!((&*clash.title, clash.kind), ("a", ClashKind::Value));
+    assert_eq!((&m["a"], &t["a"]), (&json!("Mine"), &json!("Other")));
+}

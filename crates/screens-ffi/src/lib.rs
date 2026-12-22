@@ -573,6 +573,29 @@ mod tests {
     }
 
     #[test]
+    fn a_string_changed_outside_shows_and_can_be_undone() {
+        use serde_json::json;
+        let dir = starter_copy();
+        let en = dir.path().join("strings/en.arb");
+        std::fs::create_dir(en.parent().unwrap()).unwrap();
+        std::fs::write(&en, "{ \"hi\": \"Hello\" }").unwrap();
+        let home = dir.path().join("screens/home.json");
+        let text = std::fs::read_to_string(&home).unwrap();
+        std::fs::write(&home, text.replace("Welcome back", "{strings.hi}")).unwrap();
+        let h = open(dir.path());
+        assert_eq!(poll(h)["group"], json!(null));
+
+        outside(dir.path(), "strings/en.arb", "Hello", "Good morning");
+        let r = poll(h);
+        assert_eq!(r["group"]["files"], json!(["strings/en.arb"]), "{r}");
+        assert_eq!(r["screens"][0]["name"], "Home", "{r}");
+        let shown = call(h, json!({ "cmd": "screen", "screen": "home" })).to_string();
+        assert!(shown.contains("Good morning"));
+        assert_eq!(call(h, json!({ "cmd": "undo" }))["ok"], true);
+        assert!(std::fs::read_to_string(&en).unwrap().contains("Hello"));
+    }
+
+    #[test]
     fn outside_changes_gather_in_a_group_that_undoes_at_once() {
         use serde_json::json;
         let dir = starter_copy();

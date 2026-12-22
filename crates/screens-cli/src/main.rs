@@ -11,6 +11,7 @@ use screens_core::model::{Modes, Severity};
 use screens_core::part::Part;
 use screens_core::project::{MANIFEST_FILE, to_canonical_json};
 use screens_core::resolve::resolve_screen_in;
+use screens_core::strings::canonical;
 use screens_core::validate::{validate_project_with, validate_screen_with};
 use screens_core::{ColorSpace, Project, SchemaKind, import, json_schema};
 use screens_render::export::{ExportOptions, export};
@@ -1188,6 +1189,10 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             }
             for c in project.components.values() {
                 fmt_file(&c.path, to_canonical_json(&c.doc))?;
+            }
+            for f in project.strings.files.values() {
+                let text = std::fs::read_to_string(project.root.join(&f.path))?;
+                fmt_file(&f.path, canonical(&serde_json::from_str(&text)?))?;
             }
             if cli.json {
                 print_json(&serde_json::json!({ "changed": changed, "check": check }));

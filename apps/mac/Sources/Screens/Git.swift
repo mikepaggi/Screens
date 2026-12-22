@@ -7,7 +7,7 @@ import SwiftUI
 struct GitStatus: Decodable, Equatable {
     struct Change: Decodable, Identifiable, Hashable {
         enum State: String, Decodable { case modified, added, deleted, renamed, conflicted }
-        enum Kind: String, Decodable { case project, screen, component, tokens, template, other }
+        enum Kind: String, Decodable { case project, screen, component, tokens, template, strings, other }
         let path: String
         let oldPath: String?
         let state: State
@@ -23,7 +23,7 @@ struct GitStatus: Decodable, Equatable {
         /// The file's name without folder or `.json`, such as `home`.
         var name: String {
             let file = (path as NSString).lastPathComponent
-            return file.replacingOccurrences(of: ".tokens.json", with: "").replacingOccurrences(of: ".json", with: "")
+            return file.replacingOccurrences(of: ".tokens.json", with: "").replacingOccurrences(of: ".json", with: "").replacingOccurrences(of: ".arb", with: "")
         }
 
         /// What the file is, for people: "Screen home", "Project settings".
@@ -34,6 +34,7 @@ struct GitStatus: Decodable, Equatable {
             case .component: "Component \(name)"
             case .tokens: "Tokens \(name)"
             case .template: "Template \(name)"
+            case .strings: "Strings \(name)"
             case .other: (path as NSString).lastPathComponent
             }
         }

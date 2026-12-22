@@ -9,6 +9,7 @@ use crate::model::{
 };
 use crate::project::{Project, ProjectError};
 use crate::resolve::{Rect, ResolvedNode, ResolvedScreen};
+use crate::strings::is_string_ref;
 use serde_json::Value as Json;
 
 mod vector;
@@ -251,7 +252,7 @@ pub fn create_component(
         let Some(o) = v.as_object_mut() else { return };
         if o.get("type").and_then(Json::as_str) == Some("text")
             && let Some(Json::String(text)) = o.get("text").cloned()
-            && token_ref(&text).is_none()
+            && (token_ref(&text).is_none() || is_string_ref(&text))
         {
             let id = o.get("id").and_then(Json::as_str).unwrap_or("text");
             let mut name = prop_name(id);
