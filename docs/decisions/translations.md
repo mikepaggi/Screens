@@ -1,12 +1,11 @@
 # Decision: translations and right-to-left preview
 
-Status: **proposed**, 2026-12-22. Agreed so far: source text moves into string
-files (A). The other [questions](#questions-for-you) are open. For
+Status: accepted, 2026-12-22. For
 [issue 39](https://github.com/mikepaggi/Screens/issues/39), and the export per
 locale left in [issue 38](https://github.com/mikepaggi/Screens/issues/38).
 Nothing here is built.
 
-## Recommendation
+## Decision
 
 **Treat words like tokens.** Text refers to a string by id,
 `"text": "{strings.settings_title}"`, and each language has one file in
@@ -188,7 +187,7 @@ Direction comes from the locale.
 
 - This matches CSS, where [a row follows the writing direction](https://www.w3.org/TR/css-flexbox-1/#flex-direction-property),
   except padding: CSS `padding-left` stays put. The format has no `leading`, so
-  `left` would come to mean the start side, as SwiftUI's `.leading` does.
+  `left` comes to mean the start side, as SwiftUI's `.leading` does.
 - **Reading order doesn't change.** It is the layer order, and the first layer
   moves to the right, where reading starts.
 - Back arrows and similar icons [should flip](https://developer.apple.com/design/human-interface-guidelines/right-to-left);
@@ -231,18 +230,19 @@ no format decision and can start now.
 Other work on the CLI, MCP server and app is under way, so 3, 5 and 6 should
 start after it merges.
 
-## Questions for you
+## Decided
 
-1. **Move source text out of screens (A), or keep it inline (B)?** Agreed on
-   2026-12-22: A. Each string is stored once, and a screen's diff shows ids.
-2. **ARB for the files?** Suggested: yes. If your apps already use i18next or
-   Xcode catalogs, tell us which, and that converter comes first.
-3. **Should a missing translation fail `validate`?** Suggested: no, a warning.
-   A stricter rule can come later for teams that want it in CI.
-4. **Should `padding.left` mirror?** Suggested: yes. It changes what the field
-   means, but only in right-to-left locales, which don't exist yet.
-5. **Can right to left wait for the second step?** Suggested: yes, unless Arabic
-   or Hebrew is your first target.
+Agreed on 2026-12-22:
+
+1. **Source text moves out of screens into string files (A).** Each string is
+   stored once, and a screen's diff shows ids.
+2. **The files are ARB.** Converters for other formats come when someone needs
+   one.
+3. **A missing translation is a warning** and doesn't fail `validate`. A stricter
+   rule can come later for teams that want it in CI.
+4. **`padding.left` and `padding.right` mirror** in right-to-left locales, so
+   `left` means the start side there.
+5. **Right to left is the second step,** after pull requests 1 to 3.
 
 ## Not checked
 
