@@ -242,6 +242,9 @@ value is JSON; anything that is not JSON is taken as text. `null` removes the
 field, or the breakpoint's override. An edit that would add errors is refused
 and nothing is written, unless `--force` is given.
 
+Plain text over a string such as `{strings.title}` is refused too, as it would
+leave the translations behind. Use [`strings set`](#strings-set-id-text--l-language---description-text---force).
+
 ```sh
 screens set home chips layout.wrap true           # wrap onto new lines
 screens set home chips layout.wrap false -b lg    # one line from lg up
@@ -323,6 +326,38 @@ DTCG `color` (kept in the color space it was written in, with a `hex`
 fallback), a `dimension` in px, or a `number` for `opacity`. The name must
 not be taken. With `--breakpoint`, a value that breakpoint overrides is
 promoted there; otherwise the base value is.
+
+### `strings list [-l <language>] [--todo]`
+
+Lists every [string](../spec/format-v0.md#strings-stringslanguagearb) with its
+source text. With `-l`, also its translation, or `untranslated`, or `stale` when
+the source text changed since. `--todo` lists only those two. The language needs
+no file yet.
+
+JSON: an array of `{"id", "text", "description"?, "translation"?, "todo"?}`.
+
+### `strings set <id> <text> [-l <language>] [--description <text>] [--force]`
+
+Sets a string's text, which changes it everywhere it is used. With `-l`, sets
+its translation, and adds the language's file when there is none. A translation
+notes the source text it was made from, as `source_text`.
+
+### `strings remove <id> [-l <language>] [--force]`
+
+Removes a string and all its translations, or with `-l` one translation. Refused
+while a layer uses the string.
+
+### `strings extract <screen> <node> <id> [--field <field>] [-b <breakpoint>] [--force]`
+
+Turns a layer's plain text into a string of the source language, and refers to
+it. The field is `text`, or with `--field` `a11y.label`, `a11y.hint` or a text
+prop such as `props.label`. An id that already has the same text is used again.
+With `-b`, text that breakpoint overrides is what is turned.
+
+```sh
+screens strings extract home title welcome
+screens strings set welcome "Willkommen zurück" -l de
+```
 
 ### `reorder-screen <screen> <index>`
 

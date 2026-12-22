@@ -662,6 +662,53 @@ fn strings_show_in_screens_and_are_formatted() {
 }
 
 #[test]
+fn strings_are_extracted_translated_and_listed() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("demo.screens");
+    let p = project.to_str().unwrap();
+    assert!(screens().args(["init", p]).status().unwrap().success());
+    let run = |args: &[&str]| {
+        let out = screens().args(["-C", p]).args(args).output().unwrap();
+        let text = [out.stdout, out.stderr].concat();
+        (out.status.success(), String::from_utf8(text).unwrap())
+    };
+    let (ok, out) = run(&["strings", "extract", "home", "title", "welcome"]);
+    assert!(ok, "{out}");
+    let args = [
+        "strings",
+        "extract",
+        "home",
+        "sign-in",
+        "sign_in",
+        "--field",
+        "props.label",
+    ];
+    assert!(run(&args).0);
+    let set = ["strings", "set", "welcome", "Willkommen", "-l", "de"];
+    let (ok, out) = run(&set);
+    assert!(ok && out.contains("1 string with no translation"), "{out}");
+    let list = |args: &[&str]| {
+        let out = screens()
+            .args(["-C", p, "--json", "strings", "list"])
+            .args(args)
+            .output();
+        serde_json::from_slice::<serde_json::Value>(&out.unwrap().stdout).unwrap()
+    };
+    assert_eq!(list(&["-l", "de"])[1]["translation"], "Willkommen");
+    assert_eq!(list(&["-l", "de", "--todo"]).as_array().unwrap().len(), 1);
+    assert!(!run(&["strings", "list", "--todo"]).0);
+
+    // Used strings and references are not lost by mistake.
+    assert!(!run(&["strings", "remove", "welcome"]).0);
+    assert!(run(&["strings", "remove", "welcome", "-l", "de"]).0);
+    let (ok, out) = run(&["set", "home", "title", "text", "Hi"]);
+    assert!(!ok && out.contains("{strings.welcome}"), "{out}");
+    assert!(run(&["set", "home", "title", "text", "Hi", "--force"]).0);
+    assert!(run(&["strings", "remove", "welcome"]).0);
+    assert!(run(&["fmt", "--check"]).0, "files are written as fmt would");
+}
+
+#[test]
 fn inspects_part_of_a_screen() {
     let dir = tempfile::tempdir().unwrap();
     let project = dir.path().join("demo.screens");
