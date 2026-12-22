@@ -6,7 +6,7 @@
 //! file has the text it shows; the others hold translations of it.
 
 use crate::diagnostic::Diagnostic;
-use crate::project::{MANIFEST_FILE, rel, to_canonical_json};
+use crate::project::{MANIFEST_FILE, Project, rel, to_canonical_json};
 use serde::Serialize;
 use serde_json::{Map, Value};
 use std::borrow::Cow;
@@ -40,6 +40,65 @@ pub struct StringFile {
     pub texts: BTreeMap<String, String>,
     /// The attributes of each string, such as `description`, from its `@` key.
     pub attributes: BTreeMap<String, Map<String, Value>>,
+}
+
+impl StringFile {
+    /// What a document already checked holds.
+    pub(crate) fn from_doc(path: String, doc: &Map<String, Value>) -> StringFile {
+        let mut file = StringFile {
+            path,
+            ..StringFile::default()
+        };
+        for (key, value) in doc {
+            match (key.strip_prefix('@'), value) {
+                (Some(id), Value::Object(attributes)) => {
+                    file.attributes.insert(id.to_owned(), attributes.clone());
+                }
+                (None, Value::String(text)) => {
+                    file.texts.insert(key.clone(), text.clone());
+                }
+                _ => {}
+            }
+        }
+        file
+    }
+
+    /// Whether a translation was made from other text than the source has now.
+    fn is_stale(&self, id: &str, source: &StringFile) -> bool {
+        let from = self.attributes.get(id).and_then(|a| a.get("source_text"));
+        from.and_then(Value::as_str)
+            .zip(source.texts.get(id))
+            .is_some_and(|(from, now)| from != now)
+    }
+}
+
+/// A string of the source language, and its translation when one was asked for.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Entry {
+    pub id: String,
+    /// The source text as it is stored, with its placeholders.
+    pub text: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub translation: Option<String>,
+    /// The wider language the translation is from, such as `pt` for `pt-BR`,
+    /// when the language asked for has none of its own.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
+    /// What is left to do in the language asked for.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub todo: Option<Todo>,
+}
+
+#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum Todo {
+    /// It has no translation.
+    Untranslated,
+    /// The source text changed since it was translated.
+    Stale,
 }
 
 /// A language a project has a string file for.
@@ -124,6 +183,60 @@ impl Strings {
             "there is no {STRINGS_DIR}/{asked}{STRINGS_SUFFIX}; the languages are {}",
             names.join(", ")
         ))
+    }
+
+    /// A language to write strings in: any but the test ones, named as its file
+    /// is when it has one.
+    pub fn writable(&self, asked: &str) -> Result<String, String> {
+        let asked = tag(asked.trim());
+        let same = |l: &&str| l.eq_ignore_ascii_case(&asked);
+        if let Some(test) = [PSEUDO_LOCALE, PSEUDO_RTL_LOCALE].iter().find(|l| same(l)) {
+            return Err(format!("`{test}` is made from the source text"));
+        }
+        if !is_tag(&asked) {
+            return Err(format!(
+                "`{asked}` is not a language tag such as `de` or `pt-BR`"
+            ));
+        }
+        let mut known = std::iter::once(self.source_locale.as_str())
+            .chain(self.files.keys().map(String::as_str));
+        Ok(known.find(same).unwrap_or(&asked).to_owned())
+    }
+
+    /// The file a language has or would have, relative to the project.
+    pub fn path_for(&self, locale: &str) -> String {
+        match self.files.get(locale) {
+            Some(file) => file.path.clone(),
+            None => format!("{STRINGS_DIR}/{locale}{STRINGS_SUFFIX}"),
+        }
+    }
+
+    /// Every string, by id, with its translation into `locale`, which needs no
+    /// file yet. A regional language has the wider one's.
+    pub fn list(&self, locale: Option<&str>) -> Vec<Entry> {
+        let Some(source) = self.source() else {
+            return Vec::new();
+        };
+        let locale = locale.filter(|l| *l != self.source_locale);
+        let entry = |(id, text): (&String, &String)| {
+            let found = locale.and_then(|l| self.chain(l).find(|(_, f)| f.texts.contains_key(id)));
+            let todo = locale.and_then(|l| match found {
+                Some((_, f)) => f.is_stale(id, source).then_some(Todo::Stale),
+                None => (!self.is_source_variant(l)).then_some(Todo::Untranslated),
+            });
+            let about = source.attributes.get(id).and_then(|a| a.get("description"));
+            Entry {
+                id: id.clone(),
+                text: text.clone(),
+                description: about.and_then(Value::as_str).map(str::to_owned),
+                translation: found.map(|(_, f)| f.texts[id].clone()),
+                from: found
+                    .map(|(l, _)| l.to_owned())
+                    .filter(|l| Some(l.as_str()) != locale),
+                todo,
+            }
+        };
+        source.texts.iter().map(entry).collect()
     }
 
     /// Puts its text in place of each `{strings.id}` in `text`, in `locale`
@@ -251,11 +364,7 @@ impl Strings {
                 missing.map(String::as_str).collect(),
                 "with no translation, shown in the source language",
             );
-            let stale = file.texts.keys().filter(|id| {
-                let from = file.attributes.get(*id).and_then(|a| a.get("source_text"));
-                let from = from.and_then(Value::as_str);
-                from.zip(source.texts.get(*id)).is_some_and(|(f, s)| f != s)
-            });
+            let stale = file.texts.keys().filter(|id| file.is_stale(id, source));
             push(
                 &mut diags,
                 "string-stale",
@@ -430,6 +539,52 @@ pub fn is_string_ref(text: &str) -> bool {
     crate::model::token_ref(text).is_some_and(|r| r.starts_with("strings."))
 }
 
+/// A reference to a string, as a field holds it.
+pub fn string_ref(id: &str) -> String {
+    format!("{REF}{id}}}")
+}
+
+/// Whether a text has a reference to a string anywhere in it.
+pub fn has_string_ref(text: &str) -> bool {
+    string_ids(text).next().is_some()
+}
+
+/// The ids of the strings a text refers to.
+pub fn string_ids(text: &str) -> impl Iterator<Item = &str> {
+    let parts = text.split(REF).skip(1);
+    parts.filter_map(|part| Some(part.split_once('}')?.0))
+}
+
+/// How many places in the design refer to each string: a text, label or prop,
+/// at the base design or a breakpoint, in screens, components and templates.
+pub fn uses(project: &Project) -> BTreeMap<String, usize> {
+    fn count(value: &Value, out: &mut BTreeMap<String, usize>) {
+        match value {
+            Value::String(text) => {
+                for id in string_ids(text) {
+                    *out.entry(id.to_owned()).or_default() += 1;
+                }
+            }
+            Value::Array(all) => all.iter().for_each(|v| count(v, out)),
+            // What people say about the design is not the design.
+            Value::Object(all) => all
+                .iter()
+                .filter(|(key, _)| *key != "comments")
+                .for_each(|(_, v)| count(v, out)),
+            _ => {}
+        }
+    }
+    let screens = project.screens.values().chain(project.templates.values());
+    let screens = screens.map(|s| serde_json::to_value(&s.doc));
+    let components = project.components.values();
+    let components = components.map(|c| serde_json::to_value(&c.doc));
+    let mut out = BTreeMap::new();
+    for doc in screens.chain(components) {
+        count(&doc.expect("documents always serialize"), &mut out);
+    }
+    out
+}
+
 /// `pt_BR` and `pt-BR` are the same locale; Screens writes the second.
 fn tag(locale: &str) -> String {
     locale.replace('_', "-")
@@ -444,7 +599,7 @@ fn is_tag(locale: &str) -> bool {
 }
 
 /// Letters, digits, `_`, `-` and `.`, so an id reads the same in a reference.
-fn is_id(id: &str) -> bool {
+pub(crate) fn is_id(id: &str) -> bool {
     !id.is_empty()
         && id
             .chars()

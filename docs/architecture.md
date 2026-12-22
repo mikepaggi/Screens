@@ -66,13 +66,13 @@ Outside the crates:
 | `display` | Flattens a resolved screen into a `DisplayList` of draw operations. Every renderer draws from this. |
 | `path` | Vector shapes as anchors and handles: reads and writes SVG path data, bounds, hit testing, point edits (`PathEdit`) and fitting curves to freehand strokes. Boolean operations go through its `PathOps` trait, which the renderer implements. |
 | `svg` | SVG files: imports one as a frame of path layers (parsed by `usvg`, which never opens what the file links to), and writes a screen or layer from its display list. |
-| `edit` | Edits used by every front end: set a field, move, insert, remove, write a screen, add or remove a breakpoint, and in `edit/vector` draw, reshape, convert and combine paths. Edits write files but do not validate; the caller does. |
-| `validate` | Whole-project validation: structure, design-system rules, code links and accessibility. |
+| `edit` | Edits used by every front end: set a field, move, insert, remove, write a screen, add or remove a breakpoint, in `edit/strings` write string files and turn text into strings, and in `edit/vector` draw, reshape, convert and combine paths. Edits write files but do not validate; the caller does. |
+| `validate` | Whole-project validation: structure, design-system rules, code links, accessibility and text that does not fit. |
 | `a11y` | WCAG 2.2 checks and the accessibility tree a screen reader would see. |
 | `color` | sRGB colors, hex parsing and contrast math. |
 | `diff` | Compares two resolved screens layer by layer, matched by id: added, removed and changed layers with the old and new value of each field, and which ones only moved to make room. Knows nothing about git, so it works for any two versions |
 | `merge` | Merges two versions of a project file by layer, token and field, and lists the clashes a person has to pick a side for. Knows nothing about git. |
-| `git` | Runs the person's own `git`: status, diffs, commits, branches, remotes, pulls with conflicts (through `merge`), and a temporary checkout of the project at a commit. `git::pulls` runs `gh` for pull requests. |
+| `git` | Runs the person's own `git`: status, diffs, commits, branches, remotes, pulls with conflicts (through `merge`), and a temporary checkout of the project at a commit. `git::pulls` runs `gh` for pull requests, and `git::process` starts both and makes sure they end. |
 | `review` | The project against its last commit, or one commit against another: which screens look different and why, each version of a screen, and its layers through `diff`. |
 | `setup` | First-time project setup: finds apps and tokens in a folder, suggests a setup, and creates the project. See [Project setup](#project-setup). |
 | `diagnostic` | The `Diagnostic` type: stable `code`, severity, file and node. |
@@ -132,7 +132,8 @@ also implements the core's `PathOps`, so boolean operations use Skia's geometry.
 `fonts.rs` loads the font files in the project's `assets/`, which come before
 installed ones. Measuring and drawing share them, through
 `SkiaRasterRenderer::for_project`, and the renderer tells the core which
-families are missing (`TextMeasurer::has_font`). A session lists the files again
+families are missing (`TextMeasurer::has_font`) and how text fits its box
+(`TextMeasurer::fit`). A session lists the files again
 when it checks for outside changes.
 
 `export` renders a whole project for review and handoff (`screens export`, the
@@ -187,6 +188,7 @@ Rust library as a static library through a system-library target
 | `Inspector.swift` | Properties and checks for the selection |
 | `FontPickers.swift` | A text layer's font family, weight and italic in the inspector |
 | `Languages.swift` | Showing the canvas in another language: the Design tab's and View menu's Language |
+| `StringEditing.swift` | Editing text that is a string, in the language shown, and making strings from plain text |
 | `Modes.swift` | Previewing token modes over the canvas, and setting them in the inspector |
 | `Tokens.swift` | Token swatches and labels used by the pickers |
 | `Git.swift` | The window toolbar's Changes button (branch, lines added and removed) and popover: switch or create a branch, push and pull, changed files with line counts, screens they affect, commit and discard |

@@ -93,6 +93,13 @@ follows Reduce Transparency, Increase Contrast and Reduce Motion.
   break. Arabic, Hebrew and other right-to-left languages mirror the screen, and
   Right-to-Left Test does that with your own text. Dragging layers and spacing
   follows: in a mirrored frame, `left` padding is on the right.
+- Strings: text that is a string is edited like any other, on the canvas or in
+  the inspector, and changes the words in the language shown, everywhere the
+  string is used. The inspector says when it has no translation, when the source
+  text changed since it was translated (Translation Is Still Right keeps it), and
+  when it is used in several places. Emptying a translation removes it. The
+  speech bubble beside a text shows the string's id, or Use Plain Text Here; on
+  plain text it makes a string of it.
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="images/app-inspector-dark.webp">
     <img src="images/app-inspector-light.webp" alt="The What’s new card selected on the canvas, with handles for its padding and gap. The inspector’s Design tab shows its size, a fill and corner radius set to design tokens, its modes, and its auto layout.">

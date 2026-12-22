@@ -85,6 +85,93 @@ extension UITests {
         try? FileManager.default.moveItem(at: away, to: file)
         await wait("German when its file is back") { picker?.state == "German" }
         model.setViewLocale(nil)
+        await editingStrings()
+    }
+
+    /// The canvas, to edit text on as a double-click does.
+    private var canvas: CanvasNSView? {
+        func find(_ view: NSView?) -> CanvasNSView? { (view as? CanvasNSView) ?? view?.subviews.lazy.compactMap(find).first }
+        return find(mainWindow?.contentView)
+    }
+
+    /// What `strings/<language>.arb` says for a string.
+    private func stored(_ language: String, _ id: String) -> String {
+        let file = Data(read("languages/mine/strings/\(language).arb").utf8)
+        return (try? JSONSerialization.jsonObject(with: file) as? [String: Any])?[id] as? String ?? "nothing"
+    }
+
+    /// Replaces what the canvas's text editor has, as typing does.
+    private func typeOnCanvas(_ text: String) async {
+        canvas?.beginTextEditing()
+        guard let editor = mainWindow?.firstResponder as? CanvasTextEditor else { return check("the canvas edits text", false) }
+        editor.insertText(text, replacementRange: NSRange(location: 0, length: (editor.string as NSString).length))
+        await wait("\(text) on the canvas before it is saved") { layers.contains { $0.hasPrefix(text) } }
+        editor.finish()
+        await pause(200)
+    }
+
+    /// Text that is a string is changed in the file of the language shown.
+    private func editingStrings() async {
+        group("Strings: typing changes the words, not the reference")
+        let home = read("languages/mine/screens/home.json")
+        model.inspectorTab = .design
+        model.selection = "title"
+        await wait("the title's text") { window?.first("TextField", "Text")?.state == "Welcome back" }
+        check("it says there is a string", window?.first("Button", "String of Text") != nil)
+        await typeOnCanvas("Hello again")
+        check("the canvas changes the source text", stored("en", "welcome"), is: "Hello again")
+        check("the inspector follows", window?.first("TextField", "Text")?.state ?? "", is: "Hello again")
+
+        model.setViewLocale("de")
+        await wait("the German text") { window?.first("TextField", "Text (German)")?.state == "Willkommen zurück" }
+        await typeOnCanvas("Hallo")
+        check("in German it changes the translation", [stored("de", "welcome"), stored("en", "welcome")], is: ["Hallo", "Hello again"])
+        check("the screen still refers to it", read("languages/mine/screens/home.json"), is: home)
+
+        group("Strings: from the inspector")
+        // Tab on the canvas goes to the next layer, so not from there.
+        window?.first("TextField", "Text (German)")?.focus()
+        await wait("the field to have the keyboard") { focused?.name == "Text (German)" }
+        await press(.text("a"), .command)
+        await type("Moin")
+        // The language can change before the field has saved.
+        model.setViewLocale(nil)
+        await wait("the source again") { window?.first("TextField", "Text") != nil }
+        await pause(200)
+        check("a late save goes to the language typed in", [stored("de", "welcome"), stored("en", "welcome")], is: ["Moin", "Hello again"])
+
+        await typeOnCanvas("Hi")
+        model.setViewLocale("de")
+        await wait("that the German is out of date") { window?.first("Button", "Translation Is Still Right") != nil }
+        await screenshots("strings-stale")
+        window?.first("Button", "Translation Is Still Right")?.press()
+        await wait("that it is up to date") { window?.first("Button", "Translation Is Still Right") == nil }
+        if let editing = model.sources["title"].map({ _ in model.editableText("text", of: "title") }) { model.save("", to: editing) }
+        await wait("the source text where there is no translation") { layers.first == "Hi [en]" }
+        check("an emptied translation is removed", stored("de", "welcome"), is: "nothing")
+        model.undo()
+        await wait("the translation after undo") { layers.first == "Moin [de]" }
+
+        group("Strings: made from plain text")
+        model.setViewLocale(nil)
+        model.selection = "subtitle"
+        await wait("the subtitle's button") { window?.first("Button", "Make string from Text") != nil }
+        window?.first("Button", "Make string from Text")?.press()
+        await wait("a name for it") { front?.first("TextField", "New string name for Text")?.state == "sign_in_to_pick" }
+        if let front { checkBasics(front, in: "naming a string") }
+        await screenshots("strings-make")
+        front?.first("Button", "Create")?.press()
+        await wait("the string") { window?.first("Button", "String of Text") != nil }
+        check("the file has the words", stored("en", "sign_in_to_pick"), is: "Sign in to pick up where you left off.")
+        await wait("the popover closing") { front?.role != "Popover" }
+        window?.first("Button", "String of Text")?.press()
+        await wait("the string's popover") { front?.first("Button", "Use Plain Text Here") != nil }
+        if let front { checkBasics(front, in: "a string") }
+        await screenshot("strings-popover")
+        front?.first("Button", "Use Plain Text Here")?.press()
+        await wait("plain text") { model.sources["subtitle"]?["text"]?.string == "Sign in to pick up where you left off." }
+        await wait("the popover closing") { front?.role != "Popover" }
+        model.selection = nil
     }
 
     /// What is dragged on a mirrored canvas, worked out without a pointer.

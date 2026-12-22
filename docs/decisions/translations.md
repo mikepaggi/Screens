@@ -3,9 +3,10 @@
 Status: accepted, 2026-12-22. For
 [issue 39](https://github.com/mikepaggi/Screens/issues/39), and the export per
 locale left in [issue 38](https://github.com/mikepaggi/Screens/issues/38).
-Built so far: string files and references, and showing other languages in the
-CLI, exports, agent tools and Mac app, right to left too (pull requests 2, 3, 4
-and the picker in 6 below). The overlay in 6 waits for the checks in 1.
+Built so far: string files and references, and showing other languages in the CLI,
+exports, agent tools and Mac app, right to left too, tools for agents to write
+strings, and editing them in the app (pull requests 2, 3, 4, 5, 7 and the picker in
+6 below). The overlay in 6 waits for the checks in 1.
 
 ## Decision
 
@@ -93,9 +94,11 @@ only one copy.
 A's cost is that a screen's diff shows ids instead of words. To make up for it,
 `screens_get_screen` should also return the source text of the strings it uses.
 
-**What agents write:** a new `screens_set_string` (id, text, locale), and
-`screens_extract_string` to turn inline text into a string, like
-`screens_promote_to_token`. `screens_set` on `text` must not silently replace a
+**What agents write:** `screens_set_strings` (texts by id, locale), and
+`screens_extract_strings` to turn inline text into strings, like
+`screens_promote_to_token`. Both take several, so translating a language is one
+call and one undo step. `screens_strings` lists them, so agents can use an id
+again and see what is left to translate. `screens_set` on `text` must not silently replace a
 reference with plain text.
 
 ### Why ARB

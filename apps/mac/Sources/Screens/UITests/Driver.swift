@@ -315,6 +315,8 @@ struct Element: Equatable {
     }
     /// What VO-Space does.
     func press() { AXUIElementPerformAction(ax, kAXPressAction as CFString) }
+    /// What moving VoiceOver's cursor to it does.
+    func focus() { AXUIElementSetAttributeValue(ax, kAXFocusedAttribute as CFString, kCFBooleanTrue) }
     var enabled: Bool { value("AXEnabled") as? Bool ?? true }
     var parent: Element? { value("AXParent").map { Element($0 as! AXUIElement) } }
     /// An element that is going away can give the whole app as its child, which

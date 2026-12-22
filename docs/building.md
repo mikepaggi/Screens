@@ -89,8 +89,9 @@ apps/mac/test-ui.sh            # about two minutes
 apps/mac/test-ui.sh main       # one part: main, languages, conflicts, pulls or component
 ```
 
-It prints pass or fail for each check and exits 1 when one fails, or 2 when
-the app isn't built or is older than its code. **The app comes to the front
+It prints pass or fail for each check and exits 1 when one fails or the app
+leaves a git command running, or 2 when the app isn't built or is older than
+its code. **The app comes to the front
 and needs the keyboard, so don't type or click until it is done.**
 
 The app tests itself: it sends key events through its own event queue and

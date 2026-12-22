@@ -982,16 +982,20 @@ final class CanvasNSView: NSView {
     /// Opens an editor over the selected text layer (double-click or Return).
     func beginTextEditing() {
         guard textEditor == nil, let model, let node = model.selectedNode, node.kind == "text",
-              let text = model.sources[node.id]?["text"]?.string else { return }
-        let id = node.id
-        let editor = CanvasTextEditor(nodeID: id, text: text, name: node.displayName,
+              model.sources[node.id]?["text"]?.string != nil else { return }
+        // A string is changed in the language shown, starting from the words
+        // on the canvas when it has no translation.
+        let target = model.editableText("text", of: node.id)
+        let language = target.locale.map(languageName)
+        let editor = CanvasTextEditor(nodeID: node.id, text: target.shown, name: node.displayName, language: language,
+                                      drawsText: target.shown != node.text?.content,
                                       style: node.text, fontFiles: model.fontFiles(for: node.text?.fontFamily), zoom: zoom)
-        editor.onChange = { [weak model] draft in model?.preview("text", draft, on: id) }
+        editor.onChange = { [weak model] draft in model?.preview(draft, in: target) }
         editor.onFinish = { [weak self, weak model] final in
             guard let self else { return }
             self.textEditor?.removeFromSuperview()
             self.textEditor = nil
-            if let final { model?.set("text", final, on: id) } else { model?.endPreview() }
+            if let final { model?.save(final, to: target) } else { model?.endPreview() }
             self.window?.makeFirstResponder(self)
             self.updateOverlay()
         }
@@ -999,7 +1003,8 @@ final class CanvasNSView: NSView {
         addSubview(editor)
         positionTextEditor()
         window?.makeFirstResponder(editor)
-        model.announce("Editing text. Return to save.")
+        let uses = target.string?.uses ?? 1
+        model.announce("Editing \(language.map { "\($0) " } ?? "")text\(uses > 1 ? ", used in \(uses) places" : ""). Return to save.")
     }
 
     /// Keeps the editor over its layer as the text reflows or the view moves.

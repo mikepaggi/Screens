@@ -41,16 +41,17 @@ Agents that cannot use MCP can call the same operations through the CLI with
 | --- | --- | --- |
 | `screens_project` | none | Breakpoints, token collections and their modes, languages (`locales`), screens (and the breakpoints each uses), components (typed props, code bindings). Start here. |
 | `screens_selection` | none | What is open in the Screens app: the screen, the breakpoint and the selected layers, each with its frame after auto layout (in the design's default modes, whatever modes the app shows), its parent and its stored JSON at that breakpoint. `running: false` when the app has no window on the project. See [The app's selection](#the-apps-selection). |
-| `screens_get_screen` | `screen`, `node`?, `depth`? | The stored JSON of a screen, or [part of it](#reading-part-of-a-screen), plus its current diagnostics. |
+| `screens_get_screen` | `screen`, `node`?, `depth`? | The stored JSON of a screen, or [part of it](#reading-part-of-a-screen), plus its current diagnostics, and the source text of the `strings` it refers to. |
 | `screens_inspect_screen` | `screen`, `node`?, `depth`?, `breakpoint`?, `modes`?, `locale`? | The screen, or [part of it](#reading-part-of-a-screen), resolved: absolute frames after auto layout, token values, expanded instances. See [Inspect replies](#inspect-replies). |
 | `screens_get_component` | `component` | A component's full document. |
 | `screens_component_usages` | `component` | Every screen, component and template that uses a component, and the layers that place it. The same reply as [`screens usages --json`](cli.md#usages-component), which describes it. |
 | `screens_tokens` | `modes`?, `field`?, `details`? | Every token with its resolved value, the `fields` it is meant for (empty when it is not for direct use), and the modes that change it. With `field`, only the tokens meant for that field. Colors are hex, with `inSrgb: false` when that is only the nearest color. With `details`, also each color in OKLCH, Display P3 and HSL, and the token's `scopes`. |
+| `screens_strings` | `locale`?, `todo`? | Every [string](../spec/format-v0.md#strings-stringslanguagearb) by id, with its source text, description and how many places use it (`uses`). With `locale`, its translation and what is left to do: `untranslated`, or `stale` when the source text changed since. With `todo`, only those. |
 | `screens_validate` | none | Whole-project check: format, tokens, components, code links, accessibility. |
 | `screens_a11y` | `screen`, `breakpoint`?, `modes`?, `locale`? | What VoiceOver announces, in order, and accessibility problems. |
 | `screens_render` | `screen`, `breakpoint`?, `modes`?, `locale`?, `scale`? (0.25 to 3, default 1) | The screen as a PNG image. |
 | `screens_export` | `screens`?, `dir`?, `scale`? (default 2), `breakpoints`? (default true), `modes`?, `allModes`? (default false), `locale`?, `allLocales`? (default false), `a11y`? | Write PNGs of each screen and its breakpoints, plus `index.json`, into `dir` (default `screenshots` in the project). `modes` shows every image in those modes; `allModes` adds an image for each other mode, one collection at a time. `locale` and `allLocales` do the same for languages. With `a11y`, also reading-order annotated images and Markdown notes. Same as [`screens export`](cli.md#export-screen--o-dir---scale-n---base-only--m-collectionmode---all-modes--l-language----all-locales---a11y), which has the file names. |
-| `screens_set` | `screen`, `node`, `field`, `value`, `breakpoint`?, `force`? | Set one node field (`text`, `fill`, `layout.gap`, `layout.wrap`, `a11y.label`...). `null` removes it. With `breakpoint`, `childOrder` takes a frame's child ids in the order to use there. |
+| `screens_set` | `screen`, `node`, `field`, `value`, `breakpoint`?, `force`? | Set one node field (`text`, `fill`, `layout.gap`, `layout.wrap`, `a11y.label`...). `null` removes it. With `breakpoint`, `childOrder` takes a frame's child ids in the order to use there. Refuses plain text over a string such as `{strings.title}`, unless forced. |
 | `screens_set_mode` | `screen`, `collection`, `mode`, `node`?, `breakpoint`?, `force`? | Save the mode a screen uses, or a frame or instance (`node`) and everything in it. `mode: null` inherits again. |
 | `screens_move` | `screen`, `node`, `dx`, `dy`, `breakpoint`?, `force`? | Move a node by dx/dy (not for nodes placed by auto layout). |
 | `screens_add_node` | `screen`, `node`, `parent`?, `index`?, `breakpoint`?, `force`? | Insert a node tree into a frame or the screen. |
@@ -74,11 +75,13 @@ Agents that cannot use MCP can call the same operations through the CLI with
 | `screens_create_component` | `screen`, `node`, `id`, `name`, `force`? | Turn a layer into a new component and put an instance in its place; texts become props. |
 | `screens_write_screen` | `document`, `force`? | Create or replace a whole screen from its document. |
 | `screens_promote_to_token` | `screen`, `node`, `field`, `token`, `breakpoint`?, `force`? | Turn a raw color or size into a new design token and use it in the field. The token joins the file and group of its nearest neighbors. |
+| `screens_set_strings` | `strings`, `locale`?, `descriptions`?, `force`? | Set the text of strings by id, in the source language or as translations in `locale`, which gets a file if it has none. `null` removes one. |
+| `screens_extract_strings` | `screen`, `strings`, `breakpoint`?, `force`? | Turn plain text in layers (`node`, `field`?, `id` each) into strings of the source language. |
 | `screens_reorder_screen` | `screen`, `index` | Move a screen in the project's screen order (`screens` in screens.json). |
 | `screens_add_breakpoint` | `screen`, `name`, `width`?, `height`?, `force`? | Add one of the design system's breakpoints to a screen, or change its frame size. |
 | `screens_remove_breakpoint` | `screen`, `name`, `force`? | Remove a breakpoint and its overrides from a screen. |
 
-Parameters marked `?` are optional. The read tools (the first ten, and
+Parameters marked `?` are optional. The read tools (the first eleven, and
 `screens_export_svg`) are
 marked `readOnlyHint`; `screens_remove_node` and `screens_remove_breakpoint`
 are marked `destructiveHint`. The full input schemas come from `tools/list`, or

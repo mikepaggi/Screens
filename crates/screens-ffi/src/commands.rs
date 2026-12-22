@@ -24,7 +24,7 @@ use screens_core::validate::{validate_project_with, validate_screen_with};
 use screens_render::export::{ExportOptions, export};
 use screens_render::{RenderOptions, Renderer, SkiaRasterRenderer};
 use serde_json::{Value as Json, json};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
@@ -95,6 +95,7 @@ const PREVIEW_KEEPS: &[&str] = &[
     "board",
     "breakpoints",
     "tokens",
+    "strings",
     "snap",
     "spacing",
     "render",
@@ -172,6 +173,14 @@ fn errors_in(project: &Project, screen: &str, fonts: &SkiaRasterRenderer) -> Vec
         .into_iter()
         .filter(|d| d.severity == Severity::Error)
         .collect()
+}
+
+/// An optional object of a request, by string id.
+fn by_id<T: serde::de::DeserializeOwned + Default>(req: &Json, field: &str) -> Result<T, String> {
+    match req.get(field).filter(|v| !v.is_null()) {
+        Some(v) => serde_json::from_value(v.clone()).map_err(|e| format!("`{field}`: {e}")),
+        None => Ok(T::default()),
+    }
 }
 
 /// A stored node by id, with its parent's id (`None` at the top level).
@@ -541,7 +550,6 @@ impl Session {
         force: bool,
         edit: impl FnOnce(&mut Project) -> Result<(), String>,
     ) -> Result<Json, String> {
-        let before = self.errors_on(screen);
         let path = self
             .project
             .screens
@@ -553,7 +561,34 @@ impl Session {
                     .join("screens")
                     .join(format!("{screen}.json"))
             });
-        let paths: Vec<PathBuf> = std::iter::once(path).chain(other.iter().cloned()).collect();
+        let paths = std::iter::once(path).chain(other.iter().cloned()).collect();
+        self.guarded_paths(Some(screen), paths, force, edit)?;
+        let diagnostics = validate_screen_with(&self.project, screen, &self.fonts);
+        Ok(json!({ "diagnostics": diagnostics }))
+    }
+
+    /// The errors an edit may not add to: a screen's, or the whole project's
+    /// for one that can reach every screen.
+    fn errors_for(&self, screen: Option<&str>) -> Vec<Diagnostic> {
+        match screen {
+            Some(screen) => self.errors_on(screen),
+            None => validate_project_with(&self.project, &self.fonts)
+                .into_iter()
+                .filter(|d| d.severity == Severity::Error)
+                .collect(),
+        }
+    }
+
+    /// Runs an edit that writes some of `paths`, as one undo step, unless it
+    /// adds errors to `screen` or, for `None`, anywhere.
+    fn guarded_paths(
+        &mut self,
+        screen: Option<&str>,
+        paths: Vec<PathBuf>,
+        force: bool,
+        edit: impl FnOnce(&mut Project) -> Result<(), String>,
+    ) -> Result<(), String> {
+        let before = self.errors_for(screen);
         let snapshots: Vec<Option<Vec<u8>>> = paths.iter().map(|p| std::fs::read(p).ok()).collect();
         if let Err(e) = edit(&mut self.project) {
             // A failed edit may have written some files; put them back.
@@ -563,7 +598,7 @@ impl Session {
             self.reload()?;
             return Err(e);
         }
-        let after = self.errors_on(screen);
+        let after = self.errors_for(screen);
         let added: Vec<Diagnostic> = after.into_iter().filter(|d| !before.contains(d)).collect();
         if !added.is_empty() && !force {
             for (p, s) in paths.iter().zip(&snapshots) {
@@ -593,8 +628,7 @@ impl Session {
             .collect();
         self.record(files, false);
         self.synced();
-        let diagnostics = validate_screen_with(&self.project, screen, &self.fonts);
-        Ok(json!({ "diagnostics": diagnostics }))
+        Ok(())
     }
 
     /// Adds a step to the undo history. A new step ends what could be redone.
@@ -1130,6 +1164,13 @@ impl Session {
                     let (resolved, _) = self.resolve(screen, bp, &Modes::new(), None)?;
                     edit::edit_path_at(&mut draft, screen, &resolved, node, &path_edits(req)?, bp)
                         .map_err(|e| e.to_string())?;
+                } else if req.get("strings").is_some() {
+                    // The words of strings instead of a field, as `set_strings`
+                    // has. `locale` is the language shown.
+                    let written = req["stringsLocale"].as_str();
+                    let texts = by_id(req, "strings")?;
+                    edit::set_strings(&mut draft, written, &texts, &BTreeMap::new())
+                        .map_err(|e| e.to_string())?;
                 } else {
                     let value = req.get("value").cloned().unwrap_or(Json::Null);
                     edit::set_field_at(&mut draft, screen, node, s("field")?, value, bp)
@@ -1183,6 +1224,17 @@ impl Session {
             "set" => {
                 let value = req.get("value").cloned().unwrap_or(Json::Null);
                 let (screen, node, field) = (s("screen")?, s("node")?, s("field")?);
+                // Agents see references, so plain text over one is a mistake
+                // that leaves its translations behind.
+                if req["keepStrings"] == json!(true)
+                    && !force
+                    && let Some(old) =
+                        edit::replaced_string(&self.project, screen, node, field, &value, bp)
+                {
+                    return Err(format!(
+                        "`{field}` of `{node}` shows a string, `{old}`. Change its words in the string files, which changes them everywhere it is used, or set `{field}` to another string. To put plain text here, which can't be translated, force it."
+                    ));
+                }
                 self.guarded(screen, force, |p| {
                     edit::set_field_at(p, screen, node, field, value, bp).map_err(|e| e.to_string())
                 })
@@ -1329,6 +1381,76 @@ impl Session {
                 reply["file"] = json!(rel);
                 reply["reference"] = json!(format!("{{{token}}}"));
                 Ok(reply)
+            }
+            // Every string, with its translation and what is left to do
+            // when there is a `locale`, which needs no file yet. `todo` lists
+            // only those.
+            "strings" => {
+                let strings = &self.project.strings;
+                let locale = match req.get("locale").filter(|l| !l.is_null()) {
+                    Some(l) => Some(strings.writable(l.as_str().ok_or("`locale` must be text")?)?),
+                    None => None,
+                };
+                let todo = req["todo"] == json!(true);
+                if todo && locale.is_none() {
+                    return Err("`todo` needs a `locale`".into());
+                }
+                let mut list = strings.list(locale.as_deref());
+                list.retain(|e| !todo || e.todo.is_some());
+                let uses = screens_core::strings::uses(&self.project);
+                let list = list.iter().map(|e| {
+                    let mut entry = json!(e);
+                    entry["uses"] = json!(uses.get(&e.id).copied().unwrap_or(0));
+                    entry
+                });
+                let list: Vec<Json> = list.collect();
+                Ok(json!({ "sourceLocale": strings.source_locale, "strings": list }))
+            }
+            // Sets `strings`, an object of texts by id, in `locale` or else
+            // the source language; null removes one. One undo step.
+            "set_strings" => {
+                let texts: BTreeMap<String, Option<String>> = by_id(req, "strings")?;
+                let descriptions: BTreeMap<String, String> = by_id(req, "descriptions")?;
+                if texts.is_empty() && descriptions.is_empty() {
+                    return Err("give at least one string".into());
+                }
+                let locale = match req.get("locale").filter(|l| !l.is_null()) {
+                    Some(l) => Some(l.as_str().ok_or("`locale` must be text")?),
+                    None => None,
+                };
+                let files = edit::string_files(&self.project, locale).map_err(|e| e.to_string())?;
+                self.guarded_paths(None, files, force, |p| {
+                    edit::set_strings(p, locale, &texts, &descriptions).map_err(|e| e.to_string())
+                })?;
+                Ok(json!({ "diagnostics": self.project.strings.check() }))
+            }
+            // Turns plain text in layers into strings: `strings` is a list of
+            // `{node, field, id}`, where `field` is `text` when left out.
+            "extract_strings" => {
+                #[derive(serde::Deserialize)]
+                #[serde(deny_unknown_fields)]
+                struct Extract {
+                    node: String,
+                    #[serde(default = "text_field")]
+                    field: String,
+                    id: String,
+                }
+                fn text_field() -> String {
+                    "text".into()
+                }
+                let screen = s("screen")?;
+                let list: Vec<Extract> = serde_json::from_value(req["strings"].clone())
+                    .map_err(|e| format!("`strings`: {e}"))?;
+                if list.is_empty() {
+                    return Err("give at least one string".into());
+                }
+                let files = edit::string_files(&self.project, None).map_err(|e| e.to_string())?;
+                self.guarded_files(screen, &files, force, |p| {
+                    list.iter().try_for_each(|e| {
+                        edit::extract_string(p, screen, &e.node, &e.field, &e.id, bp)
+                            .map_err(|err| format!("{}: {err}", e.node))
+                    })
+                })
             }
             // Comments are part of the screen document, so they share its
             // undo history. `node` or `x`/`y` pin it; `author` is optional.
