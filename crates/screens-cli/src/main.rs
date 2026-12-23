@@ -537,7 +537,17 @@ enum Kind {
     Section,
 }
 
+/// Runs on a thread with the stack macOS and Linux give a program. Windows
+/// gives 1 MB, too little for a debug build to read this many commands.
 fn main() -> ExitCode {
+    let thread = std::thread::Builder::new().stack_size(8 * 1024 * 1024);
+    let running = thread.spawn(start).expect("a thread to run on");
+    running
+        .join()
+        .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+}
+
+fn start() -> ExitCode {
     let cli = Cli::parse();
     match run(&cli) {
         Ok(code) => code,
