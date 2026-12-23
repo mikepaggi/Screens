@@ -90,7 +90,7 @@ extension UITests {
             "RadioButton Design", "TextField Text", "Button Make string from Text", "PopUpButton Width sizing", "PopUpButton Height sizing",
             "Button Style", "PopUpButton Font", "PopUpButton Weight", "CheckBox Italic", "Button Color",
             "RadioButton Layers", "Outline Sidebar",
-            "Button Hide Sidebar", "Button New Screen", "Button Changes", "Button Comments", "Button Hide Inspector",
+            "Button Hide Sidebar", "Button Back to All Screens", "Button New Screen", "Button Changes", "Button Comments", "Button Hide Inspector",
         ])
         await tab(to: "Frame")
         await screenshot("main-focus-tool")

@@ -93,6 +93,18 @@ struct ContentView: View {
         .navigationTitle(model.project?.name ?? "Screens")
         .navigationSubtitle(subtitle)
         .toolbar {
+            if model.reply != nil, !model.showsAllScreensOnly {
+                ToolbarItem(id: "back", placement: .navigation) {
+                    Button {
+                        model.backToAllScreens()
+                        // The button goes away, so the keyboard moves on to the screens.
+                        if let view = canvas.view { view.window?.makeFirstResponder(view) }
+                    } label: {
+                        Label("Back to All Screens", systemImage: "chevron.backward")
+                    }
+                    .help("Back to All Screens (⌃⌘A)")
+                }
+            }
             // Leading, beside the sidebar button: the main way to start a screen.
             ToolbarItem(placement: .navigation) {
                 Button { model.creatingScreen = true } label: {

@@ -54,9 +54,7 @@ struct Sidebar: View {
                 switch item {
                 case .section?: break
                 case .allScreens?:
-                    model.componentID = nil
-                    model.selection = nil
-                    model.showAllScreens = true
+                    model.backToAllScreens()
                 case .screen(let id)?:
                     model.componentID = nil
                     model.selection = nil

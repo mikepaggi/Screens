@@ -296,8 +296,12 @@ canvas. We can stop after any group.
 | 5 | Mac: sections and notes in the sidebar | `Sidebar.swift`, `DocumentModel.swift`, a new file |
 | 6 | Lay out and draw all screens, with a cache | ffi `commands.rs`, `lib.rs`; render `metal.rs`, a new file; core, a new file; `bench/budgets.json` |
 | 7 | Mac: All Screens view, to look and to pick one | `CanvasView.swift`, `DocumentModel.swift`, `ContentView.swift`, `Core.swift`, a new file |
-| 8 | Mac: edit the active screen in that view | `CanvasView.swift`, `Comments.swift`, `PathCanvas.swift`, `SpacingHandles.swift`, `OutsideChanges.swift` |
+| 8 | Dropped, see below. Mac: edit the active screen in that view | `CanvasView.swift`, `Comments.swift`, `PathCanvas.swift`, `SpacingHandles.swift`, `OutsideChanges.swift` |
 | 9 | Mac: create, move and resize sections and notes on the canvas | `CanvasView.swift`, a new file |
+
+**Step 8 was dropped** on 2026-12-22 (#172). Opening a screen from All Screens to
+edit it, then going back with the toolbar's back button, is enough. Step 9 does
+not depend on it.
 
 Other branches are changing the CLI, MCP server and Mac app. Start step 1 once
 they land, as it touches many of the same files.

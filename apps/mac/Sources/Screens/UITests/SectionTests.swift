@@ -80,6 +80,18 @@ extension UITests {
         await pause(300)
         await checkSoon("Return opens the picked screen", [String(model.showAllScreens), model.screenID ?? ""], are: ["false", "settings"])
 
+        let back = "Back to All Screens"
+        check("one screen has a button back", self.window?.first("Button", back) != nil)
+        self.window?.first("Button", back)?.press()
+        await wait("every screen, from the back button") { model.showAllScreens }
+        await pause(400)
+        check("it keeps the screen picked and gives the canvas the keyboard",
+              [model.screenID == "settings", mainWindow?.firstResponder === canvas], is: [true, true])
+        check("it is gone with every screen shown", self.window?.first("Button", back) == nil)
+        await press(.enter)
+        await pause(300)
+        await screenshot("back-button")
+
         if let menu = NSApp.mainMenu?.items.first(where: { $0.title == "View" })?.submenu {
             menu.delegate?.menuNeedsUpdate?(menu)
             menu.update()
