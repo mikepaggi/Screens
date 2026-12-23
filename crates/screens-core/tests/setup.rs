@@ -3,9 +3,9 @@
 use screens_core::model::Severity;
 use screens_core::project::{ASSETS_DIR, DESIGN_DIRS, to_canonical_json};
 use screens_core::setup::{
-    BreakpointWidth, Choices, Content, Found, FoundApp, Limits, Platform, Setup, SetupError, Size,
-    Suggestion, TokenKind, TokenSource, code_root, create, folder_in, in_the_way, scan, scan_with,
-    starter, suggest, suggest_in_default_folder,
+    Answers, BreakpointWidth, Choices, Content, Found, FoundApp, Limits, Platform, Setup,
+    SetupError, Size, Start, Suggestion, TokenChoice, TokenKind, TokenSource, code_root, create,
+    folder_in, in_the_way, plan, scan, scan_with, starter, suggest, suggest_in_default_folder,
 };
 use screens_core::validate::validate_project;
 use screens_core::{Diagnostic, Project, breakpoints::system_breakpoints};
@@ -918,4 +918,106 @@ fn a_folder_name_is_one_every_system_allows() {
     assert_eq!(name(" a/b: c? "), "a-b- c-.screens");
     assert_eq!(name("../x"), "-x.screens");
     assert_eq!(name(" "), "Untitled.screens");
+}
+
+#[test]
+fn answers_replace_only_what_they_answer() {
+    let (_dir, root) = repo(&[
+        (".git/HEAD", ""),
+        ("web/package.json", NEXT),
+        ("web/theme.css", THEME),
+    ]);
+    let found = scan(&root).unwrap();
+    let s = plan(&found, &Answers::default()).unwrap();
+    assert!(matches!(s.setup.tokens, TokenSource::Import { .. }));
+    assert_eq!(s.setup.content, Content::Blank);
+    assert_eq!(s.setup.code_root.as_deref(), Some(".."));
+
+    let answers = Answers {
+        name: Some(" Till ".into()),
+        platforms: vec![Platform::Macos, Platform::Web],
+        tokens: Some(TokenChoice::Starter),
+        link_code: Some(false),
+        ..Answers::default()
+    };
+    let s = plan(&found, &answers).unwrap();
+    assert_eq!(s.setup.name, "Till");
+    assert_eq!(s.setup.folder, root.join("Till.screens"));
+    assert_eq!(s.setup.screen.width, 1280.0);
+    assert_eq!(s.setup.content, Content::Starter);
+    assert_eq!(s.setup.code_root, None);
+    let reasons = |field| s.reasons.iter().filter(|r| r.field == field).count();
+    assert_eq!((reasons("name"), reasons("tokens")), (0, 0));
+    let made = create(&s.setup).unwrap();
+    assert_eq!(
+        errors(validate_project(&Project::open(&made.folder).unwrap())),
+        []
+    );
+
+    // In the way of the next one, which another folder avoids.
+    assert!(!plan(&found, &answers).unwrap().in_the_way.is_empty());
+    let elsewhere = Answers {
+        folder: Some("web/../design/x.screens".into()),
+        ..answers
+    };
+    let s = plan(&found, &elsewhere).unwrap();
+    assert_eq!(s.setup.folder, root.join("design/x.screens"));
+    assert_eq!(s.in_the_way, Vec::<String>::new());
+}
+
+#[test]
+fn answers_that_do_not_go_together_name_their_field() {
+    let (dir, root) = repo(&[
+        ("package.json", NEXT),
+        ("theme.css", THEME),
+        ("other.css", ":root { --ink: #111; }"),
+    ]);
+    let found = scan(&root).unwrap();
+    let fails = |answers: Answers| match plan(&found, &answers) {
+        Err(SetupError::Invalid { field, .. }) => field,
+        other => panic!("{other:?}"),
+    };
+    let files = |file: &str| vec![file.to_owned()];
+    assert_eq!(
+        fails(Answers {
+            tokens: Some(TokenChoice::Starter),
+            token_files: files("theme.css"),
+            ..Answers::default()
+        }),
+        "tokenFiles"
+    );
+    assert_eq!(
+        fails(Answers {
+            token_files: files("nope.css"),
+            ..Answers::default()
+        }),
+        "tokenFiles"
+    );
+    assert_eq!(
+        fails(Answers {
+            start: Some(Start::Form),
+            ..Answers::default()
+        }),
+        "start"
+    );
+    assert_eq!(
+        fails(Answers {
+            folder: Some(dir.path().join("away.screens")),
+            link_code: Some(true),
+            ..Answers::default()
+        }),
+        "linkCode"
+    );
+    // Naming a file is choosing to import it.
+    let s = plan(
+        &found,
+        &Answers {
+            token_files: files("other.css"),
+            ..Answers::default()
+        },
+    );
+    let wanted = TokenSource::Import {
+        files: vec![root.join("other.css")],
+    };
+    assert_eq!(s.unwrap().setup.tokens, wanted);
 }

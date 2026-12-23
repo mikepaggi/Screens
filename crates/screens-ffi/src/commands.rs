@@ -186,12 +186,16 @@ fn setup_command(root: &Path, request: &Json) -> Option<Json> {
     }
     let reply = match request["cmd"].as_str()? {
         "setup_suggest" => (|| {
-            let choices = match request["choices"] {
-                Json::Null => Choices::default(),
-                _ => read(request, "choices")?,
-            };
             let found = setup::scan(root)?;
-            let suggestion = setup::suggest_in_default_folder(&found, &choices)?;
+            let suggestion = match (&request["answers"], &request["choices"]) {
+                (Json::Null, Json::Null) => {
+                    setup::suggest_in_default_folder(&found, &Choices::default())?
+                }
+                (Json::Null, _) => {
+                    setup::suggest_in_default_folder(&found, &read(request, "choices")?)?
+                }
+                _ => setup::plan(&found, &read(request, "answers")?)?,
+            };
             Ok(json!({ "found": found, "suggestion": suggestion }))
         })(),
         "setup_place" => (|| {
@@ -207,9 +211,14 @@ fn setup_command(root: &Path, request: &Json) -> Option<Json> {
                 "codeRoot": setup::code_root(root, &folder),
             }))
         })(),
-        "setup_create" => read(request, "setup")
-            .and_then(|setup| setup::create_with(&setup, &SkiaRasterRenderer::new()))
-            .map(|created| json!(created)),
+        "setup_create" => (|| {
+            let setup = match request["answers"] {
+                Json::Null => read(request, "setup")?,
+                _ => setup::plan(&setup::scan(root)?, &read(request, "answers")?)?.setup,
+            };
+            let created = setup::create_with(&setup, &SkiaRasterRenderer::new())?;
+            Ok(json!(created))
+        })(),
         _ => return None,
     };
     Some(match reply {

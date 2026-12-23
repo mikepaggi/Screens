@@ -2,7 +2,8 @@
 //!
 //! 1. [`scan`] reads a folder and reports the apps and tokens in it.
 //! 2. [`suggest`] turns that into a [`Setup`] to show, with a reason for each
-//!    value. A person can change any of them.
+//!    value. A person can change any of them. [`plan`] does it with the answers
+//!    already known.
 //! 3. [`create`] writes the project once they confirm.
 //!
 //! Only `create` writes anything. The front end picks the folder to scan, and
@@ -10,12 +11,14 @@
 
 mod create;
 mod detect;
+mod plan;
 mod scan;
 pub mod starter;
 mod suggest;
 
 pub use create::{Created, create, create_with, in_the_way};
 pub use detect::{FoundApp, FoundTokens, TokenKind};
+pub use plan::{Answers, Start, TokenChoice, plan};
 pub use scan::{Found, Limits, Skipped, scan, scan_with};
 pub use suggest::{
     Choices, Reason, Suggestion, code_root, default_parent, folder_in, suggest,

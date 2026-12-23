@@ -8,6 +8,17 @@ designer's, and an open canvas shows it within half a second.
 It speaks both protocol eras: the `initialize` handshake (2024-11-05 through
 2025-11-25) and the stateless 2026-07-28 protocol with `server/discover`.
 
+## Without a project
+
+Started in a folder with no `screens.json`, such as an app's, the server can set
+a project up. `screens_suggest_setup` looks for apps and tokens and suggests a
+project, and `screens_create_project` makes it once the person agrees. The other
+tools say so until then, and work on the new project right after. A project made
+in that folder some other way is picked up too.
+
+The next time, start the server with the new project's folder, which is in the
+reply as `folder`: it doesn't look for projects in other folders by itself.
+
 ## Connect a client
 
 Install the CLI first: `cargo install --path crates/screens-cli` (puts `screens` on your PATH).
@@ -233,6 +244,8 @@ Gemini CLI:
 
 | Tool | Parameters | What it does |
 | --- | --- | --- |
+| `screens_suggest_setup` | `root`?, `name`?, `folder`?, `apps`?, `platforms`?, `tokens`?, `tokenFiles`?, `start`?, `linkCode`? | What was `found` in an app's folder, and the project suggested for it. Writes nothing. See [Without a project](#without-a-project). |
+| `screens_create_project` | the same | Create that project. Refused when one is already in its folder. `serving` says whether the other tools now work on it; a server that already had a project keeps that one. |
 | `screens_project` | none | Breakpoints, token collections and their modes, languages (`locales`), screens (and the breakpoints each uses), `explorations`, `sections` with their screens and notes, components (typed props, code bindings), and the git `repository` the project uses. Start here. |
 | `screens_selection` | none | What is open in the Screens app: the screen, the breakpoint and the selected layers, each with its frame after auto layout (in the design's default modes, whatever modes the app shows), its parent and its stored JSON at that breakpoint. `running: false` when the app has no window on the project. See [The app's selection](#the-apps-selection). |
 | `screens_get_screen` | `screen`, `node`?, `depth`? | The stored JSON of a screen, or [part of it](#reading-part-of-a-screen), plus its current diagnostics, and the source text of the `strings` it refers to. |
@@ -281,8 +294,8 @@ Gemini CLI:
 | `screens_add_breakpoint` | `screen`, `name`, `width`?, `height`?, `force`? | Add one of the design system's breakpoints to a screen, or change its frame size. |
 | `screens_remove_breakpoint` | `screen`, `name`, `force`? | Remove a breakpoint and its overrides from a screen. |
 
-Parameters marked `?` are optional. The read tools (the first eleven, and
-`screens_export_svg`) are
+Parameters marked `?` are optional. The read tools (`screens_suggest_setup`, those
+from `screens_project` to `screens_render`, and `screens_export_svg`) are
 marked `readOnlyHint`; `screens_remove_node`, `screens_remove_breakpoint`,
 `screens_remove_section` and `screens_promote` are marked `destructiveHint`. The full input schemas come from `tools/list`, or
 from `tools()` in [`crates/screens-mcp/src/lib.rs`](../crates/screens-mcp/src/lib.rs).

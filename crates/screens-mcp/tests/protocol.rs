@@ -1215,3 +1215,89 @@ fn a_screen_is_placed_in_a_section_and_a_note_gets_an_id() {
         assert_eq!(r["isError"], true, "{r}");
     }
 }
+
+#[test]
+fn an_agent_can_set_up_a_project_where_there_is_none() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("repo");
+    std::fs::create_dir_all(root.join(".git")).unwrap();
+    let package = r#"{ "name": "shop", "dependencies": { "next": "16" } }"#;
+    std::fs::write(root.join("package.json"), package).unwrap();
+    let mut s = Server::open(&root).unwrap();
+    let mut instructions = || {
+        let start = json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {} });
+        let reply = s.handle(&start).unwrap();
+        reply["result"]["instructions"].as_str().unwrap().to_owned()
+    };
+    let before = instructions();
+    assert!(before.contains("screens_suggest_setup") && before.len() <= 2000);
+
+    // Every other tool says what to do instead.
+    let r = call(&mut s, "screens_project", json!({}));
+    assert_eq!(r["isError"], true);
+    assert!(
+        r["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("screens_suggest_setup")
+    );
+
+    let r = call(&mut s, "screens_suggest_setup", json!({ "name": "Till" }));
+    let suggested = &r["structuredContent"];
+    assert_eq!(suggested["found"]["apps"][0]["file"], "package.json");
+    assert_eq!(suggested["suggestion"]["setup"]["name"], "Till");
+    assert!(!root.join("Till.screens").exists());
+
+    let r = call(
+        &mut s,
+        "screens_create_project",
+        json!({ "start": "form", "tokens": "none" }),
+    );
+    assert_eq!(r["isError"], true);
+    assert!(
+        r["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .starts_with("start: ")
+    );
+    let r = call(&mut s, "screens_suggest_setup", json!({ "colour": "red" }));
+    assert_eq!(r["isError"], true, "an unknown answer is not ignored");
+
+    let r = call(&mut s, "screens_create_project", json!({ "name": "Till" }));
+    assert_eq!(r["isError"], false, "{r}");
+    assert_eq!(r["structuredContent"]["serving"], true);
+    let r = call(&mut s, "screens_project", json!({}));
+    assert_eq!(r["structuredContent"]["name"], "Till");
+    let r = call(&mut s, "screens_validate", json!({}));
+    // Whether the starter's font is installed depends on the computer.
+    let mut problems = r["structuredContent"]["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter();
+    assert!(problems.all(|d| d["code"] == "font-missing"), "{r}");
+
+    // A second one is made next to it, and this server stays with the first.
+    let again = json!({ "root": root, "name": "Till" });
+    let r = call(&mut s, "screens_create_project", again);
+    assert_eq!(r["isError"], true);
+    let other = json!({ "root": root, "name": "Other" });
+    let r = call(&mut s, "screens_create_project", other);
+    assert_eq!(r["structuredContent"]["serving"], false, "{r}");
+    assert!(root.join("Other.screens/screens.json").is_file());
+    let r = call(&mut s, "screens_project", json!({}));
+    assert_eq!(r["structuredContent"]["name"], "Till");
+}
+
+#[test]
+fn a_project_made_elsewhere_is_picked_up() {
+    let (tmp, dir) = starter();
+    let later = tmp.path().join("later.screens");
+    let mut s = Server::open(&later).unwrap();
+    assert_eq!(call(&mut s, "screens_project", json!({}))["isError"], true);
+    copy_dir(&dir, &later);
+    assert_eq!(call(&mut s, "screens_project", json!({}))["isError"], false);
+
+    // One that can't be read is still an error at the start.
+    std::fs::write(dir.join("screens.json"), "{").unwrap();
+    assert!(Server::open(&dir).is_err());
+}

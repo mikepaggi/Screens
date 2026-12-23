@@ -46,7 +46,7 @@ impl Results {
 /// component instances, like real screens. The titles are translated into one
 /// language, as validation lays every screen out again in each.
 pub fn generate(dir: &Path, screens: usize, layers: usize) -> Result<()> {
-    crate::template::write(dir, "Benchmark")?;
+    crate::init::write_starter(dir, "Benchmark")?;
     // Each card is 4 layers: frame, title, body, button instance.
     let cards = (layers / 4).max(1);
     std::fs::create_dir_all(dir.join("strings"))?;

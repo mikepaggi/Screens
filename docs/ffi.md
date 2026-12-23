@@ -130,11 +130,13 @@ These make a project, so there is none to open yet. They go through
   `tokens`, `projects`, `skipped`, `truncated`) and a `suggestion`: the `setup`,
   the `reasons` for its values, what is `inTheWay` in its folder, and the
   `codeRoot` it could have. `choices` narrows it to some `apps`, by their `file`,
-  or to `platforms`, the one to design first in front. It scans again each time.
+  or to `platforms`, the one to design first in front. `answers`, in its place,
+  has everything a person decided (`Answers` in `core::setup`), and the `setup` is
+  then ready to create. It scans again each time.
 - `setup_place` gives the `folder` for a `name`, in `parent` or the default
   place, with its `inTheWay` and `codeRoot`. It doesn't scan.
-- `setup_create` writes `setup`, a suggested one with any value changed, and
-  replies with the `folder`, the `screen` to open first, what an import
+- `setup_create` writes `setup`, a suggested one with any value changed, or the
+  one for `answers`, and replies with the `folder`, the `screen` to open first, what an import
   `skipped`, and `diagnostics`. It writes the whole project or nothing, and never
   over a project that is there.
 
