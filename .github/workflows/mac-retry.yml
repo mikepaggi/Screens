@@ -1,0 +1,54 @@
+# Runs mac.yml again when GitHub never gave it a Mac. Such a job is dropped after
+# about 15 minutes: it is "cancelled" with no steps, but its run is a "failure".
+# (A run that someone cancels, or a newer one replaces, is "cancelled" itself.)
+# A run whose steps started is never retried.
+#
+# GitHub only uses the copy of this file on main.
+name: Retry Mac app
+
+on:
+  workflow_run:
+    workflows: [Mac app]
+    types: [completed] # Also sent when a retry completes.
+
+permissions:
+  actions: write # To read the run's jobs and run it again.
+
+jobs:
+  retry:
+    name: Retry if no Mac was found
+    # Three attempts in all: the first and two retries.
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 3
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Run it again if it never started
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          WORKFLOW: ${{ github.event.workflow_run.workflow_id }}
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
+          GAP: 15m # Retrying at once usually finds no Mac either.
+        run: |
+          dropped=$(gh api "repos/$GH_REPO/actions/runs/$RUN/attempts/$ATTEMPT/jobs" \
+            --jq '(.jobs | length > 0) and all(.jobs[]; .conclusion == "cancelled" and (.steps | length) == 0)')
+          if [ "$dropped" != true ]; then
+            echo "Attempt $ATTEMPT got a Mac, so its failure is real. Not retrying."
+            exit 0
+          fi
+
+          echo "Attempt $ATTEMPT never got a Mac. Waiting $GAP."
+          sleep "$GAP"
+
+          # Someone may have run it again by hand meanwhile. A newer run on the
+          # branch matters too: mac.yml's concurrency group would cancel it.
+          now=$(gh api "repos/$GH_REPO/actions/runs/$RUN" --jq .run_attempt)
+          newest=$(gh api -X GET "repos/$GH_REPO/actions/workflows/$WORKFLOW/runs" \
+            -f branch="$BRANCH" -f per_page=1 --jq '.workflow_runs[0].id')
+          if [ "$now" != "$ATTEMPT" ] || [ "$newest" != "$RUN" ]; then
+            echo "It has been run again since. Not retrying."
+            exit 0
+          fi
+          gh run rerun "$RUN"

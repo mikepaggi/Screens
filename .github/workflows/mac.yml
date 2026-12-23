@@ -1,5 +1,6 @@
 # Kept out of ci.yml because GitHub is short of Mac runners, and fails a job that
-# waits about 15 minutes for one. To check a branch before merging it:
+# waits about 15 minutes for one. mac-retry.yml then tries again.
+# To check a branch before merging it:
 #   gh workflow run mac.yml --ref BRANCH
 name: Mac app
 
