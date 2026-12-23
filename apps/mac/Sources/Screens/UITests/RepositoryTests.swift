@@ -8,7 +8,13 @@ extension UITests {
 
     func repositorySheet() async {
         group("Repository sheet: what VoiceOver finds")
+        // Git can answer long after the project opened, in the middle of something.
+        model.showingGit = true
         model.open(work.appendingPathComponent(project))
+        await wait("git") { model.git != nil }
+        await pause(1200)
+        check("it waits while a popover is open", self.sheet == nil && model.choosingRepository == nil)
+        model.showingGit = false
         guard await wait("the sheet", { sheet?.first("Button", "Use “code”") != nil }), let sheet else { return }
         save(sheet.outline(), as: "repository-sheet.txt")
         checkBasics(sheet)
@@ -25,7 +31,8 @@ extension UITests {
         check("Escape changes nothing", hasOwn)
         await checkSoon("Escape is Not Now", model.git?.history?.surrounding?.choice, is: .later)
         model.open(work.appendingPathComponent(project))
-        await pause(500)
+        await wait("git") { model.git != nil }
+        await pause(700)
         check("it doesn’t ask again", self.sheet == nil)
 
         model.showingGit = true

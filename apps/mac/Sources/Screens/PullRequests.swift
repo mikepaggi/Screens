@@ -86,7 +86,7 @@ extension DocumentModel {
     func openPulls() {
         showingGit = false
         showingPulls = true
-        refreshGit()
+        gitChecks.start()
     }
 }
 
@@ -236,7 +236,9 @@ struct PullRequestsSheet: View {
         defer { loading = false }
         do {
             let new = try await Core.remoteCall("pr_list", at: core.root, as: PullList.self)
-            model.refreshGit()
+            // The list depends on the branch.
+            await model.gitChecks.fresh()
+            guard model.core === core else { return }
             list = new
             failure = nil
             if let opened = new.open.first(where: { $0.url == url }) { selection = .pull(opened.number) }

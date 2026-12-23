@@ -174,6 +174,9 @@ follows Reduce Transparency, Increase Contrast and Reduce Motion.
   for the project alone when it opens. You or an agent still make the commits.
   The Changes popover (Option-Cmd-G) says which one is in use, and why when there
   is none, such as when git isn't installed.
+- You can work while git is slow, such as when a synced folder's files have to be
+  downloaded first. The Changes button says "Checking…" until its state is up
+  to date.
 - When a project with a local history is moved into a repository, a sheet asks
   once whether to use that one. Your files stay as they are, and the local
   history moves to a backup that the Changes popover can show in Finder or put

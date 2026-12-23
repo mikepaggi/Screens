@@ -5,12 +5,14 @@
 
 ## C interface
 
-The C interface is four functions, declared in
+The C interface is five functions, declared in
 [`include/screens.h`](../crates/screens-ffi/include/screens.h):
 
 - `screens_open(path, &error)` opens a project and returns a handle.
 - `screens_call(handle, request_json)` runs one JSON command and returns a JSON
   reply. Free it with `screens_string_free`.
+- `screens_remote_call(path, request_json)` runs a command that can take many
+  seconds without a handle, so on any thread ([which ones](#git)).
 - `screens_render_metal(...)` draws a screen, all its layouts, or every screen
   into a Metal texture. What it laid out is kept, so a redraw lays out only the
   screens that changed.
@@ -192,6 +194,15 @@ a pointer to the project, which git adds instead of files for a folder with its
 own `.git`, the pointer is taken out so the files can be committed. Only repos
 with the mark and no remote are offered this, and not when the project is a
 submodule of the other repo or ignored by it.
+
+`screens_remote_call` takes the commands that use the network, and `git_status`,
+`git_prepare`, `git_branches` and `git_screens` (without `commits`). Those four
+use this computer only, but git has to wait for files that a synced folder
+hasn't downloaded yet. They work with or without a session; without one,
+`git_screens` reads the project from the disk. The Mac app runs them in the
+background, one at a time for each project, and drops an answer from before a
+later change it made in git, such as a commit. What a person asks for, such as
+`git_commit` or `git_compare`, uses the session, on the app's main thread.
 
 Commands that use the network (`git_fetch`, `git_push` and the `pr_` ones) have
 no time limit, so a slow fetch or a sign-in window can take as long as it needs.

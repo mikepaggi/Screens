@@ -61,6 +61,7 @@ final class UITests {
         if ["", "component"].contains(only) { await componentView() }
         if ["", "images"].contains(only) { await images() }
         if ["", "repository"].contains(only) { await repositorySheet() }
+        if ["", "slow"].contains(only) { await slowGit() }
         // The script takes a report without this line as a crash.
         write("done")
     }

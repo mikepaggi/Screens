@@ -35,23 +35,21 @@ struct GitHistory: Decodable, Equatable {
     var name: String { (root as NSString).lastPathComponent }
 }
 
-private struct PrepareReply: Decodable { let created: Bool }
 private struct ChooseReply: Decodable { let backup: GitHistory.Backup? }
 
 // MARK: - Model
 
 extension DocumentModel {
-    /// Gives a project outside any repository a local one of its own.
-    func prepareHistory() {
-        guard let core else { return }
-        do {
-            let r = try core.call(["cmd": "git_prepare"], as: PrepareReply.self)
+    /// Called once a project outside any repository has been given a local one
+    /// of its own (`created`), didn't need one, or couldn't get one.
+    func historyPrepared(_ created: Result<Bool, Error>) {
+        switch created {
+        case .success(let created):
             historyError = nil
-            guard r.created else { return }
+            guard created else { return }
             historyNote = "Screens started a local history for this project. Nothing is committed yet."
             announce(historyNote!)
-            refreshGit()
-        } catch {
+        case .failure(let error):
             let first = historyError == nil
             historyError = error.localizedDescription
             if first { announce("Couldn’t start a local history. \(error.localizedDescription)") }
@@ -59,9 +57,23 @@ extension DocumentModel {
     }
 
     /// Opens the sheet once for a project that was moved into a repository.
+    /// With a slow git that can be long after the project opened, so it waits
+    /// for a moment when no key or click is meant for something else.
     func askAboutRepository() {
-        guard let around = git?.history?.surrounding, around.choice == nil else { return }
-        choosingRepository = around
+        guard let core, git?.history?.surrounding?.choice == nil, git?.history?.surrounding != nil else { return }
+        Task {
+            while self.core === core, isBusy { try? await Task.sleep(for: .milliseconds(500)) }
+            guard self.core === core, let around = git?.history?.surrounding, around.choice == nil else { return }
+            repositoryChosen = false
+            choosingRepository = around
+        }
+    }
+
+    /// Whether a sheet, a popover, a text being typed or a drag has the
+    /// person's attention.
+    private var isBusy: Bool {
+        showingGit || showingComments || NSApp.windows.contains { $0.attachedSheet != nil }
+            || NSApp.keyWindow?.firstResponder is NSText || NSEvent.pressedMouseButtons != 0
     }
 
     /// Uses the surrounding repository, keeps the local history, or puts it
@@ -74,6 +86,7 @@ extension DocumentModel {
         do {
             _ = try core.call(["cmd": "git_choose", "choice": choice], as: ChooseReply.self)
             gitError = nil
+            repositoryChosen = true
             switch choice {
             case "switch": historyNote = "Now using the “\(name)” repository. The local history is in a backup."
             case "keep": historyNote = "This project keeps its own history."
@@ -91,7 +104,7 @@ extension DocumentModel {
     /// Closing the sheet without an answer, also with Escape, is Not Now. The
     /// popover opens when there is something to see there.
     func repositorySheetClosed() {
-        if git?.history?.surrounding?.choice == nil, git?.history?.surrounding != nil { chooseRepository("later") }
+        if !repositoryChosen, let around = git?.history?.surrounding, around.choice == nil { chooseRepository("later") }
         if historyNote != nil { showingGit = true }
     }
 }

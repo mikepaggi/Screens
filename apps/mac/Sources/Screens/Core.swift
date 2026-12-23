@@ -40,14 +40,28 @@ final class Core {
         return try Self.reply(screens_call(handle, text))
     }
 
+    /// Runs a command that only reads or prepares a project's git state
+    /// (`git_status`, `git_prepare`, `git_branches` or `git_screens`) on a
+    /// background thread, one at a time for each project folder, whichever
+    /// window or `Core` asks.
+    @MainActor
+    static func localCall<T: Decodable & Sendable>(_ command: String, at root: URL, as type: T.Type) async throws -> T {
+        let path = root.resolvingSymlinksInPath().path
+        let queue = queues[path] ?? DispatchQueue(label: "git \(path)", qos: .userInitiated)
+        queues[path] = queue
+        return try await remoteCall(command, at: root, on: queue, as: type)
+    }
+    @MainActor private static var queues: [String: DispatchQueue] = [:]
+
     /// Runs a command that uses the network (`git_push`, `git_fetch` or a
     /// `pr_` one) on a background thread, leaving this core free for the app
     /// meanwhile.
-    static func remoteCall<T: Decodable & Sendable>(_ command: String, _ arguments: [String: Any] = [:], at root: URL, as type: T.Type) async throws -> T {
+    static func remoteCall<T: Decodable & Sendable>(_ command: String, _ arguments: [String: Any] = [:], at root: URL,
+                                                    on queue: DispatchQueue = .global(qos: .userInitiated), as type: T.Type) async throws -> T {
         let request = arguments.merging(["cmd": command]) { $1 }
         let text = String(decoding: try JSONSerialization.data(withJSONObject: request), as: UTF8.self)
         return try await withCheckedThrowingContinuation { done in
-            DispatchQueue.global(qos: .userInitiated).async {
+            queue.async {
                 done.resume(with: Result {
                     let data = try reply(screens_remote_call(root.path, text))
                     return try JSONDecoder().decode(T.self, from: data)

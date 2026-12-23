@@ -88,7 +88,7 @@ cargo test --workspace --features screens-ffi/metal
 ```sh
 apps/mac/build.sh
 apps/mac/test-ui.sh            # about two minutes
-apps/mac/test-ui.sh main       # one part: main, languages, explorations, sections, conflicts, pulls, component, images or repository
+apps/mac/test-ui.sh main       # one part: main, languages, explorations, sections, conflicts, pulls, component, images, repository or slow
 ```
 
 It prints pass or fail for each check and exits 1 when one fails or the app
@@ -108,8 +108,9 @@ Everything is in `apps/mac/.build/ui-tests`, made again on each run:
 
 - a copy of the app with a bundle identifier, and so preferences, of its own.
   The test mode starts only in that copy
-- scratch projects with a local folder as their remote, and a stand-in for
-  `gh`, from `apps/mac/uitests/fixtures.sh`. Nothing reaches GitHub
+- scratch projects with a local folder as their remote, and stand-ins for
+  `gh` and `git`, from `apps/mac/uitests/fixtures.sh`. Nothing reaches GitHub.
+  The `git` one runs the real git, slowly when `SlowGitTests.swift` asks
 - `results/`: screenshots to look over, and the accessibility tree of the
   main window and each sheet as text
 
