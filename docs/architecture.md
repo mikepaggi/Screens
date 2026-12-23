@@ -203,6 +203,7 @@ Rust library as a static library through a system-library target
 | `Modes.swift` | Previewing token modes over the canvas, and setting them in the inspector |
 | `Tokens.swift` | Token swatches and labels used by the pickers |
 | `Repository.swift` | Which repository the project uses: starting a local history, the row in the Changes popover, and the sheet that asks when the project was moved into another repository |
+| `GitReader.swift` | Compares the project with its history in the background, in a session of its own |
 | `GitChecks.swift` | Reads the git state in the background, one check at a time, and drops answers that are out of date |
 | `Git.swift` | The window toolbar's Changes button (branch, lines added and removed) and popover: switch or create a branch, push and pull, changed files with line counts, screens they affect, commit and discard |
 | `Compare.swift` | The comparison opened from the Changes popover: a screen before and after, outlines and a list of the layers that differ, and the JSON diff |

@@ -107,6 +107,8 @@ const PREVIEW_KEEPS: &[&str] = &[
     "render",
     "export",
     "reload_if_changed",
+    "hold_files",
+    "release_files",
     "outside_changes",
     "outside_layers",
     "close_outside",
@@ -123,20 +125,36 @@ const PREVIEW_KEEPS: &[&str] = &[
     "app_state",
 ];
 
+/// What a git command run apart from the session did to the project's files.
+#[derive(Clone, Copy, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum Landed {
+    /// Put changes back: one undo step, which the person knows about.
+    Edit,
+    /// Went to another commit; see [`Session::keep_steps`].
+    Commit,
+}
+
 /// Runs a git command that can take many seconds without the app's session,
 /// so on any thread while the app goes on using it: those that use the network
-/// (a push or fetch, or a `pr_` command through `gh`), and those the app
-/// repeats to show the git state, which wait for the disk.
+/// (a push or fetch, or a `pr_` command through `gh`), and the others, which
+/// wait for the disk. Those that change the project's files are for between
+/// `hold_files` and `release_files`.
 pub fn remote_command(root: &Path, request: &Json) -> Json {
+    let backups = || app_state::default_state_dir().map(|d| backups_beside(&d));
     let reply = match request["cmd"].as_str() {
-        Some("git_status") => {
-            let backups = app_state::default_state_dir().map(|d| backups_beside(&d));
-            status_reply(root, backups.as_deref())
-        }
+        Some("git_status") => status_reply(root, backups().as_deref()),
         Some("git_prepare") => prepare_reply(root),
         Some("git_branches") => branches_reply(root),
         // Compares the project as it is on disk, in a session of its own.
         Some("git_screens") => Session::open(root).and_then(|mut s| s.dispatch(request)),
+        Some("git_choose") => choose_reply(root, backups(), request),
+        Some("git_told_synced") => told_synced_reply(root),
+        Some("git_commit") => commit_reply(root, request),
+        Some("git_discard") => discard_reply(root, request),
+        Some("git_switch") => switch_reply(root, request),
+        Some("git_create_branch") => create_branch_reply(root, request),
+        Some("git_pull") => pull_reply(root, request),
         _ => Repo::open(root)
             .and_then(|repo| remote_reply(&repo, request))
             .map_err(|e| e.to_string()),
@@ -177,6 +195,91 @@ fn branches_reply(root: &Path) -> Result<Json, String> {
     let branches = Repo::open(root).and_then(|r| r.branches());
     let branches = branches.map_err(|e| e.to_string())?;
     Ok(json!({ "branches": branches }))
+}
+
+fn text<'a>(request: &'a Json, key: &str) -> Result<&'a str, String> {
+    let value = request.get(key).and_then(Json::as_str);
+    value.ok_or_else(|| format!("missing string `{key}`"))
+}
+
+/// Which repository a project with local history uses; see `git_choose`.
+fn choose_reply(root: &Path, backups: Option<PathBuf>, request: &Json) -> Result<Json, String> {
+    let backups = || {
+        backups
+            .as_deref()
+            .ok_or("there is no folder to keep the history in")
+    };
+    let backup = match text(request, "choice")? {
+        "switch" => {
+            Some(local::switch_to_surrounding(root, backups()?).map_err(|e| e.to_string())?)
+        }
+        "restore" => {
+            local::restore(root, backups()?).map_err(|e| e.to_string())?;
+            None
+        }
+        other => {
+            let choice = serde_json::from_value(json!(other))
+                .map_err(|_| format!("unknown choice `{other}`"))?;
+            local::remember(root, choice).map_err(|e| e.to_string())?;
+            None
+        }
+    };
+    Ok(json!({ "backup": backup }))
+}
+
+/// The person has seen that a sync service has the project.
+fn told_synced_reply(root: &Path) -> Result<Json, String> {
+    local::remember_told(root).map_err(|e| e.to_string())?;
+    Ok(json!({}))
+}
+
+fn commit_reply(root: &Path, request: &Json) -> Result<Json, String> {
+    let message = text(request, "message")?;
+    let commit = Repo::open(root).and_then(|r| r.commit(message));
+    Ok(json!({ "commit": commit.map_err(|e| e.to_string())? }))
+}
+
+fn discard_reply(root: &Path, request: &Json) -> Result<Json, String> {
+    let paths: Option<Vec<String>> = match request.get("paths") {
+        None | Some(Json::Null) => None,
+        Some(v) => Some(
+            serde_json::from_value(v.clone())
+                .map_err(|_| "`paths` must be a list of file paths")?,
+        ),
+    };
+    let discarded = Repo::open(root).and_then(|r| r.discard(paths.as_deref()));
+    Ok(json!({ "discarded": discarded.map_err(|e| e.to_string())? }))
+}
+
+fn switch_reply(root: &Path, request: &Json) -> Result<Json, String> {
+    let branch = text(request, "branch")?;
+    let branch = Repo::open(root).and_then(|r| r.switch(branch));
+    Ok(json!({ "branch": branch.map_err(|e| e.to_string())? }))
+}
+
+fn create_branch_reply(root: &Path, request: &Json) -> Result<Json, String> {
+    let branch = text(request, "branch")?.trim();
+    let created = Repo::open(root).and_then(|r| r.create_branch(branch));
+    created.map_err(|e| e.to_string())?;
+    Ok(json!({ "branch": branch }))
+}
+
+/// Merges what was fetched; see `git_pull`.
+fn pull_reply(root: &Path, request: &Json) -> Result<Json, String> {
+    let repo = Repo::open(root).map_err(|e| e.to_string())?;
+    let pulled = match request.get("resolve") {
+        None => repo.pull_fetched(),
+        Some(picks) => {
+            let picks: Resolution =
+                serde_json::from_value(picks.clone()).map_err(|e| format!("`resolve`: {e}"))?;
+            repo.pull_resolved(&picks)
+        }
+    };
+    if let Err(GitError::PullConflict { upstream, .. }) = pulled {
+        let conflicts = repo.conflicts().map_err(|e| e.to_string())?;
+        return Ok(json!({ "upstream": upstream, "commits": 0, "conflicts": conflicts }));
+    }
+    serde_json::to_value(pulled.map_err(|e| e.to_string())?).map_err(|e| e.to_string())
 }
 
 /// Where a project's local history goes when it switches to the repository
@@ -353,6 +456,11 @@ pub struct Session {
     /// thread ([`Reading`]). Until [`Session::take`], edits leave those files
     /// alone and nothing else is read.
     waiting: bool,
+    /// Git is working on the project's files on another thread
+    /// (`hold_files`), so nothing here changes or reads them.
+    held: bool,
+    /// What git did to the files, until they have been read.
+    landed: Option<Landed>,
     /// Every project file as this session last saw it, so a change made
     /// outside the app can be recorded as an undo step.
     known: Vec<(PathBuf, Vec<u8>)>,
@@ -415,6 +523,8 @@ impl Session {
             fonts,
             seen,
             waiting: false,
+            held: false,
+            landed: None,
             known,
             rejected: Vec::new(),
             undo: Vec::new(),
@@ -915,14 +1025,40 @@ impl Session {
         if self.waiting && now == reading.seen {
             self.waiting = false;
             match reading.project {
-                Ok(project) => self.absorb(now, project, reading.files),
+                Ok(project) => self.land(now, project, reading.files),
                 // Tried again next time, like in `absorb_outside_changes`.
-                Err(error) => return json!({ "ok": false, "error": error }),
+                Err(error) => {
+                    self.held = false;
+                    return json!({ "ok": false, "error": error });
+                }
             }
+        }
+        if !self.waiting {
+            self.let_go();
         }
         let mut reply = self.outside_change();
         reply["ok"] = json!(true);
         reply["pending"] = json!(self.waiting);
+        reply
+    }
+
+    /// Ends `hold_files`, once what git did has been read.
+    fn let_go(&mut self) {
+        self.held = false;
+        // Still here when no design file is different, but the commit may be.
+        if let Some(Landed::Commit) = self.landed.take() {
+            self.outside = None;
+            self.two_commits = None;
+        }
+    }
+
+    /// Lists the files, and says in `pending` whether any has to be read.
+    fn look(&mut self) -> Json {
+        let fonts = self.fonts.fonts_changed(&self.project.root);
+        self.waiting = fonts || project_files(&self.project.root) != self.seen;
+        let mut reply = self.outside_change();
+        reply["pending"] = json!(self.waiting);
+        reply["fonts"] = json!(fonts);
         reply
     }
 
@@ -954,7 +1090,7 @@ impl Session {
         // middle of writing, is tried again next time, with nothing recorded.
         let project = Project::open(&self.project.root).map_err(|e| e.to_string())?;
         let disk = snapshot(&self.project.root, &now, &self.known, &self.seen);
-        self.absorb(now, project, disk);
+        self.land(now, project, disk);
         Ok(())
     }
 
@@ -1163,10 +1299,17 @@ impl Session {
     /// into another. Earlier steps stay, except those on files that are
     /// different now.
     fn moved_to_commit(&mut self) -> Result<(), String> {
-        self.outside = None;
-        self.two_commits = None;
         let before = std::mem::take(&mut self.known);
         self.reload()?;
+        self.keep_steps(&before);
+        Ok(())
+    }
+
+    /// Drops the undo steps on files that a move to another commit changed
+    /// from how they were in `before`.
+    fn keep_steps(&mut self, before: &[(PathBuf, Vec<u8>)]) {
+        self.outside = None;
+        self.two_commits = None;
         let known = &self.known;
         let keep = |c: &Change| {
             let on = |files: &[(PathBuf, Vec<u8>)], path: &PathBuf| {
@@ -1177,11 +1320,30 @@ impl Session {
             };
             c.files
                 .iter()
-                .all(|f| on(&before, &f.path) == on(known, &f.path))
+                .all(|f| on(before, &f.path) == on(known, &f.path))
         };
         self.undo.retain(keep);
         self.redo.retain(keep);
-        Ok(())
+    }
+
+    /// Takes over what is on the disk now, `project` with its files in `disk`:
+    /// what git did there on another thread, or else an outside change.
+    fn land(&mut self, now: Vec<Stamp>, project: Project, disk: Vec<(PathBuf, Vec<u8>)>) {
+        match self.landed.take() {
+            None => self.absorb(now, project, disk),
+            Some(Landed::Edit) => {
+                self.absorb(now, project, disk);
+                self.outside = None;
+            }
+            Some(Landed::Commit) => {
+                let before = std::mem::replace(&mut self.known, disk);
+                self.project = project;
+                self.seen = now;
+                self.preview = None;
+                self.unreported.get_or_insert(Json::Null);
+                self.keep_steps(&before);
+            }
+        }
     }
 
     fn repo(&self) -> Result<Repo, String> {
@@ -1311,6 +1473,9 @@ impl Session {
         let cmd = request.get("cmd").and_then(Json::as_str).unwrap_or("");
         if self.waiting && ["undo", "redo", "undo_outside"].contains(&cmd) {
             return json!({ "ok": false, "error": STILL_READING });
+        }
+        if self.held && !PREVIEW_KEEPS.contains(&cmd) {
+            return json!({ "ok": false, "error": HELD });
         }
         if !PREVIEW_KEEPS.contains(&cmd) {
             self.preview = None;
@@ -2427,16 +2592,50 @@ impl Session {
             "reload_if_changed" => {
                 let flag = |key: &str| req.get(key).and_then(Json::as_bool).unwrap_or(false);
                 self.tracking |= flag("track");
+                if self.held {
+                    // Git may be halfway through them.
+                    return Ok(json!({ "changed": false, "outside": null, "pending": false }));
+                }
                 if flag("later") {
-                    let fonts = self.fonts.fonts_changed(&self.project.root);
-                    self.waiting = fonts || project_files(&self.project.root) != self.seen;
-                    let mut reply = self.outside_change();
-                    reply["pending"] = json!(self.waiting);
-                    reply["fonts"] = json!(fonts);
-                    return Ok(reply);
+                    return Ok(self.look());
                 }
                 self.absorb_outside_changes()?;
                 Ok(self.outside_change())
+            }
+            // Before a git command that uses the project's files runs through
+            // `remote_command`: from here until `release_files`, edits are
+            // refused and nothing is read. Not while files that changed are
+            // yet to be read: the reply then says `pending`, like
+            // `reload_if_changed` with `later`, and the app tries again.
+            "hold_files" => {
+                if self.held {
+                    return Err(HELD.into());
+                }
+                let reply = self.look();
+                self.held = !self.waiting;
+                Ok(reply)
+            }
+            // After it. When it worked, `landed` says what it did to the files:
+            // `edit` for a discard, `commit` for a switch or pull. While the
+            // reply says `pending`, they are held until `take` has them.
+            "release_files" => {
+                self.landed = match req.get("landed") {
+                    None | Some(Json::Null) => None,
+                    Some(v) => Some(
+                        serde_json::from_value(v.clone())
+                            .map_err(|_| "`landed` must be `edit` or `commit`")?,
+                    ),
+                };
+                if self.landed.is_none() {
+                    self.held = false;
+                    return Ok(json!({ "changed": false, "outside": null, "pending": false }));
+                }
+                let mut reply = self.look();
+                if !self.waiting {
+                    self.let_go();
+                    reply["changed"] = json!(true);
+                }
+                Ok(reply)
             }
             // What outside changes did to the design since the person last
             // looked, as one group: every one since the group began, until an
@@ -2535,38 +2734,15 @@ impl Session {
             // it is inside another one: `switch` to that one, `keep` its own,
             // decide `later`, or `restore` its own after a switch.
             "git_choose" => {
-                let root = &self.project.root;
-                let backups = || {
-                    self.backups()
-                        .ok_or("there is no folder to keep the history in")
-                };
-                let backup = match s("choice")? {
-                    "switch" => Some(
-                        local::switch_to_surrounding(root, &backups()?)
-                            .map_err(|e| e.to_string())?,
-                    ),
-                    "restore" => {
-                        local::restore(root, &backups()?).map_err(|e| e.to_string())?;
-                        None
-                    }
-                    other => {
-                        let choice = serde_json::from_value(json!(other))
-                            .map_err(|_| format!("unknown choice `{other}`"))?;
-                        local::remember(root, choice).map_err(|e| e.to_string())?;
-                        None
-                    }
-                };
+                let reply = choose_reply(&self.project.root, self.backups(), req)?;
                 // Commits from the other repository are no longer there.
                 self.committed = None;
                 self.two_commits = None;
                 self.reviewed = None;
-                Ok(json!({ "backup": backup }))
+                Ok(reply)
             }
             // The person has seen that a sync service has the project.
-            "git_told_synced" => {
-                local::remember_told(&self.project.root).map_err(|e| e.to_string())?;
-                Ok(json!({}))
-            }
+            "git_told_synced" => told_synced_reply(&self.project.root),
             "git_diff" => {
                 let (repo, path) = (self.repo()?, s("path")?);
                 let diff = match req.get("commits") {
@@ -2650,75 +2826,40 @@ impl Session {
                 Ok(json!({ "png": base64::engine::general_purpose::STANDARD.encode(png) }))
             }
             // Commits every change in the project folder.
-            "git_commit" => {
-                let commit = self
-                    .repo()?
-                    .commit(s("message")?)
-                    .map_err(|e| e.to_string())?;
-                Ok(json!({ "commit": commit }))
-            }
+            "git_commit" => commit_reply(&self.project.root, req),
             // Puts the listed files (or, without `paths`, every changed
             // file) back as they are in the last commit. Apps pick the
             // result up like any outside change, with `reload_if_changed`.
             "git_discard" => {
-                let paths: Option<Vec<String>> = match req.get("paths") {
-                    None | Some(Json::Null) => None,
-                    Some(v) => Some(
-                        serde_json::from_value(v.clone())
-                            .map_err(|_| "`paths` must be a list of file paths")?,
-                    ),
-                };
-                let discarded = self
-                    .repo()?
-                    .discard(paths.as_deref())
-                    .map_err(|e| e.to_string())?;
+                let reply = discard_reply(&self.project.root, req)?;
                 // Done in the app, so it is an undo step like an outside
                 // change, but nothing to tell the person about.
                 self.absorb_outside_changes()?;
                 self.outside = None;
-                Ok(json!({ "discarded": discarded }))
+                Ok(reply)
             }
             "git_branches" => branches_reply(&self.project.root),
             // Both reload the project here, so a switch is not picked up as
             // an outside change.
             "git_switch" => {
-                let branch = self
-                    .repo()?
-                    .switch(s("branch")?)
-                    .map_err(|e| e.to_string())?;
+                let reply = switch_reply(&self.project.root, req)?;
                 self.moved_to_commit()?;
-                Ok(json!({ "branch": branch }))
+                Ok(reply)
             }
             "git_create_branch" => {
-                let branch = s("branch")?.trim();
-                self.repo()?
-                    .create_branch(branch)
-                    .map_err(|e| e.to_string())?;
+                let reply = create_branch_reply(&self.project.root, req)?;
                 self.moved_to_commit()?;
-                Ok(json!({ "branch": branch }))
+                Ok(reply)
             }
             // Brings in what `git_fetch` got (see `remote_command`). When a
             // person has to pick between the two sides, nothing changes and
             // the reply has the `conflicts`; send the picks as `resolve`.
             "git_pull" => {
-                let repo = self.repo()?;
-                let pulled = match req.get("resolve") {
-                    None => repo.pull_fetched(),
-                    Some(picks) => {
-                        let picks: Resolution = serde_json::from_value(picks.clone())
-                            .map_err(|e| format!("`resolve`: {e}"))?;
-                        repo.pull_resolved(&picks)
-                    }
-                };
-                if let Err(GitError::PullConflict { upstream, .. }) = pulled {
-                    let conflicts = repo.conflicts().map_err(|e| e.to_string())?;
-                    return Ok(
-                        json!({ "upstream": upstream, "commits": 0, "conflicts": conflicts }),
-                    );
+                let reply = pull_reply(&self.project.root, req)?;
+                if reply.get("conflicts").is_none() {
+                    self.moved_to_commit()?;
                 }
-                let pulled = pulled.map_err(|e| e.to_string())?;
-                self.moved_to_commit()?;
-                serde_json::to_value(pulled).map_err(|e| e.to_string())
+                Ok(reply)
             }
             "export_png" => {
                 let id = s("screen")?;
@@ -2818,6 +2959,8 @@ pub(crate) fn fetch_assets(root: &Path) {
         }
     }
 }
+
+const HELD: &str = "git is working on the project's files; try again in a moment";
 
 const STILL_READING: &str =
     "files changed outside the app are still being read; try again in a moment";

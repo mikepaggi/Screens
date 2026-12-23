@@ -110,7 +110,8 @@ Everything is in `apps/mac/.build/ui-tests`, made again on each run:
   The test mode starts only in that copy
 - scratch projects with a local folder as their remote, and stand-ins for
   `gh` and `git`, from `apps/mac/uitests/fixtures.sh`. Nothing reaches GitHub.
-  The `git` one runs the real git, slowly when `SlowGitTests.swift` asks.
+  The `git` one runs the real git, slowly when `SlowGitTests.swift`
+  or `SlowActionsTests.swift` asks.
   `SlowFilesTests.swift` uses a pipe as a file that is slow to read
 - `results/`: screenshots to look over, and the accessibility tree of the
   main window and each sheet as text

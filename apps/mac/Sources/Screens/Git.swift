@@ -133,9 +133,23 @@ struct GitStatus: Decodable, Equatable {
 }
 
 /// A push or pull in progress.
+/// What the app is doing in git, one thing at a time.
 enum GitSync {
-    case pushing, pulling
-    var title: String { self == .pushing ? "Pushing…" : "Pulling…" }
+    case pushing, pulling, committing, discarding, switching, merging, choosing
+
+    var title: String {
+        switch self {
+        case .pushing: "Pushing…"
+        case .pulling: "Pulling…"
+        case .committing: "Committing…"
+        case .discarding: "Discarding changes…"
+        case .switching: "Switching branch…"
+        case .merging: "Merging…"
+        case .choosing: "Changing the repository…"
+        }
+    }
+
+    var usesNetwork: Bool { self == .pushing || self == .pulling }
 }
 
 /// A branch the project can switch to, from the core's `git_branches`.
@@ -215,7 +229,7 @@ extension DocumentModel {
     /// Whether a sheet, a popover, a text being typed or a drag has the
     /// person's attention.
     private var isBusy: Bool {
-        showingGit || showingComments || NSApp.windows.contains { $0.attachedSheet != nil }
+        gitSync != nil || showingGit || showingComments || NSApp.windows.contains { $0.attachedSheet != nil }
             || NSApp.keyWindow?.firstResponder is NSText || NSEvent.pressedMouseButtons != 0
     }
 
@@ -223,40 +237,71 @@ extension DocumentModel {
     var gitSummary: String {
         guard let git else { return core == nil ? "Not in a git repository" : "Checking for changes" }
         guard git.repo else { return gitChecking ? "Checking for changes" : "Not in a git repository" }
+        if let gitSync, gitSyncSlow { return "\(git.branchTitle), \(gitSync.title.dropLast().lowercased())" }
         if gitChecking { return "\(git.branchTitle), checking for changes" }
         guard !git.changes.isEmpty else { return "\(git.branchTitle), no changes" }
         return "\(git.branchTitle), \(git.changesTitle), \(GitStatus.linesTitle(git.added, git.removed))"
     }
 
+    /// Whether the buttons for git wait for the last one. Not for one that is
+    /// done in a moment, as that would take the keyboard focus from them.
+    var gitBlocked: Bool { gitSync.map { $0.usesNetwork || gitSyncSlow } ?? false }
+
+    /// Does one thing in git at a time, in the background. Throws a
+    /// `CancellationError` when another project was opened in the meantime.
+    func inGit<T>(_ kind: GitSync, _ work: @MainActor (Core) async throws -> T) async throws -> T {
+        guard let core else { throw CancellationError() }
+        if let gitSync {
+            throw CoreError.message("git is still busy (\(gitSync.title.dropLast().lowercased())); try again in a moment")
+        }
+        gitSync = kind
+        gitError = nil
+        gitNote = nil
+        if kind.usesNetwork { announce(kind.title) }
+        let slow = Task {
+            try await Task.sleep(for: .milliseconds(500))
+            gitSyncSlow = true
+            if !kind.usesNetwork { announce(kind.title) }
+        }
+        let result: Result<T, Error>
+        do { result = .success(try await work(core)) } catch { result = .failure(error) }
+        slow.cancel()
+        guard self.core === core else { throw CancellationError() }
+        gitSync = nil
+        gitSyncSlow = false
+        refreshGit()
+        return try result.get()
+    }
+
+    /// Shows and says why something in git didn't work.
+    private func gitFailed(_ what: String, _ error: Error) {
+        guard !(error is CancellationError) else { return }
+        gitError = error.localizedDescription
+        announce("\(what). \(error.localizedDescription)")
+    }
+
     /// Switches to a branch, with any uncommitted changes. When git refuses,
     /// nothing changes and the reason is in `gitError`.
-    func gitSwitch(to branch: String) {
-        changeBranch(["cmd": "git_switch", "branch": branch], done: "Switched to", failed: "Couldn’t switch branch")
+    func gitSwitch(to branch: String) async {
+        await changeBranch("git_switch", to: branch, done: "Switched to", failed: "Couldn’t switch branch")
     }
 
     /// Makes a branch from the current commit and switches to it. Returns
     /// false, with the reason in `gitError`, when git refuses.
-    func gitCreateBranch(_ name: String) -> Bool {
-        changeBranch(["cmd": "git_create_branch", "branch": name], done: "Created and switched to",
-                     failed: "Couldn’t create the branch")
+    func gitCreateBranch(_ name: String) async -> Bool {
+        await changeBranch("git_create_branch", to: name, done: "Created and switched to", failed: "Couldn’t create the branch")
     }
 
     @discardableResult
-    private func changeBranch(_ request: [String: Any], done: String, failed: String) -> Bool {
-        guard let core else { return false }
-        // Pick up an agent's last edit first, so it is its own undo step.
-        pollForChanges()
-        defer { refreshGit() }
+    private func changeBranch(_ command: String, to branch: String, done: String, failed: String) async -> Bool {
         do {
-            let r = try core.call(request, as: BranchReply.self)
-            gitError = nil
-            gitNote = nil
-            showProjectFromDisk()
+            let r = try await inGit(.switching) { core in
+                try await changeFiles(core, command, ["branch": branch], as: BranchReply.self) { _ in "commit" }
+            }
             announce("\(done) \(r.branch)")
             return true
         } catch {
-            gitError = error.localizedDescription
-            announce("\(failed). \(error.localizedDescription)")
+            gitFailed(failed, error)
             return false
         }
     }
@@ -282,38 +327,33 @@ extension DocumentModel {
             guard let self, self.core === core else { return nil }
             await gitChecks.fresh()
             guard self.core === core else { return nil }
-            // Pick up an agent's last edit first, so it is its own undo step.
-            pollForChanges()
             guard git?.branch == fetched.branch else {
                 throw CoreError.message("the branch changed while pulling; pull again")
             }
-            let r = try core.call(["cmd": "git_pull"], as: PullReply.self)
+            let r = try await changeFiles(core, "git_pull", as: PullReply.self) { $0.conflicts == nil ? "commit" : nil }
             if let conflicts = r.conflicts {
                 showingGit = false
                 self.conflicts = conflicts
                 return conflicts.title
             }
             guard r.commits > 0 else { return "Up to date with \(r.upstream)" }
-            showProjectFromDisk()
             return r.title
         }
     }
 
     /// Finishes a pull with a side picked for every conflict, by file and by
     /// clash. Returns why not when nothing was pulled.
-    func gitResolve(_ conflicts: GitConflicts, _ choices: [String: [String: ConflictSide]]) -> String? {
-        guard let core else { return nil }
-        // Pick up an agent's last edit first, so it is its own undo step.
-        pollForChanges()
-        defer { refreshGit() }
+    func gitResolve(_ conflicts: GitConflicts, _ choices: [String: [String: ConflictSide]]) async -> String? {
+        let resolve: [String: Any] = ["mine": conflicts.mine, "theirs": conflicts.theirs,
+                                      "choices": choices.mapValues { $0.mapValues(\.rawValue) }]
         do {
-            let resolve: [String: Any] = ["mine": conflicts.mine, "theirs": conflicts.theirs,
-                                          "choices": choices.mapValues { $0.mapValues(\.rawValue) }]
-            let r = try core.call(["cmd": "git_pull", "resolve": resolve], as: PullReply.self)
-            gitError = nil
+            let r = try await inGit(.merging) { core in
+                try await changeFiles(core, "git_pull", ["resolve": resolve], as: PullReply.self) { $0.conflicts == nil ? "commit" : nil }
+            }
             gitNote = r.title
-            showProjectFromDisk()
             announce(r.title)
+            return nil
+        } catch is CancellationError {
             return nil
         } catch {
             announce("Couldn’t merge. \(error.localizedDescription)")
@@ -321,28 +361,15 @@ extension DocumentModel {
         }
     }
 
-    /// Runs a push or pull, one at a time, and says how it went. The app
-    /// stays usable while the network is slow.
+    /// Runs a push or pull, and says how it went.
     private func sync(_ kind: GitSync, failed: String, _ work: @escaping @MainActor (Core) async throws -> String?) {
-        guard let core, gitSync == nil else { return }
-        gitSync = kind
-        gitError = nil
-        gitNote = nil
-        announce(kind.title)
-        Task { @MainActor in
-            let result: Result<String?, Error>
-            do { result = .success(try await work(core)) } catch { result = .failure(error) }
-            gitSync = nil
-            // Another project was opened in the meantime.
-            guard self.core === core else { return }
-            refreshGit()
-            switch result {
-            case .success(let note):
-                gitNote = note
-                if let note { announce(note) }
-            case .failure(let error):
-                gitError = error.localizedDescription
-                announce("\(failed). \(error.localizedDescription)")
+        guard gitSync == nil else { return }
+        Task {
+            do {
+                gitNote = try await inGit(kind, work)
+                if let gitNote { announce(gitNote) }
+            } catch {
+                gitFailed(failed, error)
             }
         }
     }
@@ -350,46 +377,40 @@ extension DocumentModel {
     /// Commits every change in the project folder. Returns false, with the
     /// reason in `gitError`, when git refuses.
     @discardableResult
-    func gitCommit(_ message: String) -> Bool {
-        guard let core else { return false }
+    func gitCommit(_ message: String) async -> Bool {
         do {
-            let r = try core.call(["cmd": "git_commit", "message": message], as: CommitReply.self)
-            gitError = nil
-            refreshGit()
+            let r = try await inGit(.committing) { core in
+                try await changeFiles(core, "git_commit", ["message": message], as: CommitReply.self) { _ in nil }
+            }
+            // Unless the next one is being written already.
+            if gitMessage == message { gitMessage = "" }
             let subject = message.split(separator: "\n").first.map(String.init) ?? message
             announce("Committed \(r.commit): \(subject)")
             return true
         } catch {
-            gitError = error.localizedDescription
-            announce("Commit failed. \(error.localizedDescription)")
+            gitFailed("Commit failed", error)
             return false
         }
     }
 
-    /// Puts files back as they are in the last commit; nil discards every change.
-    func gitDiscard(_ paths: [String]?) {
-        guard let core else { return }
+    /// Puts files back as they are in the last commit; nil discards every
+    /// change. Shown like an agent's edit, and one undo step, but with no note
+    /// about it.
+    func gitDiscard(_ paths: [String]?) async {
+        // Named before the discard, while the screen is still listed.
+        let names = Dictionary(uniqueKeysWithValues: (git?.changes ?? []).map { ($0.path, gitSpokenTitle($0)) })
         do {
-            var request: [String: Any] = ["cmd": "git_discard"]
-            if let paths { request["paths"] = paths }
-            // Named before the discard, while the screen is still listed.
-            let names = Dictionary(uniqueKeysWithValues: (git?.changes ?? []).map { ($0.path, gitSpokenTitle($0)) })
-            let r = try core.call(request, as: DiscardReply.self)
-            gitError = nil
-            // Picked up like an agent's edit: shown, and one undo step, but
-            // with no note about it.
-            pollForChanges()
-            let message = gitMessage
-            Task {
-                await gitChecks.fresh()
-                // Nothing is left for the message to be about.
-                if self.core === core, git?.changes.isEmpty ?? true, gitMessage == message { gitMessage = "" }
+            let r = try await inGit(.discarding) { core in
+                try await changeFiles(core, "git_discard", paths.map { ["paths": $0] } ?? [:], as: DiscardReply.self) { _ in "edit" }
             }
             let what = r.discarded.count == 1 ? "changes to \(names[r.discarded[0]] ?? r.discarded[0])" : "\(r.discarded.count) changes"
             announce("Discarded \(what). Undo to bring them back.")
+            let message = gitMessage, core = core
+            await gitChecks.fresh()
+            // Nothing is left for the message to be about.
+            if self.core === core, git?.changes.isEmpty ?? true, gitMessage == message { gitMessage = "" }
         } catch {
-            gitError = error.localizedDescription
-            announce("Couldn’t discard. \(error.localizedDescription)")
+            gitFailed("Couldn’t discard", error)
         }
     }
 }
@@ -409,9 +430,11 @@ struct GitToolbarButton: View {
                 Image(systemName: "arrow.triangle.branch")
                 if let git = model.git, git.repo {
                     Text(git.branchTitle).font(.control(upTo: 1.3)).lineLimit(1)
-                    if count > 0, !model.gitChecking { LineCounts(added: git.added, removed: git.removed, upTo: 1.3) }
+                    if count > 0, !model.gitChecking, !model.gitSyncSlow { LineCounts(added: git.added, removed: git.removed, upTo: 1.3) }
                 }
-                if model.gitChecking { Text("Checking…").font(.control(upTo: 1.3)).foregroundStyle(.secondary) }
+                if let sync = model.gitSync, model.gitSyncSlow {
+                    Text(sync.title).font(.control(upTo: 1.3)).foregroundStyle(.secondary)
+                } else if model.gitChecking { Text("Checking…").font(.control(upTo: 1.3)).foregroundStyle(.secondary) }
             }
             .padding(.horizontal, 4)
         }
@@ -446,18 +469,20 @@ struct GitPopover: View {
         VStack(alignment: .leading, spacing: 10) {
             if let git = model.git, git.repo {
                 branchMenu(git)
-                    .disabled(model.gitSync != nil)
+                    .disabled(model.gitBlocked)
                 if git.branch != nil, !git.initial { syncRow(git) }
                 if git.upstream != nil || git.remote != nil {
                     Button("Pull Requests…", systemImage: "arrow.triangle.pull") { model.openPulls() }
                         .controlSize(TextSize.control(.small))
                         .sizedButtons()
-                        .disabled(model.gitSync != nil)
+                        .disabled(model.gitBlocked)
                         .help("Open a pull request from this branch, or review one")
                 }
                 if newBranch != nil { newBranchForm(git) }
                 if let history = git.history { HistoryRow(model: model, history: history) }
-                if model.gitChecking { checking }
+                if let sync = model.gitSync, model.gitSyncSlow, !sync.usesNetwork {
+                    progress(sync.title + (sync == .choosing ? "" : " You can look around, and edit again when it’s done."))
+                } else if model.gitChecking { checking }
                 Divider()
                 if git.changes.isEmpty {
                     Text(git.initial ? "No files yet." : "No changes. Everything is committed.")
@@ -483,13 +508,6 @@ struct GitPopover: View {
         .padding(14)
         .followsTextSize()
         .frame(width: TextSize.panel(400, growth: 0.6))
-        // Cleared on closing, not opening: a push or pull can fail after the
-        // popover closes, and opening it again should say so.
-        .onDisappear {
-            model.gitError = nil
-            model.gitNote = nil
-            model.historyNote = nil
-        }
         .onAppear {
             // Git may have been installed since.
             model.gitChecks.start(preparing: model.git?.repo == false)
@@ -500,7 +518,7 @@ struct GitPopover: View {
         .confirmationDialog(confirmTitle, isPresented: Binding(get: { confirmDiscard != nil }, set: { if !$0 { confirmDiscard = nil } }),
                             presenting: confirmDiscard) { target in
             Button(target.change == nil ? "Discard All" : "Discard", role: .destructive) {
-                model.gitDiscard(target.change.map { [$0.path] })
+                Task { await model.gitDiscard(target.change.map { [$0.path] }) }
             }
             Button("Cancel", role: .cancel) {}
         } message: { target in
@@ -522,8 +540,8 @@ struct GitPopover: View {
     /// always on offer, since only asking the remote says what is new.
     private func syncRow(_ git: GitStatus) -> some View {
         HStack(spacing: 8) {
-            if model.gitSync != nil { ProgressView().controlSize(TextSize.control(.small)).accessibilityHidden(true) }
-            Text(model.gitSync?.title ?? (git.ahead + git.behind == 0 ? model.gitNote : nil) ?? git.syncTitle)
+            if model.gitSync?.usesNetwork == true { ProgressView().controlSize(TextSize.control(.small)).accessibilityHidden(true) }
+            Text(model.gitSync.flatMap { $0.usesNetwork ? $0.title : nil } ?? (git.ahead + git.behind == 0 ? model.gitNote : nil) ?? git.syncTitle)
                 .font(.ui(.callout))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
@@ -544,7 +562,7 @@ struct GitPopover: View {
             .labelStyle(.titleAndIcon)
             .sizedButtons()
             .controlSize(TextSize.control(.small))
-            .disabled(model.gitSync != nil)
+            .disabled(model.gitBlocked)
         }
     }
 
@@ -592,7 +610,7 @@ struct GitPopover: View {
 
     private func switchBranch(_ branch: GitBranch) {
         newBranch = nil
-        model.gitSwitch(to: branch.name)
+        Task { await model.gitSwitch(to: branch.name) }
     }
 
     private func newBranchForm(_ git: GitStatus) -> some View {
@@ -613,7 +631,7 @@ struct GitPopover: View {
                     .keyboardShortcut(.cancelAction)
                 Button("Create", action: createBranch)
                     .sizedButtons(prominent: true)
-                    .disabled(newBranchName.isEmpty)
+                    .disabled(newBranchName.isEmpty || model.gitBlocked)
                     .help("Create the branch and switch to it")
             }
             Text(newBranchNote(git))
@@ -639,7 +657,9 @@ struct GitPopover: View {
 
     private func createBranch() {
         guard !newBranchName.isEmpty else { return }
-        if model.gitCreateBranch(newBranchName) { newBranch = nil }
+        let name = newBranch
+        // Unless another one is being typed by then.
+        Task { if await model.gitCreateBranch(newBranchName), newBranch == name { newBranch = nil } }
     }
 
     private func changeList(_ git: GitStatus) -> some View {
@@ -648,6 +668,7 @@ struct GitPopover: View {
                 Text(git.changesTitle).font(.ui(.subheadline).weight(.semibold))
                 Spacer()
                 Button("Discard All…") { confirmDiscard = DiscardTarget(change: nil) }
+                    .disabled(model.gitBlocked)
                     .controlSize(TextSize.control(.small))
                     .sizedButtons()
                     .help("Put every file back as it was in the last commit")
@@ -685,21 +706,23 @@ struct GitPopover: View {
                 .focused($messageFocused)
                 .accessibilityLabel("Commit message")
             Button {
-                if model.gitCommit(model.gitMessage) { model.gitMessage = "" }
+                Task { await model.gitCommit(model.gitMessage) }
             } label: {
                 Text(git.changes.count == 1 ? "Commit 1 File" : "Commit \(git.changes.count) Files")
             }
             .keyboardShortcut(.return, modifiers: .command)
             .sizedButtons(prominent: true)
-            .disabled(model.gitMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            .disabled(model.gitBlocked || model.gitMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             .help("Commit every change in this project (Cmd-Return)")
         }
     }
 
-    private var checking: some View {
+    private var checking: some View { progress("Checking for changes… You can go on working.") }
+
+    private func progress(_ text: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             ProgressView().controlSize(TextSize.control(.small)).accessibilityHidden(true)
-            Text("Checking for changes… You can go on working.")
+            Text(text)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -752,13 +775,14 @@ private struct ChangeRow: View {
                 Image(systemName: "arrow.uturn.backward")
             }
             .buttonStyle(.borderless)
+            .disabled(model.gitBlocked)
             .help("Discard changes to \(model.gitSpokenTitle(change))")
             .accessibilityLabel("Discard changes to \(model.gitSpokenTitle(change))")
         }
         .padding(.vertical, 3)
         .contextMenu {
             Button("Compare with Last Commit") { model.compare(model.screenChange(for: change.path)?.path ?? change.path) }
-            Button("Discard Changes…", action: discard)
+            Button("Discard Changes…", action: discard).disabled(model.gitBlocked)
             Divider()
             Button("Reveal in Finder") {
                 model.core.map { NSWorkspace.shared.activateFileViewerSelecting([$0.root.appendingPathComponent(change.path)]) }

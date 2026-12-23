@@ -176,7 +176,10 @@ follows Reduce Transparency, Increase Contrast and Reduce Motion.
   is none, such as when git isn't installed.
 - You can work while git is slow, such as when a synced folder's files have to be
   downloaded first. The Changes button says "Checking…" until its state is up
-  to date.
+  to date. Comparisons say so while they load. A commit, a discard, a branch
+  switch and the merge of a pull also run in the background. The Changes button
+  names the one that is running, and until it is done you can look around, but
+  not edit, so no edit is lost or ends up in the wrong commit.
 - The same goes for the project's own files. A note says which project is being
   opened, with Cancel, and the last one stays usable meanwhile. When a file was
   changed outside the app and is slow to read, you can edit everything else;

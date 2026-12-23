@@ -55,7 +55,7 @@ extension UITests {
         await wait("git status to end") { asked.count >= before + 5 }
         var shown: [Int] = []
         let sink = model.$git.dropFirst().sink { shown.append($0?.changes.count ?? -1) }
-        check("it commits", model.gitCommit("Start"))
+        check("it commits", await model.gitCommit("Start"))
         await checkSoon("the button says it is checking", button?.state ?? "", is: "main, checking for changes")
         slow(nil)
         await wait("git") { !shown.isEmpty }

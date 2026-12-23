@@ -25,14 +25,19 @@ final class Core {
     static func open(_ root: URL) async throws -> Core {
         let passed: Passed = try await withCheckedThrowingContinuation { done in
             DispatchQueue.global(qos: .userInitiated).async {
-                var error: UnsafeMutablePointer<CChar>?
-                if let handle = screens_open(root.path, &error) { return done.resume(returning: Passed(pointer: handle)) }
-                let message = error.map { String(cString: $0) } ?? "Could not open project"
-                if let error { screens_string_free(error) }
-                done.resume(throwing: CoreError.message(message))
+                done.resume(with: Result { Passed(pointer: try openHandle(root)) })
             }
         }
         return Core(passed.pointer, root: root)
+    }
+
+    /// Reads the project's files, on whichever thread this is.
+    static func openHandle(_ root: URL) throws -> OpaquePointer {
+        var error: UnsafeMutablePointer<CChar>?
+        if let handle = screens_open(root.path, &error) { return handle }
+        let message = error.map { String(cString: $0) } ?? "Could not open project"
+        if let error { screens_string_free(error) }
+        throw CoreError.message(message)
     }
 
     /// Reads the project's files again on a background thread, after
@@ -85,9 +90,8 @@ final class Core {
     }
     @MainActor private static var queues: [String: DispatchQueue] = [:]
 
-    /// Runs a command that uses the network (`git_push`, `git_fetch` or a
-    /// `pr_` one) on a background thread, leaving this core free for the app
-    /// meanwhile.
+    /// Runs a git command that can take long, over the network or on the disk,
+    /// on a background thread, leaving this core free for the app meanwhile.
     static func remoteCall<T: Decodable & Sendable>(_ command: String, _ arguments: [String: Any] = [:], at root: URL,
                                                     on queue: DispatchQueue = .global(qos: .userInitiated), as type: T.Type) async throws -> T {
         let request = arguments.merging(["cmd": command]) { $1 }
@@ -103,7 +107,7 @@ final class Core {
     }
 
     /// Takes a reply from the core, throwing its error when it has one.
-    private static func reply(_ out: UnsafeMutablePointer<CChar>?) throws -> Data {
+    static func reply(_ out: UnsafeMutablePointer<CChar>?) throws -> Data {
         guard let out else { throw CoreError.message("No reply") }
         defer { screens_string_free(out) }
         let data = Data(String(cString: out).utf8)
