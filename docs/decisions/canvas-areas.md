@@ -1,6 +1,6 @@
 # Decision: sections and exploration on the canvas
 
-Status: accepted, 2026-12-22. Steps 1 to 6 of the [plan](#plan) are built. Covers
+Status: accepted, 2026-12-22. Steps 1 to 7 of the [plan](#plan) are built. Covers
 [issue 35](https://github.com/mikepaggi/Screens/issues/35) (sections) and
 [issue 13](https://github.com/mikepaggi/Screens/issues/13) (exploration).
 
@@ -295,7 +295,7 @@ canvas. We can stop after any group.
 | 4 | Section files, checks, commands and tools | `spec/` with a new schema; core `model.rs`, `project.rs`, `validate.rs`, `edit.rs`, `git.rs`, `merge.rs`; ffi, mcp, cli |
 | 5 | Mac: sections and notes in the sidebar | `Sidebar.swift`, `DocumentModel.swift`, a new file |
 | 6 | Lay out and draw all screens, with a cache | ffi `commands.rs`, `lib.rs`; render `metal.rs`, a new file; core, a new file; `bench/budgets.json` |
-| 7 | Mac: All Screens view, to look and to pick one | `CanvasView.swift`, `DocumentModel.swift`, `ContentView.swift`, `Core.swift` |
+| 7 | Mac: All Screens view, to look and to pick one | `CanvasView.swift`, `DocumentModel.swift`, `ContentView.swift`, `Core.swift`, a new file |
 | 8 | Mac: edit the active screen in that view | `CanvasView.swift`, `Comments.swift`, `PathCanvas.swift`, `SpacingHandles.swift`, `OutsideChanges.swift` |
 | 9 | Mac: create, move and resize sections and notes on the canvas | `CanvasView.swift`, a new file |
 

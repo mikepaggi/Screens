@@ -21,6 +21,8 @@ final class CanvasNSView: NSView {
     private let nestingLayer = NestingOutlines()
     /// Names above each frame when every breakpoint is shown.
     private let labelsLayer = CALayer()
+    /// Names and outlines when every screen is shown.
+    private let allScreensLayer = AllScreensOverlay()
     /// A dashed outline around an exploration, which sets it apart from a final screen.
     private let explorationLayer = CAShapeLayer()
     /// A pin for each open comment, at its layer's top-right corner or its point.
@@ -122,6 +124,7 @@ final class CanvasNSView: NSView {
         layer?.addSublayer(dropLayer)
         layer?.addSublayer(outsideLayer)
         layer?.addSublayer(labelsLayer)
+        layer?.addSublayer(allScreensLayer)
         for l in [commentAreasLayer, commentDraftLayer] {
             l.lineDashPattern = [6, 4]
             layer?.addSublayer(l)
@@ -201,7 +204,7 @@ final class CanvasNSView: NSView {
             pixel_scale: Double(window?.backingScaleFactor ?? 2))
         let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         let pasteboard = model.canvasBackground(dark: dark)
-        if core.render(screen: screen, breakpoint: model.showAll ? "*" : model.breakpoint, modes: model.viewModes, locale: model.viewLocale, device: device, queue: queue, texture: drawable.texture, view: view, pasteboard: pasteboard) {
+        if core.render(screen: shownScreens == nil ? screen : nil, breakpoint: model.showAll ? "*" : model.breakpoint, modes: model.viewModes, locale: model.viewLocale, device: device, queue: queue, texture: drawable.texture, view: view, pasteboard: pasteboard) {
             let buffer = queue.makeCommandBuffer()!
             buffer.commit()
             buffer.waitUntilScheduled()
@@ -218,7 +221,7 @@ final class CanvasNSView: NSView {
     }
 
     /// A rect in canvas points (all frames), in view points.
-    private func boardRect(_ r: CGRect) -> CGRect {
+    func boardRect(_ r: CGRect) -> CGRect {
         CGRect(x: r.minX * zoom + offset.x, y: r.minY * zoom + offset.y, width: r.width * zoom, height: r.height * zoom)
     }
 
@@ -330,6 +333,23 @@ final class CanvasNSView: NSView {
     func updateOverlay() {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        let all = shownScreens
+        allScreensLayer.isHidden = all == nil
+        // What is about the layers of one screen.
+        for l in [selectionLayer, hoverLayer, textBoxesLayer, nestingLayer, spacingLayer, paths.overlay, dropLayer,
+                  labelsLayer, explorationLayer, commentsLayer, commentAreasLayer, commentDraftLayer] {
+            l.isHidden = all != nil
+        }
+        if let model, let all {
+            pins = []
+            spacingHandles = []
+            outsideLayer.show(false, pulse: model.outside.pulse)
+            effectiveAppearance.performAsCurrentDrawingAppearance {
+                allScreensLayer.update(all, model: model, zoom: zoom, scale: window?.backingScaleFactor ?? 2, place: boardRect)
+            }
+            return
+        }
         let contrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
         selectionLayer.lineWidth = contrast ? 3 : 1.5
         // A path being edited shows its own outline instead of a box.
@@ -350,7 +370,6 @@ final class CanvasNSView: NSView {
         updateCommentPins()
         updateOutside()
         positionTextEditor()
-        CATransaction.commit()
     }
 
     /// In the layout being edited, the one the problems are known for.
@@ -485,19 +504,34 @@ final class CanvasNSView: NSView {
 
     func fit() {
         guard let model, let screen = model.reply?.screen, bounds.width > 0 else { return }
-        // Everything shown: one screen, or every frame side by side.
-        let content = model.showAll && !model.board.isEmpty
+        // Everything shown: every screen, one, or every frame side by side.
+        let named = model.showAll || shownScreens != nil
+        let content = shownScreens.map(\.bounds) ?? (model.showAll && !model.board.isEmpty
             ? model.board.map(\.rect).reduce(CGRect.null) { $0.union($1) }
-            : CGRect(x: 0, y: 0, width: screen.width, height: screen.height)
+            : CGRect(x: 0, y: 0, width: screen.width, height: screen.height))
         // Leave room at the bottom for the floating controls, and above the frames for their names.
         var area = clearRect.insetBy(dx: 40, dy: 0)
-        area.origin.y += model.showAll ? 48 : 24
-        area.size.height -= (model.showAll ? 48 : 24) + 72
+        area.origin.y += named ? 48 : 24
+        area.size.height -= (named ? 48 : 24) + 72
         zoom = max(min(area.width / content.width, area.height / content.height, 2), 0.05)
         offset = CGPoint(x: area.midX - content.midX * zoom, y: area.midY - content.midY * zoom)
         fitted = true
         onZoomChange?(zoom)
         redraw()
+    }
+
+    /// Pans just enough to show the picked screen, if it is out of view.
+    func revealPickedScreen() {
+        guard let picked = shownScreens?.screens.first(where: { $0.id == model?.screenID }) else { return }
+        let r = boardRect(picked.rect).insetBy(dx: -12, dy: -28)
+        let area = CGRect(x: clearRect.minX, y: clearRect.minY, width: clearRect.width, height: clearRect.height - 60)
+        /// One that doesn't fit shows from its start.
+        func shift(_ from: CGFloat, _ to: CGFloat, _ low: CGFloat, _ high: CGFloat) -> CGFloat {
+            if from < low || to - from > high - low { return low - from }
+            return to > high ? high - to : 0
+        }
+        guard !area.contains(r), !r.contains(area) else { return }
+        pan(dx: shift(r.minX, r.maxX, area.minX, area.maxX), dy: shift(r.minY, r.maxY, area.minY, area.maxY))
     }
 
     func zoom(by factor: CGFloat, around p: CGPoint? = nil) {
@@ -531,6 +565,7 @@ final class CanvasNSView: NSView {
             NSMenu.popUpContextMenu(menu, with: event, for: self)
             return
         }
+        if shownScreens != nil { return allScreensMouseDown(with: event) }
         let p = convert(event.locationInWindow, from: nil)
         // A pin opens its thread, whatever the tool.
         if let pin = pins.last(where: { hypot($0.center.x - p.x, $0.center.y - p.y) <= 9 }) {
@@ -760,6 +795,7 @@ final class CanvasNSView: NSView {
 
     override func mouseMoved(with event: NSEvent) {
         super.mouseMoved(with: event)
+        if shownScreens != nil { return toolCursor.set() }
         hoverSpacing(at: spaceHeld ? nil : convert(event.locationInWindow, from: nil))
         pathMouseMoved(to: convert(event.locationInWindow, from: nil), event: event)
         toolCursor.set()
@@ -883,6 +919,7 @@ final class CanvasNSView: NSView {
     override func menu(for event: NSEvent) -> NSMenu? {
         guard let model, model.reply != nil else { return nil }
         window?.makeFirstResponder(self)
+        if shownScreens != nil { return allScreensMenu(for: event) }
         let p = convert(event.locationInWindow, from: nil)
         let onFrame = activateFrame(at: p)
         if onFrame { model.select(at: localPoint(p), slack: pickSlack) } else { model.selection = nil }
@@ -897,6 +934,10 @@ final class CanvasNSView: NSView {
     /// and the keyboard.
     func showMenu(for id: String?) {
         guard let model else { return }
+        if shownScreens != nil, let id = model.screenID {
+            allScreensMenu(for: id).popUp(positioning: nil, at: CGPoint(x: clearRect.midX, y: clearRect.midY), in: self)
+            return
+        }
         if let id { model.selection = id }
         let menu = LayerAction.menu(for: model.selection, model: model)
         let at = model.selectedNode.map { viewRect($0.rect.cgRect) }
@@ -1038,6 +1079,9 @@ final class CanvasNSView: NSView {
         model.announce("Editing \(language.map { "\($0) " } ?? "")text\(uses > 1 ? ", used in \(uses) places" : ""). Return to save.")
     }
 
+    /// Saves text being edited in place, as a click elsewhere does.
+    func finishTextEditing() { textEditor?.finish() }
+
     /// Keeps the editor over its layer as the text reflows or the view moves.
     private func positionTextEditor() {
         guard let editor = textEditor, let node = model?.reply?.screen.node(editor.nodeID) else { return }
@@ -1063,6 +1107,10 @@ final class CanvasNSView: NSView {
                 hoverSpacing(at: nil)
                 refreshCursor()
             }
+            return
+        }
+        if shownScreens != nil {
+            if !allScreensKeyDown(with: event) { super.keyDown(with: event) }
             return
         }
         if pathKeyDown(with: event) {
@@ -1152,6 +1200,11 @@ final class CanvasNSView: NSView {
 
     private func rebuildAccessibility() {
         guard let model, let reply = model.reply, let window else { a11yElements = []; return }
+        if let all = shownScreens {
+            setAccessibilityLabel("Canvas, all screens")
+            a11yElements = allScreensAccessibility(all, in: window)
+            return
+        }
         let name = [reply.screen.name, model.openExploration?.lowercasedFirst].compactMap { $0 }.joined(separator: ", ")
         setAccessibilityLabel(model.showAll
             ? "Canvas, \(name), all breakpoints, editing \(model.breakpointTitle)"
@@ -1243,7 +1296,7 @@ final class CanvasNSView: NSView {
 
 /// A layer as assistive technology sees it. Pressing it selects the layer;
 /// VO-Shift-M opens its context menu.
-private final class LayerElement: NSAccessibilityElement {
+final class LayerElement: NSAccessibilityElement {
     var press: (() -> Void)?
     var showMenu: (() -> Void)?
     /// What language its label is in, when the canvas shows a chosen one.
@@ -1314,6 +1367,17 @@ struct CanvasView: NSViewRepresentable {
         // Out of reach of the keyboard and VoiceOver while a component covers it.
         view.isHidden = model.selectedComponent != nil
         view.refreshCursor()
+        view.obstructed = NSEdgeInsets(top: insets.top, left: insets.leading, bottom: insets.bottom, right: insets.trailing)
+        if model.showAllScreens { DispatchQueue.main.async { view.finishTextEditing() } }
+        // Before anything that opens over a place on the canvas.
+        if context.coordinator.fitRequest != model.fitRequest {
+            context.coordinator.fitRequest = model.fitRequest
+            DispatchQueue.main.async { view.fit() }
+        } else {
+            view.redraw()
+            if context.coordinator.screen != model.screenID { DispatchQueue.main.async { view.revealPickedScreen() } }
+        }
+        context.coordinator.screen = model.screenID
         if let id = model.commentRequest {
             DispatchQueue.main.async {
                 model.commentRequest = nil
@@ -1326,19 +1390,13 @@ struct CanvasView: NSViewRepresentable {
                 view.openThread(id)
             }
         }
-        view.obstructed = NSEdgeInsets(top: insets.top, left: insets.leading, bottom: insets.bottom, right: insets.trailing)
-        if context.coordinator.fitRequest != model.fitRequest {
-            context.coordinator.fitRequest = model.fitRequest
-            DispatchQueue.main.async { view.fit() }
-        } else {
-            view.redraw()
-        }
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     final class Coordinator {
         var fitRequest = -1
+        var screen: String?
     }
 }
 

@@ -12,6 +12,7 @@ struct ContentView: View {
     @State private var bottomBars: CGFloat = 36
 
     private var subtitle: String {
+        if model.showsAllScreensOnly { return model.viewLocale.map { "All screens, \(languageName($0))" } ?? "All screens" }
         guard var name = model.selectedComponent?.name ?? model.reply?.screen.name else { return "" }
         if model.selectedComponent == nil, let of = model.openExploration { name += ", \(of.lowercasedFirst)" }
         let breakpoint = model.selectedComponent == nil ? model.breakpoint : nil
@@ -21,7 +22,7 @@ struct ContentView: View {
 
     /// The breakpoint bar floats over the top of the canvas rather than sitting
     /// in the window toolbar, where macOS squeezed it and cut off segments.
-    private var showsBreakpoints: Bool { model.reply != nil && !model.systemBreakpoints.isEmpty && model.selectedComponent == nil }
+    private var showsBreakpoints: Bool { model.reply != nil && !model.systemBreakpoints.isEmpty && model.selectedComponent == nil && !model.showAllScreens }
 
     /// Keeps a fitted screen clear of the bars.
     private func canvasInsets(_ safe: EdgeInsets) -> EdgeInsets {
@@ -360,7 +361,7 @@ private struct CanvasBottomBars: View {
     let canvas: CanvasRef
 
     var body: some View {
-        if model.reply == nil {
+        if model.reply == nil || model.showAllScreens {
             ZoomControl(canvas: canvas).frame(maxWidth: .infinity, alignment: .trailing)
         } else {
             ViewThatFits(in: .horizontal) {

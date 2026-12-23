@@ -30,6 +30,7 @@ final class DocumentModel: ObservableObject {
     @Published private(set) var project: ProjectInfo? {
         didSet {
             leaveMissingSectionRow()
+            loadAllScreens()
             showViewModes(reloading: reply != nil)
             showViewLocale(reloading: reply != nil)
         }
@@ -46,7 +47,7 @@ final class DocumentModel: ObservableObject {
                 componentID = nil
                 selection = nil
                 // Each screen opens on its base design.
-                if breakpoint != nil { breakpoint = nil } else { reload(fit: true) }
+                if breakpoint != nil { breakpoint = nil } else { reload(fit: !showAllScreens) }
             }
         }
     }
@@ -59,9 +60,10 @@ final class DocumentModel: ObservableObject {
             }
             if oldValue != breakpoint {
                 componentID = nil
+                if breakpoint != nil { showAllScreens = false }
                 // With every breakpoint shown, the view stays put and the
                 // highlighted frame changes.
-                reload(fit: !showAll)
+                reload(fit: !showAll && !showAllScreens)
                 if !switchingQuietly { announce(breakpointTitle) }
             }
         }
@@ -99,11 +101,34 @@ final class DocumentModel: ObservableObject {
         didSet {
             if oldValue != showAll {
                 componentID = nil
+                if showAll { showAllScreens = false }
                 reload(fit: true)
-                announce(showAll ? "Showing all breakpoints" : "Showing \(breakpointTitle)")
+                if !switchingQuietly { announce(showAll ? "Showing all breakpoints" : "Showing \(breakpointTitle)") }
             }
         }
     }
+    /// Shows the base design of every screen; see `AllScreens.swift`.
+    @Published var showAllScreens = false {
+        didSet {
+            guard oldValue != showAllScreens else { return }
+            componentID = nil
+            if showAllScreens {
+                switchingQuietly = true
+                showAll = false
+                breakpoint = nil
+                switchingQuietly = false
+                selection = nil
+                tool = .select
+                loadAllScreens()
+                announce("Showing all screens")
+            } else {
+                allScreens = nil
+                announce("Showing \(currentScreen?.name ?? "one screen")")
+            }
+            fitRequest += 1
+        }
+    }
+    @Published var allScreens: AllScreensReply?
     /// Token modes the canvas shows in place of the screen's, by collection,
     /// worked out from `viewChoices`. Only a way of looking at the design: no
     /// file has them, and agents don't see them. `setMode` is the edit that
@@ -166,6 +191,7 @@ final class DocumentModel: ObservableObject {
                 if editingPath != selection { stopEditingPath() }
                 if selection != nil {
                     componentID = nil
+                    showAllScreens = false
                     sectionRow = nil
                 }
                 updateTokens()
@@ -200,6 +226,7 @@ final class DocumentModel: ObservableObject {
             if tool != .select {
                 stopEditingPath()
                 componentID = nil
+                showAllScreens = false
             }
         }
     }
@@ -212,7 +239,9 @@ final class DocumentModel: ObservableObject {
     /// Whether the toolbar's comments popover is open.
     @Published var showingComments = false
     /// A comment whose thread should open over its pin on the canvas.
-    @Published var threadRequest: String?
+    @Published var threadRequest: String? {
+        didSet { if threadRequest != nil { showAllScreens = false } }
+    }
     /// A layer to start a new comment on, from Add Comment in a menu. The
     /// canvas opens the comment box beside it.
     @Published var commentRequest: String?
@@ -402,6 +431,7 @@ final class DocumentModel: ObservableObject {
             viewChoices = [:]
             componentID = nil
             sectionRow = nil
+            showAllScreens = false
             localeChoice = nil
             project = try core.call(["cmd": "project"], as: ProjectInfo.self)
             // "System" follows the Mac into and out of dark mode.
@@ -435,6 +465,7 @@ final class DocumentModel: ObservableObject {
         do {
             reply = try core.call(request, as: ScreenReply.self)
             board = showAll ? (try core.call(boardRequest(request), as: BoardReply.self)).frames : []
+            loadAllScreens()
             indexSources()
             loadStrings()
             updateTokens()
@@ -661,6 +692,7 @@ final class DocumentModel: ObservableObject {
         if showAll {
             board = (try? core.call(boardRequest(request), as: BoardReply.self))?.frames ?? board
         }
+        loadAllScreens()
         revision += 1
         let reasons = (shown.rejected ?? []).map { inModes($0.message, $0.modes) }
         if !reasons.isEmpty {

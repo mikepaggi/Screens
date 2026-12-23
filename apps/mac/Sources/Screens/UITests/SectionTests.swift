@@ -13,6 +13,107 @@ extension UITests {
         await movingRows()
         await sectionKeyboard()
         await sectionSheets()
+        await allScreens()
+    }
+
+    /// Clicks the canvas where a screen is.
+    private func click(_ id: String, count: Int = 1) async {
+        guard let canvas, let window = mainWindow, let at = model.allScreens?.screens.first(where: { $0.id == id })?.rect else { return }
+        let r = canvas.boardRect(at)
+        let point = canvas.convert(CGPoint(x: r.midX, y: r.midY), to: nil)
+        for n in 1...count {
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                guard let event = NSEvent.mouseEvent(
+                    with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: n, pressure: 1) else { continue }
+                if type == .leftMouseDown { canvas.mouseDown(with: event) } else { canvas.mouseUp(with: event) }
+            }
+        }
+        await pause(300)
+    }
+
+    private func allScreens() async {
+        group("All Screens: what VoiceOver finds")
+        model.sectionRow = nil
+        model.screenID = "home"
+        model.showAllScreens = true
+        await pause(600)
+        guard let window else { return check("the main window", false) }
+        save(window.outline(), as: "all-screens.txt")
+        checkBasics(window)
+        let found = window.all.first { $0.name == "Canvas, all screens" }?.all.dropFirst().map(\.line) ?? []
+        check("sections and screens are in reading order", Array(found), are: [
+            "StaticText Main flow, section, 3 screens", "Button Home = picked", "Button Home B, exploration of Home",
+            "Button What's new", "Button Settings", "StaticText Later, section, 0 screens",
+        ])
+        check("the window says so", mainWindow?.subtitle, is: "All screens")
+        await screenshots("all-screens")
+        for step in [TextSize.Step.larger, .largest] {
+            TextSize.shared.step = step
+            await pause(600)
+            if let window = self.window { checkBasics(window, in: "all screens, \(step)") }
+            await screenshot("text-\(step)-all-screens")
+        }
+        TextSize.shared.step = .standard
+        await pause(500)
+
+        group("All Screens: keyboard and pointer")
+        guard let canvas else { return check("the canvas", false) }
+        mainWindow?.makeFirstResponder(canvas)
+        await press(.right)
+        check("→ picks the next in the row", model.screenID, is: "home-b")
+        await press(.left)
+        check("← goes back", model.screenID, is: "home")
+        await press(.down)
+        check("↓ picks one in the next row", model.screenID, is: "settings")
+        model.pickScreen("home")
+        var visited = ["home"]
+        for _ in 0..<10 {
+            await press(.tab)
+            guard mainWindow?.firstResponder === canvas, let id = model.screenID, id != visited.last else { break }
+            visited.append(id)
+        }
+        check("Tab goes through the screens and then leaves the canvas", visited, are: ["home", "home-b", "whats-new", "settings"])
+        check("and is not stuck there", mainWindow?.firstResponder !== canvas)
+        mainWindow?.makeFirstResponder(canvas)
+        await press(.enter)
+        await pause(300)
+        check("Return opens the picked screen", [String(model.showAllScreens), model.screenID ?? ""], are: ["false", "settings"])
+
+        if let menu = NSApp.mainMenu?.items.first(where: { $0.title == "View" })?.submenu {
+            menu.delegate?.menuNeedsUpdate?(menu)
+            menu.update()
+        }
+        await press(.text("a"), [.command, .control])
+        await wait("every screen") { model.showAllScreens }
+        await pause(400)
+        await click("home-b")
+        check("a click picks a screen and stays", [String(model.showAllScreens), model.screenID ?? ""], are: ["true", "home-b"])
+        await click("home", count: 2)
+        check("a double click opens it", [String(model.showAllScreens), model.screenID ?? ""], are: ["false", "home"])
+
+        model.pick(.section("flow"))
+        await pause(300)
+        sidebar?.focus()
+        await press(.up)
+        await pause(300)
+        check("its row is above the first section and shows every screen", model.showAllScreens)
+        await press(.down)
+        await pause(200)
+        check("a section can be picked without leaving", [model.showAllScreens, model.sectionRow == .section("flow")], is: [true, true])
+        await press(.down, times: 2)
+        await pause(300)
+        check("a screen's row opens it", [String(model.showAllScreens), model.screenID ?? ""], are: ["false", "home"])
+
+        model.showAllScreens = true
+        model.selection = "title"
+        check("picking a layer goes to its screen", model.showAllScreens, is: false)
+        model.selection = nil
+        model.showAll = true
+        model.showAllScreens = true
+        check("it takes the place of all breakpoints", model.showAll, is: false)
+        model.showAllScreens = false
+        await pause(400)
     }
 
     private var sidebar: Element? { window?.first("Outline", "Sidebar") }
@@ -37,7 +138,7 @@ extension UITests {
         save(window.outline(), as: "sections.txt")
         checkBasics(window)
         let open = [
-            "Heading Screens", "StaticText Main flow = Section, 3 screens, expanded", "StaticText Three steps at most = Note",
+            "Heading Screens", "StaticText All", "StaticText Main flow = Section, 3 screens, expanded", "StaticText Three steps at most = Note",
             "StaticText Home", "StaticText People skip this one = Note", "StaticText Home B = Exploration of Home",
             "StaticText What's new", "StaticText Settings", "StaticText Later = Section, 0 screens, expanded",
         ]
@@ -63,7 +164,7 @@ extension UITests {
         await pause(300)
         await press(.left)
         await pause(300)
-        check("Left Arrow closes a section", rows.prefix(3).map { $0 }, are: ["Heading Screens", "StaticText Main flow = Section, 3 screens, collapsed", "StaticText Settings"])
+        check("Left Arrow closes a section", rows.prefix(4).map { $0 }, are: ["Heading Screens", "StaticText All", "StaticText Main flow = Section, 3 screens, collapsed", "StaticText Settings"])
         await press(.right)
         await pause(300)
         check("Right Arrow opens it", rows, are: open)

@@ -10,6 +10,9 @@ use std::collections::HashSet;
 pub const GAP: f64 = 120.0;
 /// Space inside a section around its screens.
 pub const SECTION_PADDING: f64 = 60.0;
+/// The same above its first row, where the names of those screens go. As much
+/// as between rows, so a name fits in both at any zoom.
+pub const SECTION_TOP: f64 = GAP;
 /// Screens in a row where nothing says how many.
 pub const COLUMNS: usize = 5;
 /// The room for screens in a section that has none.
@@ -95,13 +98,12 @@ impl AllScreens {
         if ids.is_empty() && section.is_none() {
             return;
         }
-        let padding = if section.is_some() {
-            SECTION_PADDING
-        } else {
-            0.0
+        let (padding, above) = match section {
+            Some(_) => (SECTION_PADDING, SECTION_TOP),
+            None => (0.0, 0.0),
         };
         let columns = columns.map_or(COLUMNS, |c| c.max(1) as usize);
-        let top = *y + padding;
+        let top = *y + above;
         let (mut width, mut bottom) = if ids.is_empty() {
             (EMPTY.0, top + EMPTY.1)
         } else {

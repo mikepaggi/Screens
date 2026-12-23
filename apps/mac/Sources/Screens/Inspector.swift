@@ -67,7 +67,9 @@ struct Inspector: View {
 
     private var hint: some View {
         Section {
-            Text("Click a layer, or press Tab on the canvas to move through layers in reading order.")
+            Text(model.showAllScreens
+                ? "Click a screen or use the arrow keys to pick it. Double-click it or press Return to open it."
+                : "Click a layer, or press Tab on the canvas to move through layers in reading order.")
                 .foregroundStyle(.secondary)
         }
     }
