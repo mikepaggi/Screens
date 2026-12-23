@@ -55,6 +55,49 @@ fn init_validate_render_roundtrip() {
 }
 
 #[test]
+fn init_leaves_existing_project_folders_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("demo.screens");
+    let p = project.to_str().unwrap();
+    std::fs::create_dir_all(project.join("screens")).unwrap();
+    std::fs::create_dir(project.join("assets")).unwrap();
+    let home = project.join("screens/home.json");
+    std::fs::write(&home, "mine").unwrap();
+    std::fs::write(project.join("README.md"), "about").unwrap();
+    let names = |folder: &std::path::Path| {
+        let mut names: Vec<_> = std::fs::read_dir(folder)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
+    };
+
+    let out = screens().args(["init", p]).output().unwrap();
+    let error = String::from_utf8(out.stderr).unwrap();
+    assert_eq!(out.status.code(), Some(2), "{error}");
+    assert!(error.contains("screens, assets"), "{error}");
+    assert_eq!(std::fs::read_to_string(&home).unwrap(), "mine");
+    assert_eq!(names(&project), ["README.md", "assets", "screens"]);
+    assert_eq!(names(&project.join("screens")), ["home.json"]);
+    assert!(names(&project.join("assets")).is_empty());
+
+    // Files that are not part of a project are no reason to refuse.
+    std::fs::remove_dir_all(project.join("screens")).unwrap();
+    std::fs::remove_dir(project.join("assets")).unwrap();
+    assert!(screens().args(["init", p]).status().unwrap().success());
+    let readme = std::fs::read_to_string(project.join("README.md")).unwrap();
+    assert_eq!(readme, "about");
+    assert!(home.is_file());
+
+    let file = project.join("README.md");
+    let out = screens().arg("init").arg(&file).output().unwrap();
+    let error = String::from_utf8(out.stderr).unwrap();
+    assert_eq!(out.status.code(), Some(2), "{error}");
+    assert!(error.contains("is not a folder"), "{error}");
+}
+
+#[test]
 fn imports_css_tokens() {
     let dir = tempfile::tempdir().unwrap();
     let project = dir.path().join("demo.screens");
