@@ -19,7 +19,7 @@ This file is only a router. Load the one row that matches the task, and nothing 
 | Build or platform setup | `docs/building.md` | `apps/mac/build.sh` |
 | Tests: where they go | `CONTRIBUTING.md` § Tests | |
 | Mac app keyboard and accessibility tests | `docs/building.md` § Testing the Mac app | `apps/mac/Sources/Screens/UITests/`, `apps/mac/test-ui.sh` |
-| Commit or pull request | `CONTRIBUTING.md` § Workflow, § Checks; `.github/pull_request_template.md` | |
+| Commit, pull request, merge or issue | `CONTRIBUTING.md` § Workflow, § Checks; `.github/pull_request_template.md` | |
 
 ## Reading cheaply
 
@@ -33,3 +33,4 @@ This file is only a router. Load the one row that matches the task, and nothing 
 - Logic an agent or the CLI could use goes in Rust, not Swift.
 - Project file edits go through `Session::guarded`; never add a write that skips validation.
 - Behavior changes update the matching doc in the same change.
+- Work on an issue isn't done when its pull request merges: close the issue out, with a comment (`CONTRIBUTING.md` § Closing an issue).
