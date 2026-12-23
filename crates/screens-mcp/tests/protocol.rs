@@ -104,6 +104,25 @@ fn instructions_are_short_enough_for_every_client() {
     assert!(length <= 2000, "instructions are {length} bytes");
 }
 
+/// GitHub Copilot, which VS Code uses, doesn't show the model a server's
+/// instructions by default, so the main rules are in the tools as well.
+#[test]
+fn the_main_rules_are_in_tool_descriptions() {
+    let tools = screens_mcp::tools();
+    let description = |name: &str| {
+        let tool = tools.iter().find(|t| t["name"] == name).unwrap();
+        tool["description"].as_str().unwrap().to_owned()
+    };
+    assert!(description("screens_project").contains("not by editing the project's files"));
+    let add = description("screens_add_node");
+    for rule in ["design tokens", "auto layout", "reuse components"] {
+        assert!(
+            add.contains(rule),
+            "screens_add_node doesn't mention {rule}"
+        );
+    }
+}
+
 #[test]
 fn every_tool_has_a_schema() {
     for t in screens_mcp::tools() {

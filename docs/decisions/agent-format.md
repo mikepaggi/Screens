@@ -196,6 +196,8 @@ but those intervals overlap too, and Claude Code already gets it minified.
 - What other clients (Cursor's desktop app, ChatGPT) pass to the model. Claude
   Code and Codex CLI 0.180.0 passed on `structuredContent`, and `grok` 2.0.25,
   from the makers of Cursor, passed on `content`, so both fields are needed.
+  Copilot CLI 1.0.129 passed on both when they differed, and one when they were
+  the same, as ours are.
   Claude Code's behavior has changed between versions.
 - Which `inspect` and `tokens` fields agents really use.
 - Real projects. The bench screens repeat one card, so their text and structure
