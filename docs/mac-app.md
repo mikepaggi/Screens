@@ -54,7 +54,8 @@ follows Reduce Transparency, Increase Contrast and Reduce Motion.
 - All Screens (All, at the top of the sidebar's Screens list, or Control-Cmd-A) shows every screen on one
   canvas, in its base design and grouped by section. Click a screen, or use the arrow keys or Tab,
   to pick it: the layers and inspector are then about it. Double-click it,
-  press Return, or pick any screen in the sidebar to open it alone. Picking a layer or a tool opens it too. Explorations
+  press Return, or pick any screen in the sidebar to open it alone. Picking a layer or a tool opens it too. The back button
+  at the start of the toolbar returns to all of them, with that screen still picked. Explorations
   have a dashed outline and say what they explore. Screens can't be edited or
   moved on this canvas yet.
 - Explorations: File > Explore a Copy (Option-Cmd-N), or right-click a screen, makes
