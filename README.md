@@ -121,7 +121,7 @@ gave its card more padding (indentation trimmed):
 
 Figma and Penpot are built around a shared service that people work in together.
 Screens works on files in your own git repository, so sharing and history come
-from git. It does not have live multiplayer editing.
+from git. A project outside any repository gets a local history of its own. It does not have live multiplayer editing.
 
 ### Can I use it without an agent?
 

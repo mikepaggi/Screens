@@ -55,6 +55,8 @@ struct GitStatus: Decodable, Equatable {
 
     let repo: Bool
     let error: String?
+    /// Which repository it is.
+    let history: GitHistory?
     let branch: String?
     let upstream: String?
     /// Without an upstream, where a first push goes; nil when there is no remote.
@@ -67,11 +69,12 @@ struct GitStatus: Decodable, Equatable {
     let added: Int
     let removed: Int
 
-    private enum Keys: String, CodingKey { case repo, error, branch, upstream, remote, ahead, behind, initial, changes, added, removed }
+    private enum Keys: String, CodingKey { case repo, error, history, branch, upstream, remote, ahead, behind, initial, changes, added, removed }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Keys.self)
         repo = try c.decode(Bool.self, forKey: .repo)
         error = try c.decodeIfPresent(String.self, forKey: .error)
+        history = try c.decodeIfPresent(GitHistory.self, forKey: .history)
         branch = try c.decodeIfPresent(String.self, forKey: .branch)
         upstream = try c.decodeIfPresent(String.self, forKey: .upstream)
         remote = try c.decodeIfPresent(String.self, forKey: .remote)
@@ -419,6 +422,7 @@ struct GitPopover: View {
                         .help("Open a pull request from this branch, or review one")
                 }
                 if newBranch != nil { newBranchForm(git) }
+                if let history = git.history { HistoryRow(model: model, history: history) }
                 Divider()
                 if git.changes.isEmpty {
                     Text(git.initial ? "No files yet." : "No changes. Everything is committed.")
@@ -447,8 +451,11 @@ struct GitPopover: View {
         .onDisappear {
             model.gitError = nil
             model.gitNote = nil
+            model.historyNote = nil
         }
         .onAppear {
+            // Git may have been installed since.
+            if model.git?.repo == false { model.prepareHistory() }
             model.refreshGit()
             messageFocused = !(model.git?.changes.isEmpty ?? true)
         }
@@ -655,7 +662,7 @@ struct GitPopover: View {
     private var notARepo: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Not in a git repository").font(.ui(.headline))
-            Text(model.git?.error ?? "Put the project folder in a git repository to review, commit and discard changes here.")
+            Text(model.git?.error ?? model.historyError.map { "Screens couldn’t start a local history: \($0)" } ?? "Put the project folder in a git repository to review, commit and discard changes here.")
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }

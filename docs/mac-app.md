@@ -169,3 +169,12 @@ follows Reduce Transparency, Increase Contrast and Reduce Motion.
   lists the screens that changed, with Undo for all of it. Ignore or dismiss
   the note to keep the changes. View > Show Outside Changes (Option-Cmd-O)
   brings it back and moves the keyboard to it.
+- Every project has a git history. Inside a repository, such as next to an app's
+  code, the project uses that one. Anywhere else, Screens starts a local history
+  for the project alone when it opens. You or an agent still make the commits.
+  The Changes popover (Option-Cmd-G) says which one is in use, and why when there
+  is none, such as when git isn't installed.
+- When a project with a local history is moved into a repository, a sheet asks
+  once whether to use that one. Your files stay as they are, and the local
+  history moves to a backup that the Changes popover can show in Finder or put
+  back. Not Now or Escape changes nothing, and Change… in the popover asks again.

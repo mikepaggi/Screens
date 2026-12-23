@@ -291,6 +291,12 @@ final class DocumentModel: ObservableObject {
     @Published var gitSync: GitSync?
     /// How the last push or pull went, shown in the changes popover.
     @Published var gitNote: String?
+    /// What last happened to which repository the project uses, and why there
+    /// is none; both shown in the changes popover.
+    @Published var historyNote: String?
+    @Published var historyError: String?
+    /// The repository around the project, while the sheet asks about it.
+    @Published var choosingRepository: GitHistory.Surrounding?
 
     var selectedNode: DocNode? { selection.flatMap { reply?.screen.node($0) } }
 
@@ -446,13 +452,17 @@ final class DocumentModel: ObservableObject {
             conflicts = nil
             showingPulls = false
             gitMessage = ""
+            historyNote = nil
+            choosingRepository = nil
             UserDefaults.standard.set(url.path, forKey: "lastProject")
             NSDocumentController.shared.noteNewRecentDocumentURL(url)
             screenID = project?.allScreens.first?.id
             loadViewModes()
             loadViewLocale()
             reload(fit: true)
+            prepareHistory()
             refreshGit()
+            askAboutRepository()
             startWatching()
             shareStateWithAgents()
         } catch {

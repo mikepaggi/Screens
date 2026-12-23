@@ -55,6 +55,24 @@ fn init_validate_render_roundtrip() {
 }
 
 #[test]
+fn init_gives_a_project_outside_git_its_own_history() {
+    let dir = tempfile::tempdir().unwrap();
+    let init = |name: &str| {
+        let project = dir.path().join(name);
+        let out = screens()
+            .args(["--json", "init", project.to_str().unwrap()])
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+        let reply: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        (project.join(".git").exists(), reply["localHistory"].clone())
+    };
+    assert_eq!(init("alone.screens"), (true, true.into()));
+    std::fs::create_dir(dir.path().join(".git")).unwrap();
+    assert_eq!(init("in-a-repo.screens"), (false, false.into()));
+}
+
+#[test]
 fn init_leaves_existing_project_folders_alone() {
     let dir = tempfile::tempdir().unwrap();
     let project = dir.path().join("demo.screens");

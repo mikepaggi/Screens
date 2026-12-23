@@ -91,7 +91,7 @@ pub fn tools() -> Vec<Json> {
     vec![
         tool(
             "screens_project",
-            "Overview of the project: the design system's breakpoints and token collections with their modes, the languages it has string files for (`locales`), screens and the breakpoints each one uses, `explorations` (ideas, each with the production screen it `explores`), `sections` (named groups of screens in the order shown, with their notes; each screen in one has its id as `section`), components with their typed props and code bindings (React, SwiftUI...). Start here.",
+            "Overview of the project: the design system's breakpoints and token collections with their modes, the languages it has string files for (`locales`), screens and the breakpoints each one uses, `explorations` (ideas, each with the production screen it `explores`), `sections` (named groups of screens in the order shown, with their notes; each screen in one has its id as `section`), components with their typed props and code bindings (React, SwiftUI...). `repository` is the git repository the project uses, to review and commit in with your own `git`: its `root`, and `local`, true when Screens made it for this project alone. With `surrounding`, the project also sits inside that other repository but doesn't use it: only the person switches, in the Screens app. Start here.",
             json!({}),
             &[],
             true,
@@ -690,6 +690,7 @@ impl Server {
         };
         obj.insert("cmd".into(), json!(cmd));
         obj.insert("keepStrings".into(), json!(true));
+        obj.insert("repository".into(), json!(true));
         let part = match cmd {
             "screen" | "document" => match Part::from_request(&args) {
                 Ok(part) => Some(part),
@@ -849,6 +850,11 @@ fn error_result(message: String) -> Json {
 /// Serves newline-delimited JSON-RPC on stdin/stdout until stdin closes.
 pub fn run_stdio(project: &Path) -> Result<(), String> {
     let mut server = Server::open(project)?;
+    // Designs can be edited without git, so this only says why.
+    let prepared = server.session.handle(&json!({ "cmd": "git_prepare" }));
+    if let Some(e) = prepared["error"].as_str() {
+        eprintln!("No local history: {e}");
+    }
     let stdin = std::io::stdin();
     let mut stdout = std::io::stdout().lock();
     for line in stdin.lock().lines() {

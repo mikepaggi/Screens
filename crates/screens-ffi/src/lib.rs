@@ -2059,6 +2059,46 @@ mod tests {
     }
 
     #[test]
+    fn local_history_and_the_repository_around_it() {
+        use serde_json::json;
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("app/design");
+        std::fs::create_dir_all(dir.path().join("app")).unwrap();
+        std::fs::rename(starter_copy().keep(), &root).unwrap();
+        let mut s = Session::open(&root).unwrap();
+        s.set_state_dir(Some(dir.path().join("state")));
+        let mut call = |r| s.handle(&r);
+        assert_eq!(call(json!({ "cmd": "git_prepare" }))["created"], true);
+        assert_eq!(call(json!({ "cmd": "git_prepare" }))["created"], false);
+        let r = call(json!({ "cmd": "git_status" }));
+        assert_eq!(r["history"]["local"], true, "{r}");
+        assert_eq!(r["history"]["surrounding"], json!(null));
+
+        let outer = std::process::Command::new("git")
+            .args(["init", "--quiet"])
+            .arg(dir.path().join("app"))
+            .status();
+        assert!(outer.unwrap().success());
+        let r = call(json!({ "cmd": "git_status" }));
+        assert_eq!(r["history"]["surrounding"]["name"], "app", "{r}");
+        let r = call(json!({ "cmd": "git_choose", "choice": "later" }));
+        assert_eq!(r["ok"], true, "{r}");
+        let r = call(json!({ "cmd": "git_choose", "choice": "perhaps" }));
+        assert_eq!(r["error"], "unknown choice `perhaps`");
+
+        let r = call(json!({ "cmd": "git_choose", "choice": "switch" }));
+        let backup = r["backup"]["folder"].as_str().unwrap().to_owned();
+        assert!(Path::new(&backup).is_dir());
+        let r = call(json!({ "cmd": "git_status" }));
+        assert_eq!(r["history"]["local"], false, "{r}");
+        assert_eq!(r["history"]["backup"]["folder"], json!(backup));
+        let r = call(json!({ "cmd": "git_choose", "choice": "restore" }));
+        assert_eq!(r["ok"], true, "{r}");
+        let r = call(json!({ "cmd": "git_status" }));
+        assert_eq!(r["history"]["surrounding"]["choice"], "keep", "{r}");
+    }
+
+    #[test]
     fn git_switch_is_not_an_undo_step() {
         use serde_json::json;
         let dir = starter_copy();

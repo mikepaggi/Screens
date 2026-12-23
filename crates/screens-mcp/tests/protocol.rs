@@ -91,6 +91,31 @@ fn every_tool_has_a_schema() {
 }
 
 #[test]
+fn project_says_which_repository_it_uses() {
+    let (tmp, dir) = starter();
+    let mut s = Server::open(&dir).unwrap();
+    let repository = |s: &mut Server| {
+        let r = call(s, "screens_project", json!({}));
+        r["structuredContent"]["repository"].clone()
+    };
+    assert_eq!(repository(&mut s), json!(null));
+    screens_core::git::local::prepare(&dir).unwrap();
+    let found = repository(&mut s);
+    assert_eq!(found["local"], true, "{found}");
+    assert!(found["root"].as_str().unwrap().ends_with("starter.screens"));
+    assert_eq!(found["surrounding"], json!(null));
+
+    let outer = std::process::Command::new("git")
+        .args(["init", "--quiet"])
+        .arg(tmp.path())
+        .status();
+    assert!(outer.unwrap().success());
+    let found = repository(&mut s);
+    assert_eq!(found["local"], true, "it doesn't switch by itself");
+    assert!(found["surrounding"]["root"].is_string(), "{found}");
+}
+
+#[test]
 fn read_tools() {
     let (_tmp, dir) = starter();
     let mut s = Server::open(&dir).unwrap();

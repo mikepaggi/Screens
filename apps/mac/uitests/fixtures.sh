@@ -148,6 +148,19 @@ make_images() {
     commit "$work/$1/mine" "Start"
 }
 
+# A project with a local history, as Screens makes it, moved into a repository
+# with code.
+make_moved() {
+    mkdir -p "$work/$1/code"
+    git init --quiet --initial-branch=main "$work/$1/code"
+    echo "1" >"$work/$1/code/app.ts"
+    commit "$work/$1/code" "Code"
+    cp -R "$starter" "$work/$1/code/design"
+    git init --quiet --initial-branch=main "$work/$1/code/design"
+    git -C "$work/$1/code/design" config screens.local true
+    commit "$work/$1/code/design" "Start"
+}
+
 # `pull NUMBER TITLE BODY AUTHOR BRANCH COMMIT DRAFT DECISION`, as gh has it.
 pull() {
     cat <<JSON
