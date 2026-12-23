@@ -15,7 +15,7 @@ use screens_core::git::{
 use screens_core::model::{Area, Modes, Node, Screen, Severity};
 use screens_core::part;
 use screens_core::path::{BooleanOp, PathData, PathEdit, Point, Subpath};
-use screens_core::project::{Loaded, Project};
+use screens_core::project::{DESIGN_DIRS, Loaded, Project};
 use screens_core::resolve::{ResolvedNode, ResolvedScreen, resolve_screen_locale};
 use screens_core::review::{Committed, Review, Which};
 use screens_core::svg;
@@ -2522,18 +2522,6 @@ impl Session {
     }
 }
 
-/// Changes whenever a project file is added, removed or modified.
-/// Folders whose files are part of the design, beside `screens.json`.
-const DESIGN_DIRS: &[&str] = &[
-    "screens",
-    "explorations",
-    "components",
-    "tokens",
-    "templates",
-    "strings",
-    "sections",
-];
-
 /// The design's files and their bytes: what an outside change can be
 /// undone over. Other JSON the fingerprint watches (such as an export's
 /// `index.json`) still reloads the project, but is not an undo step.
@@ -2553,6 +2541,7 @@ fn snapshot(root: &Path) -> Vec<(PathBuf, Vec<u8>)> {
         .collect()
 }
 
+/// Changes whenever a project file is added, removed or modified.
 fn fingerprint(root: &Path) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
