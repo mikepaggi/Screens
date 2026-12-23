@@ -1269,7 +1269,12 @@ fn an_agent_can_set_up_a_project_where_there_is_none() {
     let r = call(&mut s, "screens_project", json!({}));
     assert_eq!(r["structuredContent"]["name"], "Till");
     let r = call(&mut s, "screens_validate", json!({}));
-    assert_eq!(r["structuredContent"]["diagnostics"], json!([]), "{r}");
+    // Whether the starter's font is installed depends on the computer.
+    let mut problems = r["structuredContent"]["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter();
+    assert!(problems.all(|d| d["code"] == "font-missing"), "{r}");
 
     // A second one is made next to it, and this server stays with the first.
     let again = json!({ "root": root, "name": "Till" });
