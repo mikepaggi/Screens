@@ -1,0 +1,69 @@
+{
+  "format": "screens/0",
+  "id": "button",
+  "name": "Button",
+  "description": "Call to action. The brand sets its color, font and corners.",
+  "props": {
+    "label": {
+      "type": "string",
+      "default": "Button",
+      "description": "Visible text, also the accessible name"
+    },
+    "variant": {
+      "type": "enum",
+      "default": "primary",
+      "options": [
+        "primary",
+        "secondary"
+      ]
+    }
+  },
+  "variants": {
+    "variant": {
+      "secondary": {
+        "button": {
+          "fill": "{color.surface.default}",
+          "stroke": "{color.border.default}",
+          "strokeWidth": "{border.width.default}"
+        },
+        "label": {
+          "style": {
+            "color": "{color.accent.default}"
+          }
+        }
+      }
+    }
+  },
+  "root": {
+    "id": "button",
+    "type": "frame",
+    "width": "hug",
+    "height": 48.0,
+    "fill": "{color.accent.default}",
+    "radius": "{radius.control}",
+    "layout": {
+      "direction": "row",
+      "padding": {
+        "right": "{space.lg}",
+        "left": "{space.lg}"
+      },
+      "align": "center",
+      "justify": "center"
+    },
+    "a11y": {
+      "role": "button"
+    },
+    "children": [
+      {
+        "id": "label",
+        "type": "text",
+        "text": "{props.label}",
+        "style": {
+          "typography": "{typography.label}",
+          "color": "{color.text.onAccent}",
+          "align": "center"
+        }
+      }
+    ]
+  }
+}

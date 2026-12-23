@@ -1,0 +1,58 @@
+{
+  "format": "screens/0",
+  "id": "detail-row",
+  "name": "Detail row",
+  "description": "One fact about a booking: a label and its value.",
+  "props": {
+    "label": {
+      "type": "string",
+      "default": "Label",
+      "description": "What the fact is"
+    },
+    "value": {
+      "type": "string",
+      "default": "Value",
+      "description": "The fact, read after the label"
+    }
+  },
+  "root": {
+    "id": "detail-row",
+    "type": "frame",
+    "width": "fill",
+    "height": 52.0,
+    "layout": {
+      "direction": "row",
+      "gap": "{space.md}",
+      "padding": {
+        "right": "{space.md}",
+        "left": "{space.md}"
+      },
+      "align": "center"
+    },
+    "a11y": {
+      "role": "listitem"
+    },
+    "children": [
+      {
+        "id": "label",
+        "type": "text",
+        "width": "fill",
+        "text": "{props.label}",
+        "style": {
+          "typography": "{typography.body}",
+          "color": "{color.text.primary}"
+        }
+      },
+      {
+        "id": "value",
+        "type": "text",
+        "text": "{props.value}",
+        "style": {
+          "typography": "{typography.body}",
+          "color": "{color.text.secondary}",
+          "align": "end"
+        }
+      }
+    ]
+  }
+}

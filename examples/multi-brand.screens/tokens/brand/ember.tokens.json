@@ -1,0 +1,88 @@
+{
+  "color": {
+    "$type": "color",
+    "brand": {
+      "$description": "The brand's palette. Light and dark choose which step the accent uses.",
+      "$extensions": {
+        "io.github.mikepaggi.screens.scopes": []
+      },
+      "300": {
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.8627,
+            0.0788,
+            44.15
+          ],
+          "hex": "#ffc2a8"
+        }
+      },
+      "400": {
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.7821,
+            0.1339,
+            43.04
+          ],
+          "hex": "#ff9a70"
+        }
+      },
+      "600": {
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.5184,
+            0.1629,
+            36.91
+          ],
+          "hex": "#b23a12"
+        }
+      },
+      "700": {
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.4336,
+            0.1373,
+            36.73
+          ],
+          "hex": "#8c2b0b"
+        }
+      }
+    }
+  },
+  "font": {
+    "family": {
+      "$type": "fontFamily",
+      "brand": {
+        "$value": [
+          "Georgia",
+          "serif"
+        ]
+      }
+    }
+  },
+  "radius": {
+    "$type": "dimension",
+    "$extensions": {
+      "io.github.mikepaggi.screens.scopes": [
+        "radius"
+      ]
+    },
+    "control": {
+      "$value": {
+        "value": 2,
+        "unit": "px"
+      },
+      "$description": "Buttons"
+    },
+    "card": {
+      "$value": {
+        "value": 4,
+        "unit": "px"
+      },
+      "$description": "Cards and grouped content"
+    }
+  }
+}

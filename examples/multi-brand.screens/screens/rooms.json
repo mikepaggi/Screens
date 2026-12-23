@@ -1,0 +1,164 @@
+{
+  "format": "screens/0",
+  "id": "rooms",
+  "name": "Rooms",
+  "description": "Rooms free on the dates chosen.",
+  "width": 390.0,
+  "height": 844.0,
+  "fill": "{color.surface.default}",
+  "children": [
+    {
+      "id": "page",
+      "type": "frame",
+      "name": "Page",
+      "width": 390.0,
+      "height": 844.0,
+      "layout": {
+        "direction": "column",
+        "padding": {
+          "top": "{space.3xl}",
+          "right": "{space.lg}",
+          "bottom": "{space.xl}",
+          "left": "{space.lg}"
+        },
+        "justify": "space-between"
+      },
+      "children": [
+        {
+          "id": "top",
+          "type": "frame",
+          "width": "fill",
+          "layout": {
+            "direction": "column",
+            "gap": "{space.lg}"
+          },
+          "children": [
+            {
+              "id": "intro",
+              "type": "frame",
+              "width": "fill",
+              "layout": {
+                "direction": "column",
+                "gap": "{space.sm}"
+              },
+              "children": [
+                {
+                  "id": "title",
+                  "type": "text",
+                  "width": "fill",
+                  "text": "Choose a room",
+                  "style": {
+                    "typography": "{typography.title}",
+                    "color": "{color.text.primary}"
+                  },
+                  "a11y": {
+                    "role": "heading",
+                    "level": 1
+                  }
+                },
+                {
+                  "id": "dates",
+                  "type": "text",
+                  "width": "fill",
+                  "text": "Friday 14 to Sunday 16 May, 2 guests",
+                  "style": {
+                    "typography": "{typography.body}",
+                    "color": "{color.text.secondary}"
+                  }
+                }
+              ]
+            },
+            {
+              "id": "rooms",
+              "type": "frame",
+              "width": "fill",
+              "layout": {
+                "direction": "column",
+                "gap": "{space.md}"
+              },
+              "children": [
+                {
+                  "id": "garden",
+                  "type": "instance",
+                  "width": "fill",
+                  "component": "room-card",
+                  "props": {
+                    "name": "Garden room",
+                    "details": "Ground floor, one double bed",
+                    "extra": "Breakfast included",
+                    "price": "$140 a night",
+                    "action": "Choose garden room"
+                  }
+                },
+                {
+                  "id": "corner",
+                  "type": "instance",
+                  "width": "fill",
+                  "component": "room-card",
+                  "props": {
+                    "name": "Corner suite",
+                    "details": "Top floor, one king bed and a sofa",
+                    "extra": "Breakfast and late checkout included",
+                    "price": "$210 a night",
+                    "action": "Choose corner suite"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "breakpoints": {
+    "lg": {
+      "width": 1280.0,
+      "height": 800.0,
+      "overrides": {
+        "page": {
+          "width": 1280,
+          "height": 800,
+          "layout": {
+            "align": "center",
+            "padding": {
+              "top": "{space.3xl}",
+              "right": "{space.lg}",
+              "bottom": "{space.3xl}",
+              "left": "{space.lg}"
+            }
+          }
+        },
+        "top": {
+          "width": 800
+        }
+      }
+    },
+    "md": {
+      "width": 768.0,
+      "height": 1024.0,
+      "overrides": {
+        "page": {
+          "width": 768,
+          "height": 1024,
+          "layout": {
+            "align": "center",
+            "padding": {
+              "top": "{space.3xl}",
+              "right": "{space.lg}",
+              "bottom": "{space.3xl}",
+              "left": "{space.lg}"
+            }
+          }
+        },
+        "rooms": {
+          "layout": {
+            "direction": "row"
+          }
+        },
+        "top": {
+          "width": 640
+        }
+      }
+    }
+  }
+}

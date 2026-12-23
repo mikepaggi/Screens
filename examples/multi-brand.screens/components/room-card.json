@@ -1,0 +1,111 @@
+{
+  "format": "screens/0",
+  "id": "room-card",
+  "name": "Room card",
+  "description": "A room to choose, with what it includes and its price.",
+  "props": {
+    "action": {
+      "type": "string",
+      "default": "Choose room",
+      "description": "Button text. Name the room, so buttons differ when read alone."
+    },
+    "details": {
+      "type": "string",
+      "default": "What the room has"
+    },
+    "extra": {
+      "type": "string",
+      "default": "What is included"
+    },
+    "name": {
+      "type": "string",
+      "default": "Room"
+    },
+    "price": {
+      "type": "string",
+      "default": "Price"
+    }
+  },
+  "root": {
+    "id": "room-card",
+    "type": "frame",
+    "width": "fill",
+    "fill": "{color.surface.subtle}",
+    "radius": "{radius.card}",
+    "layout": {
+      "direction": "column",
+      "gap": "{space.md}",
+      "padding": "{space.md}"
+    },
+    "a11y": {
+      "role": "group",
+      "label": "{props.name}"
+    },
+    "children": [
+      {
+        "id": "about",
+        "type": "frame",
+        "width": "fill",
+        "layout": {
+          "direction": "column",
+          "gap": "{space.xs}"
+        },
+        "children": [
+          {
+            "id": "name",
+            "type": "text",
+            "width": "fill",
+            "text": "{props.name}",
+            "style": {
+              "typography": "{typography.label}",
+              "color": "{color.text.primary}"
+            },
+            "a11y": {
+              "role": "heading",
+              "level": 2
+            }
+          },
+          {
+            "id": "details",
+            "type": "text",
+            "width": "fill",
+            "text": "{props.details}",
+            "style": {
+              "typography": "{typography.body}",
+              "color": "{color.text.secondary}"
+            }
+          },
+          {
+            "id": "extra",
+            "type": "text",
+            "width": "fill",
+            "text": "{props.extra}",
+            "style": {
+              "typography": "{typography.caption}",
+              "color": "{color.accent.default}"
+            }
+          }
+        ]
+      },
+      {
+        "id": "price",
+        "type": "text",
+        "width": "fill",
+        "text": "{props.price}",
+        "style": {
+          "typography": "{typography.label}",
+          "color": "{color.text.primary}"
+        }
+      },
+      {
+        "id": "choose",
+        "type": "instance",
+        "width": "fill",
+        "component": "button",
+        "props": {
+          "label": "{props.action}"
+        }
+      }
+    ]
+  }
+}
