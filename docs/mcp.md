@@ -38,7 +38,33 @@ grok mcp add screens -- screens mcp -C /path/to/project.screens
 
 [Using Cursor or Grok Build](#using-cursor-or-grok-build) has what to expect.
 
-**Claude Desktop, Cursor, VS Code and other JSON-configured clients**
+**VS Code and GitHub Copilot**
+
+For one repository, add a `.mcp.json` at its root. The path can be relative to it:
+
+```json
+{
+  "mcpServers": {
+    "screens": {
+      "type": "stdio",
+      "command": "screens",
+      "args": ["mcp", "-C", "design/my-app.screens"]
+    }
+  }
+}
+```
+
+For every folder, if you have the `copilot` command (VS Code reads the same file,
+`~/.copilot/mcp-config.json`):
+
+```sh
+copilot mcp add screens -- screens mcp -C /path/to/project.screens
+```
+
+[Using VS Code or GitHub Copilot](#using-vs-code-or-github-copilot) has what to
+expect.
+
+**Claude Desktop, Cursor and other JSON-configured clients**
 
 ```json
 {
@@ -115,6 +141,38 @@ What to expect:
   For a large screen, ask for [part of it](#reading-part-of-a-screen).
 - **Replies come from `content`.** `grok` passes on the text and leaves out
   `structuredContent`. Images arrive too.
+
+### Using VS Code or GitHub Copilot
+
+VS Code's agent runs on GitHub Copilot, which is also the `copilot` command.
+Checked on macOS on 2026-12-23 with VS Code 1.151.1 and Copilot CLI 1.0.129, with
+a scripted stand-in for the model and no sign-in: this shows what they send a
+model, not how well a model uses it. We haven't tested GitHub's own models or
+earlier versions.
+
+- **Every call needs your OK**, even one that only reads. In VS Code, the arrow
+  next to **Allow Once** has longer-lasting choices. `copilot -p` can't ask, so it
+  refuses the call. To allow the Screens tools and nothing else, deletions
+  included:
+
+  ```sh
+  copilot -p "Add a sign out button to the home screen" --allow-tool=screens
+  ```
+
+  Screens still validates every edit, and rejects one that adds errors.
+- **A repository's `.mcp.json` needs a trusted folder.** `copilot -p` skips it, with
+  a warning, until you trust the folder in `copilot`.
+- **`.vscode/mcp.json` still works in VS Code**, but VS Code now offers to migrate
+  it, and the `copilot` command doesn't read it.
+- **The model doesn't get the server's instructions.** The main rules are in the
+  tool descriptions too. To send the instructions as well, start `copilot` with
+  `--allow-all-mcp-server-instructions`, which does so for every server.
+- **In VS Code, the model has to search for the tools.** If it starts editing the
+  JSON files directly, say "use the Screens tools".
+- **Long replies go to a file.** The model gets the first 500 characters and the
+  file's path. For a large screen, ask for [part of it](#reading-part-of-a-screen).
+- **With your own model, images need turning on:** set `vision` for it in VS Code,
+  or `COPILOT_PROVIDER_VISION=true` for `copilot`.
 
 ## Tools
 

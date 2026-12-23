@@ -21,7 +21,8 @@ const PROTOCOL_VERSION_KEY: &str = "io.modelcontextprotocol/protocolVersion";
 
 /// What an agent should know before its first call. Some clients cut this at about
 /// 2,000 characters, so keep it shorter (a test checks) and put anything about one
-/// tool in that tool's description.
+/// tool in that tool's description. Others, such as GitHub Copilot, leave it out
+/// by default, so a rule that matters must be in a tool's description too.
 const INSTRUCTIONS: &str = "\
 Screens is a design tool whose files are plain JSON in a git repo. Read and edit screens with these tools, not by editing the files.
 Start with screens_project, then screens_get_screen for a screen's editable document.
@@ -80,7 +81,7 @@ pub fn tools() -> Vec<Json> {
     vec![
         tool(
             "screens_project",
-            "Overview of the project: the design system's breakpoints and token collections with their modes, the languages it has string files for (`locales`), screens and the breakpoints each one uses, `explorations` (ideas, each with the production screen it `explores`), `sections` (named groups of screens in the order shown, with their notes; each screen in one has its id as `section`), components with their typed props and code bindings (React, SwiftUI...). `repository` is the git repository the project uses, to review and commit in with your own `git`: its `root`, and `local`, true when Screens made it for this project alone. With `surrounding`, the project also sits inside that other repository but doesn't use it: only the person switches, in the Screens app. With `synced`, that service (such as iCloud Drive) copies the repository between computers and can damage it: tell the person before you rely on its history. Start here.",
+            "Overview of the project: the design system's breakpoints and token collections with their modes, the languages it has string files for (`locales`), screens and the breakpoints each one uses, `explorations` (ideas, each with the production screen it `explores`), `sections` (named groups of screens in the order shown, with their notes; each screen in one has its id as `section`), components with their typed props and code bindings (React, SwiftUI...). `repository` is the git repository the project uses, to review and commit in with your own `git`: its `root`, and `local`, true when Screens made it for this project alone. With `surrounding`, the project also sits inside that other repository but doesn't use it: only the person switches, in the Screens app. With `synced`, that service (such as iCloud Drive) copies the repository between computers and can damage it: tell the person before you rely on its history. Start here, and read and edit screens with these tools, not by editing the project's files: every edit is checked.",
             json!({}),
             &[],
             true,
@@ -94,7 +95,7 @@ pub fn tools() -> Vec<Json> {
         ),
         tool(
             "screens_get_screen",
-            "The editable JSON document of a screen, exactly as stored (base design plus `breakpoints` overrides), plus its current diagnostics, its `area` and, for text that is a reference such as `{strings.title}`, the source text of those `strings` by id. With `area` `exploration`, `explores` is the final screen; a `production` screen is final and lists its `explorations`. Edit with the other tools, or send a full revised document to screens_write_screen. On a large screen, read part of it: `depth` 2 first for an overview, then `node` for the layer you need. A partial document is marked `partial`, has only the overrides of the layers it shows, and cannot be written back.",
+            "The editable JSON document of a screen, exactly as stored (base design plus `breakpoints` overrides), plus its current diagnostics, its `area` and, for text that is a reference such as `{strings.title}`, the source text of those `strings` by id. With `area` `exploration`, `explores` is the final screen, the one to generate code from unless the user names the exploration; a `production` screen is final and lists its `explorations`. Edit with the other tools, or send a full revised document to screens_write_screen. On a large screen, read part of it: `depth` 2 first for an overview, then `node` for the layer you need. A partial document is marked `partial`, has only the overrides of the layers it shows, and cannot be written back.",
             json!({ "screen": screen, "node": part, "depth": depth }),
             &["screen"],
             true,
@@ -202,7 +203,7 @@ pub fn tools() -> Vec<Json> {
         ),
         tool(
             "screens_add_node",
-            "Insert a node (with any children) into a frame, or at the top level of the screen. See spec/format-v0.md for node fields. Draw vectors as `path` nodes, with SVG path data in `d`, bounds at `x`, `y`, and a `fill` or `stroke`; bring in SVG files with screens_import_svg.",
+            "Insert a node (with any children) into a frame, or at the top level of the screen. See spec/format-v0.md for node fields. Use design tokens such as `{color.text.primary}` and `{space.md}`, not raw values; prefer auto layout (`layout`) to absolute positions; and reuse components (`instance`) from screens_project. Draw vectors as `path` nodes, with SVG path data in `d`, bounds at `x`, `y`, and a `fill` or `stroke`; bring in SVG files with screens_import_svg.",
             json!({
                 "screen": screen,
                 "node": { "type": "object", "description": "Node JSON, e.g. {\"id\":\"cta\",\"type\":\"instance\",\"component\":\"button\",\"width\":\"fill\",\"props\":{\"label\":\"Continue\"}}" },
@@ -501,7 +502,7 @@ pub fn tools() -> Vec<Json> {
         ),
         tool(
             "screens_write_screen",
-            "Create a new production screen, or replace a screen or exploration, from a full screen document (format, id, name, width, height, fill, children).",
+            "Create a new production screen, or replace a screen or exploration, from a full screen document (format, id, name, width, height, fill, children). The rules for nodes in screens_add_node apply.",
             json!({ "document": { "type": "object" }, "force": force }),
             &["document"],
             false,
