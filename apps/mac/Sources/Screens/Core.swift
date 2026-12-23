@@ -8,18 +8,55 @@ final class Core {
     let handle: OpaquePointer
     let root: URL
 
-    init(path: URL) throws {
-        var error: UnsafeMutablePointer<CChar>?
-        guard let h = screens_open(path.path, &error) else {
-            let message = error.map { String(cString: $0) } ?? "Could not open project"
-            if let error { screens_string_free(error) }
-            throw CoreError.message(message)
-        }
-        handle = h
-        root = path
+    private init(_ handle: OpaquePointer, root: URL) {
+        self.handle = handle
+        self.root = root
     }
 
     deinit { screens_close(handle) }
+
+    /// A pointer from the core on its way to the main thread. Only one thread
+    /// has it at a time.
+    private struct Passed: @unchecked Sendable { let pointer: OpaquePointer }
+
+    /// Opens a project. Its files are read on a background thread, as that can
+    /// take long, such as when they have to be downloaded first.
+    @MainActor
+    static func open(_ root: URL) async throws -> Core {
+        let passed: Passed = try await withCheckedThrowingContinuation { done in
+            DispatchQueue.global(qos: .userInitiated).async {
+                done.resume(with: Result { Passed(pointer: try openHandle(root)) })
+            }
+        }
+        return Core(passed.pointer, root: root)
+    }
+
+    /// Reads the project's files, on whichever thread this is.
+    static func openHandle(_ root: URL) throws -> OpaquePointer {
+        var error: UnsafeMutablePointer<CChar>?
+        if let handle = screens_open(root.path, &error) { return handle }
+        let message = error.map { String(cString: $0) } ?? "Could not open project"
+        if let error { screens_string_free(error) }
+        throw CoreError.message(message)
+    }
+
+    /// Reads the project's files again on a background thread, after
+    /// `reload_if_changed` said that some are `pending`, and takes them over.
+    /// Nil when `wanted` says that nobody needs them anymore.
+    @MainActor
+    func readAgain(fonts: Bool, wanted: () -> Bool) async throws -> ChangedReply? {
+        let path = root.path
+        let passed: Passed = await withCheckedContinuation { done in
+            DispatchQueue.global(qos: .userInitiated).async {
+                done.resume(returning: Passed(pointer: screens_read(path, fonts)))
+            }
+        }
+        guard wanted() else {
+            _ = screens_take(nil, passed.pointer)
+            return nil
+        }
+        return try JSONDecoder().decode(ChangedReply.self, from: Self.reply(screens_take(handle, passed.pointer)))
+    }
 
     /// Runs a command and decodes the reply.
     func call<T: Decodable>(_ request: [String: Any], as type: T.Type) throws -> T {
@@ -53,9 +90,8 @@ final class Core {
     }
     @MainActor private static var queues: [String: DispatchQueue] = [:]
 
-    /// Runs a command that uses the network (`git_push`, `git_fetch` or a
-    /// `pr_` one) on a background thread, leaving this core free for the app
-    /// meanwhile.
+    /// Runs a git command that can take long, over the network or on the disk,
+    /// on a background thread, leaving this core free for the app meanwhile.
     static func remoteCall<T: Decodable & Sendable>(_ command: String, _ arguments: [String: Any] = [:], at root: URL,
                                                     on queue: DispatchQueue = .global(qos: .userInitiated), as type: T.Type) async throws -> T {
         let request = arguments.merging(["cmd": command]) { $1 }
@@ -71,7 +107,7 @@ final class Core {
     }
 
     /// Takes a reply from the core, throwing its error when it has one.
-    private static func reply(_ out: UnsafeMutablePointer<CChar>?) throws -> Data {
+    static func reply(_ out: UnsafeMutablePointer<CChar>?) throws -> Data {
         guard let out else { throw CoreError.message("No reply") }
         defer { screens_string_free(out) }
         let data = Data(String(cString: out).utf8)
@@ -559,7 +595,12 @@ struct BoardFrame: Decodable, Identifiable {
 struct BoardReply: Decodable { let frames: [BoardFrame] }
 
 struct HitReply: Decodable { let node: String? }
-struct ChangedReply: Decodable { let changed: Bool }
+struct ChangedReply: Decodable {
+    let changed: Bool
+    /// Whether files changed that have to be read first, and fonts with them.
+    let pending: Bool?
+    let fonts: Bool?
+}
 
 /// A change an agent, the CLI or git made to the project's files, which the
 /// core records as one undo step.

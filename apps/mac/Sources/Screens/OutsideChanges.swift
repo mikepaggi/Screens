@@ -342,7 +342,7 @@ final class OutsideChanges: ObservableObject {
             problem = "Not undone: \(error.localizedDescription)."
             NSSound.beep()
             model.announce(problem ?? "")
-            model.pollForChanges()
+            model.lookForChanges()
         }
     }
 

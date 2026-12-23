@@ -15,21 +15,14 @@ extension UITests {
 
     func slowGit() async {
         let project = work.appendingPathComponent("slow/mine")
-        // The longest the main thread was away.
-        var longest = 0.0, last = Date()
-        let watch = Timer.scheduledTimer(withTimeInterval: 0.02, repeats: true) { _ in
-            MainActor.assumeIsolated {
-                longest = max(longest, Date().timeIntervalSince(last))
-                last = Date()
-            }
-        }
+        let watch = MainThreadWatch()
 
         group("Slow git: opening a project")
         slow("")
-        model.open(project)
+        await open(project)
         await pause(300)
         // Its first check goes on, and must neither count nor get company.
-        model.open(project)
+        await open(project)
         check("its screen is there", model.reply?.document["id"]?.string ?? "", is: "home")
         await checkSoon("the button says it is checking", button?.state ?? "", is: "Checking for changes")
         await checkSoon("so does its text", model.gitChecking)
@@ -42,7 +35,7 @@ extension UITests {
         // Past several of the times the app looks for changes.
         await pause(3000)
         check("there is no answer yet", model.git == nil)
-        check("the window never stopped", longest < 2, "for \(longest) seconds")
+        check("the window never stopped", watch.longest < 2, "for \(watch.longest) seconds")
 
         group("Slow git: when it answers")
         slow(nil)
@@ -62,7 +55,7 @@ extension UITests {
         await wait("git status to end") { asked.count >= before + 5 }
         var shown: [Int] = []
         let sink = model.$git.dropFirst().sink { shown.append($0?.changes.count ?? -1) }
-        check("it commits", model.gitCommit("Start"))
+        check("it commits", await model.gitCommit("Start"))
         await checkSoon("the button says it is checking", button?.state ?? "", is: "main, checking for changes")
         slow(nil)
         await wait("git") { !shown.isEmpty }
@@ -76,12 +69,12 @@ extension UITests {
         slow("")
         model.gitChecks.start()
         await pause(200)
-        model.open(work.appendingPathComponent("main/mine"))
+        await open(work.appendingPathComponent("main/mine"))
         await wait("its state") { model.git != nil }
         check("it doesn’t wait for the last one", model.git?.upstream ?? "", is: "origin/main")
         slow(nil)
         await pause(1500)
         check("the late answer is dropped", model.git?.upstream ?? "", is: "origin/main")
-        watch.invalidate()
+        watch.stop()
     }
 }

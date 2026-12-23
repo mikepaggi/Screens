@@ -76,7 +76,7 @@ private struct PullList: Decodable {
 
 private struct FetchedPull: Decodable { let pull: PullRequest; let before: String; let after: String }
 private struct CreatedPull: Decodable { let url: String }
-private struct DoneReply: Decodable {}
+struct DoneReply: Decodable {}
 private struct MergeReply: Decodable {
     enum Result: String, Decodable { case merged, queued }
     let result: Result
@@ -537,7 +537,9 @@ private struct PullDetail: View {
             let got = try await Core.remoteCall("pr_fetch", ["number": summary.number], at: core.root, as: FetchedPull.self)
             guard !Task.isCancelled, model.core === core else { return }
             let range = ["before": got.before, "after": got.after]
-            changes = try core.call(["cmd": "git_screens", "commits": range], as: RangeChanges.self)
+            guard let new = try await model.gitReader?.call(["cmd": "git_screens", "commits": range], as: RangeChanges.self),
+                  !Task.isCancelled, model.core === core else { return }
+            changes = new
             fetched = got
         } catch {
             if !Task.isCancelled { failure = error.localizedDescription }

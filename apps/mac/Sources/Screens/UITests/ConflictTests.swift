@@ -19,7 +19,7 @@ extension UITests {
 
     func conflictSheet() async {
         group("Conflict sheet: what VoiceOver finds")
-        model.open(work.appendingPathComponent("conflict/mine"))
+        await open(work.appendingPathComponent("conflict/mine"))
         guard await openConflicts(), let sheet else { return }
         check("focus starts in the list", focused?.title, is: "Outline Conflicts")
         save(sheet.outline(), as: "conflict-sheet.txt")

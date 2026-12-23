@@ -27,7 +27,7 @@ extension UITests {
 
     func languages() async {
         group("Language: what VoiceOver finds")
-        model.open(work.appendingPathComponent("languages/mine"))
+        await open(work.appendingPathComponent("languages/mine"))
         model.selection = nil
         NSApp.activate(ignoringOtherApps: true)
         guard await wait("the project and its picker", { model.locales.count == 3 && picker != nil && layers.first == "Welcome back" }) else { return }
@@ -70,9 +70,9 @@ extension UITests {
 
         group("Language: kept, and nothing written")
         model.setViewLocale("de")
-        model.open(work.appendingPathComponent("conflict/mine"))
+        await open(work.appendingPathComponent("conflict/mine"))
         await wait("the other project") { picker?.state == "English (Source)" }
-        model.open(work.appendingPathComponent("languages/mine"))
+        await open(work.appendingPathComponent("languages/mine"))
         await wait("German again") { picker?.state == "German" }
         check("no file changed", git("languages/mine", "status", "--porcelain"), is: "")
 

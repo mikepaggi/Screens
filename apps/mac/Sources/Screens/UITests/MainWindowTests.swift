@@ -5,7 +5,7 @@ import SwiftUI
 /// popovers over them and Settings, at the default text size and the largest.
 extension UITests {
     func mainWindow() async {
-        model.open(work.appendingPathComponent("main/mine"))
+        await open(work.appendingPathComponent("main/mine"))
         await wait("the screen") { model.reply != nil }
         model.addComment("Is this the right greeting for people who come back?", at: .point(CGPoint(x: 40, y: 80)))
         model.selection = "title"
