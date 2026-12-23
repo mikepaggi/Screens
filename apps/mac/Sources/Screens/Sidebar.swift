@@ -214,11 +214,11 @@ struct Sidebar: View {
     @ViewBuilder private var layers: some View {
         Section {
             if model.reply != nil {
-                NeutralLabel(title: "All Screens", symbol: "square.grid.2x2")
+                NeutralLabel(title: "All", symbol: "square.grid.2x2")
                     .tag(SidebarItem.allScreens)
                     .accessibilityElement(children: .ignore)
                     .accessibilityAddTraits(.isStaticText)
-                    .accessibilityLabel("All Screens")
+                    .accessibilityLabel("All")
                     // Without a value, the label is given as one, unlike in other rows.
                     .accessibilityValue("")
                     .accessibilityHint("Every screen on one canvas")

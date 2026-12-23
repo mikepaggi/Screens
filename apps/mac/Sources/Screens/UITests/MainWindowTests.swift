@@ -32,7 +32,7 @@ extension UITests {
         checkBasics(window)
         let rows = window.first("Outline", "Sidebar")?.all.filter { ["Heading", "StaticText", "Unknown"].contains($0.role) } ?? []
         check("sidebar rows say what they are", rows.map(\.line), are: [
-            "Heading Screens", "StaticText All Screens", "StaticText Home", "StaticText Preferences", "StaticText What's new",
+            "Heading Screens", "StaticText All", "StaticText Home", "StaticText Preferences", "StaticText What's new",
             "Heading Layers", "StaticText Page = Level 1, expanded", "StaticText Intro = Level 2, expanded",
             "StaticText Logo mark = Level 3", "StaticText Content = Level 3, expanded", "StaticText “Hello again” = Level 4",
             "StaticText “Sign in to pick up where” = Level 4", "StaticText What's new = Level 4, expanded",

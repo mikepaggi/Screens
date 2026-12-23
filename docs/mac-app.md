@@ -51,7 +51,7 @@ follows Reduce Transparency, Increase Contrast and Reduce Motion.
   the picked section or note; a removed section's screens stay. An exploration can
   be in a section beside its final screen. All Screens shows them on
   the canvas too, without their notes so far.
-- All Screens, at the top of the sidebar's Screens list (or Control-Cmd-A), shows every screen on one
+- All Screens (All, at the top of the sidebar's Screens list, or Control-Cmd-A) shows every screen on one
   canvas, in its base design and grouped by section. Click a screen, or use the arrow keys or Tab,
   to pick it: the layers and inspector are then about it. Double-click it,
   press Return, or pick any screen in the sidebar to open it alone. Picking a layer or a tool opens it too. Explorations

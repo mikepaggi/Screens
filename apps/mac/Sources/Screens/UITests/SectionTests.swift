@@ -138,7 +138,7 @@ extension UITests {
         save(window.outline(), as: "sections.txt")
         checkBasics(window)
         let open = [
-            "Heading Screens", "StaticText All Screens", "StaticText Main flow = Section, 3 screens, expanded", "StaticText Three steps at most = Note",
+            "Heading Screens", "StaticText All", "StaticText Main flow = Section, 3 screens, expanded", "StaticText Three steps at most = Note",
             "StaticText Home", "StaticText People skip this one = Note", "StaticText Home B = Exploration of Home",
             "StaticText What's new", "StaticText Settings", "StaticText Later = Section, 0 screens, expanded",
         ]
@@ -164,7 +164,7 @@ extension UITests {
         await pause(300)
         await press(.left)
         await pause(300)
-        check("Left Arrow closes a section", rows.prefix(4).map { $0 }, are: ["Heading Screens", "StaticText All Screens", "StaticText Main flow = Section, 3 screens, collapsed", "StaticText Settings"])
+        check("Left Arrow closes a section", rows.prefix(4).map { $0 }, are: ["Heading Screens", "StaticText All", "StaticText Main flow = Section, 3 screens, collapsed", "StaticText Settings"])
         await press(.right)
         await pause(300)
         check("Right Arrow opens it", rows, are: open)
