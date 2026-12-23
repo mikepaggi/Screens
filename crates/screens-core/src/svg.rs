@@ -486,7 +486,7 @@ impl Writer<'_> {
     }
 
     fn image(&mut self, rect: Rect, radius: f64, src: &str, opacity: f32) {
-        // A missing image is an error elsewhere; the file just leaves it out.
+        // `validate` warns about a missing image; the file just leaves it out.
         let Ok(bytes) = std::fs::read(self.assets_root.join(src)) else {
             return;
         };

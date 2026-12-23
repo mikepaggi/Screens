@@ -528,6 +528,8 @@ pub struct Node {
     pub text: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub style: Option<TextStyle>,
+    /// An image's file, as a path from the project root, or a `{token}` of type
+    /// `file`, which can be another file in each mode.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub src: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

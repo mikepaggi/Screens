@@ -2179,6 +2179,7 @@ pub fn add_token(
         value,
         description: None,
         scopes,
+        label: None,
         file: file.clone(),
     };
     project.modes.insert(&token);

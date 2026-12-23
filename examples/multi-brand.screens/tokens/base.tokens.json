@@ -321,5 +321,17 @@
       },
       "$description": "Laptops and desktops"
     }
+  },
+  "image": {
+    "$type": "file",
+    "$extensions": {
+      "io.github.mikepaggi.screens.scopes": [
+        "image"
+      ]
+    },
+    "logo": {
+      "$value": "{image.brand.onLight}",
+      "$description": "The brand's logo"
+    }
   }
 }

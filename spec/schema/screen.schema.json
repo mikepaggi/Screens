@@ -323,6 +323,7 @@
           ]
         },
         "src": {
+          "description": "An image's file, as a path from the project root, or a `{token}` of type\n`file`, which can be another file in each mode.",
           "type": [
             "string",
             "null"

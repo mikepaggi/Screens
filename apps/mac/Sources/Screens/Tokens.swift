@@ -172,7 +172,7 @@ struct TokenPicker: View {
                         // Raw values read as code; token names as names.
                         .font(isRaw ? .ui().monospaced() : .ui())
                     if selected?.isWideGamut == true { GamutWarning() }
-                    if isRaw && hasTokens {
+                    if isRaw && hasTokens && type != "file" {
                         Image(systemName: "exclamationmark.triangle").help("Not a design token")
                     }
                     if outOfScope {
@@ -183,7 +183,7 @@ struct TokenPicker: View {
             }
             .help(valueText)
             .accessibilityLabel(title)
-            .accessibilityValue(isRaw ? "\(valueText), raw value"
+            .accessibilityValue(isRaw && type != "file" ? "\(valueText), raw value"
                 : outOfScope ? "\(valueText), meant for other fields"
                 : selected?.isWideGamut == true ? "\(valueText), outside sRGB" : valueText)
             .popover(isPresented: $open, arrowEdge: .leading) { list }
@@ -208,13 +208,14 @@ struct TokenPicker: View {
                 }
             }
             .padding(12)
-            if !hasTokens, chooseRaw != nil {
+            if !hasTokens, chooseRaw != nil, type != "file" {
                 rawEditor.padding(.horizontal, 12).padding(.bottom, 8)
                 Divider()
             }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
-                    if current != nil {
+                    // An image has to have a file.
+                    if current != nil, type != "file" {
                         row(selected: false, reference: nil) { pick(nil) } label: { Text("None") }
                     }
                     ForEach(TokenGroup.make(matching, scopedFirst: true)) { group in
@@ -245,7 +246,7 @@ struct TokenPicker: View {
                 .padding(.horizontal, 8)
                 .padding(.bottom, 12)
             }
-            if hasTokens, chooseRaw != nil {
+            if hasTokens, chooseRaw != nil, type != "file" {
                 Divider()
                 rawEditor.padding(12)
             }

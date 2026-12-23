@@ -810,3 +810,107 @@ fn resolving_without_a_preview_is_the_design_as_set() {
     let (a, _) = resolve_screen_at(&p, "s", None, &EstimateMeasurer).unwrap();
     assert_eq!(a.background, Color::BLACK);
 }
+
+const LABEL: &str = "io.github.mikepaggi.screens.label";
+
+fn image(src: &str) -> Value {
+    json!({ "id": "logo", "type": "image", "width": 40, "height": 10, "src": src })
+}
+
+/// A logo in light and dark, both files there.
+fn logo() -> Fixture {
+    let f = Fixture::new(json!([stack(
+        "a",
+        json!([image("{image.logo}"), text("t")])
+    )]));
+    let mut base = base_tokens();
+    base["image"] = json!({ "$type": "file", "logo": {
+        "$value": "assets/light.png", "$extensions": { LABEL: "Harbor" } } });
+    write(&f.root, "tokens/base.tokens.json", base);
+    write(
+        &f.root,
+        "tokens/color-mode/dark.tokens.json",
+        json!({ "image": { "logo": { "$value": "assets/dark.png", "$extensions": { LABEL: "Ember" } } } }),
+    );
+    write(&f.root, "assets/light.png", json!(""));
+    write(&f.root, "assets/dark.png", json!(""));
+    f
+}
+
+#[test]
+fn an_image_token_gives_each_mode_its_own_file_and_name() {
+    let f = logo();
+    let shown = |preview: &[(&str, &str)]| {
+        let s = at(&f.open(), None, preview);
+        let n = node(&s, "logo");
+        (n.src.clone().unwrap(), n.a11y.label.clone())
+    };
+    let light = ("assets/light.png".to_owned(), Some("Harbor".to_owned()));
+    let dark = ("assets/dark.png".to_owned(), Some("Ember".to_owned()));
+    assert_eq!(shown(&[]), light);
+    assert_eq!(shown(&[("color-mode", "dark")]), dark);
+    // A frame's mode counts, as for any other token.
+    f.screen(|s| s["children"][0]["modes"] = json!({ "color-mode": "dark" }));
+    assert_eq!(shown(&[]), dark);
+    assert_eq!(validate_project(&f.open()), []);
+    // The layer's own name wins.
+    f.screen(|s| s["children"][0]["children"][0]["a11y"] = json!({ "label": "Home" }));
+    assert_eq!(shown(&[]).1.as_deref(), Some("Home"));
+}
+
+#[test]
+fn an_image_token_can_point_at_another_and_keeps_its_name() {
+    let f = logo();
+    f.screen(|s| s["children"][0]["children"][0]["src"] = json!("{image.header}"));
+    let mut base = base_tokens();
+    base["image"] = json!({ "$type": "file",
+        "logo": { "$value": "assets/light.png", "$extensions": { LABEL: "Harbor" } },
+        "header": { "$value": "{image.logo}" } });
+    write(&f.root, "tokens/base.tokens.json", base);
+    let s = at(&f.open(), None, &[("color-mode", "dark")]);
+    let n = node(&s, "logo");
+    assert_eq!(n.src.as_deref(), Some("assets/dark.png"));
+    assert_eq!(n.a11y.label.as_deref(), Some("Ember"));
+}
+
+#[test]
+fn image_problems_in_one_mode_name_it() {
+    let dark = modes(&[("color-mode", "dark")]);
+    let f = logo();
+    std::fs::remove_file(f.root.join("assets/dark.png")).unwrap();
+    let d = validate_screen(&f.open(), "s");
+    assert_eq!(codes(&d), ["image-missing"], "{d:#?}");
+    assert_eq!((d[0].severity, &d[0].modes), (Severity::Warning, &dark));
+    assert!(d[0].message.contains("assets/dark.png"), "{}", d[0]);
+
+    // A name does not carry over to a mode's own file.
+    write(&f.root, "assets/dark.png", json!(""));
+    write(
+        &f.root,
+        "tokens/color-mode/dark.tokens.json",
+        json!({ "image": { "logo": { "$value": "assets/dark.png" } } }),
+    );
+    let d = validate_screen(&f.open(), "s");
+    assert_eq!(codes(&d), ["a11y-image-label"], "{d:#?}");
+    assert_eq!(d[0].modes, dark);
+}
+
+#[test]
+fn an_image_takes_a_path_or_a_file_token_only() {
+    let f = logo();
+    let src = |v: &str| f.screen(|s| s["children"][0]["children"][0]["src"] = json!(v));
+    let label = |v: Value| f.screen(|s| s["children"][0]["children"][0]["a11y"] = v);
+    label(json!({ "hidden": true }));
+    src("assets/light.png");
+    assert_eq!(validate_screen(&f.open(), "s"), []);
+    for (token, says) in [
+        ("{color.page}", "is a color, expected file"),
+        ("{image.nope}", "does not exist"),
+    ] {
+        src(token);
+        let d = validate_screen(&f.open(), "s");
+        // The bad token alone, not a missing image as well.
+        assert_eq!(codes(&d), ["token"], "{d:#?}");
+        assert!(d[0].message.contains(says), "{}", d[0]);
+    }
+}

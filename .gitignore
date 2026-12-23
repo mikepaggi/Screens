@@ -1,6 +1,6 @@
 /target
 *.png
-!examples/**/assets/*.png
+!examples/**/assets/**/*.png
 .DS_Store
 /apps/mac/.build
 !docs/design/*.png

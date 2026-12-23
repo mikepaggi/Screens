@@ -1601,6 +1601,10 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                         .dimension(path)
                         .map(|v| format!("{v}pt"))
                         .map_err(|e| e.to_string()),
+                    "file" => tokens
+                        .image(path)
+                        .map(|(file, _)| file)
+                        .map_err(|e| e.to_string()),
                     _ => tokens
                         .resolve(path)
                         .map(|(_, v)| v.to_string())

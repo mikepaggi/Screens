@@ -140,6 +140,14 @@ JSON
     commit "$mine" "Add a card"
 }
 
+# The multi-brand example, where the logo is an image token.
+make_images() {
+    mkdir -p "$work/$1"
+    cp -R "$(dirname "$starter")/multi-brand.screens" "$work/$1/mine"
+    git init --quiet --initial-branch=main "$work/$1/mine"
+    commit "$work/$1/mine" "Start"
+}
+
 # `pull NUMBER TITLE BODY AUTHOR BRANCH COMMIT DRAFT DECISION`, as gh has it.
 pull() {
     cat <<JSON

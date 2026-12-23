@@ -97,6 +97,10 @@ follows Reduce Transparency, Increase Contrast and Reduce Motion.
     <source media="(prefers-color-scheme: dark)" srcset="images/app-breakpoints-dark.webp">
     <img src="images/app-breakpoints-light.webp" alt="Show All on the Home screen: the base design at 390 points, md from 768 and lg from 1024 side by side. The two buttons are stacked in the base design and sit in a row in the wider ones.">
   </picture>
+- Images: File under Image in the inspector shows an image's path, and picks a
+  token instead when the project has [image tokens](../spec/format-v0.md#images),
+  so a logo can follow the brand or color mode in view. Label on the
+  Accessibility tab shows the token's name for it until you type another.
 - Text: under Type in the inspector, Font, Weight and Italic change one part of a
   text layer's typography token and leave the rest. Font lists the project's
   font tokens, then the fonts in its `assets/` folder, then the ones on this

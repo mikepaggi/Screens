@@ -324,6 +324,8 @@ struct TokenInfo: Decodable, Identifiable, Hashable {
     let type: String?
     /// Resolved hex for colors (gamut-mapped into sRGB when wider).
     let hex: String?
+    /// The image a file token names, from the project's folder.
+    let file: String?
     /// Resolved points for dimensions.
     let points: Double?
     /// Formats and gamut for colors.
@@ -343,7 +345,8 @@ struct TokenInfo: Decodable, Identifiable, Hashable {
         path = try c.decode(String.self, forKey: .path)
         type = try c.decodeIfPresent(String.self, forKey: .type)
         let value = try c.decodeIfPresent(JSONValue.self, forKey: .value)
-        hex = value?.string
+        hex = type == "color" ? value?.string : nil
+        file = type == "file" ? value?.string : nil
         points = value?.number
         color = try c.decodeIfPresent(ColorInfo.self, forKey: .color)
         fields = try c.decodeIfPresent([String].self, forKey: .fields) ?? []
@@ -359,7 +362,7 @@ struct TokenInfo: Decodable, Identifiable, Hashable {
             if format == .authored { return color.css }
             return color.formats[format.rawValue] ?? hex
         }
-        return hex ?? points.map { "\(formatted($0)) pt" }
+        return hex ?? file ?? points.map { "\(formatted($0)) pt" }
     }
 
     /// Whether the token is a color outside sRGB.

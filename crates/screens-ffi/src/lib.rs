@@ -449,6 +449,26 @@ mod tests {
     }
 
     #[test]
+    fn image_tokens_have_a_file_and_a_name() {
+        let example = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../examples/multi-brand.screens"
+        );
+        let h = open(std::path::Path::new(example));
+        let r = call(
+            h,
+            serde_json::json!({ "cmd": "tokens", "field": "src", "modes": { "brand": "ember" } }),
+        );
+        let rows = r["tokens"].as_array().unwrap();
+        // The brand's own files are alias targets only.
+        assert_eq!(rows.len(), 1, "{r}");
+        assert_eq!(rows[0]["path"], "image.logo");
+        assert_eq!(rows[0]["value"], "assets/logos/ember-on-light.png");
+        assert_eq!(rows[0]["label"], "Ember");
+        unsafe { screens_close(h) };
+    }
+
+    #[test]
     fn tokens_for_a_field_follow_their_scopes() {
         let dir = starter_copy();
         let h = open(dir.path());

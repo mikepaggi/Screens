@@ -34,6 +34,14 @@
           },
           "children": [
             {
+              "id": "logo",
+              "type": "image",
+              "name": "Logo",
+              "width": 160.0,
+              "height": 40.0,
+              "src": "{image.logo}"
+            },
+            {
               "id": "intro",
               "type": "frame",
               "width": "fill",

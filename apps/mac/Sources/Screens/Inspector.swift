@@ -279,6 +279,11 @@ private struct DesignSections: View {
             size("Width", "width", shown: node.rect.w)
             size("Height", "height", shown: node.rect.h)
         }
+        if node.kind == "image" {
+            // A photo is usually a file of its own; a token suits a logo that
+            // is another file in each mode.
+            Section("Image") { token("File", "src", type: "file") }
+        }
         if node.kind == "text" {
             Section("Type") {
                 token("Style", "style.typography", type: "typography")
@@ -499,7 +504,8 @@ private struct AccessibilitySection: View {
                 ), in: 1...6)
             }
             TextRow(title: "Label", model: model, target: model.editableText("a11y.label", of: node.id),
-                    prompt: "Read by VoiceOver", previews: false)
+                    // With no label of its own, an image has its token's.
+                    prompt: node.a11y.label ?? "Read by VoiceOver", previews: false)
             Toggle("Decorative (hidden from VoiceOver)", isOn: Binding(
                 get: { node.a11y.hidden ?? false },
                 set: { model.set("a11y.hidden", $0 ? true : nil, on: node.id) }
