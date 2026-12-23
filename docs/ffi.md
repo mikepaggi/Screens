@@ -61,7 +61,8 @@ commands are in
 | `promote` | yes | Make the exploration `screen` the production version. It replaces the screen it explores, or with `asNew` becomes one of its own. Refused while it has any error as a production screen, also with `force`. With `check` it writes nothing and replies `screen` (the id it would have), `replaces`, `replacedChanged` (the screen it replaces has another design than when this copy of it was made), `ready` and `diagnostics` |
 | `reorder_screen` | yes | Move a screen to `index` in the screen order in `screens.json`; an undo step |
 | `new_section` | yes | Make a [section](#sections) with a `name`, and optional `screens`, `columns` and `notes`. Without an `id` it gets one from the name. One undo step, also when screens leave another section |
-| `set_section` | yes | Change a `section`: only what is given of `name`, `columns` (null to clear), screens to `add` and `remove`, and `notes` by id, each with `text` and `after` (null deletes the note) |
+| `set_section` | yes | Change a `section`: only what is given of `name`, `columns` (null to clear), screens to `add` and `remove`, and `notes` by id, each with `text` and `after` (null deletes the note). `addNote` adds one without naming its id |
+| `place_screen` | yes | Put a `screen` in a `section`, or in none when that is null, at `index` among the production screens there. With no section, a section counts as one place. One undo step |
 | `reorder_section` | yes | Move a `section` by moving its production screens together in the screen order, the first to `index` among the other screens. Writes only `screens.json` |
 | `remove_section` | yes | Delete a `section` and its notes; its screens stay. Replies with `removed` |
 | `set_strict_tokens` | yes | Turn the `strictTokens` rule `on` or off in `screens.json`; not an undo step |

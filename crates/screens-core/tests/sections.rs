@@ -329,3 +329,39 @@ fn promoting_leaves_a_screen_in_its_section() {
     assert_eq!(shown(&p, "x").0, ["b-2"]);
     assert_eq!(p.screens["b-2"].area(), Area::Production);
 }
+
+#[test]
+fn placing_a_screen_changes_its_section_and_order_at_once() {
+    let (_dir, mut p) = project();
+    make(&mut p, "X", json!(["d", "b"]));
+    let place = |p: &mut Project, screen: &str, section: Option<&str>, index: usize| {
+        edit::place_screen(p, screen, section, index).unwrap();
+        (p.screen_order().join(" "), shown(p, "x").0.join(" "))
+    };
+    let is = |order: &str, screens: &str| (order.to_owned(), screens.to_owned());
+    // d and b trade places around a, and the section stays first.
+    assert_eq!(place(&mut p, "d", Some("x"), 1), is("b a d c", "b d"));
+    // Into the section, at its start, middle and past its end.
+    assert_eq!(place(&mut p, "c", Some("x"), 0), is("c b a d", "c b d"));
+    assert_eq!(place(&mut p, "a", Some("x"), 1), is("c a b d", "c a b d"));
+    // Out of it: the section is one place.
+    assert_eq!(place(&mut p, "c", None, 1), is("a b d c", "a b d"));
+    assert_eq!(place(&mut p, "c", None, 0), is("c a b d", "a b d"));
+    assert_eq!(place(&mut p, "b", None, 9), is("c a d b", "a d"));
+    // An exploration only changes section.
+    assert_eq!(place(&mut p, "b-2", Some("x"), 0), is("c a d b", "a d b-2"));
+    assert_eq!(place(&mut p, "b-2", None, 0), is("c a d b", "a d"));
+    assert!(edit::place_screen(&mut p, "a", Some("gone"), 0).is_err());
+    assert!(edit::place_screen(&mut p, "gone", None, 0).is_err());
+}
+
+#[test]
+fn an_added_note_gets_an_id() {
+    let (_dir, mut p) = project();
+    make(&mut p, "X", json!(["a"]));
+    set(&mut p, "x", json!({ "addNote": { "text": "One" } })).unwrap();
+    let after = json!({ "addNote": { "text": "Two", "after": "a" } });
+    set(&mut p, "x", after).unwrap();
+    assert_eq!(shown(&p, "x").1, [":note", "a:note-2"]);
+    assert!(set(&mut p, "x", json!({ "addNote": { "text": " " } })).is_err());
+}

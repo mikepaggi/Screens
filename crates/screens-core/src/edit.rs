@@ -18,7 +18,8 @@ mod strings;
 mod vector;
 pub use promote::{explored_changed, next_exploration, promote};
 pub use sections::{
-    NoteChange, SectionChange, new_section, remove_section, reorder_section, set_section,
+    NoteChange, SectionChange, new_section, place_screen, remove_section, reorder_section,
+    set_section,
 };
 pub use strings::{extract_string, replaced_string, set_strings, string_files};
 pub use vector::{add_path, combine_nodes, convert_to_path, edit_path_at};

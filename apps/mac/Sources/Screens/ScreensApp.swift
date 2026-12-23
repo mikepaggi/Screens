@@ -35,6 +35,9 @@ struct ScreensApp: App {
                     .disabled(model.reply == nil)
                 Button("Promote to Production…") { model.screenID.map(model.startPromoting) }
                     .disabled(model.currentScreen?.isExploration != true)
+                Button("New Section…") { model.sectionSheet = .new(screen: model.screenOutsideSections) }
+                    .keyboardShortcut("n", modifiers: [.command, .control])
+                    .disabled(model.core == nil)
                 Button("Open Project…") { openPanel() }.keyboardShortcut("o")
             }
             CommandGroup(replacing: .undoRedo) {
@@ -95,6 +98,7 @@ struct ScreensApp: App {
                     .keyboardShortcut("t", modifiers: [.command, .shift])
                     .disabled(model.reply == nil)
             }
+            CommandMenu("Screen") { ScreenMenu(model: model) }
             CommandMenu("Layer") {
                 Button("Select Tool") { model.tool = .select }
                 Button("Frame Tool") { model.tool = .frame }

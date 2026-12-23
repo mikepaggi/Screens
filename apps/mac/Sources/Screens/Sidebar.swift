@@ -7,6 +7,8 @@ enum SidebarItem: Hashable {
     case screen(String)
     case layer(String)
     case component(String)
+    /// A section or one of its notes.
+    case section(SectionRow)
 }
 
 struct Sidebar: View {
@@ -19,6 +21,7 @@ struct Sidebar: View {
     @ObservedObject var outside: OutsideChanges
     @State private var tab = Tab.layers
     @State private var collapsed: Set<String> = []
+    @State private var closedSections: Set<String> = []
     @State private var query = ""
     /// Sidebar icon size in System Settings > Appearance.
     @Environment(\.sidebarRowSize) private var rowSize
@@ -36,12 +39,16 @@ struct Sidebar: View {
     private var selection: Binding<SidebarItem?> {
         Binding(
             get: {
+                if let row = model.sectionRow { return .section(row) }
                 if let c = model.componentID { return .component(c) }
                 if let l = model.selection { return .layer(l) }
                 return model.screenID.map(SidebarItem.screen)
             },
             set: { item in
+                if case .section(let row)? = item { return model.pick(row) }
+                model.sectionRow = nil
                 switch item {
+                case .section?: break
                 case .screen(let id)?:
                     model.componentID = nil
                     model.selection = nil
@@ -82,7 +89,7 @@ struct Sidebar: View {
         }
         .onKeyPress(.leftArrow) { fold(true) }
         .onKeyPress(.rightArrow) { fold(false) }
-        .onDeleteCommand { model.deleteSelection() }
+        .onDeleteCommand { model.sectionRow == nil ? model.deleteSelection() : model.deleteSectionRow() }
         // The Edit menu's Cut, Copy and Paste act on the selected layer.
         .onCopyCommand { clipboardItems() }
         .onCutCommand {
@@ -92,6 +99,11 @@ struct Sidebar: View {
         .onPasteCommand(of: [.plainText]) { _ in model.paste(near: model.selection) }
         .onExitCommand { model.closeComponent() }
         .onChange(of: model.selection) { _, id in reveal(id) }
+        // A new section, note or screen shows even in a section that was closed.
+        .onChange(of: model.sectionRow) { _, row in
+            if case .note(let section, _)? = row { closedSections.remove(section) }
+        }
+        .onChange(of: model.currentScreen?.section) { _, section in section.map { _ = closedSections.remove($0) } }
         // Back to Layers is back to the screen, and a use of a component
         // opened on its screen is a layer.
         .onChange(of: tab) { if tab == .layers { model.closeComponent() } }
@@ -180,50 +192,25 @@ struct Sidebar: View {
         return (start..<to).filter { $0 != i && depths[$0] == depth && parents[$0] == parent }.count
     }
 
-    /// Left and right arrows close and open the selected group.
+    /// Left and right arrows close and open the selected group or section.
     private func fold(_ close: Bool) -> KeyPress.Result {
+        if case .section(let id)? = model.sectionRow {
+            if close { closedSections.insert(id) } else { closedSections.remove(id) }
+            return .handled
+        }
         guard let node = model.selectedNode, !node.listedChildren.isEmpty else { return .ignored }
         if close { collapsed.insert(node.id) } else { collapsed.remove(node.id) }
         return .handled
     }
 
-    /// Move Up, Move Down, Move to Top and Move to Bottom for a screen.
-    @ViewBuilder private func screenMoves(_ id: String, at i: Int, of count: Int) -> some View {
-        Button("Move Up") { model.reorderScreen(id, to: i - 1) }.disabled(i == 0)
-        Button("Move Down") { model.reorderScreen(id, to: i + 1) }.disabled(i == count - 1)
-        Divider()
-        Button("Move to Top") { model.reorderScreen(id, to: 0) }.disabled(i == 0)
-        Button("Move to Bottom") { model.reorderScreen(id, to: count - 1) }.disabled(i == count - 1)
-    }
-
     @ViewBuilder private var layers: some View {
         Section {
-            let screens = model.project?.screens ?? []
-            ForEach(Array(screens.enumerated()), id: \.element.id) { i, screen in
-                HStack(spacing: 4) {
-                    NeutralLabel(title: screen.name, symbol: "iphone")
-                    OutsideBadge(state: outside.state(ofScreen: screen.id))
+            let list = model.project?.screenList(closed: closedSections) ?? []
+            ForEach(list) { listRow($0) }
+                // Dragging a screen reorders it; the order is saved in screens.json.
+                .onMove { from, to in
+                    if let i = from.first, from.count == 1 { model.dropRow(i, at: to, in: list) }
                 }
-                    .tag(SidebarItem.screen(screen.id))
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityAddTraits(.isStaticText)
-                    .accessibilityLabel(screen.name)
-                    .accessibilityValue(OutsideBadge.spoken(outside.state(ofScreen: screen.id)) ?? "")
-                    .accessibilityHint("\(Int(screen.width)) by \(Int(screen.height)) points")
-                    .contextMenu {
-                        Button("Explore a Copy") { model.exploreCopy(of: screen.id) }
-                        Divider()
-                        screenMoves(screen.id, at: i, of: screens.count)
-                    }
-                    .accessibilityAction(named: "Move up") { model.reorderScreen(screen.id, to: i - 1) }
-                    .accessibilityAction(named: "Move down") { model.reorderScreen(screen.id, to: i + 1) }
-                    .accessibilityAction(named: "Explore a copy") { model.exploreCopy(of: screen.id) }
-            }
-            // Dragging a screen reorders it; the order is saved in screens.json.
-            .onMove { from, to in
-                guard let i = from.first, from.count == 1 else { return }
-                model.reorderScreen(screens[i].id, to: to > i ? to - 1 : to)
-            }
         } header: {
             header("Screens")
         }
@@ -245,32 +232,86 @@ struct Sidebar: View {
         }
     }
 
-    /// Screens that try an idea. They have no order to change, and each says
-    /// which screen is the final one.
+    /// A screen, a section, or a note in one.
+    @ViewBuilder private func listRow(_ row: ScreenListRow) -> some View {
+        switch row {
+        case .screen(let id):
+            if let screen = model.project?.screen(id) {
+                screenRow(screen).padding(.leading, screen.section == nil ? 0 : Self.sectionIndent)
+            }
+        case .section(let id):
+            if let section = model.project?.section(id) {
+                SectionLabel(section: section, isOpen: !closedSections.contains(id)) {
+                    if closedSections.remove(id) == nil { closedSections.insert(id) }
+                }
+                .tag(SidebarItem.section(.section(id)))
+                .contextMenu { sectionMenu(.section(id)) }
+                .moveActions(model.moves(of: .section(id)))
+                .accessibilityActions { SectionItems(model: model, row: .section(id)) }
+            }
+        case .note(let section, let id):
+            if let note = model.project?.note(id, in: section) {
+                let row = SectionRow.note(section: section, id: id)
+                NoteLabel(note: note, section: model.project?.section(section)?.name ?? section)
+                    .padding(.leading, Self.sectionIndent)
+                    .tag(SidebarItem.section(row))
+                    .contextMenu { sectionMenu(row) }
+                    .moveActions(model.moves(of: row))
+                    .accessibilityActions { SectionItems(model: model, row: row) }
+            }
+        }
+    }
+
+    /// Lines a section's rows up with its name.
+    private static var sectionIndent: CGFloat { TextSize.panel(14, growth: 0.5) + 4 }
+
+    @ViewBuilder private func sectionMenu(_ row: SectionRow) -> some View {
+        SectionItems(model: model, row: row)
+        Divider()
+        MoveItems(moves: model.moves(of: row))
+    }
+
+    /// A screen, which says so when it is an exploration, and of what.
+    private func screenRow(_ screen: ProjectInfo.ScreenInfo) -> some View {
+        let of = screen.isExploration ? model.explorationTitle(screen) : nil
+        let changed = OutsideBadge.spoken(outside.state(ofScreen: screen.id))
+        let moves = model.moves(ofScreen: screen.id)
+        let section = screen.section.flatMap { model.project?.section($0)?.name }.map { ", in \($0)" } ?? ""
+        return HStack(spacing: 4) {
+            NeutralLabel(title: screen.name, symbol: screen.isExploration ? "flask" : "iphone", caption: of)
+            OutsideBadge(state: outside.state(ofScreen: screen.id))
+        }
+        .tag(SidebarItem.screen(screen.id))
+        .accessibilityElement(children: .ignore)
+        .accessibilityAddTraits(.isStaticText)
+        .accessibilityLabel(screen.name)
+        .accessibilityValue([of, changed].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityHint("\(Int(screen.width)) by \(Int(screen.height)) points\(section)")
+        .contextMenu {
+            Button("Explore a Copy") { model.exploreCopy(of: screen.id) }
+            if screen.isExploration { Button("Promote to Production…") { model.startPromoting(screen.id) } }
+            Divider()
+            ScreenSectionItems(model: model, screen: screen)
+            if !screen.isExploration {
+                Divider()
+                MoveItems(moves: moves)
+            }
+        }
+        .moveActions(moves)
+        .sectionActions(model, screen)
+        .accessibilityActions {
+            Button("Explore a copy") { model.exploreCopy(of: screen.id) }
+            if screen.isExploration { Button("Promote to production") { model.startPromoting(screen.id) } }
+        }
+    }
+
+    /// Screens that try an idea and are in no section. They have no order to
+    /// change, and each says which screen is the final one.
     @ViewBuilder private var explorations: some View {
-        let screens = model.project?.explorations ?? []
+        let screens = (model.project?.explorations ?? []).filter { $0.section == nil }
         if !screens.isEmpty {
             Section {
-                ForEach(screens) { screen in
-                    let of = model.explorationTitle(screen)
-                    let changed = OutsideBadge.spoken(outside.state(ofScreen: screen.id))
-                    HStack(spacing: 4) {
-                        NeutralLabel(title: screen.name, symbol: "flask", caption: of)
-                        OutsideBadge(state: outside.state(ofScreen: screen.id))
-                    }
-                    .tag(SidebarItem.screen(screen.id))
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityAddTraits(.isStaticText)
-                    .accessibilityLabel(screen.name)
-                    .accessibilityValue([of, changed].compactMap { $0 }.joined(separator: ", "))
-                    .accessibilityHint("\(Int(screen.width)) by \(Int(screen.height)) points")
-                    .contextMenu {
-                        Button("Explore a Copy") { model.exploreCopy(of: screen.id) }
-                        Button("Promote to Production…") { model.startPromoting(screen.id) }
-                    }
-                    .accessibilityAction(named: "Explore a copy") { model.exploreCopy(of: screen.id) }
-                    .accessibilityAction(named: "Promote to production") { model.startPromoting(screen.id) }
-                }
+                ForEach(screens) { screenRow($0) }
             } header: {
                 header("Exploration")
             }
