@@ -197,7 +197,8 @@ but those intervals overlap too, and Claude Code already gets it minified.
   Code and Codex CLI 0.180.0 passed on `structuredContent`, and `grok` 2.0.25,
   from the makers of Cursor, passed on `content`, so both fields are needed.
   Copilot CLI 1.0.129 passed on both when they differed, and one when they were
-  the same, as ours are.
+  the same, as ours are. Antigravity CLI 1.6.1 and Gemini CLI 0.74.1 passed on
+  `content`.
   Claude Code's behavior has changed between versions.
 - Which `inspect` and `tokens` fields agents really use.
 - Real projects. The bench screens repeat one card, so their text and structure
