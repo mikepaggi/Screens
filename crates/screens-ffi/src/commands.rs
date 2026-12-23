@@ -19,6 +19,7 @@ use screens_core::path::{BooleanOp, PathData, PathEdit, Point, Subpath};
 use screens_core::project::{DESIGN_DIRS, Loaded, Project};
 use screens_core::resolve::{ResolvedNode, ResolvedScreen, resolve_screen_locale};
 use screens_core::review::{Committed, Review, Which};
+use screens_core::setup::{self, Choices, SetupError};
 use screens_core::svg;
 use screens_core::usages::{At, component_usages, preview_component, preview_use};
 use screens_core::validate::{
@@ -141,6 +142,9 @@ enum Landed {
 /// wait for the disk. Those that change the project's files are for between
 /// `hold_files` and `release_files`.
 pub fn remote_command(root: &Path, request: &Json) -> Json {
+    if let Some(reply) = setup_command(root, request) {
+        return reply;
+    }
     let backups = || app_state::default_state_dir().map(|d| backups_beside(&d));
     let reply = match request["cmd"].as_str() {
         Some("git_status") => status_reply(root, backups().as_deref()),
@@ -166,6 +170,62 @@ pub fn remote_command(root: &Path, request: &Json) -> Json {
         }
         Err(e) => json!({ "ok": false, "error": e }),
     }
+}
+
+/// The steps of setting up a project, before there is one to open. `root` is
+/// the folder to look for an app in. None for other commands.
+fn setup_command(root: &Path, request: &Json) -> Option<Json> {
+    fn read<T: serde::de::DeserializeOwned>(
+        request: &Json,
+        field: &'static str,
+    ) -> Result<T, SetupError> {
+        serde_json::from_value(request[field].clone()).map_err(|e| SetupError::Invalid {
+            field,
+            reason: e.to_string(),
+        })
+    }
+    let reply = match request["cmd"].as_str()? {
+        "setup_suggest" => (|| {
+            let choices = match request["choices"] {
+                Json::Null => Choices::default(),
+                _ => read(request, "choices")?,
+            };
+            let found = setup::scan(root)?;
+            let suggestion = setup::suggest_in_default_folder(&found, &choices)?;
+            Ok(json!({ "found": found, "suggestion": suggestion }))
+        })(),
+        "setup_place" => (|| {
+            let name: String = read(request, "name")?;
+            let parent = match request["parent"].as_str() {
+                Some(parent) => PathBuf::from(parent),
+                None => setup::default_parent(root),
+            };
+            let folder = setup::folder_in(&parent, &name);
+            Ok(json!({
+                "folder": folder,
+                "inTheWay": setup::in_the_way(&folder),
+                "codeRoot": setup::code_root(root, &folder),
+            }))
+        })(),
+        "setup_create" => read(request, "setup")
+            .and_then(|setup| setup::create_with(&setup, &SkiaRasterRenderer::new()))
+            .map(|created| json!(created)),
+        _ => return None,
+    };
+    Some(match reply {
+        Ok(mut reply) => {
+            reply["ok"] = json!(true);
+            reply
+        }
+        Err(e) => {
+            let (field, message) = match &e {
+                SetupError::Invalid { field, reason } => (Some(*field), reason.clone()),
+                SetupError::InTheWay { .. } => (Some("folder"), e.to_string()),
+                _ => (None, e.to_string()),
+            };
+            json!({ "ok": false, "error": message, "field": field })
+        }
+    })
 }
 
 /// The project folder's git state. `repo` is false when the project is not in

@@ -2,7 +2,7 @@
 # Tests the Mac app's keyboard use and accessibility, and takes screenshots to
 # look over. Prints pass or fail for each check; exits 1 when one fails.
 #   ./build.sh && ./test-ui.sh
-#   ./test-ui.sh conflicts    one part: main, languages, explorations, sections, conflicts, pulls, component, images, repository or slow
+#   ./test-ui.sh conflicts    one part: main, languages, explorations, sections, conflicts, pulls, component, images, repository, setup or slow
 # Takes about two minutes. The app comes to the front and needs the keyboard, so
 # leave the Mac alone meanwhile.
 #
@@ -11,8 +11,8 @@
 set -eu
 cd "$(dirname "$0")"
 case "${1:-}" in
-"" | main | languages | explorations | sections | conflicts | pulls | component | images | repository | slow) ;;
-*) echo "usage: test-ui.sh [main|languages|explorations|sections|conflicts|pulls|component|images|repository|slow]" >&2; exit 2 ;;
+"" | main | languages | explorations | sections | conflicts | pulls | component | images | repository | setup | slow) ;;
+*) echo "usage: test-ui.sh [main|languages|explorations|sections|conflicts|pulls|component|images|repository|setup|slow]" >&2; exit 2 ;;
 esac
 
 built=.build/Screens.app
@@ -49,6 +49,7 @@ make_languages languages
 make_explorations explorations
 make_sections sections
 make_slow slow
+make_app app
 make_project files
 
 cp -R "$built" "$app"

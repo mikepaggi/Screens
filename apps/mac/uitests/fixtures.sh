@@ -24,6 +24,17 @@ make_project() {
     git -C "$work/$1/mine" push --quiet -u origin main
 }
 
+# A repository with a web app, an iPhone and iPad app, and tokens, but no project.
+make_app() {
+    mkdir -p "$work/$1/web/src" "$work/$1/ios/Shop.xcodeproj"
+    git init --quiet --initial-branch=main "$work/$1"
+    echo '{ "name": "shop", "dependencies": { "next": "16" } }' >"$work/$1/web/package.json"
+    printf '@import "tailwindcss";\n@theme {\n  --color-brand: #0a5fd6;\n  --spacing-md: 1rem;\n}\n' >"$work/$1/web/src/theme.css"
+    printf '// !$*UTF8*$!\n{\n\tobjects = {\n\t\tA1 = {\n\t\t\tbuildSettings = {\n\t\t\t\tSDKROOT = iphoneos;\n\t\t\t\tTARGETED_DEVICE_FAMILY = "1,2";\n\t\t\t};\n\t\t};\n\t};\n}\n' \
+        >"$work/$1/ios/Shop.xcodeproj/project.pbxproj"
+    commit "$work/$1" "Start"
+}
+
 # A project with changes that aren't committed, and one comment.
 make_changes() {
     make_project "$1"

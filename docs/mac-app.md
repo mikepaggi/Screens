@@ -13,6 +13,14 @@ follows Reduce Transparency, Increase Contrast and Reduce Motion.
   macOS shares its own Text Size only with the apps listed in System Settings.
   Menus, alerts and the window's title bar don't follow it.
 
+- Starting a project: without one to open, the window offers New Project and
+  Open Project. File > New Project (Shift-Cmd-N) asks for the folder your app is
+  in, looks there for apps and design tokens, and shows what it found with the
+  file each came from. It suggests a name, platforms, tokens and first screens,
+  all of which you can change. The project goes to the top of the git repository
+  around that folder, or in the folder itself outside one, unless you choose
+  another place. Nothing is written until you click Create, and a project
+  that is already there is never replaced.
 - Tools: Select (V), Frame (F), Pen (P), Pencil (Shift-P), Text (T) and Comment (C), as icons in the
   tool bar; point at one for its name and shortcut. Components are in Layer >
   Component Tool. Click or drag on the canvas to place a layer, or press Return

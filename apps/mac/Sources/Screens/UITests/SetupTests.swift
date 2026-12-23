@@ -1,0 +1,95 @@
+import AppKit
+
+/// The welcome screen and the New Project sheet, for a repository with two
+/// apps. The panels that choose a folder belong to macOS, so the tests skip them.
+extension UITests {
+    private var repo: URL { work.appendingPathComponent("app") }
+    private func says(_ text: String) -> Bool { window?.all.contains { $0.line.contains(text) } == true }
+
+    private func fileItem(_ title: String) -> NSMenuItem? {
+        NSApp.mainMenu?.items.first { $0.title == "File" }?.submenu?.items.first { $0.title == title }
+    }
+
+    func projectSetup() async {
+        group("New project: the welcome screen")
+        model.welcoming = true
+        await wait("the welcome screen") { window?.first("Button", "New Project…") != nil }
+        if let window { checkBasics(window, in: "welcome") }
+        await screenshots("welcome")
+        window?.first("Button", "New Project…")?.press()
+        await wait("the sheet") { sheet?.first("Button", "Choose Folder…") != nil }
+
+        group("New project: the sheet")
+        guard let setup = model.newProject, let start = sheet else { return check("the sheet is open", false) }
+        checkBasics(start, in: "folder")
+        await screenshots("new-project-folder")
+        setup.look(in: repo)
+        await wait("what was found") { setup.ready }
+        await wait("the settings") { sheet?.first("Button", "Create") != nil }
+        if let sheet {
+            checkBasics(sheet, in: "settings")
+            save(sheet.outline(), as: "new-project.txt")
+        }
+        check("both apps are found", setup.foundApps.map(\.file).sorted(), are: ["ios/Shop.xcodeproj/project.pbxproj", "web/package.json"])
+        check("each says which file it is from", says("Found in web/package.json") && says("Found in ios/Shop.xcodeproj/project.pbxproj"))
+        check("their platforms are chosen", setup.chosenPlatforms, is: [.ios, .web, .ipados])
+        check("the app's tokens are imported", setup.tokens, is: .import)
+        check("the project goes to the top of the repository", URL(fileURLWithPath: setup.folder).deletingLastPathComponent().lastPathComponent, is: "app")
+        await screenshots("new-project")
+
+        await checkSoon("the keyboard starts at the name", focused?.name ?? "", is: "Name")
+        await press(.text("a"), .command)
+        await type("Till")
+        await checkSoon("the folder follows the name", URL(fileURLWithPath: setup.folder).lastPathComponent, is: "Till.screens")
+        await press(.text("a"), .command)
+        await press(.text(" "))
+        await checkSoon("a project needs a name", says("Give the project a name."))
+        check("and can't be created without one", !setup.ready)
+        await press(.text("a"), .command)
+        await type("Till")
+
+        if let ios = setup.foundApps.first(where: { $0.file.hasPrefix("ios") }) { setup.use(ios, false) }
+        await wait("the suggestion for the web app") { setup.ready }
+        check("leaving out an app leaves out its platforms", setup.chosenPlatforms, is: [.web])
+        check("the name stays", setup.name, is: "Till")
+        setup.design(for: .macos, true)
+        await wait("the suggestion with a Mac") { setup.ready }
+        setup.first = .macos
+        await wait("the suggestion for a Mac first") { setup.ready }
+        check("the first platform sets the screen", setup.reply?.suggestion.setup.screen.width ?? 0, is: 1280)
+        check("nothing is written yet", !FileManager.default.fileExists(atPath: setup.folder))
+
+        sheet?.first("Button", "Create")?.press()
+        await wait("the project") { model.core?.root.lastPathComponent == "Till.screens" }
+        await wait("the sheet closing") { model.newProject == nil }
+        check("it opens on its first screen", model.screenID ?? "", is: "home")
+        check("the welcome screen is gone", !model.welcoming)
+        await checkSoon("nothing says it is still opening", !says("Opening “"))
+        await checkSoon("the canvas has the keyboard", NSApp.mainWindow?.firstResponder is CanvasNSView)
+        check("it links to the code", read("app/Till.screens/screens.json").contains("\"codeRoot\": \"..\""))
+        check("it has the app's tokens", read("app/Till.screens/tokens/theme.tokens.json").contains("brand"))
+
+        group("New project: where there is one")
+        await wait("New Screen… in the menu") { fillFileMenu(); return fileItem("New Screen…")?.isEnabled == true }
+        await press(.text("n"), .command)
+        await wait("New Screen in the new project") { model.creatingScreen && sheet != nil }
+        await press(.escape)
+        await wait("that sheet closing") { !model.creatingScreen && sheet == nil }
+        // The sheet takes a moment to go, and the keys go to it until then.
+        await wait("the project's window") { sheet == nil && NSApp.keyWindow?.title == "Till" }
+        await wait("New Project… in the menu") { fillFileMenu(); return fileItem("New Project…")?.isEnabled == true }
+        await press(.text("n"), [.command, .shift])
+        await wait("the sheet") { sheet?.first("Button", "Choose Folder…") != nil }
+        model.newProject?.look(in: repo)
+        await wait("what was found") { model.newProject?.ready == true }
+        await checkSoon("the project there can be opened instead", sheet?.first("Button", "Open Till.screens") != nil)
+        model.newProject?.name = "Till"
+        await checkSoon("a project is never replaced", says("This folder already has"))
+        check("so it can't be created", model.newProject?.ready, is: false)
+        if let sheet { checkBasics(sheet, in: "in the way") }
+        await screenshots("new-project-taken")
+        await largeText("new-project")
+        await press(.escape)
+        await wait("the sheet closing") { model.newProject == nil }
+    }
+}

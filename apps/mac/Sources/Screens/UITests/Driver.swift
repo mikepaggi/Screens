@@ -64,6 +64,7 @@ final class UITests {
             await repositorySheet()
             await syncWarning()
         }
+        if ["", "setup"].contains(only) { await projectSetup() }
         if ["", "slow"].contains(only) {
             await slowGit()
             await slowFiles()
@@ -166,7 +167,7 @@ final class UITests {
             case .space: (" ", 49, [])
             case .enter: ("\r", 36, [])
             case .escape: ("\u{1B}", 53, [])
-            case .text(let s): (s, ["r": 15, "n": 45][s] ?? 0, [])
+            case .text(let s): (s, ["r": 15, "t": 17, "n": 45][s] ?? 0, [])
             }
         }
     }
@@ -183,6 +184,14 @@ final class UITests {
             if case .tab = key, modifiers.contains(.shift) { characters = "\u{19}" }
             flags.formUnion(modifiers)
             for type in [NSEvent.EventType.keyDown, .keyUp] {
+                // Made by hand, Shift-Cmd-N is taken for Cmd-N, so macOS fills
+                // in what the keyboard would say.
+                if case .text = key, modifiers.isSuperset(of: [.command, .shift]),
+                   let typed = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: type == .keyDown) {
+                    typed.flags = CGEventFlags(rawValue: UInt64(modifiers.rawValue))
+                    if let event = NSEvent(cgEvent: typed) { NSApp.postEvent(event, atStart: false) }
+                    continue
+                }
                 let event = NSEvent.keyEvent(
                     with: type, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
                     windowNumber: NSApp.keyWindow?.windowNumber ?? 0, context: nil, characters: characters,
@@ -191,6 +200,14 @@ final class UITests {
             }
             await pause(70)
         }
+    }
+
+    /// SwiftUI fills a menu in when it is about to open, and its shortcuts do
+    /// nothing in this process before that.
+    func fillFileMenu() {
+        guard let menu = NSApp.mainMenu?.items.first(where: { $0.title == "File" })?.submenu else { return }
+        menu.delegate?.menuNeedsUpdate?(menu)
+        menu.update()
     }
 
     func type(_ text: String) async {

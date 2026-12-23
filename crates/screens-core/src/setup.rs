@@ -5,8 +5,8 @@
 //!    value. A person can change any of them.
 //! 3. [`create`] writes the project once they confirm.
 //!
-//! Only `create` writes anything. The front end picks the folders: nothing here
-//! assumes where a project goes or how far a scan reaches.
+//! Only `create` writes anything. The front end picks the folder to scan, and
+//! the project's too, or takes the default of [`suggest_in_default_folder`].
 
 mod create;
 mod detect;
@@ -17,7 +17,10 @@ mod suggest;
 pub use create::{Created, create, create_with, in_the_way};
 pub use detect::{FoundApp, FoundTokens, TokenKind};
 pub use scan::{Found, Limits, Skipped, scan, scan_with};
-pub use suggest::{Choices, Reason, Suggestion, suggest};
+pub use suggest::{
+    Choices, Reason, Suggestion, code_root, default_parent, folder_in, suggest,
+    suggest_in_default_folder,
+};
 
 use crate::diagnostic::Diagnostic;
 use serde::{Deserialize, Serialize};

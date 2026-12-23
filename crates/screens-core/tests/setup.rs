@@ -4,7 +4,8 @@ use screens_core::model::Severity;
 use screens_core::project::{ASSETS_DIR, DESIGN_DIRS, to_canonical_json};
 use screens_core::setup::{
     BreakpointWidth, Choices, Content, Found, FoundApp, Limits, Platform, Setup, SetupError, Size,
-    Suggestion, TokenKind, TokenSource, create, in_the_way, scan, scan_with, starter, suggest,
+    Suggestion, TokenKind, TokenSource, code_root, create, folder_in, in_the_way, scan, scan_with,
+    starter, suggest, suggest_in_default_folder,
 };
 use screens_core::validate::validate_project;
 use screens_core::{Diagnostic, Project, breakpoints::system_breakpoints};
@@ -864,4 +865,57 @@ fn the_starter_files_are_the_example_project() {
     let quoted = starter::files("A \"B\"").next().unwrap().1;
     let manifest: Value = serde_json::from_str(&quoted).unwrap();
     assert_eq!(manifest["name"], "A \"B\"");
+}
+
+#[test]
+fn a_project_goes_to_the_top_of_the_repository_by_default() {
+    let (_dir, root) = repo(&[(".git/HEAD", ""), ("apps/web/package.json", NEXT)]);
+    let app = root.join("apps/web");
+    let s = suggest_in_default_folder(&scan(&app).unwrap(), &Choices::default()).unwrap();
+    let name = &s.setup.name;
+    assert_eq!(s.setup.folder, root.join(format!("{name}.screens")));
+    assert_eq!(s.code_root.as_deref(), Some("../apps/web"));
+
+    // What is written leads back to the app.
+    let mut setup = s.setup.clone();
+    setup.code_root = s.code_root;
+    let made = create(&setup).unwrap();
+    let project = Project::open(&made.folder).unwrap();
+    let back = made.folder.join(project.manifest.code_root.unwrap());
+    assert!(back.join("package.json").is_file());
+}
+
+#[test]
+fn outside_a_repository_a_project_goes_in_the_scanned_folder() {
+    let (_dir, root) = repo(&[("package.json", NEXT)]);
+    let s = suggest_in_default_folder(&scan(&root).unwrap(), &Choices::default()).unwrap();
+    assert_eq!(s.setup.folder.parent(), Some(root.as_path()));
+    assert_eq!(s.code_root.as_deref(), Some(".."));
+}
+
+#[test]
+fn the_code_root_never_leads_out_of_the_repository() {
+    let (dir, root) = repo(&[(".git/HEAD", ""), ("app/package.json", NEXT)]);
+    let app = root.join("app");
+    let from = |folder: &Path| code_root(&app, folder);
+    assert_eq!(from(&dir.path().join("x.screens")), None);
+    assert_eq!(from(&app), None);
+    assert_eq!(from(&app.join("x.screens")).as_deref(), Some(".."));
+    assert_eq!(
+        from(&root.join("design/x.screens")).as_deref(),
+        Some("../../app")
+    );
+}
+
+#[test]
+fn a_folder_name_is_one_every_system_allows() {
+    let name = |name| {
+        let folder = folder_in(Path::new("in"), name);
+        assert_eq!(folder.parent(), Some(Path::new("in")));
+        folder.file_name().unwrap().to_str().unwrap().to_owned()
+    };
+    assert_eq!(name("Shop"), "Shop.screens");
+    assert_eq!(name(" a/b: c? "), "a-b- c-.screens");
+    assert_eq!(name("../x"), "-x.screens");
+    assert_eq!(name(" "), "Untitled.screens");
 }

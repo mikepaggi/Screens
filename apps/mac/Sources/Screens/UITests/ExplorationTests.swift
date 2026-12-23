@@ -47,12 +47,7 @@ extension UITests {
 
     private func exploreACopy() async {
         group("Explore a Copy: keyboard")
-        // SwiftUI fills a menu in when it is about to open, and its shortcuts
-        // do nothing in this process before that.
-        if let menu = NSApp.mainMenu?.items.first(where: { $0.title == "File" })?.submenu {
-            menu.delegate?.menuNeedsUpdate?(menu)
-            menu.update()
-        }
+        fillFileMenu()
         await press(.text("n"), [.command, .option])
         await wait("the copy") { model.screenID == "home-c" }
         check("⌥⌘N copies the open screen, for the same final screen", model.currentScreen.map(model.explorationTitle), is: "Exploration of Home")

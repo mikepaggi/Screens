@@ -38,7 +38,11 @@ struct ScreensApp: App {
                 Button("New Section…") { model.sectionSheet = .new(screen: model.screenOutsideSections) }
                     .keyboardShortcut("n", modifiers: [.command, .control])
                     .disabled(model.core == nil)
-                Button("Open Project…") { openPanel() }.keyboardShortcut("o")
+                Divider()
+                Button("New Project…") { model.newProject = NewProject() }
+                    .keyboardShortcut("n", modifiers: [.command, .shift])
+                    .disabled(model.newProject != nil)
+                Button("Open Project…") { model.openPanel() }.keyboardShortcut("o")
             }
             CommandGroup(replacing: .undoRedo) {
                 Button("Undo") { history(redo: false) { model.undo() } }.keyboardShortcut("z")
@@ -156,17 +160,8 @@ struct ScreensApp: App {
                   FileManager.default.fileExists(atPath: last + "/screens.json") {
             model.open(URL(fileURLWithPath: last))
         } else {
-            DispatchQueue.main.async { openPanel() }
+            model.welcome()
         }
-    }
-
-    private func openPanel() {
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = false
-        panel.message = "Choose a Screens project folder (it contains screens.json)"
-        panel.prompt = "Open"
-        if panel.runModal() == .OK, let url = panel.url { model.open(url) }
     }
 
     private func exportPanel() {

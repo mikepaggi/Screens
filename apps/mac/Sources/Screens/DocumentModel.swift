@@ -247,6 +247,10 @@ final class DocumentModel: ObservableObject {
     @Published var commentRequest: String?
     /// The layer whose name is being edited, from Rename in a menu.
     @Published var renaming: String?
+    /// The project being set up in the New Project sheet.
+    @Published var newProject: NewProject?
+    /// Whether there is no project to show, nor one on its way.
+    @Published var welcoming = false
     /// Shows the New Screen sheet.
     @Published var creatingScreen = false
     /// The layer the Create Component sheet is for.
@@ -467,8 +471,11 @@ final class DocumentModel: ObservableObject {
     /// been read. That can take long, and the window stays usable meanwhile.
     func open(_ url: URL) {
         stopOpening()
+        welcoming = false
         openingSlowly = Task {
             try await Task.sleep(for: .milliseconds(500))
+            // It may have been opened between the end of the wait and now.
+            try Task.checkCancellation()
             let name = url.deletingPathExtension().lastPathComponent
             openingName = name
             announce("Opening \(name)")
@@ -486,12 +493,17 @@ final class DocumentModel: ObservableObject {
                 if waited { announce("Opened \(project?.name ?? "the project")") }
             case .failure(let error):
                 report(error, "Couldn’t open the project")
+                welcome()
             }
         }
     }
 
+    /// Offers to make or open a project when there is none.
+    func welcome() { welcoming = core == nil }
+
     func cancelOpening() {
         stopOpening()
+        welcome()
         announce("Canceled")
     }
 

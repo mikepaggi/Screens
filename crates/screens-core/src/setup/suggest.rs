@@ -6,7 +6,7 @@ use super::{
     TokenSource, in_the_way,
 };
 use serde::{Deserialize, Serialize};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 /// What a person already decided, which the rest of a suggestion follows. The
 /// default leaves everything to the suggestion: one project for all apps found.
@@ -287,9 +287,54 @@ fn tokens_for<'a>(found: &'a Found, apps: &[&FoundApp]) -> Vec<&'a FoundTokens> 
     chosen
 }
 
-/// `..` for each folder between the project and the scanned folder around it.
-fn code_root(root: &Path, folder: &Path) -> Option<String> {
-    let depth = folder.strip_prefix(root).ok()?.components().count();
-    let up: PathBuf = std::iter::repeat_n("..", depth).collect();
-    (depth > 0).then(|| up.to_string_lossy().replace('\\', "/"))
+/// [`suggest`], with the project where it goes by default: see
+/// [`default_parent`].
+pub fn suggest_in_default_folder(
+    found: &Found,
+    choices: &Choices,
+) -> Result<Suggestion, SetupError> {
+    let parent = default_parent(&found.root);
+    // The name is part of the suggestion, and the folder follows the name.
+    let name = suggest(found, &parent, choices)?.setup.name;
+    suggest(found, &folder_in(&parent, &name), choices)
+}
+
+/// Where a new project's folder goes unless the person chooses another place:
+/// the top of the git repository around the scanned folder, or the scanned
+/// folder itself outside one. Only looks for `.git`; git is not run.
+pub fn default_parent(root: &Path) -> PathBuf {
+    let top = root.ancestors().find(|dir| dir.join(".git").exists());
+    top.unwrap_or(root).to_owned()
+}
+
+/// The folder of a project with this name in `parent`: `<name>.screens`,
+/// without the characters that some system doesn't allow in a file name.
+pub fn folder_in(parent: &Path, name: &str) -> PathBuf {
+    let safe: String = name
+        .chars()
+        .map(|c| match c {
+            '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '-',
+            c if c.is_control() => '-',
+            c => c,
+        })
+        .collect();
+    // A leading dot would hide the folder.
+    let safe = safe.trim().trim_start_matches('.');
+    parent.join(match safe.is_empty() {
+        true => "Untitled.screens".to_owned(),
+        false => format!("{safe}.screens"),
+    })
+}
+
+/// The way from the project to the scanned folder, such as `..` or
+/// `../apps/web`. None when it would lead out of the repository both should be
+/// in, since it would then be wrong on other computers.
+pub fn code_root(root: &Path, folder: &Path) -> Option<String> {
+    let inside = default_parent(root);
+    let folder: Vec<_> = folder.strip_prefix(&inside).ok()?.components().collect();
+    let root: Vec<_> = root.strip_prefix(&inside).ok()?.components().collect();
+    let shared = folder.iter().zip(&root).take_while(|(a, b)| a == b).count();
+    let up = std::iter::repeat_n(Component::ParentDir, folder.len() - shared);
+    let way: PathBuf = up.chain(root[shared..].iter().copied()).collect();
+    (!way.as_os_str().is_empty()).then(|| way.to_string_lossy().replace('\\', "/"))
 }
