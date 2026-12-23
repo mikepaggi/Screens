@@ -537,5 +537,6 @@ Serves the project to agents over the Model Context Protocol on stdio. See
 [mcp.md](mcp.md).
 
 ```sh
-claude mcp add screens -- screens mcp -C /path/to/project.screens
+claude mcp add screens -- screens mcp -C /path/to/project.screens  # Claude Code
+codex mcp add screens -- screens mcp -C /path/to/project.screens   # Codex
 ```

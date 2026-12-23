@@ -193,8 +193,9 @@ but those intervals overlap too, and Claude Code already gets it minified.
 ## Still unknown
 
 - Agent accuracy on our files, above.
-- What other clients (Cursor, Codex, ChatGPT) pass to the model. We checked only
-  Claude Code, and its behavior has changed between versions.
+- What other clients (Cursor, ChatGPT) pass to the model. We checked only Claude
+  Code and Codex CLI 0.180.0, which both passed on `structuredContent`. Claude
+  Code's behavior has changed between versions.
 - Which `inspect` and `tokens` fields agents really use.
 - Real projects. The bench screens repeat one card, so their text and structure
   vary less than real designs.
