@@ -28,7 +28,8 @@ void screens_string_free(char *s);
 
 // Runs a command that can take long on the project folder at path: one that
 // uses the network ("git_push", "git_fetch" or a "pr_" one), or another "git_"
-// one that docs/ffi.md lists. Before one that changes files or commits them,
+// one that docs/ffi.md lists, or a "setup_" one, which makes a new project for
+// the app in the folder at path. Before one that changes files or commits them,
 // send "hold_files" to an open handle. Takes no handle itself, so it may
 // run on any thread while one is in use. Free the reply.
 char *screens_remote_call(const char *path, const char *request_json);

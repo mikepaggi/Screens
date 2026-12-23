@@ -91,9 +91,9 @@ screen JSON ──resolve──► ResolvedScreen ──display_list──► Di
 
 #### Project setup
 
-`setup` has three steps, for a front end to run in order. The app, CLI and MCP
-server don't call it yet; `screens init` shares only its starter files
-(`setup::starter`).
+`setup` has three steps, for a front end to run in order. The Mac app runs them
+through the [`setup_` commands](ffi.md#project-setup). The CLI and MCP server
+don't yet; `screens init` shares only its starter files (`setup::starter`).
 
 1. `scan(root)` reads a folder and returns `Found`: apps with their platforms,
    token files, and Screens projects already there, each with the file it came
@@ -105,9 +105,14 @@ server don't call it yet; `screens init` shares only its starter files
 3. `create(setup)` writes the project the person confirmed, with any value
    changed.
 
-The front end always gives both folders. Detected platforms are returned but not
-saved, since the format has no field for them, and `codeRoot` is offered next to
-the setup rather than in it.
+The front end gives the folder to scan, and nothing outside it is read. The
+project's folder is the front end's choice too, or
+`suggest_in_default_folder` puts `<name>.screens` at the top of the git
+repository around the scanned folder, or in that folder outside one. Detected
+platforms are returned but not saved, since the format has no field for them.
+`codeRoot` is offered next to the setup rather than in it, and never leads out of
+the repository. The Mac app uses it when it found an app, unless the person
+turns it off.
 
 - **Scanning** writes nothing and runs nothing, not even `git`, whose config in
   an untrusted repo can name programs to run. The `ignore` crate reads
@@ -182,6 +187,7 @@ Rust library as a static library through a system-library target
 | --- | --- |
 | `Core.swift` | Wraps the C interface: opens the project, sends commands, decodes replies |
 | `DocumentModel.swift` | App state: the open screen, selection, breakpoint, tools. Opens projects in the background. Polls `reload_if_changed` every half second to show outside edits, and has changed files read in the background |
+| `NewProject.swift` | The welcome screen, and the New Project sheet: what the core found in a folder, the setup it suggests, and what the person changed |
 | `CanvasView.swift` | The canvas: a `CAMetalLayer` drawn by `screens_render_metal`, plus pointer, keyboard and VoiceOver handling |
 | `SpacingHandles.swift` | Changing the selected auto layout frame's gap and padding on the canvas: handles that snap to tokens (and rest between them when raw values are allowed), the Layer menu's Spacing items, and sliders for VoiceOver |
 | `PathEditing.swift` | Vector paths in the app: which path and points are being edited, the pen's draft, combining shapes, SVG files, and the Layer menu's Points items |

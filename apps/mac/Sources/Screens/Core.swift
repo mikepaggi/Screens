@@ -117,7 +117,9 @@ final class Core {
                     (r["message"] as? String).map { inModes($0, r["modes"] as? [String: String]) }
                 })
             }
-            throw CoreError.message(obj["error"] as? String ?? "Unknown error")
+            let message = obj["error"] as? String ?? "Unknown error"
+            if let field = obj["field"] as? String { throw CoreError.field(field, message) }
+            throw CoreError.message(message)
         }
         return data
     }
@@ -152,10 +154,12 @@ enum CoreError: LocalizedError {
     case message(String)
     /// An edit that would break the design system or accessibility rules.
     case rejected([String])
+    /// A value of a new project's setup that can't be used, by its field.
+    case field(String, String)
 
     var errorDescription: String? {
         switch self {
-        case .message(let m): return m
+        case .message(let m), .field(_, let m): return m
         case .rejected(let reasons):
             return reasons.map { $0.prefix(1).uppercased() + $0.dropFirst() + "." }.joined(separator: "\n\n")
         }

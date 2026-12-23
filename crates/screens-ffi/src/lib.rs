@@ -85,7 +85,8 @@ pub unsafe extern "C" fn screens_call(
 
 /// Runs one JSON command that can take long on the project folder at `path`,
 /// and returns the JSON reply: one that uses the network (`git_push`,
-/// `git_fetch` or a `pr_` one), or another `git_` one that waits for the disk.
+/// `git_fetch` or a `pr_` one), another `git_` one that waits for the disk, or a
+/// `setup_` one, for which `path` is the folder to look for an app in.
 /// It takes no handle, so it may run on any thread while a handle is in use.
 ///
 /// # Safety
@@ -274,6 +275,69 @@ mod tests {
         let h = unsafe { screens_open(path.as_ptr(), std::ptr::null_mut()) };
         assert!(!h.is_null());
         h
+    }
+
+    #[test]
+    fn a_project_is_set_up_without_a_handle() {
+        use serde_json::json;
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join(".git")).unwrap();
+        let app = dir.path().join("web");
+        std::fs::create_dir(&app).unwrap();
+        std::fs::write(
+            app.join("package.json"),
+            r#"{ "name": "shop", "dependencies": { "next": "16" } }"#,
+        )
+        .unwrap();
+        let path = CString::new(app.to_str().unwrap()).unwrap();
+        let call = |request: serde_json::Value| -> serde_json::Value {
+            let request = CString::new(request.to_string()).unwrap();
+            unsafe {
+                let out = screens_remote_call(path.as_ptr(), request.as_ptr());
+                let reply = serde_json::from_str(CStr::from_ptr(out).to_str().unwrap()).unwrap();
+                screens_string_free(out);
+                reply
+            }
+        };
+
+        let reply = call(json!({ "cmd": "setup_suggest" }));
+        assert_eq!(reply["ok"], true, "{reply}");
+        assert_eq!(reply["found"]["apps"][0]["file"], "package.json");
+        let mut setup = reply["suggestion"]["setup"].clone();
+        assert_eq!(setup["platforms"], json!(["web"]));
+
+        // Another name and place.
+        let design = dir.path().join("design");
+        let place = call(json!({ "cmd": "setup_place", "name": "My shop", "parent": design }));
+        assert_eq!(place["inTheWay"], json!([]));
+        assert_eq!(place["codeRoot"], "../../web");
+        assert!(!design.exists(), "only create writes");
+        setup["name"] = json!("My shop");
+        setup["folder"] = place["folder"].clone();
+        setup["codeRoot"] = place["codeRoot"].clone();
+
+        let made = call(json!({ "cmd": "setup_create", "setup": setup }));
+        assert_eq!(made["ok"], true, "{made}");
+        let folder = design.join("My shop.screens");
+        assert_eq!(made["screen"], "home");
+        unsafe { screens_close(open(&folder)) };
+
+        // Never twice in the same place, and errors name their field.
+        let again = call(json!({ "cmd": "setup_create", "setup": setup }));
+        assert_eq!(
+            (&again["ok"], &again["field"]),
+            (&json!(false), &json!("folder"))
+        );
+        let place = call(json!({ "cmd": "setup_place", "name": "My shop", "parent": design }));
+        assert!(
+            place["inTheWay"]
+                .as_array()
+                .unwrap()
+                .contains(&json!("screens.json"))
+        );
+        setup["name"] = json!(" ");
+        let unnamed = call(json!({ "cmd": "setup_create", "setup": setup }));
+        assert_eq!(unnamed["field"], "name");
     }
 
     #[test]

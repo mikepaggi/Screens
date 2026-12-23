@@ -60,7 +60,7 @@ struct ContentView: View {
         }
     }
 
-    var body: some View {
+    private var project: some View {
         NavigationSplitView {
             Sidebar(model: model, outside: model.outside)
                 .navigationSplitViewColumnWidth(min: TextSize.panel(200, growth: 0.4), ideal: TextSize.panel(240), max: TextSize.panel(360, growth: 1))
@@ -148,6 +148,13 @@ struct ContentView: View {
                 .help(showInspector ? "Hide Inspector" : "Show Inspector")
             }
         }
+    }
+
+    var body: some View {
+        Group {
+            if model.welcoming { WelcomeView(model: model) } else { project }
+        }
+        .sheet(item: $model.newProject) { NewProjectSheet(model: model, setup: $0) }
         // Back to the popover after a look, to commit or look at the next one.
         .sheet(item: $model.comparing, onDismiss: { model.showingGit = true }) { target in
             CompareSheet(model: model, path: target.path)

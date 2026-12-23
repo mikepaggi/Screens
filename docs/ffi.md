@@ -97,6 +97,8 @@ commands are in
 | `git_create_branch` | git | Make `branch` from the current commit and switch to it, with any uncommitted changes |
 | `git_fetch`, `git_push` | git | Get the current branch's new commits without changing files, or send its commits (and make the branch on the remote the first time; never forced). These use the network, so they go through `screens_remote_call`, which takes no session and runs on any thread |
 | `git_pull` | git | Bring in what `git_fetch` got, keeping uncommitted changes: merges, or rebases where git is set up to. Changes git calls a conflict are merged by layer, token and field where they go together. It either works completely or changes nothing. When a person has to choose, the reply has `conflicts`: `upstream`, the `mine` and `theirs` commits, and `files` with their `clashes` (each `key`, `kind`, `title`, what `mine` and `theirs` did, and the `fields` that differ). Send the choices as `resolve`: `{"mine", "theirs", "choices": {path: {key: "mine" or "theirs"}}}`. Not an undo step, like `git_switch` |
+| `setup_suggest`, `setup_place` | | Look for an app in a folder and suggest a new project for it; see [Project setup](#project-setup) |
+| `setup_create` | yes | Write the new project |
 | `pr_list` | | The `open` pull requests on GitHub (each `number`, `title`, `body`, `url`, `author`, `mine`, `branch`, `base`, `current`, `fork`, `draft`, `decision`, `checks`, `conflicts`, `head`), the `defaultBranch`, the merge `methods` the repo allows, and whether the person `canMerge`. When they can't be read, `unavailable` says why (`noGh`, `signedOut`, `notGithub` or `noRemote`) and `web` is a page to open instead |
 | `pr_fetch` | | One pull request (`number`) read again as `pull`, with its commits downloaded: `before` (where its branch left the base) and `after`. Changes no files or branches |
 | `pr_create` | git | Push the current branch and open a pull request with `title`, `body`, `base` and `draft`; replies with its `url` |
@@ -118,6 +120,25 @@ The same commands, except `tokens`, `git_compare` and `git_render`, take an
 optional `locale`, such as `de`, to show another language. `project` lists the
 project's as `locales`, and the design's own as `sourceLocale`. `export` also takes `allLocales`.
 `screens_render_metal` takes it too.
+
+### Project setup
+
+These make a project, so there is none to open yet. They go through
+`screens_remote_call`, whose `path` is the folder to look for an app in.
+
+- `setup_suggest` scans that folder and replies with what was `found` (`apps`,
+  `tokens`, `projects`, `skipped`, `truncated`) and a `suggestion`: the `setup`,
+  the `reasons` for its values, what is `inTheWay` in its folder, and the
+  `codeRoot` it could have. `choices` narrows it to some `apps`, by their `file`,
+  or to `platforms`, the one to design first in front. It scans again each time.
+- `setup_place` gives the `folder` for a `name`, in `parent` or the default
+  place, with its `inTheWay` and `codeRoot`. It doesn't scan.
+- `setup_create` writes `setup`, a suggested one with any value changed, and
+  replies with the `folder`, the `screen` to open first, what an import
+  `skipped`, and `diagnostics`. It writes the whole project or nothing, and never
+  over a project that is there.
+
+An error that one value causes has its `field`, as in the setup's JSON.
 
 ### Areas
 

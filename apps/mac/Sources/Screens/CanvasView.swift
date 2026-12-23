@@ -1180,6 +1180,16 @@ final class CanvasNSView: NSView {
         return super.becomeFirstResponder()
     }
 
+    /// A window gives the keyboard to the canvas when it opens, but not when a
+    /// project takes the place of the welcome screen.
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let window, window.firstResponder === window else { return }
+            window.makeFirstResponder(self)
+        }
+    }
+
     override func resignFirstResponder() -> Bool {
         releaseSpace()
         onKeyboardFocus?(false)
