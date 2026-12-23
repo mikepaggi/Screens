@@ -29,6 +29,7 @@ my-app.screens/
   components/*.json       one component per file, named <id>.json
   screens/*.json          one screen per file, named <id>.json
   explorations/*.json     screens being explored, named <id>.json (optional)
+  sections/*.json         groups of screens on the canvas, with notes, named <id>.json (optional)
   templates/*.json        screen documents new screens start from, named <id>.json
   strings/*.arb           strings layers refer to, one file per language, named <language>.arb (optional)
   assets/                 images and fonts, referenced by relative path
@@ -36,7 +37,8 @@ my-app.screens/
 
 JSON Schemas: [`schema/manifest.schema.json`](schema/manifest.schema.json),
 [`schema/screen.schema.json`](schema/screen.schema.json),
-[`schema/component.schema.json`](schema/component.schema.json)
+[`schema/component.schema.json`](schema/component.schema.json),
+[`schema/section.schema.json`](schema/section.schema.json)
 (regenerate with `screens schema <kind>`).
 
 ### Fonts
@@ -412,9 +414,54 @@ Explorations are checked like screens, with two exceptions:
 **Promoting** an exploration makes it production. It must first pass every
 production rule. By default it replaces the screen it `explores`, which keeps its
 `id`, `name`, `description` and `code`, and its comments followed by the
-exploration's. It can also become a screen of its own, with the id it has. Either
+exploration's. It can also become a screen of its own, with the id it has. It
+stays in its [section](#sections-sectionsidjson). Either
 way its file leaves `explorations/`, and `explores` and `exploresVersion` are
 removed.
+
+Versions of Screens from before this folder ignore it.
+
+## Sections: `sections/<id>.json`
+
+A section is a named group of screens on the canvas, such as the steps of a flow,
+with notes about them. It never changes how its screens look or which rules they
+follow, so production screens and explorations can share one.
+
+```json
+{
+  "format": "screens/0",
+  "id": "onboarding",
+  "name": "Onboarding flow",
+  "screens": ["sign-up", "verify", "welcome"],
+  "columns": 3,
+  "notes": {
+    "goal": { "text": "Three steps at most", "after": "welcome" }
+  }
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `name` | What people call it |
+| `screens` | Ids of the screens in it. Their order here means nothing, so files have them sorted |
+| `columns` | How many screens to show in a row, 1 or more. Left out, the design tool decides |
+| `notes` | Notes by id, each with its `text` and the screen in the section it comes `after`. Without `after`, it comes before the first screen |
+
+**Order** comes only from `screens` in `screens.json`. A section stands where its
+first production screen does, and moving it moves its production screens there
+together. In a section, an exploration follows the screen it `explores` if that
+is there too. Other explorations come last, by file name, and so do sections with
+no production screen, by id. There are no positions to store: a design tool places
+screens in order, `columns` to a row.
+
+**A screen is in one section at most.** When two people each put it in a different
+one, the first section by id keeps it. That is the warning `section-screen`, which
+is also given for an id that is not a screen. A note after a screen that is not in
+the section comes first, with the warning `section-note`.
+
+When a screen leaves a section, notes after it go after the screen before it. When
+an exploration replaces a screen in no section, that screen takes its place in the
+exploration's section. A screen that has a section stays in it.
 
 Versions of Screens from before this folder ignore it.
 
@@ -897,7 +944,9 @@ Other codes: `layout`, `parse`, `format-version`, `file-name`, `duplicate-id`, `
 `variant`, `component`, `component-depth`, `code-binding`, `code-source`,
 `comment-node`, `explores` (in an exploration, a warning: it names a screen that
 is not in production; in a production screen, an error), `screen-order` (a
-warning: `screens` lists an id that is not a production screen, or lists one twice).
+warning: `screens` lists an id that is not a production screen, or lists one twice), and the
+warnings `section-screen` and `section-note` (see
+[Sections](#sections-sectionsidjson)).
 
 ### Text that does not fit
 

@@ -430,19 +430,21 @@ impl<'a> Review<'a> {
 
     /// The screens that could look different, in the order of `screens`.
     fn candidates(&self) -> impl Iterator<Item = &Pair> {
-        // With only screen files changed, the rest can't look different.
-        let shared = self
-            .changes
-            .iter()
-            .any(|c| !matches!(c.kind, FileKind::Screen | FileKind::Template))
-            || [self.before.project(), Some(self.after)]
-                .into_iter()
-                .flatten()
-                // Git is asked about the project folder only.
-                .any(|p| {
-                    let files = p.manifest.tokens.iter().chain(&p.modes.sources);
-                    files.into_iter().any(|t| t.contains(".."))
-                });
+        // With only screen files changed, the rest can't look different. A
+        // section only groups them.
+        let shared = self.changes.iter().any(|c| {
+            !matches!(
+                c.kind,
+                FileKind::Screen | FileKind::Template | FileKind::Section
+            )
+        }) || [self.before.project(), Some(self.after)]
+            .into_iter()
+            .flatten()
+            // Git is asked about the project folder only.
+            .any(|p| {
+                let files = p.manifest.tokens.iter().chain(&p.modes.sources);
+                files.into_iter().any(|t| t.contains(".."))
+            });
         self.pairs
             .iter()
             .filter(move |p| shared || self.own_file_changed(p))
@@ -878,7 +880,7 @@ fn document<'p>(
 }
 
 fn version(drawn: &Drawn, project: Option<&Project>) -> Option<Version> {
-    // Screens and templates can't affect another screen.
+    // Screens, templates and sections can't affect another screen.
     let unreadable = project
         .map(|p| p.load_diagnostics.iter())
         .into_iter()
@@ -886,7 +888,9 @@ fn version(drawn: &Drawn, project: Option<&Project>) -> Option<Version> {
         .filter(|d| d.severity == Severity::Error)
         .filter(|d| matches!(d.code.as_str(), "parse" | "token-file" | "resolver"))
         .filter_map(|d| d.file.clone())
-        .filter(|f| Area::of(f).is_none() && !f.starts_with("templates/"))
+        .filter(|f| {
+            Area::of(f).is_none() && !f.starts_with("templates/") && !f.starts_with("sections/")
+        })
         .collect();
     match drawn {
         Drawn::Absent => None,

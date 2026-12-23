@@ -11,6 +11,7 @@ use screens_core::model::{Modes, Severity};
 use screens_core::part::Part;
 use screens_core::project::{MANIFEST_FILE, to_canonical_json};
 use screens_core::resolve::resolve_screen_locale;
+use screens_core::sections::SectionInfo;
 use screens_core::strings::canonical;
 use screens_core::usages::component_usages;
 use screens_core::validate::{validate_project_with, validate_screen_with};
@@ -181,7 +182,7 @@ enum Command {
         #[command(subcommand)]
         command: StringsCommand,
     },
-    /// List screens, explorations and components.
+    /// List screens, explorations, sections and components.
     List,
     /// Copy a screen into explorations/, to try an idea without changing the
     /// production screen. Raw values are warnings there.
@@ -205,6 +206,11 @@ enum Command {
         /// Only list what to fix first, and fail if there is any.
         #[arg(long)]
         check: bool,
+    },
+    /// Group screens in sections, with notes about them. `list` shows them.
+    Sections {
+        #[command(subcommand)]
+        command: SectionsCommand,
     },
     /// List every place that uses a component: screens, other components and
     /// templates, with the layers that place it.
@@ -371,6 +377,66 @@ enum SvgCommand {
 }
 
 #[derive(Subcommand)]
+enum SectionsCommand {
+    /// Make a section, with screens that leave any section they were in.
+    New {
+        /// What people call it, such as "Onboarding flow".
+        name: String,
+        screens: Vec<String>,
+        /// Defaults to one made from the name, such as `onboarding-flow`.
+        #[arg(long)]
+        id: Option<String>,
+        /// Screens in a row on the canvas.
+        #[arg(long)]
+        columns: Option<u32>,
+    },
+    /// Rename a section, or change its screens or how many are in a row.
+    Set {
+        section: String,
+        #[arg(long)]
+        name: Option<String>,
+        /// Screen to put in it, out of any other section; repeat for more.
+        #[arg(long, value_name = "SCREEN")]
+        add: Vec<String>,
+        /// Screen to take out of it, which stays in the project; repeat for more.
+        #[arg(long, value_name = "SCREEN")]
+        remove: Vec<String>,
+        /// Screens in a row on the canvas.
+        #[arg(long)]
+        columns: Option<u32>,
+        /// Leave the screens in a row to the app.
+        #[arg(long, conflicts_with = "columns")]
+        auto_columns: bool,
+    },
+    /// Add a note to a section, or change one.
+    Note {
+        section: String,
+        /// Id of the note, such as `goal`.
+        note: String,
+        /// Can be left out to only move a note.
+        #[arg(required_unless_present_any = ["remove", "after", "first"])]
+        text: Option<String>,
+        /// The screen in the section that the note follows.
+        #[arg(long, value_name = "SCREEN")]
+        after: Option<String>,
+        /// Put the note before the first screen, where a new one goes too.
+        #[arg(long, conflicts_with = "after")]
+        first: bool,
+        /// Delete the note.
+        #[arg(long, conflicts_with_all = ["text", "after", "first"])]
+        remove: bool,
+    },
+    /// Move a section, by moving its screens together in the screen order.
+    Move {
+        section: String,
+        /// Where its first screen goes among the other screens; 0 is first.
+        index: usize,
+    },
+    /// Delete a section and its notes. Its screens stay.
+    Remove { section: String },
+}
+
+#[derive(Subcommand)]
 enum StringsCommand {
     /// List every string, with its translation in one language.
     List {
@@ -445,6 +511,7 @@ enum Kind {
     Manifest,
     Screen,
     Component,
+    Section,
 }
 
 fn main() -> ExitCode {
@@ -497,6 +564,91 @@ fn edit(cli: &Cli, request: serde_json::Value) -> Result<ExitCode> {
     report(cli, &diags);
     // The edit is saved, whatever was already wrong on the screen.
     Ok(ExitCode::SUCCESS)
+}
+
+fn sections(cli: &Cli, command: &SectionsCommand) -> Result<ExitCode> {
+    use serde_json::{Value, json};
+    let request = match command {
+        SectionsCommand::New {
+            name,
+            screens,
+            id,
+            columns,
+        } => {
+            json!({ "cmd": "new_section", "name": name, "screens": screens, "id": id, "columns": columns })
+        }
+        SectionsCommand::Set {
+            section,
+            name,
+            add,
+            remove,
+            columns,
+            auto_columns,
+        } => {
+            let mut request = json!({ "cmd": "set_section", "section": section, "name": name, "add": add, "remove": remove });
+            if columns.is_some() || *auto_columns {
+                request["columns"] = json!(columns);
+            }
+            request
+        }
+        SectionsCommand::Note {
+            section,
+            note,
+            text,
+            after,
+            first,
+            remove,
+        } => {
+            let mut change = json!({ "text": text });
+            if after.is_some() || *first {
+                change["after"] = json!(after);
+            }
+            let change = if *remove { Value::Null } else { change };
+            json!({ "cmd": "set_section", "section": section, "notes": { note: change } })
+        }
+        SectionsCommand::Move { section, index } => {
+            json!({ "cmd": "reorder_section", "section": section, "index": index })
+        }
+        SectionsCommand::Remove { section } => {
+            json!({ "cmd": "remove_section", "section": section })
+        }
+    };
+    let mut session = screens_ffi::Session::open(&cli.project).map_err(anyhow::Error::msg)?;
+    let mut reply = session.handle(&request);
+    if reply["ok"] != true {
+        bail!("{}", reply["error"].as_str().unwrap_or("failed"));
+    }
+    if cli.json {
+        if let Some(reply) = reply.as_object_mut() {
+            reply.remove("ok");
+        }
+        print_json(&reply);
+        return Ok(ExitCode::SUCCESS);
+    }
+    let id = reply["section"]["id"].as_str().unwrap_or_default();
+    match session.project.section(id) {
+        Some(section) => print_section(&section),
+        None => println!("Removed {}", reply["removed"].as_str().unwrap_or_default()),
+    }
+    for d in reply["diagnostics"].as_array().into_iter().flatten() {
+        println!("{}", serde_json::from_value::<Diagnostic>(d.clone())?);
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+/// A section with its screens, and its notes where they are read.
+fn print_section(section: &SectionInfo) {
+    println!("  {:<20} {}  ({})", section.id, section.name, section.file);
+    let notes = |after: Option<&String>| {
+        for note in section.notes.iter().filter(|n| n.after.as_ref() == after) {
+            println!("    {}: \"{}\"", note.id, note.text);
+        }
+    };
+    notes(None);
+    for screen in &section.screens {
+        println!("    {screen}");
+        notes(Some(screen));
+    }
 }
 
 fn strings(cli: &Cli, command: &StringsCommand) -> Result<ExitCode> {
@@ -1263,6 +1415,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 .into_iter()
                 .map(|s| serde_json::json!({ "id": s.doc.id, "name": s.doc.name, "file": s.path, "explores": s.doc.explores }))
                 .collect();
+            let sections = project.ordered_sections();
             let components: Vec<_> = project
                 .components
                 .values()
@@ -1270,7 +1423,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 .collect();
             if cli.json {
                 print_json(
-                    &serde_json::json!({ "name": project.manifest.name, "screens": screens, "explorations": explorations, "components": components }),
+                    &serde_json::json!({ "name": project.manifest.name, "screens": screens, "explorations": explorations, "sections": sections, "components": components }),
                 );
             } else {
                 println!("{}", project.manifest.name);
@@ -1288,6 +1441,10 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                     };
                     println!("  {:<20} {}  ({}), {of}", s.doc.id, s.doc.name, s.path);
                 }
+                if !sections.is_empty() {
+                    println!("Sections:");
+                }
+                sections.iter().for_each(print_section);
                 println!("Components:");
                 for c in project.components.values() {
                     let code: Vec<String> = c
@@ -1306,6 +1463,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             }
             Ok(ExitCode::SUCCESS)
         }
+        Command::Sections { command } => sections(cli, command),
         Command::Usages { component } => {
             let uses = component_usages(&open(cli)?, component)?;
             if cli.json {
@@ -1439,6 +1597,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 Kind::Manifest => SchemaKind::Manifest,
                 Kind::Screen => SchemaKind::Screen,
                 Kind::Component => SchemaKind::Component,
+                Kind::Section => SchemaKind::Section,
             };
             // The files in `spec/schema/` are written from this.
             print_indented_json(&json_schema(kind));
@@ -1462,6 +1621,9 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             }
             for c in project.components.values() {
                 fmt_file(&c.path, to_canonical_json(&c.doc))?;
+            }
+            for s in project.sections.values() {
+                fmt_file(&s.path, to_canonical_json(&s.doc))?;
             }
             for f in project.strings.files.values() {
                 let text = std::fs::read_to_string(project.root.join(&f.path))?;

@@ -7,7 +7,7 @@ import SwiftUI
 struct GitStatus: Decodable, Equatable {
     struct Change: Decodable, Identifiable, Hashable {
         enum State: String, Decodable { case modified, added, deleted, renamed, conflicted }
-        enum Kind: String, Decodable { case project, screen, component, tokens, template, strings, other }
+        enum Kind: String, Decodable { case project, screen, component, tokens, template, strings, section, other }
         let path: String
         let oldPath: String?
         let state: State
@@ -35,6 +35,7 @@ struct GitStatus: Decodable, Equatable {
             case .tokens: "Tokens \(name)"
             case .template: "Template \(name)"
             case .strings: "Strings \(name)"
+            case .section: "Section \(name)"
             case .other: (path as NSString).lastPathComponent
             }
         }

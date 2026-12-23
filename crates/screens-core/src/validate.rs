@@ -43,6 +43,7 @@ fn check_project(
 ) -> Vec<Diagnostic> {
     let mut diags = project.load_diagnostics.clone();
     diags.extend(validate_manifest(project));
+    diags.extend(validate_sections(project));
     diags.extend(modes::check(project));
     diags.extend(check_scopes(project));
     diags.extend(project.strings.check());
@@ -91,6 +92,43 @@ pub fn validate_manifest(project: &Project) -> Vec<Diagnostic> {
         diags.push(
             Diagnostic::warning("screen-order", message).in_file(crate::project::MANIFEST_FILE),
         );
+    }
+    diags
+}
+
+/// Checks the files in `sections/`. What two people did can leave a screen in
+/// two sections, or a note after one that is gone, so those are warnings.
+pub fn validate_sections(project: &Project) -> Vec<Diagnostic> {
+    let mut diags = Vec::new();
+    for (id, loaded) in &project.sections {
+        let section = &loaded.doc;
+        if section.columns == Some(0) {
+            let message = "`columns` must be at least 1";
+            diags.push(Diagnostic::error("bad-value", message).in_file(&loaded.path));
+        }
+        for screen in &section.screens {
+            let message = if !project.screens.contains_key(screen) {
+                format!("`screens` lists `{screen}`, which is not a screen")
+            } else if let Some(first) = project.section_of(screen).filter(|s| s.doc.id != *id) {
+                format!(
+                    "`{screen}` is also in the section `{}`, which keeps it",
+                    first.doc.id
+                )
+            } else {
+                continue;
+            };
+            diags.push(Diagnostic::warning("section-screen", message).in_file(&loaded.path));
+        }
+        for (note, SectionNote { after, .. }) in &section.notes {
+            if let Some(after) = after
+                && !section.screens.contains(after)
+            {
+                let message = format!(
+                    "note `{note}` is after `{after}`, which is not in this section, so it comes first"
+                );
+                diags.push(Diagnostic::warning("section-note", message).in_file(&loaded.path));
+            }
+        }
     }
     diags
 }

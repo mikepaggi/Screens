@@ -22,7 +22,7 @@ use screens_core::svg;
 use screens_core::usages::{At, component_usages, preview_component, preview_use};
 use screens_core::validate::{
     check_promotion, check_text_fit, validate_project_in_source, validate_project_with,
-    validate_screen_in_source, validate_screen_with,
+    validate_screen_in_source, validate_screen_with, validate_sections,
 };
 use screens_render::export::{ExportOptions, export};
 use screens_render::{RenderOptions, Renderer, SkiaRasterRenderer};
@@ -167,6 +167,14 @@ fn remote_reply(repo: &Repo, request: &Json) -> Result<Json, GitError> {
     }
 }
 
+/// What an edit can add errors to, so what is checked before and after it.
+#[derive(Clone, Copy)]
+enum Reach<'a> {
+    Screen(&'a str),
+    Sections,
+    Project,
+}
+
 /// The errors on one screen of `project`, which writes may not add.
 fn errors_in(project: &Project, screen: &str, fonts: &SkiaRasterRenderer) -> Vec<Diagnostic> {
     if !project.screens.contains_key(screen) {
@@ -184,6 +192,11 @@ fn by_id<T: serde::de::DeserializeOwned + Default>(req: &Json, field: &str) -> R
         Some(v) => serde_json::from_value(v.clone()).map_err(|e| format!("`{field}`: {e}")),
         None => Ok(T::default()),
     }
+}
+
+/// What a request says to change in a section.
+fn section_change(req: &Json) -> Result<edit::SectionChange, String> {
+    serde_json::from_value(req.clone()).map_err(|e| format!("invalid section: {e}"))
 }
 
 /// A stored node by id, with its parent's id (`None` at the top level).
@@ -583,7 +596,7 @@ impl Session {
                     .join(format!("{screen}.json"))
             });
         let paths = std::iter::once(path).chain(other.iter().cloned()).collect();
-        self.guarded_paths(Some(screen), paths, force, edit)?;
+        self.guarded_paths(Reach::Screen(screen), paths, force, edit)?;
         let check = if self.every_language {
             validate_screen_with
         } else {
@@ -595,28 +608,53 @@ impl Session {
         Ok(reply)
     }
 
-    /// The errors an edit may not add to: a screen's, or the whole project's
-    /// for one that can reach every screen.
-    fn errors_for(&self, screen: Option<&str>) -> Vec<Diagnostic> {
-        match screen {
-            Some(screen) => self.errors_on(screen),
-            None => validate_project_in_source(&self.project, &self.fonts)
-                .into_iter()
-                .filter(|d| d.severity == Severity::Error)
-                .collect(),
-        }
+    /// The errors an edit may not add to.
+    fn errors_for(&self, reach: Reach) -> Vec<Diagnostic> {
+        let mut found = match reach {
+            Reach::Screen(screen) => return self.errors_on(screen),
+            Reach::Sections => validate_sections(&self.project),
+            Reach::Project => validate_project_in_source(&self.project, &self.fonts),
+        };
+        found.retain(|d| d.severity == Severity::Error);
+        found
+    }
+
+    /// Runs an edit to the sections, which can write any of their files, `new`
+    /// and `screens.json`, as one undo step.
+    fn guarded_sections(
+        &mut self,
+        new: Option<PathBuf>,
+        edit: impl FnOnce(&mut Project) -> Result<(), String>,
+    ) -> Result<(), String> {
+        let mut paths = self.section_files();
+        paths.extend(new);
+        paths.push(self.project.root.join(screens_core::project::MANIFEST_FILE));
+        self.guarded_paths(Reach::Sections, paths, false, edit)
+    }
+
+    fn section_files(&self) -> Vec<PathBuf> {
+        let sections = self.project.sections.values();
+        sections.map(|s| self.project.root.join(&s.path)).collect()
+    }
+
+    /// One section as it is shown, with what is wrong in its file.
+    fn section_reply(&self, id: &str) -> Json {
+        let section = self.project.section(id);
+        let mut diagnostics = validate_sections(&self.project);
+        diagnostics.retain(|d| d.file.as_ref() == section.as_ref().map(|s| &s.file));
+        json!({ "section": section, "diagnostics": diagnostics })
     }
 
     /// Runs an edit that writes some of `paths`, as one undo step, unless it
-    /// adds errors to `screen` or, for `None`, anywhere.
+    /// adds errors to what it can `reach`.
     fn guarded_paths(
         &mut self,
-        screen: Option<&str>,
+        reach: Reach,
         paths: Vec<PathBuf>,
         force: bool,
         edit: impl FnOnce(&mut Project) -> Result<(), String>,
     ) -> Result<(), String> {
-        let before = self.errors_for(screen);
+        let before = self.errors_for(reach);
         let snapshots: Vec<Option<Vec<u8>>> = paths.iter().map(|p| std::fs::read(p).ok()).collect();
         if let Err(e) = edit(&mut self.project) {
             // A failed edit may have written some files; put them back.
@@ -626,7 +664,7 @@ impl Session {
             self.reload()?;
             return Err(e);
         }
-        let after = self.errors_for(screen);
+        let after = self.errors_for(reach);
         let added: Vec<Diagnostic> = after.into_iter().filter(|d| !before.contains(d)).collect();
         if !added.is_empty() && !force {
             for (p, s) in paths.iter().zip(&snapshots) {
@@ -1168,6 +1206,9 @@ impl Session {
                             .collect();
                         let mut row = json!({ "id": s.doc.id, "name": s.doc.name, "file": s.path, "width": s.doc.width, "height": s.doc.height, "breakpoints": bps });
                         self.add_area(&s.doc.id, &mut row);
+                        if let Some(section) = p.section_of(&s.doc.id) {
+                            row["section"] = json!(section.doc.id);
+                        }
                         row
                     })
                     .collect()
@@ -1194,7 +1235,7 @@ impl Session {
                     "darkIsOwn": bg.background_dark.is_some(),
                 });
                 Ok(
-                    json!({ "name": p.manifest.name, "root": p.root, "breakpoints": system, "collections": p.modes.collections, "resolver": p.modes.file, "locales": p.strings.locales(), "sourceLocale": p.strings.source_locale, "screens": screens, "explorations": explorations, "components": components, "canvas": canvas, "strictTokens": p.manifest.rules.strict_tokens }),
+                    json!({ "name": p.manifest.name, "root": p.root, "breakpoints": system, "collections": p.modes.collections, "resolver": p.modes.file, "locales": p.strings.locales(), "sourceLocale": p.strings.source_locale, "screens": screens, "explorations": explorations, "sections": p.ordered_sections(), "components": components, "canvas": canvas, "strictTokens": p.manifest.rules.strict_tokens }),
                 )
             }
             // Everything the canvas needs to show one screen.
@@ -1470,7 +1511,7 @@ impl Session {
                     None => None,
                 };
                 let files = edit::string_files(&self.project, locale).map_err(|e| e.to_string())?;
-                self.guarded_paths(None, files, force, |p| {
+                self.guarded_paths(Reach::Project, files, force, |p| {
                     edit::set_strings(p, locale, &texts, &descriptions).map_err(|e| e.to_string())
                 })?;
                 Ok(json!({ "diagnostics": self.project.strings.check() }))
@@ -1610,11 +1651,13 @@ impl Session {
                     return Err(message);
                 }
                 let root = &self.project.root;
-                let paths = vec![
+                let mut paths = vec![
                     root.join("screens").join(format!("{target}.json")),
                     root.join(&self.project.screens[id].path),
                 ];
-                self.guarded_paths(Some(&target), paths, false, |p| {
+                // The screen can take the exploration's place in a section.
+                paths.extend(self.section_files());
+                self.guarded_paths(Reach::Screen(&target), paths, false, |p| {
                     edit::promote(p, id, as_new)
                         .map(|_| ())
                         .map_err(|e| e.to_string())
@@ -1766,6 +1809,56 @@ impl Session {
                 self.guarded_files(id, &[manifest], true, |p| {
                     edit::reorder_screen(p, id, index).map_err(|e| e.to_string())
                 })
+            }
+            // Makes a section with a `name` and `screens`, which leave any
+            // section they were in. `id` comes from the name when left out.
+            // The rest is as in `set_section`.
+            "new_section" => {
+                let mut change = section_change(req)?;
+                change.add = by_id(req, "screens")?;
+                let id = match req.get("id") {
+                    None | Some(Json::Null) => None,
+                    Some(id) => Some(id.as_str().ok_or("`id` must be text")?),
+                };
+                // Tried first without writing, for the id and so the file.
+                let id = edit::new_section(&mut self.project.detached(), id, &change)
+                    .map_err(|e| e.to_string())?;
+                let dir = self.project.root.join(screens_core::project::SECTIONS_DIR);
+                let file = dir.join(format!("{id}.json"));
+                self.guarded_sections(Some(file), |p| {
+                    let made = edit::new_section(p, Some(&id), &change);
+                    made.map(|_| ()).map_err(|e| e.to_string())
+                })?;
+                Ok(self.section_reply(&id))
+            }
+            // Changes what is given: `name`, `columns` (null to clear), screens
+            // to `add` and `remove`, and `notes` by id (null to delete one).
+            "set_section" => {
+                let (id, change) = (s("section")?, section_change(req)?);
+                self.guarded_sections(None, |p| {
+                    edit::set_section(p, id, &change).map_err(|e| e.to_string())
+                })?;
+                Ok(self.section_reply(id))
+            }
+            // Moves its screens together in the screen order (screens.json).
+            "reorder_section" => {
+                let id = s("section")?;
+                let index = req
+                    .get("index")
+                    .and_then(Json::as_u64)
+                    .ok_or("`index` must be a whole number")? as usize;
+                self.guarded_sections(None, |p| {
+                    edit::reorder_section(p, id, index).map_err(|e| e.to_string())
+                })?;
+                Ok(self.section_reply(id))
+            }
+            // Its screens stay in the project.
+            "remove_section" => {
+                let id = s("section")?;
+                self.guarded_sections(None, |p| {
+                    edit::remove_section(p, id).map_err(|e| e.to_string())
+                })?;
+                Ok(json!({ "removed": id }))
             }
             // Turns the `strictTokens` rule on or off in screens.json.
             "set_strict_tokens" => {
@@ -2365,6 +2458,7 @@ const DESIGN_DIRS: &[&str] = &[
     "tokens",
     "templates",
     "strings",
+    "sections",
 ];
 
 /// The design's files and their bytes: what an outside change can be

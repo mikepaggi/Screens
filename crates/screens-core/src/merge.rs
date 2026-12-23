@@ -10,7 +10,7 @@
 //! [`crate::git::Repo::conflicts`] for where the versions come from.
 
 use crate::git::{FileKind, is_json_file};
-use crate::model::{CHILD_ORDER, Component, Manifest, NodeType, Screen};
+use crate::model::{CHILD_ORDER, Component, Manifest, NodeType, Screen, Section};
 use crate::project::to_canonical_json;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -152,6 +152,11 @@ pub fn merge(path: &str, versions: Versions, choices: &Choices) -> Merged {
             FileKind::Project => {
                 let [b, m, t] = typed::<Manifest>([base, mine, theirs])?;
                 canonical::<Manifest>(ctx.value(&b, &m, &t)?)?
+            }
+            FileKind::Section => {
+                let [mut b, mut m, mut t] = typed::<Section>([base, mine, theirs])?;
+                keep_both_notes(&mut b, &mut m, &mut t);
+                canonical::<Section>(ctx.value(&b, &m, &t)?)?
             }
             FileKind::Strings => {
                 let [b, m, t] = typed::<Fields>([base, mine, theirs])?;
@@ -955,6 +960,39 @@ fn merge_order(
         out.insert(at, id.clone());
     }
     (out, clashed)
+}
+
+/// Two new notes with the same id in a section are two notes, so theirs gets
+/// another id.
+fn keep_both_notes(b: &mut Value, m: &mut Value, t: &mut Value) {
+    for doc in [&mut *b, &mut *m, &mut *t] {
+        // Left out when empty, which is not one side deleting the other's.
+        if doc.get("notes").is_none() {
+            doc["notes"] = Value::Object(Map::new());
+        }
+    }
+    let (Some(was), Some(mine), Some(theirs)) = (
+        b["notes"].as_object(),
+        m["notes"].as_object(),
+        t["notes"].as_object_mut(),
+    ) else {
+        return;
+    };
+    let both: Vec<String> = theirs
+        .iter()
+        .filter(|(id, note)| !was.contains_key(*id) && mine.get(*id).is_some_and(|n| n != *note))
+        .map(|(id, _)| id.clone())
+        .collect();
+    for id in both {
+        let taken = |id: &String| {
+            [was, mine, theirs]
+                .iter()
+                .any(|notes| notes.contains_key(id))
+        };
+        let free = (2..).map(|n| format!("{id}-{n}")).find(|id| !taken(id));
+        let note = theirs.shift_remove(&id).expect("listed above");
+        theirs.insert(free.expect("there is always another number"), note);
+    }
 }
 
 /// Takes the replies out of the versions of a comment when both sides only

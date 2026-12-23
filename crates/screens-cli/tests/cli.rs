@@ -761,7 +761,7 @@ fn piped_json_is_one_line() {
 #[test]
 fn schemas_match_the_files_in_the_spec() {
     let spec = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../spec/schema");
-    for kind in ["manifest", "screen", "component"] {
+    for kind in ["manifest", "screen", "component", "section"] {
         let out = screens().args(["schema", kind]).output().unwrap();
         let printed = String::from_utf8(out.stdout).unwrap();
         let file = std::fs::read_to_string(spec.join(format!("{kind}.schema.json"))).unwrap();
@@ -866,4 +866,63 @@ fn promote_replaces_a_screen_once_it_is_ready() {
     );
     assert!(!project.join("explorations/home-b.json").exists());
     assert!(run(&["validate"]).0);
+}
+
+#[test]
+fn sections_group_screens() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("demo.screens");
+    let p = project.to_str().unwrap();
+    let run = |args: &[&str]| {
+        let out = screens().args(["-C", p]).args(args).output().unwrap();
+        let text = [out.stdout, out.stderr].concat();
+        (out.status.success(), String::from_utf8(text).unwrap())
+    };
+    assert!(screens().args(["init", p]).status().unwrap().success());
+    assert!(!run(&["list"]).1.contains("Sections:"));
+
+    let new = ["sections", "new", "Main flow", "settings", "home"];
+    let (ok, text) = run(&[&new[..], &["--columns", "2"]].concat());
+    assert!(ok && text.contains("main-flow"), "{text}");
+    let goal = ["sections", "note", "main-flow", "goal"];
+    let (ok, text) = run(&[&goal[..], &["Keep it short", "--after", "home"]].concat());
+    assert!(ok, "{text}");
+    let (_, text) = run(&["list"]);
+    let shown = "    home\n    goal: \"Keep it short\"\n    settings\n";
+    assert!(text.contains(shown), "{text}");
+    assert!(run(&["fmt", "--check"]).0);
+    assert!(run(&["validate"]).0);
+
+    // Moved without giving its text again, and then deleted.
+    assert!(run(&[&goal[..], &["--first"]].concat()).0);
+    let section = || {
+        let (_, text) = run(&["list", "--json"]);
+        let list: serde_json::Value = serde_json::from_str(&text).unwrap();
+        list["sections"][0].clone()
+    };
+    assert_eq!(section()["notes"][0]["after"], serde_json::Value::Null);
+    assert_eq!(section()["notes"][0]["text"], "Keep it short");
+    assert!(!run(&goal).0, "nothing to change");
+    assert!(run(&[&goal[..], &["--remove"]].concat()).0);
+
+    let set = ["sections", "set", "main-flow", "--remove", "settings"];
+    let (ok, text) = run(&[&set[..], &["--auto-columns", "--name", "Start"]].concat());
+    assert!(ok, "{text}");
+    let left = section();
+    assert_eq!(left["screens"], serde_json::json!(["home"]));
+    assert_eq!(left["name"], "Start");
+    assert_eq!(left["columns"], serde_json::Value::Null);
+    assert_eq!(left["notes"], serde_json::json!([]));
+
+    assert!(run(&["sections", "move", "main-flow", "99"]).0);
+    let manifest = std::fs::read_to_string(project.join("screens.json")).unwrap();
+    let manifest: serde_json::Value = serde_json::from_str(&manifest).unwrap();
+    assert_eq!(
+        manifest["screens"].as_array().unwrap().last().unwrap(),
+        "home"
+    );
+    let (ok, text) = run(&["sections", "remove", "main-flow"]);
+    assert!(ok && text.contains("Removed main-flow"), "{text}");
+    assert!(project.join("screens/home.json").is_file());
+    assert!(!run(&["sections", "remove", "main-flow"]).0);
 }

@@ -453,3 +453,49 @@ fn strings_merge_by_id() {
     assert_eq!((&*clash.title, clash.kind), ("a", ClashKind::Value));
     assert_eq!((&m["a"], &t["a"]), (&json!("Mine"), &json!("Other")));
 }
+
+#[test]
+fn sections_keep_what_both_added() {
+    let file = "sections/onboarding.json";
+    let section = |screens: Value, notes: Value| json!({ "format": "screens/0", "id": "onboarding", "name": "Onboarding", "screens": screens, "notes": notes });
+    let base = section(json!(["verify", "welcome"]), json!({}));
+    let mine = section(json!(["sign-up", "verify", "welcome"]), json!({}));
+    let theirs = section(json!(["terms", "welcome"]), json!({}));
+    // Both add at one spot, and one removes. The order means nothing.
+    let merged = clean(file, &base, &mine, &theirs);
+    assert_eq!(merged["screens"], json!(["sign-up", "terms", "welcome"]));
+    let shuffled = section(json!(["welcome", "verify", "sign-up"]), json!({}));
+    let merged = clean(file, &base, &shuffled, &theirs);
+    assert_eq!(merged["screens"], json!(["sign-up", "terms", "welcome"]));
+
+    // Notes with the same id are two notes, also when one side has the last
+    // of the old ones deleted.
+    let note = |text: &str| json!({ "text": text });
+    let ids = json!(["welcome"]);
+    let base = section(ids.clone(), json!({ "old": note("Old") }));
+    let mine = section(ids.clone(), json!({ "goal": note("Mine") }));
+    let theirs = section(
+        ids.clone(),
+        json!({ "old": note("Old"), "goal": note("Theirs") }),
+    );
+    let merged = clean(file, &base, &mine, &theirs);
+    assert_eq!(
+        merged["notes"],
+        json!({ "goal": note("Mine"), "goal-2": note("Theirs") })
+    );
+    let none = section(ids.clone(), json!({}));
+    let more = section(
+        ids.clone(),
+        json!({ "old": note("Old"), "new": note("New") }),
+    );
+    let merged = clean(file, &base, &none, &more);
+    assert_eq!(merged["notes"], json!({ "new": note("New") }));
+
+    // The same words changed by both is for a person to settle.
+    let (mine, theirs) = (json!({ "old": note("A") }), json!({ "old": note("B") }));
+    let sides = [&base, &section(ids.clone(), mine), &section(ids, theirs)];
+    let (clash, picked_mine, picked_theirs) = one_clash(file, sides);
+    assert_eq!(clash.title, "notes.old.text");
+    assert_eq!(picked_mine["notes"]["old"]["text"], "A");
+    assert_eq!(picked_theirs["notes"]["old"]["text"], "B");
+}

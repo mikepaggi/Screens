@@ -13,9 +13,13 @@ use crate::strings::is_string_ref;
 use serde_json::Value as Json;
 
 mod promote;
+mod sections;
 mod strings;
 mod vector;
 pub use promote::{explored_changed, next_exploration, promote};
+pub use sections::{
+    NoteChange, SectionChange, new_section, remove_section, reorder_section, set_section,
+};
 pub use strings::{extract_string, replaced_string, set_strings, string_files};
 pub use vector::{add_path, combine_nodes, convert_to_path, edit_path_at};
 
@@ -23,6 +27,8 @@ pub use vector::{add_path, combine_nodes, convert_to_path, edit_path_at};
 pub enum EditError {
     #[error("screen `{0}` does not exist")]
     NoScreen(String),
+    #[error("section `{0}` does not exist")]
+    NoSection(String),
     #[error("node `{0}` does not exist on this screen")]
     NoNode(String),
     #[error("`{0}` is inside a component instance; edit the instance or the component")]
@@ -906,18 +912,20 @@ pub fn write_new_screen(
     save_in(project, screen, area)
 }
 
-fn save_in(project: &mut Project, screen: Screen, area: Area) -> Result<(), EditError> {
-    if screen.id.is_empty()
-        || !screen
-            .id
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
-    {
+/// Ids are file names, so they keep to what every system allows in one.
+fn check_id(id: &str) -> Result<(), EditError> {
+    let plain = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
+    if id.is_empty() || !id.chars().all(plain) {
         return Err(EditError::Invalid {
             field: "id".into(),
             reason: "use letters, digits, `-` and `_`".into(),
         });
     }
+    Ok(())
+}
+
+fn save_in(project: &mut Project, screen: Screen, area: Area) -> Result<(), EditError> {
+    check_id(&screen.id)?;
     let path = project.save_screen(&screen, area)?;
     let rel = path
         .strip_prefix(&project.root)

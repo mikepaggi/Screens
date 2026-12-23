@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Section",
+  "description": "One file in `sections/`: a named group of screens on the canvas, with notes\nabout them. It never changes the rules its screens follow.",
+  "type": "object",
+  "properties": {
+    "format": {
+      "type": "string"
+    },
+    "id": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    },
+    "screens": {
+      "description": "Ids of the screens in it, explorations included. They are shown in the\nproject's screen order, whatever order they have here.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string"
+      },
+      "default": []
+    },
+    "columns": {
+      "description": "How many screens to show in a row. Left out, the design tool decides.",
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "uint32",
+      "minimum": 1
+    },
+    "notes": {
+      "description": "Notes about the group, for people and agents, by id.",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/SectionNote"
+      }
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "id",
+    "name"
+  ],
+  "$defs": {
+    "SectionNote": {
+      "description": "A note in a section.",
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "after": {
+          "description": "The screen in the section that it follows, on the canvas and when read\naloud. Left out, it comes before the first one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "text"
+      ]
+    }
+  }
+}

@@ -4,7 +4,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value as Json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub const FORMAT_VERSION: &str = "screens/0";
 
@@ -231,6 +231,38 @@ pub struct Screen {
     /// and agents to act on. They never change how the screen looks.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub comments: Vec<Comment>,
+}
+
+/// One file in `sections/`: a named group of screens on the canvas, with notes
+/// about them. It never changes the rules its screens follow.
+#[derive(Serialize, Deserialize, JsonSchema, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Section {
+    pub format: String,
+    pub id: String,
+    pub name: String,
+    /// Ids of the screens in it, explorations included. They are shown in the
+    /// project's screen order, whatever order they have here.
+    #[serde(default)]
+    pub screens: BTreeSet<String>,
+    /// How many screens to show in a row. Left out, the design tool decides.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 1))]
+    pub columns: Option<u32>,
+    /// Notes about the group, for people and agents, by id.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub notes: BTreeMap<String, SectionNote>,
+}
+
+/// A note in a section.
+#[derive(Serialize, Deserialize, JsonSchema, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SectionNote {
+    pub text: String,
+    /// The screen in the section that it follows, on the canvas and when read
+    /// aloud. Left out, it comes before the first one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after: Option<String>,
 }
 
 /// A note on a screen, pinned to a layer (`node`) or a point (`x`, `y`).

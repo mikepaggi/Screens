@@ -21,6 +21,7 @@ pub mod path;
 pub mod project;
 pub mod resolve;
 pub mod review;
+pub mod sections;
 pub mod setup;
 pub mod strings;
 pub mod svg;
@@ -40,6 +41,7 @@ pub fn json_schema(kind: SchemaKind) -> serde_json::Value {
         SchemaKind::Manifest => schemars::schema_for!(Manifest),
         SchemaKind::Screen => schemars::schema_for!(Screen),
         SchemaKind::Component => schemars::schema_for!(Component),
+        SchemaKind::Section => schemars::schema_for!(Section),
     };
     serde_json::to_value(schema).expect("schemas serialize")
 }
@@ -49,4 +51,5 @@ pub enum SchemaKind {
     Manifest,
     Screen,
     Component,
+    Section,
 }
