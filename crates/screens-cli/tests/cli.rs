@@ -1046,3 +1046,83 @@ fn sections_place_a_screen_and_add_a_note() {
     assert!(!run(&[&place[..], &both].concat()).0);
     assert!(run(&["validate"]).0);
 }
+
+#[test]
+fn init_suggests_a_project_for_an_app_and_creates_it() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join(".git")).unwrap();
+    let app = dir.path().join("web");
+    std::fs::create_dir(&app).unwrap();
+    let package = r#"{ "name": "shop", "dependencies": { "next": "16" } }"#;
+    std::fs::write(app.join("package.json"), package).unwrap();
+    std::fs::write(app.join("theme.css"), ":root { --brand-ink: #101010; }").unwrap();
+    let init = |args: &[&str]| {
+        let mut command = screens();
+        // Never waits for an answer: there is nobody to give one.
+        command.stdin(std::process::Stdio::null());
+        let out = command
+            .current_dir(dir.path())
+            .args(["--json", "init", "--from", "web"])
+            .args(args)
+            .output()
+            .unwrap();
+        let reply: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        (out.status.code().unwrap(), reply)
+    };
+
+    let (code, reply) = init(&["--suggest"]);
+    assert_eq!(code, 0, "{reply}");
+    assert_eq!(reply["found"]["apps"][0]["file"], "package.json");
+    assert_eq!(reply["suggestion"]["setup"]["name"], "shop");
+    assert_eq!(reply["suggestion"]["setup"]["tokens"]["kind"], "import");
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
+
+    let (code, reply) = init(&[]);
+    assert_eq!(code, 0, "{reply}");
+    let project = dir.path().join("shop.screens");
+    let manifest = std::fs::read_to_string(project.join("screens.json")).unwrap();
+    assert!(manifest.contains(r#""codeRoot": "../web""#), "{manifest}");
+    let out = screens()
+        .args(["-C", project.to_str().unwrap(), "validate"])
+        .output();
+    assert!(out.unwrap().status.success());
+
+    // The same place again is refused, and says what is there.
+    let (code, reply) = init(&[]);
+    assert_eq!(code, 2);
+    assert!(reply["error"].as_str().unwrap().contains("screens.json"));
+
+    // Every answer as an option, with the folder relative to where it runs.
+    let (code, reply) = init(&[
+        "design/till.screens",
+        "--platform",
+        "macos,web",
+        "--tokens",
+        "starter",
+        "--start",
+        "form",
+        "--no-code-link",
+    ]);
+    assert_eq!(code, 0, "{reply}");
+    let setup = &reply["setup"];
+    assert_eq!(setup["name"], "till");
+    assert_eq!(setup["platforms"], serde_json::json!(["macos", "web"]));
+    assert_eq!(setup["content"]["id"], "form");
+    let till = dir.path().join("design/till.screens/screens.json");
+    let manifest = std::fs::read_to_string(till).unwrap();
+    assert!(!manifest.contains("codeRoot"), "{manifest}");
+
+    let (code, reply) = init(&["x.screens", "--start", "form"]);
+    assert_eq!(code, 2);
+    let error = reply["error"].as_str().unwrap();
+    assert!(error.starts_with("--start:"), "{error}");
+
+    // The options do nothing without a folder to look in.
+    let out = screens()
+        .current_dir(dir.path())
+        .args(["init", "y.screens", "--platform", "web"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    assert!(!dir.path().join("y.screens").exists());
+}

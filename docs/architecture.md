@@ -92,8 +92,9 @@ screen JSON ──resolve──► ResolvedScreen ──display_list──► Di
 #### Project setup
 
 `setup` has three steps, for a front end to run in order. The Mac app runs them
-through the [`setup_` commands](ffi.md#project-setup). The CLI and MCP server
-don't yet; `screens init` shares only its starter files (`setup::starter`).
+through the [`setup_` commands](ffi.md#project-setup), and so does the MCP server.
+`screens init --from` calls the core itself; without `--from` it only writes the
+starter files (`setup::starter`).
 
 1. `scan(root)` reads a folder and returns `Found`: apps with their platforms,
    token files, and Screens projects already there, each with the file it came
@@ -104,6 +105,10 @@ don't yet; `screens init` shares only its starter files (`setup::starter`).
    each app.
 3. `create(setup)` writes the project the person confirmed, with any value
    changed.
+
+`plan(found, answers)` does the second step when the answers come all at once, as
+options or in a tool call. It checks that they go together. The Mac app, where a
+person changes one value at a time, keeps the answers itself.
 
 The front end gives the folder to scan, and nothing outside it is read. The
 project's folder is the front end's choice too, or

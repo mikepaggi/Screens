@@ -7,7 +7,7 @@ pub mod app_state;
 mod commands;
 mod outside;
 
-pub use commands::{Reading, Session, Shown};
+pub use commands::{Reading, Session, Shown, remote_command};
 
 use std::ffi::{CStr, CString, c_char};
 use std::path::Path;

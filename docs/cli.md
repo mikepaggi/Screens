@@ -28,7 +28,7 @@ Warnings never change the exit code.
 
 ## Commands
 
-### `init <dir> [--name <name>]`
+### `init [<dir>] [--name <name>] [--from <folder>]`
 
 Creates a project with starter tokens, three components (button, navigation bar, list row) and three screens (home, settings, what's new), all built with auto layout.
 The name defaults to the folder name without `.screens`.
@@ -45,6 +45,33 @@ damage the history (`synced` in the JSON names the service).
 ```sh
 screens init demo.screens --name Demo
 ```
+
+With `--from`, it looks for an app and its design tokens in a folder and makes
+the project suggested for them, as New Project in the Mac app does. It never asks
+anything: what you don't give as an option is suggested. See it first with
+`--suggest`, which writes nothing.
+
+```sh
+screens init --from apps/web --suggest
+screens init --from apps/web --platform ios,web
+```
+
+| Option | Meaning |
+| --- | --- |
+| `--from <folder>` | The folder to look in. Nothing outside it is read. The other options need it. |
+| `--suggest` | Only show what was found, and what would be created and why |
+| `<dir>` | The project's folder, which also names it unless `--name` does. Default: `<name>.screens` at the top of the git repository around `--from`, or in that folder outside one |
+| `--app <file>` | An app the project is for, by the file it was found in. Repeat for several. Default: all of them |
+| `--platform <list>` | `ios`, `ipados`, `macos` or `web`, the one to design first in front. Default: those of the apps |
+| `--tokens <source>` | `import` the app's, use the `starter` ones, or `none`. Default: `import` when the app has some, or else `starter` |
+| `--token-file <file>` | A token file to import, as `--suggest` names it. Repeat for several |
+| `--start <content>` | `starter` screens, a `form`, a `list` or `blank`. All but `blank` need the starter tokens |
+| `--no-code-link` | Leave out `codeRoot`, which is otherwise set when an app was found |
+
+With `--json`, `--suggest` prints `found` and `suggestion`, and creating prints
+`created`, the `screen` to open first, the `setup`, what an import `skipped`,
+`diagnostics` and `localHistory`. An answer that can't be used exits `2` and
+names its option.
 
 ### `validate`
 

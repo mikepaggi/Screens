@@ -8,11 +8,12 @@
 //! earlier) and modern per-request `_meta` (2026-07-28 with `server/discover`).
 
 use screens_core::part::Part;
+use screens_core::project::MANIFEST_FILE;
 use screens_core::strings::{StringFile, string_ids};
-use screens_ffi::Session;
+use screens_ffi::{Session, remote_command};
 use serde_json::{Value as Json, json};
 use std::io::{BufRead, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 pub const MODERN_VERSIONS: &[&str] = &["2026-07-28"];
 pub const LEGACY_VERSIONS: &[&str] = &["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
@@ -35,8 +36,21 @@ The base design is the narrowest layout. Pass `breakpoint` to read or edit a wid
 `modes` (such as dark or compact) on a read tool only previews. Save a mode with screens_set_mode; never imitate one with raw values. A problem found only in some modes or one language carries its `modes` or `locale`.
 Text such as `{strings.title}` is translated: change its words with screens_set_strings, never by writing over the reference. In a project with `locales`, make new text a string with screens_extract_strings, and call screens_validate after translating.";
 
+/// The same, while there is no project yet.
+const SETUP_INSTRUCTIONS: &str = "\
+Screens is a design tool whose files are plain JSON in a git repo. There is no project in this server's folder yet, so only two tools work.
+Call screens_suggest_setup to look for the user's app and see what a project for it could be. Show the user the name, folder, platforms, tokens and first screens it suggests, and ask what to change.
+Once they agree, call screens_create_project with their answers. The other tools then work on the new project: start with screens_project.
+If the suggestion lists existing `projects`, ask whether to use one of those instead. The server then has to be started with that folder.";
+
 pub struct Server {
-    session: Session,
+    /// The folder the server was started with.
+    root: PathBuf,
+    /// The project's folder: the same one, or that of the project it created.
+    project: PathBuf,
+    /// None while there is no project in that folder.
+    session: Option<Session>,
+    state_dir: Option<Option<PathBuf>>,
 }
 
 fn tool(
@@ -78,7 +92,33 @@ pub fn tools() -> Vec<Json> {
     let bp_edit = json!({ "type": "string", "description": "Breakpoint name from screens_project. The change applies from this breakpoint up and leaves narrower layouts alone; the breakpoint is added to the screen if needed. Omit to edit the base design, which every breakpoint inherits." });
     let modes = json!({ "type": "object", "additionalProperties": { "type": "string" }, "description": "Preview token modes, by collection from screens_project, e.g. {\"color-mode\": \"dark\"}. Replaces the modes the screen uses, for this reply only, and changes no file; frames that set their own mode keep it. Omit to see the modes the screen is set to." });
     let locale = json!({ "type": "string", "description": "Show the screen in this language, e.g. `de`, one of the `locales` in screens_project. Text with no translation stays in the source language. `en-XA` is a test language made from the source text, longer and accented, that shows what translation would break; `ar-XB` is the source text laid out right to left, as Arabic and Hebrew are. Changes no file. Omit for the source language." });
+    let root = json!({ "type": "string", "description": "The app's folder, to look in for platforms and design tokens. Nothing outside it is read. Default: the folder this server was started with." });
+    let answers = json!({
+        "root": root,
+        "name": { "type": "string", "description": "The project's name. Default: the app's." },
+        "folder": { "type": "string", "description": "The project's own folder, such as `design/app.screens`; a relative one starts at `root`. Default: `<name>.screens` at the top of the git repository around `root`." },
+        "apps": { "type": "array", "items": { "type": "string" }, "description": "The apps it is for, by their `file` in `found`. Default: all of them." },
+        "platforms": { "type": "array", "items": { "type": "string", "enum": ["ios", "ipados", "macos", "web"] }, "description": "Platforms to design for, the one to design first in front. Default: those of the apps." },
+        "tokens": { "type": "string", "enum": ["import", "starter", "none"], "description": "Import the app's tokens, use the starter design system, or start without tokens. Default: import when the app has some, or else starter." },
+        "tokenFiles": { "type": "array", "items": { "type": "string" }, "description": "The token files to import, by their `file` in `found`. Default: the suggested ones." },
+        "start": { "type": "string", "enum": ["starter", "form", "list", "blank"], "description": "The first screens: the starter ones, one from a template, or an empty one. All but `blank` need `tokens` `starter`." },
+        "linkCode": { "type": "boolean", "description": "Save where the app's code is (`codeRoot`), to check the source files that components name. Default: true when an app was found." }
+    });
     vec![
+        tool(
+            "screens_suggest_setup",
+            "Look for the user's app and suggest a new Screens project for it. Use it when there is no project yet, or the user wants another. Writes nothing. `found` has the apps, token files and existing `projects` in the folder, each with the file it came from, and `suggestion` the `setup` that screens_create_project would make, the `reasons` for its values, and what is `inTheWay` in its folder. Pass the user's answers to see what changes.",
+            answers.clone(),
+            &[],
+            true,
+        ),
+        tool(
+            "screens_create_project",
+            "Create a new Screens project. Call screens_suggest_setup first, show the user what it suggests, and create it only once they agree. Takes the same answers; what is left out is suggested again. Never replaces files: it is refused when a project is already in the folder. `serving` is true when the other tools now work on the new project. It is false when this server already had one: to work on the new project, the server has to be started with its `folder`.",
+            answers,
+            &[],
+            false,
+        ),
         tool(
             "screens_project",
             "Overview of the project: the design system's breakpoints and token collections with their modes, the languages it has string files for (`locales`), screens and the breakpoints each one uses, `explorations` (ideas, each with the production screen it `explores`), `sections` (named groups of screens in the order shown, with their notes; each screen in one has its id as `section`), components with their typed props and code bindings (React, SwiftUI...). `repository` is the git repository the project uses, to review and commit in with your own `git`: its `root`, and `local`, true when Screens made it for this project alone. With `surrounding`, the project also sits inside that other repository but doesn't use it: only the person switches, in the Screens app. With `synced`, that service (such as iCloud Drive) copies the repository between computers and can damage it: tell the person before you rely on its history. Start here, and read and edit screens with these tools, not by editing the project's files: every edit is checked.",
@@ -531,16 +571,90 @@ pub fn tools() -> Vec<Json> {
 }
 
 impl Server {
+    /// Without a project in the folder, the server can only set one up.
     pub fn open(project: &Path) -> Result<Server, String> {
-        let mut session = Session::open(project)?;
+        let mut server = Server {
+            root: project.to_owned(),
+            project: project.to_owned(),
+            session: None,
+            state_dir: None,
+        };
+        server.find_project()?;
+        Ok(server)
+    }
+
+    /// Opens the project in the server's folder, if there is one by now.
+    fn find_project(&mut self) -> Result<(), String> {
+        if self.session.is_some() || !self.project.join(MANIFEST_FILE).exists() {
+            return Ok(());
+        }
+        let mut session = Session::open(&self.project)?;
         session.check_every_language();
-        Ok(Server { session })
+        if let Some(dir) = &self.state_dir {
+            session.set_state_dir(dir.clone());
+        }
+        self.session = Some(session);
+        Ok(())
+    }
+
+    /// Gives a project outside any repository one of its own. Designs can be
+    /// edited without git, so this only says why.
+    fn prepare_history(&mut self) {
+        let Some(session) = &mut self.session else {
+            return;
+        };
+        let prepared = session.handle(&json!({ "cmd": "git_prepare" }));
+        if let Some(e) = prepared["error"].as_str() {
+            eprintln!("No local history: {e}");
+        }
+    }
+
+    fn instructions(&self) -> &'static str {
+        match self.session {
+            Some(_) => INSTRUCTIONS,
+            None => SETUP_INSTRUCTIONS,
+        }
+    }
+
+    /// The tools that work without a project.
+    fn set_up(&mut self, cmd: &str, args: &Json) -> Json {
+        let Some(mut answers) = args.as_object().cloned() else {
+            return error_result("arguments must be an object".into());
+        };
+        let root = match answers.remove("root") {
+            None | Some(Json::Null) => self.root.clone(),
+            Some(Json::String(root)) => PathBuf::from(root),
+            Some(_) => return error_result("`root` must be a folder's path".into()),
+        };
+        let mut reply = remote_command(&root, &json!({ "cmd": cmd, "answers": answers }));
+        if reply["ok"] != json!(true) {
+            let error = reply["error"].as_str().unwrap_or("failed");
+            return error_result(match reply["field"].as_str() {
+                Some(field) => format!("{field}: {error}"),
+                None => error.to_owned(),
+            });
+        }
+        if cmd == "setup_create" {
+            let serving = self.session.is_none();
+            if serving {
+                self.project = PathBuf::from(reply["folder"].as_str().unwrap_or_default());
+                if let Err(e) = self.find_project() {
+                    return error_result(e);
+                }
+                self.prepare_history();
+            }
+            reply["serving"] = json!(serving);
+        }
+        success(reply)
     }
 
     /// Reads app windows' shared state from another folder than the
     /// per-user one (tests).
     pub fn set_state_dir(&mut self, dir: Option<std::path::PathBuf>) {
-        self.session.set_state_dir(dir);
+        if let Some(session) = &mut self.session {
+            session.set_state_dir(dir.clone());
+        }
+        self.state_dir = Some(dir);
     }
 
     fn server_info() -> Json {
@@ -588,13 +702,13 @@ impl Server {
                     "protocolVersion": version,
                     "capabilities": { "tools": { "listChanged": false } },
                     "serverInfo": Self::server_info(),
-                    "instructions": INSTRUCTIONS,
+                    "instructions": self.instructions(),
                 }))
             }
             "server/discover" => Ok(cacheable(json!({
                 "supportedVersions": MODERN_VERSIONS.iter().chain(LEGACY_VERSIONS).collect::<Vec<_>>(),
                 "capabilities": { "tools": {} },
-                "instructions": INSTRUCTIONS,
+                "instructions": self.instructions(),
             }))),
             "ping" => Ok(json!({})),
             "tools/list" => Ok(cacheable(json!({ "tools": tools() }))),
@@ -626,6 +740,8 @@ impl Server {
             .unwrap_or_default();
         let mut args = params.get("arguments").cloned().unwrap_or(json!({}));
         let cmd = match name {
+            "screens_suggest_setup" => return self.set_up("setup_suggest", &args),
+            "screens_create_project" => return self.set_up("setup_create", &args),
             "screens_project" => "project",
             "screens_selection" => "app_state",
             "screens_get_screen" => "document",
@@ -693,9 +809,19 @@ impl Server {
             Some(Json::Bool(details)) => *details,
             Some(_) => return error_result("`details` must be true or false".into()),
         };
+        // It may have been made since, such as in the app.
+        if let Err(e) = self.find_project() {
+            return error_result(e);
+        }
+        let Some(session) = &mut self.session else {
+            return error_result(format!(
+                "There is no Screens project in {}. Call screens_suggest_setup to see what one for the user's app could be, then screens_create_project once the user agrees.",
+                self.root.display()
+            ));
+        };
         // Pick up edits made by people, git or other agents since the last call.
-        self.session.handle(&json!({ "cmd": "reload_if_changed" }));
-        let mut reply = self.session.handle(&args);
+        session.handle(&json!({ "cmd": "reload_if_changed" }));
+        let mut reply = session.handle(&args);
 
         if reply.get("ok") != Some(&json!(true)) {
             let msg = reply
@@ -707,7 +833,7 @@ impl Server {
         }
         if cmd == "document" {
             // Include the current problems so the agent sees them with the source.
-            let checks = self.session.handle(&json!({ "cmd": "validate" }));
+            let checks = session.handle(&json!({ "cmd": "validate" }));
             let file = reply
                 .get("file")
                 .and_then(Json::as_str)
@@ -734,7 +860,7 @@ impl Server {
             return error_result(e);
         }
         if cmd == "document"
-            && let Some(source) = self.session.project.strings.source()
+            && let Some(source) = session.project.strings.source()
         {
             let mut used = serde_json::Map::new();
             strings_in(&reply["document"], source, &mut used);
@@ -748,15 +874,19 @@ impl Server {
         if cmd == "tokens" && !details {
             trim_tokens(&mut reply);
         }
-        if let Some(o) = reply.as_object_mut() {
-            o.remove("ok");
-        }
-        json!({
-            "content": [{ "type": "text", "text": reply.to_string() }],
-            "structuredContent": reply,
-            "isError": false,
-        })
+        success(reply)
     }
+}
+
+fn success(mut reply: Json) -> Json {
+    if let Some(o) = reply.as_object_mut() {
+        o.remove("ok");
+    }
+    json!({
+        "content": [{ "type": "text", "text": reply.to_string() }],
+        "structuredContent": reply,
+        "isError": false,
+    })
 }
 
 /// Adds the caching hints that 2026-07-28 requires on `server/discover` and list
@@ -850,10 +980,12 @@ fn error_result(message: String) -> Json {
 /// Serves newline-delimited JSON-RPC on stdin/stdout until stdin closes.
 pub fn run_stdio(project: &Path) -> Result<(), String> {
     let mut server = Server::open(project)?;
-    // Designs can be edited without git, so this only says why.
-    let prepared = server.session.handle(&json!({ "cmd": "git_prepare" }));
-    if let Some(e) = prepared["error"].as_str() {
-        eprintln!("No local history: {e}");
+    match server.session {
+        Some(_) => server.prepare_history(),
+        None => eprintln!(
+            "No project in {}: only the tools that set one up will work",
+            project.display()
+        ),
     }
     let stdin = std::io::stdin();
     let mut stdout = std::io::stdout().lock();

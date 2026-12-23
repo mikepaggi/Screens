@@ -23,7 +23,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 mod bench;
-mod template;
+mod init;
 mod usages;
 
 #[derive(Parser)]
@@ -41,12 +41,8 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Create a new project with starter tokens, components and screens.
-    Init {
-        dir: PathBuf,
-        #[arg(long)]
-        name: Option<String>,
-    },
+    /// Create a new project: the starter one, or with `--from` one suggested for an app.
+    Init(init::Init),
     /// Check every file against the format, the design system and accessibility rules.
     Validate,
     /// Show what a screen reader announces on a screen, and its accessibility issues.
@@ -913,52 +909,7 @@ fn report(cli: &Cli, diags: &[Diagnostic]) -> ExitCode {
 
 fn run(cli: &Cli) -> Result<ExitCode> {
     match &cli.command {
-        Command::Init { dir, name } => {
-            let name = name.clone().unwrap_or_else(|| {
-                dir.file_stem()
-                    .and_then(|s| s.to_str())
-                    .unwrap_or("Untitled")
-                    .trim_end_matches(".screens")
-                    .to_owned()
-            });
-            template::write(dir, &name)?;
-            // The project is there and works without git.
-            let history = match screens_core::git::local::prepare(dir) {
-                Ok(created) => created,
-                Err(e) => {
-                    eprintln!("No local history: {e}");
-                    false
-                }
-            };
-            let synced = screens_core::git::local::history(dir, None)
-                .ok()
-                .and_then(|h| h.synced)
-                .map(|s| s.service);
-            if cli.json {
-                let mut reply = serde_json::json!({ "created": dir, "localHistory": history });
-                if let Some(s) = &synced {
-                    reply["synced"] = s.as_str().into();
-                }
-                print_json(&reply);
-            } else {
-                println!(
-                    "Created {} — try `screens -C {} render home`",
-                    dir.display(),
-                    dir.display()
-                );
-                if history {
-                    println!(
-                        "It is not in a git repository, so it has a local one of its own. Nothing is committed yet."
-                    );
-                }
-                if let Some(s) = &synced {
-                    println!(
-                        "Warning: {s} syncs this folder, which can damage git history. Move the project, or add a remote and push to it."
-                    );
-                }
-            }
-            Ok(ExitCode::SUCCESS)
-        }
+        Command::Init(options) => init::run(options, cli.json),
         Command::Mcp => {
             screens_mcp::run_stdio(&cli.project).map_err(anyhow::Error::msg)?;
             Ok(ExitCode::SUCCESS)
