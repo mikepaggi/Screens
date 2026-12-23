@@ -1,6 +1,6 @@
 #!/bin/sh
 # Scratch projects for the UI tests: the starter example in a repository with a
-# bare folder as its remote, and a stand-in for `gh`. Sourced by ../test-ui.sh.
+# bare folder as its remote, and stand-ins for `gh` and `git`. Sourced by ../test-ui.sh.
 # Everything is under $work, and git reads none of the person's settings.
 
 starter=$(cd ../.. && pwd)/examples/starter.screens
@@ -201,4 +201,31 @@ case "\$1 \$2" in
 esac
 SH
     chmod +x "$work/bin/gh"
+}
+
+# A project with a local history and no commit, and a git that takes 10 seconds
+# for each command in it that contains the text in $work/NAME/wait, while that
+# file is there. It writes down when each starts and ends. Other projects get
+# the real git.
+make_slow() {
+    mkdir -p "$work/$1" "$work/bin"
+    cp -R "$starter" "$work/$1/mine"
+    git init --quiet --initial-branch=main "$work/$1/mine"
+    git -C "$work/$1/mine" config screens.local true
+    cat >"$work/bin/git" <<SH
+#!/bin/sh
+case "\$*" in *"/$1/mine "*) ;; *) exec /usr/bin/git "\$@" ;; esac
+echo start >>"$work/$1/log"
+tries=0
+while what=\$(cat "$work/$1/wait" 2>/dev/null) && [ "\$tries" -lt 100 ]; do
+    case "\$*" in *"\$what"*) ;; *) break ;; esac
+    sleep 0.1
+    tries=\$((tries + 1))
+done
+/usr/bin/git "\$@"
+code=\$?
+echo end >>"$work/$1/log"
+exit \$code
+SH
+    chmod +x "$work/bin/git"
 }

@@ -2,17 +2,17 @@
 # Tests the Mac app's keyboard use and accessibility, and takes screenshots to
 # look over. Prints pass or fail for each check; exits 1 when one fails.
 #   ./build.sh && ./test-ui.sh
-#   ./test-ui.sh conflicts    one part: main, languages, explorations, sections, conflicts, pulls, component, images or repository
+#   ./test-ui.sh conflicts    one part: main, languages, explorations, sections, conflicts, pulls, component, images, repository or slow
 # Takes about two minutes. The app comes to the front and needs the keyboard, so
 # leave the Mac alone meanwhile.
 #
 # Everything happens in .build/ui-tests: a copy of the app with preferences of
-# its own, scratch projects with a local remote, and a stand-in for `gh`.
+# its own, scratch projects with a local remote, and stand-ins for `gh` and `git`.
 set -eu
 cd "$(dirname "$0")"
 case "${1:-}" in
-"" | main | languages | explorations | sections | conflicts | pulls | component | images | repository) ;;
-*) echo "usage: test-ui.sh [main|languages|explorations|sections|conflicts|pulls|component|images|repository]" >&2; exit 2 ;;
+"" | main | languages | explorations | sections | conflicts | pulls | component | images | repository | slow) ;;
+*) echo "usage: test-ui.sh [main|languages|explorations|sections|conflicts|pulls|component|images|repository|slow]" >&2; exit 2 ;;
 esac
 
 built=.build/Screens.app
@@ -48,6 +48,7 @@ make_synced synced
 make_languages languages
 make_explorations explorations
 make_sections sections
+make_slow slow
 
 cp -R "$built" "$app"
 /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $id" "$app/Contents/Info.plist"

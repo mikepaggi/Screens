@@ -123,18 +123,69 @@ const PREVIEW_KEEPS: &[&str] = &[
     "app_state",
 ];
 
-/// Runs a git command that uses the network: a push or fetch, or a `pr_`
-/// command through `gh`. These can take many seconds, so they need no session
-/// and can run on any thread while the app goes on using its own.
+/// Runs a git command that can take many seconds without the app's session,
+/// so on any thread while the app goes on using it: those that use the network
+/// (a push or fetch, or a `pr_` command through `gh`), and those the app
+/// repeats to show the git state, which wait for the disk.
 pub fn remote_command(root: &Path, request: &Json) -> Json {
-    let reply = Repo::open(root).and_then(|repo| remote_reply(&repo, request));
+    let reply = match request["cmd"].as_str() {
+        Some("git_status") => {
+            let backups = app_state::default_state_dir().map(|d| backups_beside(&d));
+            status_reply(root, backups.as_deref())
+        }
+        Some("git_prepare") => prepare_reply(root),
+        Some("git_branches") => branches_reply(root),
+        // Compares the project as it is on disk, in a session of its own.
+        Some("git_screens") => Session::open(root).and_then(|mut s| s.dispatch(request)),
+        _ => Repo::open(root)
+            .and_then(|repo| remote_reply(&repo, request))
+            .map_err(|e| e.to_string()),
+    };
     match reply {
         Ok(mut reply) => {
             reply["ok"] = json!(true);
             reply
         }
-        Err(e) => json!({ "ok": false, "error": e.to_string() }),
+        Err(e) => json!({ "ok": false, "error": e }),
     }
+}
+
+/// The project folder's git state. `repo` is false when the project is not in
+/// a repo; `error` says why git could not run.
+fn status_reply(root: &Path, backups: Option<&Path>) -> Result<Json, String> {
+    match Repo::open(root).and_then(|r| r.status()) {
+        Ok(status) => {
+            let mut reply = serde_json::to_value(status).map_err(|e| e.to_string())?;
+            reply["repo"] = json!(true);
+            let history = local::history(root, backups).map_err(|e| e.to_string())?;
+            reply["history"] = json!(history);
+            Ok(reply)
+        }
+        Err(GitError::NotARepo) => Ok(json!({ "repo": false })),
+        Err(e) => Ok(json!({ "repo": false, "error": e.to_string() })),
+    }
+}
+
+/// Gives a project outside any repository one of its own.
+fn prepare_reply(root: &Path) -> Result<Json, String> {
+    let created = local::prepare(root).map_err(|e| e.to_string())?;
+    Ok(json!({ "created": created }))
+}
+
+/// Branches to switch to, most recently committed to first.
+fn branches_reply(root: &Path) -> Result<Json, String> {
+    let branches = Repo::open(root).and_then(|r| r.branches());
+    let branches = branches.map_err(|e| e.to_string())?;
+    Ok(json!({ "branches": branches }))
+}
+
+/// Where a project's local history goes when it switches to the repository
+/// around it: beside the app state.
+fn backups_beside(state_dir: &Path) -> PathBuf {
+    state_dir.with_file_name(match cfg!(target_os = "macos") {
+        true => "History Backups",
+        false => "history-backups",
+    })
 }
 
 fn remote_reply(repo: &Repo, request: &Json) -> Result<Json, GitError> {
@@ -1042,14 +1093,8 @@ impl Session {
         Repo::open(&self.project.root).map_err(|e| e.to_string())
     }
 
-    /// Where a project's local history goes when it switches to the
-    /// repository around it: beside the app state.
     fn backups(&self) -> Option<PathBuf> {
-        let name = match cfg!(target_os = "macos") {
-            true => "History Backups",
-            false => "history-backups",
-        };
-        Some(self.state_dir.as_ref()?.with_file_name(name))
+        self.state_dir.as_deref().map(backups_beside)
     }
 
     fn history(&self) -> Result<History, GitError> {
@@ -2367,23 +2412,8 @@ impl Session {
                     export(&self.project, &mut self.fonts, &opts).map_err(|e| e.to_string())?;
                 Ok(serde_json::to_value(report).map_err(|e| e.to_string())?)
             }
-            // The project folder's git state. `repo` is false when the
-            // project is not in a repo; `error` says why git could not run.
-            "git_status" => match Repo::open(&self.project.root).and_then(|r| r.status()) {
-                Ok(status) => {
-                    let mut reply = serde_json::to_value(status).map_err(|e| e.to_string())?;
-                    reply["repo"] = json!(true);
-                    reply["history"] = json!(self.history().map_err(|e| e.to_string())?);
-                    Ok(reply)
-                }
-                Err(GitError::NotARepo) => Ok(json!({ "repo": false })),
-                Err(e) => Ok(json!({ "repo": false, "error": e.to_string() })),
-            },
-            // Gives a project outside any repository one of its own.
-            "git_prepare" => {
-                let created = local::prepare(&self.project.root).map_err(|e| e.to_string())?;
-                Ok(json!({ "created": created }))
-            }
+            "git_status" => status_reply(&self.project.root, self.backups().as_deref()),
+            "git_prepare" => prepare_reply(&self.project.root),
             // Which repository a project with local history uses, now that
             // it is inside another one: `switch` to that one, `keep` its own,
             // decide `later`, or `restore` its own after a switch.
@@ -2531,11 +2561,7 @@ impl Session {
                 self.outside = None;
                 Ok(json!({ "discarded": discarded }))
             }
-            // Branches to switch to, most recently committed to first.
-            "git_branches" => {
-                let branches = self.repo()?.branches().map_err(|e| e.to_string())?;
-                Ok(json!({ "branches": branches }))
-            }
+            "git_branches" => branches_reply(&self.project.root),
             // Both reload the project here, so a switch is not picked up as
             // an outside change.
             "git_switch" => {

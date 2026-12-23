@@ -79,9 +79,11 @@ pub unsafe extern "C" fn screens_call(
     into_c(reply.to_string())
 }
 
-/// Runs one JSON command that uses the network (`git_push`, `git_fetch` or a
-/// `pr_` one) on the project folder at `path`, and returns the JSON reply. It takes no
-/// handle, so it may run on any thread while a handle is in use.
+/// Runs one JSON command that can take long on the project folder at `path`,
+/// and returns the JSON reply: one that uses the network (`git_push`,
+/// `git_fetch` or a `pr_` one), or `git_status`, `git_prepare`, `git_branches`
+/// or `git_screens`. It takes no handle, so it may run on any thread while a
+/// handle is in use.
 ///
 /// # Safety
 /// `path` and `request` must be valid C strings.
@@ -2210,6 +2212,12 @@ mod tests {
         assert_eq!(r["changed"], false);
         let r = call(h, json!({ "cmd": "undo" }));
         assert_eq!(r["error"], "nothing to undo");
+        // The same answers with and without a handle.
+        for cmd in ["git_status", "git_branches", "git_screens", "git_prepare"] {
+            let r = remote(cmd);
+            assert_eq!(r["ok"], true, "{r}");
+            assert_eq!(r, call(h, json!({ "cmd": cmd })));
+        }
         assert_eq!(remote("git_push")["commits"], 0);
         assert_eq!(remote("undo")["ok"], false);
         unsafe { screens_close(h) };

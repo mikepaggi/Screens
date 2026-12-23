@@ -64,6 +64,7 @@ final class UITests {
             await repositorySheet()
             await syncWarning()
         }
+        if ["", "slow"].contains(only) { await slowGit() }
         // The script takes a report without this line as a crash.
         write("done")
     }

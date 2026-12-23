@@ -264,12 +264,16 @@ final class DocumentModel: ObservableObject {
 
     private var timer: Timer?
     private var ticks = 0
+    /// Reads `git` in the background.
+    private(set) lazy var gitChecks = GitChecks(self)
     /// The canvas revision when git was last asked, to skip asking again
     /// when nothing has changed.
     private var gitRevision = -1
 
     /// The project folder's git state; nil until read.
     @Published var git: GitStatus?
+    /// Whether `git` is missing or out of date, and reading it takes a while.
+    @Published var gitChecking = false
     /// Branches to switch to, read while the changes popover is open.
     @Published var gitBranches: [GitBranch] = []
     @Published var showingGit = false
@@ -297,6 +301,9 @@ final class DocumentModel: ObservableObject {
     @Published var historyError: String?
     /// The repository around the project, while the sheet asks about it.
     @Published var choosingRepository: GitHistory.Surrounding?
+    /// Whether the sheet's question was answered. `git` can still have the
+    /// state from before the answer.
+    var repositoryChosen = false
     /// The sync service the project is in, while the alert says so.
     @Published var syncWarning: GitHistory.Synced?
 
@@ -435,6 +442,9 @@ final class DocumentModel: ObservableObject {
         do {
             let core = try Core(path: url)
             self.core = core
+            git = nil
+            gitBranches = []
+            historyError = nil
             viewModesKey = url.standardizedFileURL.path
             viewChoices = [:]
             componentID = nil
@@ -463,10 +473,7 @@ final class DocumentModel: ObservableObject {
             loadViewModes()
             loadViewLocale()
             reload(fit: true)
-            prepareHistory()
-            refreshGit()
-            askAboutRepository()
-            warnAboutSync()
+            gitChecks.open()
             startWatching()
             shareStateWithAgents()
         } catch {
@@ -572,9 +579,10 @@ final class DocumentModel: ObservableObject {
         guard let core else { return }
         ticks += 1
         // Git: after edits, and every 10 seconds for commits made elsewhere.
-        if (revision != gitRevision && ticks % 4 == 0) || ticks % 20 == 0 {
+        // While a slow check runs, the next one waits for a later tick.
+        if (revision != gitRevision && ticks % 4 == 0) || ticks % 20 == 0, !gitChecks.running {
             gitRevision = revision
-            refreshGit()
+            gitChecks.start()
         }
         guard let r = try? core.call(["cmd": "reload_if_changed", "track": true], as: ChangedReply.self), r.changed else { return }
         showProjectFromDisk()

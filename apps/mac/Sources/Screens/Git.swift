@@ -86,6 +86,16 @@ struct GitStatus: Decodable, Equatable {
         removed = try c.decodeIfPresent(Int.self, forKey: .removed) ?? 0
     }
 
+    /// When the state could not be read.
+    init(unreadable error: String) {
+        repo = false
+        self.error = error
+        (history, branch, upstream, remote) = (nil, nil, nil, nil)
+        (ahead, behind, added, removed) = (0, 0, 0, 0)
+        initial = false
+        changes = []
+    }
+
     static func linesTitle(_ added: Int, _ removed: Int) -> String {
         func lines(_ n: Int) -> String { n == 1 ? "1 line" : "\(n) lines" }
         switch (added, removed) {
@@ -139,7 +149,7 @@ struct GitBranch: Decodable, Identifiable, Hashable {
     var id: String { name }
 }
 
-private struct BranchesReply: Decodable { let branches: [GitBranch] }
+struct BranchesReply: Decodable { let branches: [GitBranch] }
 private struct BranchReply: Decodable { let branch: String }
 private struct PushReply: Decodable { let upstream: String; let commits: Int? }
 private struct FetchReply: Decodable { let branch: String }
@@ -182,17 +192,40 @@ extension DocumentModel {
         }
     }
 
-    /// Reads the repo's state again. Cheap enough to run on each outside
-    /// change and when the changes popover opens.
-    func refreshGit() {
-        guard let core else { git = nil; return }
-        let new = try? core.call(["cmd": "git_status"], as: GitStatus.self)
-        if new != git { git = new }
-        guard showingGit || showingPulls || comparing != nil, new?.repo == true else { return }
-        let screens = (try? core.call(["cmd": "git_screens"], as: ScreensReply.self))?.screens ?? []
-        if screens != gitScreens { gitScreens = screens }
-        let branches = (try? core.call(["cmd": "git_branches"], as: BranchesReply.self))?.branches ?? []
-        if branches != gitBranches { gitBranches = branches }
+    /// Reads the repo's state again, after the app changed something in git.
+    /// `git` has it a moment later, or much later when git is slow.
+    func refreshGit() { gitChecks.changed() }
+
+    /// Whether anything open shows the branches and the screens that changed.
+    var showsGitDetails: Bool { showingGit || showingPulls || comparing != nil }
+
+    /// What the first look at a project's git state leads to. With a slow git
+    /// that can be long after the project opened, so it waits for a moment
+    /// when no key or click is meant for something else.
+    func gitOpened() {
+        guard let core else { return }
+        Task {
+            while self.core === core, isBusy { try? await Task.sleep(for: .milliseconds(500)) }
+            guard self.core === core else { return }
+            askAboutRepository()
+            warnAboutSync()
+        }
+    }
+
+    /// Whether a sheet, a popover, a text being typed or a drag has the
+    /// person's attention.
+    private var isBusy: Bool {
+        showingGit || showingComments || NSApp.windows.contains { $0.attachedSheet != nil }
+            || NSApp.keyWindow?.firstResponder is NSText || NSEvent.pressedMouseButtons != 0
+    }
+
+    /// "main, 2 changed files, 3 lines added", for VoiceOver.
+    var gitSummary: String {
+        guard let git else { return core == nil ? "Not in a git repository" : "Checking for changes" }
+        guard git.repo else { return gitChecking ? "Checking for changes" : "Not in a git repository" }
+        if gitChecking { return "\(git.branchTitle), checking for changes" }
+        guard !git.changes.isEmpty else { return "\(git.branchTitle), no changes" }
+        return "\(git.branchTitle), \(git.changesTitle), \(GitStatus.linesTitle(git.added, git.removed))"
     }
 
     /// Switches to a branch, with any uncommitted changes. When git refuses,
@@ -247,9 +280,10 @@ extension DocumentModel {
         sync(.pulling, failed: "Couldn’t pull") { [weak self] core in
             let fetched = try await Core.remoteCall("git_fetch", at: core.root, as: FetchReply.self)
             guard let self, self.core === core else { return nil }
+            await gitChecks.fresh()
+            guard self.core === core else { return nil }
             // Pick up an agent's last edit first, so it is its own undo step.
             pollForChanges()
-            refreshGit()
             guard git?.branch == fetched.branch else {
                 throw CoreError.message("the branch changed while pulling; pull again")
             }
@@ -345,7 +379,12 @@ extension DocumentModel {
             // Picked up like an agent's edit: shown, and one undo step, but
             // with no note about it.
             pollForChanges()
-            refreshGit()
+            let message = gitMessage
+            Task {
+                await gitChecks.fresh()
+                // Nothing is left for the message to be about.
+                if self.core === core, git?.changes.isEmpty ?? true, gitMessage == message { gitMessage = "" }
+            }
             let what = r.discarded.count == 1 ? "changes to \(names[r.discarded[0]] ?? r.discarded[0])" : "\(r.discarded.count) changes"
             announce("Discarded \(what). Undo to bring them back.")
         } catch {
@@ -370,24 +409,19 @@ struct GitToolbarButton: View {
                 Image(systemName: "arrow.triangle.branch")
                 if let git = model.git, git.repo {
                     Text(git.branchTitle).font(.control(upTo: 1.3)).lineLimit(1)
-                    if count > 0 { LineCounts(added: git.added, removed: git.removed, upTo: 1.3) }
+                    if count > 0, !model.gitChecking { LineCounts(added: git.added, removed: git.removed, upTo: 1.3) }
                 }
+                if model.gitChecking { Text("Checking…").font(.control(upTo: 1.3)).foregroundStyle(.secondary) }
             }
             .padding(.horizontal, 4)
         }
         .help("Changes (Option-Cmd-G): review, commit, push and pull changes, or switch branch")
         .accessibilityLabel("Changes")
-        .accessibilityValue(accessibilityValue)
+        .accessibilityValue(model.gitSummary)
         .popover(isPresented: $model.showingGit, arrowEdge: .bottom) {
             GitPopover(model: model)
         }
         .disabled(model.project == nil)
-    }
-
-    private var accessibilityValue: String {
-        guard let git = model.git, git.repo else { return "Not in a git repository" }
-        guard !git.changes.isEmpty else { return "\(git.branchTitle), no changes" }
-        return "\(git.branchTitle), \(git.changesTitle), \(GitStatus.linesTitle(git.added, git.removed))"
     }
 }
 
@@ -423,6 +457,7 @@ struct GitPopover: View {
                 }
                 if newBranch != nil { newBranchForm(git) }
                 if let history = git.history { HistoryRow(model: model, history: history) }
+                if model.gitChecking { checking }
                 Divider()
                 if git.changes.isEmpty {
                     Text(git.initial ? "No files yet." : "No changes. Everything is committed.")
@@ -432,6 +467,8 @@ struct GitPopover: View {
                     changeList(git)
                     commitBox(git)
                 }
+            } else if model.git == nil || model.gitChecking {
+                checking
             } else {
                 notARepo
             }
@@ -455,15 +492,15 @@ struct GitPopover: View {
         }
         .onAppear {
             // Git may have been installed since.
-            if model.git?.repo == false { model.prepareHistory() }
-            model.refreshGit()
+            model.gitChecks.start(preparing: model.git?.repo == false)
             messageFocused = !(model.git?.changes.isEmpty ?? true)
         }
+        // There was nothing else to focus before the first answer.
+        .onChange(of: model.git == nil) { messageFocused = !(model.git?.changes.isEmpty ?? true) }
         .confirmationDialog(confirmTitle, isPresented: Binding(get: { confirmDiscard != nil }, set: { if !$0 { confirmDiscard = nil } }),
                             presenting: confirmDiscard) { target in
             Button(target.change == nil ? "Discard All" : "Discard", role: .destructive) {
                 model.gitDiscard(target.change.map { [$0.path] })
-                if model.git?.changes.isEmpty ?? true { model.gitMessage = "" }
             }
             Button("Cancel", role: .cancel) {}
         } message: { target in
@@ -657,6 +694,16 @@ struct GitPopover: View {
             .disabled(model.gitMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             .help("Commit every change in this project (Cmd-Return)")
         }
+    }
+
+    private var checking: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            ProgressView().controlSize(TextSize.control(.small)).accessibilityHidden(true)
+            Text("Checking for changes… You can go on working.")
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
     }
 
     private var notARepo: some View {
