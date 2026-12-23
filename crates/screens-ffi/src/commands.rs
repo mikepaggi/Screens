@@ -107,6 +107,8 @@ const PREVIEW_KEEPS: &[&str] = &[
     "render",
     "export",
     "reload_if_changed",
+    "hold_files",
+    "release_files",
     "outside_changes",
     "outside_layers",
     "close_outside",
@@ -123,20 +125,36 @@ const PREVIEW_KEEPS: &[&str] = &[
     "app_state",
 ];
 
+/// What a git command run apart from the session did to the project's files.
+#[derive(Clone, Copy, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum Landed {
+    /// Put changes back: one undo step, which the person knows about.
+    Edit,
+    /// Went to another commit; see [`Session::keep_steps`].
+    Commit,
+}
+
 /// Runs a git command that can take many seconds without the app's session,
 /// so on any thread while the app goes on using it: those that use the network
-/// (a push or fetch, or a `pr_` command through `gh`), and those the app
-/// repeats to show the git state, which wait for the disk.
+/// (a push or fetch, or a `pr_` command through `gh`), and the others, which
+/// wait for the disk. Those that change the project's files are for between
+/// `hold_files` and `release_files`.
 pub fn remote_command(root: &Path, request: &Json) -> Json {
+    let backups = || app_state::default_state_dir().map(|d| backups_beside(&d));
     let reply = match request["cmd"].as_str() {
-        Some("git_status") => {
-            let backups = app_state::default_state_dir().map(|d| backups_beside(&d));
-            status_reply(root, backups.as_deref())
-        }
+        Some("git_status") => status_reply(root, backups().as_deref()),
         Some("git_prepare") => prepare_reply(root),
         Some("git_branches") => branches_reply(root),
         // Compares the project as it is on disk, in a session of its own.
         Some("git_screens") => Session::open(root).and_then(|mut s| s.dispatch(request)),
+        Some("git_choose") => choose_reply(root, backups(), request),
+        Some("git_told_synced") => told_synced_reply(root),
+        Some("git_commit") => commit_reply(root, request),
+        Some("git_discard") => discard_reply(root, request),
+        Some("git_switch") => switch_reply(root, request),
+        Some("git_create_branch") => create_branch_reply(root, request),
+        Some("git_pull") => pull_reply(root, request),
         _ => Repo::open(root)
             .and_then(|repo| remote_reply(&repo, request))
             .map_err(|e| e.to_string()),
@@ -177,6 +195,91 @@ fn branches_reply(root: &Path) -> Result<Json, String> {
     let branches = Repo::open(root).and_then(|r| r.branches());
     let branches = branches.map_err(|e| e.to_string())?;
     Ok(json!({ "branches": branches }))
+}
+
+fn text<'a>(request: &'a Json, key: &str) -> Result<&'a str, String> {
+    let value = request.get(key).and_then(Json::as_str);
+    value.ok_or_else(|| format!("missing string `{key}`"))
+}
+
+/// Which repository a project with local history uses; see `git_choose`.
+fn choose_reply(root: &Path, backups: Option<PathBuf>, request: &Json) -> Result<Json, String> {
+    let backups = || {
+        backups
+            .as_deref()
+            .ok_or("there is no folder to keep the history in")
+    };
+    let backup = match text(request, "choice")? {
+        "switch" => {
+            Some(local::switch_to_surrounding(root, backups()?).map_err(|e| e.to_string())?)
+        }
+        "restore" => {
+            local::restore(root, backups()?).map_err(|e| e.to_string())?;
+            None
+        }
+        other => {
+            let choice = serde_json::from_value(json!(other))
+                .map_err(|_| format!("unknown choice `{other}`"))?;
+            local::remember(root, choice).map_err(|e| e.to_string())?;
+            None
+        }
+    };
+    Ok(json!({ "backup": backup }))
+}
+
+/// The person has seen that a sync service has the project.
+fn told_synced_reply(root: &Path) -> Result<Json, String> {
+    local::remember_told(root).map_err(|e| e.to_string())?;
+    Ok(json!({}))
+}
+
+fn commit_reply(root: &Path, request: &Json) -> Result<Json, String> {
+    let message = text(request, "message")?;
+    let commit = Repo::open(root).and_then(|r| r.commit(message));
+    Ok(json!({ "commit": commit.map_err(|e| e.to_string())? }))
+}
+
+fn discard_reply(root: &Path, request: &Json) -> Result<Json, String> {
+    let paths: Option<Vec<String>> = match request.get("paths") {
+        None | Some(Json::Null) => None,
+        Some(v) => Some(
+            serde_json::from_value(v.clone())
+                .map_err(|_| "`paths` must be a list of file paths")?,
+        ),
+    };
+    let discarded = Repo::open(root).and_then(|r| r.discard(paths.as_deref()));
+    Ok(json!({ "discarded": discarded.map_err(|e| e.to_string())? }))
+}
+
+fn switch_reply(root: &Path, request: &Json) -> Result<Json, String> {
+    let branch = text(request, "branch")?;
+    let branch = Repo::open(root).and_then(|r| r.switch(branch));
+    Ok(json!({ "branch": branch.map_err(|e| e.to_string())? }))
+}
+
+fn create_branch_reply(root: &Path, request: &Json) -> Result<Json, String> {
+    let branch = text(request, "branch")?.trim();
+    let created = Repo::open(root).and_then(|r| r.create_branch(branch));
+    created.map_err(|e| e.to_string())?;
+    Ok(json!({ "branch": branch }))
+}
+
+/// Merges what was fetched; see `git_pull`.
+fn pull_reply(root: &Path, request: &Json) -> Result<Json, String> {
+    let repo = Repo::open(root).map_err(|e| e.to_string())?;
+    let pulled = match request.get("resolve") {
+        None => repo.pull_fetched(),
+        Some(picks) => {
+            let picks: Resolution =
+                serde_json::from_value(picks.clone()).map_err(|e| format!("`resolve`: {e}"))?;
+            repo.pull_resolved(&picks)
+        }
+    };
+    if let Err(GitError::PullConflict { upstream, .. }) = pulled {
+        let conflicts = repo.conflicts().map_err(|e| e.to_string())?;
+        return Ok(json!({ "upstream": upstream, "commits": 0, "conflicts": conflicts }));
+    }
+    serde_json::to_value(pulled.map_err(|e| e.to_string())?).map_err(|e| e.to_string())
 }
 
 /// Where a project's local history goes when it switches to the repository
@@ -347,7 +450,17 @@ pub enum Shown<'a> {
 pub struct Session {
     pub project: Project,
     pub fonts: SkiaRasterRenderer,
-    fingerprint: u64,
+    /// The project's files as last listed; see [`project_files`].
+    seen: Vec<Stamp>,
+    /// Files changed outside the app, and an app is reading them on another
+    /// thread ([`Reading`]). Until [`Session::take`], edits leave those files
+    /// alone and nothing else is read.
+    waiting: bool,
+    /// Git is working on the project's files on another thread
+    /// (`hold_files`), so nothing here changes or reads them.
+    held: bool,
+    /// What git did to the files, until they have been read.
+    landed: Option<Landed>,
     /// Every project file as this session last saw it, so a change made
     /// outside the app can be recorded as an undo step.
     known: Vec<(PathBuf, Vec<u8>)>,
@@ -399,14 +512,19 @@ impl Drop for Session {
 
 impl Session {
     pub fn open(path: &Path) -> Result<Session, String> {
+        // Listed before they are read, which can take long: a file that changes
+        // meanwhile is then found by the next `reload_if_changed`.
+        let seen = project_files(path);
         let project = Project::open(path).map_err(|e| e.to_string())?;
-        let fingerprint = fingerprint(&project.root);
-        let known = snapshot(&project.root);
+        let known = snapshot(&project.root, &seen, &[], &[]);
         let fonts = SkiaRasterRenderer::for_project(&project.root);
         Ok(Session {
             project,
             fonts,
-            fingerprint,
+            seen,
+            waiting: false,
+            held: false,
+            landed: None,
             known,
             rejected: Vec::new(),
             undo: Vec::new(),
@@ -756,6 +874,9 @@ impl Session {
         force: bool,
         edit: impl FnOnce(&mut Project) -> Result<(), String>,
     ) -> Result<(), String> {
+        self.check_not_waiting_for(&paths)?;
+        // Reading the project again could wait for the same files.
+        let unedited = self.waiting.then(|| self.project.clone());
         let before = self.errors_for(reach);
         let snapshots: Vec<Option<Vec<u8>>> = paths.iter().map(|p| std::fs::read(p).ok()).collect();
         if let Err(e) = edit(&mut self.project) {
@@ -763,7 +884,7 @@ impl Session {
             for (p, s) in paths.iter().zip(&snapshots) {
                 restore(p, s).map_err(|e| e.to_string())?;
             }
-            self.reload()?;
+            self.put_back(unedited, &paths)?;
             return Err(e);
         }
         let after = self.errors_for(reach);
@@ -772,7 +893,7 @@ impl Session {
             for (p, s) in paths.iter().zip(&snapshots) {
                 restore(p, s).map_err(|e| e.to_string())?;
             }
-            self.reload()?;
+            self.put_back(unedited, &paths)?;
             let list: Vec<String> = added.iter().map(|d| d.to_string()).collect();
             let message = format!(
                 "edit rejected: it would add {} error(s). Fix them, or pass force: true to keep them.\n{}",
@@ -783,19 +904,19 @@ impl Session {
             return Err(message);
         }
         let files: Vec<FileChange> = paths
-            .into_iter()
+            .iter()
             .zip(snapshots)
             .filter_map(|(path, before)| {
-                let after = std::fs::read(&path).ok();
+                let after = std::fs::read(path).ok();
                 (after != before).then_some(FileChange {
-                    path,
+                    path: path.clone(),
                     before,
                     after,
                 })
             })
             .collect();
         self.record(files, false);
-        self.synced();
+        self.synced(&paths);
         Ok(())
     }
 
@@ -837,11 +958,114 @@ impl Session {
     }
 
     /// Notes that the files on disk are what this session expects, after it
-    /// wrote them itself.
-    fn synced(&mut self) {
-        self.fingerprint = fingerprint(&self.project.root);
-        self.known = snapshot(&self.project.root);
-        self.fonts.refresh_fonts(&self.project.root);
+    /// wrote some of `paths` itself.
+    fn synced(&mut self, paths: &[PathBuf]) {
+        let root = &self.project.root;
+        if !self.waiting {
+            let now = project_files(root);
+            self.known = snapshot(root, &now, &self.known, &self.seen);
+            self.seen = now;
+            self.fonts.refresh_fonts(&self.project.root);
+            return;
+        }
+        // The others are still being read, and have changed since.
+        self.seen.retain(|(p, ..)| !paths.contains(p));
+        self.known.retain(|(p, _)| !paths.contains(p));
+        for path in paths {
+            let Ok(meta) = path.symlink_metadata() else {
+                continue;
+            };
+            self.seen.push(stamp(path.clone(), Some(&meta)));
+            if is_design_file(root, path)
+                && let Ok(bytes) = std::fs::read(path)
+            {
+                self.known.push((path.clone(), bytes));
+            }
+        }
+        self.seen.sort();
+        self.known.sort();
+    }
+
+    /// The project as it was before an edit that was taken back.
+    fn put_back(&mut self, unedited: Option<Project>, paths: &[PathBuf]) -> Result<(), String> {
+        let Some(project) = unedited else {
+            return self.reload();
+        };
+        self.project = project;
+        self.synced(paths);
+        Ok(())
+    }
+
+    /// Refuses to write files whose newer contents are still being read, as
+    /// that would overwrite someone else's work.
+    fn check_not_waiting_for(&self, paths: &[PathBuf]) -> Result<(), String> {
+        if !self.waiting {
+            return Ok(());
+        }
+        let now = project_files(&self.project.root);
+        let find = |files: &[Stamp], path: &PathBuf| files.iter().find(|f| f.0 == *path).cloned();
+        match paths.iter().any(|p| find(&now, p) != find(&self.seen, p)) {
+            true => Err(STILL_READING.into()),
+            false => Ok(()),
+        }
+    }
+
+    /// Takes over what a [`Reading`] found, and replies like
+    /// `reload_if_changed`. When files changed since it began, `pending` is
+    /// true and the app reads again.
+    pub fn take(&mut self, reading: Reading) -> Json {
+        self.version += 1;
+        if let Some(fonts) = reading.fonts {
+            self.fonts = fonts;
+            self.unreported.get_or_insert(Json::Null);
+            self.reviewed = None;
+        }
+        let now = project_files(&self.project.root);
+        self.waiting = now != self.seen;
+        if self.waiting && now == reading.seen {
+            self.waiting = false;
+            match reading.project {
+                Ok(project) => self.land(now, project, reading.files),
+                // Tried again next time, like in `absorb_outside_changes`.
+                Err(error) => {
+                    self.held = false;
+                    return json!({ "ok": false, "error": error });
+                }
+            }
+        }
+        if !self.waiting {
+            self.let_go();
+        }
+        let mut reply = self.outside_change();
+        reply["ok"] = json!(true);
+        reply["pending"] = json!(self.waiting);
+        reply
+    }
+
+    /// Ends `hold_files`, once what git did has been read.
+    fn let_go(&mut self) {
+        self.held = false;
+        // Still here when no design file is different, but the commit may be.
+        if let Some(Landed::Commit) = self.landed.take() {
+            self.outside = None;
+            self.two_commits = None;
+        }
+    }
+
+    /// Lists the files, and says in `pending` whether any has to be read.
+    fn look(&mut self) -> Json {
+        let fonts = self.fonts.fonts_changed(&self.project.root);
+        self.waiting = fonts || project_files(&self.project.root) != self.seen;
+        let mut reply = self.outside_change();
+        reply["pending"] = json!(self.waiting);
+        reply["fonts"] = json!(fonts);
+        reply
+    }
+
+    /// What `reload_if_changed` says about changes picked up since last time.
+    fn outside_change(&mut self) -> Json {
+        let outside = self.unreported.take();
+        json!({ "changed": outside.is_some(), "outside": outside.unwrap_or(Json::Null) })
     }
 
     /// Picks up files changed outside the app (an agent over MCP, the CLI,
@@ -850,7 +1074,8 @@ impl Session {
     /// before it still applies. The step joins the group of outside changes a
     /// person has not seen yet; see [`Outside`].
     fn absorb_outside_changes(&mut self) -> Result<(), String> {
-        let now = fingerprint(&self.project.root);
+        self.waiting = false;
+        let now = project_files(&self.project.root);
         // Fonts change how the design looks, like the tokens do, but they are
         // not design files, so there is no undo step for them.
         let new_fonts = self.fonts.refresh_fonts(&self.project.root);
@@ -858,13 +1083,20 @@ impl Session {
             self.unreported.get_or_insert(Json::Null);
             self.reviewed = None;
         }
-        if now == self.fingerprint {
+        if now == self.seen {
             return Ok(());
         }
         // A project that can't be opened, such as one an agent is in the
         // middle of writing, is tried again next time, with nothing recorded.
         let project = Project::open(&self.project.root).map_err(|e| e.to_string())?;
-        let disk = snapshot(&self.project.root);
+        let disk = snapshot(&self.project.root, &now, &self.known, &self.seen);
+        self.land(now, project, disk);
+        Ok(())
+    }
+
+    /// Records what is on the disk now, `project` with its files in `disk`, as
+    /// an outside change.
+    fn absorb(&mut self, now: Vec<Stamp>, project: Project, disk: Vec<(PathBuf, Vec<u8>)>) {
         let mut files = Vec::new();
         for (path, before) in &self.known {
             let after = disk.iter().find(|(p, _)| p == path).map(|(_, b)| b);
@@ -887,7 +1119,7 @@ impl Session {
         }
         let before = std::mem::replace(&mut self.project, project);
         // What was read above. A file written since is another change.
-        self.fingerprint = now;
+        self.seen = now;
         self.known = disk;
         self.preview = None;
         let last = self.undo.last().map(|c| c.id);
@@ -897,7 +1129,7 @@ impl Session {
             if let Some(group) = self.outside.as_mut().filter(|g| follows(g)) {
                 group.restart();
             }
-            return Ok(());
+            return;
         }
         let step = self.next_step;
         if self.tracking {
@@ -918,7 +1150,6 @@ impl Session {
         self.record(files, true);
         let step = self.undo.last().expect("just recorded");
         self.unreported = Some(step.describe(&self.project.root));
-        Ok(())
     }
 
     /// Whether the last steps in the undo history are the group of outside
@@ -1068,10 +1299,17 @@ impl Session {
     /// into another. Earlier steps stay, except those on files that are
     /// different now.
     fn moved_to_commit(&mut self) -> Result<(), String> {
-        self.outside = None;
-        self.two_commits = None;
         let before = std::mem::take(&mut self.known);
         self.reload()?;
+        self.keep_steps(&before);
+        Ok(())
+    }
+
+    /// Drops the undo steps on files that a move to another commit changed
+    /// from how they were in `before`.
+    fn keep_steps(&mut self, before: &[(PathBuf, Vec<u8>)]) {
+        self.outside = None;
+        self.two_commits = None;
         let known = &self.known;
         let keep = |c: &Change| {
             let on = |files: &[(PathBuf, Vec<u8>)], path: &PathBuf| {
@@ -1082,11 +1320,30 @@ impl Session {
             };
             c.files
                 .iter()
-                .all(|f| on(&before, &f.path) == on(known, &f.path))
+                .all(|f| on(before, &f.path) == on(known, &f.path))
         };
         self.undo.retain(keep);
         self.redo.retain(keep);
-        Ok(())
+    }
+
+    /// Takes over what is on the disk now, `project` with its files in `disk`:
+    /// what git did there on another thread, or else an outside change.
+    fn land(&mut self, now: Vec<Stamp>, project: Project, disk: Vec<(PathBuf, Vec<u8>)>) {
+        match self.landed.take() {
+            None => self.absorb(now, project, disk),
+            Some(Landed::Edit) => {
+                self.absorb(now, project, disk);
+                self.outside = None;
+            }
+            Some(Landed::Commit) => {
+                let before = std::mem::replace(&mut self.known, disk);
+                self.project = project;
+                self.seen = now;
+                self.preview = None;
+                self.unreported.get_or_insert(Json::Null);
+                self.keep_steps(&before);
+            }
+        }
     }
 
     fn repo(&self) -> Result<Repo, String> {
@@ -1125,7 +1382,7 @@ impl Session {
         let repo = self.repo()?;
         let mut h = std::collections::hash_map::DefaultHasher::new();
         repo.head().map_err(|e| e.to_string())?.hash(&mut h);
-        self.fingerprint.hash(&mut h);
+        self.seen.hash(&mut h);
         for c in repo.status().map_err(|e| e.to_string())?.changes {
             let meta = std::fs::metadata(self.project.root.join(&c.path)).ok();
             let at = meta.map(|m| (m.len(), m.modified().ok()));
@@ -1203,7 +1460,8 @@ impl Session {
 
     fn reload(&mut self) -> Result<(), String> {
         self.project = Project::open(&self.project.root).map_err(|e| e.to_string())?;
-        self.synced();
+        self.waiting = false;
+        self.synced(&[]);
         Ok(())
     }
 
@@ -1213,11 +1471,23 @@ impl Session {
         // Reads keep showing the preview; anything else ends it first, so
         // writes and undo always start from what is on disk.
         let cmd = request.get("cmd").and_then(Json::as_str).unwrap_or("");
+        if self.waiting && ["undo", "redo", "undo_outside"].contains(&cmd) {
+            return json!({ "ok": false, "error": STILL_READING });
+        }
+        if self.held && !PREVIEW_KEEPS.contains(&cmd) {
+            return json!({ "ok": false, "error": HELD });
+        }
         if !PREVIEW_KEEPS.contains(&cmd) {
             self.preview = None;
             // A write or undo starts from what is on disk, so an outside
             // change made since the last poll is its own undo step first.
-            if let Err(error) = self.absorb_outside_changes() {
+            // While one is being read, an edit comes before it. Git changes any
+            // file, so its commands read everything themselves.
+            let absorbed = match self.waiting && !cmd.starts_with("git_") {
+                true => Ok(()),
+                false => self.absorb_outside_changes(),
+            };
+            if let Err(error) = absorbed {
                 return json!({ "ok": false, "error": error });
             }
             // The outside changes are compared with how they left the
@@ -1893,6 +2163,8 @@ impl Session {
             // project setting, written straight to `screens.json`, not a
             // design edit, so it is not an undo step.
             "set_canvas_background" => {
+                let manifest = [self.project.root.join(screens_core::project::MANIFEST_FILE)];
+                self.check_not_waiting_for(&manifest)?;
                 let dark = match req.get("appearance").and_then(Json::as_str) {
                     None | Some("light") => false,
                     Some("dark") => true,
@@ -1915,7 +2187,7 @@ impl Session {
                     canvas.background = color;
                 }
                 self.project.save_manifest().map_err(|e| e.to_string())?;
-                self.synced();
+                self.synced(&manifest);
                 Ok(json!({}))
             }
             // A CSS color as the sRGB hex the canvas draws, for swatches.
@@ -2012,9 +2284,11 @@ impl Session {
                     .get("on")
                     .and_then(Json::as_bool)
                     .ok_or("`on` must be true or false")?;
+                let manifest = [self.project.root.join(screens_core::project::MANIFEST_FILE)];
+                self.check_not_waiting_for(&manifest)?;
                 self.project.manifest.rules.strict_tokens = on;
                 self.project.save_manifest().map_err(|e| e.to_string())?;
-                self.synced();
+                self.synced(&manifest);
                 Ok(json!({}))
             }
             "undo" => self.step_history(true),
@@ -2312,14 +2586,56 @@ impl Session {
             // undo step. `outside` describes it (its files) when one was
             // recorded. With `track`, this session also keeps what
             // `outside_changes` needs. Nothing is compared here, as apps ask
-            // this all the time.
+            // this all the time. With `later`, changed files are not read here:
+            // `pending` says to read them on another thread, with their
+            // `fonts` or not (see `Reading`), and hand them to `take`.
             "reload_if_changed" => {
-                self.tracking |= req.get("track").and_then(Json::as_bool).unwrap_or(false);
+                let flag = |key: &str| req.get(key).and_then(Json::as_bool).unwrap_or(false);
+                self.tracking |= flag("track");
+                if self.held {
+                    // Git may be halfway through them.
+                    return Ok(json!({ "changed": false, "outside": null, "pending": false }));
+                }
+                if flag("later") {
+                    return Ok(self.look());
+                }
                 self.absorb_outside_changes()?;
-                let outside = self.unreported.take();
-                Ok(
-                    json!({ "changed": outside.is_some(), "outside": outside.unwrap_or(Json::Null) }),
-                )
+                Ok(self.outside_change())
+            }
+            // Before a git command that uses the project's files runs through
+            // `remote_command`: from here until `release_files`, edits are
+            // refused and nothing is read. Not while files that changed are
+            // yet to be read: the reply then says `pending`, like
+            // `reload_if_changed` with `later`, and the app tries again.
+            "hold_files" => {
+                if self.held {
+                    return Err(HELD.into());
+                }
+                let reply = self.look();
+                self.held = !self.waiting;
+                Ok(reply)
+            }
+            // After it. When it worked, `landed` says what it did to the files:
+            // `edit` for a discard, `commit` for a switch or pull. While the
+            // reply says `pending`, they are held until `take` has them.
+            "release_files" => {
+                self.landed = match req.get("landed") {
+                    None | Some(Json::Null) => None,
+                    Some(v) => Some(
+                        serde_json::from_value(v.clone())
+                            .map_err(|_| "`landed` must be `edit` or `commit`")?,
+                    ),
+                };
+                if self.landed.is_none() {
+                    self.held = false;
+                    return Ok(json!({ "changed": false, "outside": null, "pending": false }));
+                }
+                let mut reply = self.look();
+                if !self.waiting {
+                    self.let_go();
+                    reply["changed"] = json!(true);
+                }
+                Ok(reply)
             }
             // What outside changes did to the design since the person last
             // looked, as one group: every one since the group began, until an
@@ -2418,38 +2734,15 @@ impl Session {
             // it is inside another one: `switch` to that one, `keep` its own,
             // decide `later`, or `restore` its own after a switch.
             "git_choose" => {
-                let root = &self.project.root;
-                let backups = || {
-                    self.backups()
-                        .ok_or("there is no folder to keep the history in")
-                };
-                let backup = match s("choice")? {
-                    "switch" => Some(
-                        local::switch_to_surrounding(root, &backups()?)
-                            .map_err(|e| e.to_string())?,
-                    ),
-                    "restore" => {
-                        local::restore(root, &backups()?).map_err(|e| e.to_string())?;
-                        None
-                    }
-                    other => {
-                        let choice = serde_json::from_value(json!(other))
-                            .map_err(|_| format!("unknown choice `{other}`"))?;
-                        local::remember(root, choice).map_err(|e| e.to_string())?;
-                        None
-                    }
-                };
+                let reply = choose_reply(&self.project.root, self.backups(), req)?;
                 // Commits from the other repository are no longer there.
                 self.committed = None;
                 self.two_commits = None;
                 self.reviewed = None;
-                Ok(json!({ "backup": backup }))
+                Ok(reply)
             }
             // The person has seen that a sync service has the project.
-            "git_told_synced" => {
-                local::remember_told(&self.project.root).map_err(|e| e.to_string())?;
-                Ok(json!({}))
-            }
+            "git_told_synced" => told_synced_reply(&self.project.root),
             "git_diff" => {
                 let (repo, path) = (self.repo()?, s("path")?);
                 let diff = match req.get("commits") {
@@ -2533,75 +2826,40 @@ impl Session {
                 Ok(json!({ "png": base64::engine::general_purpose::STANDARD.encode(png) }))
             }
             // Commits every change in the project folder.
-            "git_commit" => {
-                let commit = self
-                    .repo()?
-                    .commit(s("message")?)
-                    .map_err(|e| e.to_string())?;
-                Ok(json!({ "commit": commit }))
-            }
+            "git_commit" => commit_reply(&self.project.root, req),
             // Puts the listed files (or, without `paths`, every changed
             // file) back as they are in the last commit. Apps pick the
             // result up like any outside change, with `reload_if_changed`.
             "git_discard" => {
-                let paths: Option<Vec<String>> = match req.get("paths") {
-                    None | Some(Json::Null) => None,
-                    Some(v) => Some(
-                        serde_json::from_value(v.clone())
-                            .map_err(|_| "`paths` must be a list of file paths")?,
-                    ),
-                };
-                let discarded = self
-                    .repo()?
-                    .discard(paths.as_deref())
-                    .map_err(|e| e.to_string())?;
+                let reply = discard_reply(&self.project.root, req)?;
                 // Done in the app, so it is an undo step like an outside
                 // change, but nothing to tell the person about.
                 self.absorb_outside_changes()?;
                 self.outside = None;
-                Ok(json!({ "discarded": discarded }))
+                Ok(reply)
             }
             "git_branches" => branches_reply(&self.project.root),
             // Both reload the project here, so a switch is not picked up as
             // an outside change.
             "git_switch" => {
-                let branch = self
-                    .repo()?
-                    .switch(s("branch")?)
-                    .map_err(|e| e.to_string())?;
+                let reply = switch_reply(&self.project.root, req)?;
                 self.moved_to_commit()?;
-                Ok(json!({ "branch": branch }))
+                Ok(reply)
             }
             "git_create_branch" => {
-                let branch = s("branch")?.trim();
-                self.repo()?
-                    .create_branch(branch)
-                    .map_err(|e| e.to_string())?;
+                let reply = create_branch_reply(&self.project.root, req)?;
                 self.moved_to_commit()?;
-                Ok(json!({ "branch": branch }))
+                Ok(reply)
             }
             // Brings in what `git_fetch` got (see `remote_command`). When a
             // person has to pick between the two sides, nothing changes and
             // the reply has the `conflicts`; send the picks as `resolve`.
             "git_pull" => {
-                let repo = self.repo()?;
-                let pulled = match req.get("resolve") {
-                    None => repo.pull_fetched(),
-                    Some(picks) => {
-                        let picks: Resolution = serde_json::from_value(picks.clone())
-                            .map_err(|e| format!("`resolve`: {e}"))?;
-                        repo.pull_resolved(&picks)
-                    }
-                };
-                if let Err(GitError::PullConflict { upstream, .. }) = pulled {
-                    let conflicts = repo.conflicts().map_err(|e| e.to_string())?;
-                    return Ok(
-                        json!({ "upstream": upstream, "commits": 0, "conflicts": conflicts }),
-                    );
+                let reply = pull_reply(&self.project.root, req)?;
+                if reply.get("conflicts").is_none() {
+                    self.moved_to_commit()?;
                 }
-                let pulled = pulled.map_err(|e| e.to_string())?;
-                self.moved_to_commit()?;
-                serde_json::to_value(pulled).map_err(|e| e.to_string())
+                Ok(reply)
             }
             "export_png" => {
                 let id = s("screen")?;
@@ -2627,33 +2885,98 @@ impl Session {
 /// The design's files and their bytes: what an outside change can be
 /// undone over. Other JSON the fingerprint watches (such as an export's
 /// `index.json`) still reloads the project, but is not an undo step.
-fn snapshot(root: &Path) -> Vec<(PathBuf, Vec<u8>)> {
-    project_files(root)
-        .into_iter()
-        .filter(|(path, _, _)| {
-            let rel = path.strip_prefix(root).unwrap_or(path);
-            let mut parts = rel.components();
-            match (parts.next(), parts.next()) {
-                (Some(_), None) => true,
-                (Some(dir), Some(_)) => DESIGN_DIRS.iter().any(|d| dir.as_os_str() == *d),
-                _ => false,
-            }
+///
+/// `known` and `seen` are the last snapshot and listing: a file that is the
+/// same since is not read again, as it may have to be downloaded. One written
+/// in the last seconds is, as some disks keep times too coarse to tell.
+fn snapshot(
+    root: &Path,
+    files: &[Stamp],
+    known: &[(PathBuf, Vec<u8>)],
+    seen: &[Stamp],
+) -> Vec<(PathBuf, Vec<u8>)> {
+    let settled = SystemTime::now() - Duration::from_secs(2);
+    files
+        .iter()
+        .filter(|(path, ..)| is_design_file(root, path))
+        .filter_map(|file| {
+            let path = &file.0;
+            let same = file.1 < settled && seen.binary_search(file).is_ok();
+            let kept = known.iter().find(|(p, _)| same && p == path);
+            let bytes = match kept {
+                Some((_, bytes)) => bytes.clone(),
+                None => std::fs::read(path).ok()?,
+            };
+            Some((path.clone(), bytes))
         })
-        .filter_map(|(path, _, _)| std::fs::read(&path).ok().map(|b| (path, b)))
         .collect()
 }
 
-/// Changes whenever a project file is added, removed or modified.
-fn fingerprint(root: &Path) -> u64 {
-    use std::hash::{Hash, Hasher};
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    project_files(root).hash(&mut h);
-    h.finish()
+fn is_design_file(root: &Path, path: &Path) -> bool {
+    let rel = path.strip_prefix(root).unwrap_or(path);
+    let mut parts = rel.components();
+    match (parts.next(), parts.next()) {
+        (Some(_), None) => true,
+        (Some(dir), Some(_)) => DESIGN_DIRS.iter().any(|d| dir.as_os_str() == *d),
+        _ => false,
+    }
+}
+
+/// A project read from the disk apart from any session, so on any thread. A
+/// file can take long, such as one a synced folder has to download first.
+pub struct Reading {
+    /// The files as listed before any was read.
+    seen: Vec<Stamp>,
+    project: Result<Project, String>,
+    files: Vec<(PathBuf, Vec<u8>)>,
+    fonts: Option<SkiaRasterRenderer>,
+}
+
+impl Reading {
+    /// Reads the project in `root`, and its fonts when those changed.
+    pub fn new(root: &Path, fonts: bool) -> Reading {
+        let seen = project_files(root);
+        Reading {
+            project: Project::open(root).map_err(|e| e.to_string()),
+            files: snapshot(root, &seen, &[], &[]),
+            seen,
+            fonts: fonts.then(|| SkiaRasterRenderer::for_project(root)),
+        }
+    }
+}
+
+/// Reads the files in `assets/` once, so drawing them later doesn't wait for a
+/// download.
+pub(crate) fn fetch_assets(root: &Path) {
+    let mut stack = vec![root.join("assets")];
+    while let Some(dir) = stack.pop() {
+        for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+            match e.file_type() {
+                Ok(t) if t.is_dir() => stack.push(e.path()),
+                Ok(t) if t.is_file() => drop(std::fs::read(e.path())),
+                _ => {}
+            }
+        }
+    }
+}
+
+const HELD: &str = "git is working on the project's files; try again in a moment";
+
+const STILL_READING: &str =
+    "files changed outside the app are still being read; try again in a moment";
+
+/// A file's path, when it was last modified, and its size.
+type Stamp = (PathBuf, SystemTime, u64);
+
+fn stamp(path: PathBuf, meta: Option<&std::fs::Metadata>) -> Stamp {
+    let modified = meta.and_then(|m| m.modified().ok());
+    let size = meta.map_or(0, |m| m.len());
+    (path, modified.unwrap_or(SystemTime::UNIX_EPOCH), size)
 }
 
 /// The JSON and string files in a project folder and one or two levels below it, sorted,
 /// with when each was last modified and its size.
-fn project_files(root: &Path) -> Vec<(PathBuf, SystemTime, u64)> {
+fn project_files(root: &Path) -> Vec<Stamp> {
     let mut stack = vec![root.to_path_buf()];
     let mut entries = Vec::new();
     while let Some(dir) = stack.pop() {
@@ -2672,12 +2995,7 @@ fn project_files(root: &Path) -> Vec<(PathBuf, SystemTime, u64)> {
                     stack.push(path);
                 }
             } else if path.extension().is_some_and(|x| x == "json" || x == "arb") {
-                let meta = e.metadata().ok();
-                let modified = meta
-                    .as_ref()
-                    .and_then(|m| m.modified().ok())
-                    .unwrap_or(SystemTime::UNIX_EPOCH);
-                entries.push((path, modified, meta.map(|m| m.len()).unwrap_or(0)));
+                entries.push(stamp(path, e.metadata().ok().as_ref()));
             }
         }
     }

@@ -5,14 +5,17 @@
 
 ## C interface
 
-The C interface is five functions, declared in
+The C interface is seven functions, declared in
 [`include/screens.h`](../crates/screens-ffi/include/screens.h):
 
-- `screens_open(path, &error)` opens a project and returns a handle.
+- `screens_open(path, &error)` opens a project and returns a handle. It may run
+  on any thread; the handle is then for one thread at a time.
 - `screens_call(handle, request_json)` runs one JSON command and returns a JSON
   reply. Free it with `screens_string_free`.
 - `screens_remote_call(path, request_json)` runs a command that can take many
   seconds without a handle, so on any thread ([which ones](#git)).
+- `screens_read(path, fonts)` and `screens_take(handle, reading)` read files that
+  changed without holding up the session ([how](#outside-changes)).
 - `screens_render_metal(...)` draws a screen, all its layouts, or every screen
   into a Metal texture. What it laid out is kept, so a redraw lays out only the
   screens that changed.
@@ -73,7 +76,7 @@ commands are in
 | `set_strict_tokens` | yes | Turn the `strictTokens` rule `on` or off in `screens.json`; not an undo step |
 | `parse_color` | no | A CSS color (`css`) as the sRGB `hex` the canvas draws |
 | `undo`, `redo` | yes | Step through this session's edits and the outside changes it picked up; replies with `outside` (whether the step was an outside change) and `files` |
-| `reload_if_changed` | | Reload if any project file changed on disk. A change made outside the app (an agent, the CLI, git) becomes one undo step, and earlier steps still undo after it; `outside` lists its `files`, or is null. With `track: true`, as the Mac app sends, the session also keeps what is needed for the commands below |
+| `reload_if_changed` | | Reload if any project file changed on disk. A change made outside the app (an agent, the CLI, git) becomes one undo step, and earlier steps still undo after it; `outside` lists its `files`, or is null. With `track: true`, as the Mac app sends, the session also keeps what is needed for the commands below With `later: true`, changed files are only listed: `pending` says to read them, with their `fonts` or not, through [`screens_read`](#outside-changes) |
 | `outside_changes` | | What the outside changes a person has not seen yet did, as one `group` (`id`, `steps`, `files`, `undoable`) and the `screens` that look different, with how many layers were changed, added, removed or only moved. Compares for about `budget` milliseconds at a time: call it again until `done` |
 | `outside_layers` | | The layers of `group` to point out on `screen`, at a `breakpoint` and in `modes`: each `id`, `title`, `state` and `rect`, a removed layer where it used to be |
 | `close_outside` | | The person has seen `group`: the next outside change starts another. Writes nothing |
@@ -82,6 +85,7 @@ commands are in
 | `git_prepare` | | Give a project outside any repo a local one. `created` is false when it is in a repo already. Commits nothing |
 | `git_choose` | git | For a project with a local repo inside another: `choice` is `switch` (use the other one; replies with the `backup` its own went to), `keep`, `later`, or `restore` (put the backup back) |
 | `git_told_synced` | git | Remember that the person has seen the warning about a synced folder |
+| `hold_files`, `release_files` | | Keep the session off the project's files while git works on them on another thread; see below |
 | `git_diff` | | One changed file (`path`) as a unified diff against the last commit |
 | `git_screens` | | Screens that look different from the last commit: `commit` and `screens` (each `path`, `oldPath`?, `name`, `state`, how many `layers` differ, and whether the design is `different` at all). `affected` ones have an unchanged file but look different; `causes` lists the changed components, tokens and images they use |
 | `git_compare` | | One screen (`path`) against the last commit: its `layouts` (the base design and each breakpoint, and whether it is the same), and, at `breakpoint`, both versions' sizes or errors, the screen's own changed `fields`, and the `layers` that differ with where each one is in `before` and `after` |
@@ -175,6 +179,22 @@ so it never takes an edit made in the app with it. When the group counts as
 seen is the app's choice: ten seconds with its window in front, or when the
 note is dismissed.
 
+Reading a file can take long, such as when a synced folder has to download it.
+So the Mac app opens a project on a background thread, and asks
+`reload_if_changed` with `later`, which lists the files and reads none. When it
+says `pending`, `screens_read` reads the project on a background thread and
+`screens_take` gives it to the session, which replies like `reload_if_changed`.
+`pending` again means that files changed since the reading began, so the app
+reads again. In between:
+
+- An edit goes ahead and is an undo step before the outside change. One that
+  would write a file still being read is refused, as it would overwrite newer
+  work.
+- `undo`, `redo` and `undo_outside` are refused.
+- `git_` commands read everything themselves, and wait for it.
+
+Without `later`, as in the MCP server and the CLI, files are read in place.
+
 ## Git
 
 `core::git` runs the person's own `git` (so their identity,
@@ -202,14 +222,28 @@ are in it), Dropbox, OneDrive and what else macOS keeps in
 `~/Library/CloudStorage`. It goes by where the folder is and asks no service.
 Only local repos are checked, and nothing is blocked.
 
-`screens_remote_call` takes the commands that use the network, and `git_status`,
-`git_prepare`, `git_branches` and `git_screens` (without `commits`). Those four
-use this computer only, but git has to wait for files that a synced folder
-hasn't downloaded yet. They work with or without a session; without one,
-`git_screens` reads the project from the disk. The Mac app runs them in the
-background, one at a time for each project, and drops an answer from before a
-later change it made in git, such as a commit. What a person asks for, such as
-`git_commit` or `git_compare`, uses the session, on the app's main thread.
+`screens_remote_call` takes the commands that use the network, and those that
+only use this computer but have to wait for files that a synced folder hasn't
+downloaded yet: every `git_` command except `git_diff`, `git_compare` and
+`git_render`, and `git_screens` with `commits`. These work with or without a
+session; without one, `git_screens` reads the project from the disk. The Mac app
+runs all of them in the background:
+
+- `git_status`, `git_prepare`, `git_branches` and `git_screens` one at a time for
+  each project. It drops an answer from before a later change it made in git,
+  such as a commit.
+- `git_commit`, `git_discard`, `git_switch`, `git_create_branch` and `git_pull`
+  while its session holds the files, so that an edit is neither lost nor
+  overwritten, and a commit has what the person saw. `hold_files` begins that.
+  When its reply says `pending`, files have changed that must be read first
+  ([how](#outside-changes)); then ask again. Until `release_files`, whatever
+  would write is refused and `reload_if_changed` finds nothing. `landed` says
+  what the command did: `edit` for a discard, which is one undo step, `commit`
+  for a switch or pull, which is none, and nothing when it failed or left the
+  files alone. When the reply says `pending`, the files are held until
+  `screens_take` has them.
+- `git_diff`, `git_compare`, `git_render` and `git_screens` with `commits` in a
+  second session on a thread of its own, which keeps the commits it read.
 
 Commands that use the network (`git_fetch`, `git_push` and the `pr_` ones) have
 no time limit, so a slow fetch or a sign-in window can take as long as it needs.

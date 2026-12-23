@@ -101,6 +101,11 @@ struct ConflictSheet: View {
     @State private var choices: [String: [String: ConflictSide]] = [:]
     @State private var selection: Row.ID?
     @State private var comparison: Comparison?
+    /// The file `comparison` is of, also when it can't be drawn.
+    @State private var compared: String?
+    @State private var loading: Task<Void, Never>?
+    @State private var slow = false
+    @State private var merging = false
     @State private var breakpoint: String?
     /// Why the last try to merge failed.
     @State private var failure: String?
@@ -143,6 +148,9 @@ struct ConflictSheet: View {
             }
         }
         .wideSheet()
+        // Leaving now would hide why it failed.
+        .interactiveDismissDisabled(merging)
+        .onDisappear { loading?.cancel() }
         .onAppear {
             selection = rows.first?.id
             listFocused = true
@@ -164,6 +172,7 @@ struct ConflictSheet: View {
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 8)
+            if merging, model.gitSyncSlow { SlowNote("Merging…") }
             Text("\(chosen) of \(rows.count) chosen")
                 .foregroundStyle(.secondary)
                 .monospacedDigit()
@@ -171,11 +180,12 @@ struct ConflictSheet: View {
             Button("Cancel") { dismiss() }
                 .keyboardShortcut(.cancelAction)
                 .sizedButtons()
+                .disabled(merging)
                 .help("Leave everything as it is. Pull again to come back to this")
             Button("Merge") { merge() }
                 .keyboardShortcut(.return, modifiers: .command)
                 .sizedButtons(prominent: true)
-                .disabled(chosen < rows.count)
+                .disabled(chosen < rows.count || merging)
                 .help("Pull with the versions chosen (Cmd-Return)")
         }
     }
@@ -204,6 +214,8 @@ struct ConflictSheet: View {
                 ComparePanes(model: model, comparison: comparison, modes: [:], highlights: true,
                              selection: pickedLayer(in: selected.file), range: range, conflict: panes(selected.file))
             }
+        } else if let selected, selected.file.kind == .screen, compared != selected.file.path {
+            if slow { SlowNote("Comparing…") }
         } else if let selected {
             values(selected)
         }
@@ -330,8 +342,13 @@ struct ConflictSheet: View {
     }
 
     private func merge() {
-        failure = model.gitResolve(conflicts, choices)
-        if failure == nil { dismiss() }
+        merging = true
+        failure = nil
+        Task {
+            failure = await model.gitResolve(conflicts, choices)
+            merging = false
+            if failure == nil { dismiss() }
+        }
     }
 
     // MARK: Loading
@@ -349,17 +366,34 @@ struct ConflictSheet: View {
     }
 
     private func load() {
-        guard let core = model.core, let file = selected?.file, file.kind == .screen else {
+        loading?.cancel()
+        slow = false
+        guard let reader = model.gitReader, let file = selected?.file, file.kind == .screen else {
             comparison = nil
+            compared = nil
             return
         }
-        func compared(_ bp: String?) -> Comparison? {
-            var request: [String: Any] = ["cmd": "git_compare", "path": file.path, "commits": range.request]
+        if compared != file.path { comparison = nil }
+        let breakpoint = breakpoint, commits = range.request
+        func compare(_ bp: String?) async -> Comparison? {
+            var request: [String: Any] = ["cmd": "git_compare", "path": file.path, "commits": commits]
             if let bp { request["breakpoint"] = bp }
-            return try? core.call(request, as: Comparison.self)
+            return try? await reader.call(request, as: Comparison.self)
         }
-        // A screen that can't be drawn still has its values to choose from.
-        comparison = compared(breakpoint) ?? compared(nil)
+        loading = Task {
+            let timer = Task {
+                try await Task.sleep(for: .milliseconds(500))
+                slow = true
+            }
+            var new = await compare(breakpoint)
+            if new == nil { new = await compare(nil) }
+            timer.cancel()
+            guard !Task.isCancelled else { return }
+            slow = false
+            // A screen that can't be drawn still has its values to choose from.
+            comparison = new
+            compared = file.path
+        }
     }
 }
 

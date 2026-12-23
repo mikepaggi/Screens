@@ -262,10 +262,23 @@ final class DocumentModel: ObservableObject {
     /// What was changed outside the app, until the person has seen it.
     private(set) lazy var outside = OutsideChanges(self)
 
+    /// The project being read, to open it.
+    private(set) var opening: Task<Void, Never>?
+    private var openingSlowly: Task<Void, Error>?
+    /// Its name, once that takes a while.
+    @Published private(set) var openingName: String?
+    /// Whether files that changed on disk are being read.
+    var readingFiles: Bool { reading != nil }
+    private var reading: Task<Void, Never>?
+    /// Whether git is working on the project's files, so they can't be edited.
+    private(set) var filesHeld = false
+
     private var timer: Timer?
     private var ticks = 0
     /// Reads `git` in the background.
     private(set) lazy var gitChecks = GitChecks(self)
+    /// Compares the open project with its history.
+    var gitReader: GitReader?
     /// The canvas revision when git was last asked, to skip asking again
     /// when nothing has changed.
     private var gitRevision = -1
@@ -276,7 +289,17 @@ final class DocumentModel: ObservableObject {
     @Published var gitChecking = false
     /// Branches to switch to, read while the changes popover is open.
     @Published var gitBranches: [GitBranch] = []
-    @Published var showingGit = false
+    @Published var showingGit = false {
+        // Cleared on closing, not opening: a push or pull can fail after the
+        // popover closes, and opening it again should say so. Not when its
+        // view goes away, which can be after the next note was written.
+        didSet {
+            guard oldValue, !showingGit else { return }
+            gitError = nil
+            gitNote = nil
+            historyNote = nil
+        }
+    }
     /// Screens that changed or look different since the last commit, read
     /// while the changes popover or the comparison is open.
     @Published var gitScreens: [ScreenChange] = []
@@ -293,6 +316,8 @@ final class DocumentModel: ObservableObject {
     @Published var gitError: String?
     /// The push or pull under way, which can take a while.
     @Published var gitSync: GitSync?
+    /// Whether that is taking long enough to say so.
+    @Published var gitSyncSlow = false
     /// How the last push or pull went, shown in the changes popover.
     @Published var gitNote: String?
     /// What last happened to which repository the project uses, and why there
@@ -438,10 +463,54 @@ final class DocumentModel: ObservableObject {
         return count == 0 ? InspectorTab.checks.rawValue : "\(InspectorTab.checks.rawValue) · \(count)"
     }
 
+    /// Opens a project in place of the one that is open, once its files have
+    /// been read. That can take long, and the window stays usable meanwhile.
     func open(_ url: URL) {
+        stopOpening()
+        openingSlowly = Task {
+            try await Task.sleep(for: .milliseconds(500))
+            let name = url.deletingPathExtension().lastPathComponent
+            openingName = name
+            announce("Opening \(name)")
+        }
+        opening = Task {
+            let result: Result<Core, Error>
+            do { result = .success(try await Core.open(url)) } catch { result = .failure(error) }
+            // Another project was chosen since, or none.
+            guard !Task.isCancelled else { return }
+            let waited = openingName != nil
+            stopOpening()
+            switch result {
+            case .success(let core):
+                show(core, at: url)
+                if waited { announce("Opened \(project?.name ?? "the project")") }
+            case .failure(let error):
+                report(error, "Couldn’t open the project")
+            }
+        }
+    }
+
+    func cancelOpening() {
+        stopOpening()
+        announce("Canceled")
+    }
+
+    private func stopOpening() {
+        opening?.cancel()
+        opening = nil
+        openingSlowly?.cancel()
+        openingSlowly = nil
+        openingName = nil
+    }
+
+    private func show(_ core: Core, at url: URL) {
         do {
-            let core = try Core(path: url)
             self.core = core
+            reading = nil
+            filesHeld = false
+            gitSync = nil
+            gitSyncSlow = false
+            gitReader = GitReader(core.root)
             git = nil
             gitBranches = []
             historyError = nil
@@ -467,6 +536,12 @@ final class DocumentModel: ObservableObject {
             historyNote = nil
             choosingRepository = nil
             syncWarning = nil
+            // Opened in the last project while this one was being read.
+            creatingScreen = false
+            sectionSheet = nil
+            promoting = nil
+            componentizing = nil
+            renaming = nil
             UserDefaults.standard.set(url.path, forKey: "lastProject")
             NSDocumentController.shared.noteNewRecentDocumentURL(url)
             screenID = project?.allScreens.first?.id
@@ -566,16 +641,17 @@ final class DocumentModel: ObservableObject {
         timer?.invalidate()
         timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
             Task { @MainActor in
-                self?.pollForChanges()
+                self?.lookForChanges()
                 self?.outside.tick()
             }
         }
     }
 
-    /// Picks up what changed on disk. An outside change is one undo step, and
-    /// `outside` says what it did; the app's own, such as a discard, is not
+    /// Picks up what changed on disk, a moment later: the files are read in the
+    /// background, as that can take long. An outside change is one undo step,
+    /// and `outside` says what it did; the app's own, such as a discard, is not
     /// reported, as whoever did it knows.
-    func pollForChanges() {
+    func lookForChanges() {
         guard let core else { return }
         ticks += 1
         // Git: after edits, and every 10 seconds for commits made elsewhere.
@@ -584,7 +660,68 @@ final class DocumentModel: ObservableObject {
             gitRevision = revision
             gitChecks.start()
         }
-        guard let r = try? core.call(["cmd": "reload_if_changed", "track": true], as: ChangedReply.self), r.changed else { return }
+        guard !readingFiles,
+              let r = try? core.call(["cmd": "reload_if_changed", "track": true, "later": true], as: ChangedReply.self) else { return }
+        if r.changed { showOutsideChanges() }
+        guard r.pending == true else { return }
+        reading = Task {
+            // Read again on a later tick when files changed meanwhile, or when
+            // one can't be read, such as while an agent is writing it.
+            let taken = try? await core.readAgain(fonts: r.fonts == true) { self.core === core }
+            guard self.core === core else { return }
+            reading = nil
+            if taken?.changed == true { showOutsideChanges() }
+        }
+    }
+
+    /// Runs a git command that uses the project's files in the background. No
+    /// edit can be made meanwhile, so none is lost, overwritten or committed by
+    /// surprise. An agent's last edit is picked up first, so it is its own undo
+    /// step. `landed` says what the reply did to the files: put changes back
+    /// ("edit"), went to another commit ("commit"), or nothing.
+    func changeFiles<T: Decodable & Sendable>(_ core: Core, _ command: String, _ arguments: [String: Any] = [:],
+                                              as type: T.Type, landed: (T) -> String?) async throws -> T {
+        while true {
+            await reading?.value
+            guard self.core === core else { throw CancellationError() }
+            let r = try core.call(["cmd": "hold_files"], as: ChangedReply.self)
+            if r.changed { showOutsideChanges() }
+            if r.pending != true { break }
+            if try await take(core, fonts: r.fonts == true)?.changed == true { showOutsideChanges() }
+        }
+        filesHeld = true
+        // Another project has files of its own to hold.
+        defer { if self.core === core { filesHeld = false } }
+        let reply: T
+        do {
+            reply = try await Core.remoteCall(command, arguments, at: core.root, as: type)
+        } catch {
+            _ = try? core.call(["cmd": "release_files"])
+            throw error
+        }
+        guard self.core === core else { throw CancellationError() }
+        guard let landed = landed(reply) else {
+            try core.call(["cmd": "release_files"])
+            return reply
+        }
+        var r = try core.call(["cmd": "release_files", "landed": landed], as: ChangedReply.self)
+        while r.pending == true {
+            guard let taken = try await take(core, fonts: r.fonts == true) else { throw CancellationError() }
+            r = taken
+        }
+        showOutsideChanges()
+        return reply
+    }
+
+    private func take(_ core: Core, fonts: Bool) async throws -> ChangedReply? {
+        let result = Task { try await core.readAgain(fonts: fonts) { self.core === core } }
+        // The timer leaves the files alone meanwhile.
+        reading = Task { _ = try? await result.value }
+        defer { if self.core === core { reading = nil } }
+        return try await result.value
+    }
+
+    private func showOutsideChanges() {
         showProjectFromDisk()
         outside.refresh()
     }
