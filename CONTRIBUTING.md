@@ -59,19 +59,41 @@ one large one.
 - Pull requests are squash-merged, so the PR title becomes the commit on
   `main`. Give it the same care.
 
+### Issue state
+
+An issue's state should always match what is happening to it. Whenever you
+update an issue, such as with a comment, an edit or a linked pull request, set
+its state in the same step:
+
+| State | How it is shown |
+| --- | --- |
+| Not started | Open, with none of the labels below |
+| Being worked on | Open, `in progress` |
+| Pull request open, waiting for review or merge | Open, `in review` |
+| Can't move until something else happens | Open, `blocked`, with a comment saying what it waits for |
+| Done | Closed as completed |
+| Won't be done | Closed as not planned, with a comment saying why |
+
+Use one state label at a time: take the old one off when you add the next, and
+take it off when the issue closes. If work stops, take it off too, so someone
+else can pick the issue up. Only people with triage access can set labels. If
+you can't, say so in a comment and the maintainer will.
+
 ### Closing an issue
 
 `Closes #12` closes the issue when the pull request merges, but says nothing
 about how it went. After the merge, whoever finished the work:
 
-1. Checks that the issue is closed, and closes it if not.
+1. Checks that the issue is closed, and closes it if not. Takes off its state
+   label.
 2. Ticks the tasks in it that are done. Work that is left goes in a new issue.
 3. Comments with the pull request, what changed for people who use it, how it
    was tested, and anything that differs from what the issue asked for or is
    left to do.
 
 If the pull request finishes only part of an issue, write `Part of #12` instead,
-and comment on what is done and what is left. The issue stays open.
+and comment on what is done and what is left. The issue stays open, with the
+state that fits the work that is left.
 
 ## Checks
 
