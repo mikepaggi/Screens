@@ -85,6 +85,10 @@ apps/mac/build.sh
 
 [mac.yml](.github/workflows/mac.yml) runs both every night on `main`. A
 maintainer can also run it on a branch: `gh workflow run mac.yml --ref BRANCH`.
+If GitHub never finds a Mac for a run,
+[mac-retry.yml](.github/workflows/mac-retry.yml) tries again 15 minutes later,
+at most twice. It never retries a run that started and then failed.
+
 No Mac? Say so in the pull request, so the maintainer knows to check it.
 
 Clippy warnings fail the build. Fix them rather than adding `#[allow]`,
