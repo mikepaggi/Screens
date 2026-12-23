@@ -111,7 +111,8 @@ final class UITests {
         check(name, found(), are: wanted)
     }
 
-    private func settle(_ condition: () -> Bool) async {
+    /// Waits up to 5 seconds, and leaves it to a check to say if it was in vain.
+    func settle(_ condition: () -> Bool) async {
         let end = Date().addingTimeInterval(5)
         while !condition(), Date() < end { await pause(50) }
     }
@@ -211,7 +212,7 @@ final class UITests {
         for _ in 0..<60 {
             await press(.tab, backwards ? .shift : [])
             // A busy Mac can take longer than the pause after a key.
-            for _ in 0..<20 where focused == stops.last { await pause(50) }
+            await settle { focused != nil && focused != stops.last }
             guard let now = focused, now != stops.last else { return stops + [stops.last!] }
             if now == start { return stops }
             stops.append(now)

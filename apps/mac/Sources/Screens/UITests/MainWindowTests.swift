@@ -75,13 +75,15 @@ extension UITests {
         // From the canvas around the window, leaving it with Control-Tab.
         var stops: [String] = []
         await press(.tab, .control)
-        // As above, a busy Mac can take longer than the pause after a key.
-        for _ in 0..<20 where mainWindow?.firstResponder === canvas { await pause(50) }
+        // The canvas gives up the keyboard before the next control is said to
+        // have it.
+        await checkSoon("Control-Tab leaves the canvas", mainWindow?.firstResponder !== canvas && focused != nil,
+                        mainWindow?.firstResponder === canvas ? "the canvas still has the keyboard" : "nothing has the focus")
         for _ in 0..<50 {
             guard let now = focused, mainWindow?.firstResponder !== canvas else { break }
             stops.append(now.title)
             await press(.tab)
-            for _ in 0..<20 where focused == nil || focused == now { await pause(50) }
+            await settle { focused != nil && focused != now }
         }
         check("Tab reaches every control, and the canvas again", stops, are: [
             "Button Base", "Button md", "Button lg", "Button All", "MenuButton Edit breakpoints",
