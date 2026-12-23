@@ -1,13 +1,20 @@
 //! Writes the starter project for `screens init`. The project itself is in the
 //! core, which the guided setup shares.
 
-use anyhow::{Result, bail};
-use screens_core::setup::starter;
+use anyhow::Result;
+use screens_core::setup::{SetupError, in_the_way, starter};
 use std::path::Path;
 
+/// Writes nothing if `dir` already has any part of a project: files in it would
+/// be replaced, or become part of the new one.
 pub fn write(dir: &Path, name: &str) -> Result<()> {
-    if dir.join("screens.json").exists() {
-        bail!("{} already has a screens.json", dir.display());
+    let names = in_the_way(dir);
+    if names == ["."] {
+        return Err(SetupError::NotAFolder(dir.to_owned()).into());
+    }
+    if !names.is_empty() {
+        let folder = dir.to_owned();
+        return Err(SetupError::InTheWay { folder, names }.into());
     }
     for (rel, contents) in starter::files(name) {
         let path = dir.join(rel);

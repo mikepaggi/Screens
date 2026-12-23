@@ -33,6 +33,10 @@ Warnings never change the exit code.
 Creates a project with starter tokens, three components (button, navigation bar, list row) and three screens (home, settings, what's new), all built with auto layout.
 The name defaults to the folder name without `.screens`.
 
+The folder can be new or already have other files in it. If it has a
+`screens.json` or a project folder such as `screens` or `tokens`, even an empty
+one, `init` lists what is there, writes nothing and exits `2`.
+
 ```sh
 screens init demo.screens --name Demo
 ```
