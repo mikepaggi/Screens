@@ -27,6 +27,17 @@ codex mcp add screens -- screens mcp -C /path/to/project.screens
 This adds the server to `~/.codex/config.toml`. [Using Codex](#using-codex) has
 what to expect.
 
+**Cursor, now Grok Build**
+
+For the desktop app, add the JSON below to `~/.cursor/mcp.json`. For the `grok`
+command:
+
+```sh
+grok mcp add screens -- screens mcp -C /path/to/project.screens
+```
+
+[Using Cursor or Grok Build](#using-cursor-or-grok-build) has what to expect.
+
 **Claude Desktop, Cursor, VS Code and other JSON-configured clients**
 
 ```json
@@ -71,6 +82,39 @@ and the model sees no Screens tools.
   characters. For a large screen, ask for [part of it](#reading-part-of-a-screen).
 - **Replies come from `structuredContent`.** Codex passes that to the model and
   leaves out the text in `content`. Images and errors arrive from `content`.
+
+### Using Cursor or Grok Build
+
+Cursor's desktop app is now called Grok Build. It still reads Cursor's config
+files, and so does its new command line tool, `grok`. Checked on macOS on
+2026-12-23:
+
+- **`grok` 2.0.25**, with a scripted stand-in for the model: this shows what
+  `grok` sends a model, not how well a model uses it.
+- **The desktop app 3.35.11**, without signing in: it connects and lists every
+  tool. Its agent needs an account, so we haven't tested it making edits.
+
+We haven't tested the older `cursor-agent` command or earlier versions of Cursor.
+
+What to expect:
+
+- **A project's own config needs your OK.** `grok` starts a server from a
+  project's `.cursor/mcp.json` only once you trust the folder (`grok --trust`).
+  The desktop app found one there but didn't start it by itself; the one in
+  `~/.cursor/mcp.json` started right away.
+- **Without a person to ask, `grok -p` stops at the first Screens call**, even
+  one that only reads. To allow the Screens tools and nothing else, deletions
+  included:
+
+  ```sh
+  grok -p "Add a sign out button to the home screen" --allow 'MCPTool(screens__*)'
+  ```
+
+  Screens still validates every edit, and rejects one that adds errors.
+- **Long replies go to a file.** `grok` gives the model the file's path instead.
+  For a large screen, ask for [part of it](#reading-part-of-a-screen).
+- **Replies come from `content`.** `grok` passes on the text and leaves out
+  `structuredContent`. Images arrive too.
 
 ## Tools
 

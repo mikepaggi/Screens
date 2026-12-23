@@ -91,6 +91,19 @@ fn modern_discover_and_version_check() {
     assert_eq!(r["error"]["code"], -32601);
 }
 
+/// Grok Build's `grok` cuts instructions at about 2,000 characters, and the model
+/// never sees the rest.
+#[test]
+fn instructions_are_short_enough_for_every_client() {
+    let (_tmp, dir) = starter();
+    let mut s = Server::open(&dir).unwrap();
+    let r = s
+        .handle(&json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {} }))
+        .unwrap();
+    let length = r["result"]["instructions"].as_str().unwrap().len();
+    assert!(length <= 2000, "instructions are {length} bytes");
+}
+
 #[test]
 fn every_tool_has_a_schema() {
     for t in screens_mcp::tools() {
