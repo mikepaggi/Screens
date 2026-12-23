@@ -187,6 +187,7 @@ Rust library as a static library through a system-library target
 | `PathCanvas.swift` | The pen and pencil on the canvas, dragging points and handles, their keys, overlay and VoiceOver elements |
 | `NestingCues.swift` | How deep the selection is nested: broken outlines around the frames it is in on the canvas, indent guides in the layers panel, and the level and frame VoiceOver reads |
 | `FlowSlot.swift` | Where a layer dragged over an auto layout frame drops, including between the lines of a wrapping one |
+| `AllScreens.swift` | Every screen on the canvas: names and outlines, picking and opening one, its keys and VoiceOver elements |
 | `ContentView.swift` | Window layout, toolbar, and the glass bars over the canvas: breakpoints, tools and zoom |
 | `Sidebar.swift` | Screens, sections, explorations and layers, and the library of components and tokens |
 | `Explorations.swift` | Explore a Copy, which screen is the final one, and the sheet that promotes an exploration to production |

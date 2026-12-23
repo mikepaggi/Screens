@@ -349,6 +349,7 @@ final class OutsideChanges: ObservableObject {
     /// Opens a screen where its changes show.
     func go(to screen: OutsideReport.Screen) {
         guard let id = screen.id else { return }
+        model.showAllScreens = false
         if model.screenID != id { model.screenID = id }
         func changed(_ bp: String?) -> Bool { screen.layouts.contains { $0.breakpoint == bp && $0.state != "same" } }
         if !model.showAll, !changed(model.breakpoint), let first = screen.layouts.first(where: { $0.state != "same" }) {

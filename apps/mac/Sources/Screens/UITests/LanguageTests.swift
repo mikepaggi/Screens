@@ -125,12 +125,6 @@ extension UITests {
         check("nothing is left in the files", git("languages/mine", "status", "--porcelain"), is: "")
     }
 
-    /// The canvas, to edit text on as a double-click does.
-    private var canvas: CanvasNSView? {
-        func find(_ view: NSView?) -> CanvasNSView? { (view as? CanvasNSView) ?? view?.subviews.lazy.compactMap(find).first }
-        return find(mainWindow?.contentView)
-    }
-
     /// What `strings/<language>.arb` says for a string.
     private func stored(_ language: String, _ id: String) -> String {
         let file = Data(read("languages/mine/strings/\(language).arb").utf8)

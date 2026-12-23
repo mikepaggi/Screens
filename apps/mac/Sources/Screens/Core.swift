@@ -72,8 +72,8 @@ final class Core {
         return data
     }
 
-    /// Draws a screen, at a breakpoint when one is given, previewing `modes` and `locale`.
-    func render(screen: String, breakpoint: String?, modes: [String: String], locale: String?, device: MTLDevice, queue: MTLCommandQueue, texture: MTLTexture,
+    /// Draws a screen, at a breakpoint when one is given, or every screen for nil, previewing `modes` and `locale`.
+    func render(screen: String?, breakpoint: String?, modes: [String: String], locale: String?, device: MTLDevice, queue: MTLCommandQueue, texture: MTLTexture,
                 view: ScreensViewTransform, pasteboard: UInt32) -> Bool {
         let d = Unmanaged.passUnretained(device as AnyObject).toOpaque()
         let q = Unmanaged.passUnretained(queue as AnyObject).toOpaque()
@@ -84,7 +84,9 @@ final class Core {
         return withOptionalCString(breakpoint) { bp in
             withOptionalCString(previewed) { modes in
                 withOptionalCString(locale) { locale in
-                    screens_render_metal(handle, screen, bp, modes, locale, d, q, t, w, h, view, pasteboard)
+                    withOptionalCString(screen) { screen in
+                        screens_render_metal(handle, screen, bp, modes, locale, d, q, t, w, h, view, pasteboard)
+                    }
                 }
             }
         }

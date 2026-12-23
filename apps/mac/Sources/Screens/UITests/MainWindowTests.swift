@@ -87,7 +87,7 @@ extension UITests {
             "RadioButton Design", "TextField Text", "Button Make string from Text", "PopUpButton Width sizing", "PopUpButton Height sizing",
             "Button Style", "PopUpButton Font", "PopUpButton Weight", "CheckBox Italic", "Button Color",
             "RadioButton Layers", "Outline Sidebar",
-            "Button Hide Sidebar", "Button New Screen", "Button Changes", "Button Comments", "Button Hide Inspector",
+            "Button Hide Sidebar", "Button New Screen", "CheckBox All Screens", "Button Changes", "Button Comments", "Button Hide Inspector",
         ])
         await tab(to: "Frame")
         await screenshot("main-focus-tool")
@@ -110,7 +110,7 @@ extension UITests {
         }
     }
 
-    private var canvas: CanvasNSView? {
+    var canvas: CanvasNSView? {
         func find(_ view: NSView) -> CanvasNSView? { view as? CanvasNSView ?? view.subviews.lazy.compactMap(find).first }
         return mainWindow?.contentView.flatMap(find)
     }
