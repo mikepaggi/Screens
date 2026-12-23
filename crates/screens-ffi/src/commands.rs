@@ -24,6 +24,7 @@ use screens_core::validate::{
     check_promotion, check_text_fit, validate_project_in_source, validate_project_with,
     validate_screen_in_source, validate_screen_with, validate_sections,
 };
+use screens_render::canvas::{Frame, ScreenCache};
 use screens_render::export::{ExportOptions, export};
 use screens_render::{RenderOptions, Renderer, SkiaRasterRenderer};
 use serde_json::{Value as Json, json};
@@ -96,6 +97,7 @@ const PREVIEW_KEEPS: &[&str] = &[
     "a11y",
     "hit",
     "board",
+    "all_screens",
     "breakpoints",
     "tokens",
     "strings",
@@ -276,6 +278,17 @@ pub struct BoardFrame {
     pub height: f64,
 }
 
+/// What a canvas draws.
+#[derive(Clone, Copy, Debug)]
+pub enum Shown<'a> {
+    /// A screen at a breakpoint, or its base design for `None`.
+    Screen(&'a str, Option<&'a str>),
+    /// Every layout of a screen, placed as [`Session::board`] says.
+    AllBreakpoints(&'a str),
+    /// The base design of every screen, placed as `Project::all_screens` says.
+    AllScreens,
+}
+
 pub struct Session {
     pub project: Project,
     pub fonts: SkiaRasterRenderer,
@@ -315,6 +328,10 @@ pub struct Session {
     /// `review_state`), since apps ask again whenever something may have
     /// changed and comparing every screen takes a while.
     reviewed: Option<(u64, Json)>,
+    /// What the canvas has drawn.
+    drawn: ScreenCache,
+    /// Another number after each command, as it may have changed the project.
+    version: u64,
 }
 
 impl Drop for Session {
@@ -350,6 +367,8 @@ impl Session {
             committed: None,
             two_commits: None,
             reviewed: None,
+            drawn: ScreenCache::default(),
+            version: 0,
         })
     }
 
@@ -521,12 +540,7 @@ impl Session {
 
     /// Every layout of a screen side by side, base design first, then its
     /// breakpoints narrowest first, top-aligned with a gap between them.
-    pub fn board(
-        &self,
-        screen: &str,
-        modes: &Modes,
-        locale: Option<&str>,
-    ) -> Result<Vec<(BoardFrame, ResolvedScreen)>, String> {
+    pub fn board(&self, screen: &str) -> Result<Vec<BoardFrame>, String> {
         let doc = &self
             .shown()
             .screen(screen)
@@ -543,19 +557,52 @@ impl Session {
         let mut x = 0.0;
         let mut out = Vec::new();
         for (name, min_width) in names {
-            let (resolved, _) = self.resolve(screen, name, modes, locale)?;
-            let frame = BoardFrame {
+            let (at, _) = screen_at(self.shown(), screen, name).map_err(|e| e.to_string())?;
+            let (width, height) = (at.screen.width, at.screen.height);
+            out.push(BoardFrame {
                 breakpoint: name.map(str::to_owned),
                 min_width,
                 x,
                 y: 0.0,
-                width: resolved.width,
-                height: resolved.height,
-            };
-            x += resolved.width + BOARD_GAP;
-            out.push((frame, resolved));
+                width,
+                height,
+            });
+            x += width + BOARD_GAP;
         }
         Ok(out)
+    }
+
+    /// The screens to draw on a canvas, laid out only where something changed
+    /// since the last time. `wide` is for a canvas with more colors than sRGB.
+    pub fn frames(
+        &mut self,
+        shown: Shown,
+        modes: &Modes,
+        locale: Option<&str>,
+        wide: bool,
+    ) -> Result<Vec<Frame>, String> {
+        let board = match shown {
+            Shown::AllBreakpoints(screen) => self.board(screen)?,
+            _ => Vec::new(),
+        };
+        let project = self.preview.as_ref().unwrap_or(&self.project);
+        let mut drawing = self
+            .drawn
+            .begin(project, self.version, &self.fonts, modes, locale, wide);
+        let frames = match shown {
+            Shown::Screen(id, bp) => drawing.screen(id, bp).map(|s| vec![(s, (0.0, 0.0))]),
+            Shown::AllBreakpoints(id) => board
+                .iter()
+                .map(|f| Ok((drawing.screen(id, f.breakpoint.as_deref())?, (f.x, f.y))))
+                .collect(),
+            Shown::AllScreens => drawing.all_screens(),
+        };
+        frames.map_err(|e| e.to_string())
+    }
+
+    /// How many times the canvas has laid out a screen, for tests.
+    pub fn laid_out(&self) -> usize {
+        self.drawn.laid_out()
     }
 
     fn errors_on(&self, screen: &str) -> Vec<Diagnostic> {
@@ -1099,6 +1146,7 @@ impl Session {
 
     pub fn handle(&mut self, request: &Json) -> Json {
         self.rejected.clear();
+        self.version += 1;
         // Reads keep showing the preview; anything else ends it first, so
         // writes and undo always start from what is on disk.
         let cmd = request.get("cmd").and_then(Json::as_str).unwrap_or("");
@@ -1750,13 +1798,13 @@ impl Session {
             }
             // Where each layout of a screen sits when all are shown at once.
             "board" => {
-                let frames: Vec<BoardFrame> = self
-                    .board(s("screen")?, &modes?, locale?.as_deref())?
-                    .into_iter()
-                    .map(|(f, _)| f)
-                    .collect();
-                Ok(json!({ "frames": frames }))
+                // They change nothing here, but a typo in one is an error.
+                modes?;
+                locale?;
+                Ok(json!({ "frames": self.board(s("screen")?)? }))
             }
+            // Where each screen and section sits when all are shown at once.
+            "all_screens" => Ok(json!(self.shown().all_screens())),
             "breakpoints" => {
                 let (system, diagnostics) = system_breakpoints(&self.project);
                 Ok(json!({ "breakpoints": system, "diagnostics": diagnostics }))

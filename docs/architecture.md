@@ -56,6 +56,7 @@ Outside the crates:
 | `model` | The on-disk document types (manifest, screen, node, component, section). Field order is the order keys are written. |
 | `project` | Loads a project folder, saves files in canonical form. `screens` holds production screens and explorations; `Loaded::area` tells them apart by folder. |
 | `sections` | Sections as they are shown: which one a screen is in, and the order of sections, their screens and notes, from the project's screen order. |
+| `all_screens` | Where every screen and section sits on a canvas that shows them all, in rows, from the screen order and the sections. |
 | `tokens` | W3C DTCG tokens: groups, `$type` inheritance, `{alias}` references, and scopes (which fields a token is meant for, from Screens' `$extensions` key). |
 | `modes` | Token collections and modes, read from a DTCG resolver file: merges the token layers of one combination of modes, and checks them. |
 | `strings` | Strings layers refer to, read from one ARB file per language: references, placeholders, the `en-XA` and `ar-XB` test languages, which languages are right to left, checks between languages, canonical form. |
@@ -124,8 +125,12 @@ the setup rather than in it.
 The `Renderer` trait is the seam between the format and graphics.
 `SkiaRasterRenderer` draws on the CPU and is used by the CLI, the MCP server and
 the tests. With the `metal` feature on macOS, `MetalRenderer` draws the same
-display list straight into a Metal texture for the canvas. Another backend can
-be added by implementing the trait, without touching the core. The canvas also
+display list straight into a Metal texture for the canvas.
+`canvas.rs` has what the canvas adds: `ScreenCache` keeps each screen laid out
+and recorded, and compares documents to find which ones an edit changed. A
+change to a component, token or string drops them all, as does another mode,
+language or set of fonts. `paint` leaves out screens that are out of view.
+Another backend can be added by implementing the trait, without touching the core. The canvas also
 shows vector paths past a screen's edges (`DisplayList::beyond_edges`); PNG and
 SVG output stops there. `SkiaRasterRenderer`
 also implements the core's `PathOps`, so boolean operations use Skia's geometry.

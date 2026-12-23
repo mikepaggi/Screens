@@ -143,7 +143,13 @@ fn bench_times_each_stage_and_checks_budgets() {
         String::from_utf8_lossy(&out.stderr)
     );
     let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
-    for stage in ["load_ms", "layout_ms", "validate_ms", "render_ms"] {
+    for stage in [
+        "load_ms",
+        "layout_ms",
+        "validate_ms",
+        "render_ms",
+        "redraw_ms",
+    ] {
         assert!(v["results"][stage].as_f64().unwrap() >= 0.0, "{stage}");
     }
 

@@ -7,7 +7,7 @@ pub mod app_state;
 mod commands;
 mod outside;
 
-pub use commands::Session;
+pub use commands::{Session, Shown};
 
 use std::ffi::{CStr, CString, c_char};
 use std::path::Path;
@@ -109,20 +109,21 @@ pub unsafe extern "C" fn screens_string_free(s: *mut c_char) {
 }
 
 #[cfg(all(target_os = "macos", feature = "metal"))]
-pub use screens_render::metal::ViewTransform;
+pub use screens_render::canvas::ViewTransform;
 
 /// Breakpoint name that asks [`screens_render_metal`] for every layout at once.
 pub const ALL_BREAKPOINTS: &str = "*";
 
 /// Draws a screen, at a breakpoint when `breakpoint` is not NULL, into a Metal
-/// texture. `modes` previews token modes, as the JSON the commands take
+/// texture, or every screen of the project when `screen` is NULL. `modes`
+/// previews token modes, as the JSON the commands take
 /// (`{"color-mode":"dark"}`), or is NULL. `locale` shows another language, such
 /// as `de`, or is NULL. Returns false if it could not draw.
 ///
 /// # Safety
 /// `device`, `queue` and `texture` must be valid Metal objects; the texture
-/// must be BGRA8 and `width` x `height` pixels. `breakpoint`, `modes` and
-/// `locale` are NULL or NUL-terminated strings.
+/// must be BGRA8 and `width` x `height` pixels. `screen`, `breakpoint`, `modes`
+/// and `locale` are NULL or NUL-terminated strings.
 #[cfg(all(target_os = "macos", feature = "metal"))]
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
@@ -141,14 +142,10 @@ pub unsafe extern "C" fn screens_render_metal(
     pasteboard_rgba: u32,
 ) -> bool {
     let handle = unsafe { &mut *handle };
-    let screen = unsafe { CStr::from_ptr(screen) }
-        .to_string_lossy()
-        .into_owned();
-    let breakpoint = (!breakpoint.is_null()).then(|| {
-        unsafe { CStr::from_ptr(breakpoint) }
-            .to_string_lossy()
-            .into_owned()
-    });
+    let text = |s: *const c_char| {
+        (!s.is_null()).then(|| unsafe { CStr::from_ptr(s) }.to_string_lossy().into_owned())
+    };
+    let (screen, breakpoint) = (text(screen), text(breakpoint));
     let modes = (!modes.is_null())
         .then(|| serde_json::from_slice(unsafe { CStr::from_ptr(modes) }.to_bytes()).ok())
         .flatten();
@@ -167,26 +164,15 @@ pub unsafe extern "C" fn screens_render_metal(
     let Some(metal) = handle.metal.as_mut() else {
         return false;
     };
-    // "*" draws every layout of the screen side by side.
-    let frames: Vec<(screens_core::display::DisplayList, (f64, f64))> =
-        if breakpoint.as_deref() == Some(ALL_BREAKPOINTS) {
-            let Ok(board) = handle.session.board(&screen, &modes, locale) else {
-                return false;
-            };
-            board
-                .iter()
-                .map(|(f, r)| (screens_core::display::display_list(r), (f.x, f.y)))
-                .collect()
-        } else {
-            let Ok((resolved, _)) =
-                handle
-                    .session
-                    .resolve(&screen, breakpoint.as_deref(), &modes, locale)
-            else {
-                return false;
-            };
-            vec![(screens_core::display::display_list(&resolved), (0.0, 0.0))]
-        };
+    let shown = match (&screen, breakpoint.as_deref()) {
+        (None, _) => Shown::AllScreens,
+        (Some(screen), Some(ALL_BREAKPOINTS)) => Shown::AllBreakpoints(screen),
+        (Some(screen), breakpoint) => Shown::Screen(screen, breakpoint),
+    };
+    // The canvas is Display P3.
+    let Ok(frames) = handle.session.frames(shown, &modes, locale, true) else {
+        return false;
+    };
     let c = |shift: u32| ((pasteboard_rgba >> shift) & 0xff) as f32 / 255.0;
     let pasteboard = screens_core::Color {
         r: c(24),
@@ -194,7 +180,6 @@ pub unsafe extern "C" fn screens_render_metal(
         b: c(8),
         a: c(0),
     };
-    let root = handle.session.project.root.clone();
     unsafe {
         metal.draw(
             &handle.session.fonts,
@@ -204,7 +189,6 @@ pub unsafe extern "C" fn screens_render_metal(
             &frames,
             view,
             pasteboard,
-            &root,
         )
     }
 }
@@ -254,6 +238,51 @@ mod tests {
         let h = unsafe { screens_open(path.as_ptr(), std::ptr::null_mut()) };
         assert!(!h.is_null());
         h
+    }
+
+    #[test]
+    fn the_canvas_lays_out_only_what_an_edit_changed() {
+        use serde_json::json;
+        let dir = starter_copy();
+        let mut s = Session::open(dir.path()).unwrap();
+        let modes = screens_core::model::Modes::new();
+        let count = s.project.screens.len();
+        let draw = |s: &mut Session, shown: Shown| {
+            let before = s.laid_out();
+            let frames = s.frames(shown, &modes, None, true).unwrap();
+            (frames.len(), s.laid_out() - before)
+        };
+        assert_eq!(draw(&mut s, Shown::AllScreens), (count, count));
+        assert_eq!(draw(&mut s, Shown::AllScreens), (count, 0));
+        // One screen alone, and beside its other layouts, uses the same ones.
+        assert_eq!(draw(&mut s, Shown::Screen("home", None)), (1, 0));
+        assert_eq!(draw(&mut s, Shown::AllBreakpoints("home")), (3, 2));
+
+        let run = |s: &mut Session, req: serde_json::Value| {
+            let r = s.handle(&req);
+            assert_eq!(r["ok"], true, "{r}");
+            r
+        };
+        let placed = run(&mut s, json!({ "cmd": "all_screens" }));
+        assert_eq!(placed["screens"].as_array().unwrap().len(), count);
+        assert_eq!(draw(&mut s, Shown::AllScreens), (count, 0));
+
+        let text = |text: &str| json!({ "screen": "home", "node": "title", "field": "text", "value": text });
+        let with = |mut req: serde_json::Value, cmd: &str| {
+            req["cmd"] = json!(cmd);
+            req
+        };
+        run(&mut s, with(text("Hello"), "set"));
+        assert_eq!(draw(&mut s, Shown::AllScreens), (count, 1));
+        run(&mut s, json!({ "cmd": "undo" }));
+        assert_eq!(draw(&mut s, Shown::AllScreens), (count, 1));
+
+        // A change made outside the app, picked up by the next poll.
+        let file = dir.path().join("screens/home.json");
+        let doc = std::fs::read_to_string(&file).unwrap();
+        std::fs::write(&file, doc.replace("Welcome back", "Welcome again")).unwrap();
+        run(&mut s, json!({ "cmd": "reload_if_changed" }));
+        assert_eq!(draw(&mut s, Shown::AllScreens), (count, 1));
     }
 
     #[test]

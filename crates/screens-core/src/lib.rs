@@ -4,6 +4,7 @@
 //! agents read, write and validate designs through the same code.
 
 pub mod a11y;
+pub mod all_screens;
 pub mod breakpoints;
 pub mod color;
 pub mod colorspace;

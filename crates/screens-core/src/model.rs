@@ -48,7 +48,7 @@ impl From<f64> for NumValue {
 }
 
 /// `screens.json` at the root of a project folder.
-#[derive(Serialize, Deserialize, JsonSchema, Clone, Debug)]
+#[derive(Serialize, Deserialize, JsonSchema, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Manifest {
     pub format: String,
@@ -188,7 +188,7 @@ impl Area {
 }
 
 /// One file in `screens/` or `explorations/`.
-#[derive(Serialize, Deserialize, JsonSchema, Clone, Debug)]
+#[derive(Serialize, Deserialize, JsonSchema, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Screen {
     pub format: String,
@@ -377,7 +377,7 @@ pub struct CodeBinding {
 pub type Variants = BTreeMap<String, BTreeMap<String, BTreeMap<String, Map<String, Json>>>>;
 
 /// One file in `components/`.
-#[derive(Serialize, Deserialize, JsonSchema, Clone, Debug)]
+#[derive(Serialize, Deserialize, JsonSchema, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Component {
     pub format: String,
@@ -395,7 +395,7 @@ pub struct Component {
     pub root: Node,
 }
 
-#[derive(Serialize, Deserialize, JsonSchema, Clone, Debug)]
+#[derive(Serialize, Deserialize, JsonSchema, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PropDef {
     #[serde(rename = "type")]
@@ -461,7 +461,7 @@ pub enum StrokeJoin {
 
 /// A layer. One flat struct for every type keeps files uniform and diffs small;
 /// validation checks which fields each type needs.
-#[derive(Serialize, Deserialize, JsonSchema, Clone, Debug)]
+#[derive(Serialize, Deserialize, JsonSchema, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Node {
     pub id: String,

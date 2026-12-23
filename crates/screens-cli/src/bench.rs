@@ -4,8 +4,10 @@
 use anyhow::{Result, bail};
 use screens_core::Project;
 use screens_core::display::display_list;
+use screens_core::model::Modes;
 use screens_core::resolve::resolve_screen_at;
 use screens_core::validate::validate_project_with;
+use screens_render::canvas::ScreenCache;
 use screens_render::{RenderOptions, Renderer, SkiaRasterRenderer};
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -22,15 +24,19 @@ pub struct Results {
     pub layout_ms: f64,
     pub validate_ms: f64,
     pub render_ms: f64,
+    /// Getting every screen ready to draw on a canvas again after an edit to
+    /// one of them.
+    pub redraw_ms: f64,
 }
 
 impl Results {
-    pub fn stages(&self) -> [(&'static str, f64); 4] {
+    pub fn stages(&self) -> [(&'static str, f64); 5] {
         [
             ("load_ms", self.load_ms),
             ("layout_ms", self.layout_ms),
             ("validate_ms", self.validate_ms),
             ("render_ms", self.render_ms),
+            ("redraw_ms", self.redraw_ms),
         ]
     }
 }
@@ -110,6 +116,7 @@ fn time<T>(f: impl FnOnce() -> Result<T>) -> Result<(T, f64)> {
 pub fn run(dir: &Path, screens: usize, layers: usize, iterations: usize) -> Result<Results> {
     let mut renderer = SkiaRasterRenderer::for_project(dir);
     let (mut load, mut layout, mut validate, mut render) = (vec![], vec![], vec![], vec![]);
+    let mut redraw = vec![];
     for _ in 0..iterations.max(1) {
         let (project, ms) = time(|| Ok(Project::open(dir)?))?;
         load.push(ms);
@@ -142,6 +149,20 @@ pub fn run(dir: &Path, screens: usize, layers: usize, iterations: usize) -> Resu
             Ok(())
         })?;
         render.push(ms);
+
+        let mut edited = project.clone();
+        if let Some(screen) = edited.screens.get_mut("bench-0") {
+            screen.doc.children.pop();
+        }
+        let mut cache = ScreenCache::default();
+        let modes = Modes::new();
+        let mut frames = |project: &Project, version| {
+            let mut drawing = cache.begin(project, version, &renderer, &modes, None, true);
+            Ok(drawing.all_screens()?)
+        };
+        frames(&edited, 0)?;
+        let (_, ms) = time(|| frames(&project, 1))?;
+        redraw.push(ms);
     }
     Ok(Results {
         screens,
@@ -151,6 +172,7 @@ pub fn run(dir: &Path, screens: usize, layers: usize, iterations: usize) -> Resu
         layout_ms: median(layout),
         validate_ms: median(validate),
         render_ms: median(render),
+        redraw_ms: median(redraw),
     })
 }
 

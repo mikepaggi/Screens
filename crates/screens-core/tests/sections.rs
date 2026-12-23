@@ -365,3 +365,68 @@ fn an_added_note_gets_an_id() {
     assert_eq!(shown(&p, "x").1, [":note", "a:note-2"]);
     assert!(set(&mut p, "x", json!({ "addNote": { "text": " " } })).is_err());
 }
+
+#[test]
+fn all_screens_are_placed_in_rows_by_section() {
+    let (dir, plain) = project();
+    let places = |p: &Project| -> Vec<(String, f64, f64)> {
+        let screens = p.all_screens().screens.into_iter();
+        screens.map(|s| (s.id, s.x, s.y)).collect()
+    };
+    let at = |id: &str, x: f64, y: f64| (id.to_owned(), x, y);
+    // Without sections: production in its order, then a row of explorations.
+    assert_eq!(
+        places(&plain),
+        [
+            at("d", 0.0, 0.0),
+            at("a", 220.0, 0.0),
+            at("b", 440.0, 0.0),
+            at("c", 660.0, 0.0),
+            at("an-idea", 0.0, 220.0),
+            at("b-2", 220.0, 220.0),
+        ]
+    );
+    assert!(plain.all_screens().sections.is_empty());
+
+    let mut x = section("x", json!(["a", "b", "b-2"]));
+    x["columns"] = json!(2);
+    write(dir.path(), "sections/x.json", &x);
+    write(
+        dir.path(),
+        "sections/none.json",
+        &section("none", json!([])),
+    );
+    let p = Project::open(dir.path()).unwrap();
+    assert_eq!(
+        places(&p),
+        [
+            at("d", 0.0, 0.0),
+            // The section starts a row, with space around its screens.
+            at("a", 0.0, 280.0),
+            at("b", 220.0, 280.0),
+            at("b-2", 0.0, 500.0),
+            // So does what follows it.
+            at("c", 0.0, 780.0),
+            at("an-idea", 0.0, 1480.0),
+        ]
+    );
+    let canvas = p.all_screens();
+    let areas: Vec<_> = canvas
+        .sections
+        .iter()
+        .map(|s| (s.id.as_str(), s.x, s.y, s.width, s.height))
+        .collect();
+    assert_eq!(
+        areas,
+        [
+            ("x", -60.0, 220.0, 440.0, 440.0),
+            ("none", -60.0, 1000.0, 510.0, 360.0),
+        ]
+    );
+    let of: Vec<_> = canvas
+        .screens
+        .iter()
+        .map(|s| s.section.as_deref())
+        .collect();
+    assert_eq!(of, [None, Some("x"), Some("x"), Some("x"), None, None]);
+}

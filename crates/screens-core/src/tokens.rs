@@ -140,7 +140,7 @@ impl Token {
 /// Sizes closer than this, in points, are the same step.
 const SAME_SIZE: f64 = 0.001;
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct TokenSet {
     pub tokens: BTreeMap<String, Token>,
 }
