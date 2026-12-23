@@ -297,6 +297,8 @@ final class DocumentModel: ObservableObject {
     @Published var historyError: String?
     /// The repository around the project, while the sheet asks about it.
     @Published var choosingRepository: GitHistory.Surrounding?
+    /// The sync service the project is in, while the alert says so.
+    @Published var syncWarning: GitHistory.Synced?
 
     var selectedNode: DocNode? { selection.flatMap { reply?.screen.node($0) } }
 
@@ -454,6 +456,7 @@ final class DocumentModel: ObservableObject {
             gitMessage = ""
             historyNote = nil
             choosingRepository = nil
+            syncWarning = nil
             UserDefaults.standard.set(url.path, forKey: "lastProject")
             NSDocumentController.shared.noteNewRecentDocumentURL(url)
             screenID = project?.allScreens.first?.id
@@ -463,6 +466,7 @@ final class DocumentModel: ObservableObject {
             prepareHistory()
             refreshGit()
             askAboutRepository()
+            warnAboutSync()
             startWatching()
             shareStateWithAgents()
         } catch {

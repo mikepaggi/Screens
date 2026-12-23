@@ -238,7 +238,9 @@ says where: its `root`, and whether it is `local`, which means Screens made it
 because the project is not in any other repository. The server makes one when it
 starts, if needed. A project with a local repository that was moved into another
 one also has `surrounding`, with that one's `root`. It keeps using its own until
-the person switches in the app, so agents don't.
+the person switches in the app, so agents don't. With `synced`, a service such as
+iCloud Drive syncs the repository and can damage it, which agents should tell
+the person.
 
 ## Adding a tool
 

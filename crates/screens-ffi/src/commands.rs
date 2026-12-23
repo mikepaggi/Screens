@@ -113,6 +113,7 @@ const PREVIEW_KEEPS: &[&str] = &[
     "git_status",
     "git_prepare",
     "git_choose",
+    "git_told_synced",
     "git_diff",
     "git_screens",
     "git_compare",
@@ -1307,6 +1308,9 @@ impl Session {
                     if req["repository"] == json!(true) {
                         reply["repository"] = self.history().map_or(Json::Null, |h| {
                             let mut found = json!({ "root": h.root, "local": h.local });
+                            if let Some(s) = h.synced {
+                                found["synced"] = json!(s.service);
+                            }
                             if let Some(s) = h.surrounding {
                                 found["surrounding"] = json!({ "root": s.root });
                             }
@@ -2410,6 +2414,11 @@ impl Session {
                 self.two_commits = None;
                 self.reviewed = None;
                 Ok(json!({ "backup": backup }))
+            }
+            // The person has seen that a sync service has the project.
+            "git_told_synced" => {
+                local::remember_told(&self.project.root).map_err(|e| e.to_string())?;
+                Ok(json!({}))
             }
             "git_diff" => {
                 let (repo, path) = (self.repo()?, s("path")?);

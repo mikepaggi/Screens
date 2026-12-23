@@ -68,6 +68,14 @@ fn init_gives_a_project_outside_git_its_own_history() {
         (project.join(".git").exists(), reply["localHistory"].clone())
     };
     assert_eq!(init("alone.screens"), (true, true.into()));
+    std::fs::create_dir(dir.path().join(".dropbox.cache")).unwrap();
+    let synced = dir.path().join("synced.screens");
+    let out = screens().args(["init", synced.to_str().unwrap()]).output();
+    let said = String::from_utf8(out.unwrap().stdout).unwrap();
+    assert!(
+        said.contains("Warning: Dropbox syncs this folder"),
+        "{said}"
+    );
     std::fs::create_dir(dir.path().join(".git")).unwrap();
     assert_eq!(init("in-a-repo.screens"), (false, false.into()));
 }

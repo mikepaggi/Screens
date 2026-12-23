@@ -48,4 +48,29 @@ extension UITests {
         await press(.escape)
         await pause(300)
     }
+    func syncWarning() async {
+        group("Synced folder: warning")
+        let synced = work.appendingPathComponent("synced/design")
+        model.open(synced)
+        guard await wait("the alert", { front?.first("Button", "Show in Finder") != nil }), let alert = front else { return }
+        save(alert.outline(), as: "sync-warning.txt")
+        checkBasics(alert)
+        check("it names the service", alert.all.contains { $0.line.contains("Dropbox syncs this project") }, alert.outline())
+        await screenshot("sync-warning")
+        await press(.enter)
+        await checkSoon("Return closes it", model.syncWarning == nil && front?.first("Button", "Show in Finder") == nil)
+        await checkSoon("it is remembered", model.git?.history?.synced?.told, is: true)
+        model.open(synced)
+        await pause(500)
+        check("it isn’t shown again", model.syncWarning == nil)
+
+        model.showingGit = true
+        await wait("the Changes popover") { front?.role == "Popover" }
+        await checkSoon("the popover still says it", front?.all.contains { $0.line.contains("Warning: Dropbox syncs this project") } == true)
+        if let front { checkBasics(front, in: "synced") }
+        await pause(400) // It fades in.
+        await screenshot("synced-popover")
+        await press(.escape)
+        await pause(300)
+    }
 }
