@@ -34,5 +34,5 @@ This file is only a router. Load the one row that matches the task, and nothing 
 - Logic an agent or the CLI could use goes in Rust, not Swift.
 - Project file edits go through `Session::guarded`; never add a write that skips validation.
 - Behavior changes update the matching doc in the same change.
-- Whenever you touch a GitHub issue, set its state to match: `in progress` when work starts, `in review` when its pull request opens, and so on (`CONTRIBUTING.md` § Issue state).
+- Whenever you touch a GitHub issue, set its Status field to match: In progress when work starts, In review when its pull request opens, and so on. Never use labels for either. When you start work on an issue, also assign it to the user (`gh issue edit N --add-assignee @me`); never assign one that nobody has picked up (`CONTRIBUTING.md` § Issue state).
 - Work on an issue isn't done when its pull request merges: close the issue out, with a comment (`CONTRIBUTING.md` § Closing an issue).
