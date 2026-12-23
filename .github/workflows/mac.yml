@@ -35,3 +35,18 @@ jobs:
           test -f apps/mac/.build/Screens.app/Contents/Resources/AppIcon.icns
           xcrun assetutil --info apps/mac/.build/Screens.app/Contents/Resources/Assets.car | grep -q AppIcon
           plutil -lint apps/mac/.build/Screens.app/Contents/Info.plist
+      - name: Test keyboard use and accessibility
+        timeout-minutes: 15
+        run: apps/mac/test-ui.sh
+      - name: Keep the UI test report and screenshots
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: mac-ui-tests
+          path: |
+            apps/mac/.build/ui-tests/results
+            apps/mac/.build/ui-tests/report.txt
+            apps/mac/.build/ui-tests/output.txt
+          include-hidden-files: true # .build is one
+          if-no-files-found: ignore
+          retention-days: 14
