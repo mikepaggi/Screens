@@ -47,12 +47,14 @@ with macOS 26 or newer, Xcode 26 or newer, and [Rust](https://rustup.rs).
    The first build takes a while, as it downloads the drawing library.
 2. Make an edit: click a layer on the canvas, then drag it or change it in the
    inspector. Cmd-Z undoes it.
-3. Start a project of your own, and open it:
+3. Start a project of your own with File > New Project. Choose the folder your
+   app is in, and Screens suggests a project from the platforms and design tokens
+   it finds there. Or use the command line tool:
 
    ```sh
    cargo install --path crates/screens-cli
-   screens init ~/my-app.screens --name "My app"
-   apps/mac/build.sh run ~/my-app.screens
+   screens init ~/my-app.screens --name "My app"  # the starter project
+   screens init --from ~/code/my-app              # one suggested for an app
    ```
 
 [Using the Mac app](docs/mac-app.md) covers the tools, keyboard shortcuts and

@@ -6,14 +6,14 @@
 # Needs cwebp (`brew install webp`), a Retina display, and Accessibility and
 # Screen Recording permission for the terminal it runs in.
 #
-# Each shot gets a fresh copy of the starter project and a copy of the app with
-# preferences of its own, so your projects, settings and any open copy of
-# Screens are left alone. The app comes to the front for a few seconds each
-# time: leave the Mac alone meanwhile.
+# Each shot gets a fresh copy of the starter project, or a sample app to start a
+# project for, and a copy of the app with preferences of its own, so your
+# projects, settings and any open copy of Screens are left alone. The app comes
+# to the front for a few seconds each time: leave the Mac alone meanwhile.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
-all="app app-breakpoints app-inspector app-checks app-agent"
+all="app app-breakpoints app-inspector app-checks app-agent app-welcome app-new-project"
 for name in "$@"; do
     case " $all " in
     *" $name "*) ;;
@@ -42,6 +42,7 @@ trap 'defaults delete "$id" >/dev/null 2>&1 || true' EXIT
 swiftc -O -o "$work/capture" "$here/capture.swift"
 
 project="$work/starter.screens"
+opens=$project
 
 # A fresh starter project in a repository of its own, so the app shows neither
 # this repository's branch nor anyone's name.
@@ -76,7 +77,7 @@ shot() {
     for look in light dark; do
         fresh
         "$prepare"
-        "$work/capture" "$work/Screens.app" "$project" "$look" "$work/$name-$look.png" "$@"
+        "$work/capture" "$work/Screens.app" "$opens" "$look" "$work/$name-$look.png" "$@"
         encode "$name-$look" &
     done
 }
@@ -107,6 +108,26 @@ CALLS
 AGENT
 chmod +x "$work/agent.sh"
 
+# An app to start a project for: the one the UI tests use. The app starts with no
+# project, and its folder panels in that app's folder.
+without_project() {
+    rm -rf "$work/Shop"
+    # In a subshell, as its `commit` isn't the one here.
+    (
+        cd "$root/apps/mac"
+        export GIT_AUTHOR_NAME=Screens GIT_AUTHOR_EMAIL=screens@example.com GIT_CONFIG_GLOBAL=/dev/null
+        export GIT_COMMITTER_NAME=$GIT_AUTHOR_NAME GIT_COMMITTER_EMAIL=$GIT_AUTHOR_EMAIL
+        . uitests/fixtures.sh
+        make_app Shop
+    )
+    defaults delete "$id" >/dev/null 2>&1 || true
+    defaults write "$id" appAppearance "$look"
+    defaults write "$id" ApplePersistenceIgnoreState -bool YES
+    defaults write "$id" AppleLanguages -array en
+    defaults write "$id" AppleShowScrollBars WhenScrolling
+    defaults write "$id" NSNavLastRootDirectory "$work/Shop"
+}
+
 shot app :
 shot app-breakpoints : "menu=Show All Breakpoints" "menu=Zoom to Fit"
 # The fourth layer in reading order is the card.
@@ -114,6 +135,9 @@ shot app-inspector : "menu=Select Next in Reading Order*3"
 shot app-checks break_rules "menu=Show Checks"
 # The outlines pulse for 2 seconds and go after 4. This lands between the two.
 shot app-agent : "run='$work/agent.sh'" "wait=1.9"
+opens=-
+shot app-welcome without_project
+shot app-new-project without_project "press=New Project…" "press=Choose Folder…" "press=Look Here"
 
 wait
 for name in $only; do
