@@ -59,6 +59,20 @@ one large one.
 - Pull requests are squash-merged, so the PR title becomes the commit on
   `main`. Give it the same care.
 
+### Closing an issue
+
+`Closes #12` closes the issue when the pull request merges, but says nothing
+about how it went. After the merge, whoever finished the work:
+
+1. Checks that the issue is closed, and closes it if not.
+2. Ticks the tasks in it that are done. Work that is left goes in a new issue.
+3. Comments with the pull request, what changed for people who use it, how it
+   was tested, and anything that differs from what the issue asked for or is
+   left to do.
+
+If the pull request finishes only part of an issue, write `Part of #12` instead,
+and comment on what is done and what is left. The issue stays open.
+
 ## Checks
 
 CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs these on Linux:
