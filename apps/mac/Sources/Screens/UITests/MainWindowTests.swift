@@ -67,7 +67,7 @@ extension UITests {
         check("Tab goes through the layers and then leaves the canvas", visited.count > 5 && Set(visited).count == visited.count && mainWindow?.firstResponder !== canvas,
               visited.joined(separator: ", "))
         await press(.tab, .shift)
-        check("Shift-Tab comes back to it", mainWindow?.firstResponder === canvas)
+        await checkSoon("Shift-Tab comes back to it", mainWindow?.firstResponder === canvas)
         await screenshot("main-focus-canvas")
         model.selection = "title"
         await pause(300)
@@ -95,7 +95,7 @@ extension UITests {
         await tab(to: "Frame")
         await screenshot("main-focus-tool")
         await press(.space)
-        check("Space picks a tool", model.tool, is: .frame)
+        await checkSoon("Space picks a tool", model.tool, is: .frame)
         await press(.escape)
     }
 

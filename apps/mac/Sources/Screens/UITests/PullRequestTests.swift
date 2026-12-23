@@ -62,7 +62,7 @@ extension UITests {
         await press(.space)
         await press(.enter, .command)
         guard await wait("the new pull request", { sheetSays("my-work into main") }) else { return false }
-        check("⌘↩ opens it", asked("pr create"), is: ["pr create --title=Short --body=Why --base=main --draft"])
+        await checkSoon("⌘↩ opens it", asked("pr create"), is: ["pr create --title=Short --body=Why --base=main --draft"])
         check("the branch is pushed first", git("pulls/remote.git", "rev-parse", "my-work"), is: git("pulls/mine", "rev-parse", "HEAD"))
         await checkFocusKept("opening it")
         return true
@@ -74,7 +74,7 @@ extension UITests {
         await press(.down, times: 2)
         guard await wait("the changes", { sheetSays("agent/title into main") && sheet?.first("Button", "Approve")?.enabled == true }) else { return }
         await pause(400)
-        check("focus stays in the list while moving through it", focused?.title, is: "Outline Pull requests")
+        await checkSoon("focus stays in the list while moving through it", focused?.title, is: "Outline Pull requests")
         await tab(to: "Pull requests")
         await checkTab("reaches every control", [
             "Outline Pull requests", "Button Description", "Link View on GitHub", "PopUpButton Change to review", "RadioButton Design",
@@ -112,23 +112,23 @@ extension UITests {
         let top = description()?.frame.minY ?? 0
         await press(.down)
         await pause(200)
-        check("↓ scrolls a long description", (description()?.frame.minY ?? 0) < top)
+        await checkSoon("↓ scrolls a long description", (description()?.frame.minY ?? 0) < top)
         await press(.escape)
         await pause(400)
-        check("Escape closes only the description", self.sheet?.first("Button", "Approve") != nil)
+        await checkSoon("Escape closes only the description", self.sheet?.first("Button", "Approve") != nil)
 
         await tab(to: "Review comment")
         await type("Nice")
         await tab(to: "Comment")
         await press(.space)
         await wait("the comment") { sheetSays("Commented on #7") }
-        check("Space sends the comment", asked("pr review"), is: ["pr review 7 --comment --body=Nice"])
+        await checkSoon("Space sends the comment", asked("pr review"), is: ["pr review 7 --comment --body=Nice"])
         await checkFocusKept("commenting")
 
         await tab(to: "Approve")
         await press(.space)
         await wait("the approval") { sheetSays("Approved #7") }
-        check("Space approves", asked("pr review").last, is: "pr review 7 --approve --body=")
+        await checkSoon("Space approves", asked("pr review").last, is: "pr review 7 --approve --body=")
         await checkFocusKept("approving")
 
         await tab(to: "Merge…")
@@ -143,15 +143,15 @@ extension UITests {
         await press(.enter)
         await wait("the merge") { sheetSays("Merged #7. Pull on main to get it") }
         let head = git("pulls/remote.git", "rev-parse", "agent/title")
-        check("Return merges the commit shown", asked("pr merge"), is: ["pr merge 7 --squash --match-head-commit=\(head)"])
+        await checkSoon("Return merges the commit shown", asked("pr merge"), is: ["pr merge 7 --squash --match-head-commit=\(head)"])
         await checkFocusKept("merging")
 
         await press(.escape)
         await wait("the sheet to close") { self.sheet == nil }
-        check("Escape closes the sheet, and focus goes back to the window", focused != nil)
+        await checkSoon("Escape closes the sheet, and focus goes back to the window", focused != nil)
 
         guard await openPulls() else { return }
-        check("focus starts in the list when this branch has a pull request", focused?.title, is: "Outline Pull requests")
+        await checkSoon("focus starts in the list when this branch has a pull request", focused?.title, is: "Outline Pull requests")
         await press(.escape)
         await wait("the sheet to close") { self.sheet == nil }
     }

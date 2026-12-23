@@ -61,11 +61,11 @@ extension UITests {
         guard let canvas else { return check("the canvas", false) }
         mainWindow?.makeFirstResponder(canvas)
         await press(.right)
-        check("→ picks the next in the row", model.screenID, is: "home-b")
+        await checkSoon("→ picks the next in the row", model.screenID, is: "home-b")
         await press(.left)
-        check("← goes back", model.screenID, is: "home")
+        await checkSoon("← goes back", model.screenID, is: "home")
         await press(.down)
-        check("↓ picks one in the next row", model.screenID, is: "settings")
+        await checkSoon("↓ picks one in the next row", model.screenID, is: "settings")
         model.pickScreen("home")
         var visited = ["home"]
         for _ in 0..<10 {
@@ -78,7 +78,7 @@ extension UITests {
         mainWindow?.makeFirstResponder(canvas)
         await press(.enter)
         await pause(300)
-        check("Return opens the picked screen", [String(model.showAllScreens), model.screenID ?? ""], are: ["false", "settings"])
+        await checkSoon("Return opens the picked screen", [String(model.showAllScreens), model.screenID ?? ""], are: ["false", "settings"])
 
         if let menu = NSApp.mainMenu?.items.first(where: { $0.title == "View" })?.submenu {
             menu.delegate?.menuNeedsUpdate?(menu)
@@ -88,26 +88,26 @@ extension UITests {
         await wait("every screen") { model.showAllScreens }
         await pause(400)
         await click("home-b")
-        check("a click picks a screen and stays", [String(model.showAllScreens), model.screenID ?? ""], are: ["true", "home-b"])
+        await checkSoon("a click picks a screen and stays", [String(model.showAllScreens), model.screenID ?? ""], are: ["true", "home-b"])
         await click("home", count: 2)
-        check("a double click opens it", [String(model.showAllScreens), model.screenID ?? ""], are: ["false", "home"])
+        await checkSoon("a double click opens it", [String(model.showAllScreens), model.screenID ?? ""], are: ["false", "home"])
 
         model.pick(.section("flow"))
         await pause(300)
         sidebar?.focus()
         await press(.up)
         await pause(300)
-        check("its row is above the first section and shows every screen", model.showAllScreens)
+        await checkSoon("its row is above the first section and shows every screen", model.showAllScreens)
         await press(.down)
         await pause(200)
-        check("a section can be picked without leaving", [model.showAllScreens, model.sectionRow == .section("flow")], is: [true, true])
+        await checkSoon("a section can be picked without leaving", [model.showAllScreens, model.sectionRow == .section("flow")], is: [true, true])
         await press(.down, times: 2)
         await pause(300)
-        check("a screen's row opens it", [String(model.showAllScreens), model.screenID ?? ""], are: ["false", "home"])
+        await checkSoon("a screen's row opens it", [String(model.showAllScreens), model.screenID ?? ""], are: ["false", "home"])
 
         model.showAllScreens = true
         model.selection = "title"
-        check("picking a layer goes to its screen", model.showAllScreens, is: false)
+        await checkSoon("picking a layer goes to its screen", model.showAllScreens, is: false)
         model.selection = nil
         model.showAll = true
         model.showAllScreens = true
@@ -164,13 +164,13 @@ extension UITests {
         await pause(300)
         await press(.left)
         await pause(300)
-        check("Left Arrow closes a section", rows.prefix(4).map { $0 }, are: ["Heading Screens", "StaticText All", "StaticText Main flow = Section, 3 screens, collapsed", "StaticText Settings"])
+        await checkSoon("Left Arrow closes a section", rows.prefix(4).map { $0 }, are: ["Heading Screens", "StaticText All", "StaticText Main flow = Section, 3 screens, collapsed", "StaticText Settings"])
         await press(.right)
         await pause(300)
-        check("Right Arrow opens it", rows, are: open)
+        await checkSoon("Right Arrow opens it", rows, are: open)
         await press(.down)
         await pause(200)
-        check("arrows go through notes too", model.sectionRow, is: .note(section: "flow", id: "goal"))
+        await checkSoon("arrows go through notes too", model.sectionRow, is: .note(section: "flow", id: "goal"))
         check("the open screen stays", model.screenID, is: "home")
     }
 
@@ -237,7 +237,7 @@ extension UITests {
         await pause(300)
         await press(.up, [.command, .control])
         await wait("the move") { order.first == "settings" }
-        check("⌃⌘↑ moves the open screen, though the menu was last open for a note", order, is: ["settings", "home", "whats-new"])
+        await checkSoon("⌃⌘↑ moves the open screen, though the menu was last open for a note", order, is: ["settings", "home", "whats-new"])
         await press(.text("z"), .command)
         await wait("undo") { order.first == "home" }
 
@@ -248,8 +248,8 @@ extension UITests {
         await press(.enter)
         await wait("the section") { model.project?.section("account") != nil }
         await wait("the sheet to close") { sheet == nil }
-        check("⌃⌘N makes a section with the open screen", model.project?.section("account")?.screens, is: ["settings"])
-        check("it is picked in the sidebar", model.sectionRow, is: .section("account"))
+        await checkSoon("⌃⌘N makes a section with the open screen", model.project?.section("account")?.screens, is: ["settings"])
+        await checkSoon("it is picked in the sidebar", model.sectionRow, is: .section("account"))
         await pause(300)
         sidebar?.focus()
         await pause(200)
@@ -271,8 +271,8 @@ extension UITests {
         await type("Skip it")
         await press(.enter)
         await wait("the sheet to close") { self.sheet == nil }
-        let added = model.project?.section("flow")?.notes.first { $0.text == "Skip it" }
-        check("Return adds the note after the screen", added?.after, is: "home")
+        let added = { self.model.project?.section("flow")?.notes.first { $0.text == "Skip it" } }
+        await checkSoon("Return adds the note after the screen", added()?.after, is: "home")
 
         guard await openSheet(.new(screen: "settings")), let made = self.sheet else { return }
         checkBasics(made, in: "new section")

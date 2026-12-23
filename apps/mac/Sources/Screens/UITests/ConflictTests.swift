@@ -55,14 +55,14 @@ extension UITests {
 
         await tab(to: "Zoom In")
         await press(.space)
-        check("Space zooms in", self.sheet?.first("Button", "Zoom to Fit")?.state != "41%")
+        await checkSoon("Space zooms in", self.sheet?.first("Button", "Zoom to Fit")?.state != "41%")
         await tab(to: "Breakpoint")
         await press(.space)
         await pause(300)
         await press(.down)
         await press(.enter)
         await pause(300)
-        check("the breakpoint menu works", self.sheet?.first("PopUpButton", "Breakpoint")?.state.hasPrefix("md") == true,
+        await checkSoon("the breakpoint menu works", self.sheet?.first("PopUpButton", "Breakpoint")?.state.hasPrefix("md") == true,
               self.sheet?.first("PopUpButton", "Breakpoint")?.line ?? "")
         await tab(to: "Choose All")
         await press(.space)
@@ -70,29 +70,29 @@ extension UITests {
         await press(.down, times: 2)
         await press(.enter)
         await pause(300)
-        check("Choose All keeps all of theirs", chosen, is: ["Theirs", "Theirs", "Theirs"])
+        await checkSoon("Choose All keeps all of theirs", chosen, is: ["Theirs", "Theirs", "Theirs"])
 
         let before = commit
         await press(.escape)
         await wait("the sheet to close") { self.sheet == nil }
         check("Escape changes nothing", [commit, git("conflict/mine", "status", "--porcelain")], is: [before, ""])
         await wait("the Changes popover") { focused?.name == "Branch" }
-        check("focus goes back to the Changes popover", focused?.title, is: "MenuButton Branch")
+        await checkSoon("focus goes back to the Changes popover", focused?.title, is: "MenuButton Branch")
 
         guard await openConflicts() else { return }
         await press(.left)
-        check("← keeps yours", chosen, is: ["Yours", "-", "-"])
+        await checkSoon("← keeps yours", chosen, is: ["Yours", "-", "-"])
         await screenshots("conflicts")
         await largeText("conflicts")
         await press(.down)
         await press(.right)
-        check("↓ then → keeps theirs for the next one", chosen, is: ["Yours", "Theirs", "-"])
+        await checkSoon("↓ then → keeps theirs for the next one", chosen, is: ["Yours", "Theirs", "-"])
         await press(.enter, .command)
         await pause(300)
         check("⌘↩ waits until everything is chosen", [self.sheet != nil, commit == before], is: [true, true])
         await press(.down)
         await press(.left)
-        check("Merge is ready once everything is chosen", self.sheet?.first("Button", "Merge")?.enabled == true)
+        await checkSoon("Merge is ready once everything is chosen", self.sheet?.first("Button", "Merge")?.enabled == true)
         await press(.enter, .command)
         await wait("the merge") { self.sheet == nil }
         check("⌘↩ merges the two sides", git("conflict/mine", "log", "-1", "--format=%P").split(separator: " ").count, is: 2)

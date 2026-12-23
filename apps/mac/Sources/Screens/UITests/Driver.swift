@@ -90,6 +90,32 @@ final class UITests {
         check(name, found == wanted, lines.joined(separator: "\n"))
     }
 
+    // MARK: Checks that wait
+
+    // For what a key or a click should change: a busy Mac can take longer than
+    // the pause after it. Not for checks that nothing changes, which would
+    // pass before anything had the time to.
+
+    func checkSoon(_ name: String, _ passed: @autoclosure () -> Bool, _ detail: @autoclosure () -> String = "") async {
+        await settle { passed() }
+        check(name, passed(), detail())
+    }
+
+    func checkSoon<T: Equatable>(_ name: String, _ found: @autoclosure () -> T, is wanted: T) async {
+        await settle { found() == wanted }
+        check(name, found(), is: wanted)
+    }
+
+    func checkSoon(_ name: String, _ found: @autoclosure () -> [String], are wanted: [String]) async {
+        await settle { found() == wanted }
+        check(name, found(), are: wanted)
+    }
+
+    private func settle(_ condition: () -> Bool) async {
+        let end = Date().addingTimeInterval(5)
+        while !condition(), Date() < end { await pause(50) }
+    }
+
     // MARK: Waiting
 
     func pause(_ milliseconds: Int) async { try? await Task.sleep(for: .milliseconds(milliseconds)) }

@@ -38,7 +38,7 @@ jobs:
       - name: Turn on Keyboard Navigation, so Tab stops at every control
         run: defaults write -g AppleKeyboardUIMode -int 2
       - name: Test keyboard use and accessibility
-        timeout-minutes: 15
+        timeout-minutes: 25 # 8 to 13, by how busy the runner is.
         run: apps/mac/test-ui.sh
       - name: Keep the UI test report and screenshots
         if: ${{ !cancelled() }}
