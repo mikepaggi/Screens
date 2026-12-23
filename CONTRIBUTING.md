@@ -83,7 +83,8 @@ cargo test --workspace --features screens-ffi/metal
 apps/mac/build.sh
 ```
 
-[mac.yml](.github/workflows/mac.yml) runs both every night on `main`. A
+[mac.yml](.github/workflows/mac.yml) runs both every night on `main`, then
+`apps/mac/test-ui.sh`, and keeps its report and screenshots for 14 days. A
 maintainer can also run it on a branch: `gh workflow run mac.yml --ref BRANCH`.
 No Mac? Say so in the pull request, so the maintainer knows to check it.
 

@@ -77,7 +77,9 @@ struct ContentView: View {
             }
             .inspector(isPresented: $showInspector) {
                 Inspector(model: model)
-                    .inspectorColumnWidth(min: TextSize.panel(320), ideal: TextSize.panel(320), max: TextSize.panel(440, growth: 1))
+                    // In the largest text, the panels and the tools just fit the
+                    // smallest window. macOS 26 needs 8 points more than 27.
+                    .inspectorColumnWidth(min: TextSize.panel(320, growth: 0.32), ideal: TextSize.panel(320, growth: 0.32), max: TextSize.panel(440, growth: 1))
             }
         }
         .onChange(of: appearsActive, initial: true) { _, active in

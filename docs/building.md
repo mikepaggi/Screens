@@ -94,6 +94,9 @@ leaves a git command running, or 2 when the app isn't built or is older than
 its code. **The app comes to the front
 and needs the keyboard, so don't type or click until it is done.**
 
+Turn on System Settings > Keyboard > Keyboard navigation first, or Tab skips
+buttons and menus and those checks fail.
+
 The app tests itself: it sends key events through its own event queue and
 reads its own accessibility tree, so macOS asks for no permission. What this
 can't show is a shortcut that macOS or another app takes first, or typing with
