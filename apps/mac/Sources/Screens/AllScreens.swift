@@ -60,6 +60,15 @@ extension DocumentModel {
         showAllScreens = false
     }
 
+    /// Goes back from one screen, or a component, to every screen. The screen
+    /// that was open stays picked.
+    func backToAllScreens() {
+        sectionRow = nil
+        componentID = nil
+        selection = nil
+        showAllScreens = true
+    }
+
     /// The screen before or after the picked one in reading order.
     func screenBeside(backwards: Bool) -> String? {
         guard let screens = allScreens?.screens, let at = screens.firstIndex(where: { $0.id == screenID }) else { return nil }
