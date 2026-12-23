@@ -233,6 +233,8 @@ struct CompareSheet: View {
 
 /// A changed screen before and after, with the layers that differ, or a
 /// changed file's JSON diff, and a menu of the other changes.
+///
+/// Git can be slow, so all of it is read in the background (`GitReader`).
 struct CompareBrowser: View {
     @ObservedObject var model: DocumentModel
     @State var path: String
@@ -255,6 +257,17 @@ struct CompareBrowser: View {
     /// Token modes to compare in, instead of the ones each version is set to.
     @State private var modes: [String: String] = [:]
     @State private var selection: String?
+    @State private var loading: Task<Void, Never>?
+    /// Says that it is loading once that takes a while.
+    @State private var timer: Task<Void, Error>?
+    @State private var slow = false
+    /// Whether what is loading opens another change.
+    @State private var opening = false
+    /// What `comparison` is of.
+    @State private var shown: Key?
+    private struct Key: Equatable { let path: String, breakpoint: String?, modes: [String: String] }
+    private var key: Key { Key(path: path, breakpoint: breakpoint, modes: modes) }
+
     @AppStorage("compareHighlights") private var highlights = true
 
     /// One thing to review. Screens come first, as the sidebar orders them.
@@ -299,14 +312,18 @@ struct CompareBrowser: View {
                     LayerChangeList(comparison: comparison, selection: $selection, takesFocus: takesFocus)
                         .frame(width: TextSize.panel(290, growth: 0.15))
                 }
+            } else if comparison == nil, loading != nil {
+                Group { if slow { SlowNote("Comparing…") } else { Color.clear } }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 JSONChanges(model: model, path: path, screen: comparison?.screen, range: range)
             }
         }
         .onAppear { load(fresh: true) }
         .onChange(of: path) { load(fresh: true) }
-        .onChange(of: breakpoint) { load() }
-        .onChange(of: modes) { load() }
+        .onChange(of: breakpoint) { loadOther() }
+        .onChange(of: modes) { loadOther() }
+        .onDisappear(perform: stop)
         // Edits, an agent's included, and commits made while this is open.
         // Two commits stay as they are.
         .onChange(of: model.revision) { if range == nil { load() } }
@@ -342,6 +359,7 @@ struct CompareBrowser: View {
                     .font(TextSize.stacks ? .ui(.callout) : .ui())
                     .lineLimit(TextSize.stacks ? 2 : 1)
             }
+            if slow, comparison != nil { SlowNote("Updating…") }
             Spacer(minLength: 8)
             if isScreen {
                 NeutralTabs(label: "Show changes as", tabs: Mode.allCases, title: \.rawValue, selection: $mode, accented: true)
@@ -444,65 +462,123 @@ struct CompareBrowser: View {
         path = items[i + by].path
     }
 
+    private func stop() {
+        loading?.cancel()
+        loading = nil
+        timer?.cancel()
+        slow = false
+    }
+
+    /// Loads another breakpoint or mode, unless loading just picked it.
+    private func loadOther() {
+        if !opening, shown == key { stop() } else if shown != key { load() }
+    }
+
     /// `fresh` starts on another change: its first layout that is different.
     private func load(fresh: Bool = false) {
-        guard let core = model.core else { return }
+        guard let reader = model.gitReader else { return }
+        stop()
         if fresh {
+            opening = true
             selection = nil
             modes = [:]
         }
         // A mode can be renamed while this is open.
         let valid = modes.filter { name, mode in model.collections.contains { $0.name == name && $0.modes.contains(mode) } }
         if valid != modes { modes = valid }
-        func compared(_ bp: String?) throws -> Comparison {
-            var request: [String: Any] = ["cmd": "git_compare", "path": path, "modes": modes]
-            if let bp { request["breakpoint"] = bp }
-            if let range { request["commits"] = range.request }
-            return try core.call(request, as: Comparison.self)
-        }
         // A changed component or token file has no design of its own.
         let isFile = screen(for: path) == nil && files.contains { $0.path == path && $0.kind != .screen }
         guard !isFile else {
+            opening = false
             comparison = nil
+            shown = nil
             failure = nil
             return
         }
-        do {
-            var new: Comparison
+        let path = path, range = range, fresh = opening
+        func compared(_ bp: String?, _ modes: [String: String]) async throws -> Comparison {
+            var request: [String: Any] = ["cmd": "git_compare", "path": path, "modes": modes]
+            if let bp { request["breakpoint"] = bp }
+            if let range { request["commits"] = range.request }
+            return try await reader.call(request, as: Comparison.self)
+        }
+        timer = Task {
+            try await Task.sleep(for: .milliseconds(500))
+            slow = true
             if fresh {
-                new = try compared(nil)
-                let first = new.layouts.first { $0.state != .same }?.breakpoint
-                if let first { new = try compared(first) }
-                breakpoint = first
-                // Start in a mode with changes when there is nothing to see
-                // as designed, such as a new color for dark mode.
-                if new.fields.isEmpty, new.layers.isEmpty,
-                   let (name, changed) = (new.screen.modes ?? [:]).min(by: { $0.key < $1.key }), let mode = changed.first {
-                    modes = [name: mode]
-                    new = try compared(first)
-                }
-            } else {
-                do { new = try compared(breakpoint) } catch {
-                    // The breakpoint is gone from both versions.
-                    new = try compared(nil)
-                    breakpoint = nil
-                }
+                // The last one is of something else.
+                comparison = nil
+                failure = nil
+                model.announce("Comparing")
             }
-            let before = comparison.map(summary)
-            comparison = new
-            failure = nil
-            if let selection, !new.layers.contains(where: { $0.id == selection }) { self.selection = nil }
-            let now = summary(new)
-            if fresh || now != before { model.announce("\(new.screen.name), \(now)") }
-        } catch {
-            comparison = nil
-            failure = error.localizedDescription
+        }
+        loading = Task {
+            var breakpoint = breakpoint, modes = modes
+            let result: Result<Comparison, Error>
+            do {
+                var new: Comparison
+                if fresh {
+                    new = try await compared(nil, modes)
+                    breakpoint = new.layouts.first { $0.state != .same }?.breakpoint
+                    if breakpoint != nil { new = try await compared(breakpoint, modes) }
+                    // Start in a mode with changes when there is nothing to see
+                    // as designed, such as a new color for dark mode.
+                    if new.fields.isEmpty, new.layers.isEmpty,
+                       let (name, changed) = (new.screen.modes ?? [:]).min(by: { $0.key < $1.key }), let mode = changed.first {
+                        modes = [name: mode]
+                        new = try await compared(breakpoint, modes)
+                    }
+                } else {
+                    do { new = try await compared(breakpoint, modes) } catch {
+                        // The breakpoint is gone from both versions.
+                        new = try await compared(nil, modes)
+                        breakpoint = nil
+                    }
+                }
+                result = .success(new)
+            } catch {
+                result = .failure(error)
+            }
+            // Something else is loading, or this is closed.
+            guard !Task.isCancelled else { return }
+            stop()
+            opening = false
+            switch result {
+            case .success(let new):
+                let before = comparison.map(summary)
+                shown = Key(path: path, breakpoint: breakpoint, modes: modes)
+                self.breakpoint = breakpoint
+                self.modes = modes
+                comparison = new
+                failure = nil
+                if let selection, !new.layers.contains(where: { $0.id == selection }) { self.selection = nil }
+                let now = summary(new)
+                if fresh || now != before { model.announce("\(new.screen.name), \(now)") }
+            case .failure(let error):
+                comparison = nil
+                shown = nil
+                failure = error.localizedDescription
+            }
         }
     }
 
     private func message(_ title: String, _ text: String, symbol: String) -> some View {
         SizedUnavailableView(title, systemImage: symbol, text: text)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// Says that something is being read from git, which takes a while.
+struct SlowNote: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            ProgressView().controlSize(TextSize.control(.small)).accessibilityHidden(true)
+            Text(text).font(.ui()).foregroundStyle(.secondary).fixedSize()
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -522,6 +598,9 @@ struct ComparePanes: View {
     /// Nil fits both versions in the sheet.
     @State private var zoom: CGFloat?
     @State private var images: [String: NSImage] = [:]
+    /// What the images are of, whatever their size and version.
+    @State private var drawn: Subject?
+    private struct Subject: Equatable { let path: String, breakpoint: String?, modes: [String: String] }
     @Environment(\.displayScale) private var displayScale
 
     private static let gap: CGFloat = 32
@@ -547,11 +626,13 @@ struct ComparePanes: View {
             .background(Color(nsColor: .underPageBackgroundColor))
             .overlay(alignment: .bottomTrailing) { zoomControl(scale).padding(12) }
             .task(id: RenderKey(path: comparison.screen.path, breakpoint: comparison.breakpoint, modes: modes, scale: scale * displayScale,
-                                commit: comparison.commit, range: range?.request, revision: model.revision, git: model.git)) {
+                                commit: comparison.commit, range: range?.request,
+                                // Two commits stay as they are.
+                                revision: range == nil ? model.revision : 0, git: range == nil ? model.git : nil)) {
                 // Waits out a resize or a run of zoom steps. The last images
                 // stay up meanwhile, stretched to size.
                 if !images.isEmpty { try? await Task.sleep(for: .milliseconds(80)) }
-                if !Task.isCancelled { render(scale: scale * displayScale) }
+                if !Task.isCancelled { await render(scale: scale * displayScale) }
             }
         }
         .onChange(of: comparison.screen.path) { zoom = nil }
@@ -575,18 +656,29 @@ struct ComparePanes: View {
         return min(max(min(width, height), 0.05), 1)
     }
 
-    private func render(scale: CGFloat) {
-        guard let core = model.core else { return }
+    private func render(scale: CGFloat) async {
+        guard let reader = model.gitReader else { return }
+        let subject = Subject(path: comparison.screen.path, breakpoint: comparison.breakpoint, modes: modes)
+        // Images of something else don't stay up for long.
+        let clear = Task {
+            try await Task.sleep(for: .milliseconds(300))
+            if drawn != subject { images = [:] }
+        }
+        defer { clear.cancel() }
+        var new: [String: NSImage] = [:]
         for (name, version) in [("before", comparison.before), ("after", comparison.after)] {
-            guard let version, version.error == nil else { images[name] = nil; continue }
+            guard let version, version.error == nil else { continue }
             // Big enough to read at any zoom without a huge image.
             let capped = min(scale, 6000 / max(version.width, version.height, 1))
             var request: [String: Any] = ["cmd": "git_render", "path": comparison.screen.path, "version": name, "scale": capped, "modes": modes]
             if let bp = comparison.breakpoint { request["breakpoint"] = bp }
             if let range { request["commits"] = range.request }
-            let reply = try? core.call(request, as: RenderReply.self)
-            images[name] = reply.flatMap { Data(base64Encoded: $0.png) }.flatMap(NSImage.init(data:))
+            let reply = try? await reader.call(request, as: RenderReply.self)
+            guard !Task.isCancelled else { return }
+            new[name] = reply.flatMap { Data(base64Encoded: $0.png) }.flatMap(NSImage.init(data:))
         }
+        images = new
+        drawn = subject
     }
 
     private func marks(_ name: String) -> [LayerChange] {
@@ -633,6 +725,7 @@ struct ComparePanes: View {
                             Image(nsImage: image).resizable().interpolation(.high)
                         } else {
                             Color(nsColor: .windowBackgroundColor)
+                                .overlay { if images.isEmpty { ProgressView().controlSize(.small) } }
                         }
                     }
                     .shadow(color: .black.opacity(0.18), radius: 6, y: 2)
@@ -972,7 +1065,12 @@ private struct JSONChanges: View {
     let screen: ScreenChange?
     /// Nil compares with the last commit.
     var range: CommitRange?
-    @State private var files: [File] = []
+    /// Nil until git has said.
+    @State private var files: [File]?
+    @State private var slow = false
+
+    /// What the files depend on. Two commits stay as they are.
+    private struct Key: Equatable { let path: String, screen: ScreenChange?, revision: Int, git: GitStatus? }
 
     private struct File: Identifiable {
         let path: String
@@ -988,37 +1086,46 @@ private struct JSONChanges: View {
                         .foregroundStyle(.secondary)
                         .padding(.bottom, 8)
                 }
-                ForEach(files) { file in
+                ForEach(files ?? []) { file in
                     Text(file.path)
                         .font(.ui(.headline))
                         .padding(.vertical, 8)
                         .accessibilityAddTraits(.isHeader)
                     ForEach(file.lines) { DiffLineView(line: $0) }
                 }
-                if files.isEmpty { Text(range == nil ? "No changes since the last commit." : "No changes to show.").foregroundStyle(.secondary) }
+                if files == nil, slow { SlowNote("Comparing…") }
+                if files?.isEmpty == true { Text(range == nil ? "No changes since the last commit." : "No changes to show.").foregroundStyle(.secondary) }
             }
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .modifier(KeyboardScrolling())
         .background(Color(nsColor: .textBackgroundColor))
-        .onAppear(perform: load)
-        .onChange(of: path) { load() }
-        .onChange(of: screen) { load() }
-        .onChange(of: model.revision) { load() }
-        .onChange(of: model.git) { load() }
+        .onChange(of: path) { files = nil }
+        .task(id: Key(path: path, screen: screen, revision: range == nil ? model.revision : 0, git: range == nil ? model.git : nil)) { await load() }
     }
 
-    private func load() {
-        guard let core = model.core else { return }
+    private func load() async {
+        guard let reader = model.gitReader else { return }
+        let timer = Task {
+            try await Task.sleep(for: .milliseconds(500))
+            slow = true
+        }
+        defer {
+            timer.cancel()
+            slow = false
+        }
         // A rename that isn't staged is two files to git: one gone, one new.
         let own = screen.map { [$0.path, $0.oldPath].compactMap { $0 } } ?? [path]
-        files = (own + (screen?.causes ?? [])).compactMap { path in
+        var new: [File] = []
+        for path in own + (screen?.causes ?? []) {
             var request: [String: Any] = ["cmd": "git_diff", "path": path]
             if let range { request["commits"] = range.request }
-            guard let diff = try? core.call(request, as: DiffReply.self).diff, !diff.isEmpty else { return nil }
-            return File(path: path, lines: DiffLine.parse(diff))
+            let diff = try? await reader.call(request, as: DiffReply.self).diff
+            guard !Task.isCancelled else { return }
+            if let diff, !diff.isEmpty { new.append(File(path: path, lines: DiffLine.parse(diff))) }
         }
+        files = new
     }
 }
 

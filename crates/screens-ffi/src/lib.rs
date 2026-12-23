@@ -7,7 +7,7 @@ pub mod app_state;
 mod commands;
 mod outside;
 
-pub use commands::{Session, Shown};
+pub use commands::{Reading, Session, Shown};
 
 use std::ffi::{CStr, CString, c_char};
 use std::path::Path;
@@ -24,7 +24,8 @@ fn into_c(s: String) -> *mut c_char {
         .into_raw()
 }
 
-/// Opens a project folder. On failure returns NULL and, if `error` is not
+/// Opens a project folder. It may run on any thread, as reading the files can
+/// take long; the handle is then for one thread at a time. On failure returns NULL and, if `error` is not
 /// NULL, stores a message there to free with `screens_string_free`.
 ///
 /// # Safety
@@ -38,11 +39,14 @@ pub unsafe extern "C" fn screens_open(
         .to_string_lossy()
         .into_owned();
     match Session::open(Path::new(&path)) {
-        Ok(session) => Box::into_raw(Box::new(ScreensHandle {
-            session,
-            #[cfg(all(target_os = "macos", feature = "metal"))]
-            metal: None,
-        })),
+        Ok(session) => {
+            commands::fetch_assets(Path::new(&path));
+            Box::into_raw(Box::new(ScreensHandle {
+                session,
+                #[cfg(all(target_os = "macos", feature = "metal"))]
+                metal: None,
+            }))
+        }
         Err(e) => {
             if !error.is_null() {
                 unsafe { *error = into_c(e) };
@@ -81,9 +85,8 @@ pub unsafe extern "C" fn screens_call(
 
 /// Runs one JSON command that can take long on the project folder at `path`,
 /// and returns the JSON reply: one that uses the network (`git_push`,
-/// `git_fetch` or a `pr_` one), or `git_status`, `git_prepare`, `git_branches`
-/// or `git_screens`. It takes no handle, so it may run on any thread while a
-/// handle is in use.
+/// `git_fetch` or a `pr_` one), or another `git_` one that waits for the disk.
+/// It takes no handle, so it may run on any thread while a handle is in use.
 ///
 /// # Safety
 /// `path` and `request` must be valid C strings.
@@ -99,6 +102,37 @@ pub unsafe extern "C" fn screens_remote_call(
         Err(e) => serde_json::json!({ "ok": false, "error": format!("bad request JSON: {e}") }),
     };
     into_c(reply.to_string())
+}
+
+/// Reads the project folder at `path` again, with its `fonts` or without, for
+/// [`screens_take`]. It takes no handle, so it may run on any thread while one
+/// is in use.
+///
+/// # Safety
+/// `path` must be a valid C string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn screens_read(path: *const c_char, fonts: bool) -> *mut Reading {
+    let path = unsafe { CStr::from_ptr(path) }.to_string_lossy();
+    Box::into_raw(Box::new(Reading::new(Path::new(&*path), fonts)))
+}
+
+/// Gives the session what [`screens_read`] read, and returns the JSON reply of
+/// `reload_if_changed`. With a NULL `handle`, only frees the reading, and
+/// returns NULL.
+///
+/// # Safety
+/// `handle` must be live or NULL; `reading` must come from `screens_read` for
+/// the same project and not be used afterwards.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn screens_take(
+    handle: *mut ScreensHandle,
+    reading: *mut Reading,
+) -> *mut c_char {
+    let reading = unsafe { Box::from_raw(reading) };
+    match unsafe { handle.as_mut() } {
+        Some(handle) => into_c(handle.session.take(*reading).to_string()),
+        None => std::ptr::null_mut(),
+    }
 }
 
 /// # Safety
@@ -2060,6 +2094,100 @@ mod tests {
         unsafe { screens_close(h) };
     }
 
+    /// What the app does while files that changed are slow to read.
+    #[test]
+    fn changes_are_read_apart_from_the_session() {
+        use serde_json::json;
+        let dir = starter_copy();
+        let root = dir.path();
+        let write = |file: &str, from: &str, to: &str| {
+            let text = std::fs::read_to_string(root.join(file)).unwrap();
+            assert!(text.contains(from));
+            std::fs::write(root.join(file), text.replace(from, to)).unwrap();
+        };
+        let mut s = Session::open(root).unwrap();
+        let later = json!({ "cmd": "reload_if_changed", "track": true, "later": true });
+        let name = |s: &Session, id: &str| s.project.screens[id].doc.name.clone();
+        assert_eq!(s.handle(&later)["pending"], false);
+
+        write("screens/settings.json", "\"Settings\"", "\"Preferences\"");
+        let r = s.handle(&later);
+        assert_eq!(
+            (&r["pending"], &r["changed"]),
+            (&json!(true), &json!(false))
+        );
+        assert_eq!(name(&s, "settings"), "Settings", "only listed");
+        let reading = Reading::new(root, false);
+
+        // Other files can be edited meanwhile, that one can't.
+        let edit = |screen: &str, node: &str, percent: u32| json!({ "cmd": "set", "screen": screen, "node": node, "field": "opacity", "value": percent as f64 / 100.0 });
+        let r = s.handle(&edit("home", "card", 90));
+        assert_eq!(r["ok"], true, "{r}");
+        let node = s.project.screens["settings"].doc.children[0].id.clone();
+        let r = s.handle(&edit("settings", &node, 90));
+        assert!(
+            r["error"].as_str().unwrap().contains("still being read"),
+            "{r}"
+        );
+        let r = s.handle(&json!({ "cmd": "undo" }));
+        assert!(
+            r["error"].as_str().unwrap().contains("still being read"),
+            "{r}"
+        );
+        // An edit that is refused leaves everything as it was.
+        let before = std::fs::read(root.join("screens/home.json")).unwrap();
+        let r = s.handle(&json!({ "cmd": "set", "screen": "home", "node": "card", "field": "fill", "value": "{color.nope}" }));
+        assert_eq!(r["ok"], false, "{r}");
+        assert_eq!(
+            std::fs::read(root.join("screens/home.json")).unwrap(),
+            before
+        );
+
+        // The edit came after the reading, so that is out of date.
+        let r = s.take(reading);
+        assert_eq!(
+            (&r["pending"], &r["changed"]),
+            (&json!(true), &json!(false)),
+            "{r}"
+        );
+        let r = s.take(Reading::new(root, false));
+        assert_eq!(
+            (&r["pending"], &r["changed"]),
+            (&json!(false), &json!(true)),
+            "{r}"
+        );
+        assert_eq!(
+            r["outside"]["files"],
+            json!(["screens/settings.json"]),
+            "{r}"
+        );
+        assert_eq!(name(&s, "settings"), "Preferences");
+        assert_eq!(s.handle(&later)["pending"], false);
+
+        // Two undo steps, the outside change last.
+        assert_eq!(s.handle(&json!({ "cmd": "undo" }))["outside"], true);
+        assert_eq!(name(&s, "settings"), "Settings");
+        assert_eq!(s.handle(&json!({ "cmd": "undo" }))["outside"], false);
+        assert_eq!(
+            s.handle(&json!({ "cmd": "undo" }))["error"],
+            "nothing to undo"
+        );
+
+        // Picked up by a write in the meantime: nothing is left to take.
+        write("screens/settings.json", "\"Settings\"", "\"Options\"");
+        let reading = Reading::new(root, false);
+        assert_eq!(
+            s.handle(&json!({ "cmd": "reload_if_changed" }))["changed"],
+            true
+        );
+        let r = s.take(reading);
+        assert_eq!(
+            (&r["pending"], &r["changed"]),
+            (&json!(false), &json!(false)),
+            "{r}"
+        );
+    }
+
     #[test]
     fn local_history_and_the_repository_around_it() {
         use serde_json::json;
@@ -2160,6 +2288,122 @@ mod tests {
         assert!(r["error"].as_str().unwrap().contains("screens/home.json"));
         assert_eq!(call(h, json!({ "cmd": "undo" }))["ok"], true);
         unsafe { screens_close(h) };
+    }
+
+    /// What the app does while git, on another thread, works on the files.
+    #[test]
+    fn files_are_held_while_git_works_on_them() {
+        use crate::commands::remote_command;
+        use serde_json::json;
+        let dir = starter_copy();
+        let root = dir.path();
+        let git = |args: &[&str]| {
+            let mut git = std::process::Command::new("git");
+            let ok = git.arg("-C").arg(root).args(args).status();
+            assert!(ok.unwrap().success(), "git {args:?}");
+        };
+        git(&["init", "--quiet", "--initial-branch=main"]);
+        git(&["config", "user.name", "Test"]);
+        git(&["config", "user.email", "test@example.com"]);
+        git(&["config", "commit.gpgsign", "false"]);
+        git(&["add", "."]);
+        git(&["commit", "--quiet", "-m", "start"]);
+        let mut s = Session::open(root).unwrap();
+        let radius = |value: u32| json!({ "cmd": "set", "screen": "home", "node": "card", "field": "radius", "value": value, "force": true });
+        let home = || std::fs::read_to_string(root.join("screens/home.json")).unwrap();
+        let later = json!({ "cmd": "reload_if_changed", "track": true, "later": true });
+        let hold = json!({ "cmd": "hold_files" });
+        let start = home();
+
+        // An agent's edit is taken over first, as its own undo step.
+        std::fs::write(
+            root.join("screens/home.json"),
+            start.replace("Welcome back", "Hello"),
+        )
+        .unwrap();
+        assert_eq!(s.handle(&hold)["pending"], true);
+        assert_eq!(s.take(Reading::new(root, false))["changed"], true);
+        assert_eq!(s.handle(&hold)["pending"], false);
+
+        // Nothing changes or reads the files until git is done.
+        let agents = home();
+        let r = s.handle(&radius(13));
+        assert!(
+            r["error"].as_str().unwrap().contains("git is working"),
+            "{r}"
+        );
+        assert_eq!(s.handle(&json!({ "cmd": "undo" }))["ok"], false);
+        assert_eq!(s.handle(&hold)["ok"], false);
+        assert_eq!(home(), agents);
+        let r = remote_command(root, &json!({ "cmd": "git_discard" }));
+        assert_eq!(r["discarded"], json!(["screens/home.json"]), "{r}");
+        let r = s.handle(&later);
+        assert_eq!(
+            (&r["changed"], &r["pending"]),
+            (&json!(false), &json!(false)),
+            "{r}"
+        );
+
+        // Then a discard is an undo step the person isn't told about.
+        let r = s.handle(&json!({ "cmd": "release_files", "landed": "edit" }));
+        assert_eq!(r["pending"], true, "{r}");
+        assert_eq!(s.handle(&radius(13))["ok"], false, "held until it is read");
+        let r = s.take(Reading::new(root, false));
+        assert_eq!(
+            (&r["changed"], &r["pending"]),
+            (&json!(true), &json!(false)),
+            "{r}"
+        );
+        assert_eq!(
+            s.handle(&json!({ "cmd": "outside_changes" }))["group"],
+            json!(null)
+        );
+        assert_eq!(home(), start);
+        assert_eq!(s.handle(&json!({ "cmd": "undo" }))["ok"], true);
+        assert_eq!(home(), agents);
+
+        // A new branch changes no file, so there is nothing to read.
+        s.handle(&hold);
+        let r = remote_command(
+            root,
+            &json!({ "cmd": "git_create_branch", "branch": "agent" }),
+        );
+        assert_eq!(r["branch"], "agent", "{r}");
+        let r = s.handle(&json!({ "cmd": "release_files", "landed": "commit" }));
+        assert_eq!(
+            (&r["changed"], &r["pending"]),
+            (&json!(true), &json!(false)),
+            "{r}"
+        );
+
+        // A commit doesn't touch them, and what failed lands nothing.
+        s.handle(&hold);
+        let r = remote_command(root, &json!({ "cmd": "git_commit", "message": "Hello" }));
+        assert_eq!(r["ok"], true, "{r}");
+        s.handle(&json!({ "cmd": "release_files" }));
+        assert_eq!(s.handle(&radius(14))["ok"], true);
+        s.handle(&hold);
+        let r = remote_command(root, &json!({ "cmd": "git_switch", "branch": "main" }));
+        assert!(
+            r["error"].as_str().unwrap().contains("screens/home.json"),
+            "{r}"
+        );
+        s.handle(&json!({ "cmd": "release_files" }));
+        assert_eq!(s.handle(&json!({ "cmd": "undo" }))["ok"], true);
+
+        // A switch is no undo step, and ends those on the files it changed.
+        s.handle(&hold);
+        let r = remote_command(root, &json!({ "cmd": "git_switch", "branch": "main" }));
+        assert_eq!(r["branch"], "main", "{r}");
+        s.handle(&json!({ "cmd": "release_files", "landed": "commit" }));
+        assert_eq!(s.take(Reading::new(root, false))["changed"], true);
+        assert_eq!(home(), start);
+        assert_eq!(s.handle(&later)["changed"], false);
+        assert_eq!(
+            s.handle(&json!({ "cmd": "undo" }))["error"],
+            "nothing to undo"
+        );
+        assert_eq!(s.handle(&radius(15))["ok"], true);
     }
 
     #[test]
