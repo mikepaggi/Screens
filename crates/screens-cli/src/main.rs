@@ -322,7 +322,8 @@ enum Command {
         check: bool,
     },
     /// Serve the project to AI agents over MCP (stdio). Add it to Claude Code with
-    /// `claude mcp add screens -- screens mcp -C /path/to/project`.
+    /// `claude mcp add screens -- screens mcp -C /path/to/project`, or to Codex with
+    /// `codex mcp add screens -- screens mcp -C /path/to/project`.
     Mcp,
 }
 

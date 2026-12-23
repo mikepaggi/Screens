@@ -18,6 +18,15 @@ Install the CLI first: `cargo install --path crates/screens-cli` (puts `screens`
 claude mcp add screens -- screens mcp -C /path/to/project.screens
 ```
 
+**Codex**
+
+```sh
+codex mcp add screens -- screens mcp -C /path/to/project.screens
+```
+
+This adds the server to `~/.codex/config.toml`. [Using Codex](#using-codex) has
+what to expect.
+
 **Claude Desktop, Cursor, VS Code and other JSON-configured clients**
 
 ```json
@@ -34,6 +43,34 @@ claude mcp add screens -- screens mcp -C /path/to/project.screens
 Agents that cannot use MCP can call the same operations through the CLI with
 `--json` (`screens inspect`, `screens validate`, `screens a11y`, `screens render`,
 `screens export`).
+
+### Using Codex
+
+Checked with Codex CLI 0.180.0 on macOS on 2026-12-23, with a scripted stand-in
+for the model: this shows what Codex sends a model, not how well a model uses it.
+Earlier Screens builds don't work with this version: Codex refuses to connect
+and the model sees no Screens tools.
+
+- **Edits need approval.** Reading and rendering run without asking. Codex asks
+  before each edit, and `codex exec`, which can't ask, cancels it. To allow every
+  Screens tool without asking, deletions included, add this to
+  `~/.codex/config.toml`:
+
+  ```toml
+  [mcp_servers.screens]
+  command = "screens"
+  args = ["mcp", "-C", "/path/to/project.screens"]
+  default_tools_approval_mode = "approve"
+  ```
+
+  Screens still validates every edit, and rejects one that adds errors.
+- **The model has to search for the tools.** Codex keeps them, and the server's
+  instructions, behind its own tool search. If it starts editing the JSON files
+  directly, say "use the Screens tools".
+- **Long replies lose their middle.** Codex cut replies to about 48,000
+  characters. For a large screen, ask for [part of it](#reading-part-of-a-screen).
+- **Replies come from `structuredContent`.** Codex passes that to the model and
+  leaves out the text in `content`. Images and errors arrive from `content`.
 
 ## Tools
 

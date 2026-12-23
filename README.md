@@ -61,10 +61,12 @@ VoiceOver. The command line tool also builds on Linux: see
 
 ## Connect an agent
 
-With the `screens` command installed as above, connect Claude Code to a project:
+With the `screens` command installed as above, connect Claude Code or Codex to a
+project:
 
 ```sh
-claude mcp add screens -- screens mcp -C ~/my-app.screens
+claude mcp add screens -- screens mcp -C ~/my-app.screens  # Claude Code
+codex mcp add screens -- screens mcp -C ~/my-app.screens   # Codex
 ```
 
 Then ask for a change, such as "add a sign out button to the home screen". The

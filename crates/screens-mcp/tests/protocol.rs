@@ -68,6 +68,16 @@ fn modern_discover_and_version_check() {
             .contains(&json!("2026-07-28"))
     );
 
+    // The schema requires caching hints on both, and Codex refuses to connect
+    // when they are missing.
+    let list = s
+        .handle(&json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": { "_meta": meta } }))
+        .unwrap();
+    for reply in [&r, &list] {
+        assert_eq!(reply["result"]["ttlMs"], 0);
+        assert_eq!(reply["result"]["cacheScope"], "public");
+    }
+
     let r = s
         .handle(&json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list",
             "params": { "_meta": { "io.modelcontextprotocol/protocolVersion": "2030-01-01" } } }))

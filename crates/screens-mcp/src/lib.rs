@@ -601,13 +601,13 @@ impl Server {
                     "instructions": INSTRUCTIONS,
                 }))
             }
-            "server/discover" => Ok(json!({
+            "server/discover" => Ok(cacheable(json!({
                 "supportedVersions": MODERN_VERSIONS.iter().chain(LEGACY_VERSIONS).collect::<Vec<_>>(),
                 "capabilities": { "tools": {} },
                 "instructions": INSTRUCTIONS,
-            })),
+            }))),
             "ping" => Ok(json!({})),
-            "tools/list" => Ok(json!({ "tools": tools() })),
+            "tools/list" => Ok(cacheable(json!({ "tools": tools() }))),
             "tools/call" => Ok(self.call_tool(&params)),
             other => Err((-32601, format!("Method not found: {other}"))),
         };
@@ -767,6 +767,16 @@ impl Server {
             "isError": false,
         })
     }
+}
+
+/// Adds the caching hints that 2026-07-28 requires on `server/discover` and list
+/// results; strict clients such as Codex refuse to connect without them. The
+/// reply is the same for everyone, but goes stale at once, so that updating
+/// Screens never leaves a client with the old tools.
+fn cacheable(mut result: Json) -> Json {
+    result["ttlMs"] = json!(0);
+    result["cacheScope"] = json!("public");
+    result
 }
 
 /// Collects the source text of every string a document refers to.
