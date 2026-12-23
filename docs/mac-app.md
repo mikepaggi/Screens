@@ -181,3 +181,6 @@ follows Reduce Transparency, Increase Contrast and Reduce Motion.
   once whether to use that one. Your files stay as they are, and the local
   history moves to a backup that the Changes popover can show in Finder or put
   back. Not Now or Escape changes nothing, and Change… in the popover asks again.
+- An alert says once when a service such as iCloud Drive or Dropbox syncs a
+  project with a local history, as that can damage the history. The Changes
+  popover keeps saying it. Move the project, or add a remote and push to it.

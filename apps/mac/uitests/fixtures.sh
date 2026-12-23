@@ -161,6 +161,15 @@ make_moved() {
     commit "$work/$1/code/design" "Start"
 }
 
+# A project with a local history in a folder Dropbox syncs, by the look of it.
+make_synced() {
+    mkdir -p "$work/$1/.dropbox.cache"
+    cp -R "$starter" "$work/$1/design"
+    git init --quiet --initial-branch=main "$work/$1/design"
+    git -C "$work/$1/design" config screens.local true
+    commit "$work/$1/design" "Start"
+}
+
 # `pull NUMBER TITLE BODY AUTHOR BRANCH COMMIT DRAFT DECISION`, as gh has it.
 pull() {
     cat <<JSON

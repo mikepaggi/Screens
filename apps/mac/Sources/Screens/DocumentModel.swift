@@ -304,6 +304,8 @@ final class DocumentModel: ObservableObject {
     /// Whether the sheet's question was answered. `git` can still have the
     /// state from before the answer.
     var repositoryChosen = false
+    /// The sync service the project is in, while the alert says so.
+    @Published var syncWarning: GitHistory.Synced?
 
     var selectedNode: DocNode? { selection.flatMap { reply?.screen.node($0) } }
 
@@ -464,6 +466,7 @@ final class DocumentModel: ObservableObject {
             gitMessage = ""
             historyNote = nil
             choosingRepository = nil
+            syncWarning = nil
             UserDefaults.standard.set(url.path, forKey: "lastProject")
             NSDocumentController.shared.noteNewRecentDocumentURL(url)
             screenID = project?.allScreens.first?.id

@@ -199,9 +199,24 @@ extension DocumentModel {
     /// Whether anything open shows the branches and the screens that changed.
     var showsGitDetails: Bool { showingGit || showingPulls || comparing != nil }
 
-    /// What the first look at a project's git state leads to.
+    /// What the first look at a project's git state leads to. With a slow git
+    /// that can be long after the project opened, so it waits for a moment
+    /// when no key or click is meant for something else.
     func gitOpened() {
-        askAboutRepository()
+        guard let core else { return }
+        Task {
+            while self.core === core, isBusy { try? await Task.sleep(for: .milliseconds(500)) }
+            guard self.core === core else { return }
+            askAboutRepository()
+            warnAboutSync()
+        }
+    }
+
+    /// Whether a sheet, a popover, a text being typed or a drag has the
+    /// person's attention.
+    private var isBusy: Bool {
+        showingGit || showingComments || NSApp.windows.contains { $0.attachedSheet != nil }
+            || NSApp.keyWindow?.firstResponder is NSText || NSEvent.pressedMouseButtons != 0
     }
 
     /// "main, 2 changed files, 3 lines added", for VoiceOver.

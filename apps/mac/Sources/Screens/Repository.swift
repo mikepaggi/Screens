@@ -25,12 +25,26 @@ struct GitHistory: Decodable, Equatable {
         }
     }
     struct Backup: Decodable, Equatable { let folder: String }
+    /// The sync service a local history is in.
+    struct Synced: Decodable, Equatable {
+        /// Such as "iCloud Drive".
+        let service: String
+        /// Whether the person has seen the alert.
+        let told: Bool
+
+        var title: String { "\(service) syncs this project" }
+        var advice: String {
+            "\(service) copies its git history file by file, which can damage it, most of all when two computers use the project. "
+                + "Move the project to a folder that isn’t synced, or add a remote and push to it."
+        }
+    }
 
     let root: String
     /// Made by Screens for this project alone, with no remote.
     let local: Bool
     let surrounding: Surrounding?
     let backup: Backup?
+    let synced: Synced?
 
     var name: String { (root as NSString).lastPathComponent }
 }
@@ -57,23 +71,24 @@ extension DocumentModel {
     }
 
     /// Opens the sheet once for a project that was moved into a repository.
-    /// With a slow git that can be long after the project opened, so it waits
-    /// for a moment when no key or click is meant for something else.
     func askAboutRepository() {
-        guard let core, git?.history?.surrounding?.choice == nil, git?.history?.surrounding != nil else { return }
-        Task {
-            while self.core === core, isBusy { try? await Task.sleep(for: .milliseconds(500)) }
-            guard self.core === core, let around = git?.history?.surrounding, around.choice == nil else { return }
-            repositoryChosen = false
-            choosingRepository = around
-        }
+        guard let around = git?.history?.surrounding, around.choice == nil else { return }
+        repositoryChosen = false
+        choosingRepository = around
     }
 
-    /// Whether a sheet, a popover, a text being typed or a drag has the
-    /// person's attention.
-    private var isBusy: Bool {
-        showingGit || showingComments || NSApp.windows.contains { $0.attachedSheet != nil }
-            || NSApp.keyWindow?.firstResponder is NSText || NSEvent.pressedMouseButtons != 0
+    /// Says once that a sync service can damage the local history. The
+    /// repository sheet goes first; this then waits for the next time.
+    func warnAboutSync() {
+        guard choosingRepository == nil, let synced = git?.history?.synced, !synced.told else { return }
+        syncWarning = synced
+    }
+
+    func syncWarningClosed() {
+        syncWarning = nil
+        // Best effort: at worst it is said again.
+        _ = try? core?.call(["cmd": "git_told_synced"])
+        refreshGit()
     }
 
     /// Uses the surrounding repository, keeps the local history, or puts it
@@ -161,6 +176,12 @@ struct HistoryRow: View {
             .disabled(model.gitSync != nil)
             if let detail {
                 Text(detail).font(.ui(.callout)).fixedSize(horizontal: false, vertical: true)
+            }
+            if let synced = history.synced {
+                Label("\(synced.title). \(synced.advice)", systemImage: "exclamationmark.triangle")
+                    .font(.ui(.callout))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel("Warning: \(synced.title). \(synced.advice)")
             }
         }
         .confirmationDialog("Put the local history back?", isPresented: $confirmRestore) {

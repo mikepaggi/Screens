@@ -104,6 +104,11 @@ fn project_says_which_repository_it_uses() {
     assert_eq!(found["local"], true, "{found}");
     assert!(found["root"].as_str().unwrap().ends_with("starter.screens"));
     assert_eq!(found["surrounding"], json!(null));
+    assert_eq!(found["synced"], json!(null));
+    let dropbox = tmp.path().join(".dropbox.cache");
+    std::fs::create_dir(&dropbox).unwrap();
+    assert_eq!(repository(&mut s)["synced"], "Dropbox");
+    std::fs::remove_dir(&dropbox).unwrap();
 
     let outer = std::process::Command::new("git")
         .args(["init", "--quiet"])
