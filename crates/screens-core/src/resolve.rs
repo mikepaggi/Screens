@@ -415,6 +415,19 @@ impl Ctx<'_> {
         self.push(d, node);
     }
 
+    /// An image's file and the accessible name its token gives it. A token that
+    /// can't be read gives an empty path, which draws as a missing image.
+    fn image(&mut self, src: &str, node: &str) -> (String, Option<String>) {
+        let Some(path) = token_ref(src) else {
+            return (src.to_owned(), None);
+        };
+        self.check_scope(node, "src", path);
+        self.tokens(node).image(path).unwrap_or_else(|e| {
+            self.push(Diagnostic::error("token", format!("`src`: {e}")), node);
+            (String::new(), None)
+        })
+    }
+
     fn color(&mut self, v: &ColorValue, node: &str, field: &str) -> Color {
         if let Some(path) = token_ref(&v.0) {
             self.check_scope(node, field, path);
@@ -1172,7 +1185,17 @@ fn resolve_node(
             stroke_join: node.stroke_join.unwrap_or_default(),
         });
 
+    let (src, image_label) = match &node.src {
+        Some(src) => {
+            let (file, label) = ctx.image(src, &id);
+            (Some(file), label)
+        }
+        None => (None, None),
+    };
+
     let mut a11y = node.a11y.clone().unwrap_or_default();
+    // A name on the layer is for this use of the image, so it wins.
+    a11y.label = a11y.label.or(image_label);
     let lang = a11y
         .label
         .as_deref()
@@ -1217,7 +1240,7 @@ fn resolve_node(
         layout_wrap: node.layout.as_ref().is_some_and(wraps),
         spacing,
         text,
-        src: node.src.clone(),
+        src,
         path,
         a11y,
         lang,

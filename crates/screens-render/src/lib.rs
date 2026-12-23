@@ -17,9 +17,9 @@ use skia_safe::font_arguments::{VariationPosition, variation_position::Coordinat
 use skia_safe::font_style::{Slant, Weight, Width};
 use skia_safe::textlayout::{self, FontCollection, ParagraphBuilder, ParagraphStyle};
 use skia_safe::{
-    ClipOp, Color4f, Data, EncodedImageFormat, FontArguments, FontMgr, FontStyle, Image, Paint,
-    PaintCap, PaintJoin, PaintStyle, Path, PathBuilder, PathFillType, PathOp, PathVerb, RRect,
-    surfaces,
+    ClipOp, Color4f, Data, EncodedImageFormat, FilterMode, FontArguments, FontMgr, FontStyle,
+    Image, MipmapMode, Paint, PaintCap, PaintJoin, PaintStyle, Path, PathBuilder, PathFillType,
+    PathOp, PathVerb, RRect, SamplingOptions, surfaces,
 };
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -397,7 +397,10 @@ impl SkiaRasterRenderer {
                             let mut p = Paint::default();
                             p.set_anti_alias(true);
                             p.set_alpha_f(*opacity);
-                            canvas.draw_image_rect(&img, None, r, &p);
+                            // Smoothly, as files are usually larger than their layer.
+                            let smooth =
+                                SamplingOptions::new(FilterMode::Linear, MipmapMode::Linear);
+                            canvas.draw_image_rect_with_sampling_options(&img, None, r, smooth, &p);
                             canvas.restore();
                         }
                         None => {

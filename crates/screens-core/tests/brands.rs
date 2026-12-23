@@ -53,6 +53,15 @@ fn every_screen_passes_in_every_combination_of_modes() {
                     resolve_screen_in(&project, id, breakpoint, &modes, &EstimateMeasurer).unwrap();
                 assert_eq!(resolved.modes, modes);
                 found.extend(check_screen_in(&project, &resolved));
+                let logo = resolved.walk().into_iter().find(|(n, _)| n.id == "logo");
+                let (logo, _) = logo.unwrap();
+                let (file, label) = (logo.src.as_ref().unwrap(), logo.a11y.label.as_ref());
+                assert!(project.root.join(file).is_file(), "{file}");
+                // The file, its name and the modes all say the same brand.
+                assert_eq!(label.unwrap().to_lowercase(), modes["brand"]);
+                let page = &modes["color-mode"];
+                let wanted = format!("assets/logos/{}-on-{page}.png", modes["brand"]);
+                assert_eq!(*file, wanted);
                 found.extend(check_text_fit(&resolved, &EstimateMeasurer));
                 assert!(
                     found.is_empty(),

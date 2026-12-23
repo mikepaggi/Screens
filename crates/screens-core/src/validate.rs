@@ -405,6 +405,7 @@ fn check_layout(
             resolve_screen_in(project, screen_id, breakpoint, preview, measurer).ok()?;
         found.extend(a11y::check_screen_in(project, &resolved));
         found.extend(check_fonts(project, &resolved, measurer));
+        found.extend(check_images(project, &resolved));
         found.extend(check_text_fit(&resolved, measurer));
         Some((resolved, found))
     };
@@ -497,6 +498,26 @@ fn check_fonts(
                 ),
             )
             .in_file(file.unwrap_or_default())
+        })
+        .collect()
+}
+
+/// Warns about image files that are not there. Only a warning: a design can
+/// name an image before someone adds it.
+fn check_images(project: &Project, screen: &ResolvedScreen) -> Vec<Diagnostic> {
+    let file = project.screen(&screen.id).map(|s| s.path.as_str());
+    screen
+        .walk()
+        .into_iter()
+        .filter_map(|(n, _)| Some((&n.id, n.src.as_deref().filter(|s| !s.is_empty())?)))
+        .filter(|(_, src)| !project.root.join(src).is_file())
+        .map(|(id, src)| {
+            Diagnostic::warning(
+                "image-missing",
+                format!("there is no image `{src}` in the project"),
+            )
+            .in_file(file.unwrap_or_default())
+            .at_node(id)
         })
         .collect()
 }

@@ -108,6 +108,7 @@ references, and these types:
 | `fontFamily` | string or list (first entry is used) |
 | `fontWeight` | 1–1000 or a DTCG name (`bold`, `semi-bold`…) |
 | `typography` | `{ fontFamily, fontSize, fontWeight, lineHeight }`, parts may be aliases |
+| `file` | path of an image, from the project root. See [Images](#images) |
 
 #### Colors
 
@@ -134,6 +135,39 @@ keeps a CSS color in the space it was written in (Tailwind v4's OKLCH palette
 stays OKLCH), adding a `hex` fallback.
 
 Not yet in v0: shadows, gradients, borders, transitions.
+
+#### Images
+
+An image's `src` is a path, or a token of type `file`. As with any token, each
+[mode](#collections-and-modes) can give it another value, so one layer shows a
+different logo in each brand, or in light and dark:
+
+```json
+"image": {
+  "$type": "file",
+  "logo": {
+    "$value": "assets/logos/harbor.png",
+    "$extensions": { "io.github.mikepaggi.screens.label": "Harbor" }
+  }
+}
+```
+
+```json
+{ "id": "logo", "type": "image", "src": "{image.logo}", "width": 160, "height": 40 }
+```
+
+- Paths are from the project root, as in `src`, whichever folder the token
+  file is in.
+- The **label** is a Screens `$extensions` key: what the picture says to someone
+  who can't see it. It is the accessible name of an image that has no
+  `a11y.label` of its own. An alias takes the label of the token it points at,
+  unless it has one.
+- A label goes with its file. A mode that changes the file and gives no label
+  has none, so that one brand's logo is never read out as another's.
+- The image fills the layer's `width` and `height`. If the files have different
+  shapes, make those sizes tokens too, and change them in the same modes.
+- DTCG 2025.10 names a file type as one it is likely to add, and does not define
+  it. Other tools may not know `file` tokens.
 
 #### Scopes
 
@@ -180,6 +214,7 @@ token's **scopes** say which fields it is meant for. They are a Screens
 | `size` | `dimension` | `width`, `height` | `WIDTH_HEIGHT` |
 | `fontSize` | `dimension` | text `style.fontSize` | `FONT_SIZE` |
 | `lineHeight` | `number` | text `style.lineHeight` | `LINE_HEIGHT` |
+| `image` | `file` | image `src` | |
 
 Other fields, such as `x` and `y`, and token types with fields of their own
 (`typography`, `fontFamily`, `fontWeight`) take no scopes. An unknown scope
@@ -488,7 +523,7 @@ Every node is one flat object. `type` decides which fields apply.
 | `layout` | frame | Auto layout for the children (below) |
 | `children` | frame | Child nodes, painted in order |
 | `text`, `style` | text | Content and style (below). Text wraps when `width` is set |
-| `src` | image | Path relative to the project root |
+| `src` | image | Path relative to the project root, or a [`file` token](#images) |
 | `component`, `props` | instance | Component id and prop values |
 | `a11y` | all | Accessibility semantics (below) |
 
@@ -891,7 +926,7 @@ Give one that means something `role: "image"` and a `label`.
 | --- | --- | --- |
 | `a11y-contrast` | Text contrast against everything painted behind it | WCAG 1.4.3 (AA 4.5:1, large 3:1) / 1.4.6 (AAA 7:1, 4.5:1) |
 | `a11y-contrast-unknown` | Text over an image, which needs a manual check | WCAG 1.4.3 |
-| `a11y-image-label` | Images need a label or `hidden: true` | WCAG 1.1.1 |
+| `a11y-image-label` | Images need a label, their own or their [token's](#images), or `hidden: true` | WCAG 1.1.1 |
 | `a11y-name` | Interactive roles need an accessible name | WCAG 4.1.2 |
 | `a11y-target-size` | Error under 24×24pt; warning under `minTouchTarget` | WCAG 2.5.8, Apple HIG |
 | `a11y-font-size` | Text smaller than `minFontSize` | Readability |
@@ -935,6 +970,7 @@ used, or no file for the source language), `unknown-string` (a reference to a
 string the source language does not have), and the warnings `string-locale`
 (`@@locale` is not the language in the file's name), `string-untranslated`,
 `string-stale`, `string-extra` and `string-unsupported`.
+Image code: the warning `image-missing` (an image's file is not in the project).
 Font code: the warning `font-missing` (a font that is neither in `assets/` nor
 installed on this computer, so the result depends on where the check runs).
 Text codes, all warnings: `text-clipped`, `text-overflow`, `text-broken-word`

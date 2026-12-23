@@ -84,5 +84,26 @@
       },
       "$description": "Cards and grouped content"
     }
+  },
+  "image": {
+    "brand": {
+      "$type": "file",
+      "$description": "The logo, for light and for dark pages. Light and dark choose which one image.logo is.",
+      "$extensions": {
+        "io.github.mikepaggi.screens.scopes": []
+      },
+      "onLight": {
+        "$value": "assets/logos/ember-on-light.png",
+        "$extensions": {
+          "io.github.mikepaggi.screens.label": "Ember"
+        }
+      },
+      "onDark": {
+        "$value": "assets/logos/ember-on-dark.png",
+        "$extensions": {
+          "io.github.mikepaggi.screens.label": "Ember"
+        }
+      }
+    }
   }
 }

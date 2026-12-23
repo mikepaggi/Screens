@@ -85,5 +85,26 @@
       },
       "$description": "Cards and grouped content"
     }
+  },
+  "image": {
+    "brand": {
+      "$type": "file",
+      "$description": "The logo, for light and for dark pages. Light and dark choose which one image.logo is.",
+      "$extensions": {
+        "io.github.mikepaggi.screens.scopes": []
+      },
+      "onLight": {
+        "$value": "assets/logos/harbor-on-light.png",
+        "$extensions": {
+          "io.github.mikepaggi.screens.label": "Harbor"
+        }
+      },
+      "onDark": {
+        "$value": "assets/logos/harbor-on-dark.png",
+        "$extensions": {
+          "io.github.mikepaggi.screens.label": "Harbor"
+        }
+      }
+    }
   }
 }

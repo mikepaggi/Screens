@@ -563,6 +563,37 @@ fn images_are_the_commits_own() {
     });
 }
 
+/// An image that only one mode shows, through a token.
+#[test]
+fn a_changed_image_in_one_mode_affects_the_screens_that_show_it() {
+    let (_dir, root) = repo();
+    let file = |f: &str| json!({ "image": { "$type": "file", "logo": { "$value": f } } });
+    let mut base = tokens("#ff0000");
+    base["image"] = file("assets/a.png")["image"].clone();
+    write(&root, "tokens/base.tokens.json", base);
+    write(&root, "tokens/brand/b.tokens.json", file("assets/b.png"));
+    write(
+        &root,
+        "tokens/t.resolver.json",
+        json!({ "version": "2025.10",
+            "sets": { "base": { "sources": [{ "$ref": "base.tokens.json" }] } },
+            "modifiers": { "brand": { "default": "a", "contexts": {
+                "a": [], "b": [{ "$ref": "brand/b.tokens.json" }] } } },
+            "resolutionOrder": [{ "$ref": "#/sets/base" }, { "$ref": "#/modifiers/brand" }] }),
+    );
+    write(&root, "assets/a.png", "a");
+    write(&root, "assets/b.png", "old");
+    let logo = json!({ "id": "logo", "type": "image", "src": "{image.logo}", "x": 0, "y": 0, "width": 9, "height": 9 });
+    write(&root, "screens/plain.json", screen("plain", json!([logo])));
+    git(&root, &["add", "."]);
+    git(&root, &["commit", "--quiet", "-m", "logos"]);
+    write(&root, "assets/b.png", "new");
+    let list = screens(&root);
+    assert_eq!(list.len(), 1, "{list:#?}");
+    assert_eq!(list[0].state, ScreenState::Affected);
+    assert_eq!(list[0].causes, ["assets/b.png"]);
+}
+
 /// A token file the manifest takes from elsewhere in the repo.
 #[test]
 fn tokens_outside_the_project_folder() {

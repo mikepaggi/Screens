@@ -7,7 +7,7 @@ small hotel booking app for two made-up brands, Harbor and Ember:
 
 | Harbor | Ember | Harbor, dark | Ember, dark |
 | --- | --- | --- | --- |
-| <img src="images/brand-harbor.png" width="190" alt="A screen to choose a room, in the Harbor brand: teal buttons with round ends, cards with large rounded corners, and a sans serif font."> | <img src="images/brand-ember.png" width="190" alt="The same screen in the Ember brand: burnt orange buttons and cards with nearly square corners, and a serif font."> | <img src="images/brand-harbor-dark.png" width="190" alt="The Harbor screen in dark mode: light teal buttons with dark text, on a dark page."> | <img src="images/brand-ember-dark.png" width="190" alt="The Ember screen in dark mode: light orange buttons with dark text, on a dark page."> |
+| <img src="images/brand-harbor.png" width="190" alt="A screen to choose a room, in the Harbor brand: the Harbor logo, teal buttons with round ends, cards with large rounded corners, and a sans serif font."> | <img src="images/brand-ember.png" width="190" alt="The same screen in the Ember brand: the Ember logo, burnt orange buttons and cards with nearly square corners, and a serif font."> | <img src="images/brand-harbor-dark.png" width="190" alt="The Harbor screen in dark mode: a light version of the logo, light teal buttons with dark text, on a dark page."> | <img src="images/brand-ember-dark.png" width="190" alt="The Ember screen in dark mode: a light version of the logo, light orange buttons with dark text, on a dark page."> |
 
 To see a brand:
 
@@ -25,6 +25,7 @@ brand in `tokens/brand/`. Each file has the same tokens:
 | `color.brand.300` to `color.brand.700` | The brand's palette |
 | `font.family.brand` | The font of every text style |
 | `radius.control`, `radius.card` | The corners of buttons, and of cards |
+| `image.brand.onLight`, `image.brand.onDark` | The logo, for light and for dark pages, each with its accessible name |
 
 No file outside `tokens/brand/` gives these a value, so a brand that leaves one
 out gets the warning `mode-missing`, instead of quietly looking like another brand.
@@ -33,13 +34,16 @@ out gets the warning `mode-missing`, instead of quietly looking like another bra
 `resolutionOrder` undoes the other. Brand and dark mode both want to change the
 accent, so they split the work: a brand sets its palette, and light and dark
 choose the step of it that `color.accent.default` uses, `{color.brand.600}` or
-`{color.brand.400}`. Components use only the accent. In the same way, spacing is
-left to density here, so brands don't set `space.*`.
+`{color.brand.400}`. Components use only the accent. The logo works the same way:
+light and dark choose which of the brand's two files `image.logo` is, and screens
+use only `{image.logo}`. Spacing is left to density here, so brands don't set
+`space.*`.
 
 ## Add a brand
 
 1. Copy a file in `tokens/brand/`, such as `ember.tokens.json` to
-   `fern.tokens.json`, and change its values.
+   `fern.tokens.json`, and change its values. Add its logos to `assets/logos/`,
+   in the shape of the others, and put the brand's name in each one's `label`.
 2. List it in the resolver file, under `modifiers.brand.contexts`:
 
    ```json
@@ -72,9 +76,8 @@ computer without them shows another font.
 
 Modes change tokens, never layers, so these are the same in every brand:
 
-- **Logos and other images.** An image's `src` is a file path, not a token. The
-  example leaves logos out.
-- **Text**, including the brand's name.
+- **Text**, including the brand's name. A logo's accessible name can change, as it
+  comes with the [image token](../spec/format-v0.md#images).
 - **Which components and layers a screen has.** A brand that needs others needs
   screens of its own.
 

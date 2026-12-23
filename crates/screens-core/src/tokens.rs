@@ -1,6 +1,7 @@
 //! Design tokens in the W3C DTCG format (2025.10): groups, `$type` inheritance,
 //! `{alias}` references and the color, dimension, fontWeight, fontFamily,
-//! number and typography types.
+//! number and typography types, and `file` for images: DTCG names that type as
+//! one to come, and has not defined it yet.
 //!
 //! Scopes, which say which fields a token is offered for, are Screens' own
 //! `$extensions` key ([`SCOPES_KEY`]): DTCG has no standard way to say it.
@@ -22,12 +23,19 @@ pub struct Token {
     /// [`SCOPES_KEY`] or its nearest group's. `None` means every field of its
     /// type; an empty list means none (an alias target only).
     pub scopes: Option<Vec<String>>,
+    /// What the picture in a `file` token says to someone who can't see it,
+    /// from its own [`LABEL_KEY`]. It goes with the file, so a mode that
+    /// changes one gives both.
+    pub label: Option<String>,
     pub file: PathBuf,
 }
 
 /// The `$extensions` key that holds a token's or group's scopes. Reverse
 /// domain notation, as DTCG recommends, after the app's bundle identifier.
 pub const SCOPES_KEY: &str = "io.github.mikepaggi.screens.scopes";
+
+/// The `$extensions` key for a `file` token's accessible name.
+pub const LABEL_KEY: &str = "io.github.mikepaggi.screens.label";
 
 /// One kind of field a token can be scoped to.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -103,6 +111,12 @@ pub const SCOPES: &[Scope] = &[
         fields: &["style.lineHeight"],
         figma: &["LINE_HEIGHT"],
     },
+    Scope {
+        name: "image",
+        kind: "file",
+        fields: &["src"],
+        figma: &[],
+    },
 ];
 
 /// The scope a field belongs to. Padding sides (`layout.padding.top`) count
@@ -124,6 +138,15 @@ fn read_scopes(obj: &Map<String, Json>) -> Result<Option<Vec<String>>, String> {
         .and_then(|list| list.iter().map(|s| s.as_str().map(str::to_owned)).collect())
         .map(Some)
         .ok_or_else(|| format!("`{SCOPES_KEY}` must be a list of scope names"))
+}
+
+/// Reads [`LABEL_KEY`] from a token's `$extensions`.
+fn read_label(obj: &Map<String, Json>) -> Result<Option<String>, String> {
+    match obj.get("$extensions").and_then(|e| e.get(LABEL_KEY)) {
+        None => Ok(None),
+        Some(Json::String(label)) => Ok(Some(label.clone())),
+        Some(_) => Err(format!("`{LABEL_KEY}` must be text")),
+    }
 }
 
 impl Token {
@@ -257,6 +280,7 @@ impl TokenSet {
                 let scopes = read_scopes(obj)
                     .map_err(|e| bad(&path, e))?
                     .or_else(|| group_scopes.cloned());
+                let label = read_label(obj).map_err(|e| bad(&path, e))?;
                 self.tokens.insert(
                     path.clone(),
                     Token {
@@ -265,6 +289,7 @@ impl TokenSet {
                         value: value.clone(),
                         description,
                         scopes,
+                        label,
                         file: file.to_path_buf(),
                     },
                 );
@@ -484,6 +509,27 @@ impl TokenSet {
             path: path.to_owned(),
             reason,
         })
+    }
+
+    /// An image file, as a path from the project root, and its accessible name.
+    /// Through aliases, the first token with a name gives it.
+    pub fn image(&self, path: &str) -> Result<(String, Option<String>), TokenError> {
+        self.expect_kind(path, "file")?;
+        let (_, value) = self.resolve(path)?;
+        let file = value
+            .as_str()
+            .filter(|f| !f.trim().is_empty())
+            .ok_or_else(|| TokenError::Invalid {
+                path: path.to_owned(),
+                reason: "expected the path of a file".into(),
+            })?;
+        let mut label = None;
+        let mut next = Some(path);
+        while let Some(token) = next.filter(|_| label.is_none()).and_then(|p| self.get(p)) {
+            label = token.label.clone();
+            next = token.value.as_str().and_then(token_ref);
+        }
+        Ok((file.to_owned(), label))
     }
 
     pub fn typography(&self, path: &str) -> Result<Typography, TokenError> {

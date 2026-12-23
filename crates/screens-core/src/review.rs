@@ -597,6 +597,12 @@ impl<'a> Review<'a> {
                         if !seen.contains(&mode) {
                             seen.push(mode);
                         }
+                        // An image can be one only this mode shows.
+                        for drawn in [&b, &a] {
+                            if let Drawn::Screen(s) = drawn {
+                                self.add_causes(s, &mut causes);
+                            }
+                        }
                     }
                 }
             }

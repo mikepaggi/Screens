@@ -59,6 +59,7 @@ final class UITests {
         if ["", "conflicts"].contains(only) { await conflictSheet() }
         if ["", "pulls"].contains(only) { await pullRequestsSheet() }
         if ["", "component"].contains(only) { await componentView() }
+        if ["", "images"].contains(only) { await images() }
         // The script takes a report without this line as a crash.
         write("done")
     }

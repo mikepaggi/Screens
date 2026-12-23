@@ -33,5 +33,11 @@
         "$value": "{color.brand.300}"
       }
     }
+  },
+  "image": {
+    "$type": "file",
+    "logo": {
+      "$value": "{image.brand.onDark}"
+    }
   }
 }

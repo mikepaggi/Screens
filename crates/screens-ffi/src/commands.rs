@@ -2048,10 +2048,16 @@ impl Session {
                         let value = match kind.as_deref() {
                             Some("color") => color.map(|c| json!(c.to_color().to_hex())),
                             Some("dimension") => t.dimension(path).ok().map(|v| json!(v)),
+                            Some("file") => t.image(path).ok().map(|(file, _)| json!(file)),
                             _ => None,
                         };
                         let mut row = json!({ "path": path, "type": kind, "value": value,
                             "fields": t.fields_for(path) });
+                        if let (Some("file"), Ok((_, Some(label)))) =
+                            (kind.as_deref(), t.image(path))
+                        {
+                            row["label"] = json!(label);
+                        }
                         if let Some(scopes) = t.get(path).and_then(|t| t.scopes.as_ref()) {
                             row["scopes"] = json!(scopes);
                         }

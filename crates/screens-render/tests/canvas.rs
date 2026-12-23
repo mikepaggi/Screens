@@ -6,7 +6,7 @@ use screens_core::project::Project;
 use screens_core::resolve::resolve_screen_at;
 use screens_core::{Color, display::display_list};
 use screens_render::canvas::{Frame, ScreenCache, ViewTransform, paint};
-use screens_render::{RenderOptions, SkiaRasterRenderer};
+use screens_render::{RenderOptions, Renderer, SkiaRasterRenderer};
 use serde_json::{Value, json};
 use skia_safe::{EncodedImageFormat, surfaces};
 use std::path::Path;
@@ -185,6 +185,46 @@ fn an_image_file_that_changed_is_read_again() {
     std::fs::write(root.join("assets/p.png"), square(64)).unwrap();
     frames(&mut cache, root, 1, &fonts);
     assert_eq!(cache.laid_out(), 4);
+}
+
+/// Logos and photos are usually larger than their layer. Taking one pixel of
+/// several leaves edges jagged.
+#[test]
+fn an_image_drawn_smaller_is_smooth() {
+    let dir = project();
+    let root = dir.path();
+    let mut surface = surfaces::raster_n32_premul((64, 64)).unwrap();
+    surface.canvas().clear(skia_safe::Color::WHITE);
+    let black = skia_safe::Paint::default();
+    for x in (0..64).step_by(2) {
+        let line = skia_safe::Rect::from_xywh(x as f32, 0.0, 1.0, 64.0);
+        surface.canvas().draw_rect(line, &black);
+    }
+    let png = surface
+        .image_snapshot()
+        .encode(None, EncodedImageFormat::PNG, None)
+        .unwrap();
+    std::fs::create_dir_all(root.join("assets")).unwrap();
+    std::fs::write(root.join("assets/p.png"), png.as_bytes()).unwrap();
+    let image = json!([{ "id": "p", "type": "image", "src": "assets/p.png", "x": 0, "y": 0, "width": 16, "height": 16 }]);
+    write(root, "screens/a.json", &screen("a", image));
+    let project = Project::open(root).unwrap();
+    let mut renderer = SkiaRasterRenderer::for_project(root);
+    let (resolved, _) = resolve_screen_at(&project, "a", None, &renderer).unwrap();
+    let options = RenderOptions {
+        scale: 1.0,
+        assets_root: root.to_path_buf(),
+    };
+    let png = renderer
+        .render_png(&display_list(&resolved), &options)
+        .unwrap();
+    let drawn = skia_safe::Image::from_encoded(skia_safe::Data::new_copy(&png)).unwrap();
+    let mut surface = surfaces::raster_n32_premul((16, 16)).unwrap();
+    surface.canvas().draw_image(&drawn, (0, 0), None);
+    let bytes = surface.peek_pixels().unwrap().bytes().unwrap().to_vec();
+    // Black and white lines too thin to see are gray.
+    let middle = bytes[(8 * 16 + 8) * 4];
+    assert!((90..=165).contains(&middle), "{middle}");
 }
 
 #[test]
