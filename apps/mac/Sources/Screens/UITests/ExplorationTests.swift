@@ -96,19 +96,19 @@ extension UITests {
         guard await openPromote() else { return }
         self.sheet?.all.first { $0.role == "Button" && !["Replace", "Cancel"].contains($0.name) }?.press()
         await wait("the sheet to close") { self.sheet == nil }
-        check("choosing a problem selects its layer", model.selection, is: "card")
+        await checkSoon("choosing a problem selects its layer", model.selection, is: "card")
         model.set("fill", "{color.surface.default}", on: "card")
 
         guard await openPromote() else { return }
-        check("it is ready once that is fixed", self.sheet?.first("Button", "Replace")?.enabled, is: true)
+        await checkSoon("it is ready once that is fixed", self.sheet?.first("Button", "Replace")?.enabled, is: true)
         await screenshot("promote-ready")
         await press(.enter)
         await wait("the sheet to close") { self.sheet == nil }
-        check("Return replaces the final screen and opens it", model.screenID, is: "home")
-        check("it has the design, and its own name", [model.reply?.screen.name, model.sources["title"]?["text"]?.string], is: ["Home", "Good to see you"])
-        check("the exploration is gone", model.project?.explorations.map(\.id), is: [])
+        await checkSoon("Return replaces the final screen and opens it", model.screenID, is: "home")
+        await checkSoon("it has the design, and its own name", [model.reply?.screen.name, model.sources["title"]?["text"]?.string], is: ["Home", "Good to see you"])
+        await checkSoon("the exploration is gone", model.project?.explorations.map(\.id), is: [])
         await press(.text("z"), .command)
         await wait("undo") { model.project?.screen("home-b") != nil }
-        check("one undo brings both back", read("explorations/mine/screens/home.json").contains("Welcome back"))
+        await checkSoon("one undo brings both back", read("explorations/mine/screens/home.json").contains("Welcome back"))
     }
 }

@@ -90,6 +90,33 @@ final class UITests {
         check(name, found == wanted, lines.joined(separator: "\n"))
     }
 
+    // MARK: Checks that wait
+
+    // For what a key or a click should change: a busy Mac can take longer than
+    // the pause after it. Not for checks that nothing changes, which would
+    // pass before anything had the time to.
+
+    func checkSoon(_ name: String, _ passed: @autoclosure () -> Bool, _ detail: @autoclosure () -> String = "") async {
+        await settle { passed() }
+        check(name, passed(), detail())
+    }
+
+    func checkSoon<T: Equatable>(_ name: String, _ found: @autoclosure () -> T, is wanted: T) async {
+        await settle { found() == wanted }
+        check(name, found(), is: wanted)
+    }
+
+    func checkSoon(_ name: String, _ found: @autoclosure () -> [String], are wanted: [String]) async {
+        await settle { found() == wanted }
+        check(name, found(), are: wanted)
+    }
+
+    /// Waits up to 5 seconds, and leaves it to a check to say if it was in vain.
+    func settle(_ condition: () -> Bool) async {
+        let end = Date().addingTimeInterval(5)
+        while !condition(), Date() < end { await pause(50) }
+    }
+
     // MARK: Waiting
 
     func pause(_ milliseconds: Int) async { try? await Task.sleep(for: .milliseconds(milliseconds)) }
@@ -97,12 +124,12 @@ final class UITests {
     /// Waits for something to be true, so a slow Mac doesn't fail a test.
     @discardableResult
     func wait(_ what: String, _ condition: () -> Bool) async -> Bool {
-        let end = Date().addingTimeInterval(5)
+        let end = Date().addingTimeInterval(20)
         while Date() < end {
             if condition() { return true }
             await pause(40)
         }
-        check("waiting for \(what)", false, "gave up after 5 seconds")
+        check("waiting for \(what)", false, "gave up after 20 seconds")
         return false
     }
 
@@ -185,7 +212,7 @@ final class UITests {
         for _ in 0..<60 {
             await press(.tab, backwards ? .shift : [])
             // A busy Mac can take longer than the pause after a key.
-            for _ in 0..<20 where focused == stops.last { await pause(50) }
+            await settle { focused != nil && focused != stops.last }
             guard let now = focused, now != stops.last else { return stops + [stops.last!] }
             if now == start { return stops }
             stops.append(now)

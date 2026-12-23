@@ -179,7 +179,7 @@ extension UITests {
         await wait("that it is up to date") { window?.first("Button", "Translation Is Still Right") == nil }
         if let editing = model.sources["title"].map({ _ in model.editableText("text", of: "title") }) { model.save("", to: editing) }
         await wait("the source text where there is no translation") { layers.first == "Hi [en]" }
-        check("an emptied translation is removed", stored("de", "welcome"), is: "nothing")
+        await checkSoon("an emptied translation is removed", stored("de", "welcome"), is: "nothing")
         model.undo()
         await wait("the translation after undo") { layers.first == "Moin [de]" }
 
@@ -193,7 +193,7 @@ extension UITests {
         await screenshots("strings-make")
         front?.first("Button", "Create")?.press()
         await wait("the string") { window?.first("Button", "String of Text") != nil }
-        check("the file has the words", stored("en", "sign_in_to_pick"), is: "Sign in to pick up where you left off.")
+        await checkSoon("the file has the words", stored("en", "sign_in_to_pick"), is: "Sign in to pick up where you left off.")
         await wait("the popover closing") { front?.role != "Popover" }
         window?.first("Button", "String of Text")?.press()
         await wait("the string's popover") { front?.first("Button", "Use Plain Text Here") != nil }

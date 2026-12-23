@@ -83,7 +83,7 @@ extension UITests {
         let before = top()
         await press(.down)
         await pause(300)
-        check("↓ scrolls it", top() < before, "\(before) then \(top())")
+        await checkSoon("↓ scrolls it", top() < before, "\(before) then \(top())")
         await screenshot("component-large-text")
         TextSize.shared.step = .standard
         await wait("the usual size") { picture() == width }
@@ -96,25 +96,25 @@ extension UITests {
         await screenshots("component-use")
         await press(.enter)
         await wait("the screen") { model.componentID == nil }
-        check("Return opens the use on its screen", [model.screenID, model.breakpoint, model.selection], is: ["home", nil, model.selection])
-        check("with its layer selected", model.selectedNode?.component, is: "button")
+        await checkSoon("Return opens the use on its screen", [model.screenID, model.breakpoint, model.selection], is: ["home", nil, model.selection])
+        await checkSoon("with its layer selected", model.selectedNode?.component, is: "button")
         await pause(300)
-        check("and the keyboard on the canvas", NSApp.keyWindow?.firstResponder is CanvasNSView)
+        await checkSoon("and the keyboard on the canvas", NSApp.keyWindow?.firstResponder is CanvasNSView)
 
         guard await pickButton() else { return }
         await tab(to: "Uses of Button")
         let wanted = "Wide, in Offers"
         for _ in 0..<12 where self.view?.first("Image", "Picture of Offers")?.state != "Wide is outlined" { await press(.down); await pause(150) }
-        check("arrows reach \(wanted)", self.view?.first("Image", "Picture of Offers")?.state ?? "", is: "Wide is outlined")
+        await checkSoon("arrows reach \(wanted)", self.view?.first("Image", "Picture of Offers")?.state ?? "", is: "Wide is outlined")
         await press(.enter)
         await wait("the screen") { model.componentID == nil }
-        check("a use only wider layouts show opens at the first of them", [model.screenID, model.breakpoint, model.selection], is: ["offers", "md", "wide"])
+        await checkSoon("a use only wider layouts show opens at the first of them", [model.screenID, model.breakpoint, model.selection], is: ["offers", "md", "wide"])
 
         guard await pickButton() else { return }
         await tab(to: "Uses of Button")
         await press(.escape)
         await pause(300)
-        check("Escape goes back to the screen", [model.componentID, model.screenID, model.breakpoint], is: [nil, "offers", "md"])
+        await checkSoon("Escape goes back to the screen", [model.componentID, model.screenID, model.breakpoint], is: [nil, "offers", "md"])
 
         // Escape leaves the library open, to pick another.
         await switchTab(.left)

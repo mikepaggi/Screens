@@ -67,7 +67,7 @@ extension UITests {
         check("Tab goes through the layers and then leaves the canvas", visited.count > 5 && Set(visited).count == visited.count && mainWindow?.firstResponder !== canvas,
               visited.joined(separator: ", "))
         await press(.tab, .shift)
-        check("Shift-Tab comes back to it", mainWindow?.firstResponder === canvas)
+        await checkSoon("Shift-Tab comes back to it", mainWindow?.firstResponder === canvas)
         await screenshot("main-focus-canvas")
         model.selection = "title"
         await pause(300)
@@ -75,10 +75,15 @@ extension UITests {
         // From the canvas around the window, leaving it with Control-Tab.
         var stops: [String] = []
         await press(.tab, .control)
+        // The canvas gives up the keyboard before the next control is said to
+        // have it.
+        await checkSoon("Control-Tab leaves the canvas", mainWindow?.firstResponder !== canvas && focused != nil,
+                        mainWindow?.firstResponder === canvas ? "the canvas still has the keyboard" : "nothing has the focus")
         for _ in 0..<50 {
             guard let now = focused, mainWindow?.firstResponder !== canvas else { break }
             stops.append(now.title)
             await press(.tab)
+            await settle { focused != nil && focused != now }
         }
         check("Tab reaches every control, and the canvas again", stops, are: [
             "Button Base", "Button md", "Button lg", "Button All", "MenuButton Edit breakpoints",
@@ -92,7 +97,7 @@ extension UITests {
         await tab(to: "Frame")
         await screenshot("main-focus-tool")
         await press(.space)
-        check("Space picks a tool", model.tool, is: .frame)
+        await checkSoon("Space picks a tool", model.tool, is: .frame)
         await press(.escape)
     }
 
