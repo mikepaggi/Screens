@@ -219,6 +219,8 @@ struct Sidebar: View {
                     .accessibilityElement(children: .ignore)
                     .accessibilityAddTraits(.isStaticText)
                     .accessibilityLabel("All Screens")
+                    // Without a value, the label is given as one, unlike in other rows.
+                    .accessibilityValue("")
                     .accessibilityHint("Every screen on one canvas")
             }
             let list = model.project?.screenList(closed: closedSections) ?? []
