@@ -103,7 +103,7 @@ struct ContentView: View {
                 Toggle(isOn: $model.showAllScreens) {
                     Label("All Screens", systemImage: "square.grid.2x2")
                 }
-                .help(model.showAllScreens ? "Go back to one screen (⇧⌘A)" : "Show every screen (⇧⌘A)")
+                .help(model.showAllScreens ? "Go back to one screen (⌃⌘A)" : "Show every screen (⌃⌘A)")
                 .disabled(model.reply == nil)
             }
             // The id keeps this item in place when the toolbar updates. Without it,

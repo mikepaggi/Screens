@@ -84,7 +84,8 @@ struct ScreensApp: App {
                 Button("Zoom to Fit") { canvas.view?.fit() }.keyboardShortcut("0")
                 Divider()
                 Toggle("Show All Screens", isOn: $model.showAllScreens)
-                    .keyboardShortcut("a", modifiers: [.command, .shift])
+                    // Not ⇧⌘A: Terminal has a service on it in every app, which wins.
+                    .keyboardShortcut("a", modifiers: [.command, .control])
                     .disabled(model.reply == nil)
                 Toggle("Show All Breakpoints", isOn: $model.showAll)
                     .keyboardShortcut("b", modifiers: [.command, .option])

@@ -84,7 +84,7 @@ extension UITests {
             menu.delegate?.menuNeedsUpdate?(menu)
             menu.update()
         }
-        await press(.text("a"), [.command, .shift])
+        await press(.text("a"), [.command, .control])
         await wait("every screen") { model.showAllScreens }
         await pause(400)
         await click("home-b")
