@@ -19,31 +19,20 @@ pub const LEGACY_VERSIONS: &[&str] = &["2025-11-25", "2025-06-18", "2025-03-26",
 
 const PROTOCOL_VERSION_KEY: &str = "io.modelcontextprotocol/protocolVersion";
 
+/// What an agent should know before its first call. Some clients cut this at about
+/// 2,000 characters, so keep it shorter (a test checks) and put anything about one
+/// tool in that tool's description.
 const INSTRUCTIONS: &str = "\
-Screens is a design tool whose files are plain JSON in a git repo. Use these tools to read and edit screens.
-Workflow: call screens_project first, then screens_get_screen for the editable document of a screen.
-When a request points at something without naming it (\"make this bigger\", \"fix the spacing here\", \"this screen\"), \
-call screens_selection first: it returns the screen, breakpoint and selected layers open in the Screens app. \
-Edit at that breakpoint. If the app is not running or nothing is selected, ask which layer or screen is meant.
-A screen with `area` `exploration` is an idea, not the design to use: `explores` names its final, production screen. \
-Generate code from the production screen unless the user names the exploration, and ask when `explores` is null, as there is no final version yet. \
-Edits go to the screen the user means, which for \"this\" is the one open in the app, exploration or not.
-The project's `sections` group screens, such as a flow: a request about one (\"tidy the onboarding flow\") is about its screens, and its `notes` say what the designers want from them.
-Use design tokens (`{color.text.primary}`, `{space.md}`) for colors, spacing, radii and type, never raw values: \
-the project may reject raw values. Prefer auto layout frames (`layout`) with `width: \"fill\"` children over absolute \
-positions, and reuse components (`type: \"instance\"`) from screens_project instead of redrawing them.
-Draw vectors as `path` layers, with SVG path data in `d`: its bounds go at `x`, `y`, and it needs a `fill` or `stroke`. \
-Bring in SVG files with screens_import_svg.
-Every edit is validated; an edit that adds errors (including accessibility failures such as low contrast, missing \
-image labels or unnamed buttons) is rolled back and the errors are returned. Fix them and retry.
-Use screens_render to see your result, and screens_a11y to hear what VoiceOver would read. \
-When asked for screenshots for review or handoff, use screens_export (with `a11y` for accessibility review).
-Breakpoints come from the design system (screens_project lists them). A screen's base design is its narrowest layout; pass `breakpoint` to the read and edit tools to work on a wider one. Edits at a breakpoint are stored as overrides that apply from that breakpoint up (mobile-first, like CSS min-width), so change only what differs there, such as `layout.direction`, `layout.wrap`, sizes, `visible` to show and hide layers, or their order (screens_reorder_node, or `childOrder` on a frame).
-Design systems can have token collections with modes, such as color mode (light, dark) or density (screens_project lists them). \
-Passing `modes` to a read tool only previews them and changes no file. To make a design use a mode, call screens_set_mode: \
-it saves the mode on a screen, frame or instance, and everything inside inherits it. Never swap tokens for raw values to imitate a mode. \
-Edits are checked in every mode the screen can appear in; a problem found only in one carries its `modes`. After translating, call screens_validate: text that doesn't fit in a translation carries its `locale`. screens_inspect_screen with `locale` lists it for one screen in `textProblems`.
-Text can be a string that is translated, such as `{strings.settings_title}`; screens_get_screen gives its words. Change them with screens_set_strings, never by writing plain text over the reference. In a project that has `locales`, make new text a string too (screens_extract_strings).";
+Screens is a design tool whose files are plain JSON in a git repo. Read and edit screens with these tools, not by editing the files.
+Start with screens_project, then screens_get_screen for a screen's editable document.
+When a request doesn't name its target (\"make this bigger\", \"this screen\"), call screens_selection first for what is open and selected in the app, and edit at that breakpoint. If it finds nothing, ask.
+A screen with `area` `exploration` is an idea: `explores` names its final, production screen. Generate code from the production screen unless the user names the exploration; if `explores` is null, ask. Edit the screen the user means, exploration or not.
+`sections` group screens, such as a flow: a request about one is about its screens, and its `notes` say what the designers want.
+Use design tokens (`{color.text.primary}`, `{space.md}`), never raw values. Prefer auto layout frames (`layout`) with `width: \"fill\"` children over absolute positions, and reuse components (`type: \"instance\"`).
+Every edit is validated. One that adds errors, including accessibility failures such as low contrast or a missing label, is rolled back: fix them and retry. Check your work with screens_render and screens_a11y.
+The base design is the narrowest layout. Pass `breakpoint` to read or edit a wider one: edits there are overrides from that width up, so change only what differs.
+`modes` (such as dark or compact) on a read tool only previews. Save a mode with screens_set_mode; never imitate one with raw values. A problem found only in some modes or one language carries its `modes` or `locale`.
+Text such as `{strings.title}` is translated: change its words with screens_set_strings, never by writing over the reference. In a project with `locales`, make new text a string with screens_extract_strings, and call screens_validate after translating.";
 
 pub struct Server {
     session: Session,
@@ -213,7 +202,7 @@ pub fn tools() -> Vec<Json> {
         ),
         tool(
             "screens_add_node",
-            "Insert a node (with any children) into a frame, or at the top level of the screen. See spec/format-v0.md for node fields.",
+            "Insert a node (with any children) into a frame, or at the top level of the screen. See spec/format-v0.md for node fields. Draw vectors as `path` nodes, with SVG path data in `d`, bounds at `x`, `y`, and a `fill` or `stroke`; bring in SVG files with screens_import_svg.",
             json!({
                 "screen": screen,
                 "node": { "type": "object", "description": "Node JSON, e.g. {\"id\":\"cta\",\"type\":\"instance\",\"component\":\"button\",\"width\":\"fill\",\"props\":{\"label\":\"Continue\"}}" },
