@@ -46,6 +46,7 @@ Outside the crates:
 | `spec/schema/` | JSON Schemas for each file kind |
 | `apps/mac` | The Mac app (SwiftUI + AppKit, canvas drawn by Skia on Metal) |
 | `examples/starter.screens` | Starter project used by `screens init`, guided setup and the tests |
+| `examples/multi-brand.screens` | Two brands that share screens and components ([how it works](brands.md)) |
 
 ### screens-core
 

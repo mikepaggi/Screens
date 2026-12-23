@@ -12,6 +12,7 @@ This file is only a router. Load the one row that matches the task, and nothing 
 | JSON commands, undo, outside changes, git | `docs/ffi.md`, matching section only | `crates/screens-ffi/src/` |
 | MCP tools | `docs/mcp.md` § Adding a tool | `crates/screens-mcp/src/lib.rs` |
 | CLI | `docs/cli.md`, that command's section | `crates/screens-cli/src/main.rs` |
+| Brands, the multi-brand example | `docs/brands.md` | `examples/multi-brand.screens` |
 | Rendering, export | `docs/architecture.md` § screens-render | `crates/screens-render/src/` |
 | Mac app | `docs/architecture.md` § The Mac app; `CONTRIBUTING.md` § Accessibility | `apps/mac/Sources/Screens/` |
 | What the Mac app does for users (update when it changes) | `docs/mac-app.md`, matching bullet only | |

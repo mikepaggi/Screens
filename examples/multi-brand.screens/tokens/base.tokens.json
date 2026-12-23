@@ -1,0 +1,325 @@
+{
+  "color": {
+    "$type": "color",
+    "neutral": {
+      "$extensions": {
+        "io.github.mikepaggi.screens.scopes": []
+      },
+      "0": {
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            1.0,
+            0.0,
+            "none"
+          ],
+          "hex": "#ffffff"
+        }
+      },
+      "50": {
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.9729,
+            0.0029,
+            264.54
+          ],
+          "hex": "#f5f6f8"
+        }
+      },
+      "200": {
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.9084,
+            0.0092,
+            258.34
+          ],
+          "hex": "#dde1e7"
+        }
+      },
+      "400": {
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.7137,
+            0.0192,
+            261.32
+          ],
+          "hex": "#9ca3af"
+        }
+      },
+      "600": {
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.4702,
+            0.0243,
+            264.31
+          ],
+          "hex": "#545b69"
+        }
+      },
+      "700": {
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.3729,
+            0.0306,
+            259.73
+          ],
+          "hex": "#374151"
+        }
+      },
+      "800": {
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.2781,
+            0.0296,
+            256.85
+          ],
+          "hex": "#1f2937"
+        }
+      },
+      "900": {
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.2101,
+            0.0318,
+            264.66
+          ],
+          "hex": "#111827"
+        }
+      }
+    },
+    "surface": {
+      "$extensions": {
+        "io.github.mikepaggi.screens.scopes": [
+          "fill"
+        ]
+      },
+      "default": {
+        "$value": "{color.neutral.0}",
+        "$description": "Page background"
+      },
+      "subtle": {
+        "$value": "{color.neutral.50}",
+        "$description": "Cards and grouped content"
+      }
+    },
+    "border": {
+      "$extensions": {
+        "io.github.mikepaggi.screens.scopes": [
+          "stroke"
+        ]
+      },
+      "default": {
+        "$value": "{color.neutral.200}"
+      }
+    },
+    "divider": {
+      "$value": "{color.border.default}",
+      "$description": "Lines drawn as filled layers, such as list dividers.",
+      "$extensions": {
+        "io.github.mikepaggi.screens.scopes": [
+          "fill"
+        ]
+      }
+    },
+    "text": {
+      "$extensions": {
+        "io.github.mikepaggi.screens.scopes": [
+          "text"
+        ]
+      },
+      "primary": {
+        "$value": "{color.neutral.900}"
+      },
+      "secondary": {
+        "$value": "{color.neutral.600}"
+      },
+      "onAccent": {
+        "$value": "{color.neutral.0}"
+      }
+    },
+    "accent": {
+      "$extensions": {
+        "io.github.mikepaggi.screens.scopes": [
+          "fill",
+          "text"
+        ]
+      },
+      "default": {
+        "$value": "{color.brand.600}",
+        "$description": "Primary actions"
+      },
+      "pressed": {
+        "$value": "{color.brand.700}"
+      }
+    }
+  },
+  "space": {
+    "$type": "dimension",
+    "$extensions": {
+      "io.github.mikepaggi.screens.scopes": [
+        "gap",
+        "padding"
+      ]
+    },
+    "xs": {
+      "$value": {
+        "value": 4,
+        "unit": "px"
+      }
+    },
+    "sm": {
+      "$value": {
+        "value": 8,
+        "unit": "px"
+      }
+    },
+    "md": {
+      "$value": {
+        "value": 16,
+        "unit": "px"
+      }
+    },
+    "lg": {
+      "$value": {
+        "value": 24,
+        "unit": "px"
+      }
+    },
+    "xl": {
+      "$value": {
+        "value": 32,
+        "unit": "px"
+      }
+    },
+    "2xl": {
+      "$value": {
+        "value": 48,
+        "unit": "px"
+      }
+    },
+    "3xl": {
+      "$value": {
+        "value": 64,
+        "unit": "px"
+      },
+      "$description": "Top of a screen"
+    }
+  },
+  "border": {
+    "width": {
+      "$type": "dimension",
+      "$extensions": {
+        "io.github.mikepaggi.screens.scopes": [
+          "strokeWidth"
+        ]
+      },
+      "default": {
+        "$value": {
+          "value": 1,
+          "unit": "px"
+        }
+      }
+    }
+  },
+  "size": {
+    "$type": "dimension",
+    "$extensions": {
+      "io.github.mikepaggi.screens.scopes": [
+        "size"
+      ]
+    },
+    "divider": {
+      "$value": "{border.width.default}",
+      "$description": "Height of a divider."
+    }
+  },
+  "font": {
+    "weight": {
+      "$type": "fontWeight",
+      "regular": {
+        "$value": 400
+      },
+      "semibold": {
+        "$value": 600
+      },
+      "bold": {
+        "$value": 700
+      }
+    }
+  },
+  "typography": {
+    "$type": "typography",
+    "title": {
+      "$value": {
+        "fontFamily": "{font.family.brand}",
+        "fontSize": {
+          "value": 28,
+          "unit": "px"
+        },
+        "fontWeight": "{font.weight.bold}",
+        "lineHeight": 1.2
+      }
+    },
+    "body": {
+      "$value": {
+        "fontFamily": "{font.family.brand}",
+        "fontSize": {
+          "value": 16,
+          "unit": "px"
+        },
+        "fontWeight": "{font.weight.regular}",
+        "lineHeight": 1.5
+      }
+    },
+    "label": {
+      "$value": {
+        "fontFamily": "{font.family.brand}",
+        "fontSize": {
+          "value": 16,
+          "unit": "px"
+        },
+        "fontWeight": "{font.weight.semibold}",
+        "lineHeight": 1.25
+      }
+    },
+    "caption": {
+      "$value": {
+        "fontFamily": "{font.family.brand}",
+        "fontSize": {
+          "value": 13,
+          "unit": "px"
+        },
+        "fontWeight": "{font.weight.regular}",
+        "lineHeight": 1.4
+      }
+    }
+  },
+  "breakpoint": {
+    "$type": "dimension",
+    "$description": "Minimum widths where layouts change, mobile-first (CSS min-width).",
+    "$extensions": {
+      "io.github.mikepaggi.screens.scopes": []
+    },
+    "md": {
+      "$value": {
+        "value": 768,
+        "unit": "px"
+      },
+      "$description": "Tablets and narrow windows"
+    },
+    "lg": {
+      "$value": {
+        "value": 1024,
+        "unit": "px"
+      },
+      "$description": "Laptops and desktops"
+    }
+  }
+}

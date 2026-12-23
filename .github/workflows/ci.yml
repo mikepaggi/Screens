@@ -30,10 +30,12 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Test
         run: cargo test --workspace
-      - name: Example project is valid and canonical
+      - name: Example projects are valid and canonical
         run: |
           cargo run -q -p screens-cli -- -C examples/starter.screens validate
           cargo run -q -p screens-cli -- -C examples/starter.screens fmt --check
+          cargo run -q -p screens-cli -- -C examples/multi-brand.screens validate
+          cargo run -q -p screens-cli -- -C examples/multi-brand.screens fmt --check
       - name: MCP server answers over stdio
         run: |
           printf '%s\n' \
@@ -79,10 +81,12 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Test
         run: cargo test --workspace
-      - name: Example project is valid and canonical
+      - name: Example projects are valid and canonical
         run: |
           cargo run -q -p screens-cli -- -C examples/starter.screens validate
           cargo run -q -p screens-cli -- -C examples/starter.screens fmt --check
+          cargo run -q -p screens-cli -- -C examples/multi-brand.screens validate
+          cargo run -q -p screens-cli -- -C examples/multi-brand.screens fmt --check
       - name: MCP server answers over stdio
         run: |
           printf '%s\n' \

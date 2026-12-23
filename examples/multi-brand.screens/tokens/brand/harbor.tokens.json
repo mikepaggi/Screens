@@ -1,0 +1,89 @@
+{
+  "color": {
+    "$type": "color",
+    "brand": {
+      "$description": "The brand's palette. Light and dark choose which step the accent uses.",
+      "$extensions": {
+        "io.github.mikepaggi.screens.scopes": []
+      },
+      "300": {
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.8536,
+            0.0796,
+            191.78
+          ],
+          "hex": "#8fe0dc"
+        }
+      },
+      "400": {
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.766,
+            0.1094,
+            191.38
+          ],
+          "hex": "#4cc9c4"
+        }
+      },
+      "600": {
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.4914,
+            0.0811,
+            202.8
+          ],
+          "hex": "#0b6e75"
+        }
+      },
+      "700": {
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.4074,
+            0.0671,
+            203.5
+          ],
+          "hex": "#07545a"
+        }
+      }
+    }
+  },
+  "font": {
+    "family": {
+      "$type": "fontFamily",
+      "brand": {
+        "$value": [
+          "Inter",
+          "system-ui",
+          "sans-serif"
+        ]
+      }
+    }
+  },
+  "radius": {
+    "$type": "dimension",
+    "$extensions": {
+      "io.github.mikepaggi.screens.scopes": [
+        "radius"
+      ]
+    },
+    "control": {
+      "$value": {
+        "value": 999,
+        "unit": "px"
+      },
+      "$description": "Buttons"
+    },
+    "card": {
+      "$value": {
+        "value": 20,
+        "unit": "px"
+      },
+      "$description": "Cards and grouped content"
+    }
+  }
+}

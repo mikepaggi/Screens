@@ -196,6 +196,7 @@ none), and in a Tailwind `@theme` the namespaces `--spacing-*` (`gap`,
 A **collection** is one thing a design system varies, such as color mode,
 density or brand. Its **modes** are the choices: light and dark, compact and
 comfortable. Tokens resolve for one mode of every collection at a time.
+[Several brands in one project](../docs/brands.md) walks through an example.
 
 They are stored with the [DTCG Resolver Module 2025.10](https://www.designtokens.org/tr/2025.10/resolver/)
 as it stands, with no Screens extension, so build tools that read resolvers

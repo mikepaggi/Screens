@@ -50,6 +50,8 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 cargo run -q -p screens-cli -- -C examples/starter.screens validate
 cargo run -q -p screens-cli -- -C examples/starter.screens fmt --check
+cargo run -q -p screens-cli -- -C examples/multi-brand.screens validate
+cargo run -q -p screens-cli -- -C examples/multi-brand.screens fmt --check
 ```
 
 Run one crate's tests with `cargo test -p screens-core`, or one test with

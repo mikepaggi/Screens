@@ -1,0 +1,268 @@
+{
+  "format": "screens/0",
+  "id": "booking",
+  "name": "Booking",
+  "description": "Check the details, then book.",
+  "width": 390.0,
+  "height": 844.0,
+  "fill": "{color.surface.default}",
+  "children": [
+    {
+      "id": "page",
+      "type": "frame",
+      "name": "Page",
+      "width": 390.0,
+      "height": 844.0,
+      "layout": {
+        "direction": "column",
+        "padding": {
+          "top": "{space.3xl}",
+          "right": "{space.lg}",
+          "bottom": "{space.xl}",
+          "left": "{space.lg}"
+        },
+        "justify": "space-between"
+      },
+      "children": [
+        {
+          "id": "top",
+          "type": "frame",
+          "width": "fill",
+          "layout": {
+            "direction": "column",
+            "gap": "{space.lg}"
+          },
+          "children": [
+            {
+              "id": "intro",
+              "type": "frame",
+              "width": "fill",
+              "layout": {
+                "direction": "column",
+                "gap": "{space.sm}"
+              },
+              "children": [
+                {
+                  "id": "title",
+                  "type": "text",
+                  "width": "fill",
+                  "text": "Check your booking",
+                  "style": {
+                    "typography": "{typography.title}",
+                    "color": "{color.text.primary}"
+                  },
+                  "a11y": {
+                    "role": "heading",
+                    "level": 1
+                  }
+                },
+                {
+                  "id": "note",
+                  "type": "text",
+                  "width": "fill",
+                  "text": "Free to cancel until the day before you arrive.",
+                  "style": {
+                    "typography": "{typography.body}",
+                    "color": "{color.text.secondary}"
+                  }
+                }
+              ]
+            },
+            {
+              "id": "details",
+              "type": "frame",
+              "name": "Booking details",
+              "width": "fill",
+              "fill": "{color.surface.subtle}",
+              "radius": "{radius.card}",
+              "layout": {
+                "direction": "column"
+              },
+              "a11y": {
+                "role": "list",
+                "label": "Booking details"
+              },
+              "children": [
+                {
+                  "id": "room",
+                  "type": "instance",
+                  "width": "fill",
+                  "component": "detail-row",
+                  "props": {
+                    "label": "Room",
+                    "value": "Garden room"
+                  }
+                },
+                {
+                  "id": "divider-1",
+                  "type": "rect",
+                  "width": "fill",
+                  "height": "{size.divider}",
+                  "fill": "{color.divider}",
+                  "a11y": {
+                    "hidden": true
+                  }
+                },
+                {
+                  "id": "arrive",
+                  "type": "instance",
+                  "width": "fill",
+                  "component": "detail-row",
+                  "props": {
+                    "label": "Arrive",
+                    "value": "Friday 14 May"
+                  }
+                },
+                {
+                  "id": "divider-2",
+                  "type": "rect",
+                  "width": "fill",
+                  "height": "{size.divider}",
+                  "fill": "{color.divider}",
+                  "a11y": {
+                    "hidden": true
+                  }
+                },
+                {
+                  "id": "leave",
+                  "type": "instance",
+                  "width": "fill",
+                  "component": "detail-row",
+                  "props": {
+                    "label": "Leave",
+                    "value": "Sunday 16 May"
+                  }
+                },
+                {
+                  "id": "divider-3",
+                  "type": "rect",
+                  "width": "fill",
+                  "height": "{size.divider}",
+                  "fill": "{color.divider}",
+                  "a11y": {
+                    "hidden": true
+                  }
+                },
+                {
+                  "id": "guests",
+                  "type": "instance",
+                  "width": "fill",
+                  "component": "detail-row",
+                  "props": {
+                    "label": "Guests",
+                    "value": "2"
+                  }
+                },
+                {
+                  "id": "divider-4",
+                  "type": "rect",
+                  "width": "fill",
+                  "height": "{size.divider}",
+                  "fill": "{color.divider}",
+                  "a11y": {
+                    "hidden": true
+                  }
+                },
+                {
+                  "id": "total",
+                  "type": "instance",
+                  "width": "fill",
+                  "component": "detail-row",
+                  "props": {
+                    "label": "Total",
+                    "value": "$280"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "actions",
+          "type": "frame",
+          "width": "fill",
+          "layout": {
+            "direction": "column",
+            "gap": "{space.sm}"
+          },
+          "children": [
+            {
+              "id": "book",
+              "type": "instance",
+              "width": "fill",
+              "component": "button",
+              "props": {
+                "label": "Book this room"
+              }
+            },
+            {
+              "id": "change",
+              "type": "instance",
+              "width": "fill",
+              "component": "button",
+              "props": {
+                "label": "Change dates",
+                "variant": "secondary"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "breakpoints": {
+    "lg": {
+      "width": 1280.0,
+      "height": 800.0,
+      "overrides": {
+        "actions": {
+          "width": 560
+        },
+        "page": {
+          "width": 1280,
+          "height": 800,
+          "layout": {
+            "align": "center",
+            "padding": {
+              "top": "{space.3xl}",
+              "right": "{space.lg}",
+              "bottom": "{space.3xl}",
+              "left": "{space.lg}"
+            }
+          }
+        },
+        "top": {
+          "width": 560
+        }
+      }
+    },
+    "md": {
+      "width": 768.0,
+      "height": 1024.0,
+      "overrides": {
+        "actions": {
+          "width": 480,
+          "layout": {
+            "direction": "row"
+          }
+        },
+        "page": {
+          "width": 768,
+          "height": 1024,
+          "layout": {
+            "align": "center",
+            "padding": {
+              "top": "{space.3xl}",
+              "right": "{space.lg}",
+              "bottom": "{space.3xl}",
+              "left": "{space.lg}"
+            }
+          }
+        },
+        "top": {
+          "width": 480
+        }
+      }
+    }
+  }
+}

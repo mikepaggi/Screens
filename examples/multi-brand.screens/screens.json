@@ -1,0 +1,11 @@
+{
+  "format": "screens/0",
+  "name": "Multi-brand",
+  "rules": {
+    "strictTokens": true,
+    "contrastLevel": "AA",
+    "a11ySeverity": "error",
+    "minTouchTarget": 44.0,
+    "minFontSize": 12.0
+  }
+}

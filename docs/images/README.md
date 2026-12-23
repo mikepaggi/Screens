@@ -1,7 +1,8 @@
 # Images for the docs
 
-Used by the main [README](../../README.md) and [Using the Mac app](../mac-app.md).
-Regenerate them when the starter project or the app's look changes, and update
+Used by the main [README](../../README.md), [Using the Mac app](../mac-app.md) and
+[Several brands in one project](../brands.md).
+Regenerate them when the example projects or the app's look change, and update
 the alt text if what an image shows has changed.
 
 ## Exported screens
@@ -13,6 +14,16 @@ cargo run --release -p screens-cli -- -C examples/starter.screens export home --
 cp screenshots/home.png docs/images/home.png
 cp screenshots/home@lg.png docs/images/home-lg.png
 cp screenshots/home.a11y.png docs/images/home-a11y.png
+```
+
+The `brand-*.png` images in [Several brands in one project](../brands.md) come
+from the multi-brand example, on a computer with Inter and Georgia installed:
+
+```sh
+for brand in harbor ember; do
+  cargo run --release -p screens-cli -- -C examples/multi-brand.screens render rooms -m brand=$brand -o docs/images/brand-$brand.png
+  cargo run --release -p screens-cli -- -C examples/multi-brand.screens render rooms -m brand=$brand -m color-mode=dark -o docs/images/brand-$brand-dark.png
+done
 ```
 
 ## The app

@@ -12,6 +12,8 @@
   outside changes and git.
 - [File format](../spec/format-v0.md): the specification for every file in a
   project, with [JSON Schemas](../spec/schema/).
+- [Several brands in one project](brands.md): an example, how to add a brand, and
+  what brands can't change yet.
 - [CLI reference](cli.md): every `screens` command.
 - [MCP reference](mcp.md): connecting agents and each tool.
 - [Decision: canvas areas](decisions/canvas-areas.md): how sections and exploration

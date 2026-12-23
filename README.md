@@ -81,7 +81,8 @@ Edits made through MCP are outlined on your canvas, with a note to undo them:
 
 - **Design tokens:** colors, spacing, type and more come from token files in the
   [DTCG](https://www.designtokens.org) format. You can import them from Figma
-  variables or CSS, and switch modes such as light and dark.
+  variables or CSS, and switch modes such as light and dark, or
+  [brand](docs/brands.md).
 - **Components:** reusable pieces with typed props, which can point to the
   matching component in your code.
 - **Breakpoints:** one screen adapts from narrow to wide. Changes at a
