@@ -11,7 +11,9 @@ The C interface is four functions, declared in
 - `screens_open(path, &error)` opens a project and returns a handle.
 - `screens_call(handle, request_json)` runs one JSON command and returns a JSON
   reply. Free it with `screens_string_free`.
-- `screens_render_metal(...)` draws a screen into a Metal texture.
+- `screens_render_metal(...)` draws a screen, all its layouts, or every screen
+  into a Metal texture. What it laid out is kept, so a redraw lays out only the
+  screens that changed.
 - `screens_close(handle)` releases it.
 
 ## Commands
@@ -36,6 +38,7 @@ commands are in
 | `validate`, `a11y` | | Diagnostics and reading order |
 | `hit` | `x`, `y`, `slack` | The node at a point. `slack` is how many points from a path's outline still count (3 by default); the app passes more when zoomed out. Inside a path's outline, the path wins over a frame behind it |
 | `board` | | Where each breakpoint's frame sits when all are shown side by side |
+| `all_screens` | | Where every screen's base design and each section's area sit when all are shown at once, in points: `screens`, in reading order, each with its `id`, `section` if it is in one, `x`, `y`, `width` and `height`, and `sections`. Nothing is stored: places come from the screen order and each section's `columns` (5 where there is none). `x` can be negative. The same in every mode and language |
 | `render`, `export_png` | | A PNG as base64, or written to a path |
 | `export_svg` | | A screen, or one layer (`node`), as `svg` text, or written to `path` |
 | `set`, `move`, `add_node`, `remove_node`, `write_screen` | yes | Edits. `set` on one side of a padding, such as `layout.padding.top`, keeps the other sides, also when they were stored as one value. With `keepStrings: true` and no `force`, it refuses plain text over a reference to a string. `write_screen` refuses a document marked `partial`, which has only some of the layers |

@@ -490,11 +490,12 @@ JSON: `{"changed": [...], "check": true|false}`.
 Generates a large project in a temporary folder (the starter plus `--screens`
 screens of about `--layers` auto layout layers each, default 20 × 200, with
 titles translated into one language) and
-reports the median time to load it, lay out every screen, validate it and
-render every screen. Ignores `-C`. Build with `--release` for real numbers.
+reports the median time to load it, lay out every screen, validate it, render
+every screen, and get every screen ready to draw on a canvas again after an
+edit to one (`redraw`). Ignores `-C`. Build with `--release` for real numbers.
 
 With `--budget`, a JSON file of per-stage limits in milliseconds
-(`load_ms`, `layout_ms`, `validate_ms`, `render_ms`), it exits with 1 when a
+(`load_ms`, `layout_ms`, `validate_ms`, `render_ms`, `redraw_ms`), it exits with 1 when a
 stage is over. CI runs it against [`bench/budgets.json`](../bench/budgets.json)
 and puts the table in the job summary; raise a budget only on purpose.
 

@@ -50,7 +50,7 @@ jobs:
             echo
             echo "| Stage | ms | Budget |"
             echo "| --- | --- | --- |"
-            for s in load layout validate render; do
+            for s in load layout validate render redraw; do
               echo "| $s | $(jq ".results.${s}_ms | . * 10 | round / 10" bench.json) | $(jq ".${s}_ms" bench/budgets.json) |"
             done
           } >> "$GITHUB_STEP_SUMMARY"

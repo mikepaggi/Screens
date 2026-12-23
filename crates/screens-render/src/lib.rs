@@ -24,6 +24,7 @@ use skia_safe::{
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 #[derive(Clone, Debug)]
 pub struct RenderOptions {
@@ -67,6 +68,9 @@ pub struct SkiaRasterRenderer {
     project: ProjectFonts,
     /// Which families are installed here, as asking the system is slow.
     installed: RefCell<HashMap<String, bool>>,
+    /// Another number for each set of fonts, so what was laid out with other
+    /// ones can be told apart.
+    pub(crate) id: u64,
 }
 
 impl Default for SkiaRasterRenderer {
@@ -92,10 +96,12 @@ impl SkiaRasterRenderer {
         fonts.set_default_font_manager(FontMgr::new(), None);
         let (project, provider) = ProjectFonts::load(files);
         fonts.set_asset_font_manager(Some(provider.into()));
+        static NEXT: AtomicU64 = AtomicU64::new(0);
         SkiaRasterRenderer {
             fonts,
             project,
             installed: RefCell::default(),
+            id: NEXT.fetch_add(1, Ordering::Relaxed),
         }
     }
 
@@ -223,10 +229,21 @@ impl SkiaRasterRenderer {
         list: &DisplayList,
         assets_root: &std::path::Path,
     ) {
+        self.paint_screen_as(canvas, list, assets_root, is_wide(canvas));
+    }
+
+    /// [`paint_screen`](Self::paint_screen), for a recording, which can't tell
+    /// whether the canvas it will be played on is `wide`.
+    pub(crate) fn paint_screen_as(
+        &self,
+        canvas: &skia_safe::Canvas,
+        list: &DisplayList,
+        assets_root: &std::path::Path,
+        wide: bool,
+    ) {
         let bounds = skia_safe::Rect::from_wh(list.width as f32, list.height as f32);
         canvas.save();
         canvas.clip_rect(bounds, ClipOp::Intersect, true);
-        let wide = is_wide(canvas);
         canvas.draw_rect(bounds, &paint(ink(list.background, wide)));
         let opts = RenderOptions {
             scale: 1.0,
@@ -670,6 +687,7 @@ fn stroke_paint(s: &PathStroke, wide: bool) -> Paint {
     p
 }
 
+pub mod canvas;
 pub mod export;
 mod fonts;
 

@@ -30,7 +30,8 @@ char *screens_remote_call(const char *path, const char *request_json);
 
 // Draws a screen into a BGRA8 Metal texture, at a breakpoint unless
 // breakpoint is NULL. "*" draws every layout side by side, placed as the
-// "board" command reports. modes previews token modes, as JSON such as
+// "board" command reports. A NULL screen_id draws the base design of every
+// screen, placed as the "all_screens" command reports. modes previews token modes, as JSON such as
 // {"color-mode":"dark"}, or is NULL. locale shows another language, such as
 // "de", or is NULL. Pointers are id<MTLDevice>, id<MTLCommandQueue> and
 // id<MTLTexture>. pasteboard is 0xRRGGBBAA.

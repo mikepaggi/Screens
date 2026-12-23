@@ -40,7 +40,7 @@ pub struct Collection {
 }
 
 /// One entry of `resolutionOrder`.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 enum Layer {
     Set(TokenSet),
     /// The index of the collection, and the tokens of each of its modes.
@@ -64,6 +64,13 @@ pub struct ModeSystem {
     /// Combinations merged so far. Shared by copies of the project, until one
     /// of them changes a token.
     merged: Cache,
+}
+
+/// Whether they give the same tokens. What has been merged so far is left out.
+impl PartialEq for ModeSystem {
+    fn eq(&self, other: &Self) -> bool {
+        self.collections == other.collections && self.layers == other.layers
+    }
 }
 
 impl ModeSystem {

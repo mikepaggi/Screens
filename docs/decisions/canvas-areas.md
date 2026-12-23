@@ -1,6 +1,6 @@
 # Decision: sections and exploration on the canvas
 
-Status: accepted, 2026-12-22. Steps 1 to 5 of the [plan](#plan) are built. Covers
+Status: accepted, 2026-12-22. Steps 1 to 6 of the [plan](#plan) are built. Covers
 [issue 35](https://github.com/mikepaggi/Screens/issues/35) (sections) and
 [issue 13](https://github.com/mikepaggi/Screens/issues/13) (exploration).
 
@@ -38,6 +38,8 @@ Status: accepted, 2026-12-22. Steps 1 to 5 of the [plan](#plan) are built. Cover
    be placed freely either way.
 5. **The multi-screen canvas waits.** Decide after step 5 of the [plan](#plan),
    once exploration and sidebar sections have been used on a real project.
+   *Update, 2026-12-22:* the go-ahead for step 6 came right after step 5, before
+   that use. Step 6 changes nothing people see.
 6. **An exploration names the screen it explores,** in `explores`. Being in
    `screens/` is what makes a screen final. There is no separate "final" mark,
    which could disagree with the folder.
@@ -268,9 +270,9 @@ unless asked.
 The Metal renderer already draws a list of frames, which is how Show All works.
 The rest assumes one screen:
 
-- **Drawing** lays screens out again on every redraw. 23 screens, 20 of them with
+- **Drawing** laid screens out again on every redraw, until step 6. 23 screens, 20 of them with
   200 layers, took 57 ms to lay out in `screens bench`, against about 16 ms for a
-  smooth frame. It needs a cache, and to skip what is off screen.
+  smooth frame. Step 6 added a cache, and skips what is off screen.
 - **Editing:** selection is a layer ID with no screen. Comment pins, spacing
   handles, path editing, outside-change outlines and VoiceOver all read the one
   open screen, across about ten Swift files.
@@ -292,7 +294,7 @@ canvas. We can stop after any group.
 | 3 | Mac: Exploration group in the sidebar, canvas label, Promote sheet | `Sidebar.swift`, `DocumentModel.swift`, `CanvasView.swift`, `ScreensApp.swift`, a new sheet; `docs/mac-app.md` |
 | 4 | Section files, checks, commands and tools | `spec/` with a new schema; core `model.rs`, `project.rs`, `validate.rs`, `edit.rs`, `git.rs`, `merge.rs`; ffi, mcp, cli |
 | 5 | Mac: sections and notes in the sidebar | `Sidebar.swift`, `DocumentModel.swift`, a new file |
-| 6 | Lay out and draw all screens, with a cache | ffi `commands.rs`, `lib.rs`; render `metal.rs`; `bench/budgets.json` |
+| 6 | Lay out and draw all screens, with a cache | ffi `commands.rs`, `lib.rs`; render `metal.rs`, a new file; core, a new file; `bench/budgets.json` |
 | 7 | Mac: All Screens view, to look and to pick one | `CanvasView.swift`, `DocumentModel.swift`, `ContentView.swift`, `Core.swift` |
 | 8 | Mac: edit the active screen in that view | `CanvasView.swift`, `Comments.swift`, `PathCanvas.swift`, `SpacingHandles.swift`, `OutsideChanges.swift` |
 | 9 | Mac: create, move and resize sections and notes on the canvas | `CanvasView.swift`, a new file |
