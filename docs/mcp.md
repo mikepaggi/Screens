@@ -64,6 +64,20 @@ copilot mcp add screens -- screens mcp -C /path/to/project.screens
 [Using VS Code or GitHub Copilot](#using-vs-code-or-github-copilot) has what to
 expect.
 
+**Antigravity CLI and Gemini CLI**
+
+Google moved individual users from Gemini CLI to the Antigravity CLI (`agy`) in
+June 2026. Gemini CLI is now for companies with Gemini Code Assist, and for paid
+API keys.
+
+```sh
+agy mcp add screens -- screens mcp -C /path/to/project.screens           # Antigravity CLI
+gemini mcp add -s user screens screens mcp -C /path/to/project.screens   # Gemini CLI
+```
+
+[Using Antigravity CLI or Gemini CLI](#using-antigravity-cli-or-gemini-cli) has
+what to expect.
+
 **Claude Desktop, Cursor and other JSON-configured clients**
 
 ```json
@@ -173,6 +187,47 @@ earlier versions.
   file's path. For a large screen, ask for [part of it](#reading-part-of-a-screen).
 - **With your own model, images need turning on:** set `vision` for it in VS Code,
   or `COPILOT_PROVIDER_VISION=true` for `copilot`.
+
+### Using Antigravity CLI or Gemini CLI
+
+Checked on macOS on 2026-12-23 with Antigravity CLI 1.6.1 and Gemini CLI 0.74.1,
+with a scripted stand-in for the model and no sign-in: this shows what they send
+a model, not how well a model uses it. We haven't tested the Antigravity desktop
+app. Google's docs say it shares `~/.gemini/config/mcp_config.json` with `agy`.
+
+Antigravity CLI:
+
+- **Every call needs your OK**, even one that only reads. `agy -p` can't ask, so it
+  refuses the call. To allow the Screens tools and nothing else for one run,
+  deletions included:
+
+  ```sh
+  agy --settings '{"permissions":{"allow":["mcp(screens/*)"]}}' -p "Add a sign out button to the home screen"
+  ```
+
+  Screens still validates every edit, and rejects one that adds errors.
+- **A team can commit the setup** as `.agents/mcp_config.json`, with the
+  `mcpServers` JSON from [Connect a client](#connect-a-client). Its path can be
+  relative to the repository.
+- **The model sees only the tools' names at first.** It has to open files for their
+  descriptions and the server's instructions. If it starts editing the JSON files
+  directly, say "use the Screens tools".
+- **Images and long replies go to a file**, and the model gets the file's path. For
+  a large screen, ask for [part of it](#reading-part-of-a-screen).
+
+Gemini CLI:
+
+- **It starts no servers in an untrusted folder**, not even your own. Trust the
+  folder first, or start with `--skip-trust`.
+- **`gemini -p` hides the Screens tools**, because it can't ask for approval. Add
+  `--trust` to `gemini mcp add` to allow them without asking, deletions included.
+  This then applies to every session, not only `-p`.
+- **A team can commit the setup** as `.gemini/settings.json`, with the same
+  JSON and a path relative to the repository. It loads once each person
+  trusts the folder, but not with `--skip-trust`. Don't commit `"trust": true`: it
+  would skip approval for everyone.
+- **Long replies lose their middle.** The model gets the first 8,000 and last 32,000
+  characters, and the path of a file with the rest.
 
 ## Tools
 
