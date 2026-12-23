@@ -5,7 +5,7 @@
 //! It is a normal `.git` in the project folder, marked in its own config, so
 //! repositories Screens didn't create are never changed here.
 
-use super::{GitError, Repo, command, failed, run};
+use super::{GitError, Repo, command, failed, run, synced};
 use serde::{Deserialize, Serialize};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -15,6 +15,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 const MARK: &str = "screens.local";
 /// What the person said about the repository around the project.
 const CHOICE: &str = "screens.surrounding";
+/// Set once the person has been told that a sync service has the project.
+const TOLD: &str = "screens.toldsynced";
 /// The `.git` folder inside a backup. Not called `.git`, so git never takes
 /// the backup for a project.
 const BACKUP_GIT: &str = "history.git";
@@ -34,6 +36,18 @@ pub struct History {
     /// The local history the project had before it switched to this one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub backup: Option<Backup>,
+    /// The sync service a local one is in, which can damage it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub synced: Option<Synced>,
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Synced {
+    /// Such as `iCloud Drive`.
+    pub service: String,
+    /// Whether the person has been told; see [`remember_told`].
+    pub told: bool,
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
@@ -85,8 +99,7 @@ pub fn prepare(root: &Path) -> Result<bool, GitError> {
         return Ok(false);
     }
     // Every folder in these would become part of the repository.
-    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"));
-    if root.parent().is_none() || home.is_some_and(|h| canonical(Path::new(&h)) == root) {
+    if root.parent().is_none() || home().is_some_and(|h| h == root) {
         return Ok(false);
     }
     // On a Mac without developer tools there is a `git` that only says so.
@@ -136,25 +149,42 @@ pub fn history(root: &Path, backups: Option<&Path>) -> Result<History, GitError>
         true => None,
         false => backups.and_then(|dir| find_backup(dir, &root)),
     };
+    let synced = match &config {
+        Some(c) if c.local => synced::service(&root).map(|service| Synced {
+            service,
+            told: c.told,
+        }),
+        _ => None,
+    };
     Ok(History {
         root: top,
         local: config.is_some_and(|c| c.local),
         surrounding,
         backup,
+        synced,
     })
 }
 
 /// Remembers what the person said about the repository around the project.
 pub fn remember(root: &Path, choice: Choice) -> Result<(), GitError> {
-    let root = canonical(root);
-    if !Config::read(&root)?.is_some_and(|c| c.local) {
-        return Err(GitError::NoLocalHistory);
-    }
     let value = match choice {
         Choice::Keep => "keep",
         Choice::Later => "later",
     };
-    git(&root, &["config", "--local", CHOICE, value]).map(drop)
+    set(root, CHOICE, value)
+}
+
+/// Remembers that the person knows a sync service has the project.
+pub fn remember_told(root: &Path) -> Result<(), GitError> {
+    set(root, TOLD, "true")
+}
+
+fn set(root: &Path, key: &str, value: &str) -> Result<(), GitError> {
+    let root = canonical(root);
+    if !Config::read(&root)?.is_some_and(|c| c.local) {
+        return Err(GitError::NoLocalHistory);
+    }
+    git(&root, &["config", "--local", key, value]).map(drop)
 }
 
 /// Has the project use the repository around it. Its own history is moved to
@@ -229,6 +259,7 @@ pub fn restore(root: &Path, backups: &Path) -> Result<(), GitError> {
 struct Config {
     local: bool,
     choice: Option<Choice>,
+    told: bool,
 }
 
 impl Config {
@@ -243,10 +274,11 @@ impl Config {
         let pattern = r"^(screens\..*|remote\..*\.url)$";
         let out = run(root, &["config", "--local", "-z", "--get-regexp", pattern])?;
         let text = String::from_utf8_lossy(&out.stdout);
-        let (mut marked, mut remote, mut choice) = (false, false, None);
+        let (mut marked, mut remote, mut choice, mut told) = (false, false, None, false);
         for (key, value) in text.split('\0').filter_map(|e| e.split_once('\n')) {
             match (key, value) {
                 (MARK, v) => marked = v == "true",
+                (TOLD, v) => told = v == "true",
                 (CHOICE, "keep") => choice = Some(Choice::Keep),
                 (CHOICE, "later") => choice = Some(Choice::Later),
                 (k, _) if k.starts_with("remote.") => remote = true,
@@ -256,6 +288,7 @@ impl Config {
         Ok(Some(Config {
             local: marked && !remote,
             choice,
+            told,
         }))
     }
 }
@@ -391,7 +424,13 @@ fn exists(path: &Path) -> bool {
     path.symlink_metadata().is_ok()
 }
 
-fn canonical(path: &Path) -> PathBuf {
+/// The person's home folder.
+pub(super) fn home() -> Option<PathBuf> {
+    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))?;
+    Some(canonical(Path::new(&home)))
+}
+
+pub(super) fn canonical(path: &Path) -> PathBuf {
     std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
@@ -469,6 +508,23 @@ mod tests {
         // With a remote it is the person's own.
         sh(&root, &["remote", "add", "origin", "https://example.com/x"]);
         assert!(!history(&root, None).unwrap().local);
+    }
+
+    #[test]
+    fn says_when_a_service_syncs_it() {
+        let (dir, root) = local();
+        assert_eq!(history(&root, None).unwrap().synced, None);
+        fs::create_dir(dir.path().join(".dropbox.cache")).unwrap();
+        let synced = |told| {
+            let service = "Dropbox".to_owned();
+            Some(Synced { service, told })
+        };
+        assert_eq!(history(&root, None).unwrap().synced, synced(false));
+        remember_told(&root).unwrap();
+        assert_eq!(history(&root, None).unwrap().synced, synced(true));
+        // With a remote it is the person's own.
+        sh(&root, &["remote", "add", "origin", "https://example.com/x"]);
+        assert_eq!(history(&root, None).unwrap().synced, None);
     }
 
     #[test]

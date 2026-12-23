@@ -44,6 +44,7 @@ make_pulls pulls
 make_component component
 make_images images
 make_moved moved
+make_synced synced
 make_languages languages
 make_explorations explorations
 make_sections sections

@@ -929,8 +929,16 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                     false
                 }
             };
+            let synced = screens_core::git::local::history(dir, None)
+                .ok()
+                .and_then(|h| h.synced)
+                .map(|s| s.service);
             if cli.json {
-                print_json(&serde_json::json!({ "created": dir, "localHistory": history }));
+                let mut reply = serde_json::json!({ "created": dir, "localHistory": history });
+                if let Some(s) = &synced {
+                    reply["synced"] = s.as_str().into();
+                }
+                print_json(&reply);
             } else {
                 println!(
                     "Created {} — try `screens -C {} render home`",
@@ -940,6 +948,11 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 if history {
                     println!(
                         "It is not in a git repository, so it has a local one of its own. Nothing is committed yet."
+                    );
+                }
+                if let Some(s) = &synced {
+                    println!(
+                        "Warning: {s} syncs this folder, which can damage git history. Move the project, or add a remote and push to it."
                     );
                 }
             }

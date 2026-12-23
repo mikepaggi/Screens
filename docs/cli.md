@@ -39,6 +39,8 @@ one, `init` lists what is there, writes nothing and exits `2`.
 
 Outside a git repository the project gets a local one of its own, with nothing
 committed yet. With `--json`, `localHistory` says whether it did.
+If a service such as iCloud Drive syncs the folder, `init` warns that it can
+damage the history (`synced` in the JSON names the service).
 
 ```sh
 screens init demo.screens --name Demo

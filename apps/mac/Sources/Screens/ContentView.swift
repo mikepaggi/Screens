@@ -147,6 +147,15 @@ struct ContentView: View {
         .sheet(item: Binding(get: { model.renaming.map(RenameTarget.init) }, set: { model.renaming = $0?.id })) { target in
             RenameSheet(model: model, id: target.id)
         }
+        .alert(model.syncWarning?.title ?? "", isPresented: Binding(get: { model.syncWarning != nil }, set: { if !$0 { model.syncWarningClosed() } }),
+               presenting: model.syncWarning) { _ in
+            Button("OK") {}
+            Button("Show in Finder") {
+                if let root = model.core?.root { NSWorkspace.shared.activateFileViewerSelecting([root]) }
+            }
+        } message: { synced in
+            Text("\(synced.advice) You can read this again in Changes.")
+        }
         .alert(model.errorTitle, isPresented: Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })) {
             Button("OK") { model.errorMessage = nil }
         } message: {

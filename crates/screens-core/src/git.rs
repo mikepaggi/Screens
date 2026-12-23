@@ -18,6 +18,7 @@ use std::process::{Command, Output, Stdio};
 pub mod local;
 mod process;
 mod pulls;
+mod synced;
 pub use pulls::*;
 
 /// The repo's state as seen from the project folder.
