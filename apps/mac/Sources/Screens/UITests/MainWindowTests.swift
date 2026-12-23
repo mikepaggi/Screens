@@ -32,7 +32,7 @@ extension UITests {
         checkBasics(window)
         let rows = window.first("Outline", "Sidebar")?.all.filter { ["Heading", "StaticText", "Unknown"].contains($0.role) } ?? []
         check("sidebar rows say what they are", rows.map(\.line), are: [
-            "Heading Screens", "StaticText Home", "StaticText Preferences", "StaticText What's new",
+            "Heading Screens", "StaticText All Screens", "StaticText Home", "StaticText Preferences", "StaticText What's new",
             "Heading Layers", "StaticText Page = Level 1, expanded", "StaticText Intro = Level 2, expanded",
             "StaticText Logo mark = Level 3", "StaticText Content = Level 3, expanded", "StaticText “Hello again” = Level 4",
             "StaticText “Sign in to pick up where” = Level 4", "StaticText What's new = Level 4, expanded",
@@ -87,7 +87,7 @@ extension UITests {
             "RadioButton Design", "TextField Text", "Button Make string from Text", "PopUpButton Width sizing", "PopUpButton Height sizing",
             "Button Style", "PopUpButton Font", "PopUpButton Weight", "CheckBox Italic", "Button Color",
             "RadioButton Layers", "Outline Sidebar",
-            "Button Hide Sidebar", "Button New Screen", "CheckBox All Screens", "Button Changes", "Button Comments", "Button Hide Inspector",
+            "Button Hide Sidebar", "Button New Screen", "Button Changes", "Button Comments", "Button Hide Inspector",
         ])
         await tab(to: "Frame")
         await screenshot("main-focus-tool")

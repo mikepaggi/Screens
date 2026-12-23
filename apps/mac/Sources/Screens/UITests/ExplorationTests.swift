@@ -21,8 +21,8 @@ extension UITests {
         save(window.outline(), as: "explorations.txt")
         checkBasics(window)
         let rows = window.first("Outline", "Sidebar")?.all.filter { ["Heading", "StaticText"].contains($0.role) } ?? []
-        check("they are a group after the screens, and name the final one", rows.prefix(6).map(\.line), are: [
-            "Heading Screens", "StaticText Home", "StaticText Settings", "StaticText What's new",
+        check("they are a group after the screens, and name the final one", rows.prefix(7).map(\.line), are: [
+            "Heading Screens", "StaticText All Screens", "StaticText Home", "StaticText Settings", "StaticText What's new",
             "Heading Exploration", "StaticText Home B = Exploration of Home",
         ])
         check("the canvas says it is one", window.all.contains { $0.name == "Canvas, Home B, exploration of Home" })

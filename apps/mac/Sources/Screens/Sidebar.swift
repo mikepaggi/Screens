@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 /// What a sidebar row stands for. One selection type keeps SwiftUI from
 /// mistaking a layer or component row for a screen.
 enum SidebarItem: Hashable {
+    case allScreens
     case screen(String)
     case layer(String)
     case component(String)
@@ -42,6 +43,9 @@ struct Sidebar: View {
                 if let row = model.sectionRow { return .section(row) }
                 if let c = model.componentID { return .component(c) }
                 if let l = model.selection { return .layer(l) }
+                // Stays picked while a screen is picked on the canvas, so that
+                // each screen's own row opens it.
+                if model.showAllScreens { return .allScreens }
                 return model.screenID.map(SidebarItem.screen)
             },
             set: { item in
@@ -49,10 +53,14 @@ struct Sidebar: View {
                 model.sectionRow = nil
                 switch item {
                 case .section?: break
+                case .allScreens?:
+                    model.componentID = nil
+                    model.selection = nil
+                    model.showAllScreens = true
                 case .screen(let id)?:
                     model.componentID = nil
                     model.selection = nil
-                    model.screenID = id
+                    model.openScreen(id)
                 case .layer(let id)?:
                     model.componentID = nil
                     model.selection = id
@@ -205,6 +213,14 @@ struct Sidebar: View {
 
     @ViewBuilder private var layers: some View {
         Section {
+            if model.reply != nil {
+                NeutralLabel(title: "All Screens", symbol: "square.grid.2x2")
+                    .tag(SidebarItem.allScreens)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityAddTraits(.isStaticText)
+                    .accessibilityLabel("All Screens")
+                    .accessibilityHint("Every screen on one canvas")
+            }
             let list = model.project?.screenList(closed: closedSections) ?? []
             ForEach(list) { listRow($0) }
                 // Dragging a screen reorders it; the order is saved in screens.json.

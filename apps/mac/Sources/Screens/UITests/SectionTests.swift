@@ -92,6 +92,19 @@ extension UITests {
         await click("home", count: 2)
         check("a double click opens it", [String(model.showAllScreens), model.screenID ?? ""], are: ["false", "home"])
 
+        model.pick(.section("flow"))
+        await pause(300)
+        sidebar?.focus()
+        await press(.up)
+        await pause(300)
+        check("its row is above the first section and shows every screen", model.showAllScreens)
+        await press(.down)
+        await pause(200)
+        check("a section can be picked without leaving", [model.showAllScreens, model.sectionRow == .section("flow")], is: [true, true])
+        await press(.down, times: 2)
+        await pause(300)
+        check("a screen's row opens it", [String(model.showAllScreens), model.screenID ?? ""], are: ["false", "home"])
+
         model.showAllScreens = true
         model.selection = "title"
         check("picking a layer goes to its screen", model.showAllScreens, is: false)
@@ -125,7 +138,7 @@ extension UITests {
         save(window.outline(), as: "sections.txt")
         checkBasics(window)
         let open = [
-            "Heading Screens", "StaticText Main flow = Section, 3 screens, expanded", "StaticText Three steps at most = Note",
+            "Heading Screens", "StaticText All Screens", "StaticText Main flow = Section, 3 screens, expanded", "StaticText Three steps at most = Note",
             "StaticText Home", "StaticText People skip this one = Note", "StaticText Home B = Exploration of Home",
             "StaticText What's new", "StaticText Settings", "StaticText Later = Section, 0 screens, expanded",
         ]
@@ -151,7 +164,7 @@ extension UITests {
         await pause(300)
         await press(.left)
         await pause(300)
-        check("Left Arrow closes a section", rows.prefix(3).map { $0 }, are: ["Heading Screens", "StaticText Main flow = Section, 3 screens, collapsed", "StaticText Settings"])
+        check("Left Arrow closes a section", rows.prefix(4).map { $0 }, are: ["Heading Screens", "StaticText All Screens", "StaticText Main flow = Section, 3 screens, collapsed", "StaticText Settings"])
         await press(.right)
         await pause(300)
         check("Right Arrow opens it", rows, are: open)

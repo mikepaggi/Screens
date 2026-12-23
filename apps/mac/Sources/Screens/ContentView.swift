@@ -99,13 +99,6 @@ struct ContentView: View {
                 .help("New Screen (⌘N)")
                 .disabled(model.project == nil)
             }
-            ToolbarItem(placement: .navigation) {
-                Toggle(isOn: $model.showAllScreens) {
-                    Label("All Screens", systemImage: "square.grid.2x2")
-                }
-                .help(model.showAllScreens ? "Go back to one screen (⌃⌘A)" : "Show every screen (⌃⌘A)")
-                .disabled(model.reply == nil)
-            }
             // The id keeps this item in place when the toolbar updates. Without it,
             // SwiftUI replaces the item, which closes the popover anchored to it.
             ToolbarItem(id: "git", placement: .primaryAction) { GitToolbarButton(model: model) }
