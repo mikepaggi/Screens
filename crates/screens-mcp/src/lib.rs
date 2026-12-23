@@ -470,9 +470,30 @@ pub fn tools() -> Vec<Json> {
                 "add": { "type": "array", "items": { "type": "string" }, "description": "Ids of screens to put in it, out of any other section" },
                 "remove": { "type": "array", "items": { "type": "string" }, "description": "Ids of screens to take out of it. The screens stay in the project." },
                 "columns": columns,
-                "notes": notes
+                "notes": notes,
+                "addNote": {
+                    "type": "object",
+                    "description": "A note to add without choosing its id, which is in the reply. To change a note, use `notes`.",
+                    "properties": {
+                        "text": { "type": "string" },
+                        "after": { "type": ["string", "null"], "description": "The screen in the section that it follows. Before the first one if left out." }
+                    },
+                    "required": ["text"],
+                    "additionalProperties": false
+                }
             }),
             &["section"],
+            false,
+        ),
+        tool(
+            "screens_place_screen",
+            "Put a screen at a place in a section, or outside all sections, in one edit. It leaves any section it was in, and the project's screen order changes to match. Use this instead of screens_set_section and then screens_reorder_screen. An exploration has no place in the order, so only its section changes.",
+            json!({
+                "screen": screen,
+                "section": { "type": ["string", "null"], "description": "Section id, from `sections` in screens_project. null takes the screen out of its section." },
+                "index": { "type": "integer", "minimum": 0, "description": "Its place among the section's other production screens; 0 is first, and a number past the end is last. With `section` null, its place among the screens in no section and the sections, each of which counts as one." }
+            }),
+            &["screen", "section", "index"],
             false,
         ),
         tool(
@@ -656,6 +677,7 @@ impl Server {
             "screens_reorder_screen" => "reorder_screen",
             "screens_new_section" => "new_section",
             "screens_set_section" => "set_section",
+            "screens_place_screen" => "place_screen",
             "screens_reorder_section" => "reorder_section",
             "screens_remove_section" => "remove_section",
             "screens_write_screen" => "write_screen",

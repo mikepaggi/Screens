@@ -80,7 +80,8 @@ Agents that cannot use MCP can call the same operations through the CLI with
 | `screens_extract_strings` | `screen`, `strings`, `breakpoint`?, `force`? | Turn plain text in layers (`node`, `field`?, `id` each) into strings of the source language. |
 | `screens_reorder_screen` | `screen`, `index` | Move a screen in the project's screen order (`screens` in screens.json). |
 | `screens_new_section` | `name`, `id`?, `screens`?, `columns`?, `notes`? | Group screens in a new section, with notes. See [Sections](#sections). |
-| `screens_set_section` | `section`, `name`?, `add`?, `remove`?, `columns`?, `notes`? | Change a section's name, screens, screens in a row or notes. Only what is given changes. |
+| `screens_set_section` | `section`, `name`?, `add`?, `remove`?, `columns`?, `notes`?, `addNote`? | Change a section's name, screens, screens in a row or notes. Only what is given changes. `addNote` (`text`, `after`?) adds a note and picks its id. |
+| `screens_place_screen` | `screen`, `section`, `index` | Put a screen at a place in a section, or outside all sections when `section` is null, as one edit. |
 | `screens_reorder_section` | `section`, `index` | Move a section, by moving its production screens together in the screen order. |
 | `screens_remove_section` | `section` | Delete a section and its notes. Its screens stay. |
 | `screens_add_breakpoint` | `screen`, `name`, `width`?, `height`?, `force`? | Add one of the design system's breakpoints to a screen, or change its frame size. |
@@ -201,6 +202,12 @@ section is about its screens, and that its notes say what the designers want.
 
 A section only groups: it changes no screen and no rule. A screen is in one at
 most, so adding it to a section takes it out of any other.
+
+`screens_place_screen` changes a screen's section and its place in the screen
+order as one edit, with one undo step. `index` counts the production screens in
+the section. When `section` is null it counts the screens in no section and the
+sections, each as one place. An exploration has no order, so only its section
+changes.
 
 ## What the designer sees
 

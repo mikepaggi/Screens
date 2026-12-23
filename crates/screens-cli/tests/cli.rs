@@ -932,3 +932,48 @@ fn sections_group_screens() {
     assert!(project.join("screens/home.json").is_file());
     assert!(!run(&["sections", "remove", "main-flow"]).0);
 }
+
+#[test]
+fn sections_place_a_screen_and_add_a_note() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("demo.screens");
+    let p = project.to_str().unwrap();
+    let run = |args: &[&str]| {
+        let out = screens().args(["-C", p]).args(args).output().unwrap();
+        let text = [out.stdout, out.stderr].concat();
+        (out.status.success(), String::from_utf8(text).unwrap())
+    };
+    assert!(screens().args(["init", p]).status().unwrap().success());
+    assert!(run(&["sections", "new", "Main", "home"]).0);
+
+    let place = ["sections", "place", "settings"];
+    let (ok, text) = run(&[&place[..], &["0", "--section", "main"]].concat());
+    assert!(ok && text.contains("    settings\n    home\n"), "{text}");
+    let (ok, text) = run(&[&place[..], &["1", "--section", "main"]].concat());
+    assert!(ok && text.contains("    home\n    settings\n"), "{text}");
+
+    let note = ["sections", "add-note", "main"];
+    let (ok, text) = run(&[&note[..], &["Keep it short"]].concat());
+    assert!(ok && text.contains("note: \"Keep it short\""), "{text}");
+    let (ok, text) = run(&[&note[..], &["Two rows", "--after", "home"]].concat());
+    let shown = "    home\n    note-2: \"Two rows\"\n    settings\n";
+    assert!(ok && text.contains(shown), "{text}");
+
+    let (ok, text) = run(&[&place[..], &["0", "--no-section"]].concat());
+    assert!(ok && text.contains("settings is in no section"), "{text}");
+    let manifest = std::fs::read_to_string(project.join("screens.json")).unwrap();
+    let manifest: serde_json::Value = serde_json::from_str(&manifest).unwrap();
+    assert_eq!(manifest["screens"][0], "settings");
+    let (ok, text) = run(&[&place[..], &["0", "--no-section", "--json"]].concat());
+    let reply: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert!(
+        ok && reply == serde_json::json!({ "section": null }),
+        "{text}"
+    );
+
+    // Where it goes has to be said, and only once.
+    assert!(!run(&[&place[..], &["0"]].concat()).0);
+    let both = ["0", "--section", "main", "--no-section"];
+    assert!(!run(&[&place[..], &both].concat()).0);
+    assert!(run(&["validate"]).0);
+}

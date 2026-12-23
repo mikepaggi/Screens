@@ -237,7 +237,8 @@ screens sections new "Onboarding flow" welcome sign-up verify
 screens sections note onboarding-flow goal "Three steps at most" --after welcome
 ```
 
-The JSON of `new`, `set`, `note` and `move` is `{"section", "diagnostics"}`.
+The JSON of `new`, `set`, `note`, `add-note`, `place` and `move` is
+`{"section", "diagnostics"}`.
 `screens list` shows every section.
 
 ### `sections set <section> [--name <name>] [--add <screen>]... [--remove <screen>]... [--columns <n> | --auto-columns]`
@@ -250,6 +251,24 @@ screen before it. `--auto-columns` leaves the screens in a row to the app.
 Adds or changes the note with the id `<note>`. It is read after the screen in
 `--after`; a new one without it comes before the first screen. Leave the text out to
 only move a note. `--remove` deletes it.
+
+### `sections add-note <section> <text> [--after <screen>]`
+
+Adds a note and picks its id: `note`, then `note-2` and so on. It is read after the
+screen in `--after`, or before the first screen without it.
+
+### `sections place <screen> <index> (--section <section> | --no-section)`
+
+Puts a screen in a section, out of any other, and at `<index>` (0 is first) among the
+production screens there, as one edit. With `--no-section` it leaves its section, and
+`<index>` counts the screens in no section and the sections, each as one place. An
+exploration has no order, so only its section changes.
+
+```sh
+screens sections place verify 1 --section onboarding-flow
+```
+
+With `--no-section` the JSON is `{"section": null}`.
 
 ### `sections move <section> <index>`
 
