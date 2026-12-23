@@ -35,6 +35,8 @@ jobs:
           test -f apps/mac/.build/Screens.app/Contents/Resources/AppIcon.icns
           xcrun assetutil --info apps/mac/.build/Screens.app/Contents/Resources/Assets.car | grep -q AppIcon
           plutil -lint apps/mac/.build/Screens.app/Contents/Info.plist
+      - name: Turn on Keyboard Navigation, so Tab stops at every control
+        run: defaults write -g AppleKeyboardUIMode -int 2
       - name: Test keyboard use and accessibility
         timeout-minutes: 15
         run: apps/mac/test-ui.sh

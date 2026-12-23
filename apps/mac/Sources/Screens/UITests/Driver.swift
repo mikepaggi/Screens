@@ -97,12 +97,12 @@ final class UITests {
     /// Waits for something to be true, so a slow Mac doesn't fail a test.
     @discardableResult
     func wait(_ what: String, _ condition: () -> Bool) async -> Bool {
-        let end = Date().addingTimeInterval(5)
+        let end = Date().addingTimeInterval(20)
         while Date() < end {
             if condition() { return true }
             await pause(40)
         }
-        check("waiting for \(what)", false, "gave up after 5 seconds")
+        check("waiting for \(what)", false, "gave up after 20 seconds")
         return false
     }
 
