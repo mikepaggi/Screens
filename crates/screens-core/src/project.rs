@@ -29,6 +29,19 @@ use std::sync::Arc;
 
 pub const MANIFEST_FILE: &str = "screens.json";
 pub const SECTIONS_DIR: &str = "sections";
+pub const ASSETS_DIR: &str = "assets";
+
+/// Folders whose files are part of the design, beside [`MANIFEST_FILE`]. With
+/// [`ASSETS_DIR`], every folder a project can have.
+pub const DESIGN_DIRS: &[&str] = &[
+    "tokens",
+    "components",
+    "screens",
+    "explorations",
+    SECTIONS_DIR,
+    "templates",
+    STRINGS_DIR,
+];
 
 #[derive(Debug, thiserror::Error)]
 pub enum ProjectError {

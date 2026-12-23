@@ -218,6 +218,9 @@ an agent or the CLI, it goes in Rust and the app calls it.
 - **A new field or node type:** `model` (with field order), `resolve`, `display`
   if it draws, `validate` and `a11y` if it can be wrong, the spec, and the JSON
   Schemas.
+- **A new project folder:** `DESIGN_DIRS` in `project`, which setup and undo of
+  outside changes use, loading in `Project::open`, and the spec's folder layout.
+  Check `review` and `git` too, which name the folders they treat differently.
 - **A new edit:** a function in `core::edit`, a command in `screens-ffi` that
   goes through `guarded`, then an MCP tool and the app UI.
 - **A new check:** `validate` or `a11y`, with a new stable diagnostic code

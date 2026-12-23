@@ -1,7 +1,7 @@
 //! Guided setup, on small repos built in a temporary folder.
 
 use screens_core::model::Severity;
-use screens_core::project::to_canonical_json;
+use screens_core::project::{ASSETS_DIR, DESIGN_DIRS, to_canonical_json};
 use screens_core::setup::{
     BreakpointWidth, Choices, Content, Found, FoundApp, Limits, Platform, Setup, SetupError, Size,
     Suggestion, TokenKind, TokenSource, create, in_the_way, scan, scan_with, starter, suggest,
@@ -9,7 +9,7 @@ use screens_core::setup::{
 use screens_core::validate::validate_project;
 use screens_core::{Diagnostic, Project, breakpoints::system_breakpoints};
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 const NEXT: &str =
@@ -630,10 +630,11 @@ fn nothing_is_overwritten() {
     assert_eq!(snapshot(&root), before);
 
     // Any one of a project's folders is enough, even without a manifest.
-    for name in ["tokens/brand.css", "screens/a.txt", "assets/logo.svg"] {
-        let folder = root.join(name.split('/').next().unwrap().to_owned() + "-repo");
-        put(&folder, &[(name, "mine")]);
+    for name in DESIGN_DIRS.iter().chain([&ASSETS_DIR]) {
+        let folder = root.join(format!("{name}-repo"));
+        put(&folder, &[(&format!("{name}/a.txt"), "mine")]);
         let before = snapshot(&root);
+        assert_eq!(in_the_way(&folder), [*name]);
         let err = create(&plain(&folder)).unwrap_err();
         assert!(matches!(err, SetupError::InTheWay { .. }), "{err}");
         assert_eq!(snapshot(&root), before);
@@ -641,6 +642,21 @@ fn nothing_is_overwritten() {
 
     let err = create(&plain(&root.join("notes.txt"))).unwrap_err();
     assert!(matches!(err, SetupError::InTheWay { .. }), "{err}");
+}
+
+/// Setup, and undoing outside changes, miss a folder that is not in the list.
+#[test]
+fn every_folder_in_the_format_is_a_project_folder() {
+    let spec = include_str!("../../../spec/format-v0.md");
+    let layout = spec.split("## Folder layout").nth(1).unwrap();
+    let layout = layout.split("```").nth(1).unwrap();
+    let in_spec: BTreeSet<&str> = layout
+        .lines()
+        .filter_map(|line| line.strip_prefix("  ")?.split_once('/'))
+        .map(|(dir, _)| dir)
+        .collect();
+    let listed: BTreeSet<&str> = DESIGN_DIRS.iter().copied().chain([ASSETS_DIR]).collect();
+    assert_eq!(in_spec, listed);
 }
 
 #[test]

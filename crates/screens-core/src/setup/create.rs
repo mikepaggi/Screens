@@ -8,7 +8,9 @@ use crate::breakpoints::{self, Breakpoint, DEFAULT_GROUP, system_breakpoints};
 use crate::diagnostic::Diagnostic;
 use crate::edit;
 use crate::model::{ColorValue, FORMAT_VERSION, Manifest, Rules, Severity};
-use crate::project::{MANIFEST_FILE, Project, ProjectError, to_canonical_json};
+use crate::project::{
+    ASSETS_DIR, DESIGN_DIRS, MANIFEST_FILE, Project, ProjectError, to_canonical_json,
+};
 use crate::resolve::{EstimateMeasurer, TextMeasurer};
 use crate::validate::validate_project_with;
 use crate::{Screen, import};
@@ -18,21 +20,15 @@ use std::collections::BTreeSet;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-/// Everything a project folder can have at its top level. Any of it left over
-/// from something else would become part of the new project.
-const PROJECT_ENTRIES: &[&str] = &[
-    MANIFEST_FILE,
-    "tokens",
-    "components",
-    "screens",
-    "sections",
-    "templates",
-    "assets",
-];
-
 /// Id of the first screen when it is not one of the starter screens. Theirs
 /// is `home` too.
 const FIRST_SCREEN: &str = "home";
+
+/// Every folder a project can have. One left over from something else would
+/// become part of the new project.
+fn project_dirs() -> impl Iterator<Item = &'static str> {
+    DESIGN_DIRS.iter().copied().chain([ASSETS_DIR])
+}
 
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -54,10 +50,10 @@ pub fn in_the_way(folder: &Path) -> Vec<String> {
     if taken(folder) && !folder.is_dir() {
         return vec![".".to_owned()];
     }
-    PROJECT_ENTRIES
-        .iter()
+    std::iter::once(MANIFEST_FILE)
+        .chain(project_dirs())
         .filter(|name| taken(&folder.join(name)))
-        .map(|name| (*name).to_owned())
+        .map(str::to_owned)
         .collect()
 }
 
@@ -412,7 +408,7 @@ fn editing(e: edit::EditError) -> SetupError {
 fn move_into(staged: &Path, folder: &Path) -> Result<(), SetupError> {
     let mut moved = Vec::new();
     let result = (|| {
-        for name in PROJECT_ENTRIES.iter().filter(|n| **n != MANIFEST_FILE) {
+        for name in project_dirs() {
             let (from, to) = (staged.join(name), folder.join(name));
             if from.exists() {
                 // A folder never replaces a file, or a folder with files in it.
