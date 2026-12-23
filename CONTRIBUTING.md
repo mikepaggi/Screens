@@ -103,13 +103,22 @@ gh api graphql -f issue="$(gh issue view 12 --json id --jq .id)" -f status=STATU
 The first command lists each status with its ID. If you don't have permission to
 set the status or the assignee, say so in a comment and the maintainer will.
 
+### Ticking off tasks
+
+After each push to a branch for an issue, update the issue's task list in the
+same step. Tick a task only when the pushed work does all of it and it has been
+checked. Leave the rest unticked, and untick a task if a later push undoes it.
+A ticked task means done on the branch; the issue's status says whether it has
+merged. Do the same for the checklist in the pull request.
+
 ### Closing an issue
 
 `Closes #12` closes the issue when the pull request merges, but says nothing
 about how it went. After the merge, whoever finished the work:
 
 1. Checks that the issue is closed with the status Done, and sets that if not.
-2. Ticks the tasks in it that are done. Work that is left goes in a new issue.
+2. Checks that the ticked tasks match what was merged. Work that is left goes in
+   a new issue.
 3. Comments with the pull request, what changed for people who use it, how it
    was tested, and anything that differs from what the issue asked for or is
    left to do.
