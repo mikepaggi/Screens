@@ -921,14 +921,27 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                     .to_owned()
             });
             template::write(dir, &name)?;
+            // The project is there and works without git.
+            let history = match screens_core::git::local::prepare(dir) {
+                Ok(created) => created,
+                Err(e) => {
+                    eprintln!("No local history: {e}");
+                    false
+                }
+            };
             if cli.json {
-                print_json(&serde_json::json!({ "created": dir }));
+                print_json(&serde_json::json!({ "created": dir, "localHistory": history }));
             } else {
                 println!(
                     "Created {} — try `screens -C {} render home`",
                     dir.display(),
                     dir.display()
                 );
+                if history {
+                    println!(
+                        "It is not in a git repository, so it has a local one of its own. Nothing is committed yet."
+                    );
+                }
             }
             Ok(ExitCode::SUCCESS)
         }

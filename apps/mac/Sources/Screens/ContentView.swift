@@ -132,6 +132,9 @@ struct ContentView: View {
         .sheet(item: $model.conflicts, onDismiss: { model.showingGit = true }) { conflicts in
             ConflictSheet(model: model, conflicts: conflicts)
         }
+        .sheet(item: $model.choosingRepository, onDismiss: { model.repositorySheetClosed() }) { around in
+            RepositorySheet(model: model, around: around)
+        }
         .sheet(isPresented: $model.showingPulls) { PullRequestsSheet(model: model) }
         .sheet(isPresented: $model.creatingScreen) { NewScreenSheet(model: model) }
         .sheet(item: $model.sectionSheet) { target in SectionSheet(model: model, target: target) }

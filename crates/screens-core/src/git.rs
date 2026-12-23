@@ -15,6 +15,7 @@ use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
+pub mod local;
 mod process;
 mod pulls;
 pub use pulls::*;
@@ -136,6 +137,24 @@ pub enum GitError {
     Failed(String),
     #[error("`{0}` is not a path inside the project")]
     BadPath(String),
+    #[error(
+        "git needs your name and email to commit; in a terminal, run `git config --global user.name \"Your Name\"` and `git config --global user.email you@example.com`, then commit again"
+    )]
+    NoIdentity,
+    #[error("this project has no local history that Screens made")]
+    NoLocalHistory,
+    #[error("there is no repository around this project that it can switch to")]
+    NoSurrounding,
+    #[error(
+        "other folders use this project's history as git worktrees; remove them with `git worktree remove` first"
+    )]
+    HasWorktrees,
+    #[error("there is no earlier history to put back")]
+    NoBackup,
+    #[error(
+        "files outside this project are staged; commit those first, since this commit replaces a link to the project's old repository"
+    )]
+    StagedOutside,
     #[error("nothing to commit")]
     NothingToCommit,
     #[error("write a commit message first")]
@@ -464,20 +483,48 @@ impl Repo {
         if self.status()?.changes.is_empty() {
             return Err(GitError::NothingToCommit);
         }
+        // Without this git may make them up from the computer's name.
+        for who in ["GIT_AUTHOR_IDENT", "GIT_COMMITTER_IDENT"] {
+            let args = ["-c", "user.useConfigOnly=true", "var", who];
+            if !run(&self.root, &args)?.status.success() {
+                return Err(GitError::NoIdentity);
+            }
+        }
         self.git(&["add", "--all", "--", "."])?;
         // `--cleanup=strip` drops trailing blank lines and `#` lines, as git
         // does for a message typed in an editor.
-        self.git(&[
-            "commit",
-            "--quiet",
-            "--cleanup=strip",
-            "-m",
-            message,
-            "--",
-            ".",
-        ])?;
+        let mut args = vec!["commit", "--quiet", "--cleanup=strip", "-m", message];
+        if self.was_pointer()? {
+            // Git can't replace a pointer with files in a commit limited to
+            // some paths, so nothing else may be staged.
+            if self.staged_outside()? {
+                return Err(GitError::StagedOutside);
+            }
+        } else {
+            args.extend(["--", "."]);
+        }
+        self.git(&args)?;
         let hash = self.git(&["rev-parse", "--short", "HEAD"])?;
         Ok(String::from_utf8_lossy(&hash).trim().to_owned())
+    }
+
+    /// Whether the last commit has a pointer to another repository where the
+    /// project is; see [`local::switch_to_surrounding`].
+    fn was_pointer(&self) -> Result<bool, GitError> {
+        let path = self.prefix.trim_end_matches('/');
+        if path.is_empty() || self.head()?.is_none() {
+            return Ok(false);
+        }
+        let out = run(&self.top, &["ls-tree", "HEAD", "--", path])?;
+        Ok(out.stdout.starts_with(b"160000 "))
+    }
+
+    fn staged_outside(&self) -> Result<bool, GitError> {
+        let out = run(&self.top, &["diff", "--cached", "--name-only", "-z"])?;
+        let own = self.prefix.trim_end_matches('/');
+        Ok(String::from_utf8_lossy(&out.stdout)
+            .split('\0')
+            .any(|p| !p.is_empty() && p != own && self.local(p).is_none()))
     }
 
     /// Puts files back as they are in the last commit: changes are thrown

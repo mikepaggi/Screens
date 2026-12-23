@@ -60,6 +60,7 @@ final class UITests {
         if ["", "pulls"].contains(only) { await pullRequestsSheet() }
         if ["", "component"].contains(only) { await componentView() }
         if ["", "images"].contains(only) { await images() }
+        if ["", "repository"].contains(only) { await repositorySheet() }
         // The script takes a report without this line as a crash.
         write("done")
     }

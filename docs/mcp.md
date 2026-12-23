@@ -39,7 +39,7 @@ Agents that cannot use MCP can call the same operations through the CLI with
 
 | Tool | Parameters | What it does |
 | --- | --- | --- |
-| `screens_project` | none | Breakpoints, token collections and their modes, languages (`locales`), screens (and the breakpoints each uses), `explorations`, `sections` with their screens and notes, components (typed props, code bindings). Start here. |
+| `screens_project` | none | Breakpoints, token collections and their modes, languages (`locales`), screens (and the breakpoints each uses), `explorations`, `sections` with their screens and notes, components (typed props, code bindings), and the git `repository` the project uses. Start here. |
 | `screens_selection` | none | What is open in the Screens app: the screen, the breakpoint and the selected layers, each with its frame after auto layout (in the design's default modes, whatever modes the app shows), its parent and its stored JSON at that breakpoint. `running: false` when the app has no window on the project. See [The app's selection](#the-apps-selection). |
 | `screens_get_screen` | `screen`, `node`?, `depth`? | The stored JSON of a screen, or [part of it](#reading-part-of-a-screen), plus its current diagnostics, and the source text of the `strings` it refers to. |
 | `screens_inspect_screen` | `screen`, `node`?, `depth`?, `breakpoint`?, `modes`?, `locale`? | The screen, or [part of it](#reading-part-of-a-screen), resolved: absolute frames after auto layout, token values, expanded instances. See [Inspect replies](#inspect-replies). |
@@ -232,6 +232,13 @@ failures are still refused, except in modes the screen is not set to.
 Files are written in canonical form, so agent edits make small, readable git
 diffs. The server reloads the project before each call, so it sees changes made
 on the canvas, in git, or by another agent.
+
+Agents review and commit with their own `git`. `repository` in `screens_project`
+says where: its `root`, and whether it is `local`, which means Screens made it
+because the project is not in any other repository. The server makes one when it
+starts, if needed. A project with a local repository that was moved into another
+one also has `surrounding`, with that one's `root`. It keeps using its own until
+the person switches in the app, so agents don't.
 
 ## Adding a tool
 

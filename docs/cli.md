@@ -37,6 +37,9 @@ The folder can be new or already have other files in it. If it has a
 `screens.json` or a project folder such as `screens` or `tokens`, even an empty
 one, `init` lists what is there, writes nothing and exits `2`.
 
+Outside a git repository the project gets a local one of its own, with nothing
+committed yet. With `--json`, `localHistory` says whether it did.
+
 ```sh
 screens init demo.screens --name Demo
 ```

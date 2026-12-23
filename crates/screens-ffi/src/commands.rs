@@ -9,6 +9,7 @@ use screens_core::breakpoints::{screen_at, system_breakpoints};
 use screens_core::diff::LayerState;
 use screens_core::display::display_list;
 use screens_core::edit;
+use screens_core::git::local::{self, History};
 use screens_core::git::{
     Change as FileDiff, GitError, MergeMethod, NewPull, Pulls, Repo, Resolution, Verdict,
 };
@@ -110,6 +111,8 @@ const PREVIEW_KEEPS: &[&str] = &[
     "outside_layers",
     "close_outside",
     "git_status",
+    "git_prepare",
+    "git_choose",
     "git_diff",
     "git_screens",
     "git_compare",
@@ -1038,6 +1041,20 @@ impl Session {
         Repo::open(&self.project.root).map_err(|e| e.to_string())
     }
 
+    /// Where a project's local history goes when it switches to the
+    /// repository around it: beside the app state.
+    fn backups(&self) -> Option<PathBuf> {
+        let name = match cfg!(target_os = "macos") {
+            true => "History Backups",
+            false => "history-backups",
+        };
+        Some(self.state_dir.as_ref()?.with_file_name(name))
+    }
+
+    fn history(&self) -> Result<History, GitError> {
+        local::history(&self.project.root, self.backups().as_deref())
+    }
+
     /// Makes sure `committed` is the last commit.
     fn load_committed(&mut self, repo: &Repo) -> Result<(), String> {
         let head = repo.head().map_err(|e| e.to_string())?;
@@ -1285,6 +1302,19 @@ impl Session {
                 Ok(
                     json!({ "name": p.manifest.name, "root": p.root, "breakpoints": system, "collections": p.modes.collections, "resolver": p.modes.file, "locales": p.strings.locales(), "sourceLocale": p.strings.source_locale, "screens": screens, "explorations": explorations, "sections": p.ordered_sections(), "components": components, "canvas": canvas, "strictTokens": p.manifest.rules.strict_tokens }),
                 )
+                .map(|mut reply: Json| {
+                    // For agents, who commit with their own git.
+                    if req["repository"] == json!(true) {
+                        reply["repository"] = self.history().map_or(Json::Null, |h| {
+                            let mut found = json!({ "root": h.root, "local": h.local });
+                            if let Some(s) = h.surrounding {
+                                found["surrounding"] = json!({ "root": s.root });
+                            }
+                            found
+                        });
+                    }
+                    reply
+                })
             }
             // Everything the canvas needs to show one screen.
             "screen" => self.screen_reply(s("screen")?, bp, &modes?, locale?.as_deref()),
@@ -2339,11 +2369,48 @@ impl Session {
                 Ok(status) => {
                     let mut reply = serde_json::to_value(status).map_err(|e| e.to_string())?;
                     reply["repo"] = json!(true);
+                    reply["history"] = json!(self.history().map_err(|e| e.to_string())?);
                     Ok(reply)
                 }
                 Err(GitError::NotARepo) => Ok(json!({ "repo": false })),
                 Err(e) => Ok(json!({ "repo": false, "error": e.to_string() })),
             },
+            // Gives a project outside any repository one of its own.
+            "git_prepare" => {
+                let created = local::prepare(&self.project.root).map_err(|e| e.to_string())?;
+                Ok(json!({ "created": created }))
+            }
+            // Which repository a project with local history uses, now that
+            // it is inside another one: `switch` to that one, `keep` its own,
+            // decide `later`, or `restore` its own after a switch.
+            "git_choose" => {
+                let root = &self.project.root;
+                let backups = || {
+                    self.backups()
+                        .ok_or("there is no folder to keep the history in")
+                };
+                let backup = match s("choice")? {
+                    "switch" => Some(
+                        local::switch_to_surrounding(root, &backups()?)
+                            .map_err(|e| e.to_string())?,
+                    ),
+                    "restore" => {
+                        local::restore(root, &backups()?).map_err(|e| e.to_string())?;
+                        None
+                    }
+                    other => {
+                        let choice = serde_json::from_value(json!(other))
+                            .map_err(|_| format!("unknown choice `{other}`"))?;
+                        local::remember(root, choice).map_err(|e| e.to_string())?;
+                        None
+                    }
+                };
+                // Commits from the other repository are no longer there.
+                self.committed = None;
+                self.two_commits = None;
+                self.reviewed = None;
+                Ok(json!({ "backup": backup }))
+            }
             "git_diff" => {
                 let (repo, path) = (self.repo()?, s("path")?);
                 let diff = match req.get("commits") {

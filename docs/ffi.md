@@ -76,7 +76,9 @@ commands are in
 | `outside_layers` | | The layers of `group` to point out on `screen`, at a `breakpoint` and in `modes`: each `id`, `title`, `state` and `rect`, a removed layer where it used to be |
 | `close_outside` | | The person has seen `group`: the next outside change starts another. Writes nothing |
 | `undo_outside` | yes | Undo every step of `group` at once. Refused when `steps` is not how many there are (more came in), or after a later edit in the app |
-| `git_status` | | The project folder's git state: `branch`, `upstream`, `remote` (where a first push goes, without an upstream), `ahead`, `behind`, `added` and `removed` lines, and `changes` (each `path`, `oldPath`?, `state`, `kind`, `staged`, `added`, `removed`). `repo` is false outside a repo |
+| `git_status` | | The project folder's git state: `branch`, `upstream`, `remote` (where a first push goes, without an upstream), `ahead`, `behind`, `added` and `removed` lines, and `changes` (each `path`, `oldPath`?, `state`, `kind`, `staged`, `added`, `removed`). `repo` is false outside a repo. `history` says which repo it is: its `root`, whether it is `local` (made by Screens for this project alone), the `surrounding` repo a local one could switch to (`root`, `name`, the person's `choice`, and the `commits`, `branches` and `stashes` only the local one has), and the `backup` of an earlier local history |
+| `git_prepare` | | Give a project outside any repo a local one. `created` is false when it is in a repo already. Commits nothing |
+| `git_choose` | git | For a project with a local repo inside another: `choice` is `switch` (use the other one; replies with the `backup` its own went to), `keep`, `later`, or `restore` (put the backup back) |
 | `git_diff` | | One changed file (`path`) as a unified diff against the last commit |
 | `git_screens` | | Screens that look different from the last commit: `commit` and `screens` (each `path`, `oldPath`?, `name`, `state`, how many `layers` differ, and whether the design is `different` at all). `affected` ones have an unchanged file but look different; `causes` lists the changed components, tokens and images they use |
 | `git_compare` | | One screen (`path`) against the last commit: its `layouts` (the base design and each breakpoint, and whether it is the same), and, at `breakpoint`, both versions' sizes or errors, the screen's own changed `fields`, and the `layers` that differ with where each one is in `before` and `after` |
@@ -176,6 +178,20 @@ note is dismissed.
 credentials, hooks and signing apply) and limits everything to the project
 folder, which can be a subfolder of a bigger repo. Paths in and out are
 relative to the project folder.
+
+A project outside any repo gets one of its own (`core::git::local`) when the app
+or the MCP server opens it, or `screens init` creates it. It is a normal `.git`
+in the project folder, with `screens.local` set in its config. A repo is never
+made inside another one, or in the home folder itself, and nothing is committed.
+
+When such a project is moved into another repo, it goes on using its own until
+the person chooses. After `switch`, its `.git` is in a folder of its own in
+`~/Library/Application Support/Screens/History Backups` (`history-backups`
+beside the app state elsewhere), as `history.git`. If the other repo already had
+a pointer to the project, which git adds instead of files for a folder with its
+own `.git`, the pointer is taken out so the files can be committed. Only repos
+with the mark and no remote are offered this, and not when the project is a
+submodule of the other repo or ignored by it.
 
 Commands that use the network (`git_fetch`, `git_push` and the `pr_` ones) have
 no time limit, so a slow fetch or a sign-in window can take as long as it needs.
