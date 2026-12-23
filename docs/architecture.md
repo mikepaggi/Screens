@@ -181,7 +181,7 @@ Rust library as a static library through a system-library target
 | File | Role |
 | --- | --- |
 | `Core.swift` | Wraps the C interface: opens the project, sends commands, decodes replies |
-| `DocumentModel.swift` | App state: the open screen, selection, breakpoint, tools. Polls `reload_if_changed` every half second to show outside edits |
+| `DocumentModel.swift` | App state: the open screen, selection, breakpoint, tools. Opens projects in the background. Polls `reload_if_changed` every half second to show outside edits, and has changed files read in the background |
 | `CanvasView.swift` | The canvas: a `CAMetalLayer` drawn by `screens_render_metal`, plus pointer, keyboard and VoiceOver handling |
 | `SpacingHandles.swift` | Changing the selected auto layout frame's gap and padding on the canvas: handles that snap to tokens (and rest between them when raw values are allowed), the Layer menu's Spacing items, and sliders for VoiceOver |
 | `PathEditing.swift` | Vector paths in the app: which path and points are being edited, the pen's draft, combining shapes, SVG files, and the Layer menu's Points items |

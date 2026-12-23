@@ -105,6 +105,11 @@ impl SkiaRasterRenderer {
         }
     }
 
+    /// Whether a font file was added, changed or removed since they were loaded.
+    pub fn fonts_changed(&self, root: &std::path::Path) -> bool {
+        fonts::font_files(root) != self.project.files
+    }
+
     /// Loads the project's fonts again if a font file was added, changed or
     /// removed. Returns whether one was.
     pub fn refresh_fonts(&mut self, root: &std::path::Path) -> bool {

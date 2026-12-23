@@ -10,7 +10,7 @@ extension UITests {
         group("Repository sheet: what VoiceOver finds")
         // Git can answer long after the project opened, in the middle of something.
         model.showingGit = true
-        model.open(work.appendingPathComponent(project))
+        await open(work.appendingPathComponent(project))
         await wait("git") { model.git != nil }
         await pause(1200)
         check("it waits while a popover is open", self.sheet == nil && model.choosingRepository == nil)
@@ -30,7 +30,7 @@ extension UITests {
         await wait("the sheet to close") { self.sheet == nil }
         check("Escape changes nothing", hasOwn)
         await checkSoon("Escape is Not Now", model.git?.history?.surrounding?.choice, is: .later)
-        model.open(work.appendingPathComponent(project))
+        await open(work.appendingPathComponent(project))
         await wait("git") { model.git != nil }
         await pause(700)
         check("it doesn’t ask again", self.sheet == nil)
@@ -61,7 +61,7 @@ extension UITests {
     func syncWarning() async {
         group("Synced folder: warning")
         let synced = work.appendingPathComponent("synced/design")
-        model.open(synced)
+        await open(synced)
         guard await wait("the alert", { front?.first("Button", "Show in Finder") != nil }), let alert = front else { return }
         save(alert.outline(), as: "sync-warning.txt")
         checkBasics(alert)
@@ -70,7 +70,7 @@ extension UITests {
         await press(.enter)
         await checkSoon("Return closes it", model.syncWarning == nil && front?.first("Button", "Show in Finder") == nil)
         await checkSoon("it is remembered", model.git?.history?.synced?.told, is: true)
-        model.open(synced)
+        await open(synced)
         await wait("git") { model.git != nil }
         await pause(700)
         check("it isn’t shown again", model.syncWarning == nil)

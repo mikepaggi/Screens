@@ -64,7 +64,10 @@ final class UITests {
             await repositorySheet()
             await syncWarning()
         }
-        if ["", "slow"].contains(only) { await slowGit() }
+        if ["", "slow"].contains(only) {
+            await slowGit()
+            await slowFiles()
+        }
         // The script takes a report without this line as a crash.
         write("done")
     }
@@ -124,6 +127,12 @@ final class UITests {
     }
 
     // MARK: Waiting
+
+    /// Opens a project and waits until it is there.
+    func open(_ project: URL) async {
+        model.open(project)
+        await model.opening?.value
+    }
 
     func pause(_ milliseconds: Int) async { try? await Task.sleep(for: .milliseconds(milliseconds)) }
 
@@ -306,6 +315,27 @@ final class UITests {
             check("screenshot \(name)", false, error.localizedDescription)
         }
     }
+}
+
+/// Keeps the longest time the main thread was away, when the window can't draw
+/// or take input.
+@MainActor
+final class MainThreadWatch {
+    private(set) var longest = 0.0
+    private var last = Date()
+    private var timer: Timer?
+
+    init() {
+        timer = Timer.scheduledTimer(withTimeInterval: 0.02, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.longest = max(self.longest, Date().timeIntervalSince(self.last))
+                self.last = Date()
+            }
+        }
+    }
+
+    func stop() { timer?.invalidate() }
 }
 
 // MARK: - Elements

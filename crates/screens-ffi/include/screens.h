@@ -7,6 +7,7 @@
 #include <stdint.h>
 
 typedef struct ScreensHandle ScreensHandle;
+typedef struct ScreensReading ScreensReading;
 
 typedef struct {
     double offset_x;    // view points
@@ -15,7 +16,9 @@ typedef struct {
     double pixel_scale; // backing scale factor, 2.0 on Retina
 } ScreensViewTransform;
 
-// Opens a project folder. NULL on failure; *error then holds a message.
+// Opens a project folder. It may run on any thread, as reading the files can
+// take long; the handle is then for one thread at a time. NULL on failure;
+// *error then holds a message.
 ScreensHandle *screens_open(const char *path, char **error);
 void screens_close(ScreensHandle *handle);
 
@@ -28,6 +31,14 @@ void screens_string_free(char *s);
 // "git_prepare", "git_branches" or "git_screens". Takes no handle, so it may
 // run on any thread while one is in use. Free the reply.
 char *screens_remote_call(const char *path, const char *request_json);
+
+// Reads a project folder again, with its fonts or without, after
+// "reload_if_changed" with "later" said "pending". Takes no handle, so it may
+// run on any thread while one is in use.
+ScreensReading *screens_read(const char *path, bool fonts);
+// Gives the project what was read, and frees that. Replies like
+// "reload_if_changed"; free the reply. With a NULL handle it only frees.
+char *screens_take(ScreensHandle *handle, ScreensReading *reading);
 
 // Draws a screen into a BGRA8 Metal texture, at a breakpoint unless
 // breakpoint is NULL. "*" draws every layout side by side, placed as the

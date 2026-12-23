@@ -5,14 +5,17 @@
 
 ## C interface
 
-The C interface is five functions, declared in
+The C interface is seven functions, declared in
 [`include/screens.h`](../crates/screens-ffi/include/screens.h):
 
-- `screens_open(path, &error)` opens a project and returns a handle.
+- `screens_open(path, &error)` opens a project and returns a handle. It may run
+  on any thread; the handle is then for one thread at a time.
 - `screens_call(handle, request_json)` runs one JSON command and returns a JSON
   reply. Free it with `screens_string_free`.
 - `screens_remote_call(path, request_json)` runs a command that can take many
   seconds without a handle, so on any thread ([which ones](#git)).
+- `screens_read(path, fonts)` and `screens_take(handle, reading)` read files that
+  changed without holding up the session ([how](#outside-changes)).
 - `screens_render_metal(...)` draws a screen, all its layouts, or every screen
   into a Metal texture. What it laid out is kept, so a redraw lays out only the
   screens that changed.
@@ -73,7 +76,7 @@ commands are in
 | `set_strict_tokens` | yes | Turn the `strictTokens` rule `on` or off in `screens.json`; not an undo step |
 | `parse_color` | no | A CSS color (`css`) as the sRGB `hex` the canvas draws |
 | `undo`, `redo` | yes | Step through this session's edits and the outside changes it picked up; replies with `outside` (whether the step was an outside change) and `files` |
-| `reload_if_changed` | | Reload if any project file changed on disk. A change made outside the app (an agent, the CLI, git) becomes one undo step, and earlier steps still undo after it; `outside` lists its `files`, or is null. With `track: true`, as the Mac app sends, the session also keeps what is needed for the commands below |
+| `reload_if_changed` | | Reload if any project file changed on disk. A change made outside the app (an agent, the CLI, git) becomes one undo step, and earlier steps still undo after it; `outside` lists its `files`, or is null. With `track: true`, as the Mac app sends, the session also keeps what is needed for the commands below With `later: true`, changed files are only listed: `pending` says to read them, with their `fonts` or not, through [`screens_read`](#outside-changes) |
 | `outside_changes` | | What the outside changes a person has not seen yet did, as one `group` (`id`, `steps`, `files`, `undoable`) and the `screens` that look different, with how many layers were changed, added, removed or only moved. Compares for about `budget` milliseconds at a time: call it again until `done` |
 | `outside_layers` | | The layers of `group` to point out on `screen`, at a `breakpoint` and in `modes`: each `id`, `title`, `state` and `rect`, a removed layer where it used to be |
 | `close_outside` | | The person has seen `group`: the next outside change starts another. Writes nothing |
@@ -174,6 +177,22 @@ compared while no file changes. Each write stays an undo step of its own;
 so it never takes an edit made in the app with it. When the group counts as
 seen is the app's choice: ten seconds with its window in front, or when the
 note is dismissed.
+
+Reading a file can take long, such as when a synced folder has to download it.
+So the Mac app opens a project on a background thread, and asks
+`reload_if_changed` with `later`, which lists the files and reads none. When it
+says `pending`, `screens_read` reads the project on a background thread and
+`screens_take` gives it to the session, which replies like `reload_if_changed`.
+`pending` again means that files changed since the reading began, so the app
+reads again. In between:
+
+- An edit goes ahead and is an undo step before the outside change. One that
+  would write a file still being read is refused, as it would overwrite newer
+  work.
+- `undo`, `redo` and `undo_outside` are refused.
+- `git_` commands read everything themselves, and wait for it.
+
+Without `later`, as in the MCP server and the CLI, files are read in place.
 
 ## Git
 

@@ -39,7 +39,7 @@ extension UITests {
 
     func componentView() async {
         group("Component: what VoiceOver finds")
-        model.open(work.appendingPathComponent("component/mine"))
+        await open(work.appendingPathComponent("component/mine"))
         await wait("the project") { model.reply?.screen.id == "home" }
         let opened = await pickButton()
         save(window?.outline() ?? "", as: "component-window.txt")
