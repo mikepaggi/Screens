@@ -67,6 +67,7 @@ final class UITests {
         if ["", "slow"].contains(only) {
             await slowGit()
             await slowFiles()
+            await slowActions()
         }
         // The script takes a report without this line as a crash.
         write("done")

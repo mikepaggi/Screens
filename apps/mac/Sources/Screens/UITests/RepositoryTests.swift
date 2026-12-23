@@ -53,7 +53,7 @@ extension UITests {
         await pause(500)
         if let front { checkBasics(front, in: "code repository") }
 
-        check("the local history goes back", model.chooseRepository("restore") ?? "", is: "")
+        check("the local history goes back", await model.chooseRepository("restore") ?? "", is: "")
         check("with its commit", git(project, "log", "--format=%s"), is: "Start")
         await press(.escape)
         await pause(300)

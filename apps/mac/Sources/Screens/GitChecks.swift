@@ -42,7 +42,8 @@ final class GitChecks {
     /// Reads the state again. A check already under way will do.
     func start(preparing: Bool = false) {
         if preparing { prepares = true }
-        guard !running, let core = model.core else { return }
+        // Git may be halfway through a switch; it is asked again after that.
+        guard !running, !model.filesHeld, let core = model.core else { return }
         running = true
         Task {
             while await !check(core) {}
@@ -67,19 +68,27 @@ final class GitChecks {
         }
         let status = await Self.result { try await Core.localCall("git_status", at: core.root, as: GitStatus.self) }
         guard model.core === core else { return true }
+        if model.filesHeld { return stop() }
         guard began == changes else { return false }
         show(status)
         if model.showsGitDetails, model.git?.repo == true {
             let branches = await Self.result { try await Core.localCall("git_branches", at: core.root, as: BranchesReply.self) }
             guard model.core === core else { return true }
+            if model.filesHeld { return stop() }
             guard began == changes else { return false }
             if case .success(let r) = branches, r.branches != model.gitBranches { model.gitBranches = r.branches }
             let screens = await Self.result { try await Core.localCall("git_screens", at: core.root, as: ScreensReply.self) }
             guard model.core === core else { return true }
+            if model.filesHeld { return stop() }
             guard began == changes else { return false }
             if case .success(let r) = screens, r.screens != model.gitScreens { model.gitScreens = r.screens }
         }
         guard !prepares else { return false }
+        running = false
+        return true
+    }
+
+    private func stop() -> Bool {
         running = false
         return true
     }

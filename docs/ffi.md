@@ -85,6 +85,7 @@ commands are in
 | `git_prepare` | | Give a project outside any repo a local one. `created` is false when it is in a repo already. Commits nothing |
 | `git_choose` | git | For a project with a local repo inside another: `choice` is `switch` (use the other one; replies with the `backup` its own went to), `keep`, `later`, or `restore` (put the backup back) |
 | `git_told_synced` | git | Remember that the person has seen the warning about a synced folder |
+| `hold_files`, `release_files` | | Keep the session off the project's files while git works on them on another thread; see below |
 | `git_diff` | | One changed file (`path`) as a unified diff against the last commit |
 | `git_screens` | | Screens that look different from the last commit: `commit` and `screens` (each `path`, `oldPath`?, `name`, `state`, how many `layers` differ, and whether the design is `different` at all). `affected` ones have an unchanged file but look different; `causes` lists the changed components, tokens and images they use |
 | `git_compare` | | One screen (`path`) against the last commit: its `layouts` (the base design and each breakpoint, and whether it is the same), and, at `breakpoint`, both versions' sizes or errors, the screen's own changed `fields`, and the `layers` that differ with where each one is in `before` and `after` |
@@ -221,14 +222,28 @@ are in it), Dropbox, OneDrive and what else macOS keeps in
 `~/Library/CloudStorage`. It goes by where the folder is and asks no service.
 Only local repos are checked, and nothing is blocked.
 
-`screens_remote_call` takes the commands that use the network, and `git_status`,
-`git_prepare`, `git_branches` and `git_screens` (without `commits`). Those four
-use this computer only, but git has to wait for files that a synced folder
-hasn't downloaded yet. They work with or without a session; without one,
-`git_screens` reads the project from the disk. The Mac app runs them in the
-background, one at a time for each project, and drops an answer from before a
-later change it made in git, such as a commit. What a person asks for, such as
-`git_commit` or `git_compare`, uses the session, on the app's main thread.
+`screens_remote_call` takes the commands that use the network, and those that
+only use this computer but have to wait for files that a synced folder hasn't
+downloaded yet: every `git_` command except `git_diff`, `git_compare` and
+`git_render`, and `git_screens` with `commits`. These work with or without a
+session; without one, `git_screens` reads the project from the disk. The Mac app
+runs all of them in the background:
+
+- `git_status`, `git_prepare`, `git_branches` and `git_screens` one at a time for
+  each project. It drops an answer from before a later change it made in git,
+  such as a commit.
+- `git_commit`, `git_discard`, `git_switch`, `git_create_branch` and `git_pull`
+  while its session holds the files, so that an edit is neither lost nor
+  overwritten, and a commit has what the person saw. `hold_files` begins that.
+  When its reply says `pending`, files have changed that must be read first
+  ([how](#outside-changes)); then ask again. Until `release_files`, whatever
+  would write is refused and `reload_if_changed` finds nothing. `landed` says
+  what the command did: `edit` for a discard, which is one undo step, `commit`
+  for a switch or pull, which is none, and nothing when it failed or left the
+  files alone. When the reply says `pending`, the files are held until
+  `screens_take` has them.
+- `git_diff`, `git_compare`, `git_render` and `git_screens` with `commits` in a
+  second session on a thread of its own, which keeps the commits it read.
 
 Commands that use the network (`git_fetch`, `git_push` and the `pr_` ones) have
 no time limit, so a slow fetch or a sign-in window can take as long as it needs.

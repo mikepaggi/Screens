@@ -86,21 +86,25 @@ extension DocumentModel {
 
     func syncWarningClosed() {
         syncWarning = nil
-        // Best effort: at worst it is said again.
-        _ = try? core?.call(["cmd": "git_told_synced"])
-        refreshGit()
+        guard let core else { return }
+        Task {
+            // Best effort: at worst it is said again.
+            _ = try? await Core.remoteCall("git_told_synced", at: core.root, as: DoneReply.self)
+            if self.core === core { refreshGit() }
+        }
     }
 
     /// Uses the surrounding repository, keeps the local history, or puts it
     /// back after a switch. Returns why not when nothing changed.
     @discardableResult
-    func chooseRepository(_ choice: String) -> String? {
-        guard let core else { return nil }
+    func chooseRepository(_ choice: String) async -> String? {
         let name = git?.history?.surrounding?.name ?? ""
-        defer { refreshGit() }
         do {
-            _ = try core.call(["cmd": "git_choose", "choice": choice], as: ChooseReply.self)
-            gitError = nil
+            _ = try await inGit(.choosing) { core in
+                try await Core.remoteCall("git_choose", ["choice": choice], at: core.root, as: ChooseReply.self)
+            }
+            // The last commit it knows may be in the other one.
+            gitReader = core.map { GitReader($0.root) }
             repositoryChosen = true
             switch choice {
             case "switch": historyNote = "Now using the “\(name)” repository. The local history is in a backup."
@@ -109,6 +113,8 @@ extension DocumentModel {
             default: return nil
             }
             announce(historyNote!)
+            return nil
+        } catch is CancellationError {
             return nil
         } catch {
             announce("Couldn’t change the repository. \(error.localizedDescription)")
@@ -119,7 +125,7 @@ extension DocumentModel {
     /// Closing the sheet without an answer, also with Escape, is Not Now. The
     /// popover opens when there is something to see there.
     func repositorySheetClosed() {
-        if !repositoryChosen, let around = git?.history?.surrounding, around.choice == nil { chooseRepository("later") }
+        if !repositoryChosen, let around = git?.history?.surrounding, around.choice == nil { Task { await chooseRepository("later") } }
         if historyNote != nil { showingGit = true }
     }
 }
@@ -173,7 +179,7 @@ struct HistoryRow: View {
             }
             .sizedButtons()
             .controlSize(TextSize.control(.small))
-            .disabled(model.gitSync != nil)
+            .disabled(model.gitBlocked)
             if let detail {
                 Text(detail).font(.ui(.callout)).fixedSize(horizontal: false, vertical: true)
             }
@@ -185,7 +191,7 @@ struct HistoryRow: View {
             }
         }
         .confirmationDialog("Put the local history back?", isPresented: $confirmRestore) {
-            Button("Put Back") { model.gitError = model.chooseRepository("restore") }
+            Button("Put Back") { Task { if let error = await model.chooseRepository("restore") { model.gitError = error } } }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("The project uses its own history again. Its files stay as they are, and so do commits already made in “\(history.name)”.")
@@ -201,6 +207,7 @@ struct RepositorySheet: View {
     @Environment(\.dismiss) private var dismiss
     /// Why the last try failed.
     @State private var failure: String?
+    private var choosing: Bool { model.gitSync == .choosing }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -226,6 +233,12 @@ struct RepositorySheet: View {
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            if choosing, model.gitSyncSlow {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(TextSize.control(.small)).accessibilityHidden(true)
+                    Text(GitSync.choosing.title).foregroundStyle(.secondary)
+                }
+            }
             // Side by side, or stacked when large text needs the room.
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) { notNow; Spacer(); keep; use }
@@ -235,6 +248,8 @@ struct RepositorySheet: View {
         .padding(20)
         .followsTextSize()
         .frame(width: TextSize.panel(460, growth: 0.6))
+        .disabled(choosing && model.gitSyncSlow)
+        .interactiveDismissDisabled(choosing)
     }
 
     private var notNow: some View {
@@ -248,8 +263,10 @@ struct RepositorySheet: View {
     }
 
     private func choose(_ choice: String) {
-        failure = model.chooseRepository(choice)
-        if failure == nil { dismiss() }
+        Task {
+            failure = await model.chooseRepository(choice)
+            if failure == nil { dismiss() }
+        }
     }
 
     private func text(_ words: String) -> some View {
