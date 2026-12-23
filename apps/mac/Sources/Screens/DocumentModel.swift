@@ -262,6 +262,14 @@ final class DocumentModel: ObservableObject {
     /// What was changed outside the app, until the person has seen it.
     private(set) lazy var outside = OutsideChanges(self)
 
+    /// The project being read, to open it.
+    private(set) var opening: Task<Void, Never>?
+    private var openingSlowly: Task<Void, Error>?
+    /// Its name, once that takes a while.
+    @Published private(set) var openingName: String?
+    /// Whether files that changed on disk are being read.
+    private(set) var readingFiles = false
+
     private var timer: Timer?
     private var ticks = 0
     /// Reads `git` in the background.
@@ -438,10 +446,50 @@ final class DocumentModel: ObservableObject {
         return count == 0 ? InspectorTab.checks.rawValue : "\(InspectorTab.checks.rawValue) · \(count)"
     }
 
+    /// Opens a project in place of the one that is open, once its files have
+    /// been read. That can take long, and the window stays usable meanwhile.
     func open(_ url: URL) {
+        stopOpening()
+        openingSlowly = Task {
+            try await Task.sleep(for: .milliseconds(500))
+            let name = url.deletingPathExtension().lastPathComponent
+            openingName = name
+            announce("Opening \(name)")
+        }
+        opening = Task {
+            let result: Result<Core, Error>
+            do { result = .success(try await Core.open(url)) } catch { result = .failure(error) }
+            // Another project was chosen since, or none.
+            guard !Task.isCancelled else { return }
+            let waited = openingName != nil
+            stopOpening()
+            switch result {
+            case .success(let core):
+                show(core, at: url)
+                if waited { announce("Opened \(project?.name ?? "the project")") }
+            case .failure(let error):
+                report(error, "Couldn’t open the project")
+            }
+        }
+    }
+
+    func cancelOpening() {
+        stopOpening()
+        announce("Canceled")
+    }
+
+    private func stopOpening() {
+        opening?.cancel()
+        opening = nil
+        openingSlowly?.cancel()
+        openingSlowly = nil
+        openingName = nil
+    }
+
+    private func show(_ core: Core, at url: URL) {
         do {
-            let core = try Core(path: url)
             self.core = core
+            readingFiles = false
             git = nil
             gitBranches = []
             historyError = nil
@@ -467,6 +515,12 @@ final class DocumentModel: ObservableObject {
             historyNote = nil
             choosingRepository = nil
             syncWarning = nil
+            // Opened in the last project while this one was being read.
+            creatingScreen = false
+            sectionSheet = nil
+            promoting = nil
+            componentizing = nil
+            renaming = nil
             UserDefaults.standard.set(url.path, forKey: "lastProject")
             NSDocumentController.shared.noteNewRecentDocumentURL(url)
             screenID = project?.allScreens.first?.id
@@ -566,16 +620,17 @@ final class DocumentModel: ObservableObject {
         timer?.invalidate()
         timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
             Task { @MainActor in
-                self?.pollForChanges()
+                self?.lookForChanges()
                 self?.outside.tick()
             }
         }
     }
 
-    /// Picks up what changed on disk. An outside change is one undo step, and
-    /// `outside` says what it did; the app's own, such as a discard, is not
+    /// Picks up what changed on disk, a moment later: the files are read in the
+    /// background, as that can take long. An outside change is one undo step,
+    /// and `outside` says what it did; the app's own, such as a discard, is not
     /// reported, as whoever did it knows.
-    func pollForChanges() {
+    func lookForChanges() {
         guard let core else { return }
         ticks += 1
         // Git: after edits, and every 10 seconds for commits made elsewhere.
@@ -584,7 +639,29 @@ final class DocumentModel: ObservableObject {
             gitRevision = revision
             gitChecks.start()
         }
-        guard let r = try? core.call(["cmd": "reload_if_changed", "track": true], as: ChangedReply.self), r.changed else { return }
+        guard !readingFiles,
+              let r = try? core.call(["cmd": "reload_if_changed", "track": true, "later": true], as: ChangedReply.self) else { return }
+        if r.changed { showOutsideChanges() }
+        guard r.pending == true else { return }
+        readingFiles = true
+        Task {
+            // Read again on a later tick when files changed meanwhile, or when
+            // one can't be read, such as while an agent is writing it.
+            let taken = try? await core.readAgain(fonts: r.fonts == true) { self.core === core }
+            guard self.core === core else { return }
+            readingFiles = false
+            if taken?.changed == true { showOutsideChanges() }
+        }
+    }
+
+    /// Picks up what changed on disk right now, for what must come after it,
+    /// such as a branch switch. This waits for the files.
+    func pollForChanges() {
+        guard let r = try? core?.call(["cmd": "reload_if_changed", "track": true], as: ChangedReply.self), r.changed else { return }
+        showOutsideChanges()
+    }
+
+    private func showOutsideChanges() {
         showProjectFromDisk()
         outside.refresh()
     }

@@ -39,6 +39,27 @@ struct ContentView: View {
             .padding(.horizontal, 8)
     }
 
+    @ViewBuilder private var openingNote: some View {
+        if let name = model.openingName {
+            HStack(spacing: 12) {
+                ProgressView().controlSize(TextSize.control(.small)).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Opening “\(name)”…").font(.ui(.headline))
+                    Text("Its files may have to be downloaded first.").font(.ui(.callout)).foregroundStyle(.secondary)
+                }
+                .accessibilityElement(children: .combine)
+                Button("Cancel") { model.cancelOpening() }.sizedButtons()
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(14)
+            .followsTextSize()
+            .background(Color(nsColor: .windowBackgroundColor).opacity(0.92), in: .rect(cornerRadius: 20))
+            .glassEffect(.regular, in: .rect(cornerRadius: 20))
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 16)
+        }
+    }
+
     var body: some View {
         NavigationSplitView {
             Sidebar(model: model, outside: model.outside)
@@ -67,6 +88,7 @@ struct ContentView: View {
             }
             .overlay(alignment: .bottom) {
                 VStack(alignment: .trailing, spacing: 12) {
+                    if model.core != nil { openingNote }
                     OutsideNote(outside: model.outside, model: model, canvas: canvas)
                     if model.selectedComponent == nil {
                         CanvasBottomBars(model: model, canvas: canvas)
@@ -75,6 +97,7 @@ struct ContentView: View {
                 }
                 .padding([.horizontal, .bottom], 16)
             }
+            .overlay { if model.core == nil { openingNote } }
             .inspector(isPresented: $showInspector) {
                 Inspector(model: model)
                     // In the largest text, the panels and the tools just fit the

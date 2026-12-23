@@ -347,7 +347,12 @@ pub enum Shown<'a> {
 pub struct Session {
     pub project: Project,
     pub fonts: SkiaRasterRenderer,
-    fingerprint: u64,
+    /// The project's files as last listed; see [`project_files`].
+    seen: Vec<Stamp>,
+    /// Files changed outside the app, and an app is reading them on another
+    /// thread ([`Reading`]). Until [`Session::take`], edits leave those files
+    /// alone and nothing else is read.
+    waiting: bool,
     /// Every project file as this session last saw it, so a change made
     /// outside the app can be recorded as an undo step.
     known: Vec<(PathBuf, Vec<u8>)>,
@@ -399,14 +404,17 @@ impl Drop for Session {
 
 impl Session {
     pub fn open(path: &Path) -> Result<Session, String> {
+        // Listed before they are read, which can take long: a file that changes
+        // meanwhile is then found by the next `reload_if_changed`.
+        let seen = project_files(path);
         let project = Project::open(path).map_err(|e| e.to_string())?;
-        let fingerprint = fingerprint(&project.root);
-        let known = snapshot(&project.root);
+        let known = snapshot(&project.root, &seen, &[], &[]);
         let fonts = SkiaRasterRenderer::for_project(&project.root);
         Ok(Session {
             project,
             fonts,
-            fingerprint,
+            seen,
+            waiting: false,
             known,
             rejected: Vec::new(),
             undo: Vec::new(),
@@ -756,6 +764,9 @@ impl Session {
         force: bool,
         edit: impl FnOnce(&mut Project) -> Result<(), String>,
     ) -> Result<(), String> {
+        self.check_not_waiting_for(&paths)?;
+        // Reading the project again could wait for the same files.
+        let unedited = self.waiting.then(|| self.project.clone());
         let before = self.errors_for(reach);
         let snapshots: Vec<Option<Vec<u8>>> = paths.iter().map(|p| std::fs::read(p).ok()).collect();
         if let Err(e) = edit(&mut self.project) {
@@ -763,7 +774,7 @@ impl Session {
             for (p, s) in paths.iter().zip(&snapshots) {
                 restore(p, s).map_err(|e| e.to_string())?;
             }
-            self.reload()?;
+            self.put_back(unedited, &paths)?;
             return Err(e);
         }
         let after = self.errors_for(reach);
@@ -772,7 +783,7 @@ impl Session {
             for (p, s) in paths.iter().zip(&snapshots) {
                 restore(p, s).map_err(|e| e.to_string())?;
             }
-            self.reload()?;
+            self.put_back(unedited, &paths)?;
             let list: Vec<String> = added.iter().map(|d| d.to_string()).collect();
             let message = format!(
                 "edit rejected: it would add {} error(s). Fix them, or pass force: true to keep them.\n{}",
@@ -783,19 +794,19 @@ impl Session {
             return Err(message);
         }
         let files: Vec<FileChange> = paths
-            .into_iter()
+            .iter()
             .zip(snapshots)
             .filter_map(|(path, before)| {
-                let after = std::fs::read(&path).ok();
+                let after = std::fs::read(path).ok();
                 (after != before).then_some(FileChange {
-                    path,
+                    path: path.clone(),
                     before,
                     after,
                 })
             })
             .collect();
         self.record(files, false);
-        self.synced();
+        self.synced(&paths);
         Ok(())
     }
 
@@ -837,11 +848,88 @@ impl Session {
     }
 
     /// Notes that the files on disk are what this session expects, after it
-    /// wrote them itself.
-    fn synced(&mut self) {
-        self.fingerprint = fingerprint(&self.project.root);
-        self.known = snapshot(&self.project.root);
-        self.fonts.refresh_fonts(&self.project.root);
+    /// wrote some of `paths` itself.
+    fn synced(&mut self, paths: &[PathBuf]) {
+        let root = &self.project.root;
+        if !self.waiting {
+            let now = project_files(root);
+            self.known = snapshot(root, &now, &self.known, &self.seen);
+            self.seen = now;
+            self.fonts.refresh_fonts(&self.project.root);
+            return;
+        }
+        // The others are still being read, and have changed since.
+        self.seen.retain(|(p, ..)| !paths.contains(p));
+        self.known.retain(|(p, _)| !paths.contains(p));
+        for path in paths {
+            let Ok(meta) = path.symlink_metadata() else {
+                continue;
+            };
+            self.seen.push(stamp(path.clone(), Some(&meta)));
+            if is_design_file(root, path)
+                && let Ok(bytes) = std::fs::read(path)
+            {
+                self.known.push((path.clone(), bytes));
+            }
+        }
+        self.seen.sort();
+        self.known.sort();
+    }
+
+    /// The project as it was before an edit that was taken back.
+    fn put_back(&mut self, unedited: Option<Project>, paths: &[PathBuf]) -> Result<(), String> {
+        let Some(project) = unedited else {
+            return self.reload();
+        };
+        self.project = project;
+        self.synced(paths);
+        Ok(())
+    }
+
+    /// Refuses to write files whose newer contents are still being read, as
+    /// that would overwrite someone else's work.
+    fn check_not_waiting_for(&self, paths: &[PathBuf]) -> Result<(), String> {
+        if !self.waiting {
+            return Ok(());
+        }
+        let now = project_files(&self.project.root);
+        let find = |files: &[Stamp], path: &PathBuf| files.iter().find(|f| f.0 == *path).cloned();
+        match paths.iter().any(|p| find(&now, p) != find(&self.seen, p)) {
+            true => Err(STILL_READING.into()),
+            false => Ok(()),
+        }
+    }
+
+    /// Takes over what a [`Reading`] found, and replies like
+    /// `reload_if_changed`. When files changed since it began, `pending` is
+    /// true and the app reads again.
+    pub fn take(&mut self, reading: Reading) -> Json {
+        self.version += 1;
+        if let Some(fonts) = reading.fonts {
+            self.fonts = fonts;
+            self.unreported.get_or_insert(Json::Null);
+            self.reviewed = None;
+        }
+        let now = project_files(&self.project.root);
+        self.waiting = now != self.seen;
+        if self.waiting && now == reading.seen {
+            self.waiting = false;
+            match reading.project {
+                Ok(project) => self.absorb(now, project, reading.files),
+                // Tried again next time, like in `absorb_outside_changes`.
+                Err(error) => return json!({ "ok": false, "error": error }),
+            }
+        }
+        let mut reply = self.outside_change();
+        reply["ok"] = json!(true);
+        reply["pending"] = json!(self.waiting);
+        reply
+    }
+
+    /// What `reload_if_changed` says about changes picked up since last time.
+    fn outside_change(&mut self) -> Json {
+        let outside = self.unreported.take();
+        json!({ "changed": outside.is_some(), "outside": outside.unwrap_or(Json::Null) })
     }
 
     /// Picks up files changed outside the app (an agent over MCP, the CLI,
@@ -850,7 +938,8 @@ impl Session {
     /// before it still applies. The step joins the group of outside changes a
     /// person has not seen yet; see [`Outside`].
     fn absorb_outside_changes(&mut self) -> Result<(), String> {
-        let now = fingerprint(&self.project.root);
+        self.waiting = false;
+        let now = project_files(&self.project.root);
         // Fonts change how the design looks, like the tokens do, but they are
         // not design files, so there is no undo step for them.
         let new_fonts = self.fonts.refresh_fonts(&self.project.root);
@@ -858,13 +947,20 @@ impl Session {
             self.unreported.get_or_insert(Json::Null);
             self.reviewed = None;
         }
-        if now == self.fingerprint {
+        if now == self.seen {
             return Ok(());
         }
         // A project that can't be opened, such as one an agent is in the
         // middle of writing, is tried again next time, with nothing recorded.
         let project = Project::open(&self.project.root).map_err(|e| e.to_string())?;
-        let disk = snapshot(&self.project.root);
+        let disk = snapshot(&self.project.root, &now, &self.known, &self.seen);
+        self.absorb(now, project, disk);
+        Ok(())
+    }
+
+    /// Records what is on the disk now, `project` with its files in `disk`, as
+    /// an outside change.
+    fn absorb(&mut self, now: Vec<Stamp>, project: Project, disk: Vec<(PathBuf, Vec<u8>)>) {
         let mut files = Vec::new();
         for (path, before) in &self.known {
             let after = disk.iter().find(|(p, _)| p == path).map(|(_, b)| b);
@@ -887,7 +983,7 @@ impl Session {
         }
         let before = std::mem::replace(&mut self.project, project);
         // What was read above. A file written since is another change.
-        self.fingerprint = now;
+        self.seen = now;
         self.known = disk;
         self.preview = None;
         let last = self.undo.last().map(|c| c.id);
@@ -897,7 +993,7 @@ impl Session {
             if let Some(group) = self.outside.as_mut().filter(|g| follows(g)) {
                 group.restart();
             }
-            return Ok(());
+            return;
         }
         let step = self.next_step;
         if self.tracking {
@@ -918,7 +1014,6 @@ impl Session {
         self.record(files, true);
         let step = self.undo.last().expect("just recorded");
         self.unreported = Some(step.describe(&self.project.root));
-        Ok(())
     }
 
     /// Whether the last steps in the undo history are the group of outside
@@ -1125,7 +1220,7 @@ impl Session {
         let repo = self.repo()?;
         let mut h = std::collections::hash_map::DefaultHasher::new();
         repo.head().map_err(|e| e.to_string())?.hash(&mut h);
-        self.fingerprint.hash(&mut h);
+        self.seen.hash(&mut h);
         for c in repo.status().map_err(|e| e.to_string())?.changes {
             let meta = std::fs::metadata(self.project.root.join(&c.path)).ok();
             let at = meta.map(|m| (m.len(), m.modified().ok()));
@@ -1203,7 +1298,8 @@ impl Session {
 
     fn reload(&mut self) -> Result<(), String> {
         self.project = Project::open(&self.project.root).map_err(|e| e.to_string())?;
-        self.synced();
+        self.waiting = false;
+        self.synced(&[]);
         Ok(())
     }
 
@@ -1213,11 +1309,20 @@ impl Session {
         // Reads keep showing the preview; anything else ends it first, so
         // writes and undo always start from what is on disk.
         let cmd = request.get("cmd").and_then(Json::as_str).unwrap_or("");
+        if self.waiting && ["undo", "redo", "undo_outside"].contains(&cmd) {
+            return json!({ "ok": false, "error": STILL_READING });
+        }
         if !PREVIEW_KEEPS.contains(&cmd) {
             self.preview = None;
             // A write or undo starts from what is on disk, so an outside
             // change made since the last poll is its own undo step first.
-            if let Err(error) = self.absorb_outside_changes() {
+            // While one is being read, an edit comes before it. Git changes any
+            // file, so its commands read everything themselves.
+            let absorbed = match self.waiting && !cmd.starts_with("git_") {
+                true => Ok(()),
+                false => self.absorb_outside_changes(),
+            };
+            if let Err(error) = absorbed {
                 return json!({ "ok": false, "error": error });
             }
             // The outside changes are compared with how they left the
@@ -1893,6 +1998,8 @@ impl Session {
             // project setting, written straight to `screens.json`, not a
             // design edit, so it is not an undo step.
             "set_canvas_background" => {
+                let manifest = [self.project.root.join(screens_core::project::MANIFEST_FILE)];
+                self.check_not_waiting_for(&manifest)?;
                 let dark = match req.get("appearance").and_then(Json::as_str) {
                     None | Some("light") => false,
                     Some("dark") => true,
@@ -1915,7 +2022,7 @@ impl Session {
                     canvas.background = color;
                 }
                 self.project.save_manifest().map_err(|e| e.to_string())?;
-                self.synced();
+                self.synced(&manifest);
                 Ok(json!({}))
             }
             // A CSS color as the sRGB hex the canvas draws, for swatches.
@@ -2012,9 +2119,11 @@ impl Session {
                     .get("on")
                     .and_then(Json::as_bool)
                     .ok_or("`on` must be true or false")?;
+                let manifest = [self.project.root.join(screens_core::project::MANIFEST_FILE)];
+                self.check_not_waiting_for(&manifest)?;
                 self.project.manifest.rules.strict_tokens = on;
                 self.project.save_manifest().map_err(|e| e.to_string())?;
-                self.synced();
+                self.synced(&manifest);
                 Ok(json!({}))
             }
             "undo" => self.step_history(true),
@@ -2312,14 +2421,22 @@ impl Session {
             // undo step. `outside` describes it (its files) when one was
             // recorded. With `track`, this session also keeps what
             // `outside_changes` needs. Nothing is compared here, as apps ask
-            // this all the time.
+            // this all the time. With `later`, changed files are not read here:
+            // `pending` says to read them on another thread, with their
+            // `fonts` or not (see `Reading`), and hand them to `take`.
             "reload_if_changed" => {
-                self.tracking |= req.get("track").and_then(Json::as_bool).unwrap_or(false);
+                let flag = |key: &str| req.get(key).and_then(Json::as_bool).unwrap_or(false);
+                self.tracking |= flag("track");
+                if flag("later") {
+                    let fonts = self.fonts.fonts_changed(&self.project.root);
+                    self.waiting = fonts || project_files(&self.project.root) != self.seen;
+                    let mut reply = self.outside_change();
+                    reply["pending"] = json!(self.waiting);
+                    reply["fonts"] = json!(fonts);
+                    return Ok(reply);
+                }
                 self.absorb_outside_changes()?;
-                let outside = self.unreported.take();
-                Ok(
-                    json!({ "changed": outside.is_some(), "outside": outside.unwrap_or(Json::Null) }),
-                )
+                Ok(self.outside_change())
             }
             // What outside changes did to the design since the person last
             // looked, as one group: every one since the group began, until an
@@ -2627,33 +2744,96 @@ impl Session {
 /// The design's files and their bytes: what an outside change can be
 /// undone over. Other JSON the fingerprint watches (such as an export's
 /// `index.json`) still reloads the project, but is not an undo step.
-fn snapshot(root: &Path) -> Vec<(PathBuf, Vec<u8>)> {
-    project_files(root)
-        .into_iter()
-        .filter(|(path, _, _)| {
-            let rel = path.strip_prefix(root).unwrap_or(path);
-            let mut parts = rel.components();
-            match (parts.next(), parts.next()) {
-                (Some(_), None) => true,
-                (Some(dir), Some(_)) => DESIGN_DIRS.iter().any(|d| dir.as_os_str() == *d),
-                _ => false,
-            }
+///
+/// `known` and `seen` are the last snapshot and listing: a file that is the
+/// same since is not read again, as it may have to be downloaded. One written
+/// in the last seconds is, as some disks keep times too coarse to tell.
+fn snapshot(
+    root: &Path,
+    files: &[Stamp],
+    known: &[(PathBuf, Vec<u8>)],
+    seen: &[Stamp],
+) -> Vec<(PathBuf, Vec<u8>)> {
+    let settled = SystemTime::now() - Duration::from_secs(2);
+    files
+        .iter()
+        .filter(|(path, ..)| is_design_file(root, path))
+        .filter_map(|file| {
+            let path = &file.0;
+            let same = file.1 < settled && seen.binary_search(file).is_ok();
+            let kept = known.iter().find(|(p, _)| same && p == path);
+            let bytes = match kept {
+                Some((_, bytes)) => bytes.clone(),
+                None => std::fs::read(path).ok()?,
+            };
+            Some((path.clone(), bytes))
         })
-        .filter_map(|(path, _, _)| std::fs::read(&path).ok().map(|b| (path, b)))
         .collect()
 }
 
-/// Changes whenever a project file is added, removed or modified.
-fn fingerprint(root: &Path) -> u64 {
-    use std::hash::{Hash, Hasher};
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    project_files(root).hash(&mut h);
-    h.finish()
+fn is_design_file(root: &Path, path: &Path) -> bool {
+    let rel = path.strip_prefix(root).unwrap_or(path);
+    let mut parts = rel.components();
+    match (parts.next(), parts.next()) {
+        (Some(_), None) => true,
+        (Some(dir), Some(_)) => DESIGN_DIRS.iter().any(|d| dir.as_os_str() == *d),
+        _ => false,
+    }
+}
+
+/// A project read from the disk apart from any session, so on any thread. A
+/// file can take long, such as one a synced folder has to download first.
+pub struct Reading {
+    /// The files as listed before any was read.
+    seen: Vec<Stamp>,
+    project: Result<Project, String>,
+    files: Vec<(PathBuf, Vec<u8>)>,
+    fonts: Option<SkiaRasterRenderer>,
+}
+
+impl Reading {
+    /// Reads the project in `root`, and its fonts when those changed.
+    pub fn new(root: &Path, fonts: bool) -> Reading {
+        let seen = project_files(root);
+        Reading {
+            project: Project::open(root).map_err(|e| e.to_string()),
+            files: snapshot(root, &seen, &[], &[]),
+            seen,
+            fonts: fonts.then(|| SkiaRasterRenderer::for_project(root)),
+        }
+    }
+}
+
+/// Reads the files in `assets/` once, so drawing them later doesn't wait for a
+/// download.
+pub(crate) fn fetch_assets(root: &Path) {
+    let mut stack = vec![root.join("assets")];
+    while let Some(dir) = stack.pop() {
+        for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+            match e.file_type() {
+                Ok(t) if t.is_dir() => stack.push(e.path()),
+                Ok(t) if t.is_file() => drop(std::fs::read(e.path())),
+                _ => {}
+            }
+        }
+    }
+}
+
+const STILL_READING: &str =
+    "files changed outside the app are still being read; try again in a moment";
+
+/// A file's path, when it was last modified, and its size.
+type Stamp = (PathBuf, SystemTime, u64);
+
+fn stamp(path: PathBuf, meta: Option<&std::fs::Metadata>) -> Stamp {
+    let modified = meta.and_then(|m| m.modified().ok());
+    let size = meta.map_or(0, |m| m.len());
+    (path, modified.unwrap_or(SystemTime::UNIX_EPOCH), size)
 }
 
 /// The JSON and string files in a project folder and one or two levels below it, sorted,
 /// with when each was last modified and its size.
-fn project_files(root: &Path) -> Vec<(PathBuf, SystemTime, u64)> {
+fn project_files(root: &Path) -> Vec<Stamp> {
     let mut stack = vec![root.to_path_buf()];
     let mut entries = Vec::new();
     while let Some(dir) = stack.pop() {
@@ -2672,12 +2852,7 @@ fn project_files(root: &Path) -> Vec<(PathBuf, SystemTime, u64)> {
                     stack.push(path);
                 }
             } else if path.extension().is_some_and(|x| x == "json" || x == "arb") {
-                let meta = e.metadata().ok();
-                let modified = meta
-                    .as_ref()
-                    .and_then(|m| m.modified().ok())
-                    .unwrap_or(SystemTime::UNIX_EPOCH);
-                entries.push((path, modified, meta.map(|m| m.len()).unwrap_or(0)));
+                entries.push(stamp(path, e.metadata().ok().as_ref()));
             }
         }
     }

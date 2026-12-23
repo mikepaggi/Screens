@@ -4,7 +4,7 @@ import AppKit
 /// the canvas, Explore a Copy, and the Promote sheet.
 extension UITests {
     func explorations() async {
-        model.open(work.appendingPathComponent("explorations/mine"))
+        await open(work.appendingPathComponent("explorations/mine"))
         await wait("the screen") { model.reply != nil }
         model.screenID = "home-b"
         model.selection = nil

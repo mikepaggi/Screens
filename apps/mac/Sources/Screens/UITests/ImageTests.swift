@@ -4,7 +4,7 @@ import AppKit
 extension UITests {
     func images() async {
         group("Images: from a token")
-        model.open(work.appendingPathComponent("images/mine"))
+        await open(work.appendingPathComponent("images/mine"))
         await wait("the project") { model.reply?.screen.id == "rooms" }
         model.inspectorTab = .design
         model.selection = "logo"

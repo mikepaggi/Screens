@@ -49,6 +49,7 @@ make_languages languages
 make_explorations explorations
 make_sections sections
 make_slow slow
+make_project files
 
 cp -R "$built" "$app"
 /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $id" "$app/Contents/Info.plist"

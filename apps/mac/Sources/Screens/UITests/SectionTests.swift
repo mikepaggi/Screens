@@ -4,7 +4,7 @@ import AppKit
 /// things in and out of them, and the sheets that name a section or write a note.
 extension UITests {
     func sections() async {
-        model.open(work.appendingPathComponent("sections/mine"))
+        await open(work.appendingPathComponent("sections/mine"))
         await wait("the screen") { model.reply != nil }
         model.selection = nil
         model.inspectorTab = .design

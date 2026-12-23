@@ -17,7 +17,7 @@ extension UITests {
     }
 
     func pullRequestsSheet() async {
-        model.open(work.appendingPathComponent("pulls/mine"))
+        await open(work.appendingPathComponent("pulls/mine"))
         // Without the sheet, or the pull request in it, the rest means nothing.
         if await newPullRequest() { await reviewPullRequest() }
         await signedOut()
