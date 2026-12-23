@@ -1096,3 +1096,50 @@ fn sections_are_made_changed_and_read() {
     );
     assert_eq!(r["isError"], true);
 }
+
+#[test]
+fn a_screen_is_placed_in_a_section_and_a_note_gets_an_id() {
+    let (_tmp, dir) = starter();
+    let mut s = Server::open(&dir).unwrap();
+    let mut ok = |name: &str, args: Json| {
+        let r = call(&mut s, name, args);
+        assert_eq!(r["isError"], false, "{r}");
+        r["structuredContent"].clone()
+    };
+    ok(
+        "screens_new_section",
+        json!({ "name": "Main", "screens": ["home"] }),
+    );
+    let mut place = |section: Json, index: usize| {
+        let r = ok(
+            "screens_place_screen",
+            json!({ "screen": "settings", "section": section, "index": index }),
+        );
+        let screens = ok("screens_project", json!({}))["screens"].clone();
+        let ids = screens.as_array().unwrap().iter().map(|s| s["id"].clone());
+        let mut ids: Vec<Json> = ids.collect();
+        ids.retain(|id| id == "home" || id == "settings");
+        (r["section"]["screens"].clone(), json!(ids))
+    };
+    let (first, last) = (json!(["settings", "home"]), json!(["home", "settings"]));
+    assert_eq!(place(json!("main"), 0), (first.clone(), first.clone()));
+    assert_eq!(place(json!("main"), 1), (last.clone(), last));
+    assert_eq!(place(Json::Null, 0), (Json::Null, first));
+
+    let r = ok(
+        "screens_set_section",
+        json!({ "section": "main", "addNote": { "text": "Keep it short", "after": "home" } }),
+    );
+    assert_eq!(
+        r["section"]["notes"],
+        json!([{ "id": "note", "text": "Keep it short", "after": "home" }])
+    );
+    // Leaving `section` out is not the same as null.
+    for args in [
+        json!({ "screen": "home", "index": 0 }),
+        json!({ "screen": "home", "section": "gone", "index": 0 }),
+    ] {
+        let r = call(&mut s, "screens_place_screen", args);
+        assert_eq!(r["isError"], true, "{r}");
+    }
+}

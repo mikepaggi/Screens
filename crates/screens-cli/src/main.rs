@@ -426,6 +426,29 @@ enum SectionsCommand {
         #[arg(long, conflicts_with_all = ["text", "after", "first"])]
         remove: bool,
     },
+    /// Add a note to a section, with an id made for it.
+    AddNote {
+        section: String,
+        text: String,
+        /// The screen in the section that the note follows. Before the first
+        /// one if left out.
+        #[arg(long, value_name = "SCREEN")]
+        after: Option<String>,
+    },
+    /// Put a screen at a place in a section, or outside all sections.
+    #[command(group(clap::ArgGroup::new("target").required(true)))]
+    Place {
+        screen: String,
+        /// Where it goes among the other screens there; 0 is first. Outside
+        /// all sections, each section counts as one screen.
+        index: usize,
+        /// The section to put it in, out of any other.
+        #[arg(long, group = "target")]
+        section: Option<String>,
+        /// Take it out of its section.
+        #[arg(long, group = "target")]
+        no_section: bool,
+    },
     /// Move a section, by moving its screens together in the screen order.
     Move {
         section: String,
@@ -514,7 +537,17 @@ enum Kind {
     Section,
 }
 
+/// Runs on a thread with the stack macOS and Linux give a program. Windows
+/// gives 1 MB, too little for a debug build to read this many commands.
 fn main() -> ExitCode {
+    let thread = std::thread::Builder::new().stack_size(8 * 1024 * 1024);
+    let running = thread.spawn(start).expect("a thread to run on");
+    running
+        .join()
+        .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+}
+
+fn start() -> ExitCode {
     let cli = Cli::parse();
     match run(&cli) {
         Ok(code) => code,
@@ -606,6 +639,21 @@ fn sections(cli: &Cli, command: &SectionsCommand) -> Result<ExitCode> {
             let change = if *remove { Value::Null } else { change };
             json!({ "cmd": "set_section", "section": section, "notes": { note: change } })
         }
+        SectionsCommand::AddNote {
+            section,
+            text,
+            after,
+        } => {
+            json!({ "cmd": "set_section", "section": section, "addNote": { "text": text, "after": after } })
+        }
+        SectionsCommand::Place {
+            screen,
+            index,
+            section,
+            no_section: _,
+        } => {
+            json!({ "cmd": "place_screen", "screen": screen, "section": section, "index": index })
+        }
         SectionsCommand::Move { section, index } => {
             json!({ "cmd": "reorder_section", "section": section, "index": index })
         }
@@ -626,9 +674,10 @@ fn sections(cli: &Cli, command: &SectionsCommand) -> Result<ExitCode> {
         return Ok(ExitCode::SUCCESS);
     }
     let id = reply["section"]["id"].as_str().unwrap_or_default();
-    match session.project.section(id) {
-        Some(section) => print_section(&section),
-        None => println!("Removed {}", reply["removed"].as_str().unwrap_or_default()),
+    match (session.project.section(id), command) {
+        (Some(section), _) => print_section(&section),
+        (None, SectionsCommand::Place { screen, .. }) => println!("{screen} is in no section"),
+        (None, _) => println!("Removed {}", reply["removed"].as_str().unwrap_or_default()),
     }
     for d in reply["diagnostics"].as_array().into_iter().flatten() {
         println!("{}", serde_json::from_value::<Diagnostic>(d.clone())?);
