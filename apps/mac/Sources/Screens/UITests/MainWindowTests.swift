@@ -93,7 +93,7 @@ extension UITests {
         guard let window else { return check("the main window", false) }
         save(window.outline(), as: "main.txt")
         checkBasics(window)
-        let rows = window.first("Outline", "Sidebar")?.all.filter { ["Heading", "StaticText", "Unknown"].contains($0.role) } ?? []
+        let rows = ["Screens", "Layers"].flatMap { window.first("Outline", $0)?.all ?? [] }.filter { ["Heading", "StaticText", "Unknown"].contains($0.role) }
         check("sidebar rows say what they are", rows.map(\.line), are: [
             "Heading Screens", "StaticText All", "StaticText Home", "StaticText Preferences", "StaticText What's new",
             "Heading Layers", "StaticText Page, level 1, expanded", "StaticText Intro, level 2, expanded",
@@ -154,7 +154,7 @@ extension UITests {
             "Button Zoom Out", "MenuButton Zoom", "Button Zoom In",
             "RadioButton Design", "TextField Text", "Button Make string from Text", "PopUpButton Width sizing", "PopUpButton Height sizing",
             "Button Style", "PopUpButton Font", "PopUpButton Weight", "CheckBox Italic", "Button Color",
-            "RadioButton Layers", "Outline Sidebar",
+            "RadioButton Layers", "Outline Screens", "Slider Height of Screens list", "Outline Layers",
             "Button Hide Sidebar", "Button Back to All Screens", "Button New Screen", "Button Changes", "Button Comments", "Button Hide Inspector",
         ])
         await tab(to: "Frame")
