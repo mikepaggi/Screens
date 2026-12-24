@@ -1096,7 +1096,7 @@ fn init_suggests_a_project_for_an_app_and_creates_it() {
     let (code, reply) = init(&[
         "design/till.screens",
         "--platform",
-        "macos,web",
+        "android,macos,web",
         "--tokens",
         "starter",
         "--start",
@@ -1106,7 +1106,11 @@ fn init_suggests_a_project_for_an_app_and_creates_it() {
     assert_eq!(code, 0, "{reply}");
     let setup = &reply["setup"];
     assert_eq!(setup["name"], "till");
-    assert_eq!(setup["platforms"], serde_json::json!(["macos", "web"]));
+    assert_eq!(
+        setup["platforms"],
+        serde_json::json!(["android", "macos", "web"])
+    );
+    assert_eq!(setup["screen"]["width"], 412.0);
     assert_eq!(setup["content"]["id"], "form");
     let till = dir.path().join("design/till.screens/screens.json");
     let manifest = std::fs::read_to_string(till).unwrap();

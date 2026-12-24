@@ -3,7 +3,7 @@
 //! run, and this may be a repo someone just downloaded.
 
 use super::SetupError;
-use super::detect::{APPS, FoundApp, FoundTokens, read_tokens, wants_tokens};
+use super::detect::{APPS, FoundApp, FoundTokens, read_tokens, wants_tokens, whole_apps};
 use crate::project::MANIFEST_FILE;
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
 use serde::Serialize;
@@ -152,6 +152,7 @@ pub fn scan_with(root: &Path, limits: &Limits) -> Result<Found, SetupError> {
             }
         }
     }
+    scan.found.apps = whole_apps(scan.found.apps);
     for rel in files.iter().filter(|f| wants_tokens(f)) {
         match scan.read(rel).and_then(|text| read_tokens(rel, &text)) {
             Ok(tokens) => scan.found.tokens.extend(tokens),

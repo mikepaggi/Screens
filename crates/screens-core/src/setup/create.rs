@@ -7,7 +7,7 @@ use super::{Content, Limits, Setup, SetupError, TokenSource, starter};
 use crate::breakpoints::{self, Breakpoint, DEFAULT_GROUP, system_breakpoints};
 use crate::diagnostic::Diagnostic;
 use crate::edit;
-use crate::model::{ColorValue, FORMAT_VERSION, Manifest, Rules, Severity};
+use crate::model::{ColorValue, FORMAT_VERSION, Manifest, Node, NumValue, Role, Rules, Severity};
 use crate::project::{
     ASSETS_DIR, DESIGN_DIRS, MANIFEST_FILE, Project, ProjectError, to_canonical_json,
 };
@@ -193,6 +193,7 @@ fn write(setup: &Setup, root: &Path) -> Result<Vec<String>, SetupError> {
     for component in project.components.values() {
         let mut component = component.doc.clone();
         component.code.clear();
+        raise_targets(&mut component.root, setup.min_touch_target);
         project.save_component(&component).map_err(saving(root))?;
     }
     for template in project.templates.values() {
@@ -241,6 +242,23 @@ fn widest_within(project: &Project, id: &str, width: f64) -> Screen {
     match fits.and_then(|b| breakpoints::screen_at(project, id, Some(&b.name)).ok()) {
         Some((at, _)) => at.screen,
         None => base.clone(),
+    }
+}
+
+/// Makes controls with a fixed height at least as tall as the setup's smallest
+/// target. The starter's are drawn for 44 points, and Android asks for 48.
+fn raise_targets(node: &mut Node, min: f64) {
+    if node
+        .a11y
+        .as_ref()
+        .and_then(|a| a.role)
+        .is_some_and(Role::is_interactive)
+        && let Some(NumValue::Num(height)) = &mut node.height
+    {
+        *height = height.max(min);
+    }
+    for child in &mut node.children {
+        raise_targets(child, min);
     }
 }
 

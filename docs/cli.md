@@ -62,11 +62,34 @@ screens init --from apps/web --platform ios,web
 | `--suggest` | Only show what was found, and what would be created and why |
 | `<dir>` | The project's folder, which also names it unless `--name` does. Default: `<name>.screens` at the top of the git repository around `--from`, or in that folder outside one |
 | `--app <file>` | An app the project is for, by the file it was found in. Repeat for several. Default: all of them |
-| `--platform <list>` | `ios`, `ipados`, `macos` or `web`, the one to design first in front. Default: those of the apps |
+| `--platform <list>` | `ios`, `ipados`, `android`, `macos` or `web`, the one to design first in front. Default: those of the apps |
 | `--tokens <source>` | `import` the app's, use the `starter` ones, or `none`. Default: `import` when the app has some, or else `starter` |
 | `--token-file <file>` | A token file to import, as `--suggest` names it. Repeat for several |
 | `--start <content>` | `starter` screens, a `form`, a `list` or `blank`. All but `blank` need the starter tokens |
 | `--no-code-link` | Leave out `codeRoot`, which is otherwise set when an app was found |
+
+It recognizes these apps:
+
+| Found | Platforms |
+| --- | --- |
+| `package.json` with a web framework | Web |
+| `package.json` with `react-native` or `expo` | iOS and Android, and web with `react-native-web` or `react-dom` |
+| `pubspec.yaml` with Flutter | iOS and Android, and web or macOS when the app has a project for them |
+| An Xcode project, or a `Package.swift` that names its platforms | iOS, iPadOS or macOS |
+| `build.gradle` or `build.gradle.kts` with an Android plugin, or an `AndroidManifest.xml` with a launcher activity | Android |
+
+A React Native or Flutter app and the native projects in its `ios`, `android`,
+`macos` and `web` folders count as one app, and so do an Android app and the
+library modules built with it.
+
+A platform only sets sizes, not native components. `android` is for phones and
+tablets: the first screen is 412 × 915, wider layouts start at 600 and 840, where
+Android's [medium and expanded window size
+classes](https://developer.android.com/develop/ui/compose/layouts/adaptive/use-window-size-classes)
+do, and the smallest touch target is the 48 dp that [Android's accessibility
+guidelines](https://developer.android.com/guide/topics/ui/accessibility/apps)
+recommend. A project for several platforms gets the largest target any of them
+recommends.
 
 With `--json`, `--suggest` prints `found` and `suggestion`, and creating prints
 `created`, the `screen` to open first, the `setup`, what an import `skipped`,

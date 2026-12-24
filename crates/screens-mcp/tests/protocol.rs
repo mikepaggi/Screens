@@ -1260,6 +1260,15 @@ fn an_agent_can_set_up_a_project_where_there_is_none() {
             .unwrap()
             .starts_with("start: ")
     );
+    let r = call(
+        &mut s,
+        "screens_suggest_setup",
+        json!({ "platforms": ["android"] }),
+    );
+    let setup = &r["structuredContent"]["suggestion"]["setup"];
+    assert_eq!(setup["platforms"], json!(["android"]));
+    assert_eq!(setup["minTouchTarget"], 48.0);
+
     let r = call(&mut s, "screens_suggest_setup", json!({ "colour": "red" }));
     assert_eq!(r["isError"], true, "an unknown answer is not ignored");
 

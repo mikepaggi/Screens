@@ -52,6 +52,12 @@ extension UITests {
         await wait("the suggestion for the web app") { setup.ready }
         check("leaving out an app leaves out its platforms", setup.chosenPlatforms, is: [.web])
         check("the name stays", setup.name, is: "Till")
+        setup.design(for: .android, true)
+        await wait("the suggestion with Android") { setup.ready }
+        check("Android asks for a larger target", setup.reply?.suggestion.setup.minTouchTarget ?? 0, is: 48)
+        await checkSoon("and the sheet says so", says("48 points"))
+        setup.design(for: .android, false)
+        await wait("the suggestion without Android") { setup.ready }
         setup.design(for: .macos, true)
         await wait("the suggestion with a Mac") { setup.ready }
         setup.first = .macos

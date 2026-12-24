@@ -47,13 +47,14 @@ struct SetupReply: Decodable, Sendable {
 }
 
 enum Platform: String, Codable, Sendable, CaseIterable, Identifiable {
-    case ios, ipados, macos, web
+    case ios, ipados, android, macos, web
     var id: String { rawValue }
 
     var label: String {
         switch self {
         case .ios: "iOS"
         case .ipados: "iPadOS"
+        case .android: "Android"
         case .macos: "macOS"
         case .web: "Web"
         }

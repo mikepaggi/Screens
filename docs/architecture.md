@@ -131,7 +131,8 @@ turns it off.
   validates it, and then moves it in. It refuses if the folder has a manifest or
   any of a project's own folders, and leaves nothing behind when it fails.
 - **Starter screens** need the starter tokens, so imported tokens start with a
-  blank screen. For a wide first platform, the starter's widest layout that fits
+  blank screen. Their controls are made taller where the platform's touch target
+  asks for it. For a wide first platform, the starter's widest layout that fits
   becomes the base design.
 
 ### screens-render
@@ -245,7 +246,9 @@ an agent or the CLI, it goes in Rust and the app calls it.
   listed in the spec.
 - **A new platform in project setup:** a `Platform` variant with its `Profile`
   in `setup.rs` (screen size, touch target, breakpoints), and an entry in `APPS`
-  in `setup/detect.rs` that recognizes one of its files.
+  in `setup/detect.rs` that recognizes one of its files. If its projects can be
+  part of another app, `whole_apps` there counts them as one. The CLI, the MCP
+  server and the Mac app's `Platform` each list the names.
 - **A new platform shell:** link `screens-ffi` and drive it with JSON commands,
   as the Mac app does. A renderer for that platform's GPU API goes in
   `screens-render` behind a feature.

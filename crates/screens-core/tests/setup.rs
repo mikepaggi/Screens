@@ -446,13 +446,250 @@ fn swift_packages() {
     assert_eq!(page["layout"]["align"], "center");
 }
 
+/// What a scan of these files finds: each app's file, what it is made with, its
+/// platforms, and whether it is a library.
+fn apps(files: &[(&str, &str)]) -> Vec<(String, String, Vec<Platform>, bool)> {
+    let (_dir, root) = repo(files);
+    let found = scan(&root).unwrap();
+    assert!(found.skipped.is_empty(), "{:?}", found.skipped);
+    let row = |a: FoundApp| (a.file, a.made_with, a.platforms, a.library);
+    found.apps.into_iter().map(row).collect()
+}
+
+const LAUNCHER: &str = r#"<manifest><application><activity><intent-filter>
+    <category android:name="android.intent.category.LAUNCHER" />
+</intent-filter></activity></application></manifest>"#;
+
 #[test]
-fn a_react_native_app_is_not_a_web_app() {
-    let (_dir, root) = repo(&[(
-        "package.json",
-        r#"{ "dependencies": { "react": "19", "react-native": "0.83" } }"#,
-    )]);
-    assert!(scan(&root).unwrap().apps.is_empty());
+fn android_build_files() {
+    let library = |file: &str, text: &str| {
+        let found = apps(&[(file, text)]);
+        found.first().map(|(_, made_with, platforms, library)| {
+            assert_eq!(made_with, "Android project");
+            assert_eq!(platforms, &[Platform::Android]);
+            *library
+        })
+    };
+    for app in [
+        "plugins {\n  id(\"com.android.application\")\n}",
+        "plugins { id 'com.android.application' version '9.0' }",
+        "plugins {\n  alias(libs.plugins.android.application)\n}",
+        "plugins {\n  alias(libs.plugins.androidApplication)\n}",
+        "plugins {\n  alias(libs.plugins.shop.android.application.compose)\n}",
+        "apply plugin: 'com.android.application'",
+        "apply(plugin = \"com.android.application\")",
+    ] {
+        assert_eq!(library("app/build.gradle.kts", app), Some(false), "{app}");
+        assert_eq!(library("build.gradle", app), Some(false), "{app}");
+    }
+    let kit = "plugins { alias(libs.plugins.android.library) }";
+    assert_eq!(library("kit/build.gradle.kts", kit), Some(true));
+    for other in [
+        "plugins { id(\"com.android.application\") version \"9.0\" apply false }",
+        "plugins { alias(libs.plugins.android.application) apply false }",
+        "plugins {\n  // id(\"com.android.application\")\n  id(\"java\")\n}",
+        "/* apply plugin: 'com.android.application' */",
+        "gradlePlugin { plugins { register(\"x\") {\n id = \"shop.android.application\"\n } } }",
+        "plugins { id(\"org.jetbrains.kotlin.jvm\") }",
+    ] {
+        assert_eq!(library("build.gradle.kts", other), None, "{other}");
+    }
+}
+
+#[test]
+fn an_android_repo() {
+    let (_dir, root) = repo(&[
+        (
+            "build.gradle.kts",
+            "plugins { alias(libs.plugins.android.application) apply false }",
+        ),
+        (
+            "app/build.gradle.kts",
+            "plugins { alias(libs.plugins.android.application) }",
+        ),
+        ("app/src/main/AndroidManifest.xml", LAUNCHER),
+        ("app/src/debug/AndroidManifest.xml", LAUNCHER),
+        (
+            "core/ui/build.gradle.kts",
+            "plugins { alias(libs.plugins.android.library) }",
+        ),
+        ("core/ui/src/main/AndroidManifest.xml", "<manifest />"),
+    ]);
+    let found = scan(&root).unwrap();
+    let files: Vec<_> = found.apps.iter().map(|a| &*a.file).collect();
+    assert_eq!(files, ["app/build.gradle.kts"], "one app, not its modules");
+
+    let s = suggested(&found);
+    assert_eq!(s.setup.name, "shop-repo", "not `app`");
+    assert_eq!(s.setup.platforms, [Platform::Android]);
+    assert_eq!(s.setup.min_touch_target, 48.0);
+    assert_eq!(s.setup.breakpoints, [bp("md", 600.0), bp("lg", 840.0)]);
+    let project = created(&s.setup);
+    let home = &project.screens["home"].doc;
+    assert_eq!((home.width, home.height), (412.0, 915.0));
+}
+
+#[test]
+fn an_android_manifest_without_a_known_build_file() {
+    let android = |file: &str| {
+        (
+            file.to_owned(),
+            "Android project".to_owned(),
+            vec![Platform::Android],
+            false,
+        )
+    };
+    assert_eq!(
+        apps(&[
+            ("app/src/debug/AndroidManifest.xml", LAUNCHER),
+            ("app/src/main/AndroidManifest.xml", LAUNCHER),
+            ("old/AndroidManifest.xml", LAUNCHER),
+            ("kit/src/main/AndroidManifest.xml", "<manifest />"),
+            ("off/AndroidManifest.xml", &format!("<!-- {LAUNCHER} -->")),
+        ]),
+        [
+            android("old/AndroidManifest.xml"),
+            android("app/src/debug/AndroidManifest.xml"),
+        ]
+    );
+}
+
+const GRADLE_APP: &str = "apply plugin: \"com.android.application\"";
+
+#[test]
+fn react_native_apps() {
+    use Platform::*;
+    let one = |package: &str| {
+        let mut found = apps(&[("package.json", package)]);
+        assert_eq!(found.len(), 1, "{package}");
+        let (_, made_with, platforms, library) = found.remove(0);
+        (made_with, platforms, library)
+    };
+    let native = |name: &str| (name.to_owned(), vec![Ios, Android], false);
+    assert_eq!(
+        one(r#"{ "dependencies": { "react": "19", "react-native": "0.83" } }"#),
+        native("React Native")
+    );
+    assert_eq!(
+        one(r#"{ "dependencies": { "expo": "55", "react-native": "0.83" } }"#),
+        native("Expo")
+    );
+    assert_eq!(
+        one(
+            r#"{ "dependencies": { "react-native": "0.83" }, "devDependencies": { "react-dom": "19" } }"#
+        ),
+        native("React Native"),
+        "react-dom for tests is not a web app"
+    );
+    assert_eq!(
+        one(
+            r#"{ "dependencies": { "expo": "55", "react-dom": "19", "react-native": "0.83", "react-native-web": "0.21" } }"#
+        ),
+        ("Expo".into(), vec![Ios, Android, Web], false)
+    );
+    assert_eq!(
+        one(
+            r#"{ "peerDependencies": { "react-native": "*" }, "devDependencies": { "react-native": "0.83" } }"#
+        ),
+        ("React Native".into(), vec![Ios, Android], true)
+    );
+    // Shares code with a native app, and is still for the web.
+    assert_eq!(
+        one(
+            r#"{ "dependencies": { "next": "16", "react-native": "0.83", "react-native-web": "0.21" } }"#
+        ),
+        ("Next.js".into(), vec![Web], false)
+    );
+}
+
+#[test]
+fn a_react_native_app_and_its_native_projects_are_one_app() {
+    let react_native = r#"{ "name": "shop", "dependencies": { "react-native": "0.83" } }"#;
+    let ipad = pbxproj("SDKROOT = iphoneos;\nTARGETED_DEVICE_FAMILY = \"1,2\";");
+    let (_dir, root) = repo(&[
+        ("apps/shop/package.json", react_native),
+        ("apps/shop/ios/Shop.xcodeproj/project.pbxproj", &ipad),
+        ("apps/shop/android/app/build.gradle", GRADLE_APP),
+        (
+            "apps/shop/android/app/src/main/AndroidManifest.xml",
+            LAUNCHER,
+        ),
+        // Next to it, so an app of its own; so is a web app in its folder.
+        ("apps/shop-ios/Till.xcodeproj/project.pbxproj", &iphone()),
+        ("apps/shop/web/package.json", NEXT),
+    ]);
+    let found = scan(&root).unwrap();
+    let files: Vec<_> = found.apps.iter().map(|a| &*a.file).collect();
+    assert_eq!(
+        files,
+        [
+            "apps/shop/package.json",
+            "apps/shop/web/package.json",
+            "apps/shop-ios/Till.xcodeproj/project.pbxproj",
+        ]
+    );
+
+    let choices = Choices {
+        apps: vec!["apps/shop/package.json".into()],
+        ..Default::default()
+    };
+    let s = suggest(&found, &root.join("shop.screens"), &choices).unwrap();
+    assert_eq!(s.setup.name, "shop");
+    assert_eq!(s.setup.platforms, [Platform::Ios, Platform::Android]);
+    assert_eq!(s.setup.screen.width, 390.0);
+    assert_eq!(s.setup.min_touch_target, 48.0);
+    created(&s.setup);
+}
+
+#[test]
+fn flutter_apps() {
+    use Platform::*;
+    let pubspec = "name: shop # the app\npublish_to: 'none'\n\ndependencies:\n  flutter:\n    sdk: flutter\n\nflutter:\n  uses-material-design: true\n";
+    let mac = pbxproj("SDKROOT = macosx;");
+    let page = "<script src=\"flutter_bootstrap.js\" async></script>";
+    let flutter = |file: &str, platforms: &[Platform], library| {
+        (
+            file.to_owned(),
+            "Flutter".to_owned(),
+            platforms.to_vec(),
+            library,
+        )
+    };
+    assert_eq!(
+        apps(&[
+            ("app/pubspec.yaml", pubspec),
+            ("app/ios/Runner.xcodeproj/project.pbxproj", &iphone()),
+            (
+                "app/android/app/build.gradle.kts",
+                "plugins { id(\"com.android.application\") }"
+            ),
+            ("packages/kit/pubspec.yaml", pubspec),
+            (
+                "tool/pubspec.yaml",
+                "name: tool\ndependencies:\n  args: ^2.0.0\ndev_dependencies:\n  flutter:\n    sdk: flutter\n"
+            ),
+        ]),
+        [
+            flutter("app/pubspec.yaml", &[Ios, Android], false),
+            // Nothing to run it on.
+            flutter("packages/kit/pubspec.yaml", &[Ios, Android], true),
+        ]
+    );
+    assert_eq!(
+        apps(&[
+            ("pubspec.yaml", pubspec),
+            ("web/index.html", page),
+            ("macos/Runner.xcodeproj/project.pbxproj", &mac),
+        ]),
+        [flutter("pubspec.yaml", &[Ios, Android, Web, Macos], false)]
+    );
+    // Any other page is not an app.
+    assert!(apps(&[("web/index.html", "<p>Hello</p>")]).is_empty());
+
+    let (_dir, root) = repo(&[("pubspec.yaml", pubspec)]);
+    let s = suggested(&scan(&root).unwrap());
+    assert_eq!(s.setup.name, "shop");
+    created(&s.setup);
 }
 
 // MARK: Scanning safely
@@ -744,6 +981,7 @@ fn every_platform_and_content_gives_a_valid_project() {
     let all = [
         Platform::Ios,
         Platform::Web,
+        Platform::Android,
         Platform::Ipados,
         Platform::Macos,
     ];
