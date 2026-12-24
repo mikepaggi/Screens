@@ -165,18 +165,81 @@ Overall: no reliable gain from TOON when reading, and a real risk when writing.
 Minified JSON may read slightly worse than indented JSON (69.0% against 71.4%),
 but those intervals overlap too, and Claude Code already gets it minified.
 
-### A small experiment to settle it
+### An experiment to settle it
 
-- **Formats:** indented JSON, minified JSON, slimmed JSON and TOON.
-- **Reading:** 30 questions with one right answer on `settings` and a bench
-  screen, such as "which layers use `{color.text.secondary}` at `md`?"
-- **Editing:** 20 requests, such as "add a row after Appearance". Apply the
-  result, then check it with `screens validate` and an exact comparison, so that
-  unrelated changes count as failures.
-- **Runs:** two Claude models and one other, five fresh runs each. That is
-  3,000 calls. Record tokens, retries and tool calls as well as accuracy.
-- **Rule:** decide first what would change our mind, for example TOON at least
-  5 points better at editing, with intervals that don't overlap.
+[`bench/agent-format/`](../../bench/agent-format/run.mjs) is ready to run
+([issue 128](https://github.com/mikepaggi/Screens/issues/128)). **Only a pilot
+has been run, so there is no accuracy result yet.** It can use the paid API, or
+a claude.ai plan through Claude Code at no extra charge.
+
+- **Formats:** indented JSON, minified JSON, slimmed JSON and TOON. Slimmed here
+  is minified with a four-sided padding as `[top, right, bottom, left]`, since a
+  stored screen already leaves out `null`s and defaults.
+- **Screens:** `settings`, and a 200-layer screen. That one is like those from
+  `screens bench`, but some cards differ. In the originals all cards are alike,
+  so there is little to ask about them, and slimmed and minified JSON are the
+  same text.
+- **Reading:** 30 questions with one right answer, half on each screen, such as
+  "which layers use `{color.text.secondary}` at `md`?"
+- **Editing:** 20 requests, half on each screen, such as "add a row after
+  Appearance". The model replaces pieces of the text with a tool, as agents
+  change files. The result goes through `screens validate` and is then compared
+  with the one right result, so an unrelated change counts as a failure. An edit
+  that can't be applied, parsed or validated goes back with the error, for three
+  attempts in all.
+- **Runs:** five fresh runs each, 1,000 calls for each model before retries. The
+  issue asks for two Claude models and one other. The script runs Claude models;
+  the other still has to be chosen and connected.
+- **Recorded:** right or wrong, right first time, attempts, tool calls, and
+  tokens in and out. Refused, expired and failed calls are counted apart.
+- **Intervals:** 95%, by resampling tasks and not calls, because five runs of one
+  task are alike. Formats are compared on the same tasks.
+
+**Rule, proposed before any result.** The baseline is minified JSON, which is
+what Claude Code sees. All models count together, and a difference counts only
+if its interval leaves out zero:
+
+| If | Then |
+| --- | --- |
+| TOON is at least 5 points better at editing, and not worse at reading | Look at TOON for replies again |
+| Indented JSON is at least 5 points better at either | Reconsider minifying replies |
+| Slimmed JSON is at least 5 points worse at either | Don't shorten paddings |
+| Anything else | The decision stands |
+
+With 20 edits, a real difference of a few points can stay hidden. "Anything
+else" then means "no large difference found", not "no difference".
+
+```sh
+npm install --prefix /tmp/agent-format @toon-format/toon@4.4.0 \
+  gpt-tokenizer@4.1.2 @anthropic-ai/sdk@1.25.0
+cargo build --release -p screens-cli
+MODULES=/tmp/agent-format node --test bench/agent-format/test.mjs     # free
+node bench/agent-format/run.mjs plan --modules /tmp/agent-format      # free
+node bench/agent-format/run.mjs run --modules /tmp/agent-format \
+  --out /tmp/agent-format-results --budget 100                        # paid
+node bench/agent-format/run.mjs run --modules /tmp/agent-format \
+  --out /tmp/agent-format-plan --plan --model claude-haiku-5-5        # uses your plan
+```
+
+`plan` prints what a run would cost. `run` uses message batches, at half the
+usual price, and doesn't send a batch that could take the total past the budget.
+It saves every reply, so it can stop and go on, and print the report again
+without paying twice.
+
+With `--plan`, the calls go through `claude -p`, and only if it is signed in with
+a claude.ai plan. They count toward the plan's limits. If usage credits are on,
+calls past the limit may be charged. Claude Code adds a little text of its own
+to each call, asks for edits as structured output instead of a tool call, and
+gets a retry as text. All formats are treated alike, but don't mix these results
+with those from the API. A stopped run goes on where it was.
+
+**Pilot, 2026-12-24.** Claude Haiku 5.5 did one question on the large screen and
+one edit on `settings`, once in each format: 9 calls with one retry. All eight
+came out right. Only TOON needed a second try: the model added layers to a list
+without raising the count in its header, so the file could not be read. That is
+one edit, too little to conclude anything. The calls would have cost about $0.02
+at list prices. By that measure, one full run of 200 calls takes about $0.50 of
+Haiku, $9 of Sonnet 5.6 or $18 of Opus 5.6.
 
 ## Trade-offs
 
