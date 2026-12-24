@@ -440,10 +440,7 @@ struct SectionLabel: View {
             .foregroundStyle(.secondary)
             NeutralLabel(title: section.name, symbol: "rectangle.3.group")
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityAddTraits(.isStaticText)
-        .accessibilityLabel(section.name)
-        .accessibilityValue("Section, \(count), \(isOpen ? "expanded" : "collapsed")")
+        .spokenRow(section.name, "section", count, isOpen ? "expanded" : "collapsed")
         .accessibilityActions { Button(isOpen ? "Collapse" : "Expand", action: toggle) }
     }
 }
@@ -456,10 +453,7 @@ struct NoteLabel: View {
         NeutralLabel(title: note.text, symbol: "note.text")
             .lineLimit(3)
             .help(note.text)
-            .accessibilityElement(children: .ignore)
-            .accessibilityAddTraits(.isStaticText)
-            .accessibilityLabel(note.text)
-            .accessibilityValue("Note")
+            .spokenRow(note.text, "note")
             .accessibilityHint("In \(section)")
     }
 }

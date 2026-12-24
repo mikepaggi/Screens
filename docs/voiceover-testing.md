@@ -130,19 +130,19 @@ same pull request.
 
 | | Do | Listen for |
 | --- | --- | --- |
-| 1 | Click "Main flow" in the sidebar | "Main flow", "Section, 3 screens, expanded" |
-| 2 | Down Arrow | "Three steps at most", "Note" |
+| 1 | Click "Main flow" in the sidebar | "Main flow, section, 3 screens, expanded" |
+| 2 | Down Arrow | "Three steps at most, note" |
 | 3 | Down Arrow | "Home" |
-| 4 | Down Arrow | "People skip this one", "Note" |
-| 5 | Down Arrow | "Home B", "Exploration of Home", and "Checks: 3 warnings". Is either one cut off? |
+| 4 | Down Arrow | "People skip this one, note" |
+| 5 | Down Arrow | "Home B, exploration of Home", and "Checks: 3 warnings". Is either one cut off? |
 | 6 | Up Arrow four times, to Main flow, then Left Arrow | The section says it is "collapsed" |
 | 7 | Right Arrow | It says it is "expanded" |
 | 8 | Down Arrow twice, to Home, then Control-Command-Down Arrow | "Home, moved to position 2 of 3 in Main flow" |
 | 9 | Command-Z | "Undone" |
 | 10 | VO-M, then View > Show All Screens | "Showing all screens" |
 | 11 | Tab until you hear "Canvas, all screens". Go in with VO-Shift-Down Arrow, then VO-Right Arrow through all of it | In this order: "Main flow, section, 3 screens"; "Home"; "Home B, exploration of Home"; "What's new"; "Settings"; "Later, section, 0 screens". One of the screens also says "picked" |
-| 12 | Go out with VO-Shift-Up Arrow, then Right Arrow | "Picked Home B, exploration of Home", **once**, then "Checks: 3 warnings". Is either one cut off? |
-| 13 | Left Arrow | "Picked Home", **once**, then "Checks: All checks pass" |
+| 12 | Go out with VO-Shift-Up Arrow, then Right Arrow | "Picked Home B, exploration of Home. Checks: 3 warnings", **once** and in full |
+| 13 | Left Arrow | "Picked Home. Checks: All checks pass", **once** and in full |
 | 14 | Return | "Showing Home" |
 
 ### Languages
@@ -156,10 +156,10 @@ them, steps 3 and 6 can't be judged, so mark them "no voice".
 | | Do | Listen for |
 | --- | --- | --- |
 | 1 | Tab to "Canvas, Home". Go in with VO-Shift-Down Arrow, then VO-Right Arrow | "Welcome back", then "Sign in to pick up where you left off.", in an English voice |
-| 2 | VO-M, then open View > Language and choose German | "Showing German, not saved in the design", then "Checks: 1 warning". Is either one cut off? |
+| 2 | VO-M, then open View > Language and choose German | "Showing German, not saved in the design. Checks: 1 warning", in full |
 | 3 | On the canvas again, read the first two texts | "Willkommen zurück" in a **German** voice, then "Sign in to pick up…" in an **English** one |
 | 4 | Stay on "Willkommen zurück" and wait | That "Willkommen" is split across lines |
-| 5 | View > Language > Arabic | "Showing Arabic, right to left, not saved in the design", then "Checks: All checks pass" |
+| 5 | View > Language > Arabic | "Showing Arabic, right to left, not saved in the design. Checks: All checks pass", in full |
 | 6 | Read the first two texts | "مرحبا" in an **Arabic** voice, then the English in an **English** one |
 | 7 | View > Language > English (Source). On the canvas, go to "Welcome back" and press VO-Space | "Selected Welcome back, heading, in Content" |
 | 8 | Click the Text field in the inspector, on the right, then press Tab | "String of Text" |
@@ -173,7 +173,7 @@ them, steps 3 and 6 can't be judged, so mark them "no voice".
 | --- | --- | --- |
 | 1 | VO-M, then View > Show Changes. Tab to "Pull" and press Space | "Pulling…", then "3 conflicts to resolve". Is either one cut off? |
 | 2 | Wait for the sheet to open | "Conflicts", the name of the list you are now in |
-| 3 | Up Arrow until it stops, at the first conflict | "Title from mine", "Not chosen yet. Text: yours Title from mine, theirs Title from theirs" |
+| 3 | Up Arrow until it stops, at the first conflict | "Title from mine, Not chosen yet. Text: yours Title from mine, theirs Title from theirs" |
 | 4 | Left Arrow | "Keeping yours for Title from mine. 1 of 3 chosen" |
 | 5 | Down Arrow, then Right Arrow, then Up Arrow | The first conflict again, now with "Keeping yours" |
 | 6 | Tab through the sheet until you are back in the list | A name for every stop, among them "Zoom In", "Choose All", "Cancel" and "Breakpoint" |

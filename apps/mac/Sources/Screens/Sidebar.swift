@@ -214,11 +214,7 @@ struct Sidebar: View {
             if model.reply != nil {
                 NeutralLabel(title: "All", symbol: "square.grid.2x2")
                     .tag(SidebarItem.allScreens)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityAddTraits(.isStaticText)
-                    .accessibilityLabel("All")
-                    // Without a value, the label is given as one, unlike in other rows.
-                    .accessibilityValue("")
+                    .spokenRow("All")
                     .accessibilityHint("Every screen on one canvas")
             }
             let list = model.project?.screenList(closed: closedSections) ?? []
@@ -298,10 +294,7 @@ struct Sidebar: View {
             OutsideBadge(state: outside.state(ofScreen: screen.id))
         }
         .tag(SidebarItem.screen(screen.id))
-        .accessibilityElement(children: .ignore)
-        .accessibilityAddTraits(.isStaticText)
-        .accessibilityLabel(screen.name)
-        .accessibilityValue([of, changed].compactMap { $0 }.joined(separator: ", "))
+        .spokenRow(screen.name, of?.lowercasedFirst, changed)
         .accessibilityHint("\(Int(screen.width)) by \(Int(screen.height)) points\(section)")
         .contextMenu {
             Button("Explore a Copy") { model.exploreCopy(of: screen.id) }
@@ -423,12 +416,7 @@ private struct LayerRow: View {
         .padding(.leading, CGFloat(path.count) * IndentGuides.step)
         // Reaches past the row's own margins, so the lines of rows join up.
         .background(alignment: .leading) { IndentGuides(path: path, selected: around).padding(.vertical, -6) }
-        .accessibilityElement(children: .ignore)
-        // Without a role of its own, VoiceOver can't say what the row is.
-        .accessibilityAddTraits(.isStaticText)
-        .accessibilityLabel(node.displayName)
-        .accessibilityValue(["Level \(path.count + 1)", isGroup ? (isOpen ? "expanded" : "collapsed") : nil, OutsideBadge.spoken(changed)]
-            .compactMap { $0 }.joined(separator: ", "))
+        .spokenRow(node.displayName, "level \(path.count + 1)", isGroup ? (isOpen ? "expanded" : "collapsed") : nil, OutsideBadge.spoken(changed))
         // A hint, so it comes last and people can turn it off.
         .accessibilityHint(inside.map { "In \($0)" } ?? "")
         .accessibilityActions {

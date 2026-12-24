@@ -48,12 +48,12 @@ extension UITests {
         checkBasics(view)
         check("reading order", view.reading.map(\.line), are: [
             "Group Button component", "Heading Button, used in 4 screens, 1 component, 1 template", "Button Back to Home",
-            "Outline Uses of Button", "StaticText Button itself = components/button.json",
+            "Outline Uses of Button", "StaticText Button itself, components/button.json",
             "Heading Home", "StaticText sign-in, in Home", "StaticText create-account, in Home",
-            "Heading Offers", "StaticText Offer, in Offers = Inside Card", "StaticText Wide, in Offers = Hidden at base design",
+            "Heading Offers", "StaticText Offer, in Offers, Inside Card", "StaticText Wide, in Offers, Hidden at base design",
             "Heading Settings", "StaticText sign-out, in Settings",
             "Heading What's new", "StaticText open-library, in What's new",
-            "Heading Card component", "StaticText Action, in Card component = Hidden at kind: plain",
+            "Heading Card component", "StaticText Action, in Card component, Hidden at kind: plain",
             "Heading Form template", "StaticText primary, in Form template", "StaticText secondary, in Form template",
             "Heading Button, Default and 1 variant", "Image Picture of Button = Default, variant: secondary",
         ])

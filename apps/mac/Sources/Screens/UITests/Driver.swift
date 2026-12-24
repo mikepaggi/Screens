@@ -132,11 +132,13 @@ final class UITests {
     /// messages, in this order, each once and no others. It can't tell whether
     /// VoiceOver said them in full.
     func checkSaid(_ name: String, _ wanted: [String], after action: () async -> Void) async {
+        // One from before isn't about this.
+        await settle { !Announcer.isWaiting }
         said = []
         await action()
         await settle { said.count >= wanted.count }
         // Time for one too many.
-        await pause(300)
+        await pause(400)
         check("says: \(name)", said, are: wanted)
     }
 
@@ -300,6 +302,11 @@ final class UITests {
         check("every control has a name", unnamed.isEmpty, unnamed.map { "\($0.line) in \($0.parent?.line ?? "?")" }.joined(separator: "\n"))
         let unknown = all.filter { $0.role == "Unknown" }
         check("every element says what it is", unknown.isEmpty, unknown.map(\.line).joined(separator: "\n"))
+        // VoiceOver reads only the value of a text that has both. That is fine
+        // where the name is a text beside it, as in a form, or is in the value.
+        let shown = Set(all.filter { $0.role == "StaticText" && $0.name.isEmpty }.map(\.state))
+        let nameless = all.filter { $0.role == "StaticText" && !$0.name.isEmpty && !$0.state.isEmpty && !$0.state.contains($0.name) && !shown.contains($0.name) }
+        check("VoiceOver reads the name of every text", nameless.isEmpty, nameless.map(\.line).joined(separator: "\n"))
         let edges = sheet.frame.insetBy(dx: -1, dy: -1)
         let cut = sheet.unscrolled.filter { !$0.frame.isEmpty && !edges.contains($0.frame) }
         check("nothing is cut off", cut.isEmpty, cut.map { "\($0.line) at \($0.frame), outside \(sheet.frame)" }.joined(separator: "\n"))

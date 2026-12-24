@@ -33,11 +33,11 @@ extension UITests {
         let rows = window.first("Outline", "Sidebar")?.all.filter { ["Heading", "StaticText", "Unknown"].contains($0.role) } ?? []
         check("sidebar rows say what they are", rows.map(\.line), are: [
             "Heading Screens", "StaticText All", "StaticText Home", "StaticText Preferences", "StaticText What's new",
-            "Heading Layers", "StaticText Page = Level 1, expanded", "StaticText Intro = Level 2, expanded",
-            "StaticText Logo mark = Level 3", "StaticText Content = Level 3, expanded", "StaticText “Hello again” = Level 4",
-            "StaticText “Sign in to pick up where” = Level 4", "StaticText What's new = Level 4, expanded",
-            "StaticText “Shared libraries” = Level 5", "StaticText “Your team's design syste” = Level 5",
-            "StaticText Actions = Level 2, expanded", "StaticText sign-in = Level 3", "StaticText create-account = Level 3",
+            "Heading Layers", "StaticText Page, level 1, expanded", "StaticText Intro, level 2, expanded",
+            "StaticText Logo mark, level 3", "StaticText Content, level 3, expanded", "StaticText “Hello again”, level 4",
+            "StaticText “Sign in to pick up where”, level 4", "StaticText What's new, level 4, expanded",
+            "StaticText “Shared libraries”, level 5", "StaticText “Your team's design syste”, level 5",
+            "StaticText Actions, level 2, expanded", "StaticText sign-in, level 3", "StaticText create-account, level 3",
         ])
         for place in places {
             await place.show()

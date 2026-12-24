@@ -42,10 +42,10 @@ extension UITests {
         await checkSaid("that every screen is shown", ["Showing all screens"]) { model.showAllScreens = true }
         guard let canvas else { return check("the canvas", false) }
         mainWindow?.makeFirstResponder(canvas)
-        await checkSaid("which screen → picked, once", ["Picked Home B, exploration of Home", "Checks: 3 warnings"]) { await press(.right) }
-        await checkSaid("which screen ← picked, once", ["Picked Home", "Checks: All checks pass"]) { await press(.left) }
-        await checkSaid("which screen Tab picked, once", ["Picked Home B, exploration of Home", "Checks: 3 warnings"]) { await press(.tab) }
-        await checkSaid("which screen Shift-Tab picked, once", ["Picked Home", "Checks: All checks pass"]) { await press(.tab, .shift) }
+        await checkSaid("which screen → picked, once", ["Picked Home B, exploration of Home. Checks: 3 warnings"]) { await press(.right) }
+        await checkSaid("which screen ← picked, once", ["Picked Home. Checks: All checks pass"]) { await press(.left) }
+        await checkSaid("which screen Tab picked, once", ["Picked Home B, exploration of Home. Checks: 3 warnings"]) { await press(.tab) }
+        await checkSaid("which screen Shift-Tab picked, once", ["Picked Home. Checks: All checks pass"]) { await press(.tab, .shift) }
         await checkSaid("which screen opened", ["Showing Home"]) { await press(.enter) }
     }
 
@@ -183,9 +183,9 @@ extension UITests {
         save(window.outline(), as: "sections.txt")
         checkBasics(window)
         let open = [
-            "Heading Screens", "StaticText All", "StaticText Main flow = Section, 3 screens, expanded", "StaticText Three steps at most = Note",
-            "StaticText Home", "StaticText People skip this one = Note", "StaticText Home B = Exploration of Home",
-            "StaticText What's new", "StaticText Settings", "StaticText Later = Section, 0 screens, expanded",
+            "Heading Screens", "StaticText All", "StaticText Main flow, section, 3 screens, expanded", "StaticText Three steps at most, note",
+            "StaticText Home", "StaticText People skip this one, note", "StaticText Home B, exploration of Home",
+            "StaticText What's new", "StaticText Settings", "StaticText Later, section, 0 screens, expanded",
         ]
         check("sections stand in the order, with their screens and notes", rows, are: open)
         await screenshots("sections")
@@ -198,7 +198,7 @@ extension UITests {
         TextSize.shared.step = .standard
         await pause(500)
 
-        func size() -> CGSize? { sidebar?.first("StaticText", "Three steps at most")?.frame.size }
+        func size() -> CGSize? { sidebar?.first("StaticText", "Three steps at most, note")?.frame.size }
         let before = size()
         model.pick(.note(section: "flow", id: "goal"))
         await pause(300)
@@ -209,7 +209,7 @@ extension UITests {
         await pause(300)
         await press(.left)
         await pause(300)
-        await checkSoon("Left Arrow closes a section", rows.prefix(4).map { $0 }, are: ["Heading Screens", "StaticText All", "StaticText Main flow = Section, 3 screens, collapsed", "StaticText Settings"])
+        await checkSoon("Left Arrow closes a section", rows.prefix(4).map { $0 }, are: ["Heading Screens", "StaticText All", "StaticText Main flow, section, 3 screens, collapsed", "StaticText Settings"])
         await press(.right)
         await pause(300)
         await checkSoon("Right Arrow opens it", rows, are: open)
@@ -255,7 +255,7 @@ extension UITests {
         await undo()
         model.moveOutOfSection("home-b")
         await pause(300)
-        check("an exploration in no section is in its own group", Array(rows.suffix(2)), are: ["Heading Exploration", "StaticText Home B = Exploration of Home"])
+        check("an exploration in no section is in its own group", Array(rows.suffix(2)), are: ["Heading Exploration", "StaticText Home B, exploration of Home"])
         await undo()
         check("nothing went wrong on the way", model.errorMessage, is: nil)
     }

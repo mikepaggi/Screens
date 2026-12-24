@@ -33,12 +33,12 @@ extension UITests {
             "Image Home, yours = Outlined: Title from theirs, not chosen yet; Subtitle from theirs, not chosen yet",
             "Image Home, theirs = Outlined: Title from theirs, not chosen yet; Subtitle from theirs, not chosen yet",
             "Outline Conflicts", "Heading Home",
-            "StaticText Title from mine = Not chosen yet. Text: yours Title from mine, theirs Title from theirs",
+            "StaticText Title from mine, Not chosen yet. Text: yours Title from mine, theirs Title from theirs",
             "RadioGroup Version of Title from mine to keep", "RadioButton Yours = 0", "RadioButton Theirs = 0",
-            "StaticText Subtitle from mine = Not chosen yet. Text: yours Subtitle from mine, theirs Subtitle from theirs",
+            "StaticText Subtitle from mine, Not chosen yet. Text: yours Subtitle from mine, theirs Subtitle from theirs",
             "RadioGroup Version of Subtitle from mine to keep", "RadioButton Yours = 0", "RadioButton Theirs = 0",
             "Heading Settings from mine",
-            "StaticText Settings from mine itself = Not chosen yet. Name: yours Settings from mine, theirs Settings from theirs",
+            "StaticText Settings from mine itself, Not chosen yet. Name: yours Settings from mine, theirs Settings from theirs",
             "RadioGroup Version of Settings from mine itself to keep", "RadioButton Yours = 0", "RadioButton Theirs = 0",
             "StaticText = In the list, Left Arrow keeps yours and Right Arrow keeps theirs", "MenuButton Choose All",
         ])
@@ -93,8 +93,10 @@ extension UITests {
         await press(.enter, .command)
         await pause(300)
         check("⌘↩ waits until everything is chosen", [self.sheet != nil, commit == before], is: [true, true])
-        await press(.down)
-        await press(.left)
+        await checkSaid("what ← keeps for the last", ["Keeping yours for Settings from mine. 3 of 3 chosen"]) {
+            await press(.down)
+            await press(.left)
+        }
         await checkSoon("Merge is ready once everything is chosen", self.sheet?.first("Button", "Merge")?.enabled == true)
         await checkSaid("what was pulled", ["Pulled 1 commit from origin/main"]) {
             await press(.enter, .command)
