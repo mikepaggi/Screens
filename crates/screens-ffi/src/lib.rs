@@ -1368,6 +1368,52 @@ mod tests {
     }
 
     #[test]
+    fn adding_a_platform_is_one_undo_step() {
+        use serde_json::json;
+        let dir = starter_copy();
+        let h = open(dir.path());
+        let manifest = dir.path().join("screens.json");
+        let tokens = |h| call(h, json!({ "cmd": "breakpoints" }))["breakpoints"].clone();
+        let (before, breakpoints) = (std::fs::read(&manifest).unwrap(), tokens(h));
+
+        let plan = call(h, json!({ "cmd": "plan_platform", "platform": "android" }));
+        assert_eq!(plan["ok"], true, "{plan}");
+        assert_eq!(
+            std::fs::read(&manifest).unwrap(),
+            before,
+            "looking writes nothing"
+        );
+        assert!(!plan["problems"].as_array().unwrap().is_empty(), "{plan}");
+
+        let none = call(
+            h,
+            json!({ "cmd": "add_platform", "platform": "android", "changes": [] }),
+        );
+        assert_eq!(none["applied"], false, "{none}");
+        assert_eq!(call(h, json!({ "cmd": "undo" }))["ok"], false);
+
+        let added = call(h, json!({ "cmd": "add_platform", "platform": "android" }));
+        assert_eq!(added["applied"], true, "{added}");
+        assert_eq!(added["changes"], plan["changes"]);
+        assert_ne!(std::fs::read(&manifest).unwrap(), before);
+        let again = call(h, json!({ "cmd": "plan_platform", "platform": "android" }));
+        assert_eq!(again["changes"], json!([]), "{again}");
+
+        assert_eq!(call(h, json!({ "cmd": "undo" }))["ok"], true);
+        assert_eq!(std::fs::read(&manifest).unwrap(), before);
+        assert_eq!(tokens(h), breakpoints);
+
+        for bad in [
+            json!({ "cmd": "add_platform" }),
+            json!({ "cmd": "add_platform", "platform": "watch" }),
+            json!({ "cmd": "add_platform", "platform": "android", "changes": ["gone"] }),
+        ] {
+            assert_eq!(call(h, bad.clone())["ok"], false, "{bad}");
+        }
+        unsafe { screens_close(h) };
+    }
+
+    #[test]
     fn reorder_screen_is_one_undo_step() {
         let dir = starter_copy();
         let h = open(dir.path());

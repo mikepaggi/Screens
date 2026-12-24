@@ -263,6 +263,8 @@ final class DocumentModel: ObservableObject {
     @Published var newProject: NewProject?
     /// Whether there is no project to show, nor one on its way.
     @Published var welcoming = false
+    /// The platform being added in the Add Platform sheet.
+    @Published var addingPlatform: AddPlatform?
     /// Shows the New Screen sheet.
     @Published var creatingScreen = false
     /// The layer the Create Component sheet is for.

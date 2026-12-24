@@ -299,9 +299,11 @@ Gemini CLI:
 | `screens_remove_section` | `section` | Delete a section and its notes. Its screens stay. |
 | `screens_add_breakpoint` | `screen`, `name`, `width`?, `height`?, `force`? | Add one of the design system's breakpoints to a screen, or change its frame size. |
 | `screens_remove_breakpoint` | `screen`, `name`, `force`? | Remove a breakpoint and its overrides from a screen. |
+| `screens_suggest_platform` | `platform`, `changes`? | What the design system needs for another platform: `changes` (breakpoints to add, a larger smallest touch target), `notes` on what stays, and the new `problems` by screen. Writes nothing. See [`add-platform`](cli.md#add-platform-platform---check---only-change). |
+| `screens_add_platform` | the same | Make those changes, or only the `changes` named by `id`. Changes no screen. |
 
-Parameters marked `?` are optional. The read tools (`screens_suggest_setup`, those
-from `screens_project` to `screens_render`, and `screens_export_svg`) are
+Parameters marked `?` are optional. The read tools (`screens_suggest_setup`,
+`screens_suggest_platform`, those from `screens_project` to `screens_render`, and `screens_export_svg`) are
 marked `readOnlyHint`; `screens_remove_node`, `screens_remove_breakpoint`,
 `screens_remove_section` and `screens_promote` are marked `destructiveHint`. The full input schemas come from `tools/list`, or
 from `tools()` in [`crates/screens-mcp/src/lib.rs`](../crates/screens-mcp/src/lib.rs).

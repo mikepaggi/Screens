@@ -663,6 +663,35 @@ fn breakpoint_tools() {
 }
 
 #[test]
+fn a_platform_is_shown_and_then_added() {
+    let (_tmp, dir) = starter();
+    let mut s = Server::open(&dir).unwrap();
+    let manifest = || std::fs::read_to_string(dir.join("screens.json")).unwrap();
+    let before = manifest();
+
+    let args = json!({ "platform": "android" });
+    let r = call(&mut s, "screens_suggest_platform", args);
+    assert_eq!(r["isError"], false, "{r}");
+    let plan = &r["structuredContent"];
+    let target = json!({ "id": "minTouchTarget", "from": 44.0, "to": 48.0, "included": true,
+        "message": "Raise the smallest touch target from 44 to 48 points" });
+    assert!(
+        plan["changes"].as_array().unwrap().contains(&target),
+        "{plan}"
+    );
+    assert!(plan["problems"][0]["name"].is_string(), "{plan}");
+    assert_eq!(manifest(), before);
+
+    let args = json!({ "platform": "android", "changes": ["minTouchTarget"] });
+    let r = call(&mut s, "screens_add_platform", args.clone());
+    assert_eq!(r["structuredContent"]["applied"], true, "{r}");
+    assert_ne!(manifest(), before);
+    // It is done, so the change isn't there any more.
+    let r = call(&mut s, "screens_add_platform", args);
+    assert_eq!(r["isError"], true, "{r}");
+}
+
+#[test]
 fn selection_reads_what_the_app_shows() {
     let (_tmp, dir) = starter();
     let state = tempfile::tempdir().unwrap();

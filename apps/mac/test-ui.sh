@@ -76,6 +76,7 @@ make_sections sections
 make_slow slow
 make_app app
 make_project files
+make_project platform
 
 cp -R "$built" "$app"
 /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $id" "$app/Contents/Info.plist"

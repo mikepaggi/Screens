@@ -235,6 +235,36 @@ listed and marked as such.
 JSON: `{"breakpoints": [{"name", "token", "minWidth", "description",
 "default", "screens"}], "diagnostics": [...]}`.
 
+### `add-platform <platform> [--check] [--only <change>]`
+
+Gives the design system what another platform needs, such as when an iPhone app
+gets a Mac or Android version: `ios`, `ipados`, `android`, `macos` or `web`, with
+the same values as [`init --from`](#init-dir---name-name---from-folder).
+
+```sh
+screens add-platform android --check
+screens add-platform android --only breakpoint.md --only breakpoint.lg
+```
+
+It adds breakpoints, as tokens, and raises `rules.minTouchTarget`. `--check`
+shows the changes, each with the name `--only` takes, and the screens with
+controls that a larger target adds warnings to, and writes nothing. When nothing
+needs to change it says so.
+
+It never lowers or removes a value you set, and changes no screen:
+
+- A breakpoint with the same name or the same width stays, and a note says what
+  the platform suggests.
+- Breakpoints no wider than the narrowest screen in `screens/` are left out,
+  since a base design is the narrowest layout.
+- A project without breakpoint tokens uses the built-in ones, which its first
+  token replaces. Those a screen or template uses are written as tokens too; a
+  note names the ones that go away.
+
+JSON: `{"platform", "label", "changes": [{"id", "message", "from", "to",
+"included"}], "notes": [...], "problems": [{"file", "name", "screen",
+"diagnostics"}]}`, and `applied` without `--check`.
+
 ### `modes`
 
 Lists the design system's token collections, such as color mode or density,

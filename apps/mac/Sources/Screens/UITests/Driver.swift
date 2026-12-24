@@ -72,7 +72,10 @@ final class UITests {
             await repositorySheet()
             await syncWarning()
         }
-        if ["", "setup"].contains(only) { await projectSetup() }
+        if ["", "setup"].contains(only) { 
+            await projectSetup()
+            await addPlatform()
+        }
         if ["", "slow"].contains(only) {
             await slowGit()
             await slowFiles()
