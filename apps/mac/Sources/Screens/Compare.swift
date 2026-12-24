@@ -487,7 +487,7 @@ struct CompareBrowser: View {
         let valid = modes.filter { name, mode in model.collections.contains { $0.name == name && $0.modes.contains(mode) } }
         if valid != modes { modes = valid }
         // A changed component or token file has no design of its own.
-        let isFile = screen(for: path) == nil && files.contains { $0.path == path && $0.kind != .screen }
+        let isFile = screen(for: path) == nil && files.contains { $0.path == self.path && $0.kind != .screen }
         guard !isFile else {
             opening = false
             comparison = nil
