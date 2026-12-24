@@ -19,7 +19,7 @@ use screens_core::path::{BooleanOp, PathData, PathEdit, Point, Subpath};
 use screens_core::project::{DESIGN_DIRS, Loaded, Project};
 use screens_core::resolve::{ResolvedNode, ResolvedScreen, resolve_screen_locale};
 use screens_core::review::{Committed, Review, Which};
-use screens_core::setup::{self, Choices, SetupError};
+use screens_core::setup::{self, Choices, Platform, SetupError};
 use screens_core::svg;
 use screens_core::usages::{At, component_usages, preview_component, preview_use};
 use screens_core::validate::{
@@ -2359,6 +2359,30 @@ impl Session {
                 self.project.save_manifest().map_err(|e| e.to_string())?;
                 self.synced(&manifest);
                 Ok(json!({}))
+            }
+            // What the design system needs for another `platform`: with
+            // `changes`, a list of ids, only those. `add_platform` makes the
+            // changes, as one undo step.
+            "plan_platform" | "add_platform" => {
+                let platform: Platform = serde_json::from_value(req["platform"].clone())
+                    .map_err(|e| format!("`platform`: {e}"))?;
+                let only: Option<Vec<String>> = serde_json::from_value(req["changes"].clone())
+                    .map_err(|e| format!("`changes`: {e}"))?;
+                let only = only.as_deref();
+                let plan = setup::plan_platform(&self.project, platform, only, &self.fonts)
+                    .map_err(|e| e.to_string())?;
+                let mut reply = json!(plan);
+                if cmd == "add_platform" {
+                    let applied = plan.changes.iter().any(|c| c.included);
+                    if applied {
+                        let files = setup::platform_files(&self.project);
+                        self.guarded_paths(Reach::Project, files, false, |p| {
+                            setup::add_platform(p, platform, only).map_err(|e| e.to_string())
+                        })?;
+                    }
+                    reply["applied"] = json!(applied);
+                }
+                Ok(reply)
             }
             "undo" => self.step_history(true),
             "redo" => self.step_history(false),

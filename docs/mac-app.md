@@ -30,6 +30,13 @@ follows Reduce Transparency, Increase Contrast and Reduce Motion.
     <source media="(prefers-color-scheme: dark)" srcset="images/app-new-project-dark.webp">
     <img src="images/app-new-project-light.webp" alt="The New Project sheet for a folder named Shop. It found a Next.js app for the web and an Xcode project for iOS and iPadOS, each with its file and a checkbox. Below are the suggested name, the folder with a Change button, a switch that links to the app’s code, and the platforms. Create is at the bottom.">
   </picture>
+- Adding a platform: File > Add Platform gives the open project what another
+  platform needs, such as when an iPhone app gets a Mac or Android version. It
+  lists the breakpoints to add and a larger smallest touch target, each with a
+  checkbox to leave it out, and the screens with controls that would then be too
+  small. It never lowers or removes a value you set, and changes no screen. The
+  built-in breakpoints a project has without its own are replaced, except those
+  a screen uses. One Undo takes it all back.
 - Tools: Select (V), Frame (F), Pen (P), Pencil (Shift-P), Text (T) and Comment (C), as icons in the
   tool bar; point at one for its name and shortcut. Components are in Layer >
   Component Tool. Click or drag on the canvas to place a layer, or press Return

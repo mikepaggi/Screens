@@ -386,7 +386,7 @@ fn set_breakpoints(setup: &Setup, root: &Path) -> Result<(), SetupError> {
     Ok(())
 }
 
-fn dimension(px: f64) -> Json {
+pub(super) fn dimension(px: f64) -> Json {
     // Whole numbers without a decimal point, as people write them.
     let value = match px.fract() == 0.0 && px < 1e9 {
         true => json!(px as i64),

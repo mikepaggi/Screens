@@ -8,10 +8,14 @@
 //!
 //! Only `create` writes anything. The front end picks the folder to scan, and
 //! the project's too, or takes the default of [`suggest_in_default_folder`].
+//!
+//! A project that exists is never set up again. [`plan_platform`] and
+//! [`add_platform`] give it what another platform needs.
 
 mod create;
 mod detect;
 mod plan;
+mod platform;
 mod scan;
 pub mod starter;
 mod suggest;
@@ -19,6 +23,10 @@ mod suggest;
 pub use create::{Created, create, create_with, in_the_way};
 pub use detect::{FoundApp, FoundTokens, TokenKind};
 pub use plan::{Answers, Start, TokenChoice, plan};
+pub use platform::{
+    FileProblems, PlatformChange, PlatformPlan, TOUCH_TARGET, add_platform, plan_platform,
+    platform_files,
+};
 pub use scan::{Found, Limits, Skipped, projects_near, scan, scan_with};
 pub use suggest::{
     Choices, Reason, Suggestion, code_root, default_parent, folder_in, suggest,

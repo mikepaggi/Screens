@@ -122,6 +122,13 @@ platforms are returned but not saved, since the format has no field for them.
 the repository. The Mac app uses it when it found an app, unless the person
 turns it off.
 
+A project that exists is never set up again. `plan_platform(project, platform,
+only)` compares it with a platform's `Profile` and returns the breakpoints to add
+and a larger touch target, with the problems those bring, found by trying them on
+a detached copy. `add_platform` makes the changes, through `Session::guarded_paths`
+like any edit. Which platforms a project is for isn't saved, so both go by its
+breakpoints, touch target and screens. `docs/cli.md` has the rules.
+
 - **Scanning** writes nothing and runs nothing, not even `git`, whose config in
   an untrusted repo can name programs to run. The `ignore` crate reads
   `.gitignore` rules. Hidden, dependency and build folders are skipped, links are
@@ -197,6 +204,7 @@ Rust library as a static library through a system-library target
 | `Core.swift` | Wraps the C interface: opens the project, sends commands, decodes replies |
 | `DocumentModel.swift` | App state: the open screen, selection, breakpoint, tools. Opens projects in the background. Polls `reload_if_changed` every half second to show outside edits, and has changed files read in the background |
 | `NewProject.swift` | The welcome screen, and the New Project sheet: what the core found in a folder, the setup it suggests, and what the person changed |
+| `AddPlatform.swift` | The Add Platform sheet: what another platform would change in the project, and which of it to leave out |
 | `CanvasView.swift` | The canvas: a `CAMetalLayer` drawn by `screens_render_metal`, plus pointer, keyboard and VoiceOver handling |
 | `SpacingHandles.swift` | Changing the selected auto layout frame's gap and padding on the canvas: handles that snap to tokens (and rest between them when raw values are allowed), the Layer menu's Spacing items, and sliders for VoiceOver |
 | `PathEditing.swift` | Vector paths in the app: which path and points are being edited, the pen's draft, combining shapes, SVG files, and the Layer menu's Points items |

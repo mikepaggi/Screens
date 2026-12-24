@@ -1130,3 +1130,42 @@ fn init_suggests_a_project_for_an_app_and_creates_it() {
     assert_eq!(out.status.code(), Some(2));
     assert!(!dir.path().join("y.screens").exists());
 }
+
+#[test]
+fn a_platform_is_checked_and_then_added() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("demo.screens");
+    let p = project.to_str().unwrap();
+    assert!(screens().args(["init", p]).status().unwrap().success());
+    let manifest = || std::fs::read_to_string(project.join("screens.json")).unwrap();
+    let before = manifest();
+    let add = |args: &[&str]| {
+        let out = screens()
+            .args(["-C", p, "add-platform"])
+            .args(args)
+            .output()
+            .unwrap();
+        (out.status.success(), String::from_utf8(out.stdout).unwrap())
+    };
+
+    let (ok, text) = add(&["android", "--check"]);
+    assert!(ok, "{text}");
+    assert!(text.contains("minTouchTarget: Raise the smallest touch target from 44 to 48"));
+    assert!(text.contains("New problems in Settings"), "{text}");
+    assert!(text.contains("Nothing was written"), "{text}");
+    assert_eq!(manifest(), before);
+
+    let (ok, text) = add(&["web"]);
+    assert!(
+        ok && text.contains("Nothing needs to change for Web"),
+        "{text}"
+    );
+    let (ok, _) = add(&["android", "--only", "breakpoint.gone"]);
+    assert!(!ok);
+    assert_eq!(manifest(), before);
+
+    let (ok, text) = add(&["android", "--only", "minTouchTarget", "--json"]);
+    let reply: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert!(ok && reply["applied"] == true, "{text}");
+    assert!(manifest().contains("\"minTouchTarget\": 48"));
+}

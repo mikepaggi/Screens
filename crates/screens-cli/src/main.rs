@@ -142,6 +142,20 @@ enum Command {
     },
     /// List the design system's breakpoints and the screens that use each.
     Breakpoints,
+    /// Give the design system what another platform needs: its breakpoints and
+    /// a larger smallest touch target. Never lowers or removes a value you set,
+    /// and changes no screen.
+    AddPlatform {
+        #[arg(value_parser = ["ios", "ipados", "android", "macos", "web"])]
+        platform: String,
+        /// Only show what would change.
+        #[arg(long)]
+        check: bool,
+        /// Make only this change, by the name shown in front of it, such as
+        /// `breakpoint.lg`. Repeat for several. Default: all of them.
+        #[arg(long, value_name = "CHANGE", value_delimiter = ',')]
+        only: Option<Vec<String>>,
+    },
     /// List the design system's token collections, such as color mode or
     /// density, their modes, and the screens that set one.
     Modes,
@@ -593,6 +607,62 @@ fn edit(cli: &Cli, request: serde_json::Value) -> Result<ExitCode> {
     let diags = validate_screen_with(&session.project, screen, &session.fonts);
     report(cli, &diags);
     // The edit is saved, whatever was already wrong on the screen.
+    Ok(ExitCode::SUCCESS)
+}
+
+fn add_platform(
+    cli: &Cli,
+    platform: &str,
+    check: bool,
+    only: Option<&[String]>,
+) -> Result<ExitCode> {
+    let cmd = if check {
+        "plan_platform"
+    } else {
+        "add_platform"
+    };
+    let mut session = screens_ffi::Session::open(&cli.project).map_err(anyhow::Error::msg)?;
+    let reply =
+        session.handle(&serde_json::json!({ "cmd": cmd, "platform": platform, "changes": only }));
+    if reply["ok"] != true {
+        bail!("{}", reply["error"].as_str().unwrap_or("failed"));
+    }
+    if cli.json {
+        print_json(&reply);
+        return Ok(ExitCode::SUCCESS);
+    }
+    let text = |v: &serde_json::Value| v.as_str().unwrap_or_default().to_owned();
+    let list = |key: &str| reply[key].as_array().cloned().unwrap_or_default();
+    let label = text(&reply["label"]);
+    let changes = list("changes");
+    for c in &changes {
+        let left_out = if c["included"] == true {
+            ""
+        } else {
+            " (left out)"
+        };
+        println!("{}: {}{left_out}", text(&c["id"]), text(&c["message"]));
+    }
+    for note in list("notes") {
+        println!("Note: {}", text(&note));
+    }
+    for file in list("problems") {
+        println!(
+            "New problems in {} ({}):",
+            text(&file["name"]),
+            text(&file["file"])
+        );
+        for d in file["diagnostics"].as_array().into_iter().flatten() {
+            println!("  {}", serde_json::from_value::<Diagnostic>(d.clone())?);
+        }
+    }
+    if changes.is_empty() {
+        println!("Nothing needs to change for {label}.");
+    } else if check {
+        println!("Nothing was written. Run it again without --check to add {label}.");
+    } else if reply["applied"] == true {
+        println!("Added {label}.");
+    }
     Ok(ExitCode::SUCCESS)
 }
 
@@ -1099,6 +1169,11 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             print_json(&reply);
             Ok(ExitCode::SUCCESS)
         }
+        Command::AddPlatform {
+            platform,
+            check,
+            only,
+        } => add_platform(cli, platform, *check, only.as_deref()),
         Command::Breakpoints => {
             let project = open(cli)?;
             let (system, diags) = system_breakpoints(&project);

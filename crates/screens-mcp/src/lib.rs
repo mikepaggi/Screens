@@ -106,6 +106,10 @@ pub fn tools() -> Vec<Json> {
         "start": { "type": "string", "enum": ["starter", "form", "list", "blank"], "description": "The first screens: the starter ones, one from a template, or an empty one. All but `blank` need `tokens` `starter`." },
         "linkCode": { "type": "boolean", "description": "Save where the app's code is (`codeRoot`), to check the source files that components name. Default: true when an app was found." }
     });
+    let platform = json!({
+        "platform": { "type": "string", "enum": ["ios", "ipados", "android", "macos", "web"], "description": "The platform to add" },
+        "changes": { "type": "array", "items": { "type": "string" }, "description": "The `id`s of the changes to make, from screens_suggest_platform, such as `breakpoint.lg` or `minTouchTarget`. Default: all of them." }
+    });
     vec![
         tool(
             "screens_suggest_setup",
@@ -569,6 +573,20 @@ pub fn tools() -> Vec<Json> {
             &["screen", "name"],
             false,
         ),
+        tool(
+            "screens_suggest_platform",
+            "See what this project's design system needs for another platform, such as when an iPhone app gets a Mac or Android version. Writes nothing. `changes` are the breakpoints to add and a larger smallest touch target, each with an `id`; an empty list means nothing needs to change. `notes` say what stays as it is and why, and `problems` list the controls, by screen, that would then be too small. Show the user all three before you call screens_add_platform. Pass `changes` to see the result with only some of them.",
+            platform.clone(),
+            &["platform"],
+            true,
+        ),
+        tool(
+            "screens_add_platform",
+            "Add another platform to this project's design system. Call screens_suggest_platform first, show the user what would change, and do it only once they agree. It adds breakpoints and raises the smallest touch target, never lowers or removes a value the user set, and changes no screen. `applied` is false when there was nothing to change. Afterwards, fix the `problems` it lists, and use screens_add_breakpoint for each screen that needs a layout at a new breakpoint, if the user wants that.",
+            platform,
+            &["platform"],
+            false,
+        ),
     ]
 }
 
@@ -824,6 +842,8 @@ impl Server {
             "screens_write_screen" => "write_screen",
             "screens_add_breakpoint" => "add_breakpoint",
             "screens_remove_breakpoint" => "remove_breakpoint",
+            "screens_suggest_platform" => "plan_platform",
+            "screens_add_platform" => "add_platform",
             other => return error_result(format!("Unknown tool `{other}`")),
         };
         let Some(obj) = args.as_object_mut() else {
