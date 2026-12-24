@@ -13,6 +13,7 @@ first time.
 | Testing | Shows | Doesn't show |
 | --- | --- | --- |
 | `apps/mac/test-ui.sh` | Every control has a name and role, the keyboard reaches it, the reading order is right, and in the parts with a script here, the app sends the right announcements, once each | What VoiceOver says: whether it reads an announcement in full, or one cuts off another |
+| `apps/mac/test-ui.sh speech` | The words VoiceOver gives for the main steps of three scripts here, and whether another phrase replaced them at once | The sound: which voice was used, or whether you can follow it |
 | Following a script here | Speech that is missing, wrong, repeated, cut off or in the wrong voice | That the app is usable with a screen reader |
 | Someone who uses VoiceOver daily | Whether the app is good to use: whether it is quick, clear and what they expect | Problems for people with other needs |
 
@@ -211,6 +212,32 @@ Open the practice project that is closest, go to what changed, and answer:
 
 If the part is likely to change again, add a script for it here.
 
+### Checking the words by machine
+
+`test-ui.sh speech` goes through the main steps of the sections, languages and
+conflicts scripts, reads VoiceOver's last phrase as it changes, and fails when
+the words are missing or were replaced at once. Run it before a release, or
+after a change to how rows or announcements are spoken. It takes about a minute
+and a half.
+
+1. In VoiceOver Utility, choose **General** and turn on **Allow VoiceOver to be
+   controlled with AppleScript**. While it is on, any script on this Mac can
+   control VoiceOver and read what it says.
+2. Turn VoiceOver on with Command-F5.
+3. Run it, and leave the Mac alone until it is done. If its window opens behind
+   another, click it once. Allow it if macOS asks whether your terminal may
+   control VoiceOver.
+
+   ```bash
+   apps/mac/test-ui.sh speech
+   ```
+
+4. Turn VoiceOver off with Command-F5, and turn the setting off again.
+
+Everything VoiceOver said, with the times, is in
+`apps/mac/.build/ui-tests/spoken.tsv`. The words are in English, so use it with
+VoiceOver set to English. It doesn't replace following a script: it can't hear.
+
 ## Reporting
 
 Paste this in the pull request, or in the issue that asked for the check:
@@ -260,4 +287,4 @@ been asked yet.
 | Idea | Finding |
 | --- | --- |
 | Check the app's announcements in `test-ui.sh` | **Done** for the parts with a script here: `checkSaid` in `Driver.swift`. It shows which messages were sent, in which order and how often, not that VoiceOver spoke them in full |
-| Capture what VoiceOver says | **Not for the nightly tests.** VoiceOver can give its last phrase to AppleScript, but only after a person turns on "Allow VoiceOver to be controlled with AppleScript" in VoiceOver Utility. Then every script on that Mac could control it. [Others report](https://developer.apple.com/forums/thread/790283) that turning this on fails on GitHub's Macs from macOS 15. It also gives only the last phrase, so quick messages could be missed. We haven't tried it |
+| Capture what VoiceOver says | **Done** as [`test-ui.sh speech`](#checking-the-words-by-machine), to run on your own Mac. **Not for the nightly tests:** a person has to turn on a VoiceOver setting that lets every script on that Mac control it, and [others report](https://developer.apple.com/forums/thread/790283) that turning it on fails on GitHub's Macs from macOS 15 |

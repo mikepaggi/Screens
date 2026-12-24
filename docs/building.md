@@ -146,6 +146,12 @@ Give a list row its name and details with `spokenRow`. VoiceOver reads only the
 value of a text that has both a label and a value, and leaves out the name;
 `checkBasics` fails on those.
 
+`apps/mac/test-ui.sh speech` checks what VoiceOver really says
+([how to run it](voiceover-testing.md#checking-the-words-by-machine)). It isn't
+part of the full run, as a person has to turn VoiceOver on.
+`uitests/speech.js` writes down each new phrase, and `checkSpoken` in
+`SpeechTests.swift` compares them.
+
 Check the rest by hand when you change the app:
 
 - VoiceOver, by following [Testing with VoiceOver](voiceover-testing.md). You

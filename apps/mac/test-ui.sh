@@ -5,6 +5,7 @@
 #   ./test-ui.sh conflicts    one part: main, languages, explorations, sections, conflicts, pulls, component, images, repository, setup or slow
 #   ./test-ui.sh listen sections    no tests: opens a practice project to try by hand with
 #                             VoiceOver (docs/voiceover-testing.md): sections, languages, conflicts or pulls
+#   ./test-ui.sh speech       checks what VoiceOver really says; turn it on first (docs/voiceover-testing.md)
 # Takes about two minutes. The app comes to the front and needs the keyboard, so
 # leave the Mac alone meanwhile.
 #
@@ -22,8 +23,8 @@ if [ "${1:-}" = listen ]; then
     shift 2
 fi
 case "${1:-}" in
-"" | main | languages | explorations | sections | conflicts | pulls | component | images | repository | setup | slow) ;;
-*) echo "usage: test-ui.sh [main|languages|explorations|sections|conflicts|pulls|component|images|repository|setup|slow]" >&2; exit 2 ;;
+"" | main | languages | explorations | sections | conflicts | pulls | component | images | repository | setup | slow | speech) ;;
+*) echo "usage: test-ui.sh [main|languages|explorations|sections|conflicts|pulls|component|images|repository|setup|slow|speech]" >&2; exit 2 ;;
 esac
 
 built=.build/Screens.app
@@ -34,6 +35,19 @@ fi
 if [ -n "$(find Sources Package.swift ../../crates -type f -newer "$built/Contents/MacOS/Screens" | head -n 1)" ]; then
     echo "test-ui: the app is older than its code; run apps/mac/build.sh again" >&2
     exit 2
+fi
+
+if [ "${1:-}" = speech ]; then
+    # VoiceOver is the person's to turn on and off, and so is this setting.
+    if [ ! -e /private/var/db/Accessibility/.VoiceOverAppleScriptEnabled ]; then
+        echo "test-ui: in VoiceOver Utility > General, turn on \"Allow VoiceOver to be controlled with AppleScript\"." >&2
+        echo "While it is on, any script on this Mac can control VoiceOver, so turn it off again afterwards." >&2
+        exit 2
+    fi
+    if ! pgrep -x VoiceOver >/dev/null; then
+        echo "test-ui: turn VoiceOver on first, with Command-F5" >&2
+        exit 2
+    fi
 fi
 
 work=$PWD/.build/ui-tests
@@ -80,6 +94,22 @@ if [ -n "$listen" ]; then
     exit 0
 fi
 
+if [ "${1:-}" = speech ]; then
+    osascript -l JavaScript uitests/speech.js "$work/spoken.tsv" 2>"$work/speech-error.txt" &
+    recorder=$!
+    trap 'kill "$recorder" 2>/dev/null || true' EXIT
+    trap 'exit 1' INT TERM
+    # The first time, macOS asks whether the terminal may control VoiceOver.
+    tries=0
+    while [ ! -s "$work/spoken.tsv" ] && kill -0 "$recorder" 2>/dev/null && [ "$tries" -lt 30 ]; do sleep 1; tries=$((tries + 1)); done
+    if [ ! -s "$work/spoken.tsv" ]; then
+        echo "test-ui: can't read what VoiceOver says. Allow it if macOS asks, or turn VoiceOver off and on." >&2
+        cat "$work/speech-error.txt" >&2
+        exit 2
+    fi
+    echo "VoiceOver will talk for about a minute and a half. Leave the Mac alone until it is done."
+fi
+
 # `open` starts it as its own app, so macOS doesn't give it permissions the
 # terminal has. Tab stops at every control, as with Keyboard Navigation on.
 open -n -W --stdout "$work/output.txt" --stderr "$work/output.txt" \
@@ -97,6 +127,11 @@ while [ -n "$(leftover)" ] && [ "$tries" -lt 5 ]; do sleep 1; tries=$((tries + 1
 left=$(leftover)
 if [ -n "$left" ]; then
     echo "$left" | awk '{ print $1 }' | xargs kill -9 2>/dev/null || true
+fi
+
+if [ "${1:-}" = speech ] && ! kill -0 "$recorder" 2>/dev/null; then
+    echo "test-ui: VoiceOver stopped answering before the end, so what follows can't be trusted" >&2
+    cat "$work/speech-error.txt" >&2
 fi
 
 report=$work/report.txt
