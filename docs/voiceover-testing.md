@@ -12,7 +12,7 @@ first time.
 
 | Testing | Shows | Doesn't show |
 | --- | --- | --- |
-| `apps/mac/test-ui.sh` | Every control has a name and role, the keyboard reaches it, and the reading order is right | What VoiceOver says, or the announcements the app makes |
+| `apps/mac/test-ui.sh` | Every control has a name and role, the keyboard reaches it, the reading order is right, and in the parts with a script here, the app sends the right announcements, once each | What VoiceOver says: whether it reads an announcement in full, or one cuts off another |
 | Following a script here | Speech that is missing, wrong, repeated, cut off or in the wrong voice | That the app is usable with a screen reader |
 | Someone who uses VoiceOver daily | Whether the app is good to use: whether it is quick, clear and what they expect | Problems for people with other needs |
 
@@ -115,13 +115,14 @@ Do the steps in order. Use the pointer only where a step says "click": it saves
 you a long way with Tab, which goes through every layer on the canvas. For each
 step, note **same**, **different** (paste what it said) or **stuck**.
 
-The words come from the app's code, and a test run confirmed that the app sends
-almost all of these announcements at these steps. **Nobody has followed the
+The words come from the app's code. `test-ui.sh` checks that the app sends the
+announcements, so the scripts have only enough of them to hear that VoiceOver
+reads them out. **Nobody has followed the
 scripts with VoiceOver on yet**, so the first runs may find mistakes in the
 steps too. Fix them here, and take this note out once each script has been run.
 
-If a change rewords something on purpose, update it here in the same pull
-request.
+If a change rewords something on purpose, update it here and in the test in the
+same pull request.
 
 ### Sections and All Screens
 
@@ -138,13 +139,11 @@ request.
 | 7 | Right Arrow | It says it is "expanded" |
 | 8 | Down Arrow twice, to Home, then Control-Command-Down Arrow | "Home, moved to position 2 of 3 in Main flow" |
 | 9 | Command-Z | "Undone" |
-| 10 | Up Arrow, to "Three steps at most", then Control-Command-Down Arrow | "Note, moved after Home" |
-| 11 | Command-Z, then Up Arrow to Main flow, then Control-Command-Down Arrow | "Main flow, moved to position 2 of 2" |
-| 12 | Command-Z, then VO-M and View > Show All Screens | "Showing all screens" |
-| 13 | Tab until you hear "Canvas, all screens". Go in with VO-Shift-Down Arrow, then VO-Right Arrow through all of it | In this order: "Main flow, section, 3 screens"; "Home"; "Home B, exploration of Home"; "What's new"; "Settings"; "Later, section, 0 screens". One of the screens also says "picked" |
-| 14 | Go out with VO-Shift-Up Arrow, then Right Arrow | "Picked Home B, exploration of Home", **once**, then "Checks: 3 warnings". Is either one cut off? |
-| 15 | Left Arrow | "Picked Home", **once**, then "Checks: All checks pass" |
-| 16 | Return | "Showing Home" |
+| 10 | VO-M, then View > Show All Screens | "Showing all screens" |
+| 11 | Tab until you hear "Canvas, all screens". Go in with VO-Shift-Down Arrow, then VO-Right Arrow through all of it | In this order: "Main flow, section, 3 screens"; "Home"; "Home B, exploration of Home"; "What's new"; "Settings"; "Later, section, 0 screens". One of the screens also says "picked" |
+| 12 | Go out with VO-Shift-Up Arrow, then Right Arrow | "Picked Home B, exploration of Home", **once**, then "Checks: 3 warnings". Is either one cut off? |
+| 13 | Left Arrow | "Picked Home", **once**, then "Checks: All checks pass" |
+| 14 | Return | "Showing Home" |
 
 ### Languages
 
@@ -176,11 +175,10 @@ them, steps 3 and 6 can't be judged, so mark them "no voice".
 | 2 | Wait for the sheet to open | "Conflicts", the name of the list you are now in |
 | 3 | Up Arrow until it stops, at the first conflict | "Title from mine", "Not chosen yet. Text: yours Title from mine, theirs Title from theirs" |
 | 4 | Left Arrow | "Keeping yours for Title from mine. 1 of 3 chosen" |
-| 5 | Down Arrow, then Right Arrow | "Keeping theirs for Subtitle from mine. 2 of 3 chosen" |
-| 6 | Up Arrow | The first conflict again, now with "Keeping yours" |
-| 7 | Tab through the sheet until you are back in the list | A name for every stop, among them "Zoom In", "Choose All", "Cancel" and "Breakpoint" |
-| 8 | Go to the last conflict and press Left Arrow | "Keeping yours for Settings from mine. 3 of 3 chosen" |
-| 9 | Command-Return | "Pulled 1 commit from origin/main" |
+| 5 | Down Arrow, then Right Arrow, then Up Arrow | The first conflict again, now with "Keeping yours" |
+| 6 | Tab through the sheet until you are back in the list | A name for every stop, among them "Zoom In", "Choose All", "Cancel" and "Breakpoint" |
+| 7 | Go to the last conflict and press Left Arrow | "Keeping yours for Settings from mine. 3 of 3 chosen" |
+| 8 | Command-Return | "Pulled 1 commit from origin/main" |
 
 ### Pull requests
 
@@ -197,10 +195,9 @@ title you type, the new pull request is called "New".
 | 4 | In the list, press Down Arrow until the last one | "Say hello again, #7 by agent, Checks passed" |
 | 5 | Tab until you are back in the list | A name for every stop, among them "Description", "Review comment", "Approve" and "Merge…" |
 | 6 | Tab to "Review comment", type a word, Tab to "Comment" and press Space | "Commented on #7" |
-| 7 | Tab to "Approve" and press Space | "Approved #7" |
-| 8 | Tab to "Merge…" and press Space | A question, with a "Squash and Merge" button |
-| 9 | Return | "Merged #7. Pull on main to get it" |
-| 10 | Escape | Something in the main window, so that you know the sheet closed |
+| 7 | Tab to "Merge…" and press Space | A question, with a "Squash and Merge" button |
+| 8 | Return | "Merged #7. Pull on main to get it" |
+| 9 | Escape | Something in the main window, so that you know the sheet closed |
 
 ### Any other part
 
@@ -262,8 +259,5 @@ been asked yet.
 
 | Idea | Finding |
 | --- | --- |
-| Check the app's announcements in `test-ui.sh` | **Worth building.** Almost all go through `announce` in `DocumentModel.swift`; one in `PromoteToken.swift` doesn't. We tried it: with a list of messages kept in the test copy, one run went through most of the steps above and read back every announcement, with no permission needed. It shows which messages were sent and how often, not that VoiceOver spoke them in full |
+| Check the app's announcements in `test-ui.sh` | **Done** for the parts with a script here: `checkSaid` in `Driver.swift`. It shows which messages were sent, in which order and how often, not that VoiceOver spoke them in full |
 | Capture what VoiceOver says | **Not for the nightly tests.** VoiceOver can give its last phrase to AppleScript, but only after a person turns on "Allow VoiceOver to be controlled with AppleScript" in VoiceOver Utility. Then every script on that Mac could control it. [Others report](https://developer.apple.com/forums/thread/790283) that turning this on fails on GitHub's Macs from macOS 15. It also gives only the last phrase, so quick messages could be missed. We haven't tried it |
-
-Once announcements are tested, the scripts can drop the steps that only check
-their wording, and keep those about what is cut off or said twice.

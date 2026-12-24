@@ -85,8 +85,23 @@ extension UITests {
         try? FileManager.default.moveItem(at: away, to: file)
         await wait("German when its file is back") { picker?.state == "German" }
         model.setViewLocale(nil)
+        await languageAnnouncements()
         await textBoxes()
         await editingStrings()
+    }
+
+    /// The steps of the script in `docs/voiceover-testing.md`.
+    private func languageAnnouncements() async {
+        group("Language: announcements")
+        model.set("width", 130, on: "title")
+        await pause(300)
+        await checkSaid("the language, then what doesn’t fit", ["Showing German, not saved in the design", "Checks: 1 warning"]) { model.setViewLocale("de") }
+        await checkSaid("the direction too", ["Showing Arabic, right to left, not saved in the design", "Checks: All checks pass"]) { model.setViewLocale("ar") }
+        await checkSaid("the source", ["Showing English, not saved in the design"]) { model.setViewLocale(nil) }
+        await checkSaid("the layer picked", ["Selected Welcome back, heading, in Content"]) { model.selection = "title" }
+        model.selection = nil
+        model.undo()
+        await pause(300)
     }
 
     /// What VoiceOver says about the title on the canvas after its name.
@@ -191,6 +206,14 @@ extension UITests {
         await wait("a name for it") { front?.first("TextField", "New string name for Text")?.state == "sign_in_to_pick" }
         if let front { checkBasics(front, in: "naming a string") }
         await screenshots("strings-make")
+        front?.first("TextField", "New string name for Text")?.focus()
+        await press(.text("a"), .command)
+        await type("welcome")
+        await checkSaid("why a name is refused", [
+            "String not created. subtitle: invalid value for `id`: the string `welcome` exists and says \"Hi\"; choose another id",
+        ]) { front?.first("Button", "Create")?.press() }
+        await press(.text("a"), .command)
+        await type("sign_in_to_pick")
         front?.first("Button", "Create")?.press()
         await wait("the string") { window?.first("Button", "String of Text") != nil }
         await checkSoon("the file has the words", stored("en", "sign_in_to_pick"), is: "Sign in to pick up where you left off.")

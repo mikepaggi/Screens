@@ -1136,11 +1136,7 @@ final class DocumentModel: ObservableObject {
     }
 
     func announce(_ message: String, priority: NSAccessibilityPriorityLevel = .high) {
-        NSAccessibility.post(
-            element: NSApp.mainWindow as Any,
-            notification: .announcementRequested,
-            userInfo: [.announcement: message, .priority: priority.rawValue]
-        )
+        postAnnouncement(message, priority: priority)
     }
 }
 

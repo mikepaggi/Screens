@@ -134,6 +134,11 @@ call it from `runAll` in `Driver.swift`, and make its project in
 (or `languages`, `conflicts`, `pulls`) opens it without running the tests.
 `largeText` checks the open sheet at two larger text sizes.
 
+`checkSaid` does something and checks what the app then has VoiceOver say: the
+messages listed, in that order, each once and no others. Announcements go
+through `postAnnouncement` in `Announcements.swift`, mostly by way of the
+model's `announce`, so the tests hear them all; don't post one another way.
+
 Check the rest by hand when you change the app:
 
 - VoiceOver, by following [Testing with VoiceOver](voiceover-testing.md). You
