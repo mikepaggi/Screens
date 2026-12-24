@@ -23,8 +23,12 @@ extension UITests {
         guard let setup = model.newProject, let start = sheet else { return check("the sheet is open", false) }
         checkBasics(start, in: "folder")
         await screenshots("new-project-folder")
-        setup.look(in: repo)
-        await wait("what was found") { setup.ready }
+        await checkSaid("where it looks, then what it found", [
+            "Looking in app", "Found shop, Next.js, Web; Shop, Xcode project, iOS, iPadOS; 2 design tokens",
+        ]) {
+            setup.look(in: repo)
+            await wait("what was found") { setup.ready }
+        }
         await wait("the settings") { sheet?.first("Button", "Create") != nil }
         if let sheet {
             checkBasics(sheet, in: "settings")
@@ -65,9 +69,11 @@ extension UITests {
         check("the first platform sets the screen", setup.reply?.suggestion.setup.screen.width ?? 0, is: 1280)
         check("nothing is written yet", !FileManager.default.fileExists(atPath: setup.folder))
 
-        sheet?.first("Button", "Create")?.press()
-        await wait("the project") { model.core?.root.lastPathComponent == "Till.screens" }
-        await wait("the sheet closing") { model.newProject == nil }
+        await checkSaid("that the project is made", ["Creating Till", "Created Till"]) {
+            sheet?.first("Button", "Create")?.press()
+            await wait("the project") { model.core?.root.lastPathComponent == "Till.screens" }
+            await wait("the sheet closing") { model.newProject == nil }
+        }
         check("it opens on its first screen", model.screenID ?? "", is: "home")
         check("the welcome screen is gone", !model.welcoming)
         await checkSoon("nothing says it is still opening", !says("Opening “"))

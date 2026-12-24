@@ -41,7 +41,10 @@ extension UITests {
         group("Component: what VoiceOver finds")
         await open(work.appendingPathComponent("component/mine"))
         await wait("the project") { model.reply?.screen.id == "home" }
-        let opened = await pickButton()
+        var opened = false
+        await checkSaid("the component and where it is used", ["Showing Button component, used in 4 screens, 1 component, 1 template"]) {
+            opened = await pickButton()
+        }
         save(window?.outline() ?? "", as: "component-window.txt")
         guard opened, let view else { return }
         save(view.outline(), as: "component.txt")
@@ -112,8 +115,7 @@ extension UITests {
 
         guard await pickButton() else { return }
         await tab(to: "Uses of Button")
-        await press(.escape)
-        await pause(300)
+        await checkSaid("the screen it goes back to", ["Showing Offers"]) { await press(.escape) }
         await checkSoon("Escape goes back to the screen", [model.componentID, model.screenID, model.breakpoint], is: [nil, "offers", "md"])
 
         // Escape leaves the library open, to pick another.

@@ -77,6 +77,12 @@ narrow_title() {
     commit "$mine" "Narrow title"
 }
 
+# Gives that title a Japanese text too, for `test-ui.sh listen typing`.
+add_japanese() {
+    echo '{ "@@locale": "ja", "welcome": "ようこそ" }' >"$work/$1/mine/strings/ja.arb"
+    commit "$work/$1/mine" "Japanese"
+}
+
 # An exploration of the home screen with one raw value, copied from a design of
 # it that has changed since.
 make_explorations() {
@@ -248,4 +254,20 @@ echo end >>"$work/$1/log"
 exit \$code
 SH
     chmod +x "$work/bin/git"
+}
+
+# `hold NAME FILE` puts a pipe where a project's file is, so that reading it
+# waits, as when a synced folder has to download it. `arrive NAME FILE SECONDS`
+# puts the file back after that time.
+hold() {
+    mv "$work/$1/mine/$2" "$work/$1/late"
+    mkfifo "$work/$1/mine/$2"
+}
+
+arrive() {
+    sleep "$3"
+    mv "$work/$1/mine/$2" "$work/$1/pipe"
+    cp "$work/$1/late" "$work/$1/mine/$2"
+    # Open for reading too, so it never waits for a reader.
+    cat "$work/$1/late" 1<>"$work/$1/pipe"
 }

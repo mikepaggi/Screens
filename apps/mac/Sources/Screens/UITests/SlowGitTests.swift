@@ -65,6 +65,19 @@ extension UITests {
         await press(.escape)
         await wait("the check to end") { !model.gitChecks.running }
 
+        group("Slow git: what VoiceOver says")
+        model.selection = "title"
+        check("an edit to commit", model.set("text", "Slow commit", on: "title"))
+        await model.gitChecks.fresh()
+        await wait("the check to end") { !model.gitChecks.running }
+        slow(" commit ")
+        await checkSaid("that it commits, then what", ["Committing…", "Committed \(git("slow/mine", "log", "-1", "--format=%h")): Slow"]) {
+            let commit = Task { await model.gitCommit("Slow") }
+            await pause(1200)
+            slow(nil)
+            _ = await commit.value
+        }
+
         group("Slow git: opening another project")
         slow("")
         model.gitChecks.start()

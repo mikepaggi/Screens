@@ -39,7 +39,10 @@ extension UITests {
             let new = phrases
             var from = before, at: [Int] = []
             for text in wanted {
-                guard from < new.count, let i = new[from...].firstIndex(where: { $0.text.contains(text) }) else { return nil }
+                guard from < new.count else { return nil }
+                // The message itself, before something that has it in the middle.
+                let rest = new[from...]
+                guard let i = rest.firstIndex(where: { $0.text == text }) ?? rest.firstIndex(where: { $0.text.contains(text) }) else { return nil }
                 at.append(i)
                 from = i + 1
             }
@@ -68,6 +71,11 @@ extension UITests {
         await sectionSpeech()
         await languageSpeech()
         await conflictSpeech()
+        await componentSpeech()
+        await historySpeech()
+        await commitSpeech()
+        await setupSpeech()
+        await sheetSpeech()
     }
 
     private func sectionSpeech() async {
@@ -120,7 +128,107 @@ extension UITests {
             "Subtitle from mine, Not chosen yet. Text: yours Subtitle from mine, theirs Subtitle from theirs",
         ]) { await press(.down) }
         await checkSpoken("the side kept", ["Keeping yours for Subtitle from mine. 1 of 3 chosen"]) { await press(.left) }
-        await press(.escape)
-        await wait("the sheet to close") { sheet == nil }
+        await press(.down)
+        await press(.left)
+        await press(.up, times: 2)
+        await press(.left)
+        await pause(1500)
+        await checkSpoken("what was pulled, once the sheet is closed", ["Pulled 1 commit from origin/main"]) {
+            await press(.enter, .command)
+            await wait("the sheet to close") { sheet == nil }
+        }
+        model.showingGit = false
+    }
+
+    private func componentSpeech() async {
+        group("Speech: component")
+        await open(work.appendingPathComponent("component/mine"))
+        await pause(1500)
+        await checkSpoken("the component and where it is used", ["Showing Button component, used in 4 screens, 1 component, 1 template"]) {
+            model.componentID = "button"
+        }
+        await checkSpoken("the screen it goes back to", ["Showing Home"]) { model.closeComponent() }
+    }
+
+    private func historySpeech() async {
+        group("Speech: local history")
+        // The sheet waits while the popover is open.
+        model.showingGit = false
+        await wait("the popover to close") { front?.role != "Popover" }
+        await open(work.appendingPathComponent("moved/code/design"))
+        await wait("the sheet") { sheet?.first("Button", "Use “code”") != nil }
+        await letHintPass()
+        await checkSpoken("which repository it uses now", ["Now using the “code” repository. The local history is in a backup."]) { await press(.enter) }
+        model.showingGit = false
+    }
+
+    private func commitSpeech() async {
+        group("Speech: slow git")
+        await open(work.appendingPathComponent("slow/mine"))
+        await wait("git") { model.git != nil && !model.gitChecks.running }
+        await pause(1500)
+        let slow = work.appendingPathComponent("slow/wait")
+        await checkSpoken("that it commits, then what", ["Committing…", "Committed"]) {
+            try? " commit ".write(to: slow, atomically: true, encoding: .utf8)
+            let commit = Task { await model.gitCommit("Start") }
+            await pause(3000)
+            try? FileManager.default.removeItem(at: slow)
+            _ = await commit.value
+        }
+    }
+
+    private func setupSpeech() async {
+        group("Speech: new project")
+        let setup = NewProject()
+        model.newProject = setup
+        await wait("the sheet") { sheet?.first("Button", "Choose Folder…") != nil }
+        await letHintPass()
+        await checkSpoken("the first field, then what it found", [
+            "Name edit text", "Found shop, Next.js, Web; Shop, Xcode project, iOS, iPadOS; 2 design tokens",
+        ]) {
+            setup.look(in: work.appendingPathComponent("app"))
+            await wait("what was found") { setup.ready }
+        }
+        await letHintPass()
+        // VoiceOver can take the keyboard with it, so this needs it on.
+        await checkSoon("the keyboard is at the name", focused?.name ?? "", is: "Name")
+        await checkSpoken("that the project is made", ["Created app"]) {
+            sheet?.first("Button", "Create")?.press()
+            await wait("the project") { model.core?.root.lastPathComponent == "app.screens" }
+        }
+    }
+
+    /// What a sheet did is said as it closes, when VoiceOver has more to say.
+    private func sheetSpeech() async {
+        group("Speech: other sheets")
+        await open(work.appendingPathComponent("platform/mine"))
+        await pause(1500)
+        let adding = AddPlatform(model)
+        model.addingPlatform = adding
+        await wait("the sheet") { sheet?.first("Button", "Add") != nil }
+        await letHintPass()
+        await checkSpoken("what a platform brings", ["1 change. New warnings in Settings and What's new"]) { adding.choose(.android) }
+        await checkSpoken("the platform added", ["Added Android"]) {
+            await press(.enter)
+            await wait("the sheet to close") { sheet == nil }
+        }
+        model.creatingScreen = true
+        await wait("the sheet") { focused?.name == "Name" }
+        await letHintPass()
+        await type("Till")
+        await pause(1000)
+        await checkSpoken("the screen made", ["Created Till"]) {
+            await press(.enter)
+            await wait("the sheet to close") { sheet == nil }
+        }
+        model.sectionSheet = .new(screen: nil)
+        await wait("the sheet") { focused?.name == "Name" }
+        await letHintPass()
+        await type("Later")
+        await pause(1000)
+        await checkSpoken("the section made", ["Created section Later"]) {
+            await press(.enter)
+            await wait("the sheet to close") { sheet == nil }
+        }
     }
 }

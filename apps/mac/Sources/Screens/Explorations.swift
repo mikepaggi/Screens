@@ -65,7 +65,7 @@ extension DocumentModel {
             refreshProject()
             if screenID == target { reload() } else { screenID = target }
             let replaced = reply["replaced"] as? Bool == true
-            announce(replaced ? "\(project?.screen(target)?.name ?? target) now has the design of \(name)" : "\(name) is now a production screen")
+            announce(replaced ? "\(project?.screen(target)?.name ?? target) now has the design of \(name)" : "\(name) is now a production screen", afterSheet: true)
             return true
         } catch {
             report(error, "Couldn’t promote the exploration")

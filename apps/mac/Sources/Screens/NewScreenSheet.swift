@@ -39,7 +39,7 @@ extension DocumentModel {
                            "width": size.width, "height": size.height])
             refreshProject()
             screenID = id
-            announce("Created \(name)")
+            announce("Created \(name)", afterSheet: true)
             return true
         } catch {
             report(error, "Couldn’t create the screen")

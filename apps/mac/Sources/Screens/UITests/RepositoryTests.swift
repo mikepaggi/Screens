@@ -42,8 +42,10 @@ extension UITests {
         await screenshots("local-history")
         front?.first("Button", "Change repository")?.press()
         guard await wait("the sheet again", { self.sheet?.first("Button", "Use “code”") != nil }) else { return }
-        await press(.enter)
-        await wait("the switch") { self.sheet == nil }
+        await checkSaid("which repository it uses now", ["Now using the “code” repository. The local history is in a backup."]) {
+            await press(.enter)
+            await wait("the switch") { self.sheet == nil }
+        }
         await checkSoon("Return uses the code’s repository", [hasOwn, model.git?.history?.local ?? true], is: [false, false])
         check("the project’s files are there to commit", git("moved/code", "status", "--porcelain", "-uall").contains("design/screens/home.json"))
         await wait("the Changes popover") { front?.first("MenuButton", "Local History") != nil }
@@ -53,7 +55,9 @@ extension UITests {
         await pause(500)
         if let front { checkBasics(front, in: "code repository") }
 
-        check("the local history goes back", await model.chooseRepository("restore") ?? "", is: "")
+        await checkSaid("that the local history is back", ["The local history is back."]) {
+            check("the local history goes back", await model.chooseRepository("restore") ?? "", is: "")
+        }
         check("with its commit", git(project, "log", "--format=%s"), is: "Start")
         await press(.escape)
         await pause(300)

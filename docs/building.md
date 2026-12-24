@@ -131,7 +131,9 @@ nothing draws anything differently for the second.
 To add a sheet, write an extension of `UITests` like `ConflictTests.swift`,
 call it from `runAll` in `Driver.swift`, and make its project in
 `fixtures.sh`. To try a project by hand, `apps/mac/test-ui.sh listen sections`
-(or `languages`, `conflicts`, `pulls`) opens it without running the tests.
+(or another part with a script in the [guide](voiceover-testing.md#scripts))
+opens it without running the tests, and `apps/mac/test-ui.sh session` goes
+through all of those.
 `largeText` checks the open sheet at two larger text sizes.
 
 `checkSaid` does something and checks what the app then has VoiceOver say: the
@@ -140,7 +142,8 @@ through `postAnnouncement` in `Announcements.swift`, mostly by way of the
 model's `announce`, so the tests hear them all; don't post one another way.
 VoiceOver drops a message when another comes right after it, so give one that
 belongs to another, such as how the checks went, `follows: true` to add it to
-that one.
+that one. Give one about what a sheet did before it closed `afterSheet: true`:
+VoiceOver says that the sheet closed, and would drop it.
 
 Give a list row its name and details with `spokenRow`. VoiceOver reads only the
 value of a text that has both a label and a value, and leaves out the name;

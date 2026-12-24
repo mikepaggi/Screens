@@ -136,11 +136,13 @@ final class UITests {
     /// Does something, and checks what the app then has VoiceOver say: these
     /// messages, in this order, each once and no others. It can't tell whether
     /// VoiceOver said them in full.
-    func checkSaid(_ name: String, _ wanted: [String], after action: () async -> Void) async {
+    func checkSaid(_ name: String, _ wanted: @autoclosure () -> [String], after action: () async -> Void) async {
         // One from before isn't about this.
         await settle { !Announcer.isWaiting }
         said = []
         await action()
+        // Only now, as it can have what the action made, such as a commit.
+        let wanted = wanted()
         await settle { said.count >= wanted.count }
         // Time for one too many.
         await pause(400)

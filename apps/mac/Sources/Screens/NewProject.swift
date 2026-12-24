@@ -466,15 +466,16 @@ struct NewProjectSheet: View {
         .onChange(of: setup.step) { old, step in
             switch step {
             case .looking: model.announce("Looking in \(setup.root?.lastPathComponent ?? "the folder")")
-            case .settings where old == .looking: model.announce(setup.summary)
+            case .settings where old == .looking: startSettings()
             case .creating: model.announce("Creating \(setup.name)")
             default: break
             }
             guard step != .creating, old != .creating else { return }
-            // The keyboard starts at the first thing to fill in, not at Cancel,
-            // and VoiceOver at the top of the step.
-            naming = step == .settings
-            atHeading = true
+            // The keyboard goes to the name instead, once there is one.
+            if step != .settings {
+                naming = false
+                atHeading = true
+            }
         }
         .onChange(of: setup.problem?.text) { _, text in
             if let text { model.announce(text) }
@@ -482,12 +483,26 @@ struct NewProjectSheet: View {
         .onDisappear { setup.stop() }
     }
 
+    /// Puts the keyboard at the first thing to fill in, not at Cancel, and then
+    /// says what was found. Each waits: VoiceOver takes the keyboard to Cancel
+    /// when "Choose Folder…" goes, and a new focus cuts off what is being said.
+    private func startSettings() {
+        Task {
+            try? await Task.sleep(for: .milliseconds(300))
+            guard setup.step == .settings else { return }
+            naming = true
+            try? await Task.sleep(for: .milliseconds(1200))
+            guard setup.step == .settings else { return }
+            model.announce(setup.summary, priority: .medium)
+        }
+    }
+
     private func create() {
         Task {
             guard let folder = await setup.create() else { return }
             let name = setup.name
             dismiss()
-            model.announce("Created \(name)")
+            model.announce("Created \(name)", afterSheet: true)
             model.open(folder)
         }
     }

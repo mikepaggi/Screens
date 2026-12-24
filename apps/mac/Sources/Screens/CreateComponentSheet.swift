@@ -13,7 +13,7 @@ extension DocumentModel {
             refreshProject()
             reload()
             selection = id
-            announce("Created component \(name)")
+            announce("Created component \(name)", afterSheet: true)
             return true
         } catch {
             report(error, "Couldn’t create the component")
