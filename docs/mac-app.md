@@ -21,6 +21,14 @@ follows Reduce Transparency, Increase Contrast and Reduce Motion.
   around that folder, or in the folder itself outside one, unless you choose
   another place. Nothing is written until you click Create, and a project
   that is already there is never replaced.
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="images/app-welcome-dark.webp">
+    <img src="images/app-welcome-light.webp" alt="The window without a project: the app’s icon, Welcome to Screens, and the buttons New Project and Open Project.">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="images/app-new-project-dark.webp">
+    <img src="images/app-new-project-light.webp" alt="The New Project sheet for a folder named Shop. It found a Next.js app for the web and an Xcode project for iOS and iPadOS, each with its file and a checkbox. Below are the suggested name, the folder with a Change button, a switch that links to the app’s code, and the platforms. Create is at the bottom.">
+  </picture>
 - Tools: Select (V), Frame (F), Pen (P), Pencil (Shift-P), Text (T) and Comment (C), as icons in the
   tool bar; point at one for its name and shortcut. Components are in Layer >
   Component Tool. Click or drag on the canvas to place a layer, or press Return

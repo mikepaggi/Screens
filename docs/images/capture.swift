@@ -3,8 +3,11 @@
 //
 //   capture APP PROJECT light|dark OUT.png [STEP...]
 //
+// PROJECT is `-` to start without one, on the welcome screen.
+//
 // Steps run in order, after the window is in place:
 //   menu=TITLE[*N]   choose a menu command, N times
+//   press=TITLE      press a button, in the window, a sheet or a panel
 //   run=COMMAND      run a shell command, such as an edit from outside the app
 //   wait=SECONDS
 import AppKit
@@ -58,6 +61,31 @@ func choose(_ title: String) {
     pause(0.2)
 }
 
+func button(_ title: String, in element: AXUIElement) -> AXUIElement? {
+    if attribute(element, kAXRoleAttribute) as String? == kAXButtonRole,
+       [kAXTitleAttribute, kAXDescriptionAttribute].contains(where: { attribute(element, $0) as String? == title }) {
+        return element
+    }
+    for child in attribute(element, kAXChildrenAttribute) as [AXUIElement]? ?? [] {
+        if let found = button(title, in: child) { return found }
+    }
+    return nil
+}
+
+func press(_ title: String) {
+    let button: AXUIElement = wait("the button “\(title)”") {
+        for window in attribute(ax, kAXWindowsAttribute) as [AXUIElement]? ?? [] {
+            if let found = button(title, in: window), attribute(found, kAXEnabledAttribute) as Bool? == true { return found }
+        }
+        return nil
+    }
+    // One that opens a panel answers only when the panel closes.
+    AXUIElementSetMessagingTimeout(button, 1)
+    let result = AXUIElementPerformAction(button, kAXPressAction as CFString)
+    if result != .success, result != .cannotComplete { fail("could not press “\(title)” (\(result.rawValue))") }
+    pause(0.5)
+}
+
 @discardableResult
 func run(_ command: String, _ arguments: [String]) -> Int32 {
     let process = Process()
@@ -93,11 +121,18 @@ guard screen.visibleFrame.width >= size.width, screen.visibleFrame.height >= siz
 let settings = NSWorkspace.OpenConfiguration()
 settings.createsNewApplicationInstance = true
 settings.addsToRecentItems = false
-settings.arguments = [
-    project, "-appAppearance", look, "-ApplePersistenceIgnoreState", "YES",
-    "-AppleLanguages", "(en)", "-AppleShowScrollBars", "WhenScrolling",
-]
-settings.environment = ["SCREENS_STATE_DIR": (project as NSString).deletingLastPathComponent + "/state"]
+// Without a project, it would take a value among the arguments for one, so
+// capture.sh puts the settings in the preferences of the copy.
+if project != "-" {
+    settings.arguments = [
+        project, "-appAppearance", look, "-ApplePersistenceIgnoreState", "YES",
+        "-AppleLanguages", "(en)", "-AppleShowScrollBars", "WhenScrolling",
+    ]
+}
+let work = (out as NSString).deletingLastPathComponent
+settings.environment = ["SCREENS_STATE_DIR": work + "/state"]
+// So a folder it shows is `~/Shop`, and not where this person keeps the repository.
+if project == "-" { settings.environment["CFFIXED_USER_HOME"] = work }
 var problem: String?
 NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: bundle), configuration: settings) { opened, error in
     DispatchQueue.main.async {
@@ -127,7 +162,7 @@ _ = wait("the app to come to the front") { () -> Bool? in
     running.activate()
     return nil
 }
-choose("Zoom to Fit")
+if project != "-" { choose("Zoom to Fit") }
 
 for step in steps {
     let parts = step.split(separator: "=", maxSplits: 1).map(String.init)
@@ -136,6 +171,8 @@ for step in steps {
     case "menu":
         let command = parts[1].split(separator: "*").map(String.init)
         for _ in 0..<(command.count > 1 ? Int(command[1]) ?? 1 : 1) { choose(command[0]) }
+    case "press":
+        press(parts[1])
     case "run":
         if run("/bin/sh", ["-c", parts[1]]) != 0 { fail("a command failed: \(parts[1])") }
     case "wait":
@@ -148,6 +185,7 @@ pause(1)
 guard running.isActive else { fail("another app came to the front; leave the Mac alone while this runs") }
 
 let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+// With a sheet open, that is the one in front, and its picture has the window too.
 guard let number = windows.first(where: {
     $0[kCGWindowOwnerPID as String] as? pid_t == running.processIdentifier && $0[kCGWindowLayer as String] as? Int == 0
 })?[kCGWindowNumber as String] as? Int else { fail("the app has no window on screen") }
@@ -159,5 +197,6 @@ _ = wait("a \(Int(expected.width)) × \(Int(expected.height)) pixel image of the
     return image?.pixelsWide == Int(expected.width) && image?.pixelsHigh == Int(expected.height) ? true : nil
 }
 
-running.terminate()
+// The app doesn't quit while a sheet is open. Without a project it has nothing to save.
+if project == "-" { running.forceTerminate() } else { running.terminate() }
 _ = wait("the app to quit") { running.isTerminated ? true : nil }

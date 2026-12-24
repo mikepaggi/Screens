@@ -43,16 +43,20 @@ docs/images/capture.sh app-checks   # only the ones named
 | `app-inspector-*.webp` | The Design tab with a card selected | Layer > Select Next in Reading Order, three times |
 | `app-checks-*.webp` | The Checks tab with problems | Gives a text and a card colors that break the rules, with `screens set --force`, then View > Show Checks |
 | `app-agent-*.webp` | How the app shows an agent's edit | Sends two `screens_set` calls to `screens mcp` while the app is open, as an agent's client does |
+| `app-welcome-*.webp` | The window without a project | Starts the app without one |
+| `app-new-project-*.webp` | What New Project finds and suggests for an app | Presses New Project and Choose Folder, for the sample app of the UI tests |
 
 It needs:
 
 - [`cwebp`](https://developers.google.com/speed/webp/docs/cwebp): `brew install webp`.
 - A Retina display. With several displays, the window moves to that one.
 - Accessibility and Screen Recording permission for your terminal, in System
-  Settings > Privacy & Security, to choose menu commands and capture the window.
+  Settings > Privacy & Security, to choose menu commands, press buttons and
+  capture the window.
 
 Each shot starts a separate copy of the app, with its own preferences, on a
-fresh copy of the starter project in `apps/mac/.build/docs-images`. Your
+fresh copy of the starter project or the sample app, in
+`apps/mac/.build/docs-images`. Your
 projects, settings and any open copy of Screens are left alone. The app comes
 to the front each time, so leave the Mac alone while it runs.
 
