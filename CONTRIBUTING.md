@@ -181,13 +181,13 @@ unless there is a good reason, which then goes in a comment next to it.
   describe in the pull request what you checked by hand. Include a screenshot
   or a short recording of anything visible.
 
-`test-ui.sh` covers keyboard use, focus, names, roles, reading order and
-controls cut off at the edges. These still need a person:
+`test-ui.sh` covers keyboard use, focus, names, roles, reading order, controls
+cut off at the edges, and in some parts the announcements the app sends. These still need a person:
 
 - Looking over the screenshots it saves, in light and dark, each plain, with
   Increase Contrast and with Reduce Transparency, and at the largest text size.
 - Listening to VoiceOver. The tests read what VoiceOver is given, not whether
-  it makes sense when spoken, and not the announcements the app makes. You don't
+  it makes sense when spoken, or whether one message cuts off another. You don't
   need to know VoiceOver: follow [a script](docs/voiceover-testing.md).
 - Watching anything that moves with Reduce Motion on.
 - Opening, reviewing and merging a real pull request on GitHub.

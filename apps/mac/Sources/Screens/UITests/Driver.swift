@@ -24,6 +24,12 @@ final class UITests {
         }
     }
 
+    /// Keeps what the app has VoiceOver say. Does nothing in the app people use.
+    static func heard(_ message: String) { running?.said.append(message) }
+
+    /// What the app had VoiceOver say since `checkSaid` last started.
+    private var said: [String] = []
+
     let model: DocumentModel
     /// The scratch folder, with a project for each scenario.
     let work: URL
@@ -120,6 +126,18 @@ final class UITests {
     func checkSoon(_ name: String, _ found: @autoclosure () -> [String], are wanted: [String]) async {
         await settle { found() == wanted }
         check(name, found(), are: wanted)
+    }
+
+    /// Does something, and checks what the app then has VoiceOver say: these
+    /// messages, in this order, each once and no others. It can't tell whether
+    /// VoiceOver said them in full.
+    func checkSaid(_ name: String, _ wanted: [String], after action: () async -> Void) async {
+        said = []
+        await action()
+        await settle { said.count >= wanted.count }
+        // Time for one too many.
+        await pause(300)
+        check("says: \(name)", said, are: wanted)
     }
 
     /// Waits up to 5 seconds, and leaves it to a check to say if it was in vain.

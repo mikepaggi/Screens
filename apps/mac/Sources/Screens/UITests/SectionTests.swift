@@ -12,8 +12,41 @@ extension UITests {
         await sectionRows()
         await movingRows()
         await sectionKeyboard()
+        await sectionAnnouncements()
         await sectionSheets()
         await allScreens()
+    }
+
+    /// The steps of the script in `docs/voiceover-testing.md`.
+    private func sectionAnnouncements() async {
+        group("Sections and All Screens: announcements")
+        let undo = { await self.press(.text("z"), .command) }
+        let moveDown = { await self.press(.down, [.command, .control]) }
+        model.pick(.section("flow"))
+        await pause(300)
+        sidebar?.focus()
+        await pause(300)
+        await checkSaid("nothing extra for a row, which VoiceOver reads itself", []) { await press(.down, times: 3) }
+        await checkSaid("the checks, when the next screen has other problems", ["Checks: 3 warnings"]) { await press(.down) }
+        await checkSaid("the checks again on the way back", ["Checks: All checks pass"]) { await press(.up, times: 2) }
+        await checkSaid("where a screen landed", ["Home, moved to position 2 of 3 in Main flow"], after: moveDown)
+        await checkSaid("that it was undone", ["Undone"], after: undo)
+        await press(.up)
+        await pause(200)
+        await checkSaid("where a note landed", ["Note, moved after Home"], after: moveDown)
+        await checkSaid("that it was undone", ["Undone"], after: undo)
+        await press(.up)
+        await pause(200)
+        await checkSaid("where a section landed", ["Main flow, moved to position 2 of 2"], after: moveDown)
+        await checkSaid("that it was undone", ["Undone"], after: undo)
+        await checkSaid("that every screen is shown", ["Showing all screens"]) { model.showAllScreens = true }
+        guard let canvas else { return check("the canvas", false) }
+        mainWindow?.makeFirstResponder(canvas)
+        await checkSaid("which screen → picked, once", ["Picked Home B, exploration of Home", "Checks: 3 warnings"]) { await press(.right) }
+        await checkSaid("which screen ← picked, once", ["Picked Home", "Checks: All checks pass"]) { await press(.left) }
+        await checkSaid("which screen Tab picked, once", ["Picked Home B, exploration of Home", "Checks: 3 warnings"]) { await press(.tab) }
+        await checkSaid("which screen Shift-Tab picked, once", ["Picked Home", "Checks: All checks pass"]) { await press(.tab, .shift) }
+        await checkSaid("which screen opened", ["Showing Home"]) { await press(.enter) }
     }
 
     /// Clicks the canvas where a screen is.

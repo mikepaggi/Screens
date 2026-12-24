@@ -60,8 +60,11 @@ extension UITests {
         await type("Why")
         await tab(to: "Draft, not ready for review")
         await press(.space)
-        await press(.enter, .command)
-        guard await wait("the new pull request", { sheetSays("my-work into main") }) else { return false }
+        await checkSaid("that it opened", ["Opened the pull request"]) {
+            await press(.enter, .command)
+            await wait("the new pull request") { sheetSays("my-work into main") }
+        }
+        guard sheetSays("my-work into main") else { return false }
         await checkSoon("⌘↩ opens it", asked("pr create"), is: ["pr create --title=Short --body=Why --base=main --draft"])
         check("the branch is pushed first", git("pulls/remote.git", "rev-parse", "my-work"), is: git("pulls/mine", "rev-parse", "HEAD"))
         await checkFocusKept("opening it")
@@ -120,14 +123,18 @@ extension UITests {
         await tab(to: "Review comment")
         await type("Nice")
         await tab(to: "Comment")
-        await press(.space)
-        await wait("the comment") { sheetSays("Commented on #7") }
+        await checkSaid("that it commented", ["Commented on #7"]) {
+            await press(.space)
+            await wait("the comment") { sheetSays("Commented on #7") }
+        }
         await checkSoon("Space sends the comment", asked("pr review"), is: ["pr review 7 --comment --body=Nice"])
         await checkFocusKept("commenting")
 
         await tab(to: "Approve")
-        await press(.space)
-        await wait("the approval") { sheetSays("Approved #7") }
+        await checkSaid("that it approved", ["Approved #7"]) {
+            await press(.space)
+            await wait("the approval") { sheetSays("Approved #7") }
+        }
         await checkSoon("Space approves", asked("pr review").last, is: "pr review 7 --approve --body=")
         await checkFocusKept("approving")
 
@@ -140,8 +147,10 @@ extension UITests {
         await tab(to: "Merge…")
         await press(.space)
         await wait("the question") { self.window?.first("Button", "Squash and Merge") != nil }
-        await press(.enter)
-        await wait("the merge") { sheetSays("Merged #7. Pull on main to get it") }
+        await checkSaid("that it merged", ["Merged #7. Pull on main to get it"]) {
+            await press(.enter)
+            await wait("the merge") { sheetSays("Merged #7. Pull on main to get it") }
+        }
         let head = git("pulls/remote.git", "rev-parse", "agent/title")
         await checkSoon("Return merges the commit shown", asked("pr merge"), is: ["pr merge 7 --squash --match-head-commit=\(head)"])
         await checkFocusKept("merging")

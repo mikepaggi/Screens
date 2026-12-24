@@ -73,11 +73,7 @@ struct NewNameField: View {
         guard !path.isEmpty else { return }
         if let reason = create(path) {
             problem = reason
-            NSAccessibility.post(
-                element: NSApp.mainWindow as Any,
-                notification: .announcementRequested,
-                userInfo: [.announcement: "\(kind.capitalized) not created. \(reason)",
-                           .priority: NSAccessibilityPriorityLevel.high.rawValue])
+            postAnnouncement("\(kind.capitalized) not created. \(reason)")
         } else {
             done()
         }

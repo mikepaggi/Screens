@@ -79,13 +79,16 @@ extension UITests {
         await wait("the Changes popover") { focused?.name == "Branch" }
         await checkSoon("focus goes back to the Changes popover", focused?.title, is: "MenuButton Branch")
 
-        guard await openConflicts() else { return }
-        await press(.left)
+        await checkSaid("that it pulls, then what to resolve", ["Pulling…", "3 conflicts to resolve"]) { _ = await openConflicts() }
+        guard self.sheet != nil else { return }
+        await checkSaid("what ← keeps", ["Keeping yours for Title from mine. 1 of 3 chosen"]) { await press(.left) }
         await checkSoon("← keeps yours", chosen, is: ["Yours", "-", "-"])
         await screenshots("conflicts")
         await largeText("conflicts")
-        await press(.down)
-        await press(.right)
+        await checkSaid("what → keeps", ["Keeping theirs for Subtitle from mine. 2 of 3 chosen"]) {
+            await press(.down)
+            await press(.right)
+        }
         await checkSoon("↓ then → keeps theirs for the next one", chosen, is: ["Yours", "Theirs", "-"])
         await press(.enter, .command)
         await pause(300)
@@ -93,8 +96,10 @@ extension UITests {
         await press(.down)
         await press(.left)
         await checkSoon("Merge is ready once everything is chosen", self.sheet?.first("Button", "Merge")?.enabled == true)
-        await press(.enter, .command)
-        await wait("the merge") { self.sheet == nil }
+        await checkSaid("what was pulled", ["Pulled 1 commit from origin/main"]) {
+            await press(.enter, .command)
+            await wait("the merge") { self.sheet == nil }
+        }
         check("⌘↩ merges the two sides", git("conflict/mine", "log", "-1", "--format=%P").split(separator: " ").count, is: 2)
         let home = read("conflict/mine/screens/home.json"), settings = read("conflict/mine/screens/settings.json")
         check("the files have the sides chosen",
