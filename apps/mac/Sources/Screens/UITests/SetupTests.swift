@@ -42,6 +42,18 @@ extension UITests {
         await screenshots("new-project")
 
         await checkSoon("the keyboard starts at the name", focused?.name ?? "", is: "Name")
+        // `tabStops` can't, as every radio button is the same group to it.
+        var stops: [String] = []
+        for _ in 0..<24 {
+            await press(.tab)
+            await pause(80)
+            stops.append(focused?.name ?? "")
+            if stops.last == "Name" { break }
+        }
+        let buttons = stops.firstIndex(of: "Back").map { Array(stops[$0...].prefix(3)) } ?? []
+        check("Tab goes through the form, then the buttons", buttons, are: ["Back", "Cancel", "Create"])
+        check("and to each button once", stops.filter { $0 == "Back" }.count, is: 1)
+        check("and back to the name", stops.last ?? "", is: "Name")
         await press(.text("a"), .command)
         await type("Till")
         await checkSoon("the folder follows the name", URL(fileURLWithPath: setup.folder).lastPathComponent, is: "Till.screens")

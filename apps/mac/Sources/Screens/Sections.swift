@@ -524,6 +524,7 @@ struct SectionSheet: View {
         .formStyle(.grouped)
         .followsTextSize()
         .frame(width: TextSize.panel(380, growth: 0.6))
+        .sheetName(title)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.sizedButtons() }
             ToolbarItem(placement: .confirmationAction) {

@@ -3,6 +3,9 @@ import AppKit
 /// What VoiceOver really says, as `test-ui.sh speech` writes it down. Not part
 /// of the other tests: it needs VoiceOver on, and a person to have let scripts
 /// read what it says.
+/// How many times VoiceOver's cursor was moved.
+@MainActor private var moves = 0
+
 extension UITests {
     private struct Phrase {
         let at: Double
@@ -59,23 +62,109 @@ extension UITests {
         }
         /// What came after a phrase, other than a hint, which waits its turn.
         func next(_ i: Int) -> Phrase? { all[(i + 1)...].first { !$0.isHint } }
-        let cut = at.first { i in next(i).map { $0.at - all[i].at < 0.4 } ?? false }
+        // One that starts with the same words says them after all.
+        let cut = at.first { i in next(i).map { $0.at - all[i].at < 0.4 && !$0.text.hasPrefix(all[i].text) } ?? false }
         check("VoiceOver says \(name)", cut == nil, cut.map { "“\(all[$0].text)” was replaced at once by “\(next($0)?.text ?? "")”" } ?? "")
+    }
+
+    /// Moves VoiceOver's own cursor, as VO with an arrow does, and gives what it says.
+    private func voMove(_ move: String) async -> String {
+        let before = phrases.count
+        let file = work.appendingPathComponent("spoken.tsv.move")
+        moves += 1
+        try? "\(moves) \(move)".write(to: file, atomically: true, encoding: .utf8)
+        await settle(seconds: 1.5) { phrases.count > before }
+        await pause(500)
+        return phrases.dropFirst(before).filter { !$0.isHint }.map(\.text).joined(separator: " / ")
+    }
+
+    /// Moves VoiceOver's cursor on until it has said each of these, in this order.
+    private func checkWalk(_ name: String, _ wanted: [String], first: String? = nil, moves: Int = 30) async {
+        var heard: [String] = [], left = wanted[...]
+        if let first { heard.append(await voMove(first)) }
+        func take() { while let next = left.first, heard.last?.contains(next) == true { left = left.dropFirst() } }
+        take()
+        for _ in 0..<moves where !left.isEmpty {
+            heard.append(await voMove("right"))
+            take()
+        }
+        check("VoiceOver reads \(name)", left.isEmpty, "never came to: \(left.joined(separator: ", "))\nread: \(heard.map { "“\($0)”" }.joined(separator: "\n      "))")
+    }
+
+    /// Goes through everything Tab reaches, and checks that VoiceOver says the
+    /// name of each stop, with `wanted` among them.
+    private func checkTabSpoken(_ name: String, _ wanted: [String]) async {
+        guard let start = focused else { return check("something has the keyboard in \(name)", false) }
+        var stops: [String] = [], silent: [String] = []
+        for _ in 0..<40 {
+            let before = phrases.count
+            await press(.tab)
+            await pause(200)
+            let name = focused?.name ?? ""
+            await settle(seconds: 2) { phrases.dropFirst(before).contains { !name.isEmpty && $0.text.contains(name) } }
+            // VoiceOver's cursor falls behind when Tab is pressed any faster.
+            await pause(1000)
+            guard let now = focused else { break }
+            var said = phrases.dropFirst(before).filter { !$0.isHint }.map(\.text).joined(separator: " / ")
+            // The last stop's hint can start just then and cover this one, so
+            // go back and come again, once.
+            if !now.name.isEmpty, !said.contains(now.name), phrases.dropFirst(before).contains(where: \.isHint) {
+                await press(.tab, .shift)
+                await pause(1000)
+                let again = phrases.count
+                await press(.tab)
+                await pause(1200)
+                if focused == now {
+                    said = phrases.dropFirst(again).filter { !$0.isHint }.map(\.text).joined(separator: " / ")
+                }
+            }
+            stops.append(now.name)
+            // SwiftUI's radio buttons don't say which of them has the keyboard.
+            if now.role == "Group" { continue }
+            if now.name.isEmpty || !said.contains(now.name) { silent.append("\(now.line): “\(said)”") }
+            if now == start { break }
+        }
+        check("VoiceOver says the name of every stop in \(name)", silent.isEmpty, silent.joined(separator: "\n"))
+        let missing = wanted.filter { !stops.contains($0) }
+        check("Tab reaches what the script lists in \(name)", missing.isEmpty, "not \(missing) in \(stops)")
     }
 
     private func focusSidebar() { window?.first("Outline", "Sidebar")?.focus() }
 
+    /// Whether VoiceOver has moved to this app. At times it stays in the one
+    /// before, and then every check fails; coming to the front again can help.
+    private func followed() async -> Bool {
+        for _ in 0..<4 {
+            let before = phrases.count
+            for view in ["Sidebar", "Canvas"] {
+                window?.all.first { $0.name.hasPrefix(view) && ["Outline", "LayoutArea"].contains($0.role) }?.focus()
+                await pause(1200)
+            }
+            if phrases.dropFirst(before).contains(where: { $0.text.contains("Canvas") || $0.text.contains("Sidebar") }) { return true }
+            NSApp.hide(nil)
+            await pause(1000)
+            NSApp.unhide(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            await wait("this app to be in front again") { NSApp.isActive }
+            await pause(1500)
+        }
+        return false
+    }
+
     /// The steps of the scripts in `docs/voiceover-testing.md` that a machine can judge.
     func speech() async {
         guard await wait("this app to be in front (click its window, then nothing else)", { NSApp.isActive }) else { return }
-        await sectionSpeech()
-        await languageSpeech()
-        await conflictSpeech()
-        await componentSpeech()
-        await historySpeech()
-        await commitSpeech()
-        await setupSpeech()
-        await sheetSpeech()
+        guard await followed() else {
+            return check("VoiceOver follows this app", false, "it stays in another one; turn it off and on, and run this again")
+        }
+        let part = ProcessInfo.processInfo.environment["SCREENS_UI_TESTS_PART"] ?? ""
+        let parts: [(String, () async -> Void)] = [
+            ("sections", sectionSpeech), ("languages", languageSpeech), ("conflicts", conflictSpeech), ("pulls", pullSpeech),
+            ("component", componentSpeech), ("history", historySpeech), ("synced", syncedSpeech), ("slow", slowSpeech),
+            ("setup", setupSpeech), ("sheets", sheetSpeech),
+        ]
+        check("there is a part called \(part)", part.isEmpty || parts.contains { $0.0 == part })
+        for (name, run) in parts where part.isEmpty || part == name { await run() }
     }
 
     private func sectionSpeech() async {
@@ -110,9 +199,29 @@ extension UITests {
         model.set("width", 130, on: "title")
         await pause(1500)
         await checkSpoken("the language and what doesn’t fit", ["Showing German, not saved in the design. Checks: 1 warning"]) { model.setViewLocale("de") }
+        if let canvas { mainWindow?.makeFirstResponder(canvas) }
+        await letHintPass()
+        await checkWalk("the canvas in German", ["Willkommen zurück", "Sign in to pick up where you left off."], first: "into item", moves: 10)
         await checkSpoken("the direction", ["Showing Arabic, right to left, not saved in the design. Checks: All checks pass"]) { model.setViewLocale("ar") }
         await checkSpoken("the source language", ["Showing English, not saved in the design"]) { model.setViewLocale(nil) }
         await checkSpoken("the layer picked", ["Selected Welcome back, heading, in Content"]) { model.selection = "title" }
+        for (locale, field) in [(nil, "Text"), ("de", "Text (German)")] as [(String?, String)] {
+            model.setViewLocale(locale)
+            await wait("the field") { window?.first("TextField", field) != nil }
+            await pause(2500)
+            await checkSpoken("the field \(field)", [field]) { window?.first("TextField", field)?.focus() }
+            await letHintPass()
+            await checkSpoken("the string's button beside \(field)", ["String of Text"]) { await press(.tab) }
+        }
+        model.setViewLocale(nil)
+        await pause(2500)
+        await wait("the button") { window?.first("Button", "String of Text") != nil }
+        window?.first("Button", "String of Text")?.press()
+        await wait("the popover") { front?.first("Button", "Use Plain Text Here") != nil }
+        await letHintPass()
+        await checkWalk("the string's popover", ["welcome", "Use Plain Text Here", "Plain text can’t be translated."], first: "to first item", moves: 12)
+        await press(.escape)
+        await wait("the popover to close") { front?.role != "Popover" }
     }
 
     private func conflictSpeech() async {
@@ -128,6 +237,7 @@ extension UITests {
             "Subtitle from mine, Not chosen yet. Text: yours Subtitle from mine, theirs Subtitle from theirs",
         ]) { await press(.down) }
         await checkSpoken("the side kept", ["Keeping yours for Subtitle from mine. 1 of 3 chosen"]) { await press(.left) }
+        await checkTabSpoken("the conflict sheet", ["Zoom In", "Choose All", "Cancel", "Breakpoint"])
         await press(.down)
         await press(.left)
         await press(.up, times: 2)
@@ -147,6 +257,19 @@ extension UITests {
         await checkSpoken("the component and where it is used", ["Showing Button component, used in 4 screens, 1 component, 1 template"]) {
             model.componentID = "button"
         }
+        await tab(to: "Uses of Button")
+        await letHintPass()
+        var rows: [String] = []
+        for _ in 0..<12 {
+            let before = phrases.count
+            await press(.down)
+            await settle(seconds: 1.5) { phrases.count > before }
+            await pause(400)
+            rows += phrases.dropFirst(before).map(\.text)
+        }
+        for row in ["sign-in, in Home", "Offer, in Offers, Inside Card", "Wide, in Offers, Hidden at base design"] {
+            check("VoiceOver says the use \(row)", rows.contains { $0.contains(row) }, rows.joined(separator: "\n"))
+        }
         await checkSpoken("the screen it goes back to", ["Showing Home"]) { model.closeComponent() }
     }
 
@@ -158,13 +281,48 @@ extension UITests {
         await open(work.appendingPathComponent("moved/code/design"))
         await wait("the sheet") { sheet?.first("Button", "Use “code”") != nil }
         await letHintPass()
+        await checkTabSpoken("the repository sheet", ["Not Now", "Keep Separate", "Use “code”"])
         await checkSpoken("which repository it uses now", ["Now using the “code” repository. The local history is in a backup."]) { await press(.enter) }
         model.showingGit = false
     }
 
-    private func commitSpeech() async {
-        group("Speech: slow git")
-        await open(work.appendingPathComponent("slow/mine"))
+    private func syncedSpeech() async {
+        group("Speech: synced folder")
+        model.showingGit = false
+        await checkSpoken("the warning", ["Dropbox syncs this project"]) {
+            await open(work.appendingPathComponent("synced/design"))
+            await wait("the alert") { front?.first("Button", "Show in Finder") != nil }
+            await pause(2500)
+        }
+        await checkTabSpoken("the warning", ["Show in Finder"])
+        await press(.enter)
+        await wait("the alert to close") { model.syncWarning == nil }
+        await pause(1500)
+        model.showingGit = true
+        await wait("the Changes popover") { front?.role == "Popover" }
+        await letHintPass()
+        await checkWalk("the warning in Changes", ["Warning: Dropbox syncs this project"], first: "to first item", moves: 12)
+        model.showingGit = false
+        await wait("the popover to close") { front?.role != "Popover" }
+    }
+
+    private func slowSpeech() async {
+        group("Speech: slow files and git")
+        // A pipe stands in for a file that is still to arrive.
+        let file = work.appendingPathComponent("slow/mine/screens/settings.json"), pipe = work.appendingPathComponent("slow/pipe")
+        let text = read("slow/mine/screens/settings.json")
+        unlink(file.path)
+        check("a pipe stands in for a file", mkfifo(file.path, 0o600) == 0)
+        await checkSpoken("that it is opening", ["Opening mine"]) { model.open(work.appendingPathComponent("slow/mine")) }
+        await checkSpoken("Cancel, which Tab reaches", ["Cancel"]) { await tab(to: "Cancel") }
+        await checkSpoken("that it is open", ["Opened Starter"]) {
+            rename(file.path, pipe.path)
+            try? text.write(to: file, atomically: true, encoding: .utf8)
+            let end = Darwin.open(pipe.path, O_RDWR)
+            _ = Data(text.utf8).withUnsafeBytes { Darwin.write(end, $0.baseAddress, $0.count) }
+            close(end)
+            await wait("the project") { model.core?.root.path.hasSuffix("slow/mine") == true }
+        }
         await wait("git") { model.git != nil && !model.gitChecks.running }
         await pause(1500)
         let slow = work.appendingPathComponent("slow/wait")
@@ -174,6 +332,49 @@ extension UITests {
             await pause(3000)
             try? FileManager.default.removeItem(at: slow)
             _ = await commit.value
+        }
+    }
+
+    private func pullSpeech() async {
+        group("Speech: pull requests")
+        await open(work.appendingPathComponent("pulls/mine"))
+        await wait("git") { model.git != nil }
+        await pause(1500)
+        await checkSpoken("the title's field", ["Title"]) {
+            model.openPulls()
+            await wait("the form") { focused?.name == "Title" }
+        }
+        await letHintPass()
+        await checkTabSpoken("a new pull request", ["Description", "Into", "Draft, not ready for review"])
+        await tab(to: "Title")
+        await type("New")
+        await pause(1500)
+        await checkSpoken("that it opened", ["Opened the pull request"]) { await press(.enter, .command) }
+        await wait("the new one") { sheet?.all.contains { ($0.name + $0.state).contains("my-work into main") } == true }
+        await pause(1500)
+        await tab(to: "Pull requests")
+        await letHintPass()
+        await checkSpoken("a pull request in the list", ["Say hello again, #7 by agent, Checks passed"]) { await press(.down, times: 2) }
+        await wait("its changes") { sheet?.first("Button", "Approve")?.enabled == true && sheet?.all.contains { ($0.name + $0.state).contains("agent/title into main") } == true }
+        await pause(1000)
+        await tab(to: "Pull requests")
+        await letHintPass()
+        await checkTabSpoken("a review", ["Description", "Review comment", "Approve", "Merge…"])
+        await tab(to: "Review comment")
+        await type("Nice")
+        await tab(to: "Comment")
+        await pause(1500)
+        await checkSpoken("that it commented", ["Commented on #7"]) { await press(.space) }
+        await tab(to: "Merge…")
+        await pause(1500)
+        await checkSpoken("the question before a merge", ["Merge #7 into main?"]) {
+            await press(.space)
+            await wait("the question") { window?.first("Button", "Squash and Merge") != nil }
+        }
+        await checkSpoken("that it merged", ["Merged #7. Pull on main to get it"]) { await press(.enter) }
+        await checkSpoken("where it is after the sheet", ["Closing dialog"]) {
+            await press(.escape)
+            await wait("the sheet to close") { sheet == nil }
         }
     }
 
@@ -192,6 +393,9 @@ extension UITests {
         await letHintPass()
         // VoiceOver can take the keyboard with it, so this needs it on.
         await checkSoon("the keyboard is at the name", focused?.name ?? "", is: "Name")
+        await checkTabSpoken("the settings", ["Change folder", "Android", "Design first", "Create"])
+        await tab(to: "Name")
+        await pause(1500)
         await checkSpoken("that the project is made", ["Created app"]) {
             sheet?.first("Button", "Create")?.press()
             await wait("the project") { model.core?.root.lastPathComponent == "app.screens" }
@@ -215,6 +419,8 @@ extension UITests {
         model.creatingScreen = true
         await wait("the sheet") { focused?.name == "Name" }
         await letHintPass()
+        check("VoiceOver calls the sheet New Screen", phrases.suffix(4).contains { $0.text.contains("New Screen") }, phrases.suffix(4).map(\.text).joined(separator: "\n"))
+        await letHintPass()
         await type("Till")
         await pause(1000)
         await checkSpoken("the screen made", ["Created Till"]) {
@@ -223,6 +429,8 @@ extension UITests {
         }
         model.sectionSheet = .new(screen: nil)
         await wait("the sheet") { focused?.name == "Name" }
+        await letHintPass()
+        check("VoiceOver calls the sheet New Section", phrases.suffix(4).contains { $0.text.contains("New Section") }, phrases.suffix(4).map(\.text).joined(separator: "\n"))
         await letHintPass()
         await type("Later")
         await pause(1000)

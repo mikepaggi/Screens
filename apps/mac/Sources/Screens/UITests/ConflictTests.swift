@@ -46,6 +46,9 @@ extension UITests {
         group("Conflict sheet: keyboard")
         let stops = ["Outline Conflicts", "Button Zoom Out", "Button Zoom to Fit", "Button Zoom In",
                      "MenuButton Choose All", "Button Cancel", "PopUpButton Breakpoint"]
+        // They come with the picture, which can still be drawing.
+        await wait("the zoom buttons") { self.sheet?.first("Button", "Zoom In") != nil }
+        await pause(300)
         await checkTab("reaches every control", stops)
         await focusList()
         await press(.down)

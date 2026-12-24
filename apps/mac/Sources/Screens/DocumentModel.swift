@@ -1149,8 +1149,8 @@ final class DocumentModel: ObservableObject {
         announce("Selected \(name), \(role)\(frame)")
     }
 
-    func announce(_ message: String, priority: NSAccessibilityPriorityLevel = .high, follows: Bool = false, afterSheet: Bool = false) {
-        postAnnouncement(message, priority: priority, follows: follows, afterSheet: afterSheet)
+    func announce(_ message: String, priority: NSAccessibilityPriorityLevel = .high, follows: Bool = false, afterSheet: Bool = false, movesFocus: Bool = false) {
+        postAnnouncement(message, priority: priority, follows: follows, afterSheet: afterSheet, movesFocus: movesFocus)
     }
 }
 

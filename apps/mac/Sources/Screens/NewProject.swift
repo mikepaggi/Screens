@@ -572,6 +572,8 @@ struct NewProjectSheet: View {
             Section("Start With") { content }
         }
         .formStyle(.grouped)
+        // Or Tab goes back and forth between the form, once it scrolls, and the buttons below.
+        .focusSection()
         .frame(height: 480)
     }
 

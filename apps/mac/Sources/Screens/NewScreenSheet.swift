@@ -113,6 +113,7 @@ struct NewScreenSheet: View {
             }
         }
         .formStyle(.grouped)
+        .sheetName("New Screen")
         .followsTextSize()
         .frame(width: TextSize.panel(420, growth: 0.6))
         .toolbar {
