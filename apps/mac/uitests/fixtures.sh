@@ -68,6 +68,15 @@ make_languages() {
     commit "$mine" "Languages"
 }
 
+# Makes that title too narrow for its German, for `test-ui.sh listen languages`.
+narrow_title() {
+    mine=$work/$1/mine
+    sed '/"id": "title"/,/"width"/s/"width": "fill"/"width": 130/' "$mine/screens/home.json" >"$mine/home.new"
+    mv "$mine/home.new" "$mine/screens/home.json"
+    grep -q '"width": 130' "$mine/screens/home.json" || { echo "fixtures: the title has no width to change" >&2; exit 1; }
+    commit "$mine" "Narrow title"
+}
+
 # An exploration of the home screen with one raw value, copied from a design of
 # it that has changed since.
 make_explorations() {

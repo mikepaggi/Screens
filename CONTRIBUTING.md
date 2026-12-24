@@ -187,7 +187,8 @@ controls cut off at the edges. These still need a person:
 - Looking over the screenshots it saves, in light and dark, each plain, with
   Increase Contrast and with Reduce Transparency, and at the largest text size.
 - Listening to VoiceOver. The tests read what VoiceOver is given, not whether
-  it makes sense when spoken, and not the announcements the app makes.
+  it makes sense when spoken, and not the announcements the app makes. You don't
+  need to know VoiceOver: follow [a script](docs/voiceover-testing.md).
 - Watching anything that moves with Reduce Motion on.
 - Opening, reviewing and merging a real pull request on GitHub.
 
