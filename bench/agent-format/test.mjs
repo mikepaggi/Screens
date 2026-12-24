@@ -10,7 +10,8 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { applyEdits, difference, formats as makeFormats, interval, sameAnswer, sameData, Workspace } from "./core.mjs";
+import { applyEdits, difference, firstRequest, formats as makeFormats, interval, sameAnswer, sameData, Workspace } from "./core.mjs";
+import { commandFor, toMessage } from "./claude-code.mjs";
 import { runModel } from "./runner.mjs";
 import { clone, EDITS, find, QUESTIONS, TASKS } from "./tasks.mjs";
 
@@ -196,6 +197,21 @@ test("a batch that fails completely is reported, and sent again next time", asyn
     assert.ok((await go()).rows.every((r) => r.correct));
     assert.equal(client.batches.length, 2);
   });
+});
+
+test("requests and replies survive the trip through Claude Code", () => {
+  const t = task("settings-edit-gap");
+  const params = firstRequest("m", "medium", formats.minified, "DOC", t);
+  const out = { usage: { input_tokens: 1, cache_read_input_tokens: 2, cache_creation_input_tokens: 3, output_tokens: 4 }, structured_output: { edits: [good] } };
+  const message = toMessage(out, params);
+  assert.deepEqual([message.stop_reason, message.content[0].input, message.usage.input_tokens], ["tool_use", { edits: [good] }, 6]);
+  const retry = { ...params, messages: [...params.messages, { role: "assistant", content: message.content },
+    { role: "user", content: [{ type: "tool_result", tool_use_id: "edit", is_error: true, content: "Edit 1 broke" }] }] };
+  const { prompt, args } = commandFor(retry);
+  for (const part of ["DOC", t.ask, "You tried these edits", "Edit 1 broke"]) assert.ok(prompt.includes(part), part);
+  assert.equal(args[args.indexOf("--tools") + 1], "");
+  const read = firstRequest("m", "medium", formats.minified, "DOC", task("settings-read-top-lg"));
+  assert.equal(toMessage({ ...out, structured_output: { answer: ["560"] } }, read).content[0].text, '{"answer":["560"]}');
 });
 
 test("a batch that could go past the budget is not sent", async () => {

@@ -23,6 +23,11 @@ async function batch(client, dir, name, requests, { poll, log }) {
   const done = join(dir, `${name}.results.json`);
   const saved = read(done);
   if (saved) return saved;
+  if (client.send) {
+    const results = await client.send(name, requests);
+    save(done, results);
+    return results;
+  }
   const sent = join(dir, `${name}.batch.json`);
   let id = read(sent)?.id;
   if (!id) {

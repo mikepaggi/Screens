@@ -167,9 +167,10 @@ but those intervals overlap too, and Claude Code already gets it minified.
 
 ### An experiment to settle it
 
-[`bench/agent-format/`](../../bench/agent-format/run.mjs) is ready to run. **It
-has not been run:** it needs paid model calls, and a budget agreed first
-([issue 128](https://github.com/mikepaggi/Screens/issues/128)).
+[`bench/agent-format/`](../../bench/agent-format/run.mjs) is ready to run
+([issue 128](https://github.com/mikepaggi/Screens/issues/128)). **Only a pilot
+has been run, so there is no accuracy result yet.** It can use the paid API, or
+a claude.ai plan through Claude Code at no extra charge.
 
 - **Formats:** indented JSON, minified JSON, slimmed JSON and TOON. Slimmed here
   is minified with a four-sided padding as `[top, right, bottom, left]`, since a
@@ -216,12 +217,29 @@ MODULES=/tmp/agent-format node --test bench/agent-format/test.mjs     # free
 node bench/agent-format/run.mjs plan --modules /tmp/agent-format      # free
 node bench/agent-format/run.mjs run --modules /tmp/agent-format \
   --out /tmp/agent-format-results --budget 100                        # paid
+node bench/agent-format/run.mjs run --modules /tmp/agent-format \
+  --out /tmp/agent-format-plan --plan --model claude-haiku-5-5        # uses your plan
 ```
 
 `plan` prints what a run would cost. `run` uses message batches, at half the
 usual price, and doesn't send a batch that could take the total past the budget.
 It saves every reply, so it can stop and go on, and print the report again
 without paying twice.
+
+With `--plan`, the calls go through `claude -p`, and only if it is signed in with
+a claude.ai plan. They count toward the plan's limits. If usage credits are on,
+calls past the limit may be charged. Claude Code adds a little text of its own
+to each call, asks for edits as structured output instead of a tool call, and
+gets a retry as text. All formats are treated alike, but don't mix these results
+with those from the API. A stopped run goes on where it was.
+
+**Pilot, 2026-12-24.** Claude Haiku 5.5 did one question on the large screen and
+one edit on `settings`, once in each format: 9 calls with one retry. All eight
+came out right. Only TOON needed a second try: the model added layers to a list
+without raising the count in its header, so the file could not be read. That is
+one edit, too little to conclude anything. The calls would have cost about $0.02
+at list prices. By that measure, one full run of 200 calls takes about $0.50 of
+Haiku, $9 of Sonnet 5.6 or $18 of Opus 5.6.
 
 ## Trade-offs
 

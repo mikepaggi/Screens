@@ -15,6 +15,11 @@
 //     Run it again with the same --out to go on after stopping, or to print the
 //     report again: replies are saved there and not paid for twice.
 //
+//   node bench/agent-format/run.mjs run --modules DIR --out DIR --plan
+//     The same through Claude Code, on the claude.ai plan it is signed in with.
+//     Not billed, but it uses the plan's limits. --task ID (repeatable) runs
+//     only those tasks, for a pilot.
+//
 // Only the starter project and a generated screen are sent to the model.
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -24,7 +29,8 @@ import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { ATTEMPTS, BASELINE, difference, firstRequest, formats as makeFormats, interval, perTask, Workspace } from "./core.mjs";
 import { ceiling, cost, runModel } from "./runner.mjs";
-import { TASKS } from "./tasks.mjs";
+import { checkPlan, claudeCode } from "./claude-code.mjs";
+import { TASKS as ALL } from "./tasks.mjs";
 
 const { values: opt, positionals: [command] } = parseArgs({
   allowPositionals: true,
@@ -37,6 +43,8 @@ const { values: opt, positionals: [command] } = parseArgs({
     runs: { type: "string", default: "5" },
     out: { type: "string" },
     budget: { type: "string" },
+    plan: { type: "boolean", default: false },
+    task: { type: "string", multiple: true },
   },
 });
 
@@ -50,6 +58,8 @@ const PRICES = {
 
 const die = (message) => { console.error(message); process.exit(2); };
 if (!["plan", "run"].includes(command)) die("Use: run.mjs plan | run. The top of the file explains both.");
+const TASKS = opt.task ? ALL.filter((t) => opt.task.includes(t.id)) : ALL;
+if (opt.task && TASKS.length !== new Set(opt.task).size) die("--task: no such task.");
 const runs = Number(opt.runs);
 if (!Number.isInteger(runs) || runs < 1) die("--runs must be a whole number above 0.");
 for (const m of opt.model) if (!PRICES[m]) die(`No price for ${m}. Add it to PRICES.`);
@@ -85,18 +95,23 @@ if (command === "plan") {
   console.log("\nA batch is only sent if the budget still covers the most it can cost, so allow for that on top.");
   console.log(`An edit that can't be applied is tried up to ${ATTEMPTS} times, which adds to this.`);
 } else {
-  const budget = Number(opt.budget);
-  if (!opt.out || !(budget > 0)) die("run needs --out DIR and --budget USD.");
+  const budget = opt.plan ? Infinity : Number(opt.budget);
+  if (!opt.out || !(budget > 0)) die("run needs --out DIR, and --budget USD or --plan.");
   mkdirSync(opt.out, { recursive: true });
   // Results from one setup must not be mixed with those from another.
-  const setup = JSON.stringify({ effort: opt.effort, requests: Object.values(formats).flatMap((f) =>
+  const setup = JSON.stringify({ effort: opt.effort, ...(opt.plan && { through: "Claude Code" }), requests: Object.values(formats).flatMap((f) =>
     TASKS.map((t) => firstRequest("", opt.effort, f, f.write(workspace.docs[t.screen]), t))) });
   const setupFile = join(opt.out, "setup.json");
   if (!existsSync(setupFile)) writeFileSync(setupFile, setup);
   else if (readFileSync(setupFile, "utf8") !== setup) die(`${opt.out} has results for other tasks, formats or effort. Use another folder.`);
 
-  const Anthropic = (await load("@anthropic-ai/sdk")).default;
-  const client = new Anthropic();
+  let client;
+  if (opt.plan) {
+    console.error(`Using the ${checkPlan()} plan through Claude Code.`);
+    client = claudeCode({ dir: opt.out, log: (m) => console.error(m) });
+  } else {
+    client = new (await load("@anthropic-ai/sdk")).default();
+  }
   const rows = [];
   let spent = 0;
   for (const model of opt.model) {
@@ -110,7 +125,7 @@ if (command === "plan") {
   }
   writeFileSync(join(opt.out, "rows.json"), JSON.stringify(rows, null, 1));
   report(rows);
-  console.log(`\nSpent: $${spent.toFixed(2)}`);
+  console.log(opt.plan ? `\nNot billed. The same tokens in API batches: $${spent.toFixed(2)}` : `\nSpent: $${spent.toFixed(2)}`);
 }
 
 function report(rows) {
