@@ -237,17 +237,26 @@ private struct RefusalSection: View {
     let refusal: Refusal
 
     var body: some View {
-        Section {
-            Label {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(refusal.title).font(.ui(.headline))
-                    ForEach(refusal.reasons, id: \.self) { Text($0).foregroundStyle(.secondary) }
+        Section { RefusalLabel(refusal: refusal) }
+    }
+}
+
+/// The same words, for the inspector and for a picker's popover.
+struct RefusalLabel: View {
+    let refusal: Refusal
+
+    var body: some View {
+        Label {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(refusal.title).font(.ui(.headline))
+                ForEach(refusal.reasons, id: \.self) {
+                    Text($0).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
-            } icon: {
-                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
             }
-            .accessibilityElement(children: .combine)
+        } icon: {
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
         }
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -267,7 +276,7 @@ private struct DesignSections: View {
                 TextRow(title: "Text", model: model, target: model.editableText("text", of: node.id))
             }
         }
-        if let refusal = model.refusal, refusal.node == node.id { RefusalSection(refusal: refusal) }
+        if let refusal = model.inspectorRefusal, refusal.node == node.id { RefusalSection(refusal: refusal) }
         if let component { props(component) }
         Section("Position and size") {
             if model.isPlacedByLayout(node.id) {
@@ -368,7 +377,6 @@ private struct DesignSections: View {
 
     private func token(_ title: String, _ field: String, type: String) -> some View {
         TokenPicker(title: title, field: field, type: type, current: source[field], tokens: offered(for: field),
-                    preview: preview(field),
                     chooseRaw: { [model, id = node.id] value in _ = model.set(field, value, on: id) },
                     previewRaw: { [model, id = node.id] value in
                         if let value { model.preview(field, value, on: id) } else { model.endPreview() }
@@ -377,7 +385,9 @@ private struct DesignSections: View {
                     // A path's line is part of its drawing, so its width can be raw.
                     strict: model.strictTokens && !(node.kind == "path" && field == "strokeWidth"),
                     allowRaw: { [model] in model.setStrictTokens(false) },
-                    promote: { [model, id = node.id] in model.promoteToToken(field, on: id, token: $0) }) {
+                    promote: { [model, id = node.id] in model.promoteToToken(field, on: id, token: $0) },
+                    refusal: model.refusal.flatMap { $0.node == node.id && $0.field == field ? $0 : nil },
+                    picking: { [model] in model.picker(field, open: $0) }) {
             model.set(field, $0, on: node.id)
         }
     }
@@ -400,15 +410,8 @@ private struct DesignSections: View {
         }
     }
 
-    /// Shows a field's draft on the canvas while it is typed.
-    private func preview(_ field: String) -> (String?) -> Void {
-        { [model, id = node.id] text in
-            if let text { model.preview(field, text, on: id) } else { model.endPreview() }
-        }
-    }
-
-    /// Like `preview`, for numbers: half-typed text such as `-` leaves the
-    /// last number shown.
+    /// Shows a number on the canvas while it is typed: half-typed text such
+    /// as `-` leaves the last number shown.
     private func numberPreview(_ field: String) -> (String?) -> Void {
         { [model, id = node.id] text in
             guard let text else { return model.endPreview() }

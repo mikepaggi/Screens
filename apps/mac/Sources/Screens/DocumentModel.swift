@@ -188,6 +188,7 @@ final class DocumentModel: ObservableObject {
         didSet {
             if oldValue != selection {
                 refusal = nil
+                picking = nil
                 if editingPath != selection { stopEditingPath() }
                 if selection != nil {
                     componentID = nil
@@ -211,6 +212,17 @@ final class DocumentModel: ObservableObject {
     /// draft being previewed is saved. The inspector shows it beside the
     /// fields, since an alert can't show while a picker is closing.
     @Published private(set) var refusal: Refusal?
+    /// The field whose token picker is open, and the refusal the inspector
+    /// showed when it opened.
+    @Published private(set) var picking: (field: String, shown: Refusal?)?
+    /// What the inspector shows. An open picker shows its own refusals: one
+    /// that came or went in the inspector would move the picker's row, and
+    /// macOS closes a popover whose anchor moves.
+    var inspectorRefusal: Refusal? { picking.map(\.shown) ?? refusal }
+
+    func picker(_ field: String, open: Bool) {
+        if open { picking = (field, refusal) } else if picking?.field == field { picking = nil }
+    }
     var errorTitle = ""
     @Published private(set) var tokens: [TokenInfo] = []
     /// The project's strings by id, with their words in the language shown.
