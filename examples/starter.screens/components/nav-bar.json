@@ -60,7 +60,7 @@
         "layout": {
           "direction": "row",
           "padding": {
-            "right": "{space.md}"
+            "right": "{space.lg}"
           },
           "align": "center"
         },

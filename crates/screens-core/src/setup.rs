@@ -39,6 +39,8 @@ use std::path::PathBuf;
 pub enum Platform {
     Ios,
     Web,
+    /// Phones and tablets: an app's build files don't say which it is for.
+    Android,
     Ipados,
     Macos,
 }
@@ -62,6 +64,17 @@ impl Platform {
             match self {
                 Platform::Ios => ("iOS", 390.0, 844.0, 44.0, &[]),
                 Platform::Web => ("Web", 390.0, 844.0, 44.0, &[("md", 768.0), ("lg", 1024.0)]),
+                // Android's accessibility guidelines ask for at least 48 dp:
+                // https://developer.android.com/guide/topics/ui/accessibility/apps
+                // The widths are where its medium and expanded window size
+                // classes start.
+                Platform::Android => (
+                    "Android",
+                    412.0,
+                    915.0,
+                    48.0,
+                    &[("md", 600.0), ("lg", 840.0)],
+                ),
                 Platform::Ipados => (
                     "iPadOS",
                     820.0,

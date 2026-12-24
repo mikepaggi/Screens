@@ -35,7 +35,7 @@ pub struct Init {
     apps: Vec<String>,
     /// Platforms to design for, the one to design first in front.
     #[arg(long = "platform", value_delimiter = ',', requires = "from",
-          value_parser = ["ios", "ipados", "macos", "web"])]
+          value_parser = ["ios", "ipados", "android", "macos", "web"])]
     platforms: Vec<String>,
     /// Import the app's tokens, use the starter tokens, or start without any.
     #[arg(long, requires = "from", value_parser = ["import", "starter", "none"])]

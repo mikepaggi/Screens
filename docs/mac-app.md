@@ -15,7 +15,8 @@ follows Reduce Transparency, Increase Contrast and Reduce Motion.
 
 - Starting a project: without one to open, the window offers New Project and
   Open Project. File > New Project (Shift-Cmd-N) asks for the folder your app is
-  in, looks there for apps and design tokens, and shows what it found with the
+  in, looks there for web, Apple, Android, React Native and Flutter apps and for
+  design tokens, and shows what it found with the
   file each came from. It suggests a name, platforms, tokens and first screens,
   all of which you can change. The project goes to the top of the git repository
   around that folder, or in the folder itself outside one, unless you choose

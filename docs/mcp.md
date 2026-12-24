@@ -11,7 +11,8 @@ It speaks both protocol eras: the `initialize` handshake (2024-11-05 through
 ## Without a project
 
 Started in a folder with no `screens.json`, such as an app's, the server can set
-a project up. `screens_suggest_setup` looks for apps and tokens and suggests a
+a project up. `screens_suggest_setup` looks for apps
+([these](cli.md#init-dir---name-name---from-folder)) and tokens and suggests a
 project, and `screens_create_project` makes it once the person agrees. The other
 tools say so until then, and work on the new project right after. A project made
 for that folder some other way is picked up too. The first reply once there is a

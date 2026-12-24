@@ -68,7 +68,7 @@ pub(super) struct AppDetector {
 pub(super) const APPS: &[AppDetector] = &[
     AppDetector {
         wants: |path| file_name(path) == "package.json",
-        read: web,
+        read: package_json,
     },
     AppDetector {
         wants: |path| path.ends_with(".xcodeproj/project.pbxproj"),
@@ -77,6 +77,22 @@ pub(super) const APPS: &[AppDetector] = &[
     AppDetector {
         wants: |path| file_name(path) == "Package.swift",
         read: swift_package,
+    },
+    AppDetector {
+        wants: |path| matches!(file_name(path), "build.gradle" | "build.gradle.kts"),
+        read: gradle,
+    },
+    AppDetector {
+        wants: |path| file_name(path) == "AndroidManifest.xml",
+        read: android_manifest,
+    },
+    AppDetector {
+        wants: |path| file_name(path) == "pubspec.yaml",
+        read: flutter,
+    },
+    AppDetector {
+        wants: |path| path.ends_with("web/index.html"),
+        read: flutter_web,
     },
 ];
 
@@ -108,14 +124,33 @@ const WEB_FRAMEWORKS: &[(&str, &str)] = &[
     ("react-dom", "React"),
 ];
 
-fn web(path: &str, text: &str) -> Result<Option<FoundApp>, String> {
+const REACT_NATIVE: &str = "React Native";
+const EXPO: &str = "Expo";
+const FLUTTER: &str = "Flutter";
+const FLUTTER_WEB: &str = "Flutter web";
+const ANDROID: &str = "Android project";
+
+fn package_json(path: &str, text: &str) -> Result<Option<FoundApp>, String> {
     let package: Json = serde_json::from_str(text).map_err(|e| e.to_string())?;
     let has = |list: &str, name: &str| package[list].get(name).is_some();
-    let Some((dependency, label)) = WEB_FRAMEWORKS
-        .iter()
-        .find(|(name, _)| has("dependencies", name) || has("devDependencies", name))
-    else {
-        return Ok(None);
+    let uses = |name: &str| has("dependencies", name) || has("devDependencies", name);
+    let web = WEB_FRAMEWORKS.iter().find(|(name, _)| uses(name));
+    let native = [("expo", EXPO), ("react-native", REACT_NATIVE)]
+        .into_iter()
+        .find(|(name, _)| uses(name))
+        // A Next.js app can share React Native code and still be a web app.
+        .filter(|_| web.is_none_or(|(name, _)| *name == "react-dom"));
+    let (dependency, label, platforms) = match (native, web) {
+        (Some((name, label)), _) => {
+            let mut platforms = vec![Platform::Ios, Platform::Android];
+            // As a development dependency, `react-dom` may only be for tests.
+            if uses("react-native-web") || has("dependencies", "react-dom") {
+                platforms.push(Platform::Web);
+            }
+            (name, label, platforms)
+        }
+        (None, Some((name, label))) => (*name, *label, vec![Platform::Web]),
+        (None, None) => return Ok(None),
     };
     Ok(Some(FoundApp {
         file: path.to_owned(),
@@ -126,8 +161,8 @@ fn web(path: &str, text: &str) -> Result<Option<FoundApp>, String> {
             .and_then(|n| n.rsplit('/').next())
             .filter(|n| !n.is_empty())
             .map(str::to_owned),
-        made_with: (*label).to_owned(),
-        platforms: vec![Platform::Web],
+        made_with: label.to_owned(),
+        platforms,
         // A library leaves the framework to the app that uses it.
         library: has("peerDependencies", dependency) || has("peerDependencies", "react"),
     }))
@@ -224,6 +259,217 @@ fn swift_package(path: &str, text: &str) -> Result<Option<FoundApp>, String> {
             .iter()
             .any(|app| text.contains(app)),
     }))
+}
+
+/// A module of a Gradle build that makes an Android app or library.
+fn gradle(path: &str, text: &str) -> Result<Option<FoundApp>, String> {
+    let text = import::strip_css_comments(text);
+    // Statements that apply a plugin, such as `id("com.android.application")`,
+    // `alias(libs.plugins.android.application)` from a version catalog, or
+    // `apply plugin: 'com.android.application'`. A project's own plugins are
+    // usually named after the Android one they apply.
+    let plugins: Vec<String> = text
+        .lines()
+        .map(|line| line.split("//").next().unwrap_or_default())
+        .flat_map(|line| line.split(['{', '}', ';']))
+        .map(|s| s.replace(char::is_whitespace, "").to_lowercase())
+        .filter(|s| {
+            [
+                "id(",
+                "id'",
+                "id\"",
+                "alias(",
+                "applyplugin:",
+                "apply(plugin",
+            ]
+            .iter()
+            .any(|start| s.starts_with(start))
+        })
+        // The top build file only names the version for its modules.
+        .filter(|s| !s.contains("applyfalse") && !s.contains("apply(false)"))
+        .collect();
+    let applies = |kind: &str| {
+        plugins.iter().any(|p| {
+            p.contains(&format!("android.{kind}")) || p.contains(&format!("android{kind}"))
+        })
+    };
+    let app = applies("application");
+    if !app && !applies("library") {
+        return Ok(None);
+    }
+    Ok(Some(android(path, parent(path), !app)))
+}
+
+/// Says that a module is an app when its build file doesn't, as with a build
+/// other than Gradle.
+fn android_manifest(path: &str, text: &str) -> Result<Option<FoundApp>, String> {
+    // Libraries have a manifest too, but nothing to open from the home screen.
+    let opens = text
+        .split("<!--")
+        .enumerate()
+        .map(|(n, part)| match n {
+            0 => part,
+            _ => part.split_once("-->").map_or("", |(_, rest)| rest),
+        })
+        .any(|part| part.contains("\"android.intent.category.LAUNCHER\""));
+    if !opens {
+        return Ok(None);
+    }
+    // In a Gradle module it is `src/main/AndroidManifest.xml`.
+    let dir = parent(path);
+    let module = match file_name(parent(dir)) {
+        "src" => parent(parent(dir)),
+        _ => dir,
+    };
+    Ok(Some(android(path, module, false)))
+}
+
+fn android(path: &str, folder: &str, library: bool) -> FoundApp {
+    FoundApp {
+        file: path.to_owned(),
+        folder: folder.to_owned(),
+        // Modules are mostly called `app`, and the real name is in another file.
+        name: None,
+        made_with: ANDROID.to_owned(),
+        platforms: vec![Platform::Android],
+        library,
+    }
+}
+
+fn flutter(path: &str, text: &str) -> Result<Option<FoundApp>, String> {
+    // Only two plain keys matter, which doesn't take a YAML parser.
+    let mut name = None;
+    let mut section = "";
+    let mut uses_flutter = false;
+    for line in text.lines() {
+        let line = line.split(" #").next().unwrap_or_default().trim_end();
+        if line.is_empty() || line.trim_start().starts_with('#') {
+            continue;
+        }
+        let Some((key, value)) = line.split_once(':') else {
+            continue;
+        };
+        if !key.starts_with([' ', '\t']) {
+            section = key;
+            if key == "name" {
+                name = Some(value.trim().trim_matches(['"', '\'']).to_owned());
+            }
+        } else if section == "dependencies" && key.trim() == "flutter" {
+            uses_flutter = true;
+        }
+    }
+    if !uses_flutter {
+        return Ok(None);
+    }
+    Ok(Some(FoundApp {
+        file: path.to_owned(),
+        folder: parent(path).to_owned(),
+        name: name.filter(|n| !n.is_empty()),
+        made_with: FLUTTER.to_owned(),
+        platforms: vec![Platform::Ios, Platform::Android],
+        // An app has a native project for each platform: see `whole_apps`.
+        library: true,
+    }))
+}
+
+/// The page a Flutter app starts from on the web, when that is set up.
+fn flutter_web(path: &str, text: &str) -> Result<Option<FoundApp>, String> {
+    let starts = ["flutter_bootstrap.js", "flutter.js", "main.dart.js"]
+        .iter()
+        .any(|script| text.contains(script));
+    Ok(starts.then(|| FoundApp {
+        file: path.to_owned(),
+        folder: parent(path).to_owned(),
+        name: None,
+        made_with: FLUTTER_WEB.to_owned(),
+        platforms: vec![Platform::Web],
+        library: false,
+    }))
+}
+
+/// Whether a file or folder is in a folder, or is that folder.
+pub(super) fn inside(folder: &str, path: &str) -> bool {
+    folder.is_empty()
+        || path
+            .strip_prefix(folder)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+}
+
+/// Leaves out what is only a part of another app that was found:
+///
+/// - the native projects in a React Native or Flutter app
+/// - the manifest of an Android module, and the libraries built with an app
+pub(super) fn whole_apps(found: Vec<FoundApp>) -> Vec<FoundApp> {
+    // Numbered, to keep the order they were found in.
+    let (mut apps, mut native): (Vec<_>, Vec<_>) = found
+        .into_iter()
+        .enumerate()
+        .partition(|(_, a)| [REACT_NATIVE, EXPO, FLUTTER].contains(&a.made_with.as_str()));
+    native.retain(|(_, part)| {
+        let Some(app) = apps
+            .iter_mut()
+            .map(|(_, a)| a)
+            .filter(|a| {
+                ["ios", "android", "macos", "web"].iter().any(|dir| {
+                    let own = match a.folder.as_str() {
+                        "" => (*dir).to_owned(),
+                        folder => format!("{folder}/{dir}"),
+                    };
+                    inside(&own, &part.folder)
+                })
+            })
+            .max_by_key(|a| a.folder.len())
+        else {
+            return true;
+        };
+        // Its `web` folder can have a web app of its own.
+        let is_part = part.file.ends_with(".pbxproj")
+            || [ANDROID, FLUTTER_WEB].contains(&part.made_with.as_str());
+        if !is_part {
+            return true;
+        }
+        if app.made_with == FLUTTER && !part.library {
+            app.library = false;
+        }
+        // Not iPadOS: new projects are set to run there, whether or not anyone
+        // designs for it.
+        for platform in [Platform::Web, Platform::Macos] {
+            if part.platforms.contains(&platform) && !app.platforms.contains(&platform) {
+                app.platforms.push(platform);
+            }
+        }
+        false
+    });
+
+    // The folders of Android modules, and of the builds that make an app.
+    let mut modules: Vec<String> = Vec::new();
+    let mut builds: Vec<String> = Vec::new();
+    for (_, app) in native.iter().filter(|(_, a)| a.made_with == ANDROID) {
+        if !app.file.ends_with(".xml") {
+            modules.push(app.folder.clone());
+        }
+        if !app.library {
+            builds.push(parent(&app.folder).to_owned());
+        }
+    }
+    native.retain(|(_, app)| {
+        if app.made_with != ANDROID {
+            true
+        } else if app.library {
+            !builds.iter().any(|build| inside(build, &app.folder))
+        } else if app.file.ends_with(".xml") {
+            // One for each module, though builds for testing can have their own.
+            let new = !modules.contains(&app.folder);
+            modules.push(app.folder.clone());
+            new
+        } else {
+            true
+        }
+    });
+
+    apps.extend(native);
+    apps.sort_by_key(|(n, _)| *n);
+    apps.into_iter().map(|(_, app)| app).collect()
 }
 
 pub(super) fn wants_tokens(path: &str) -> bool {
