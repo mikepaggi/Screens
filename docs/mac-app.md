@@ -61,6 +61,11 @@ follows Reduce Transparency, Increase Contrast and Reduce Motion.
   Comments button in the toolbar (Shift-Cmd-C) shows how many are open, lists
   and resolves them, and copies them as a request for an agent.
 - Delete removes the selection; Cmd-Z and Shift-Cmd-Z undo and redo.
+- Screens and layers scroll separately in the sidebar. The Screens list takes the
+  height of its rows, up to half the sidebar, so the layers stay in view. Drag the
+  divider between them to give either more room, or Tab to it and press Up or Down
+  Arrow; the app remembers it. Double-click the divider, or press Return on it, to
+  fit the screens again.
 - Drag screens in the sidebar, or right-click one for Move Up / Down / to Top /
   to Bottom, to put them in flow order. The order is saved in `screens.json`;
   files are not renamed.

@@ -20,7 +20,7 @@ extension UITests {
         guard let window else { return check("the main window", false) }
         save(window.outline(), as: "explorations.txt")
         checkBasics(window)
-        let rows = window.first("Outline", "Sidebar")?.all.filter { ["Heading", "StaticText"].contains($0.role) } ?? []
+        let rows = window.first("Outline", "Screens")?.all.filter { ["Heading", "StaticText"].contains($0.role) } ?? []
         check("they are a group after the screens, and name the final one", rows.prefix(7).map(\.line), are: [
             "Heading Screens", "StaticText All", "StaticText Home", "StaticText Settings", "StaticText What's new",
             "Heading Exploration", "StaticText Home B, exploration of Home",

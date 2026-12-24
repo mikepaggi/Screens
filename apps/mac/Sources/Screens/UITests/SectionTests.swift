@@ -15,6 +15,38 @@ extension UITests {
         await sectionAnnouncements()
         await sectionSheets()
         await allScreens()
+        await longList()
+    }
+
+    /// Many rows scroll by themselves, and the layers stay in view.
+    private func longList() async {
+        group("Sections: a long list")
+        func area(_ name: String) -> CGRect {
+            func find(_ e: Element) -> Element? {
+                e.children.contains { $0.role == "Outline" && $0.name == name } ? e : e.children.lazy.compactMap(find).first
+            }
+            return window.flatMap(find)?.frame ?? .zero
+        }
+        model.pickScreen("home")
+        for n in 1...12 { _ = model.saveNote("Note \(n)", after: "whats-new", id: nil, in: "flow") }
+        await pause(500)
+        let screens = area("Screens"), layers = area("Layers")
+        check("which leaves the layers about half", layers.height > 100 && abs(layers.height - screens.height) < 20, "\(screens) and \(layers)")
+        let gap = (window?.first("Heading", "Layers")?.frame.minY ?? 0) - screens.maxY
+        check("the Layers heading has room above it", gap >= 9, "\(gap)")
+        func shown() -> Bool { sidebar?.first("StaticText", "Settings").map { area("Screens").contains($0.frame) } ?? false }
+        check("the last screen starts out of sight", !shown())
+        model.screenID = "settings"
+        await checkSoon("it scrolls into view when opened", shown())
+        await screenshot("sections-long")
+        await resizing(area)
+        model.pick(.section("flow"))
+        await pause(300)
+        sidebar?.focus()
+        await press(.left)
+        await pause(300)
+        await screenshot("sections-long-closed")
+        await checkSoon("closing the section gives its space to the layers", area("Layers").height > layers.height + 50, "\(area("Layers"))")
     }
 
     /// The steps of the script in `docs/voiceover-testing.md`.
@@ -47,6 +79,51 @@ extension UITests {
         await checkSaid("which screen Tab picked, once", ["Picked Home B, exploration of Home. Checks: 3 warnings"]) { await press(.tab) }
         await checkSaid("which screen Shift-Tab picked, once", ["Picked Home. Checks: All checks pass"]) { await press(.tab, .shift) }
         await checkSaid("which screen opened", ["Showing Home"]) { await press(.enter) }
+    }
+
+    /// The divider between the screens and the layers.
+    private func resizing(_ area: (String) -> CGRect) async {
+        let fitted = area("Screens").height
+        func mouse(_ type: NSEvent.EventType, _ y: CGFloat, clicks: Int = 1) {
+            guard let window = mainWindow, let top = window.screen?.frame.maxY else { return }
+            let point = window.convertPoint(fromScreen: CGPoint(x: area("Screens").midX, y: top - y))
+            guard let event = NSEvent.mouseEvent(
+                with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: clicks, pressure: 1) else { return }
+            window.sendEvent(event)
+        }
+        func drag(_ distance: CGFloat) async {
+            let y = area("Screens").maxY
+            mouse(.leftMouseDown, y)
+            for part in 1...5 {
+                mouse(.leftMouseDragged, y + distance * CGFloat(part) / 5)
+                await pause(30)
+            }
+            mouse(.leftMouseUp, y + distance)
+            await pause(300)
+        }
+        await drag(100)
+        await checkSoon("dragging the divider gives the screens more room", abs(area("Screens").height - fitted - 100) < 6, "\(fitted) to \(area("Screens").height)")
+        await screenshot("sections-resized")
+        await drag(900)
+        await checkSoon("some of the layers always show", area("Layers").height > 60, "\(area("Layers"))")
+        for click in 1...2 {
+            let y = area("Screens").maxY
+            mouse(.leftMouseDown, y, clicks: click)
+            mouse(.leftMouseUp, y, clicks: click)
+        }
+        await checkSoon("a double click fits the screens again", abs(area("Screens").height - fitted) < 2, "\(area("Screens").height), not \(fitted)")
+        sidebar?.focus()
+        await pause(200)
+        await press(.tab)
+        await checkSoon("Tab reaches the divider", focused?.title, is: "Slider Height of Screens list")
+        await press(.up, times: 2)
+        await checkSoon("↑ makes the screens shorter", abs(area("Screens").height - fitted + 40) < 2, "\(fitted) to \(area("Screens").height)")
+        await press(.down)
+        await checkSoon("↓ makes them taller", abs(area("Screens").height - fitted + 20) < 2, "\(fitted) to \(area("Screens").height)")
+        await screenshot("sections-divider-focus")
+        await press(.enter)
+        await checkSoon("Return fits them again", abs(area("Screens").height - fitted) < 2, "\(area("Screens").height), not \(fitted)")
     }
 
     /// Clicks the canvas where a screen is.
@@ -161,12 +238,11 @@ extension UITests {
         await pause(400)
     }
 
-    private var sidebar: Element? { window?.first("Outline", "Sidebar") }
+    private var sidebar: Element? { window?.first("Outline", "Screens") }
 
-    /// The rows before the layers, as VoiceOver reads them.
+    /// The rows of the Screens list, as VoiceOver reads them.
     private var rows: [String] {
-        let rows = sidebar?.all.filter { ["Heading", "StaticText"].contains($0.role) }.map(\.line) ?? []
-        return Array(rows.prefix { $0 != "Heading Layers" })
+        sidebar?.all.filter { ["Heading", "StaticText"].contains($0.role) }.map(\.line) ?? []
     }
 
     private var order: [String] { model.project?.screens.map(\.id) ?? [] }

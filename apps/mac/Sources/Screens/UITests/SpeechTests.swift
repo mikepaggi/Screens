@@ -129,18 +129,18 @@ extension UITests {
         check("Tab reaches what the script lists in \(name)", missing.isEmpty, "not \(missing) in \(stops)")
     }
 
-    private func focusSidebar() { window?.first("Outline", "Sidebar")?.focus() }
+    private func focusSidebar() { window?.first("Outline", "Screens")?.focus() }
 
     /// Whether VoiceOver has moved to this app. At times it stays in the one
     /// before, and then every check fails; coming to the front again can help.
     private func followed() async -> Bool {
         for _ in 0..<4 {
             let before = phrases.count
-            for view in ["Sidebar", "Canvas"] {
+            for view in ["Layers", "Canvas"] {
                 window?.all.first { $0.name.hasPrefix(view) && ["Outline", "LayoutArea"].contains($0.role) }?.focus()
                 await pause(1200)
             }
-            if phrases.dropFirst(before).contains(where: { $0.text.contains("Canvas") || $0.text.contains("Sidebar") }) { return true }
+            if phrases.dropFirst(before).contains(where: { $0.text.contains("Canvas") || $0.text.contains("Layers") }) { return true }
             NSApp.hide(nil)
             await pause(1000)
             NSApp.unhide(nil)

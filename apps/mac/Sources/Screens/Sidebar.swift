@@ -24,6 +24,11 @@ struct Sidebar: View {
     @State private var collapsed: Set<String> = []
     @State private var closedSections: Set<String> = []
     @State private var query = ""
+    /// The height of all the rows above the layers, and of the space for both.
+    @State private var screensHeight: CGFloat = 200
+    @State private var height: CGFloat = 0
+    /// The height the person gave the Screens list; 0 to fit its rows.
+    @AppStorage("screensListHeight") private var chosenHeight = 0.0
     /// Sidebar icon size in System Settings > Appearance.
     @Environment(\.sidebarRowSize) private var rowSize
 
@@ -74,17 +79,12 @@ struct Sidebar: View {
     }
 
     var body: some View {
-        List(selection: selection) {
-            // The list sets a font of its own, so this goes inside it.
-            Group {
-                switch tab {
-                case .layers: layers
-                case .library: library
-                }
+        Group {
+            switch tab {
+            case .layers: screensAndLayers
+            case .library: list { library }
             }
-            .font(rowFont)
         }
-        .listStyle(.sidebar)
         .safeAreaBar(edge: .top) {
             VStack(spacing: 8) {
                 NeutralTabs(label: "Sidebar", tabs: Tab.allCases, title: \.rawValue, selection: $tab)
@@ -114,6 +114,56 @@ struct Sidebar: View {
         // opened on its screen is a layer.
         .onChange(of: tab) { if tab == .layers { model.closeComponent() } }
         .onChange(of: model.componentID) { if model.componentID == nil, model.selection != nil { tab = .layers } }
+    }
+
+    private func list(@ViewBuilder _ rows: () -> some View) -> some View {
+        // The list sets a font of its own, so this goes inside it.
+        List(selection: selection) { Group(content: rows).font(rowFont) }
+            .listStyle(.sidebar)
+    }
+
+    /// Two lists, so that many screens scroll by themselves and leave the
+    /// layers in view. The screens take the height of their rows, up to half,
+    /// until the person moves the divider.
+    private var screensAndLayers: some View {
+        VStack(spacing: 0) {
+            ScrollViewReader { reader in
+                list {
+                    screens
+                    explorations
+                }
+                // A new screen, or one picked on the canvas, can be out of sight.
+                .onChange(of: model.screenID) { _, id in
+                    guard let id else { return }
+                    reader.scrollTo(ScreenListRow.screen(id))
+                    reader.scrollTo(id)
+                }
+            }
+            .accessibilityLabel("Screens")
+            .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.height } action: { screensHeight = $1 }
+            .frame(height: model.reply == nil ? nil : shownHeight)
+            if model.reply != nil {
+                ListDivider(height: shownHeight, range: heights, chosen: $chosenHeight)
+                    // Its handle reaches over both lists.
+                    .zIndex(1)
+                list { layers }
+                    // A list ignores content margins here.
+                    .padding(.top, 8)
+                    .accessibilityLabel("Layers")
+            }
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+    }
+
+    /// How tall the Screens list can be, with some of both lists in view.
+    private var heights: ClosedRange<CGFloat> {
+        let least = TextSize.panel(80, growth: 1)
+        return least...max(least, height - least)
+    }
+
+    private var shownHeight: CGFloat {
+        guard chosenHeight > 0 else { return min(screensHeight, height / 2) }
+        return min(max(chosenHeight, heights.lowerBound), heights.upperBound)
     }
 
     private func clipboardItems() -> [NSItemProvider] {
@@ -209,7 +259,7 @@ struct Sidebar: View {
         return .handled
     }
 
-    @ViewBuilder private var layers: some View {
+    private var screens: some View {
         Section {
             if model.reply != nil {
                 NeutralLabel(title: "All", symbol: "square.grid.2x2")
@@ -226,7 +276,9 @@ struct Sidebar: View {
         } header: {
             header("Screens")
         }
-        explorations
+    }
+
+    @ViewBuilder private var layers: some View {
         if let reply = model.reply {
             Section {
                 let visible = rows(reply.screen)
@@ -362,6 +414,61 @@ struct Sidebar: View {
 
     private func matches(_ name: String) -> Bool {
         query.isEmpty || name.localizedCaseInsensitiveContains(query)
+    }
+}
+
+/// The line between the screens and the layers. Drag it, or press Up and Down
+/// Arrow on it, to give either more room. Double-click it or press Return to
+/// fit the screens again.
+private struct ListDivider: View {
+    let height: CGFloat
+    let range: ClosedRange<CGFloat>
+    /// 0 to fit the rows.
+    @Binding var chosen: Double
+    /// The height when the drag began.
+    @State private var start: CGFloat?
+
+    var body: some View {
+        Divider()
+            .overlay {
+                Color.clear
+                    .frame(height: 10)
+                    .contentShape(.rect)
+                    .pointerStyle(.rowResize)
+                    .gesture(
+                        // The divider moves with the drag, so not its own coordinates.
+                        DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                            .onChanged { drag in
+                                let from = start ?? height
+                                start = from
+                                set(from + drag.translation.height)
+                            }
+                            .onEnded { _ in start = nil })
+                    .simultaneousGesture(TapGesture(count: 2).onEnded { chosen = 0 })
+                    .help("Drag to resize. Double-click to fit the screens.")
+                    // Only from the keyboard, so a drag leaves the focus where it was.
+                    .focusable(interactions: .activate)
+                    .onKeyPress(.upArrow) { step(-1) }
+                    .onKeyPress(.downArrow) { step(1) }
+                    .onKeyPress(.return) { chosen = 0; return .handled }
+                    .accessibilityRepresentation {
+                        Slider(value: Binding(get: { min(max(height, range.lowerBound), range.upperBound) }, set: { set($0) }), in: sliderRange, step: 20) {
+                            Text("Height of Screens list")
+                        }
+                        .accessibilityValue("\(Int(height)) points")
+                        .accessibilityAction(named: "Fit the screens") { chosen = 0 }
+                    }
+            }
+    }
+
+    /// A slider can't have an empty range, as before the first layout.
+    private var sliderRange: ClosedRange<CGFloat> { range.lowerBound...max(range.upperBound, range.lowerBound + 20) }
+
+    private func set(_ height: CGFloat) { chosen = min(max(height, range.lowerBound), range.upperBound) }
+
+    private func step(_ direction: CGFloat) -> KeyPress.Result {
+        set(height + direction * 20)
+        return .handled
     }
 }
 
