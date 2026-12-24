@@ -109,9 +109,6 @@ struct TokenPicker: View {
     let type: String
     let current: JSONValue?
     let tokens: [TokenInfo]
-    /// Shows a token on the canvas while the pointer is over it in the list;
-    /// `nil` ends the preview. Choosing still saves, as one undo step.
-    var preview: ((String?) -> Void)?
     /// Saves a raw value: a CSS color string or a number of points.
     var chooseRaw: ((Any) -> Void)?
     /// Shows a raw value on the canvas; `nil` ends the preview.
@@ -125,6 +122,13 @@ struct TokenPicker: View {
     /// Saves the raw value as a new token at a path and uses it here;
     /// returns why it failed, or nil once saved.
     var promote: ((String) -> String?)?
+    /// Why the value typed or picked here can't be saved. Shown in the popover
+    /// while it is open (`DocumentModel.inspectorRefusal` says why).
+    var refusal: Refusal?
+    /// Called when the popover opens and closes.
+    var picking: ((Bool) -> Void)?
+    /// Saves a token, or none. Only choosing one changes the canvas: pointing
+    /// at it doesn't, as rows also pass under the pointer while scrolling.
     let choose: (String?) -> Void
 
     @State private var open = false
@@ -132,9 +136,8 @@ struct TokenPicker: View {
     /// Also list tokens of this type that are scoped to other fields.
     @State private var showOther = false
     @AppStorage("colorFormat") private var format: ColorFormat = .authored
-    @State private var previewing = false
-    /// A raw value being typed is showing on the canvas; it stays when the
-    /// pointer leaves the list, and ends if the picker closes unsaved.
+    /// A raw value being typed is showing on the canvas; it ends if the
+    /// picker closes unsaved.
     @State private var typing = false
     /// The color being typed, shown in the color well before it is saved.
     @State private var liveColor: Color?
@@ -187,6 +190,10 @@ struct TokenPicker: View {
                 : outOfScope ? "\(valueText), meant for other fields"
                 : selected?.isWideGamut == true ? "\(valueText), outside sRGB" : valueText)
             .popover(isPresented: $open, arrowEdge: .leading) { list }
+            // Not when the list appears and disappears: it disappears late,
+            // which can be after the picker has opened again.
+            .onChange(of: open) { picking?(open) }
+            .onDisappear { if open { picking?(false) } }
         }
     }
 
@@ -216,14 +223,14 @@ struct TokenPicker: View {
                 LazyVStack(alignment: .leading, spacing: 2) {
                     // An image has to have a file.
                     if current != nil, type != "file" {
-                        row(selected: false, reference: nil) { pick(nil) } label: { Text("None") }
+                        row(selected: false) { pick(nil) } label: { Text("None") }
                     }
                     ForEach(TokenGroup.make(matching, scopedFirst: true)) { group in
                         Text(group.name).font(.ui(.caption1)).foregroundStyle(.secondary)
                             .padding(.horizontal, 8).padding(.top, 8)
                             .accessibilityAddTraits(.isHeader)
                         ForEach(group.tokens) { token in
-                            row(selected: token == selected, reference: token.reference) { pick(token.reference) } label: {
+                            row(selected: token == selected) { pick(token.reference) } label: {
                                 TokenLabel(token: token)
                             }
                         }
@@ -257,28 +264,24 @@ struct TokenPicker: View {
                              help: "Add this value to the design system and use the token here",
                              suggested: suggestedToken, create: promote) {
                     open = false
-                    previewing = false
                 }
                 .padding(12)
             }
         }
         .followsTextSize()
         .frame(width: TextSize.panel(320, growth: 0.6), height: TextSize.panel(isRaw && promote != nil ? 420 : 340, growth: 0.6))
-        .onHover { inside in if !inside { endPreview() } }
         .onDisappear {
             query = ""
             showOther = false
             liveColor = nil
             if typing {
                 typing = false
-                previewing = false
                 previewRaw?(nil)
             }
-            endPreview()
         }
     }
 
-    private func row(selected: Bool, reference: String?, action: @escaping () -> Void,
+    private func row(selected: Bool, action: @escaping () -> Void,
                      @ViewBuilder label: () -> some View) -> some View {
         Button(action: action) {
             HStack(spacing: 6) {
@@ -293,11 +296,6 @@ struct TokenPicker: View {
         .buttonStyle(.borderless)
         .foregroundStyle(.primary)
         .accessibilityAddTraits(selected ? .isSelected : [])
-        .onHover { inside in
-            guard inside, let preview else { return }
-            previewing = true
-            preview(reference)
-        }
     }
 
     /// A name for a new token: in the first group the list shows for this
@@ -355,6 +353,7 @@ struct TokenPicker: View {
                 Text("Pick a \(type) token; raw \(type) values aren't supported yet.")
                     .font(.ui(.caption1)).foregroundStyle(.secondary)
             }
+            if let refusal { RefusalLabel(refusal: refusal).font(.ui(.caption1)) }
         }
     }
 
@@ -376,7 +375,6 @@ struct TokenPicker: View {
     private func commitRaw(_ value: Any) {
         pendingColor?.cancel()
         open = false
-        previewing = false
         typing = false
         liveColor = nil
         chooseRaw?(value)
@@ -410,15 +408,7 @@ struct TokenPicker: View {
 
     private func pick(_ reference: String?) {
         open = false
-        // The write replaces the preview.
-        previewing = false
         choose(reference)
-    }
-
-    private func endPreview() {
-        guard previewing, !typing else { return }
-        previewing = false
-        preview?(nil)
     }
 }
 

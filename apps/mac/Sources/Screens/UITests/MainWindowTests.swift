@@ -21,8 +21,71 @@ extension UITests {
         await screenshots("main-changes")
         model.showingGit = false
         await pause(500)
+        await tokenPicker()
         await textSize()
         await newScreenKeyboard()
+    }
+
+    /// A color that can't be read adds a warning. In the inspector it would
+    /// move the picker's row, and that closes the popover.
+    private func tokenPicker() async {
+        group("Main window: a token picker stays open")
+        let strict = model.strictTokens
+        if strict { model.setStrictTokens(false) }
+        model.selection = "title"
+        model.inspectorTab = .design
+        let saved = model.sources["title"]?["style.color"]?.string
+        let isOpen = { self.front?.role == "Popover" }
+        let warns = { (title: String) in self.front?.all.contains { $0.line.contains(title) } == true }
+        await wait("the color") { window?.first("Button", "Color") != nil }
+        window?.first("Button", "Color")?.press()
+        await wait("the tokens") { isOpen() && front?.first("TextField", "Color CSS color") != nil }
+
+        front?.first("TextField", "Color CSS color")?.focus()
+        await pause(200)
+        await type("#ffffff")
+        await checkSoon("typing white on white warns in the popover", isOpen() && warns("This change can’t be saved"), front?.outline() ?? "")
+        await pause(600)
+        check("which leaves the popover open", isOpen())
+        if let front { checkBasics(front, in: "color tokens") }
+        await screenshot("picker-warning")
+
+        // What the color well does when it comes to rest.
+        model.set("style.color", "#ffffff", on: "title")
+        await checkSoon("a refused color says so in the popover", isOpen() && warns("Change not applied"), front?.outline() ?? "")
+        await pause(600)
+        check("which stays open too", isOpen())
+        await press(.escape)
+        await wait("the popover closing") { !isOpen() }
+
+        window?.first("Button", "Color")?.press()
+        await wait("the tokens") { isOpen() }
+        guard let token = front?.all.first(where: { $0.role == "Button" && $0.name.hasPrefix("color.text.onAccent") }) else {
+            return check("the list has color.text.onAccent", false, front?.outline() ?? "")
+        }
+        token.press()
+        await wait("the popover closing") { !isOpen() }
+        await checkSoon("choosing an unreadable token says why in the inspector", warns("Change not applied"), window?.outline() ?? "")
+        check("and the color stays as it was", model.sources["title"]?["style.color"]?.string, is: saved)
+
+        // In the smallest window the warning pushes the row out of sight, where
+        // a popover can't open. A person would scroll to it.
+        let small = mainWindow?.frame
+        if let small { mainWindow?.setFrame(CGRect(origin: small.origin, size: CGSize(width: small.width, height: 850)), display: true) }
+        await pause(300)
+        window?.first("Button", "Color")?.press()
+        await wait("the tokens") { isOpen() }
+        await pause(600)
+        check("the picker opens again with that warning showing", isOpen())
+        model.set("style.color", "{color.accent.default}", on: "title")
+        await pause(600)
+        check("a readable color ends the warning", model.refusal == nil)
+        check("and the popover stays open", isOpen())
+        await press(.escape)
+        await wait("the popover closing") { !isOpen() }
+        model.set("style.color", saved, on: "title")
+        if let small { mainWindow?.setFrame(small, display: true) }
+        if strict { model.setStrictTokens(true) }
     }
 
     private func mainWindowTree() async {

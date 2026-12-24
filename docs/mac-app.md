@@ -159,6 +159,10 @@ follows Reduce Transparency, Increase Contrast and Reduce Motion.
     <source media="(prefers-color-scheme: dark)" srcset="images/app-inspector-dark.webp">
     <img src="images/app-inspector-light.webp" alt="The What’s new card selected on the canvas, with handles for its padding and gap. The inspector’s Design tab shows its size, a fill and corner radius set to design tokens, its modes, and its auto layout.">
   </picture>
+- Token pickers: a field's button lists the design tokens meant for it, and
+  raw values where the project allows them. Choosing a token changes the design;
+  pointing at one or scrolling past it doesn't. A raw value shows on the canvas
+  while you type it, and the picker says when it can't be saved.
 - Click to select, drag to move, scroll or hold Space and drag to pan, pinch or
   Cmd-scroll to zoom.
   Dropping a layer over an auto layout frame puts it into the frame's flow, where
