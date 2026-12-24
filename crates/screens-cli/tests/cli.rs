@@ -784,6 +784,44 @@ fn strings_are_extracted_translated_and_listed() {
 }
 
 #[test]
+fn strings_are_extracted_from_components() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("demo.screens");
+    let p = project.to_str().unwrap();
+    assert!(screens().args(["init", p]).status().unwrap().success());
+    let run = |args: &[&str]| {
+        let out = screens().args(["-C", p]).args(args).output().unwrap();
+        let text = [out.stdout, out.stderr].concat();
+        (out.status.success(), String::from_utf8(text).unwrap())
+    };
+    let extract = |args: &[&str]| run(&[&["strings", "extract-component"], args].concat());
+    let (ok, out) = extract(&["nav-bar", "nav_back", "--node", "back-label"]);
+    assert!(ok, "{out}");
+    let label = ["--node", "back", "--field", "a11y.label"];
+    assert!(extract(&[&["nav-bar", "nav_back"], &label[..]].concat()).0);
+    assert!(extract(&["nav-bar", "nav_title", "--prop", "title"]).0);
+    let file = std::fs::read_to_string(project.join("components/nav-bar.json")).unwrap();
+    assert_eq!(file.matches("{strings.nav_back}").count(), 2, "{file}");
+    assert!(
+        file.contains("\"default\": \"{strings.nav_title}\""),
+        "{file}"
+    );
+    assert!(run(&["strings", "set", "nav_back", "Zurück", "-l", "de"]).0);
+    let (ok, out) = run(&["a11y", "settings", "-l", "de"]);
+    assert!(ok && out.contains("Zurück"), "{out}");
+    assert!(run(&["fmt", "--check"]).0, "files are written as fmt would");
+
+    assert!(!extract(&["nav-bar", "x"]).0);
+    assert!(!extract(&["nav-bar", "x", "--node", "back", "--prop", "title"]).0);
+    assert!(!extract(&["nav-bar", "x", "--prop", "title", "--field", "text"]).0);
+    let (ok, out) = extract(&["nope", "x", "--node", "back"]);
+    assert!(
+        !ok && out.contains("component `nope` does not exist"),
+        "{out}"
+    );
+}
+
+#[test]
 fn inspects_part_of_a_screen() {
     let dir = tempfile::tempdir().unwrap();
     let project = dir.path().join("demo.screens");

@@ -290,7 +290,7 @@ Gemini CLI:
 | `screens_write_screen` | `document`, `force`? | Create or replace a whole screen from its document. |
 | `screens_promote_to_token` | `screen`, `node`, `field`, `token`, `breakpoint`?, `force`? | Turn a raw color or size into a new design token and use it in the field. The token joins the file and group of its nearest neighbors. |
 | `screens_set_strings` | `strings`, `locale`?, `descriptions`?, `force`? | Set the text of strings by id, in the source language or as translations in `locale`, which gets a file if it has none. `null` removes one. |
-| `screens_extract_strings` | `screen`, `strings`, `breakpoint`?, `force`? | Turn plain text in layers (`node`, `field`?, `id` each) into strings of the source language. |
+| `screens_extract_strings` | `screen` or `component`, `strings`, `breakpoint`?, `force`? | Turn plain text in layers (`node`, `field`?, `id` each) into strings of the source language. With `component`, it is the component's own text, on every screen that uses it, and an entry can have `prop` in place of `node` for the default of a text prop. Text that only a variant sets is not turned. |
 | `screens_reorder_screen` | `screen`, `index` | Move a screen in the project's screen order (`screens` in screens.json). |
 | `screens_new_section` | `name`, `id`?, `screens`?, `columns`?, `notes`? | Group screens in a new section, with notes. See [Sections](#sections). |
 | `screens_set_section` | `section`, `name`?, `add`?, `remove`?, `columns`?, `notes`?, `addNote`? | Change a section's name, screens, screens in a row or notes. Only what is given changes. `addNote` (`text`, `after`?) adds a note and picks its id. |

@@ -1128,6 +1128,33 @@ fn agents_can_extract_and_translate_strings() {
     assert_eq!(files(), now);
 }
 
+/// The text of a component is translated on every screen that uses it.
+#[test]
+fn agents_can_extract_strings_from_a_component() {
+    let (_dir, root) = starter();
+    let mut server = Server::open(&root).unwrap();
+    let list = json!([
+        { "node": "back-label", "id": "nav_back" },
+        { "node": "back", "field": "a11y.label", "id": "nav_back" },
+        { "prop": "title", "id": "nav_title" }
+    ]);
+    let args = json!({ "component": "nav-bar", "strings": list });
+    let r = call(&mut server, "screens_extract_strings", args.clone());
+    assert_eq!(r["isError"], false, "{r}");
+    let german = json!({ "locale": "de", "strings": { "nav_back": "Zurück" } });
+    call(&mut server, "screens_set_strings", german);
+    for screen in ["settings", "whats-new"] {
+        let read = json!({ "screen": screen, "locale": "de" });
+        let r = call(&mut server, "screens_a11y", read);
+        assert!(r.to_string().contains("Zurück"), "{r}");
+    }
+    let r = call(&mut server, "screens_extract_strings", args);
+    assert!(
+        r["isError"] == true && r.to_string().contains("already shows a string"),
+        "{r}"
+    );
+}
+
 #[test]
 fn an_exploration_is_checked_and_promoted() {
     let (_tmp, dir) = starter();

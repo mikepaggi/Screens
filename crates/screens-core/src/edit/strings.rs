@@ -1,10 +1,10 @@
 //! Writing string files: setting strings and their translations, and turning
-//! the text of a layer into a string.
+//! the text of a layer or a component's prop into a string.
 
-use super::{EditError, check_editable, find, set_field_at, stored_value};
+use super::{EditError, check_editable, find, set_field_at, set_path, stored_value};
 use crate::breakpoints::screen_at;
-use crate::model::PropType;
-use crate::project::Project;
+use crate::model::{Component, Node, PropType};
+use crate::project::{Project, to_canonical_json};
 use crate::strings::{StringFile, canonical, has_string_ref, is_id, string_ref};
 use serde_json::{Map, Value as Json, json};
 use std::collections::BTreeMap;
@@ -17,8 +17,9 @@ fn invalid(field: &str, reason: impl Into<String>) -> EditError {
     }
 }
 
-/// Every file [`set_strings`] and [`extract_string`] may write in a language,
-/// so a caller can put them back.
+/// Every string file [`set_strings`], [`extract_string`] and
+/// [`extract_component_string`] may write in a language, so a caller can put
+/// them back.
 pub fn string_files(project: &Project, locale: Option<&str>) -> Result<Vec<PathBuf>, EditError> {
     let strings = &project.strings;
     let locale = match locale {
@@ -162,10 +163,83 @@ pub fn extract_string(
     check_editable(node_id)?;
     let (own, value) = stored_value(project, screen_id, node_id, field, breakpoint)?;
     let at = breakpoint.filter(|_| own);
+    let mut nodes = project.screens[screen_id].doc.children.clone();
+    let node = find(&mut nodes, node_id).ok_or_else(|| EditError::NoNode(node_id.to_owned()))?;
+    check_text_field(project, node, field)?;
+    let value = to_string(project, field, node_id, &value, id)?;
+    set_field_at(project, screen_id, node_id, field, value, at)
+}
+
+/// Where a component has text of its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ComponentText<'a> {
+    /// A field of one of its layers, as [`extract_string`] takes it.
+    Layer { node: &'a str, field: &'a str },
+    /// The default of one of its text props.
+    Prop(&'a str),
+}
+
+/// [`extract_string`] for the text of a component, so that every screen using
+/// it shows the string.
+pub fn extract_component_string(
+    project: &mut Project,
+    component_id: &str,
+    at: ComponentText,
+    id: &str,
+) -> Result<(), EditError> {
+    let loaded = project.components.get(component_id);
+    let mut doc: Component = loaded
+        .ok_or_else(|| EditError::NoComponent(component_id.to_owned()))?
+        .doc
+        .clone();
+    match at {
+        ComponentText::Prop(name) => {
+            let prop = doc.props.get_mut(name);
+            let prop = prop
+                .filter(|p| p.kind == PropType::String)
+                .ok_or_else(|| invalid("prop", format!("`{name}` is not a text prop")))?;
+            let value = prop.default.clone().unwrap_or(Json::Null);
+            prop.default = Some(to_string(project, "default", name, &value, id)?);
+        }
+        ComponentText::Layer {
+            node: node_id,
+            field,
+        } => {
+            check_editable(node_id)?;
+            let node = find(std::slice::from_mut(&mut doc.root), node_id).ok_or_else(|| {
+                let reason = format!("component `{component_id}` has no layer `{node_id}`");
+                invalid("node", reason)
+            })?;
+            check_text_field(project, node, field)?;
+            let mut json = serde_json::to_value(&*node).expect("nodes serialize");
+            let value = field.split('.').try_fold(&json, |v, part| v.get(part));
+            let value = value.cloned().unwrap_or(Json::Null);
+            // Props are filled in before strings are, so a string can't have one.
+            if let Some(text) = value.as_str().filter(|t| t.contains("{props.")) {
+                return Err(invalid(
+                    field,
+                    format!("`{text}` shows a prop; turn the prop's default into a string instead"),
+                ));
+            }
+            let value = to_string(project, field, node_id, &value, id)?;
+            let fields = json.as_object_mut().expect("a node is an object");
+            set_path(fields, field, value)?;
+            *node = serde_json::from_value(json).map_err(|e| invalid(field, e.to_string()))?;
+        }
+    }
+    // Where it was read from, as the file may be named otherwise.
+    let path = project.components[component_id].path.clone();
+    project.save_text(&path, &to_canonical_json(&doc))?;
+    let loaded = project.components.get_mut(component_id);
+    loaded.expect("it was read above").doc = doc;
+    Ok(())
+}
+
+/// Refuses a field that can't refer to a string.
+fn check_text_field(project: &Project, node: &Node, field: &str) -> Result<(), EditError> {
     if let Some(prop) = field.strip_prefix("props.") {
-        let mut nodes = project.screens[screen_id].doc.children.clone();
-        let component = find(&mut nodes, node_id).and_then(|n| n.component.clone());
-        let component = component.and_then(|c| project.components.get(&c));
+        let component = node.component.as_ref();
+        let component = component.and_then(|c| project.components.get(c));
         let kind = component
             .and_then(|c| c.doc.props.get(prop))
             .map(|p| p.kind);
@@ -178,7 +252,19 @@ pub fn extract_string(
             "only `text`, `a11y.label`, `a11y.hint` and text props such as `props.label` can be strings",
         ));
     }
-    let text = match &value {
+    Ok(())
+}
+
+/// Makes the plain text `value`, which `owner` has in `field`, the source text
+/// of the string `id`, and gives the reference to put in its place.
+fn to_string(
+    project: &mut Project,
+    field: &str,
+    owner: &str,
+    value: &Json,
+    id: &str,
+) -> Result<Json, EditError> {
+    let text = match value {
         Json::String(s) if has_string_ref(s) => {
             return Err(invalid(field, format!("it already shows a string, `{s}`")));
         }
@@ -186,7 +272,7 @@ pub fn extract_string(
         _ => {
             return Err(invalid(
                 field,
-                format!("`{node_id}` has no text of its own there"),
+                format!("`{owner}` has no text of its own there"),
             ));
         }
     };
@@ -204,8 +290,7 @@ pub fn extract_string(
             set_strings(project, None, &texts, &BTreeMap::new())?;
         }
     }
-    let value = Json::from(string_ref(id));
-    set_field_at(project, screen_id, node_id, field, value, at)
+    Ok(Json::from(string_ref(id)))
 }
 
 /// The reference to a string that setting a field to `value` would replace

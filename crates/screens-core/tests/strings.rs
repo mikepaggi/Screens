@@ -2,7 +2,10 @@
 
 use screens_core::a11y::accessibility_tree;
 use screens_core::diagnostic::{Diagnostic, has_errors};
-use screens_core::edit::{create_component, extract_string, replaced_string, set_strings};
+use screens_core::edit::{
+    ComponentText, create_component, extract_component_string, extract_string, replaced_string,
+    set_strings,
+};
 use screens_core::model::Modes;
 use screens_core::project::Project;
 use screens_core::resolve::{
@@ -663,4 +666,88 @@ fn text_becomes_a_string() {
     assert_eq!(lost("text", json!("{strings.hi_label}")), None);
     assert_eq!(lost("text", Value::Null), None);
     assert_eq!(lost("style.color", json!("#000000")), None);
+}
+
+#[test]
+fn text_of_a_component_becomes_a_string_wherever_it_is_used() {
+    let use_of =
+        |id: &str, component: &str| json!({ "id": id, "type": "instance", "component": component });
+    let mut titled = use_of("b", "bar");
+    titled["props"] = json!({ "title": "Mine" });
+    let (dir, _) = project(
+        json!([use_of("a", "bar"), titled, use_of("c", "outer")]),
+        &[],
+    );
+    let mut back = text("back", "Back");
+    back["a11y"] = json!({ "label": "Go back" });
+    let bar = json!({
+        "format": "screens/0", "id": "bar", "name": "Bar",
+        "props": {
+            "title": { "type": "string", "default": "Title" },
+            "empty": { "type": "string" },
+            "size": { "type": "enum", "options": ["s"], "default": "s" }
+        },
+        "root": { "id": "bar", "type": "frame", "children": [
+            back, text("title", "{props.title}"), text("of", "Page {props.title}")
+        ] }
+    });
+    write(dir.path(), "components/bar.json", bar);
+    let mut inner = use_of("inner", "bar");
+    inner["props"] = json!({ "title": "Inner" });
+    let outer = json!({
+        "format": "screens/0", "id": "outer", "name": "Outer",
+        "root": { "id": "outer", "type": "frame", "children": [inner] }
+    });
+    write(dir.path(), "components/outer.json", outer);
+    let mut p = Project::open(dir.path()).unwrap();
+    let before = shown(&p);
+
+    let layer = |node, field| ComponentText::Layer { node, field };
+    let mut go = |component: &str, at: ComponentText, id: &str| {
+        extract_component_string(&mut p, component, at, id).map_err(|e| e.to_string())
+    };
+    go("bar", layer("back", "text"), "back").unwrap();
+    go("bar", layer("back", "a11y.label"), "back_label").unwrap();
+    go("bar", ComponentText::Prop("title"), "title").unwrap();
+    go("outer", layer("inner", "props.title"), "inner").unwrap();
+
+    let mut error =
+        |component: &str, at: ComponentText, id: &str| go(component, at, id).unwrap_err();
+    assert!(error("bar", layer("back", "text"), "x").contains("already shows a string"));
+    assert!(error("bar", layer("title", "text"), "x").contains("shows a prop"));
+    assert!(error("bar", layer("of", "text"), "x").contains("shows a prop"));
+    assert!(error("bar", layer("nope", "text"), "x").contains("no layer `nope`"));
+    assert!(error("bar", layer("back", "name"), "x").contains("can be strings"));
+    assert!(error("bar", ComponentText::Prop("size"), "x").contains("not a text prop"));
+    assert!(error("bar", ComponentText::Prop("nope"), "x").contains("not a text prop"));
+    assert!(error("bar", ComponentText::Prop("empty"), "x").contains("no text of its own"));
+    assert!(error("nope", layer("back", "text"), "x").contains("does not exist"));
+
+    // Nothing looks different, and what is in memory is what a new read gives.
+    assert_eq!(shown(&p), before);
+    assert_eq!(
+        stored(&p, "en.arb"),
+        json!({ "@@locale": "en", "back": "Back", "back_label": "Go back", "inner": "Inner", "title": "Title" })
+    );
+    let read = Project::open(&p.root).unwrap();
+    assert_eq!(read.components["bar"].doc, p.components["bar"].doc);
+    assert_eq!(read.components["outer"].doc, p.components["outer"].doc);
+
+    // Translated once, it is in that language on every use.
+    let german = texts(&[("back", Some("Zurück")), ("title", Some("Titel"))]);
+    set_strings(&mut p, Some("de"), &german, &BTreeMap::new()).unwrap();
+    assert_eq!(
+        texts_in(&p, "de"),
+        [
+            "Zurück",
+            "Titel",
+            "Page Titel",
+            "Zurück",
+            "Mine",
+            "Page Mine",
+            "Zurück",
+            "Inner",
+            "Page Inner"
+        ]
+    );
 }

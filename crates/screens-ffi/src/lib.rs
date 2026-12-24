@@ -465,6 +465,106 @@ mod tests {
     }
 
     #[test]
+    fn extracting_from_a_component_is_one_step_checked_on_every_screen() {
+        use serde_json::json;
+        let dir = starter_copy();
+        let nav = dir.path().join("components/nav-bar.json");
+        let english = dir.path().join("strings/en.arb");
+        let h = open(dir.path());
+        let files = || [&nav, &english].map(|f| std::fs::read_to_string(f).ok());
+        let extract = |more: serde_json::Value| {
+            let mut req = json!({ "cmd": "extract_strings", "component": "nav-bar" });
+            let more = more.as_object().unwrap().clone();
+            req.as_object_mut().unwrap().extend(more);
+            call(h, req)
+        };
+        let before = files();
+        let list = json!([
+            { "node": "back-label", "id": "nav_back" },
+            { "node": "back", "field": "a11y.label", "id": "nav_back" },
+            { "prop": "title", "id": "nav_title" }
+        ]);
+        let r = extract(json!({ "strings": list }));
+        assert_eq!(r["ok"], true, "{r}");
+        assert_eq!(r["diagnostics"], json!([]));
+        let after = files();
+        assert_ne!(after, before);
+        for (step, want) in [("undo", &before), ("redo", &after), ("undo", &before)] {
+            assert_eq!(call(h, json!({ "cmd": step }))["ok"], true);
+            assert_eq!(files(), *want);
+        }
+
+        // One bad entry undoes the rest, and unclear requests write nothing.
+        let back = json!({ "node": "back-label", "id": "nav_back" });
+        for (more, says) in [
+            (
+                json!({ "strings": [back, { "node": "nope", "id": "x" }] }),
+                "nope",
+            ),
+            (
+                json!({ "strings": [back, { "id": "x" }] }),
+                "`node` or a `prop`",
+            ),
+            (
+                json!({ "strings": [{ "node": "back", "prop": "title", "id": "x" }] }),
+                "`node` or a `prop`",
+            ),
+            (
+                json!({ "strings": [{ "prop": "title", "field": "text", "id": "x" }] }),
+                "`field`",
+            ),
+            (json!({ "strings": [back], "screen": "home" }), "not both"),
+            (
+                json!({ "strings": [back], "breakpoint": "md" }),
+                "no breakpoints",
+            ),
+            (
+                json!({ "strings": [back], "component": "nope" }),
+                "does not exist",
+            ),
+            (
+                json!({ "strings": [{ "prop": "label", "id": "x" }], "component": null, "screen": "home" }),
+                "props.label",
+            ),
+        ] {
+            let r = extract(more);
+            assert_eq!(r["ok"], false, "{r}");
+            assert!(r["error"].as_str().unwrap().contains(says), "{says}: {r}");
+            assert_eq!(files(), before);
+        }
+
+        // The button's name would be empty, which shows on the screens that use
+        // the component and not in its own file.
+        let nameless = json!({ "@@locale": "en", "x": "{n}", "@x": { "placeholders": { "n": { "example": "" } } } });
+        std::fs::create_dir_all(english.parent().unwrap()).unwrap();
+        std::fs::write(&english, nameless.to_string()).unwrap();
+        let mut doc: serde_json::Value = serde_json::from_str(before[0].as_ref().unwrap()).unwrap();
+        doc["root"]["children"][0]["a11y"]["label"] = json!("{n}");
+        doc["root"]["children"][0]["children"][0]["text"] = json!("{n}");
+        std::fs::write(&nav, doc.to_string()).unwrap();
+        call(h, json!({ "cmd": "reload_if_changed" }));
+        let now = files();
+        let list = json!([
+            { "node": "back", "field": "a11y.label", "id": "x" }, { "node": "back-label", "id": "x" }
+        ]);
+        let r = extract(json!({ "strings": list }));
+        assert_eq!(r["ok"], false, "{r}");
+        assert!(
+            r["error"]
+                .as_str()
+                .unwrap()
+                .contains("screens/settings.json"),
+            "{r}"
+        );
+        assert_eq!(files(), now);
+        assert_eq!(
+            extract(json!({ "strings": list, "force": true }))["ok"],
+            true
+        );
+        unsafe { screens_close(h) };
+    }
+
+    #[test]
     fn typing_a_translation_shows_before_it_is_saved() {
         use serde_json::json;
         let dir = starter_copy();

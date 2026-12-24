@@ -541,6 +541,21 @@ screens strings extract home title welcome
 screens strings set welcome "Willkommen zurück" -l de
 ```
 
+### `strings extract-component <component> <id> (--node <node> [--field <field>] | --prop <prop>) [--force]`
+
+The same for text that belongs to a component, such as the "Back" of a
+navigation bar, so it is translated on every screen that uses the component.
+`--node` names a layer of the component, with the same fields as above. `--prop`
+turns the default of a text prop. A layer that shows a prop, such as
+`{props.title}`, has no text of its own: turn the prop's default instead. Refused
+when it would add an error anywhere in the project. Text that only a
+[variant](../spec/format-v0.md#components-componentsidjson) sets is not turned.
+
+```sh
+screens strings extract-component nav-bar nav_back --node back-label
+screens strings extract-component nav-bar nav_title --prop title
+```
+
 ### `reorder-screen <screen> <index>`
 
 Moves a screen to `index` (0 is first) in the project's screen order, saved as
