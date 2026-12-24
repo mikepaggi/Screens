@@ -243,7 +243,7 @@ the words typed out beside it.
 ## Asking people who use VoiceOver daily
 
 Only they can say whether the app is good to use. This is a proposal: nobody has
-been asked yet, and the maintainer decides on the budget.
+been asked yet.
 
 - **When:** before a release meant for more people than contributors, and after a
   large new way of working is added, such as All Screens. Not for each change.
@@ -251,9 +251,9 @@ been asked yet, and the maintainer decides on the budget.
   of whom designs or builds software. One person's habits aren't everyone's.
 - **How to find them:** ask in communities of people who use Apple's screen
   reader, such as [AppleVis](https://www.applevis.com/), after reading their
-  rules, or through an organization that arranges paid testing.
-- **Fair terms:** pay for their time, including setup, and say how much when you
-  ask. Offer a build that is ready to run. Give more time than you think you need.
+  rules.
+- **Make it easy:** offer a build that is ready to run, and give more time than
+  you think you need.
 - **What to ask:** give goals, not steps: "Move Home into the other section",
   "Two people changed the same title: keep yours." Watch, and don't help at
   once. Then ask what was slow, what was too much, and what they expected.
