@@ -23,8 +23,8 @@ use screens_core::setup::{self, Choices, Platform, SetupError};
 use screens_core::svg;
 use screens_core::usages::{At, component_usages, preview_component, preview_use};
 use screens_core::validate::{
-    check_promotion, check_text_fit, validate_project_in_source, validate_project_with,
-    validate_screen_in_source, validate_screen_with, validate_sections,
+    check_promotion, check_text_fit, validate_component, validate_project_in_source,
+    validate_project_with, validate_screen_in_source, validate_screen_with, validate_sections,
 };
 use screens_render::canvas::{Frame, ScreenCache};
 use screens_render::export::{ExportOptions, export};
@@ -1982,33 +1982,75 @@ impl Session {
                 })?;
                 Ok(json!({ "diagnostics": self.project.strings.check() }))
             }
-            // Turns plain text in layers into strings: `strings` is a list of
-            // `{node, field, id}`, where `field` is `text` when left out.
+            // Turns plain text into strings: `strings` is a list of
+            // `{node, field, id}`, where `field` is `text` when left out. With
+            // a `component` in place of a `screen`, the text is the
+            // component's own, and `{prop, id}` is the default of a prop.
             "extract_strings" => {
                 #[derive(serde::Deserialize)]
                 #[serde(deny_unknown_fields)]
                 struct Extract {
-                    node: String,
-                    #[serde(default = "text_field")]
-                    field: String,
+                    node: Option<String>,
+                    prop: Option<String>,
+                    field: Option<String>,
                     id: String,
                 }
-                fn text_field() -> String {
-                    "text".into()
-                }
-                let screen = s("screen")?;
+                let given = |key: &str| req.get(key).is_some_and(|v| !v.is_null());
                 let list: Vec<Extract> = serde_json::from_value(req["strings"].clone())
                     .map_err(|e| format!("`strings`: {e}"))?;
                 if list.is_empty() {
                     return Err("give at least one string".into());
                 }
-                let files = edit::string_files(&self.project, None).map_err(|e| e.to_string())?;
-                self.guarded_files(screen, &files, force, |p| {
+                let mut files =
+                    edit::string_files(&self.project, None).map_err(|e| e.to_string())?;
+                if !given("component") {
+                    let screen = s("screen")?;
+                    return self.guarded_files(screen, &files, force, |p| {
+                        list.iter().try_for_each(|e| {
+                            let node = match (&e.node, &e.prop) {
+                                (Some(node), None) => node,
+                                (_, Some(_)) => {
+                                    return Err("`prop` is for a `component`; on a screen, give the instance as `node` and a `field` such as `props.label`".into());
+                                }
+                                (None, None) => return Err(format!("{}: missing `node`", e.id)),
+                            };
+                            let field = e.field.as_deref().unwrap_or("text");
+                            edit::extract_string(p, screen, node, field, &e.id, bp)
+                                .map_err(|err| format!("{node}: {err}"))
+                        })
+                    });
+                }
+                let id = s("component")?;
+                if given("screen") {
+                    return Err("give a `screen` or a `component`, not both".into());
+                }
+                if given("breakpoint") {
+                    return Err("components have no breakpoints; leave out `breakpoint`".into());
+                }
+                let loaded = self.project.components.get(id);
+                let loaded = loaded.ok_or_else(|| format!("component `{id}` does not exist"))?;
+                files.push(self.project.root.join(&loaded.path));
+                // Any screen may use the component, also through another one.
+                self.guarded_paths(Reach::Project, files, force, |p| {
                     list.iter().try_for_each(|e| {
-                        edit::extract_string(p, screen, &e.node, &e.field, &e.id, bp)
-                            .map_err(|err| format!("{}: {err}", e.node))
+                        let (name, at) = match (&e.node, &e.prop, &e.field) {
+                            (Some(node), None, field) => {
+                                let field = field.as_deref().unwrap_or("text");
+                                (node, edit::ComponentText::Layer { node, field })
+                            }
+                            (None, Some(prop), None) => (prop, edit::ComponentText::Prop(prop)),
+                            (None, Some(_), Some(_)) => {
+                                return Err(format!("{}: `field` goes with a `node`", e.id));
+                            }
+                            _ => return Err(format!("{}: give a `node` or a `prop`", e.id)),
+                        };
+                        edit::extract_component_string(p, id, at, &e.id)
+                            .map_err(|err| format!("{name}: {err}"))
                     })
-                })
+                })?;
+                let mut diagnostics = validate_component(&self.project, id);
+                diagnostics.extend(self.project.strings.check());
+                Ok(json!({ "diagnostics": diagnostics }))
             }
             // Comments are part of the screen document, so they share its
             // undo history. `node` or `x`/`y` pin it; `author` is optional.

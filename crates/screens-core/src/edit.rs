@@ -21,13 +21,18 @@ pub use sections::{
     NoteChange, SectionChange, new_section, place_screen, remove_section, reorder_section,
     set_section,
 };
-pub use strings::{extract_string, replaced_string, set_strings, string_files};
+pub use strings::{
+    ComponentText, extract_component_string, extract_string, replaced_string, set_strings,
+    string_files,
+};
 pub use vector::{add_path, combine_nodes, convert_to_path, edit_path_at};
 
 #[derive(Debug, thiserror::Error)]
 pub enum EditError {
     #[error("screen `{0}` does not exist")]
     NoScreen(String),
+    #[error("component `{0}` does not exist")]
+    NoComponent(String),
     #[error("section `{0}` does not exist")]
     NoSection(String),
     #[error("node `{0}` does not exist on this screen")]

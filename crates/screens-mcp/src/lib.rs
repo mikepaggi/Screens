@@ -392,18 +392,20 @@ pub fn tools() -> Vec<Json> {
         ),
         tool(
             "screens_extract_strings",
-            "Turn plain text in a screen's layers into strings that can be translated: each text goes into the source language's string file and the layer refers to it. An id that already has exactly this text is used again. At a breakpoint, text the breakpoint overrides is what is turned; otherwise the base design's is. All of them are one undo step.",
+            "Turn plain text into strings that can be translated: each text goes into the source language's string file and the layer refers to it. Give a `screen` for its layers, or a `component` for text that belongs to the component, such as the Back of a navigation bar, which changes every screen that uses it; text that only a variant sets is not turned. An id that already has exactly this text is used again. At a breakpoint, text the breakpoint overrides is what is turned; otherwise the base design's is. All of them are one undo step.",
             json!({
                 "screen": screen,
+                "component": { "type": "string", "description": "Component id, in place of `screen`" },
                 "strings": { "type": "array", "minItems": 1, "items": { "type": "object", "properties": {
-                    "node": node,
+                    "node": { "type": "string", "description": "The layer with the text, on the screen or in the component" },
+                    "prop": { "type": "string", "description": "In place of `node`, with `component` only: the text prop whose default is the text, e.g. `title`" },
                     "field": { "type": "string", "description": "`text` (default), `a11y.label`, `a11y.hint`, or a text prop of an instance such as `props.label`" },
                     "id": { "type": "string", "description": "Id for the string, after what it means, e.g. `settings_title`" }
-                }, "required": ["node", "id"], "additionalProperties": false } },
-                "breakpoint": { "type": "string", "description": "Breakpoint name from screens_project, for text that differs there" },
+                }, "required": ["id"], "additionalProperties": false } },
+                "breakpoint": { "type": "string", "description": "With `screen` only: breakpoint name from screens_project, for text that differs there" },
                 "force": force
             }),
-            &["screen", "strings"],
+            &["strings"],
             false,
         ),
         tool(

@@ -521,6 +521,25 @@ enum StringsCommand {
         #[arg(long)]
         force: bool,
     },
+    /// Turn a component's own plain text into a string, on every screen that uses it.
+    #[command(group(clap::ArgGroup::new("from").required(true)))]
+    ExtractComponent {
+        component: String,
+        /// Id for the string, such as `nav_back`.
+        id: String,
+        /// The layer with the text.
+        #[arg(long, group = "from")]
+        node: Option<String>,
+        /// The text prop whose default is the text.
+        #[arg(long, group = "from")]
+        prop: Option<String>,
+        /// The layer's `text` (the default), `a11y.label`, `a11y.hint` or a text prop such as `props.label`.
+        #[arg(long, conflicts_with = "prop")]
+        field: Option<String>,
+        /// Keep the change even if it adds errors.
+        #[arg(long)]
+        force: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -800,6 +819,18 @@ fn strings(cli: &Cli, command: &StringsCommand) -> Result<ExitCode> {
                 serde_json::json!({ "cmd": "extract_strings", "screen": screen, "strings": list, "breakpoint": breakpoint, "force": force }),
             );
         }
+        StringsCommand::ExtractComponent {
+            component,
+            id,
+            node,
+            prop,
+            field,
+            force,
+        } => {
+            let list =
+                [serde_json::json!({ "node": node, "prop": prop, "field": field, "id": id })];
+            serde_json::json!({ "cmd": "extract_strings", "component": component, "strings": list, "force": force })
+        }
     };
     let mut session = screens_ffi::Session::open(&cli.project).map_err(anyhow::Error::msg)?;
     let reply = session.handle(&request);
@@ -807,7 +838,8 @@ fn strings(cli: &Cli, command: &StringsCommand) -> Result<ExitCode> {
         bail!("{}", reply["error"].as_str().unwrap_or("failed"));
     }
     if !matches!(command, StringsCommand::List { .. }) {
-        report(cli, &session.project.strings.check());
+        let diagnostics: Vec<Diagnostic> = serde_json::from_value(reply["diagnostics"].clone())?;
+        report(cli, &diagnostics);
         return Ok(ExitCode::SUCCESS);
     }
     let list = &reply["strings"];
