@@ -130,12 +130,17 @@ nothing draws anything differently for the second.
 
 To add a sheet, write an extension of `UITests` like `ConflictTests.swift`,
 call it from `runAll` in `Driver.swift`, and make its project in
-`fixtures.sh`. `largeText` checks the open sheet at two larger text sizes.
+`fixtures.sh`. To try a project by hand, `apps/mac/test-ui.sh listen sections`
+(or `languages`, `conflicts`, `pulls`) opens it without running the tests.
+`largeText` checks the open sheet at two larger text sizes.
 
-Check the rest by hand when you change the app: VoiceOver (Cmd-F5), full
-keyboard navigation, and in System Settings > Accessibility > Display, Reduce
-Transparency, Increase Contrast and Reduce Motion, in light and dark
-appearance.
+Check the rest by hand when you change the app:
+
+- VoiceOver, by following [Testing with VoiceOver](voiceover-testing.md). You
+  don't need to know VoiceOver
+- full keyboard navigation
+- Reduce Transparency, Increase Contrast and Reduce Motion, in System Settings >
+  Accessibility > Display, in light and dark appearance
 
 ## Linux
 

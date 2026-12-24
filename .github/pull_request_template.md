@@ -16,7 +16,8 @@
 
 ### Accessibility (Mac app changes)
 
-- [ ] New controls have accessibility labels and work with VoiceOver
+- [ ] New controls have accessibility labels
+- [ ] Followed [a VoiceOver script](https://github.com/mikepaggi/Screens/blob/main/docs/voiceover-testing.md) for the part that changed, with the result above (or say why it isn't needed)
 - [ ] Everything works from the keyboard
 - [ ] Checked with Reduce Transparency, Increase Contrast and Reduce Motion
 - [ ] Checked in light and dark appearance

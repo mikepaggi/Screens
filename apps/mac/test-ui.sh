@@ -3,6 +3,8 @@
 # look over. Prints pass or fail for each check; exits 1 when one fails.
 #   ./build.sh && ./test-ui.sh
 #   ./test-ui.sh conflicts    one part: main, languages, explorations, sections, conflicts, pulls, component, images, repository, setup or slow
+#   ./test-ui.sh listen sections    no tests: opens a practice project to try by hand with
+#                             VoiceOver (docs/voiceover-testing.md): sections, languages, conflicts or pulls
 # Takes about two minutes. The app comes to the front and needs the keyboard, so
 # leave the Mac alone meanwhile.
 #
@@ -10,6 +12,15 @@
 # its own, scratch projects with a local remote, and stand-ins for `gh` and `git`.
 set -eu
 cd "$(dirname "$0")"
+listen=
+if [ "${1:-}" = listen ]; then
+    case "${2:-}" in
+    sections | languages | pulls) listen=$2 ;;
+    conflicts) listen=conflict ;;
+    *) echo "usage: test-ui.sh listen sections|languages|conflicts|pulls" >&2; exit 2 ;;
+    esac
+    shift 2
+fi
 case "${1:-}" in
 "" | main | languages | explorations | sections | conflicts | pulls | component | images | repository | setup | slow) ;;
 *) echo "usage: test-ui.sh [main|languages|explorations|sections|conflicts|pulls|component|images|repository|setup|slow]" >&2; exit 2 ;;
@@ -56,6 +67,18 @@ cp -R "$built" "$app"
 /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $id" "$app/Contents/Info.plist"
 codesign --force --sign - "$app" 2>/dev/null
 defaults delete "$id" >/dev/null 2>&1 || true
+
+if [ -n "$listen" ]; then
+    if [ "$listen" = languages ]; then narrow_title languages; fi
+    echo "Opening a practice project. Nothing in it reaches GitHub, and quitting the app ends this."
+    open -n -W --stdout "$work/output.txt" --stderr "$work/output.txt" \
+        --env "SCREENS_STATE_DIR=$work/state" \
+        --env "PATH=$work/bin:/usr/bin:/bin" --env "GH_CONFIG_DIR=$work/gh-config" --env GH_TOKEN= \
+        --env "GIT_CONFIG_GLOBAL=$GIT_CONFIG_GLOBAL" --env GIT_CONFIG_NOSYSTEM=1 \
+        "$app" --args "$work/$listen/mine" -AppleKeyboardUIMode 2 -ApplePersistenceIgnoreState YES
+    defaults delete "$id" >/dev/null 2>&1 || true
+    exit 0
+fi
 
 # `open` starts it as its own app, so macOS doesn't give it permissions the
 # terminal has. Tab stops at every control, as with Keyboard Navigation on.

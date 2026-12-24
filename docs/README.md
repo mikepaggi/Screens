@@ -6,6 +6,8 @@
 
 - [Using the Mac app](mac-app.md): tools, shortcuts, breakpoints and VoiceOver.
 - [Building and testing](building.md): setup on macOS, Linux and Windows.
+- [Testing with VoiceOver](voiceover-testing.md): scripts for people who don't use
+  a screen reader, and what they can and can't show.
 - [Architecture](architecture.md): how the core, renderer, C interface, MCP
   server, CLI and Mac app fit together.
 - [C interface and commands](ffi.md): every JSON command, the write guard, undo,
