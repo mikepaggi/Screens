@@ -1266,8 +1266,13 @@ fn an_agent_can_set_up_a_project_where_there_is_none() {
     let r = call(&mut s, "screens_create_project", json!({ "name": "Till" }));
     assert_eq!(r["isError"], false, "{r}");
     assert_eq!(r["structuredContent"]["serving"], true);
+    // How to work with a project comes now, once: it wasn't said at the start.
+    let rules = r["structuredContent"]["instructions"].as_str().unwrap();
+    assert!(rules.contains("narrowest layout"), "{rules}");
+    assert_eq!(r["content"][1]["text"], rules);
     let r = call(&mut s, "screens_project", json!({}));
     assert_eq!(r["structuredContent"]["name"], "Till");
+    assert_eq!(r["structuredContent"]["instructions"], Json::Null);
     let r = call(&mut s, "screens_validate", json!({}));
     // Whether the starter's font is installed depends on the computer.
     let mut problems = r["structuredContent"]["diagnostics"]
@@ -1300,4 +1305,53 @@ fn a_project_made_elsewhere_is_picked_up() {
     // One that can't be read is still an error at the start.
     std::fs::write(dir.join("screens.json"), "{").unwrap();
     assert!(Server::open(&dir).is_err());
+}
+
+#[test]
+fn a_new_session_opens_the_project_made_for_the_app() {
+    let tmp = tempfile::tempdir().unwrap();
+    let app = tmp.path().join("web");
+    std::fs::create_dir_all(tmp.path().join(".git")).unwrap();
+    std::fs::create_dir_all(&app).unwrap();
+    let mut s = Server::open(&app).unwrap();
+    let r = call(&mut s, "screens_create_project", json!({ "name": "Till" }));
+    assert_eq!(r["isError"], false, "{r}");
+
+    // Started in the app's folder again, with the project next to it.
+    let mut s = Server::open(&app).unwrap();
+    let start = json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {} });
+    let reply = s.handle(&start).unwrap();
+    let rules = reply["result"]["instructions"].as_str().unwrap();
+    assert!(rules.contains("narrowest layout"), "{rules}");
+    let r = call(&mut s, "screens_project", json!({}));
+    assert_eq!(r["structuredContent"]["name"], "Till", "{r}");
+    assert_eq!(r["structuredContent"]["instructions"], Json::Null);
+
+    // With a second one it can't tell which is meant, so it says so.
+    let r = call(&mut s, "screens_create_project", json!({ "name": "Other" }));
+    assert_eq!(r["structuredContent"]["serving"], false, "{r}");
+    let mut s = Server::open(&app).unwrap();
+    let r = call(&mut s, "screens_project", json!({}));
+    assert_eq!(r["isError"], true);
+    let text = r["content"][0]["text"].as_str().unwrap();
+    assert!(
+        text.contains("Till.screens") && text.contains("Other.screens"),
+        "{text}"
+    );
+
+    // One that can't be read leaves the tools that set one up working.
+    std::fs::remove_dir_all(tmp.path().join("Other.screens")).unwrap();
+    std::fs::write(tmp.path().join("Till.screens/screens.json"), "{").unwrap();
+    let mut s = Server::open(&app).unwrap();
+    let r = call(&mut s, "screens_project", json!({}));
+    assert_eq!(r["isError"], true);
+    assert!(
+        r["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("Till.screens"),
+        "{r}"
+    );
+    let r = call(&mut s, "screens_suggest_setup", json!({}));
+    assert_eq!(r["isError"], false, "{r}");
 }

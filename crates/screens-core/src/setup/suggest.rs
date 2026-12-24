@@ -139,7 +139,11 @@ pub fn suggest(found: &Found, folder: &Path, choices: &Choices) -> Result<Sugges
     if !platforms.is_empty() {
         because(
             "screen",
-            format!("{} is designed first", first.label()),
+            match first {
+                // Else "Web first" reads as a desktop's width.
+                Platform::Web => "Web is designed first, at phone width: wider layouts, such as a desktop's, are breakpoints".into(),
+                _ => format!("{} is designed first", first.label()),
+            },
             Vec::new(),
         );
         because(

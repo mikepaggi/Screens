@@ -19,7 +19,7 @@ mod suggest;
 pub use create::{Created, create, create_with, in_the_way};
 pub use detect::{FoundApp, FoundTokens, TokenKind};
 pub use plan::{Answers, Start, TokenChoice, plan};
-pub use scan::{Found, Limits, Skipped, scan, scan_with};
+pub use scan::{Found, Limits, Skipped, projects_near, scan, scan_with};
 pub use suggest::{
     Choices, Reason, Suggestion, code_root, default_parent, folder_in, suggest,
     suggest_in_default_folder,

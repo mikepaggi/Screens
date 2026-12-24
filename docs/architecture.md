@@ -106,6 +106,9 @@ starter files (`setup::starter`).
 3. `create(setup)` writes the project the person confirmed, with any value
    changed.
 
+`projects_near(root)` finds the project that goes with an app's folder, for the
+MCP server, which is often started there.
+
 `plan(found, answers)` does the second step when the answers come all at once, as
 options or in a tool call. It checks that they go together. The Mac app, where a
 person changes one value at a time, keeps the answers itself.

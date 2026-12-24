@@ -9,6 +9,7 @@
 
 use screens_core::part::Part;
 use screens_core::project::MANIFEST_FILE;
+use screens_core::setup::projects_near;
 use screens_core::strings::{StringFile, string_ids};
 use screens_ffi::{Session, remote_command};
 use serde_json::{Value as Json, json};
@@ -41,13 +42,14 @@ const SETUP_INSTRUCTIONS: &str = "\
 Screens is a design tool whose files are plain JSON in a git repo. There is no project in this server's folder yet, so only two tools work.
 Call screens_suggest_setup to look for the user's app and see what a project for it could be. Show the user the name, folder, platforms, tokens and first screens it suggests, and ask what to change.
 Once they agree, call screens_create_project with their answers. The other tools then work on the new project: start with screens_project.
-If the suggestion lists existing `projects`, ask whether to use one of those instead. The server then has to be started with that folder.";
+If the suggestion lists existing `projects`, ask whether to use one of those instead. The server then has to be started with that project's folder (`screens mcp -C <folder>`).";
 
 pub struct Server {
     /// The folder the server was started with.
     root: PathBuf,
-    /// The project's folder: the same one, or that of the project it created.
-    project: PathBuf,
+    /// Whether the agent still has to be given [`INSTRUCTIONS`], as there was no
+    /// project when it connected.
+    owes_instructions: bool,
     /// None while there is no project in that folder.
     session: Option<Session>,
     state_dir: Option<Option<PathBuf>>,
@@ -98,7 +100,7 @@ pub fn tools() -> Vec<Json> {
         "name": { "type": "string", "description": "The project's name. Default: the app's." },
         "folder": { "type": "string", "description": "The project's own folder, such as `design/app.screens`; a relative one starts at `root`. Default: `<name>.screens` at the top of the git repository around `root`." },
         "apps": { "type": "array", "items": { "type": "string" }, "description": "The apps it is for, by their `file` in `found`. Default: all of them." },
-        "platforms": { "type": "array", "items": { "type": "string", "enum": ["ios", "ipados", "macos", "web"] }, "description": "Platforms to design for, the one to design first in front. Default: those of the apps." },
+        "platforms": { "type": "array", "items": { "type": "string", "enum": ["ios", "ipados", "macos", "web"] }, "description": "Platforms to design for, the one to design first in front. It sets the size of the first screen: `web` starts at phone width like `ios`, with wider layouts as breakpoints. Default: those of the apps." },
         "tokens": { "type": "string", "enum": ["import", "starter", "none"], "description": "Import the app's tokens, use the starter design system, or start without tokens. Default: import when the app has some, or else starter." },
         "tokenFiles": { "type": "array", "items": { "type": "string" }, "description": "The token files to import, by their `file` in `found`. Default: the suggested ones." },
         "start": { "type": "string", "enum": ["starter", "form", "list", "blank"], "description": "The first screens: the starter ones, one from a template, or an empty one. All but `blank` need `tokens` `starter`." },
@@ -114,7 +116,7 @@ pub fn tools() -> Vec<Json> {
         ),
         tool(
             "screens_create_project",
-            "Create a new Screens project. Call screens_suggest_setup first, show the user what it suggests, and create it only once they agree. Takes the same answers; what is left out is suggested again. Never replaces files: it is refused when a project is already in the folder. `serving` is true when the other tools now work on the new project. It is false when this server already had one: to work on the new project, the server has to be started with its `folder`.",
+            "Create a new Screens project. Call screens_suggest_setup first, show the user what it suggests, and create it only once they agree. Takes the same answers; what is left out is suggested again. Never replaces files: it is refused when a project is already in the folder. `serving` is true when the other tools now work on the new project; `instructions` then says how to use them. It is false when this server already had one: to work on the new project, the server has to be started with its `folder`.",
             answers,
             &[],
             false,
@@ -575,20 +577,46 @@ impl Server {
     pub fn open(project: &Path) -> Result<Server, String> {
         let mut server = Server {
             root: project.to_owned(),
-            project: project.to_owned(),
+            owes_instructions: false,
             session: None,
             state_dir: None,
         };
-        server.find_project()?;
+        match server.find_project() {
+            // One that isn't in the folder itself must not keep the server from
+            // setting up another. The tools that need a project say what is wrong.
+            Err(e) if project.join(MANIFEST_FILE).exists() => return Err(e),
+            _ => server.owes_instructions = server.session.is_none(),
+        }
         Ok(server)
     }
 
-    /// Opens the project in the server's folder, if there is one by now.
+    /// Opens the project in the server's folder, or the only one that belongs
+    /// with it, such as one this server created earlier. Says what to do when
+    /// there is none, or more than one.
     fn find_project(&mut self) -> Result<(), String> {
-        if self.session.is_some() || !self.project.join(MANIFEST_FILE).exists() {
+        if self.session.is_some() {
             return Ok(());
         }
-        let mut session = Session::open(&self.project)?;
+        match &projects_near(&self.root)[..] {
+            [] => Err(format!(
+                "There is no Screens project in {}. Call screens_suggest_setup to see what one for the user's app could be, then screens_create_project once the user agrees.",
+                self.root.display()
+            )),
+            [project] => self.open_project(project),
+            several => {
+                let folders: Vec<_> = several.iter().map(|p| p.display().to_string()).collect();
+                Err(format!(
+                    "There are several Screens projects for {}: {}. Ask the user which one they mean. This server then has to be started with its folder: `screens mcp -C <folder>`.",
+                    self.root.display(),
+                    folders.join(", ")
+                ))
+            }
+        }
+    }
+
+    fn open_project(&mut self, project: &Path) -> Result<(), String> {
+        let mut session =
+            Session::open(project).map_err(|e| format!("can't open {}: {e}", project.display()))?;
         session.check_every_language();
         if let Some(dir) = &self.state_dir {
             session.set_state_dir(dir.clone());
@@ -637,8 +665,8 @@ impl Server {
         if cmd == "setup_create" {
             let serving = self.session.is_none();
             if serving {
-                self.project = PathBuf::from(reply["folder"].as_str().unwrap_or_default());
-                if let Err(e) = self.find_project() {
+                let folder = PathBuf::from(reply["folder"].as_str().unwrap_or_default());
+                if let Err(e) = self.open_project(&folder) {
                     return error_result(e);
                 }
                 self.prepare_history();
@@ -712,7 +740,14 @@ impl Server {
             }))),
             "ping" => Ok(json!({})),
             "tools/list" => Ok(cacheable(json!({ "tools": tools() }))),
-            "tools/call" => Ok(self.call_tool(&params)),
+            "tools/call" => {
+                let mut reply = self.call_tool(&params);
+                if self.owes_instructions && self.session.is_some() && reply["isError"] == false {
+                    self.owes_instructions = false;
+                    also_instruct(&mut reply);
+                }
+                Ok(reply)
+            }
             other => Err((-32601, format!("Method not found: {other}"))),
         };
 
@@ -814,10 +849,7 @@ impl Server {
             return error_result(e);
         }
         let Some(session) = &mut self.session else {
-            return error_result(format!(
-                "There is no Screens project in {}. Call screens_suggest_setup to see what one for the user's app could be, then screens_create_project once the user agrees.",
-                self.root.display()
-            ));
+            return error_result("no project is open".into());
         };
         // Pick up edits made by people, git or other agents since the last call.
         session.handle(&json!({ "cmd": "reload_if_changed" }));
@@ -887,6 +919,17 @@ fn success(mut reply: Json) -> Json {
         "structuredContent": reply,
         "isError": false,
     })
+}
+
+/// Tells an agent how to work with a project, when there was none to work with as
+/// it connected. Some clients show only one of the two kinds of content.
+fn also_instruct(reply: &mut Json) {
+    if let Some(content) = reply["content"].as_array_mut() {
+        content.push(json!({ "type": "text", "text": INSTRUCTIONS }));
+    }
+    if let Some(structured) = reply["structuredContent"].as_object_mut() {
+        structured.insert("instructions".into(), json!(INSTRUCTIONS));
+    }
 }
 
 /// Adds the caching hints that 2026-07-28 requires on `server/discover` and list
@@ -983,7 +1026,7 @@ pub fn run_stdio(project: &Path) -> Result<(), String> {
     match server.session {
         Some(_) => server.prepare_history(),
         None => eprintln!(
-            "No project in {}: only the tools that set one up will work",
+            "No project to open for {}: only the tools that set one up will work",
             project.display()
         ),
     }
