@@ -188,7 +188,8 @@ cut off at the edges, and in some parts the announcements the app sends. These s
   Increase Contrast and with Reduce Transparency, and at the largest text size.
 - Listening to VoiceOver. The tests read what VoiceOver is given, not whether
   it makes sense when spoken, or whether one message cuts off another. You don't
-  need to know VoiceOver: follow [a script](docs/voiceover-testing.md).
+  need to know VoiceOver: follow [a script](docs/voiceover-testing.md). To have
+  its words checked for you, turn it on and run `test-ui.sh speech`.
 - Watching anything that moves with Reduce Motion on.
 - Opening, reviewing and merging a real pull request on GitHub.
 

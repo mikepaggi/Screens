@@ -58,6 +58,8 @@ final class UITests {
         if let main = mainWindow { main.setFrame(CGRect(origin: CGPoint(x: 60, y: 60), size: main.minSize), display: true) }
         await displaySettings()
         let only = ProcessInfo.processInfo.environment["SCREENS_UI_TESTS_ONLY"] ?? ""
+        // Only when asked for: it needs VoiceOver.
+        if only == "speech" { await speech() }
         if ["", "main"].contains(only) { await mainWindow() }
         if ["", "languages"].contains(only) { await languages() }
         if ["", "explorations"].contains(only) { await explorations() }
@@ -143,8 +145,8 @@ final class UITests {
     }
 
     /// Waits up to 5 seconds, and leaves it to a check to say if it was in vain.
-    func settle(_ condition: () -> Bool) async {
-        let end = Date().addingTimeInterval(5)
+    func settle(seconds: Double = 5, _ condition: () -> Bool) async {
+        let end = Date().addingTimeInterval(seconds)
         while !condition(), Date() < end { await pause(50) }
     }
 
