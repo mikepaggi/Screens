@@ -64,7 +64,7 @@ extension DocumentModel {
         do {
             let reply = try core.call(request)
             refreshProject()
-            if let project { announce(done(project)) }
+            if let project { announce(done(project), afterSheet: true) }
             return reply
         } catch {
             report(error, failure)

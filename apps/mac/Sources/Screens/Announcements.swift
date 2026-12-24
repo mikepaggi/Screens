@@ -6,9 +6,11 @@ import SwiftUI
 /// VoiceOver drops a message when another comes right after it, and also when
 /// the focus moves. So a message waits a moment for the screen to settle, and
 /// one that `follows` another, such as how the checks went, is added to it.
+/// One about what a sheet did, which then closes, waits for that with
+/// `afterSheet`: VoiceOver says where the focus went, and would drop it.
 @MainActor
-func postAnnouncement(_ message: String, priority: NSAccessibilityPriorityLevel = .high, follows: Bool = false) {
-    Announcer.post(message, priority: priority, follows: follows)
+func postAnnouncement(_ message: String, priority: NSAccessibilityPriorityLevel = .high, follows: Bool = false, afterSheet: Bool = false) {
+    Announcer.post(message, priority: priority, follows: follows, afterSheet: afterSheet)
 }
 
 @MainActor
@@ -19,7 +21,7 @@ enum Announcer {
     private static var waiting: (message: String, priority: NSAccessibilityPriorityLevel)?
     private static var timer: Task<Void, Never>?
 
-    fileprivate static func post(_ message: String, priority: NSAccessibilityPriorityLevel, follows: Bool) {
+    fileprivate static func post(_ message: String, priority: NSAccessibilityPriorityLevel, follows: Bool, afterSheet: Bool) {
         if follows, let first = waiting {
             let end = first.message.last.map { ".!?…".contains($0) } ?? false
             waiting?.message = "\(first.message)\(end ? "" : ".") \(message)"
@@ -29,11 +31,20 @@ enum Announcer {
         // Too late to be added, it shouldn't cut off what it follows.
         waiting = (message, follows ? .medium : priority)
         // Longer while the app is busy, such as opening a sheet: this runs after that.
+        let closing = afterSheet && hasSheet
         timer = Task {
             try? await Task.sleep(for: .milliseconds(100))
+            if closing {
+                // It may stay open after all, so not for ever.
+                for _ in 0..<60 where hasSheet && !Task.isCancelled { try? await Task.sleep(for: .milliseconds(50)) }
+                // VoiceOver says that it closed, and what has the focus now.
+                try? await Task.sleep(for: .milliseconds(600))
+            }
             if !Task.isCancelled { send() }
         }
     }
+
+    private static var hasSheet: Bool { NSApp.windows.contains { $0.attachedSheet != nil } }
 
     private static func send() {
         timer?.cancel()

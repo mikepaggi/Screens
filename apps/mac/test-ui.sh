@@ -4,7 +4,8 @@
 #   ./build.sh && ./test-ui.sh
 #   ./test-ui.sh conflicts    one part: main, languages, explorations, sections, conflicts, pulls, component, images, repository, setup or slow
 #   ./test-ui.sh listen sections    no tests: opens a practice project to try by hand with
-#                             VoiceOver (docs/voiceover-testing.md): sections, languages, conflicts or pulls
+#                             VoiceOver (docs/voiceover-testing.md); the script there says which
+#   ./test-ui.sh session      all of those one after another, with their steps, and saves how each went
 #   ./test-ui.sh speech       checks what VoiceOver really says; turn it on first (docs/voiceover-testing.md)
 # Takes about two minutes. The app comes to the front and needs the keyboard, so
 # leave the Mac alone meanwhile.
@@ -13,12 +14,18 @@
 # its own, scratch projects with a local remote, and stand-ins for `gh` and `git`.
 set -eu
 cd "$(dirname "$0")"
+scripts="sections languages conflicts pulls setup history synced component slow typing"
+if [ "${1:-}" = session ]; then
+    shift
+    # shellcheck disable=SC2086 # one word for each
+    [ $# -gt 0 ] || set -- $scripts
+    exec uitests/session.sh "$@"
+fi
 listen=
 if [ "${1:-}" = listen ]; then
-    case "${2:-}" in
-    sections | languages | pulls) listen=$2 ;;
-    conflicts) listen=conflict ;;
-    *) echo "usage: test-ui.sh listen sections|languages|conflicts|pulls" >&2; exit 2 ;;
+    case " $scripts " in
+    *" ${2:-none} "*) listen=$2 ;;
+    *) echo "usage: test-ui.sh listen $(echo "$scripts" | tr ' ' '|')" >&2; exit 2 ;;
     esac
     shift 2
 fi
@@ -84,13 +91,32 @@ codesign --force --sign - "$app" 2>/dev/null
 defaults delete "$id" >/dev/null 2>&1 || true
 
 if [ -n "$listen" ]; then
-    if [ "$listen" = languages ]; then narrow_title languages; fi
+    project=$work/$listen/mine
+    case "$listen" in
+    languages) narrow_title languages ;;
+    typing) add_japanese languages; project=$work/languages/mine ;;
+    conflicts) project=$work/conflict/mine ;;
+    history) project=$work/moved/code/design ;;
+    synced) project=$work/synced/design ;;
+    # None, so it welcomes the person.
+    setup) project=; printf 'The folder to choose in the script:\n\n%s\n\n' "$work/app" ;;
+    slow)
+        echo " commit " >"$work/slow/wait"
+        hold slow screens/settings.json
+        arrive slow screens/settings.json 40 &
+        late=$!
+        trap 'kill "$late" 2>/dev/null || true' EXIT
+        ;;
+    esac
+    # Not as arguments: without a project, the app would take the 2 for one.
+    defaults write "$id" AppleKeyboardUIMode -int 2
+    defaults write "$id" ApplePersistenceIgnoreState -bool YES
     echo "Opening a practice project. Nothing in it reaches GitHub, and quitting the app ends this."
     open -n -W --stdout "$work/output.txt" --stderr "$work/output.txt" \
         --env "SCREENS_STATE_DIR=$work/state" \
         --env "PATH=$work/bin:/usr/bin:/bin" --env "GH_CONFIG_DIR=$work/gh-config" --env GH_TOKEN= \
         --env "GIT_CONFIG_GLOBAL=$GIT_CONFIG_GLOBAL" --env GIT_CONFIG_NOSYSTEM=1 \
-        "$app" --args "$work/$listen/mine" -AppleKeyboardUIMode 2 -ApplePersistenceIgnoreState YES
+        "$app" --args ${project:+"$project"}
     defaults delete "$id" >/dev/null 2>&1 || true
     exit 0
 fi
@@ -108,7 +134,7 @@ if [ "${1:-}" = speech ]; then
         cat "$work/speech-error.txt" >&2
         exit 2
     fi
-    echo "VoiceOver will talk for about a minute and a half. Leave the Mac alone until it is done."
+    echo "VoiceOver will talk for about three minutes. Leave the Mac alone until it is done."
 fi
 
 # `open` starts it as its own app, so macOS doesn't give it permissions the

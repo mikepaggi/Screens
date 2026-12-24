@@ -75,7 +75,7 @@ final class AddPlatform: ObservableObject, Identifiable {
             try core.call(request("add_platform", platform, plan.included))
             model.refreshProject()
             model.reload()
-            model.announce("Added \(platform.label)")
+            model.announce("Added \(platform.label)", afterSheet: true)
             return true
         } catch {
             model.report(error, "Couldn’t add \(platform.label)")

@@ -51,10 +51,13 @@ extension UITests {
         check("and it stays stopped", model.core?.root.path ?? "", is: work.appendingPathComponent("main/mine").path)
 
         hold("screens/later.json")
-        model.open(project)
-        await wait("the note") { says("Opening “mine”…") }
-        release("screens/later.json", later)
-        await wait("the project") { model.core?.root == project }
+        await checkSaid("that it is opening, then open", ["Opening mine", "Opened Starter"]) {
+            model.open(project)
+            await wait("the note") { says("Opening “mine”…") }
+            await settle { !Announcer.isWaiting }
+            release("screens/later.json", later)
+            await wait("the project") { model.core?.root == project }
+        }
         await checkSoon("it has the slow file", model.project?.screen("later")?.name ?? "", is: "Later")
         check("the note is gone", !says("Opening “mine”…"))
 

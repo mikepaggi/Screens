@@ -351,7 +351,7 @@ extension DocumentModel {
                 try await changeFiles(core, "git_pull", ["resolve": resolve], as: PullReply.self) { $0.conflicts == nil ? "commit" : nil }
             }
             gitNote = r.title
-            announce(r.title)
+            announce(r.title, afterSheet: true)
             return nil
         } catch is CancellationError {
             return nil

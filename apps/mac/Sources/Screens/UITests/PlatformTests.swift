@@ -38,8 +38,10 @@ extension UITests {
         }
         check("nothing is written yet", read(manifest), is: before)
 
-        await press(.enter)
-        await wait("the sheet closing") { model.addingPlatform == nil && sheet == nil }
+        await checkSaid("what was added", ["Added Android"]) {
+            await press(.enter)
+            await wait("the sheet closing") { model.addingPlatform == nil && sheet == nil }
+        }
         check("Return adds it", read(manifest).contains("\"minTouchTarget\": 48"))
         await wait("the project's window") { sheet == nil && NSApp.keyWindow === mainWindow }
         await press(.text("z"), .command)

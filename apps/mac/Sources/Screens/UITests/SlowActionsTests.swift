@@ -50,7 +50,7 @@ extension UITests {
         slow(false)
         check("it works", await choice.value ?? "", is: "")
         await model.gitDiscard(nil)
-        check("so does discarding after it", title, is: "Hello, slow git")
+        check("so does discarding after it", title, is: "Slow commit")
 
         let remote = work.appendingPathComponent("slow/remote.git").path, theirs = work.appendingPathComponent("slow/theirs").path
         _ = git(name, "init", "--bare", "--quiet", "--initial-branch=main", remote)

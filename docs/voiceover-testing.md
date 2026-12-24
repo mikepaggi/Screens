@@ -13,7 +13,7 @@ first time.
 | Testing | Shows | Doesn't show |
 | --- | --- | --- |
 | `apps/mac/test-ui.sh` | Every control has a name and role, the keyboard reaches it, the reading order is right, and in the parts with a script here, the app sends the right announcements, once each | What VoiceOver says: whether it reads an announcement in full, or one cuts off another |
-| `apps/mac/test-ui.sh speech` | The words VoiceOver gives for the main steps of three scripts here, and whether another phrase replaced them at once | The sound: which voice was used, or whether you can follow it |
+| `apps/mac/test-ui.sh speech` | The words VoiceOver gives for the main steps of most scripts here, and whether another phrase replaced them at once | The sound: which voice was used, or whether you can follow it |
 | Following a script here | Speech that is missing, wrong, repeated, cut off or in the wrong voice | That the app is usable with a screen reader |
 | Someone who uses VoiceOver daily | Whether the app is good to use: whether it is quick, clear and what they expect | Problems for people with other needs |
 
@@ -53,7 +53,7 @@ look. If no script covers the part, do the
 
    ```sh
    apps/mac/build.sh
-   apps/mac/test-ui.sh listen sections    # or languages, conflicts, pulls
+   apps/mac/test-ui.sh listen sections    # or the one your script gives
    ```
 
    This opens a copy of the app with settings of its own. Nothing you do in it
@@ -112,15 +112,22 @@ Getting stuck is a result, not a failure. Report the step.
 
 ## Scripts
 
+To go through all of them in one sitting, run `apps/mac/test-ui.sh session`. It
+shows each script's steps, opens its practice project, and asks how it went when
+you quit the app. The results are saved after each script in
+`apps/mac/.build/voiceover-session.md`, ready to paste. Allow an hour and a half,
+and take breaks: `apps/mac/test-ui.sh session slow typing` does only the scripts
+you name.
+
 Do the steps in order. Use the pointer only where a step says "click": it saves
 you a long way with Tab, which goes through every layer on the canvas. For each
 step, note **same**, **different** (paste what it said) or **stuck**.
 
 The words come from the app's code. `test-ui.sh` checks that the app sends the
 announcements, so the scripts have only enough of them to hear that VoiceOver
-reads them out. **Nobody has followed the
-scripts with VoiceOver on yet**, so the first runs may find mistakes in the
-steps too. Fix them here, and take this note out once each script has been run.
+reads them out. **Only the sections script has been followed with VoiceOver on
+so far**, so the first runs of the others may find mistakes in the steps too. Fix
+them here, and take this note out once each script has been run.
 
 If a change rewords something on purpose, update it here and in the test in the
 same pull request.
@@ -144,7 +151,8 @@ same pull request.
 | 11 | Tab until you hear "Canvas, all screens". Go in with VO-Shift-Down Arrow, then VO-Right Arrow through all of it | In this order: "Main flow, section, 3 screens"; "Home"; "Home B, exploration of Home"; "What's new"; "Settings"; "Later, section, 0 screens". One of the screens also says "picked" |
 | 12 | Go out with VO-Shift-Up Arrow, then Right Arrow | "Picked Home B, exploration of Home. Checks: 3 warnings", **once** and in full |
 | 13 | Left Arrow | "Picked Home. Checks: All checks pass", **once** and in full |
-| 14 | Return | "Showing Home" |
+| 14 | Tab, then Shift-Tab | The same two messages as in steps 12 and 13, each **once** |
+| 15 | Return | "Showing Home" |
 
 ### Languages
 
@@ -165,6 +173,8 @@ them, steps 3 and 6 can't be judged, so mark them "no voice".
 | 7 | View > Language > English (Source). On the canvas, go to "Welcome back" and press VO-Space | "Selected Welcome back, heading, in Content" |
 | 8 | Click the Text field in the inspector, on the right, then press Tab | "String of Text" |
 | 9 | Press Space, then VO-Right Arrow through what opened | "String", "welcome", "Use Plain Text Here" and "Plain text can’t be translated. The string stays in the project." |
+| 10 | Escape. View > Language > German, then click the Text field again | "Text (German)" and "Willkommen zurück" |
+| 11 | Tab, then VO-Right Arrow a few times | "String of Text" again. Note anything else it says about the translation |
 
 ### Conflicts
 
@@ -200,6 +210,103 @@ title you type, the new pull request is called "New".
 | 8 | Return | "Merged #7. Pull on main to get it" |
 | 9 | Escape | Something in the main window, so that you know the sheet closed |
 
+### New project and platforms
+
+`apps/mac/test-ui.sh listen setup`
+
+The app opens with no project. The folder to choose is hidden in Finder, so the
+command shows its path for you to copy.
+
+| | Do | Listen for |
+| --- | --- | --- |
+| 1 | VO-Right Arrow through the window | "Welcome to Screens", "New Project…" and "Open Project…" |
+| 2 | Go to "New Project…" and press VO-Space | "New Project" |
+| 3 | Tab to "Choose Folder…" and press Space. In the panel, press Command-Shift-G, paste the path, then press Return twice | "Looking in app" |
+| 4 | Wait, without pressing anything | "Name", the text field you are now in, then "Found shop, Next.js, Web; Shop, Xcode project, iOS, iPadOS; 2 design tokens". Is either one cut off? |
+| 5 | Command-A, type a space | "Give the project a name." Nothing said is a result too |
+| 6 | Command-A, type "Till", then Tab through the sheet until you are back | A name for every stop, among them "Change folder", "iOS", "Android", "Design first" and "Create", and whether each checkbox is checked |
+| 7 | Tab to "Create" and press Space | "Creating Till", then "Created Till". Is either one cut off? |
+| 8 | VO-M, then File > Add Platform… | "Platform", the menu you are now in |
+| 9 | Press Space and choose Android | "1 change" |
+| 10 | Tab to "Raise the smallest touch target from 44 to 48 points" and press Space | "0 changes" |
+| 11 | Space again, then Return | "Added Android" |
+
+### Local history
+
+`apps/mac/test-ui.sh listen history`
+
+A project that has its own history was moved into a repository called "code".
+
+| | Do | Listen for |
+| --- | --- | --- |
+| 1 | Wait for the sheet to open. VO-Right Arrow through it | "Use the “code” repository?" first, then what each choice does, with "1 commit and 1 branch" |
+| 2 | Tab through the sheet until you are back | "Not Now", "Keep Separate" and "Use “code”" |
+| 3 | Return | "Now using the “code” repository. The local history is in a backup." |
+| 4 | In the Changes popover that opens, VO-Right Arrow through it | "In the “code” repository" and "Local History" |
+| 5 | Go to "Local History", press VO-Space and choose Put Back… | "Put the local history back?" |
+| 6 | Choose Put Back | "The local history is back." |
+
+### Synced folder
+
+`apps/mac/test-ui.sh listen synced`
+
+| | Do | Listen for |
+| --- | --- | --- |
+| 1 | Wait for the alert to open | "Dropbox syncs this project", and why that can damage it |
+| 2 | Tab through the alert | "Show in Finder" and "OK" |
+| 3 | Return. VO-M, then View > Show Changes, and VO-Right Arrow through the popover | "Warning: Dropbox syncs this project" |
+
+### Component
+
+`apps/mac/test-ui.sh listen component`
+
+| | Do | Listen for |
+| --- | --- | --- |
+| 1 | Click "Library" at the top of the sidebar, then "Button" in the list | "Showing Button component, used in 4 screens, 1 component, 1 template" |
+| 2 | Tab until you hear "Uses of Button", then Down Arrow | "Button itself" or "sign-in, in Home" |
+| 3 | Down Arrow through the list | Each use with its screen, among them "Offer, in Offers, Inside Card" and "Wide, in Offers, Hidden at base design" |
+| 4 | Up Arrow to "sign-in, in Home", then Return | "Selected", with the name of the button |
+| 5 | Click "Button" in the library again, then press Escape | "Showing Home" |
+
+### Slow files and git
+
+`apps/mac/test-ui.sh listen slow`
+
+One file takes 40 seconds to arrive, as from a synced folder, and git takes 10
+seconds to commit. **Turn VoiceOver on before you open this one.**
+
+| | Do | Listen for |
+| --- | --- | --- |
+| 1 | Wait for the window | "Opening mine" |
+| 2 | Before the 40 seconds are over, Tab to "Cancel". Don't press it | "Opening “mine”…" on the way, and "Cancel" |
+| 3 | Wait | "Opened Starter" |
+| 4 | VO-M, then View > Show Changes. Type "Start" in the field you are in | "Commit message" |
+| 5 | Command-Return | "Committing…", and about 10 seconds later "Committed", a short code and "Start" |
+
+### Typing with an input method
+
+`apps/mac/test-ui.sh listen typing`
+
+This one is **without VoiceOver**, and you don't have to know Japanese. First add
+the keyboard: System Settings > Keyboard > Text Input > Edit > + > Japanese >
+Japanese - Romaji. Then choose Hiragana in the input menu in the menu bar. While
+you type, the letters are underlined until you accept them.
+
+Here, "Listen for" is what you should see.
+
+| | Do | Listen for |
+| --- | --- | --- |
+| 1 | View > Language > Japanese. Double-click "ようこそ" on the canvas, press Command-A and type "nihongo" | "にほんご", underlined, and nothing lost or typed twice |
+| 2 | Press Space | It becomes "日本語", still underlined |
+| 3 | Return | The underline goes, and you are **still editing** |
+| 4 | Type "neko", then Escape, more than once if it is still underlined | Only "ねこ" goes. You are **still editing** "日本語" |
+| 5 | Return | Editing ends, and the canvas shows "日本語" |
+| 6 | Click the Text (Japanese) field in the inspector, press Command-A and do steps 1 to 5 there with "sakana" | The same, with "さかな", then "魚" |
+| 7 | In that field, press Command-A and type "inu". Without Return, choose View > Language > German | German still says "Willkommen zurück" |
+| 8 | View > Language > Japanese | "いぬ", or the text from before. It is wrong only if it is in another language |
+
+Choose your usual keyboard in the input menu again when you are done.
+
 ### Any other part
 
 Open the practice project that is closest, go to what changed, and answer:
@@ -214,11 +321,11 @@ If the part is likely to change again, add a script for it here.
 
 ### Checking the words by machine
 
-`test-ui.sh speech` goes through the main steps of the sections, languages and
-conflicts scripts, reads VoiceOver's last phrase as it changes, and fails when
+`test-ui.sh speech` goes through the main steps of most scripts, though not pull
+requests, synced folders or slow files, and of a few more sheets. It reads VoiceOver's last phrase as it changes, and fails when
 the words are missing or were replaced at once. Run it before a release, or
-after a change to how rows or announcements are spoken. It takes about a minute
-and a half.
+after a change to how rows or announcements are spoken. It takes about three
+minutes.
 
 1. In VoiceOver Utility, choose **General** and turn on **Allow VoiceOver to be
    controlled with AppleScript**. While it is on, any script on this Mac can
@@ -238,9 +345,35 @@ Everything VoiceOver said, with the times, is in
 `apps/mac/.build/ui-tests/spoken.tsv`. The words are in English, so use it with
 VoiceOver set to English. It doesn't replace following a script: it can't hear.
 
+## A real pull request
+
+The pull requests script uses a stand-in for GitHub. To try the real one, use the
+normal app, without VoiceOver, and a private repository made for it. You need
+`gh`, signed in.
+
+1. Make the repository, from the top of this one:
+
+   ```sh
+   cp -R examples/starter.screens ~/screens-practice
+   git -C ~/screens-practice init -b main
+   git -C ~/screens-practice add -A
+   git -C ~/screens-practice commit -m "Start"
+   (cd ~/screens-practice && gh repo create screens-practice --private --source . --push)
+   ```
+
+2. Open it in the app: `apps/mac/.build/Screens.app/Contents/MacOS/Screens ~/screens-practice`
+3. In Changes, make a branch, change a text on the canvas, and commit it.
+4. Choose View > Pull Requests…, and open a pull request.
+5. In the list, choose it, read what changed and write a comment. GitHub doesn't
+   let you approve your own.
+6. Merge it, then check on GitHub that it is merged and has your title.
+7. Switch to `main`, pull, and check that the text is there.
+8. Delete the repository on GitHub, under Settings, and the folder.
+
 ## Reporting
 
-Paste this in the pull request, or in the issue that asked for the check:
+Paste this in the pull request, or in the issue that asked for the check.
+`test-ui.sh session` writes the same for you:
 
 ```markdown
 **VoiceOver script:** Sections and All Screens

@@ -112,7 +112,7 @@ extension DocumentModel {
             case "restore": historyNote = "The local history is back."
             default: return nil
             }
-            announce(historyNote!)
+            announce(historyNote!, afterSheet: true)
             return nil
         } catch is CancellationError {
             return nil
