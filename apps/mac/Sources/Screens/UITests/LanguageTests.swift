@@ -95,8 +95,8 @@ extension UITests {
         group("Language: announcements")
         model.set("width", 130, on: "title")
         await pause(300)
-        await checkSaid("the language, then what doesn’t fit", ["Showing German, not saved in the design", "Checks: 1 warning"]) { model.setViewLocale("de") }
-        await checkSaid("the direction too", ["Showing Arabic, right to left, not saved in the design", "Checks: All checks pass"]) { model.setViewLocale("ar") }
+        await checkSaid("the language, then what doesn’t fit", ["Showing German, not saved in the design. Checks: 1 warning"]) { model.setViewLocale("de") }
+        await checkSaid("the direction too", ["Showing Arabic, right to left, not saved in the design. Checks: All checks pass"]) { model.setViewLocale("ar") }
         await checkSaid("the source", ["Showing English, not saved in the design"]) { model.setViewLocale(nil) }
         await checkSaid("the layer picked", ["Selected Welcome back, heading, in Content"]) { model.selection = "title" }
         model.selection = nil

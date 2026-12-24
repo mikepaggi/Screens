@@ -111,7 +111,7 @@ struct ContentView: View {
         }
         // The check status lives on the Checks tab now, so say when it changes.
         .onChange(of: model.checksSummary) { old, new in
-            if model.reply != nil, old != new { model.announce("Checks: \(new)") }
+            if model.reply != nil, old != new { model.announce("Checks: \(new)", follows: true) }
         }
         .navigationTitle(model.project?.name ?? "Screens")
         .navigationSubtitle(subtitle)

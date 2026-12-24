@@ -138,6 +138,13 @@ call it from `runAll` in `Driver.swift`, and make its project in
 messages listed, in that order, each once and no others. Announcements go
 through `postAnnouncement` in `Announcements.swift`, mostly by way of the
 model's `announce`, so the tests hear them all; don't post one another way.
+VoiceOver drops a message when another comes right after it, so give one that
+belongs to another, such as how the checks went, `follows: true` to add it to
+that one.
+
+Give a list row its name and details with `spokenRow`. VoiceOver reads only the
+value of a text that has both a label and a value, and leaves out the name;
+`checkBasics` fails on those.
 
 Check the rest by hand when you change the app:
 

@@ -23,7 +23,7 @@ extension UITests {
         let rows = window.first("Outline", "Sidebar")?.all.filter { ["Heading", "StaticText"].contains($0.role) } ?? []
         check("they are a group after the screens, and name the final one", rows.prefix(7).map(\.line), are: [
             "Heading Screens", "StaticText All", "StaticText Home", "StaticText Settings", "StaticText What's new",
-            "Heading Exploration", "StaticText Home B = Exploration of Home",
+            "Heading Exploration", "StaticText Home B, exploration of Home",
         ])
         check("the canvas says it is one", window.all.contains { $0.name == "Canvas, Home B, exploration of Home" })
         check("the inspector leads to the final screen", window.first("Button", "Open the final screen, Home") != nil)

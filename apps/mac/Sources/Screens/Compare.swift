@@ -997,10 +997,7 @@ private struct LayerChangeRow: View {
         }
         .padding(.vertical, 2)
         .help(layer.id)
-        .accessibilityElement(children: .ignore)
-        .accessibilityAddTraits(.isStaticText)
-        .accessibilityLabel("\(layer.title), \(layer.state.rawValue)")
-        .accessibilityValue(([layer.note].compactMap { $0 } + layer.fields.map(\.spoken)).joined(separator: ". "))
+        .spokenRow("\(layer.title), \(layer.state.rawValue)", ([layer.note].compactMap { $0 } + layer.fields.map(\.spoken)).joined(separator: ". "))
     }
 }
 

@@ -204,11 +204,8 @@ struct ComponentView: View {
                 if !detail.isEmpty { Text(detail).font(.ui(.caption1)).foregroundStyle(.secondary) }
             }
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityAddTraits(.isStaticText)
         // Each says its screen, as VoiceOver can land here without the heading.
-        .accessibilityLabel(place.map { "\(title), in \($0.title)" } ?? "\(component.name) itself")
-        .accessibilityValue(detail)
+        .spokenRow(place.map { "\(title), in \($0.title)" } ?? "\(component.name) itself", detail)
         .accessibilityHint(place.map { $0.kind == .template ? "" : "Press Return to open it" } ?? "")
     }
 

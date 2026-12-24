@@ -468,10 +468,7 @@ private struct ConflictRow: View {
                     .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .accessibilityElement(children: .ignore)
-            .accessibilityAddTraits(.isStaticText)
-            .accessibilityLabel(title)
-            .accessibilityValue(spoken)
+            .spokenRow(title, spoken)
             SidePicker(title: "Version of \(title) to keep", choice: $choice, onSelection: selected)
         }
         .padding(.vertical, 4)

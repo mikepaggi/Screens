@@ -99,7 +99,7 @@ extension UITests {
             "StaticText", "PopUpButton Breakpoint", "StaticText", "PopUpButton Color mode", "StaticText", "PopUpButton Density",
             "CheckBox Outline Changes", "Group Zoom controls", "Button Zoom Out", "Button Zoom to Fit", "Button Zoom In",
             "Heading Before, main", "Heading After, agent/title", "Image Home, before", "Image Home, after",
-            "Outline Layers that are different", "Heading Changed (1)", "StaticText Hello again, changed",
+            "Outline Layers that are different", "Heading Changed (1)", "StaticText Hello again, changed, Text from Welcome back to Hello again",
             "TextField Review comment", "Button Comment", "Button Request Changes", "Button Approve", "PopUpButton Merge",
             "Button Merge…", "MenuButton",
         ])
