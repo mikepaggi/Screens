@@ -14,10 +14,15 @@ Started in a folder with no `screens.json`, such as an app's, the server can set
 a project up. `screens_suggest_setup` looks for apps and tokens and suggests a
 project, and `screens_create_project` makes it once the person agrees. The other
 tools say so until then, and work on the new project right after. A project made
-in that folder some other way is picked up too.
+for that folder some other way is picked up too. The first reply once there is a
+project has the server's `instructions` for working with one, since the agent got
+only those for setup when it connected.
 
-The next time, start the server with the new project's folder, which is in the
-reply as `folder`: it doesn't look for projects in other folders by itself.
+The next time, the server can be started in the same folder. With no
+`screens.json` in it, it opens the project directly inside it, or at the top of the
+git repository around it, where new projects go. Without one there, it looks
+deeper inside the folder. When it finds several, the tools list them, and the
+server has to be started with the folder of the one you want.
 
 ## Connect a client
 

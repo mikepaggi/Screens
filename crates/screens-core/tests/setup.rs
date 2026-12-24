@@ -5,13 +5,14 @@ use screens_core::project::{ASSETS_DIR, DESIGN_DIRS, to_canonical_json};
 use screens_core::setup::{
     Answers, BreakpointWidth, Choices, Content, Found, FoundApp, Limits, Platform, Setup,
     SetupError, Size, Start, Suggestion, TokenChoice, TokenKind, TokenSource, code_root, create,
-    folder_in, in_the_way, plan, scan, scan_with, starter, suggest, suggest_in_default_folder,
+    folder_in, in_the_way, plan, projects_near, scan, scan_with, starter, suggest,
+    suggest_in_default_folder,
 };
 use screens_core::validate::validate_project;
 use screens_core::{Diagnostic, Project, breakpoints::system_breakpoints};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 const NEXT: &str =
     r#"{ "name": "@acme/shop", "dependencies": { "next": "16", "react-dom": "19" } }"#;
@@ -1020,4 +1021,44 @@ fn answers_that_do_not_go_together_name_their_field() {
         files: vec![root.join("other.css")],
     };
     assert_eq!(s.unwrap().setup.tokens, wanted);
+}
+
+#[test]
+fn the_project_of_an_app_is_found_from_the_apps_folder() {
+    const PROJECT: &str = r#"{ "format": "screens/0", "name": "One" }"#;
+    let (_dir, root) = repo(&[
+        (".git/HEAD", ""),
+        ("web/package.json", NEXT),
+        ("examples/one.screens/screens.json", PROJECT),
+        // Another tool's file.
+        ("src/screens.json", "{}"),
+    ]);
+    let near = |folder: &str| -> Vec<PathBuf> { projects_near(&root.join(folder)) };
+    // Only deeper inside, so it counts for a folder it is in.
+    assert_eq!(near(""), [root.join("examples/one.screens")]);
+    assert_eq!(near("web"), Vec::<PathBuf>::new());
+    assert_eq!(near("nowhere"), Vec::<PathBuf>::new());
+
+    // The repo's own goes before that, and is found from the app too.
+    let write = |file: &str| {
+        let path = root.join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, PROJECT).unwrap();
+    };
+    write("shop.screens/screens.json");
+    assert_eq!(near(""), [root.join("shop.screens")]);
+    assert_eq!(near("web"), [root.join("shop.screens")]);
+    write("till.screens/screens.json");
+    let both = [root.join("shop.screens"), root.join("till.screens")];
+    assert_eq!(near("web"), both);
+    assert_eq!(near("till.screens"), [root.join("till.screens")]);
+}
+
+#[test]
+fn web_first_says_that_it_starts_at_phone_width() {
+    let (_dir, root) = repo(&[("package.json", NEXT)]);
+    let s = plan(&scan(&root).unwrap(), &Answers::default()).unwrap();
+    assert_eq!(s.setup.screen.width, 390.0);
+    let reason = s.reasons.iter().find(|r| r.field == "screen").unwrap();
+    assert!(reason.message.contains("phone width"), "{}", reason.message);
 }

@@ -81,6 +81,40 @@ pub struct Skipped {
     pub reason: String,
 }
 
+/// The Screens projects that belong with a folder, for someone who names the
+/// app's folder and means its project. The folder itself comes first, then the
+/// folders directly in it and in the place where new projects go
+/// ([`super::default_parent`]), and only then the ones deeper inside. Later ones
+/// aren't looked for once some are found, so examples or fixtures in a repo
+/// don't count next to its own project.
+pub fn projects_near(root: &Path) -> Vec<PathBuf> {
+    let Ok(root) = std::path::absolute(root) else {
+        return Vec::new();
+    };
+    let root = crate::modes::tidy(&root);
+    let has_manifest = |dir: &Path| dir.join(MANIFEST_FILE).is_file();
+    if has_manifest(&root) {
+        return vec![root];
+    }
+    // By its name, one whose manifest is broken counts too, to be reported.
+    let named = |dir: &Path| dir.extension().is_some_and(|e| e == "screens") && has_manifest(dir);
+    let mut near: Vec<PathBuf> = [root.clone(), super::default_parent(&root)]
+        .iter()
+        .filter_map(|dir| std::fs::read_dir(dir).ok())
+        .flatten()
+        .filter_map(|entry| Some(entry.ok()?.path()))
+        .filter(|dir| named(dir) || is_project(dir))
+        .collect();
+    near.sort();
+    near.dedup();
+    if near.is_empty()
+        && let Ok(found) = scan(&root)
+    {
+        near = found.projects.iter().map(|p| root.join(p)).collect();
+    }
+    near
+}
+
 /// Looks for apps, tokens and Screens projects in a folder. Fails only when
 /// the folder itself can't be read; anything odd inside it is reported in
 /// [`Found::skipped`].
