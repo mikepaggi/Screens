@@ -7,6 +7,7 @@
 #                             VoiceOver (docs/voiceover-testing.md); the script there says which
 #   ./test-ui.sh session      all of those one after another, with their steps, and saves how each went
 #   ./test-ui.sh speech       checks what VoiceOver really says; turn it on first (docs/voiceover-testing.md)
+#   ./test-ui.sh speech pulls    one part of that: sections, languages, conflicts, pulls, setup, history, synced, component, slow or sheets
 # Takes about two minutes. The app comes to the front and needs the keyboard, so
 # leave the Mac alone meanwhile.
 #
@@ -134,13 +135,13 @@ if [ "${1:-}" = speech ]; then
         cat "$work/speech-error.txt" >&2
         exit 2
     fi
-    echo "VoiceOver will talk for about three minutes. Leave the Mac alone until it is done."
+    echo "VoiceOver will talk for a few minutes. Leave the Mac alone until it is done."
 fi
 
 # `open` starts it as its own app, so macOS doesn't give it permissions the
 # terminal has. Tab stops at every control, as with Keyboard Navigation on.
 open -n -W --stdout "$work/output.txt" --stderr "$work/output.txt" \
-    --env "SCREENS_UI_TESTS=$work" --env "SCREENS_UI_TESTS_ONLY=${1:-}" --env "SCREENS_STATE_DIR=$work/state" \
+    --env "SCREENS_UI_TESTS=$work" --env "SCREENS_UI_TESTS_ONLY=${1:-}" --env "SCREENS_UI_TESTS_PART=${2:-}" --env "SCREENS_STATE_DIR=$work/state" \
     --env "PATH=$work/bin:/usr/bin:/bin" --env "GH_CONFIG_DIR=$work/gh-config" --env GH_TOKEN= \
     --env "GIT_CONFIG_GLOBAL=$GIT_CONFIG_GLOBAL" --env GIT_CONFIG_NOSYSTEM=1 \
     "$app" --args "$work/main/mine" -AppleKeyboardUIMode 2 -ApplePersistenceIgnoreState YES || true

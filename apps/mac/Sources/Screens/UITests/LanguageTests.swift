@@ -87,6 +87,7 @@ extension UITests {
         model.setViewLocale(nil)
         await languageAnnouncements()
         await textBoxes()
+        await composing()
         await editingStrings()
     }
 
@@ -154,6 +155,59 @@ extension UITests {
         await wait("\(text) on the canvas before it is saved") { layers.contains { $0.hasPrefix(text) } }
         editor.finish()
         await pause(200)
+    }
+
+    /// What an input method does, such as Japanese: text is marked until it is
+    /// accepted, and must not be replaced or saved before. The keys it takes for
+    /// itself can't be tested without one; `test-ui.sh listen typing` is for that.
+    private func composing() async {
+        group("Strings: composing with an input method")
+        let whole = NSRange(location: NSNotFound, length: 0)
+        model.inspectorTab = .design
+        model.selection = "title"
+        model.setViewLocale("de")
+        await wait("the German text") { window?.first("TextField", "Text (German)") != nil }
+        let before = stored("de", "welcome")
+        for place in ["canvas", "inspector"] {
+            if place == "canvas" {
+                canvas?.beginTextEditing()
+            } else {
+                window?.first("TextField", "Text (German)")?.focus()
+                await wait("the field to have the keyboard") { focused?.name == "Text (German)" }
+            }
+            guard let editor = mainWindow?.firstResponder as? NSTextView else { return check("the \(place) edits text", false) }
+            editor.selectAll(nil)
+            for step in ["に", "にほ", "にほん"] {
+                editor.setMarkedText(step, selectedRange: NSRange(location: (step as NSString).length, length: 0), replacementRange: whole)
+                await pause(150)
+            }
+            check("the \(place) keeps what is composed", [editor.string, String(editor.hasMarkedText())], is: ["にほん", "true"])
+            check("and doesn't save it yet", stored("de", "welcome"), is: before)
+            editor.insertText("日本", replacementRange: whole)
+            await pause(150)
+            check("the \(place) takes the accepted text, once", [editor.string, String(editor.hasMarkedText())], is: ["日本", "false"])
+            await press(.enter)
+            await checkSoon("Return then saves it", stored("de", "welcome"), is: "日本")
+            model.undo()
+            await wait("undo") { stored("de", "welcome") == before }
+            await pause(300)
+        }
+        // A language chosen while half a word is composed.
+        window?.first("TextField", "Text (German)")?.focus()
+        await wait("the field to have the keyboard") { focused?.name == "Text (German)" }
+        if let editor = mainWindow?.firstResponder as? NSTextView {
+            let source = stored("en", "welcome")
+            editor.selectAll(nil)
+            editor.setMarkedText("いぬ", selectedRange: NSRange(location: 2, length: 0), replacementRange: whole)
+            await pause(150)
+            model.setViewLocale(nil)
+            await pause(600)
+            check("half a word never goes to another language", stored("en", "welcome"), is: source)
+            check("its own has it, or what was there", [before, "いぬ"].contains(stored("de", "welcome")), stored("de", "welcome"))
+            if stored("de", "welcome") != before { model.undo() }
+        }
+        model.setViewLocale(nil)
+        await pause(300)
     }
 
     /// Text that is a string is changed in the file of the language shown.

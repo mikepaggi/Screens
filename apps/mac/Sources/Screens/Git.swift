@@ -367,7 +367,8 @@ extension DocumentModel {
         Task {
             do {
                 gitNote = try await inGit(kind, work)
-                if let gitNote { announce(gitNote) }
+                // The sheet with the conflicts opens, and its list takes the keyboard.
+                if let gitNote { announce(gitNote, movesFocus: conflicts != nil) }
             } catch {
                 gitFailed(failed, error)
             }

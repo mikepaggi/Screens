@@ -191,16 +191,17 @@ struct PullRequestsSheet: View {
         case .new:
             NewPullForm(model: model, base: list.defaultBranch ?? "main", takesFocus: !listFocused) { url in
                 note = "Opened the pull request"
-                model.announce("Opened the pull request")
                 await load(select: url)
                 // The form it was in is gone.
                 listFocused = true
+                model.announce("Opened the pull request", movesFocus: true)
             }
         case .pull(let number):
             if let pull = list.open.first(where: { $0.number == number }) {
                 PullDetail(model: model, summary: pull, methods: list.canMerge ? list.methods : []) { said in
                     note = said
-                    model.announce(said)
+                    // The question before a merge closes.
+                    model.announce(said, movesFocus: true)
                     await load()
                 }
                 .id(number)

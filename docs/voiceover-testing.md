@@ -13,7 +13,7 @@ first time.
 | Testing | Shows | Doesn't show |
 | --- | --- | --- |
 | `apps/mac/test-ui.sh` | Every control has a name and role, the keyboard reaches it, the reading order is right, and in the parts with a script here, the app sends the right announcements, once each | What VoiceOver says: whether it reads an announcement in full, or one cuts off another |
-| `apps/mac/test-ui.sh speech` | The words VoiceOver gives for the main steps of most scripts here, and whether another phrase replaced them at once | The sound: which voice was used, or whether you can follow it |
+| `apps/mac/test-ui.sh speech` | The words VoiceOver gives for the main steps of the scripts here, and whether another phrase replaced them at once | The sound: which voice was used, or whether you can follow it |
 | Following a script here | Speech that is missing, wrong, repeated, cut off or in the wrong voice | That the app is usable with a screen reader |
 | Someone who uses VoiceOver daily | Whether the app is good to use: whether it is quick, clear and what they expect | Problems for people with other needs |
 
@@ -321,11 +321,12 @@ If the part is likely to change again, add a script for it here.
 
 ### Checking the words by machine
 
-`test-ui.sh speech` goes through the main steps of most scripts, though not pull
-requests, synced folders or slow files, and of a few more sheets. It reads VoiceOver's last phrase as it changes, and fails when
+`test-ui.sh speech` goes through the main steps of every script but the one for
+typing, and of a few more sheets. It moves VoiceOver's own cursor and Tab
+through them too. It reads VoiceOver's last phrase as it changes, and fails when
 the words are missing or were replaced at once. Run it before a release, or
-after a change to how rows or announcements are spoken. It takes about three
-minutes.
+after a change to how rows or announcements are spoken. It takes about five
+minutes; `apps/mac/test-ui.sh speech pulls` does one part.
 
 1. In VoiceOver Utility, choose **General** and turn on **Allow VoiceOver to be
    controlled with AppleScript**. While it is on, any script on this Mac can
@@ -333,7 +334,8 @@ minutes.
 2. Turn VoiceOver on with Command-F5.
 3. Run it, and leave the Mac alone until it is done. If its window opens behind
    another, click it once. Allow it if macOS asks whether your terminal may
-   control VoiceOver.
+   control VoiceOver. If it says that VoiceOver stays in another app, turn
+   VoiceOver off and on.
 
    ```bash
    apps/mac/test-ui.sh speech

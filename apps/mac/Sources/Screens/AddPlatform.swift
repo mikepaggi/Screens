@@ -137,6 +137,8 @@ struct AddPlatformSheet: View {
             }
         }
         .formStyle(.grouped)
+        // As in New Project: Tab stays in the form until its end.
+        .focusSection()
         .followsTextSize()
         .frame(width: TextSize.panel(480, growth: 0.6), height: adding.plan == nil ? nil : 420)
         .toolbar {
