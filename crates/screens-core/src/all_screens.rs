@@ -52,6 +52,11 @@ pub struct PlacedScreen {
 #[derive(Serialize, Clone, Debug, PartialEq)]
 pub struct PlacedSection {
     pub id: String,
+    /// Screens in its fullest row, at least 1.
+    pub columns: usize,
+    /// Where its right edge would be with 1 screen in a row, with 2 and so on,
+    /// up to all of them in one.
+    pub edges: Vec<f64>,
     pub x: f64,
     pub y: f64,
     pub width: f64,
@@ -113,6 +118,27 @@ impl AllScreens {
     /// section's notes stand in the row of the screen they follow, and don't
     /// count as screens in that row.
     fn add(
+        &mut self,
+        project: &Project,
+        ids: &[String],
+        section: Option<&SectionInfo>,
+        y: &mut f64,
+    ) {
+        self.add_rows(project, ids, section, y);
+        let (Some(section), Some(last)) = (section, self.sections.last_mut()) else {
+            return;
+        };
+        let edge = |columns: usize| {
+            let mut section = section.clone();
+            section.columns = u32::try_from(columns).ok();
+            let mut alone = AllScreens::default();
+            alone.add_rows(project, ids, Some(&section), &mut 0.0);
+            alone.sections[0].x + alone.sections[0].width
+        };
+        last.edges = (1..=ids.len()).map(edge).collect();
+    }
+
+    fn add_rows(
         &mut self,
         project: &Project,
         ids: &[String],
@@ -191,6 +217,8 @@ impl AllScreens {
         if let Some(section) = section {
             self.sections.push(PlacedSection {
                 id: section.id.clone(),
+                columns: columns.min(ids.len()).max(1),
+                edges: Vec::new(),
                 x: -padding,
                 y: *y,
                 width: width + 2.0 * padding,

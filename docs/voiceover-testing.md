@@ -148,11 +148,14 @@ same pull request.
 | 8 | Down Arrow twice, to Home, then Control-Command-Down Arrow | "Home, moved to position 2 of 3 in Main flow" |
 | 9 | Command-Z | "Undone" |
 | 10 | VO-M, then View > Show All Screens | "Showing all screens" |
-| 11 | Tab until you hear "Canvas, all screens". Go in with VO-Shift-Down Arrow, then VO-Right Arrow through all of it | In this order: "Main flow, section, 3 screens"; "Three steps at most, note"; "Home"; "People skip this one, note"; "Home B, exploration of Home"; "What's new"; "Settings"; "Later, section, 0 screens". One of the screens also says "picked" |
+| 11 | Tab until you hear "Canvas, all screens". Go in with VO-Shift-Down Arrow, then VO-Right Arrow through all of it | In this order: "Main flow, section, 3 screens"; "Screens per row", a slider at 3; "Three steps at most, note"; "Home"; "People skip this one, note"; "Home B, exploration of Home"; "What's new"; "Settings"; "Later, section, 0 screens". One of the screens also says "picked" |
 | 12 | Go out with VO-Shift-Up Arrow, then Right Arrow twice | "Picked note, People skip this one", then "Picked Home B, exploration of Home. Checks: 3 warnings", each **once** and in full |
 | 13 | Left Arrow twice | "Picked note, People skip this one", then "Picked Home. Checks: All checks pass", each **once** and in full |
 | 14 | Tab, then Shift-Tab | "Picked note, People skip this one", then "Picked Home", each **once** |
-| 15 | Return | "Showing Home" |
+| 15 | Shift-Tab twice | "Picked note, Three steps at most", then "Picked edge of Main flow, 3 screens per row. Return to change" |
+| 16 | Return, then Left Arrow | "Changing screens per row, 3. Use the arrow keys, then Return", then "Main flow, 2 screens per row" |
+| 17 | Return, then Command-Z | "Done, 2 screens per row", then "Undone" |
+| 18 | Tab twice, to Home, then Return | "Showing Home" |
 
 ### Languages
 

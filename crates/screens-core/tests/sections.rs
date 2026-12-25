@@ -470,6 +470,11 @@ fn all_screens_have_room_for_notes_beside_what_they_follow() {
         ]
     );
     assert_eq!(c.y, a.y + 440.0 + 120.0);
+    // Where the edge would be with 1, 2 and 3 screens in a row.
+    let (x, none) = (&canvas.sections[0], &canvas.sections[1]);
+    assert_eq!((x.columns, none.columns), (2, 1));
+    assert_eq!(x.edges, [1240.0, x.x + x.width, 2220.0]);
+    assert!(none.edges.is_empty());
 
     let mut areas: Vec<_> = canvas
         .screens

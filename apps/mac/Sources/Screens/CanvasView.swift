@@ -24,6 +24,10 @@ final class CanvasNSView: NSView {
     private let labelsLayer = CALayer()
     /// Names and outlines when every screen is shown.
     private let allScreensLayer = AllScreensOverlay()
+    private let sectionLayer = SectionCanvasOverlay()
+    /// A screen, section or section edge being dragged on All Screens.
+    var canvasDrag: CanvasDrag?
+    var edgeElements: [String: SpacingElement] = [:]
     /// A dashed outline around an exploration, which sets it apart from a final screen.
     private let explorationLayer = CAShapeLayer()
     /// A pin for each open comment, at its layer's top-right corner or its point.
@@ -128,6 +132,7 @@ final class CanvasNSView: NSView {
         layer?.addSublayer(outsideLayer)
         layer?.addSublayer(labelsLayer)
         layer?.addSublayer(allScreensLayer)
+        layer?.addSublayer(sectionLayer)
         for l in [commentAreasLayer, commentDraftLayer] {
             l.lineDashPattern = [6, 4]
             layer?.addSublayer(l)
@@ -339,6 +344,7 @@ final class CanvasNSView: NSView {
         defer { CATransaction.commit() }
         let all = shownScreens
         allScreensLayer.isHidden = all == nil
+        sectionLayer.isHidden = all == nil
         // What is about the layers of one screen.
         for l in [selectionLayer, hoverLayer, textBoxesLayer, nestingLayer, slotsLayer, spacingLayer, paths.overlay, dropLayer,
                   labelsLayer, explorationLayer, commentsLayer, commentAreasLayer, commentDraftLayer] {
@@ -350,6 +356,7 @@ final class CanvasNSView: NSView {
             outsideLayer.show(false, pulse: model.outside.pulse)
             effectiveAppearance.performAsCurrentDrawingAppearance {
                 allScreensLayer.update(all, model: model, zoom: zoom, scale: window?.backingScaleFactor ?? 2, place: boardRect)
+                sectionLayer.update(all, model: model, drag: canvasDrag, canvas: self, scale: window?.backingScaleFactor ?? 2)
             }
             return
         }
@@ -649,6 +656,7 @@ final class CanvasNSView: NSView {
             pan(dx: p.x - last.x, dy: p.y - last.y)
             return
         }
+        if shownScreens != nil { return dragOnCanvas(to: convert(event.locationInWindow, from: nil)) }
         if pathMouseDragged(to: convert(event.locationInWindow, from: nil), event: event) { return }
         if let start = drawStart {
             drawPreview(to: convert(event.locationInWindow, from: nil), from: start)
@@ -773,6 +781,7 @@ final class CanvasNSView: NSView {
     private var toolCursor: NSCursor {
         if panPoint != nil { return .closedHand }
         if spaceHeld { return .openHand }
+        if shownScreens != nil { return allScreensCursor }
         return switch model?.tool {
         case .comment?: Self.commentCursor
         case .select?, nil:
@@ -846,6 +855,7 @@ final class CanvasNSView: NSView {
             refreshCursor()
             return
         }
+        if canvasDrag != nil { return endCanvasDrag(save: true) }
         if pathMouseUp(at: convert(event.locationInWindow, from: nil)) { return }
         if let drag = spacingDrag {
             endSpacingDrag(save: true)
@@ -1394,12 +1404,14 @@ struct CanvasView: NSViewRepresentable {
             DispatchQueue.main.async { view.fit() }
         } else {
             view.redraw()
-            if context.coordinator.screen != model.screenID || context.coordinator.note != model.pickedNote?.row {
+            if context.coordinator.screen != model.screenID || context.coordinator.row != model.pickedRow
+                || context.coordinator.moved != model.movedPicked {
                 DispatchQueue.main.async { view.revealPicked() }
             }
         }
         context.coordinator.screen = model.screenID
-        context.coordinator.note = model.pickedNote?.row
+        context.coordinator.row = model.pickedRow
+        context.coordinator.moved = model.movedPicked
         if let id = model.commentRequest {
             DispatchQueue.main.async {
                 model.commentRequest = nil
@@ -1419,7 +1431,8 @@ struct CanvasView: NSViewRepresentable {
     final class Coordinator {
         var fitRequest = -1
         var screen: String?
-        var note: SectionRow?
+        var row: SectionRow?
+        var moved = 0
     }
 }
 

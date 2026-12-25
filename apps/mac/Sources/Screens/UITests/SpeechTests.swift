@@ -190,6 +190,14 @@ extension UITests {
         await checkSpoken("the screen picked and its checks", ["Picked Home B, exploration of Home. Checks: 3 warnings"]) { await press(.right) }
         await checkSpoken("the note before", ["Picked note, People skip this one"]) { await press(.left) }
         await checkSpoken("the screen before", ["Picked Home. Checks: All checks pass"]) { await press(.left) }
+        await checkSpoken("the note at the start", ["Picked note, Three steps at most"]) { await press(.tab, .shift) }
+        await checkSpoken("a section's edge", ["Picked edge of Main flow, 3 screens per row. Return to change"]) { await press(.tab, .shift) }
+        await checkSpoken("how to change it", ["Changing screens per row, 3. Use the arrow keys, then Return"]) { await press(.enter) }
+        await checkSpoken("the new number", ["Main flow, 2 screens per row"]) { await press(.left) }
+        await checkSpoken("that it is done", ["Done, 2 screens per row"]) { await press(.enter) }
+        await checkSpoken("that the number was undone", ["Undone"]) { await press(.text("z"), .command) }
+        model.pickScreen("home")
+        await pause(2500)
         await checkSpoken("the screen opened", ["Showing Home"]) { await press(.enter) }
     }
 

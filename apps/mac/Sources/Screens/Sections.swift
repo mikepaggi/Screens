@@ -12,6 +12,13 @@ enum SectionRow: Hashable {
     }
 }
 
+/// The handle on a section's edge, for its screens per row.
+struct SectionEdge: Equatable {
+    let section: String
+    /// Arrow keys change it, after Return.
+    var adjusting = false
+}
+
 /// What the section or note sheet makes or changes.
 enum SectionSheetTarget: Hashable, Identifiable {
     /// A new section, which can start with a screen.
@@ -52,6 +59,12 @@ extension ProjectInfo {
 // MARK: - Edits
 
 extension DocumentModel {
+    /// Up to every screen in one row, and what the file has if that is more.
+    func columnChoices(_ section: ProjectInfo.SectionInfo) -> [Int] {
+        let all = Array(1...max(section.screens.count, 1))
+        return all + [section.columns].compactMap { $0 }.filter { !all.contains($0) }
+    }
+
     var sections: [ProjectInfo.SectionInfo] { project?.sections ?? [] }
 
     /// The open screen, to start a new section with; nil when it is in one.
@@ -64,6 +77,7 @@ extension DocumentModel {
         do {
             let reply = try core.call(request)
             refreshProject()
+            movedPicked += 1
             if let project { announce(done(project), afterSheet: true) }
             return reply
         } catch {
@@ -87,6 +101,16 @@ extension DocumentModel {
     func renameSection(_ id: String, to name: String) -> Bool {
         editSections(["cmd": "set_section", "section": id, "name": name], "Couldn’t rename the section") { _ in "Renamed to \(name)" } != nil
     }
+
+    /// How many screens a section shows in a row; nil leaves it to the app.
+    func setColumns(_ columns: Int?, of id: String) {
+        guard let section = project?.section(id), section.columns != columns else { return }
+        editSections(["cmd": "set_section", "section": id, "columns": columns ?? NSNull()], "Couldn’t change the section") { _ in
+            "\(section.name), \(columns.map(perRow) ?? "automatic screens per row")"
+        }
+    }
+
+    func perRow(_ columns: Int) -> String { "\(columns) screen\(columns == 1 ? "" : "s") per row" }
 
     /// Deletes a section with its notes. Its screens stay.
     func removeSection(_ id: String) {
@@ -273,12 +297,21 @@ struct ScreenSectionItems: View {
 struct SectionItems: View {
     @ObservedObject var model: DocumentModel
     let row: SectionRow
+    /// As VoiceOver actions, which can only be buttons. With a picker among
+    /// them, the row loses its name.
+    var asActions = false
 
     var body: some View {
         switch row {
         case .section(let id):
             Button("Rename Section…") { model.sectionSheet = .rename(id) }
             Button("Add Note…") { model.sectionSheet = .newNote(section: id, after: nil) }
+            if !asActions, let section = model.project?.section(id), section.screens.count > 1 {
+                Picker("Screens per Row", selection: Binding(get: { section.columns }, set: { model.setColumns($0, of: id) })) {
+                    Text("Automatic").tag(Int?.none)
+                    ForEach(model.columnChoices(section), id: \.self) { Text("\($0)").tag(Optional($0)) }
+                }
+            }
             Button("Remove Section") { model.removeSection(id) }
         case .note(let section, let id):
             Button("Edit Note…") { model.sectionSheet = .note(section: section, id: id) }

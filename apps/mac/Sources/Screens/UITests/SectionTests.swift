@@ -71,6 +71,8 @@ extension UITests {
         await pause(200)
         await checkSaid("where a section landed", ["Main flow, moved to position 2 of 2"], after: moveDown)
         await checkSaid("that it was undone", ["Undone"], after: undo)
+        model.sectionRow = nil
+        await pause(200)
         await checkSaid("that every screen is shown", ["Showing all screens"]) { model.showAllScreens = true }
         guard let canvas else { return check("the canvas", false) }
         mainWindow?.makeFirstResponder(canvas)
@@ -155,8 +157,8 @@ extension UITests {
         checkBasics(window)
         let found = window.all.first { $0.name == "Canvas, all screens" }?.all.dropFirst().map(\.line) ?? []
         check("sections, screens and notes are in reading order", Array(found), are: [
-            "StaticText Main flow, section, 3 screens", "Button Three steps at most, note", "Button Home = picked",
-            "Button People skip this one, note", "Button Home B, exploration of Home", "Button What's new", "Button Settings", "StaticText Later, section, 0 screens",
+            "Button Main flow, section, 3 screens", "Slider Screens per row = 3", "Button Three steps at most, note", "Button Home = picked",
+            "Button People skip this one, note", "Button Home B, exploration of Home", "Button What's new", "Button Settings", "Button Later, section, 0 screens",
         ])
         check("the window says so", mainWindow?.subtitle, is: "All screens")
         await screenshots("all-screens")
@@ -182,16 +184,20 @@ extension UITests {
         await press(.down)
         await checkSoon("↓ picks one in the next row", model.screenID, is: "settings")
         model.pickScreen("home")
-        func picked() -> String? { model.pickedNote?.id ?? model.screenID }
-        await press(.tab, .shift)
+        func picked() -> String? {
+            if let edge = model.sectionEdge { return "\(edge.section) edge" }
+            return model.pickedNote?.id ?? model.pickedRow?.section ?? model.screenID
+        }
+        await press(.tab, .shift, times: 3)
         var visited = [picked() ?? ""]
         for _ in 0..<10 {
             await press(.tab)
             guard mainWindow?.firstResponder === canvas, let id = picked(), id != visited.last else { break }
             visited.append(id)
         }
-        check("Tab goes through the screens and notes and then leaves the canvas", visited, are: ["goal", "home", "why", "home-b", "whats-new", "settings"])
+        check("Tab goes through everything and then leaves the canvas", visited, are: ["flow", "flow edge", "goal", "home", "why", "home-b", "whats-new", "settings", "later"])
         check("and is not stuck there", mainWindow?.firstResponder !== canvas)
+        model.pickScreen("settings")
         mainWindow?.makeFirstResponder(canvas)
         await press(.enter)
         await pause(300)
@@ -235,6 +241,7 @@ extension UITests {
         await checkSoon("a screen's row opens it", [String(model.showAllScreens), model.screenID ?? ""], are: ["false", "home"])
 
         await canvasNotes()
+        await canvasSections()
         model.showAllScreens = true
         model.selection = "title"
         await checkSoon("picking a layer goes to its screen", model.showAllScreens, is: false)
@@ -244,6 +251,135 @@ extension UITests {
         check("it takes the place of all breakpoints", model.showAll, is: false)
         model.showAllScreens = false
         await pause(400)
+    }
+
+    /// Making, moving, resizing and removing sections on the canvas.
+    private func canvasSections() async {
+        group("All Screens: sections")
+        model.sectionRow = nil
+        model.screenID = "home"
+        model.showAllScreens = true
+        await pause(500)
+        guard let canvas, let window = mainWindow else { return check("the canvas", false) }
+        mainWindow?.makeFirstResponder(canvas)
+        func mouse(_ type: NSEvent.EventType, _ p: CGPoint, clicks: Int = 1) {
+            guard let event = NSEvent.mouseEvent(
+                with: type, location: canvas.convert(p, to: nil), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: clicks, pressure: 1) else { return }
+            switch type {
+            case .leftMouseDown: canvas.mouseDown(with: event)
+            case .leftMouseDragged: canvas.mouseDragged(with: event)
+            default: canvas.mouseUp(with: event)
+            }
+        }
+        func drag(_ from: CGPoint, _ to: CGPoint, shot: String? = nil, cancel: Bool = false) async {
+            mouse(.leftMouseDown, from)
+            for part in 1...4 {
+                mouse(.leftMouseDragged, CGPoint(x: from.x + (to.x - from.x) * CGFloat(part) / 4, y: from.y + (to.y - from.y) * CGFloat(part) / 4))
+            }
+            await pause(100)
+            if let shot { await screenshots(shot) }
+            if cancel { await press(.escape) }
+            mouse(.leftMouseUp, to)
+            await pause(300)
+        }
+        func section(_ id: String) -> AllScreensReply.Section? { model.allScreens?.sections.first { $0.id == id } }
+        func frame(_ id: String) -> CGRect { section(id).map { canvas.boardRect($0.rect) } ?? .zero }
+        func screen(_ id: String) -> CGRect { model.allScreens?.screens.first { $0.id == id }.map { canvas.boardRect($0.rect) } ?? .zero }
+        func center(_ r: CGRect) -> CGPoint { CGPoint(x: r.midX, y: r.midY) }
+        func name(_ id: String) -> CGPoint { CGPoint(x: frame(id).minX + 10, y: frame(id).minY - 10) }
+
+        // Screens.
+        await drag(center(screen("settings")), center(frame("later")), shot: "all-screens-drag")
+        await checkSoon("a screen dragged onto an empty section goes in", [flow, model.project?.section("later")?.screens ?? []], is: [["home", "home-b", "whats-new"], ["settings"]])
+        await undo()
+        await drag(center(screen("settings")), CGPoint(x: screen("whats-new").minX + 3, y: screen("whats-new").midY))
+        await checkSoon("one dragged between two in a section goes there", flow, is: ["home", "home-b", "settings", "whats-new"])
+        await undo()
+        await drag(center(screen("whats-new")), CGPoint(x: screen("settings").minX - 20, y: screen("settings").midY))
+        await checkSoon("one dragged out is in none, before what it was dropped by", [flow, order], is: [["home", "home-b"], ["home", "whats-new", "settings"]])
+        await undo()
+        await drag(center(screen("home")), CGPoint(x: screen("home").midX + 8, y: screen("home").midY + 8))
+        check("one dropped where it was stays, with nothing to undo", [flow, order], is: [["home", "home-b", "whats-new"], ["home", "settings", "whats-new"]])
+        await drag(center(screen("settings")), center(frame("later")), cancel: true)
+        await checkSoon("Escape cancels a drag", model.project?.section("later")?.screens, is: [])
+        check("and All Screens stays", model.showAllScreens)
+
+        // Sections.
+        await drag(name("flow"), CGPoint(x: screen("settings").maxX + 20, y: screen("settings").midY), shot: "all-screens-drag-section")
+        await checkSoon("a section dragged by its name moves with its screens", order, is: ["settings", "home", "whats-new"])
+        await undo()
+        await press(.down, [.command, .control])
+        await checkSoon("⌃⌘↓ moves the picked section", order, is: ["settings", "home", "whats-new"])
+        await undo()
+
+        // Its edge.
+        guard let flowSection = section("flow"), flowSection.edges.count == 3 else { return check("the section's edges", false) }
+        let edge = CGPoint(x: frame("flow").maxX, y: frame("flow").midY)
+        let two = canvas.boardRect(CGRect(x: flowSection.edges[1], y: 0, width: 0, height: 0)).minX
+        await drag(edge, CGPoint(x: two + 4, y: edge.y), shot: "all-screens-drag-edge")
+        await checkSoon("dragging the edge changes the screens in a row", model.project?.section("flow")?.columns, is: 2)
+        check("and they wrap", screen("whats-new").minY > screen("home").minY)
+        await undo()
+        await checkSoon("undo puts them back", model.project?.section("flow")?.columns, is: nil)
+        model.pickScreen("home")
+        await press(.tab, .shift, times: 2)
+        await checkSoon("Tab reaches the edge", model.sectionEdge, is: SectionEdge(section: "flow"))
+        await press(.enter)
+        await checkSaid("the new number", ["Main flow, 2 screens per row"]) { await press(.left) }
+        await screenshots("all-screens-edge")
+        await press(.left)
+        await checkSoon("Return, then arrows change it", model.project?.section("flow")?.columns, is: 1)
+        await checkSaid("that there are no fewer", ["Already 1 screen per row"]) { await press(.left) }
+        await press(.enter)
+        await press(.right)
+        await checkSoon("after Return again, arrows pick", [model.project?.section("flow")?.columns, model.sectionEdge == nil ? 0 : 1], is: [1, 0])
+        let slider = self.window?.all.first { $0.name == "Screens per row" }
+        check("VoiceOver has it as a slider", slider?.line, is: "Slider Screens per row = 1")
+        model.setColumns(nil, of: "flow")
+        await pause(300)
+
+        // Names and menus.
+        if let settings = model.allScreens?.screens.first(where: { $0.id == "settings" }) {
+            model.pickScreen("settings")
+            let menu = canvas.allScreensMenu(for: .screen(settings)), move = menu.items.first { $0.title == "Move to Section" }?.submenu
+            check("a screen's menu moves it to a section, or a new one", move?.items.map(\.title) ?? [], are: ["Main flow", "Later", "New Section…"])
+            move?.performActionForItem(at: 2)
+            await wait("the sheet, from the menu") { sheet?.first("Button", "Create") != nil }
+            await pause(400)
+            await type("Account")
+            await press(.enter)
+            await wait("the sheet to close") { sheet == nil }
+            await checkSoon("New Section makes one with the screen, on the canvas", section("account")?.columns, is: 1)
+            check("and picks it", model.sectionRow, is: .section("account"))
+            await undo()
+        }
+        mouse(.leftMouseDown, name("flow"))
+        mouse(.leftMouseUp, name("flow"))
+        await checkSoon("a click on its name picks a section", model.sectionRow, is: .section("flow"))
+        await screenshots("all-screens-section")
+        await press(.enter)
+        await wait("the sheet, from Return") { sheet?.first("Button", "Rename") != nil }
+        await pause(400)
+        await type("Start")
+        await press(.enter)
+        await wait("the sheet to close") { sheet == nil }
+        await checkSoon("Return renames it", model.project?.section("flow")?.name, is: "Start")
+        await undo()
+        let menu = section("flow").map { canvas.allScreensMenu(for: .section($0)) }
+        check("its menu", menu?.items.map(\.title) ?? [], are: ["Rename Section…", "Add Note…", "Move Down", "Screens per Row", "Remove Section"])
+        check("the numbers in it", menu?.items.first { $0.title == "Screens per Row" }?.submenu?.items.map(\.title) ?? [], are: ["Automatic", "1", "2", "3"])
+        await pause(300)
+        mainWindow?.makeFirstResponder(canvas)
+        model.pick(.section("flow"))
+        await press(.delete)
+        await checkSoon("Delete removes it and keeps its screens", [model.project?.section("flow")?.id, model.project?.screen("home")?.id], is: [nil, "home"])
+        await undo()
+        await checkSoon("undo brings it back", flow, is: ["home", "home-b", "whats-new"])
+        model.showAllScreens = false
+        model.sectionRow = nil
+        model.screenID = "home"
+        await pause(300)
     }
 
     /// Picking, editing, adding and deleting notes on the canvas.

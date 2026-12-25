@@ -1,6 +1,6 @@
 # Decision: sections and exploration on the canvas
 
-Status: accepted, 2026-12-22. Steps 1 to 7 of the [plan](#plan) are built. Covers
+Status: accepted, 2026-12-22. The [plan](#plan) is built, except for step 8, which was dropped. Covers
 [issue 35](https://github.com/mikepaggi/Screens/issues/35) (sections) and
 [issue 13](https://github.com/mikepaggi/Screens/issues/13) (exploration).
 
@@ -297,7 +297,7 @@ canvas. We can stop after any group.
 | 6 | Lay out and draw all screens, with a cache | ffi `commands.rs`, `lib.rs`; render `metal.rs`, a new file; core, a new file; `bench/budgets.json` |
 | 7 | Mac: All Screens view, to look and to pick one | `CanvasView.swift`, `DocumentModel.swift`, `ContentView.swift`, `Core.swift`, a new file |
 | 8 | Dropped, see below. Mac: edit the active screen in that view | `CanvasView.swift`, `Comments.swift`, `PathCanvas.swift`, `SpacingHandles.swift`, `OutsideChanges.swift` |
-| 9 | Mac: create, move and resize sections on the canvas (#173). Its notes are built (#174) | `CanvasView.swift`, a new file |
+| 9 | Mac: create, move and resize sections (#173) and show notes (#174) on the canvas | `CanvasView.swift`, a new file |
 
 **Step 8 was dropped** on 2026-12-22 (#172). Opening a screen from All Screens to
 edit it, then going back with the toolbar's back button, is enough. Step 9 does
