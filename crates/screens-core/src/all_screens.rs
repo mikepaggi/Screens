@@ -1,8 +1,9 @@
-//! Where every screen of a project sits when a canvas shows them all. Nothing
+//! Where every screen and note of a project sits when a canvas shows them all. Nothing
 //! is stored: the places come from the screen order, the sections and how many
 //! screens a section has in a row.
 
 use crate::project::Project;
+use crate::sections::{NoteInfo, SectionInfo};
 use serde::Serialize;
 use std::collections::HashSet;
 
@@ -13,19 +14,27 @@ pub const SECTION_PADDING: f64 = 60.0;
 /// The same above its first row, where the names of those screens go. As much
 /// as between rows, so a name fits in both at any zoom.
 pub const SECTION_TOP: f64 = GAP;
+/// The room for a note, beside the screen it follows.
+pub const NOTE_WIDTH: f64 = 420.0;
+/// Between notes that follow the same screen, which stand on top of each other.
+pub const NOTE_GAP: f64 = 40.0;
+/// Notes share the height of their row, but each has at least this.
+pub const NOTE_HEIGHT: f64 = 200.0;
 /// Screens in a row where nothing says how many.
 pub const COLUMNS: usize = 5;
 /// The room for screens in a section that has none.
 const EMPTY: (f64, f64) = (390.0, 240.0);
 
-/// A canvas with every screen in its base design. A screen and a section never
-/// overlap another, but coordinates can be negative: screens in sections line
+/// A canvas with every screen in its base design. Screens, notes and sections
+/// never overlap another of their kind, nor a note a screen, but coordinates can be negative: screens in sections line
 /// up with those outside, so a section starts to the left of them.
 #[derive(Serialize, Clone, Debug, Default, PartialEq)]
 pub struct AllScreens {
     /// In the order to show and read them.
     pub screens: Vec<PlacedScreen>,
     pub sections: Vec<PlacedSection>,
+    /// In reading order.
+    pub notes: Vec<PlacedNote>,
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -49,6 +58,20 @@ pub struct PlacedSection {
     pub height: f64,
 }
 
+/// The room for a section's note. What it says is with the section.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PlacedNote {
+    pub id: String,
+    pub section: String,
+    /// How many of `screens` are read before it.
+    pub screens_before: usize,
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
 impl Project {
     /// Every screen in rows from the top: the screens in no section and the
     /// sections as they come in the screen order, then the sections with no
@@ -66,33 +89,34 @@ impl Project {
                 continue;
             };
             if placed.insert(section.doc.id.as_str()) {
-                canvas.add(self, &std::mem::take(&mut loose), None, None, &mut y);
+                canvas.add(self, &std::mem::take(&mut loose), None, &mut y);
                 if let Some(info) = sections.iter().find(|s| s.id == section.doc.id) {
-                    canvas.add(self, &info.screens, Some(&info.id), info.columns, &mut y);
+                    canvas.add(self, &info.screens, Some(info), &mut y);
                 }
             }
         }
-        canvas.add(self, &loose, None, None, &mut y);
+        canvas.add(self, &loose, None, &mut y);
         for info in sections.iter().filter(|s| !placed.contains(s.id.as_str())) {
-            canvas.add(self, &info.screens, Some(&info.id), info.columns, &mut y);
+            canvas.add(self, &info.screens, Some(info), &mut y);
         }
         let explorations = self.explorations().into_iter().map(|s| s.doc.id.clone());
         let loose: Vec<_> = explorations
             .filter(|id| self.section_of(id).is_none())
             .collect();
-        canvas.add(self, &loose, None, None, &mut y);
+        canvas.add(self, &loose, None, &mut y);
         canvas
     }
 }
 
 impl AllScreens {
-    /// Adds rows of screens at `y`, and moves it to where the next ones go.
+    /// Adds rows of screens at `y`, and moves it to where the next ones go. A
+    /// section's notes stand in the row of the screen they follow, and don't
+    /// count as screens in that row.
     fn add(
         &mut self,
         project: &Project,
         ids: &[String],
-        section: Option<&str>,
-        columns: Option<u32>,
+        section: Option<&SectionInfo>,
         y: &mut f64,
     ) {
         if ids.is_empty() && section.is_none() {
@@ -102,6 +126,7 @@ impl AllScreens {
             Some(_) => (SECTION_PADDING, SECTION_TOP),
             None => (0.0, 0.0),
         };
+        let columns = section.and_then(|s| s.columns);
         let columns = columns.map_or(COLUMNS, |c| c.max(1) as usize);
         let top = *y + above;
         let (mut width, mut bottom) = if ids.is_empty() {
@@ -109,28 +134,63 @@ impl AllScreens {
         } else {
             (0.0, top)
         };
-        for (i, row) in ids.chunks(columns).enumerate() {
-            let (mut x, row_y) = (0.0, if i == 0 { top } else { bottom + GAP });
-            for id in row {
-                let Some(screen) = project.screen(id).map(|s| &s.doc) else {
+        // A section with no screens can still have notes, in a row of their own.
+        let rows: Vec<&[String]> = if ids.is_empty() {
+            vec![&[]]
+        } else {
+            ids.chunks(columns).collect()
+        };
+        for (i, row) in rows.into_iter().enumerate() {
+            let row_y = if i == 0 { top } else { bottom + GAP };
+            let screens = row.iter().filter_map(|id| project.screen(id));
+            let tallest = screens.map(|s| s.doc.height).fold(0.0, f64::max);
+            let height = if row.is_empty() { EMPTY.1 } else { tallest };
+            bottom = f64::max(bottom, row_y + height);
+            let mut x = 0.0;
+            let first = (i == 0).then_some(None);
+            for after in first.into_iter().chain(row.iter().map(Some)) {
+                if let Some(screen) = after.and_then(|id| project.screen(id)).map(|s| &s.doc) {
+                    self.screens.push(PlacedScreen {
+                        id: screen.id.clone(),
+                        section: section.map(|s| s.id.clone()),
+                        x,
+                        y: row_y,
+                        width: screen.width,
+                        height: screen.height,
+                    });
+                    width = f64::max(width, x + screen.width);
+                    x += screen.width + GAP;
+                }
+                let Some(section) = section else { continue };
+                let follows = |n: &&NoteInfo| n.after.as_ref() == after;
+                let notes: Vec<_> = section.notes.iter().filter(follows).collect();
+                if notes.is_empty() {
                     continue;
-                };
-                self.screens.push(PlacedScreen {
-                    id: id.clone(),
-                    section: section.map(str::to_owned),
-                    x,
-                    y: row_y,
-                    width: screen.width,
-                    height: screen.height,
-                });
-                width = f64::max(width, x + screen.width);
-                bottom = f64::max(bottom, row_y + screen.height);
-                x += screen.width + GAP;
+                }
+                let count = notes.len() as f64;
+                let share = (height - NOTE_GAP * (count - 1.0)) / count;
+                let share = share.max(NOTE_HEIGHT);
+                let mut note_y = row_y;
+                for note in notes {
+                    self.notes.push(PlacedNote {
+                        id: note.id.clone(),
+                        section: section.id.clone(),
+                        screens_before: self.screens.len(),
+                        x,
+                        y: note_y,
+                        width: NOTE_WIDTH,
+                        height: share,
+                    });
+                    bottom = f64::max(bottom, note_y + share);
+                    note_y += share + NOTE_GAP;
+                }
+                width = f64::max(width, x + NOTE_WIDTH);
+                x += NOTE_WIDTH + GAP;
             }
         }
-        if let Some(id) = section {
+        if let Some(section) = section {
             self.sections.push(PlacedSection {
-                id: id.to_owned(),
+                id: section.id.clone(),
                 x: -padding,
                 y: *y,
                 width: width + 2.0 * padding,

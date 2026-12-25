@@ -51,6 +51,7 @@
       "type": "object",
       "properties": {
         "text": {
+          "description": "Can use Markdown for bold, italics, inline code, links and lists.",
           "type": "string"
         },
         "after": {

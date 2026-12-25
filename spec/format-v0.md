@@ -481,7 +481,7 @@ follow, so production screens and explorations can share one.
 | `name` | What people call it |
 | `screens` | Ids of the screens in it. Their order here means nothing, so files have them sorted |
 | `columns` | How many screens to show in a row, 1 or more. Left out, the design tool decides |
-| `notes` | Notes by id, each with its `text` and the screen in the section it comes `after`. Without `after`, it comes before the first screen |
+| `notes` | Notes by id, each with its `text` and the screen in the section it comes `after`. Without `after`, it comes before the first screen. The text can use Markdown for bold, italics, inline code, links and lists; a tool that doesn't show it shows the text as written |
 
 **Order** comes only from `screens` in `screens.json`. A section stands where its
 first production screen does, and moving it moves its production screens there

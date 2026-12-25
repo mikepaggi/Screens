@@ -38,6 +38,10 @@ extension Palette {
     /// A layer that is different from the last commit, beside a pencil.
     static let changed = Color(nsColor: dynamic("gitChanged", light: (0x0B, 0x57, 0xD0), dark: (0x7C, 0xB0, 0xFF)))
 
+    /// A section's note on the canvas, so that it isn't taken for a screen.
+    /// Its text is the label color, at 8:1 or more.
+    static let note = dynamic("note", light: (0xFF, 0xF3, 0xC4), dark: (0x45, 0x3C, 0x1C))
+
     private static func dynamic(_ name: String, light: (Int, Int, Int), dark: (Int, Int, Int)) -> NSColor {
         func color(_ c: (Int, Int, Int)) -> NSColor {
             NSColor(srgbRed: CGFloat(c.0) / 255, green: CGFloat(c.1) / 255, blue: CGFloat(c.2) / 255, alpha: 1)
@@ -57,6 +61,8 @@ extension Color {
 struct NeutralLabel: View {
     let title: String
     let symbol: String
+    /// The title with its styles, when it has any.
+    var styled: AttributedString?
     /// A second, smaller line.
     var caption: String?
     var isComponent = false
@@ -80,7 +86,7 @@ struct NeutralLabel: View {
         VStack(alignment: .leading, spacing: 0) {
             // A sidebar list makes the selected row bold, which is wider, so a
             // long name would wrap onto another line when it is picked.
-            Text(title).fontWeight(.regular)
+            (styled.map { Text($0) } ?? Text(title)).fontWeight(.regular)
             if let caption { Text(caption).font(.ui(.caption1)).fontWeight(.regular).foregroundStyle(.secondary) }
         }
     }

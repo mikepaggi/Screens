@@ -148,10 +148,10 @@ same pull request.
 | 8 | Down Arrow twice, to Home, then Control-Command-Down Arrow | "Home, moved to position 2 of 3 in Main flow" |
 | 9 | Command-Z | "Undone" |
 | 10 | VO-M, then View > Show All Screens | "Showing all screens" |
-| 11 | Tab until you hear "Canvas, all screens". Go in with VO-Shift-Down Arrow, then VO-Right Arrow through all of it | In this order: "Main flow, section, 3 screens"; "Home"; "Home B, exploration of Home"; "What's new"; "Settings"; "Later, section, 0 screens". One of the screens also says "picked" |
-| 12 | Go out with VO-Shift-Up Arrow, then Right Arrow | "Picked Home B, exploration of Home. Checks: 3 warnings", **once** and in full |
-| 13 | Left Arrow | "Picked Home. Checks: All checks pass", **once** and in full |
-| 14 | Tab, then Shift-Tab | The same two messages as in steps 12 and 13, each **once** |
+| 11 | Tab until you hear "Canvas, all screens". Go in with VO-Shift-Down Arrow, then VO-Right Arrow through all of it | In this order: "Main flow, section, 3 screens"; "Three steps at most, note"; "Home"; "People skip this one, note"; "Home B, exploration of Home"; "What's new"; "Settings"; "Later, section, 0 screens". One of the screens also says "picked" |
+| 12 | Go out with VO-Shift-Up Arrow, then Right Arrow twice | "Picked note, People skip this one", then "Picked Home B, exploration of Home. Checks: 3 warnings", each **once** and in full |
+| 13 | Left Arrow twice | "Picked note, People skip this one", then "Picked Home. Checks: All checks pass", each **once** and in full |
+| 14 | Tab, then Shift-Tab | "Picked note, People skip this one", then "Picked Home", each **once** |
 | 15 | Return | "Showing Home" |
 
 ### Languages

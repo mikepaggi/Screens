@@ -181,7 +181,7 @@ final class UITests {
     // MARK: Keys
 
     enum Key {
-        case left, right, down, up, tab, space, enter, escape, text(String)
+        case left, right, down, up, tab, space, enter, escape, delete, text(String)
 
         /// What a US keyboard sends: characters, key code, and the flags that
         /// come with the key itself.
@@ -195,6 +195,7 @@ final class UITests {
             case .space: (" ", 49, [])
             case .enter: ("\r", 36, [])
             case .escape: ("\u{1B}", 53, [])
+            case .delete: ("\u{7F}", 51, [])
             case .text(let s): (s, ["r": 15, "t": 17, "n": 45][s] ?? 0, [])
             }
         }
