@@ -44,7 +44,7 @@ final class DocumentModel: ObservableObject {
             }
             if oldValue != screenID {
                 sectionRow = nil
-                componentID = nil
+                libraryItem = nil
                 selection = nil
                 // Each screen opens on its base design.
                 if breakpoint != nil { breakpoint = nil } else { reload(fit: !showAllScreens) }
@@ -59,7 +59,7 @@ final class DocumentModel: ObservableObject {
                 return
             }
             if oldValue != breakpoint {
-                componentID = nil
+                libraryItem = nil
                 if breakpoint != nil { showAllScreens = false }
                 // With every breakpoint shown, the view stays put and the
                 // highlighted frame changes.
@@ -100,7 +100,7 @@ final class DocumentModel: ObservableObject {
     @Published var showAll = false {
         didSet {
             if oldValue != showAll {
-                componentID = nil
+                libraryItem = nil
                 if showAll { showAllScreens = false }
                 reload(fit: true)
                 if !switchingQuietly { announce(showAll ? "Showing all breakpoints" : "Showing \(breakpointTitle)") }
@@ -111,7 +111,7 @@ final class DocumentModel: ObservableObject {
     @Published var showAllScreens = false {
         didSet {
             guard oldValue != showAllScreens else { return }
-            componentID = nil
+            libraryItem = nil
             if showAllScreens {
                 switchingQuietly = true
                 showAll = false
@@ -172,16 +172,22 @@ final class DocumentModel: ObservableObject {
             layer(at: CGPoint(x: p.x - $0.x, y: p.y - $0.y), slack: slack, in: $0).map(isPath) == true
         }
     }
-    /// The component picked in the library, shown in place of the screen
-    /// (`ComponentView`) and in the inspector. Anything done to the screen
-    /// brings the screen back.
-    @Published var componentID: String? {
+    /// What is picked in the library, shown in place of the screen
+    /// (`ComponentView`, `TokenView`, `DesignSystemView`) and in the
+    /// inspector. Anything done to the screen brings the screen back.
+    @Published var libraryItem: LibraryItem? {
         didSet {
-            if componentID != nil {
+            if libraryItem != nil {
                 sectionRow = nil
                 if tool != .select { tool = .select }
             }
         }
+    }
+    /// The component picked in the library. Nil also puts away anything else
+    /// from the library.
+    var componentID: String? {
+        get { if case .component(let id)? = libraryItem { id } else { nil } }
+        set { libraryItem = newValue.map(LibraryItem.component) }
     }
     @Published private(set) var reply: ScreenReply?
     @Published var selection: String? {
@@ -191,7 +197,7 @@ final class DocumentModel: ObservableObject {
                 picking = nil
                 if editingPath != selection { stopEditingPath() }
                 if selection != nil {
-                    componentID = nil
+                    libraryItem = nil
                     showAllScreens = false
                     sectionRow = nil
                 }
@@ -245,7 +251,7 @@ final class DocumentModel: ObservableObject {
             if tool != .pen, penDraft != nil { finishPen(thenSelect: false) }
             if tool != .select {
                 stopEditingPath()
-                componentID = nil
+                libraryItem = nil
                 showAllScreens = false
             }
         }
@@ -553,7 +559,7 @@ final class DocumentModel: ObservableObject {
             historyError = nil
             viewModesKey = url.standardizedFileURL.path
             viewChoices = [:]
-            componentID = nil
+            libraryItem = nil
             sectionRow = nil
             showAllScreens = false
             localeChoice = nil

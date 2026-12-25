@@ -56,25 +56,34 @@ private struct ComponentPreview: Decodable {
 }
 
 extension DocumentModel {
-    /// Leaves the component for a layer on a screen that uses it, at a
-    /// breakpoint that shows it.
-    func show(_ use: ComponentPlace.Use, on screen: String, at breakpoint: String?) {
-        componentID = nil
+    /// Leaves the library for a layer on a screen that uses what it showed, at
+    /// a breakpoint that shows it, or for the screen itself without a layer.
+    func show(layer: String?, named title: String, on screen: String, at breakpoint: String?) {
+        libraryItem = nil
         screenID = screen
+        // These say what they show by themselves.
+        let said = layer == nil && (showAllScreens || self.breakpoint != breakpoint)
+        // Selecting a layer closes All Screens, but there may be none.
+        if layer == nil { showAllScreens = false }
         canvasBreakpoint = .one(breakpoint)
-        if reply?.screen.node(use.id) != nil {
+        guard let layer else {
+            selection = nil
+            if !said { announce("Showing \(title)") }
+            return
+        }
+        if reply?.screen.node(layer) != nil {
             // Already selected layers would not be announced again.
-            selection = use.id
+            selection = layer
         } else {
             selection = nil
-            announce("\(use.title) is hidden on this screen")
+            announce("\(title) is hidden on this screen")
         }
     }
 
-    /// Goes back from a component to the screen that was open.
-    func closeComponent() {
-        guard componentID != nil else { return }
-        componentID = nil
+    /// Goes back from the library to the screen that was open.
+    func closeLibraryItem() {
+        guard libraryItem != nil else { return }
+        libraryItem = nil
         if let name = reply?.screen.name { announce("Showing \(name)") }
     }
 }
@@ -92,6 +101,8 @@ struct ComponentView: View {
         case component
         case use(place: String, ComponentPlace.Use)
     }
+
+    private struct Row: Hashable { let place: String, use: ComponentPlace.Use }
 
     @State private var places: [ComponentPlace] = []
     @State private var picked: Item? = .component
@@ -123,7 +134,7 @@ struct ComponentView: View {
         }
         .followsTextSize()
         .background(Color(nsColor: .windowBackgroundColor), ignoresSafeAreaEdges: .all)
-        .onExitCommand { model.closeComponent() }
+        .onExitCommand { model.closeLibraryItem() }
         .onAppear {
             load()
             model.announce("Showing \(component.name) component, \(ComponentPlace.summary(places).lowercasedFirst)")
@@ -134,33 +145,9 @@ struct ComponentView: View {
     }
 
     private var header: some View {
-        // The button goes below in large text, where it would squeeze the name.
-        let layout = TextSize.stacks ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
-        return layout {
-            VStack(alignment: .leading, spacing: 2) {
-                Label {
-                    Text(component.name)
-                } icon: {
-                    Image(systemName: "square.on.square").foregroundStyle(Color.component)
-                }
-                .font(.ui(.headline))
-                Text(ComponentPlace.summary(places)).font(.ui(.subheadline)).foregroundStyle(.secondary)
-            }
-            .lineLimit(TextSize.stacks ? 3 : 1)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(component.name), \(ComponentPlace.summary(places).lowercasedFirst)")
-            .accessibilityAddTraits(.isHeader)
-            if !TextSize.stacks { Spacer(minLength: 0) }
-            if let screen = model.reply?.screen.name {
-                Button("Back to \(screen)") { model.closeComponent() }
-                    .sizedButtons()
-                    .lineLimit(1)
-                    .help("Show the screen that was open (Escape)")
-            }
+        LibraryHeader(model: model, title: component.name, detail: ComponentPlace.summary(places)) {
+            Image(systemName: "square.on.square").foregroundStyle(Color.component)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
     }
 
     // MARK: List
@@ -171,9 +158,11 @@ struct ComponentView: View {
                 .tag(Item.component)
             ForEach(places) { place in
                 Section {
-                    ForEach(place.layers, id: \.self) { use in
-                        let item = Item.use(place: place.id, use)
-                        row(use.title, detail: detail(use, in: place), place: place)
+                    // By place too: layers in two places can have the same id,
+                    // and the list would show one for the other.
+                    ForEach(place.layers.map { Row(place: place.id, use: $0) }, id: \.self) { row in
+                        let use = row.use, item = Item.use(place: place.id, use)
+                        self.row(use.title, detail: detail(use, in: place), place: place)
                             .accessibilityActions {
                                 if place.kind != .template { Button("Open") { open(item) } }
                             }
@@ -404,7 +393,7 @@ struct ComponentView: View {
                 picked = item
                 draw(scale: 1)
             }
-            model.show(use, on: place.placeID, at: preview?.layout)
+            model.show(layer: use.id, named: use.title, on: place.placeID, at: preview?.layout)
             // The canvas is hidden until SwiftUI has taken this view away.
             DispatchQueue.main.async { [canvas] in
                 if let view = canvas.view { view.window?.makeFirstResponder(view) }

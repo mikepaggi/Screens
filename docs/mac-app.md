@@ -123,6 +123,15 @@ follows Reduce Transparency, Increase Contrast and Reduce Motion.
   layers are JSON on the clipboard, so they paste into an agent chat and an
   agent's JSON pastes back as layers. With VoiceOver, VO-Shift-M opens a
   layer's menu.
+- Design system: the sidebar's Library tab starts with the one the project uses,
+  by the `name` in its [resolver file](../spec/format-v0.md#collections-and-modes),
+  or as "Design system" without one, and the file it comes from. Pick it to see
+  its token files and modes.
+- Tokens: pick one in the Library tab to see its value in each mode, the file and
+  token that gives it, the tokens that refer to it, and every layer whose own file
+  uses it, with the field. Return or a double-click goes to that layer, component
+  or token; a template's uses can be seen but not opened. Right-click a token to
+  copy its reference. Escape, Back or the Layers tab returns to the screen.
 - Components: pick one in the sidebar's Library tab to see it and its variants
   in place of the screen, with a list of every screen, component and template
   that uses it. Pick a use to see it outlined where it is; Return, a double-click

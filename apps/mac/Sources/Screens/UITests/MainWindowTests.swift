@@ -275,6 +275,14 @@ extension UITests {
                 self.press(tab: "Library")
                 self.model.componentID = "button"
             }, hide: { self.press(tab: "Layers") }),
+            Place(name: "token", show: {
+                self.press(tab: "Library")
+                self.model.libraryItem = .token("color.text.primary")
+            }, hide: { self.press(tab: "Layers") }),
+            Place(name: "design system", show: {
+                self.press(tab: "Library")
+                self.model.libraryItem = .designSystem
+            }, hide: { self.press(tab: "Layers") }),
             Place(name: "accessibility") { self.model.inspectorTab = .accessibility },
             Place(name: "checks") { self.model.inspectorTab = .checks },
             Place(name: "token picker", show: {
@@ -333,5 +341,5 @@ extension UITests {
         await pause(500)
     }
 
-    private func press(tab: String) { window?.first("RadioButton", tab)?.press() }
+    func press(tab: String) { window?.first("RadioButton", tab)?.press() }
 }

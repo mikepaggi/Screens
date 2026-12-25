@@ -7,7 +7,8 @@ enum SidebarItem: Hashable {
     case allScreens
     case screen(String)
     case layer(String)
-    case component(String)
+    /// The design system, or a component or token of it.
+    case library(LibraryItem)
     /// A section or one of its notes.
     case section(SectionRow)
 }
@@ -46,7 +47,7 @@ struct Sidebar: View {
         Binding(
             get: {
                 if let row = model.sectionRow { return .section(row) }
-                if let c = model.componentID { return .component(c) }
+                if let item = model.libraryItem { return .library(item) }
                 if let l = model.selection { return .layer(l) }
                 // Stays picked while a screen is picked on the canvas, so that
                 // each screen's own row opens it.
@@ -61,19 +62,19 @@ struct Sidebar: View {
                 case .allScreens?:
                     model.backToAllScreens()
                 case .screen(let id)?:
-                    model.componentID = nil
+                    model.libraryItem = nil
                     model.selection = nil
                     model.openScreen(id)
                 case .layer(let id)?:
-                    model.componentID = nil
+                    model.libraryItem = nil
                     model.selection = id
-                case .component(let id)?:
+                case .library(let item)?:
                     model.selection = nil
-                    model.componentID = id
+                    model.libraryItem = item
                     model.inspectorTab = .design
                 case nil:
                     model.selection = nil
-                    model.componentID = nil
+                    model.libraryItem = nil
                 }
             })
     }
@@ -103,17 +104,17 @@ struct Sidebar: View {
             return clipboardItems()
         }
         .onPasteCommand(of: [.plainText]) { _ in model.paste(near: model.selection) }
-        .onExitCommand { model.closeComponent() }
+        .onExitCommand { model.closeLibraryItem() }
         .onChange(of: model.selection) { _, id in reveal(id) }
         // A new section, note or screen shows even in a section that was closed.
         .onChange(of: model.sectionRow) { _, row in
             if case .note(let section, _)? = row { closedSections.remove(section) }
         }
         .onChange(of: model.currentScreen?.section) { _, section in section.map { _ = closedSections.remove($0) } }
-        // Back to Layers is back to the screen, and a use of a component
+        // Back to Layers is back to the screen, and a use of a component or token
         // opened on its screen is a layer.
-        .onChange(of: tab) { if tab == .layers { model.closeComponent() } }
-        .onChange(of: model.componentID) { if model.componentID == nil, model.selection != nil { tab = .layers } }
+        .onChange(of: tab) { if tab == .layers { model.closeLibraryItem() } }
+        .onChange(of: model.libraryItem) { if model.libraryItem == nil, model.selection != nil { tab = .layers } }
     }
 
     private func list(@ViewBuilder _ rows: () -> some View) -> some View {
@@ -401,11 +402,20 @@ struct Sidebar: View {
     }
 
     @ViewBuilder private var library: some View {
+        if query.isEmpty, let system = model.project?.designSystem {
+            Section {
+                NeutralLabel(title: system.title, symbol: "swatchpalette", caption: system.source)
+                    .tag(SidebarItem.library(.designSystem))
+                    .spokenRow(system.title, system.source)
+            } header: {
+                header("Design System")
+            }
+        }
         let components = (model.project?.components ?? []).filter { matches($0.name) }
         if !components.isEmpty {
             Section {
                 ForEach(components) { c in
-                    NeutralLabel(title: c.name, symbol: "square.on.square", isComponent: true).tag(SidebarItem.component(c.id))
+                    NeutralLabel(title: c.name, symbol: "square.on.square", isComponent: true).tag(SidebarItem.library(.component(c.id)))
                 }
             } header: {
                 header("Components")
@@ -416,12 +426,8 @@ struct Sidebar: View {
                 ForEach(group.tokens) { token in
                     TokenLabel(token: token)
                         .accessibilityAddTraits(.isStaticText)
-                        .contextMenu {
-                            Button("Copy Reference") {
-                                NSPasteboard.general.clearContents()
-                                NSPasteboard.general.setString(token.reference, forType: .string)
-                            }
-                        }
+                        .tag(SidebarItem.library(.token(token.path)))
+                        .contextMenu { Button("Copy Reference") { token.copyReference() } }
                 }
             } header: {
                 header(group.name)

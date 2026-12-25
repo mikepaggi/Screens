@@ -13,16 +13,16 @@ struct ContentView: View {
 
     private var subtitle: String {
         if model.showsAllScreensOnly { return model.viewLocale.map { "All screens, \(languageName($0))" } ?? "All screens" }
-        guard var name = model.selectedComponent?.name ?? model.reply?.screen.name else { return "" }
-        if model.selectedComponent == nil, let of = model.openExploration { name += ", \(of.lowercasedFirst)" }
-        let breakpoint = model.selectedComponent == nil ? model.breakpoint : nil
+        guard var name = model.libraryTitle ?? model.reply?.screen.name else { return "" }
+        if !model.showsLibraryItem, let of = model.openExploration { name += ", \(of.lowercasedFirst)" }
+        let breakpoint = !model.showsLibraryItem ? model.breakpoint : nil
         let place = breakpoint.map { "\(name) at \($0)" } ?? name
         return model.viewLocale.map { "\(place), \(languageName($0))" } ?? place
     }
 
     /// The breakpoint bar floats over the top of the canvas rather than sitting
     /// in the window toolbar, where macOS squeezed it and cut off segments.
-    private var showsBreakpoints: Bool { model.reply != nil && !model.systemBreakpoints.isEmpty && model.selectedComponent == nil && !model.showAllScreens }
+    private var showsBreakpoints: Bool { model.reply != nil && !model.systemBreakpoints.isEmpty && !model.showsLibraryItem && !model.showAllScreens }
 
     /// Keeps a fitted screen clear of the bars.
     private func canvasInsets(_ safe: EdgeInsets) -> EdgeInsets {
@@ -75,6 +75,10 @@ struct ContentView: View {
             .overlay {
                 if let component = model.selectedComponent {
                     ComponentView(model: model, component: component, canvas: canvas).id(component.id)
+                } else if let token = model.selectedToken {
+                    TokenView(model: model, token: token, canvas: canvas).id(token.path)
+                } else if model.libraryItem == .designSystem, let system = model.project?.designSystem {
+                    DesignSystemView(model: model, system: system)
                 }
             }
             .overlay(alignment: .top) {
@@ -90,7 +94,7 @@ struct ContentView: View {
                 VStack(alignment: .trailing, spacing: 12) {
                     if model.core != nil { openingNote }
                     OutsideNote(outside: model.outside, model: model, canvas: canvas)
-                    if model.selectedComponent == nil {
+                    if !model.showsLibraryItem {
                         CanvasBottomBars(model: model, canvas: canvas)
                             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bottomBars = $0 }
                     }

@@ -1393,8 +1393,8 @@ struct CanvasView: NSViewRepresentable {
 
     func updateNSView(_ view: CanvasNSView, context: Context) {
         view.model = model
-        // Out of reach of the keyboard and VoiceOver while a component covers it.
-        view.isHidden = model.selectedComponent != nil
+        // Out of reach of the keyboard and VoiceOver while something from the library covers it.
+        view.isHidden = model.showsLibraryItem
         view.refreshCursor()
         view.obstructed = NSEdgeInsets(top: insets.top, left: insets.leading, bottom: insets.bottom, right: insets.trailing)
         if model.showAllScreens { DispatchQueue.main.async { view.finishTextEditing() } }

@@ -274,6 +274,9 @@ A mode's file is an ordinary token file that repeats the paths it changes:
 { "color": { "text": { "primary": { "$type": "color", "$value": "{color.neutral.50}" } } } }
 ```
 
+The file can also have DTCG's own `name` and `description`. Screens shows them as
+the name of the design system.
+
 Keep mode files in a folder below `tokens/`. Files directly in it are what a
 version of Screens without modes loads, so it still shows the default design.
 

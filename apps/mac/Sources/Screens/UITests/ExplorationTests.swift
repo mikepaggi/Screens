@@ -33,7 +33,7 @@ extension UITests {
             model.screenID = "home"
             model.componentID = "button"
             await pause(400)
-            model.show(use, on: "home-b", at: nil)
+            model.show(layer: use.id, named: use.title, on: "home-b", at: nil)
             check("a component's use in one opens it", [model.screenID, model.selection, model.componentID], is: ["home-b", "sign-in", nil])
             model.selection = nil
             await pause(300)

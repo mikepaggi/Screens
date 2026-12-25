@@ -6,6 +6,7 @@ use crate::outside::Outside;
 use screens_core::Diagnostic;
 use screens_core::a11y::{accessibility_tree, check_screen_in};
 use screens_core::breakpoints::{screen_at, system_breakpoints};
+use screens_core::design_system;
 use screens_core::diff::LayerState;
 use screens_core::display::display_list;
 use screens_core::edit;
@@ -21,6 +22,7 @@ use screens_core::resolve::{ResolvedNode, ResolvedScreen, resolve_screen_locale}
 use screens_core::review::{Committed, Review, Which};
 use screens_core::setup::{self, Choices, Platform, SetupError};
 use screens_core::svg;
+use screens_core::tokens::TokenSet;
 use screens_core::usages::{At, component_usages, preview_component, preview_use};
 use screens_core::validate::{
     check_promotion, check_text_fit, validate_component, validate_project_in_source,
@@ -1700,7 +1702,7 @@ impl Session {
                     "darkIsOwn": bg.background_dark.is_some(),
                 });
                 Ok(
-                    json!({ "name": p.manifest.name, "root": p.root, "breakpoints": system, "collections": p.modes.collections, "resolver": p.modes.file, "locales": p.strings.locales(), "sourceLocale": p.strings.source_locale, "screens": screens, "explorations": explorations, "sections": p.ordered_sections(), "components": components, "canvas": canvas, "strictTokens": p.manifest.rules.strict_tokens }),
+                    json!({ "name": p.manifest.name, "root": p.root, "breakpoints": system, "collections": p.modes.collections, "resolver": p.modes.file, "designSystem": design_system::design_system(p), "locales": p.strings.locales(), "sourceLocale": p.strings.source_locale, "screens": screens, "explorations": explorations, "sections": p.ordered_sections(), "components": components, "canvas": canvas, "strictTokens": p.manifest.rules.strict_tokens }),
                 )
                 .map(|mut reply: Json| {
                     // For agents, who commit with their own git.
@@ -2547,39 +2549,41 @@ impl Session {
                 };
                 let rows: Vec<Json> = paths
                     .into_iter()
-                    .map(|path| {
-                        let kind = t.kind_of(path).ok().flatten();
-                        let color = match kind.as_deref() {
-                            Some("color") => t.space_color(path).ok(),
-                            _ => None,
-                        };
-                        let value = match kind.as_deref() {
-                            Some("color") => color.map(|c| json!(c.to_color().to_hex())),
-                            Some("dimension") => t.dimension(path).ok().map(|v| json!(v)),
-                            Some("file") => t.image(path).ok().map(|(file, _)| json!(file)),
-                            _ => None,
-                        };
-                        let mut row = json!({ "path": path, "type": kind, "value": value,
-                            "fields": t.fields_for(path) });
-                        if let (Some("file"), Ok((_, Some(label)))) =
-                            (kind.as_deref(), t.image(path))
-                        {
-                            row["label"] = json!(label);
-                        }
-                        if let Some(scopes) = t.get(path).and_then(|t| t.scopes.as_ref()) {
-                            row["scopes"] = json!(scopes);
-                        }
-                        if let Some(c) = &color {
-                            row["color"] = color_info(c);
-                        }
-                        let changed = self.project.modes.changed_by(path);
-                        if !changed.is_empty() {
-                            row["modes"] = json!(changed);
-                        }
-                        row
-                    })
+                    .map(|path| token_row(&self.project, &t, path))
                     .collect();
                 Ok(json!({ "tokens": rows }))
+            }
+            // Everything about one token. `token` is as in `tokens`, with where
+            // its value comes from; `collections` has it in each mode that can
+            // make a difference, with the other collections as in `modes`.
+            "token" => {
+                let (path, modes) = (s("token")?, modes?);
+                let p = &self.project;
+                let at = |modes: &Modes| {
+                    let t = p.tokens_in(modes);
+                    design_system::token_at(p, &t, path).map(|at| {
+                        let mut row = token_row(p, &t, path);
+                        merge_into(&mut row, json!(at));
+                        row
+                    })
+                };
+                let mut token = at(&modes)
+                    .ok_or_else(|| format!("token `{path}` does not exist in these modes"))?;
+                let tokens = p.tokens_in(&modes);
+                token["description"] = json!(tokens.get(path).and_then(|t| t.description.as_ref()));
+                let collections: Vec<Json> = design_system::token_modes(p, path, &modes)
+                    .into_iter()
+                    .map(|(name, each)| {
+                        let values: Vec<Json> = each
+                            .iter()
+                            .map(|modes| json!({ "mode": modes[&name], "token": at(modes) }))
+                            .collect();
+                        json!({ "name": name, "values": values })
+                    })
+                    .collect();
+                let mut reply = json!({ "token": token, "collections": collections });
+                merge_into(&mut reply, json!(design_system::token_usages(p, path)));
+                Ok(reply)
             }
             // The step of a field's scale nearest to a raw size, or the next
             // or previous one, for drags and keyboard steps. With `none`,
@@ -3165,6 +3169,44 @@ fn project_files(root: &Path) -> Vec<Stamp> {
 /// What the token picker needs to show a color in any format: the authored
 /// CSS, the same color in each format the picker offers, Display P3
 /// components for an accurate swatch, and whether it fits in sRGB.
+/// Adds one object's fields to another's.
+fn merge_into(to: &mut Json, from: Json) {
+    if let (Json::Object(to), Json::Object(from)) = (to, from) {
+        to.extend(from);
+    }
+}
+
+/// A token as `tokens` lists it.
+fn token_row(project: &Project, t: &TokenSet, path: &str) -> Json {
+    let kind = t.kind_of(path).ok().flatten();
+    let color = match kind.as_deref() {
+        Some("color") => t.space_color(path).ok(),
+        _ => None,
+    };
+    let value = match kind.as_deref() {
+        Some("color") => color.map(|c| json!(c.to_color().to_hex())),
+        Some("dimension") => t.dimension(path).ok().map(|v| json!(v)),
+        Some("file") => t.image(path).ok().map(|(file, _)| json!(file)),
+        _ => None,
+    };
+    let mut row = json!({ "path": path, "type": kind, "value": value,
+        "fields": t.fields_for(path) });
+    if let (Some("file"), Ok((_, Some(label)))) = (kind.as_deref(), t.image(path)) {
+        row["label"] = json!(label);
+    }
+    if let Some(scopes) = t.get(path).and_then(|t| t.scopes.as_ref()) {
+        row["scopes"] = json!(scopes);
+    }
+    if let Some(c) = &color {
+        row["color"] = color_info(c);
+    }
+    let changed = project.modes.changed_by(path);
+    if !changed.is_empty() {
+        row["modes"] = json!(changed);
+    }
+    row
+}
+
 fn color_info(c: &screens_core::SpaceColor) -> Json {
     use screens_core::ColorSpace;
     let srgb = c.to_color();

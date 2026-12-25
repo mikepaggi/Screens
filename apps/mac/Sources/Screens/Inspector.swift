@@ -25,9 +25,13 @@ struct Inspector: View {
     }
 
     @ViewBuilder private var design: some View {
-        if model.breakpoint != nil, model.selectedComponent == nil { BreakpointSection(model: model) }
+        if model.breakpoint != nil, !model.showsLibraryItem { BreakpointSection(model: model) }
         if let component = model.selectedComponent {
             ComponentSection(component: component)
+        } else if let token = model.selectedToken {
+            TokenSection(token: token)
+        } else if model.libraryItem == .designSystem, let project = model.project {
+            DesignSystemSection(project: project)
         } else if let node = model.selectedNode, let source = model.sources[node.id] {
             DesignSections(model: model, node: node, source: source).id(node.id)
         } else if let id = model.selection, let slot = model.slots[id] {

@@ -56,7 +56,11 @@ type Cache = Arc<Mutex<HashMap<Combination, Arc<TokenSet>>>>;
 pub struct ModeSystem {
     /// The resolver file, relative to the project root.
     pub file: Option<String>,
-    /// The token files it uses, relative to the project root.
+    /// The resolver file's own name and description of the design system.
+    pub name: Option<String>,
+    pub description: Option<String>,
+    /// The token files in use, relative to the project root, with a resolver
+    /// file or without.
     pub sources: Vec<String>,
     /// In resolution order: where two change one token, the later one wins.
     pub collections: Vec<Collection>,
@@ -279,6 +283,17 @@ impl Project {
             self.modes.tokens(modes)
         }
     }
+
+    /// Every token as each file has it, so once for each mode that changes it.
+    pub(crate) fn every_token(&self) -> impl Iterator<Item = &Token> {
+        let sets = self.modes.layers.iter().flat_map(|layer| match layer {
+            Layer::Set(set) => std::slice::from_ref(set),
+            Layer::Collection(_, modes) => modes.as_slice(),
+        });
+        // Without a resolver file there are no layers.
+        let flat = self.modes.layers.is_empty().then_some(&*self.tokens);
+        sets.chain(flat).flat_map(|set| set.tokens.values())
+    }
 }
 
 // MARK: Reading the resolver file
@@ -359,7 +374,15 @@ pub(crate) fn load(path: &Path, group: &str) -> Result<Loaded, Vec<String>> {
     if order.is_none() {
         problems.push("`resolutionOrder` must be a list".into());
     }
-    let mut system = ModeSystem::default();
+    let words = |key: &str| {
+        let text = doc.get(key).and_then(Json::as_str).map(str::trim);
+        text.filter(|t| !t.is_empty()).map(str::to_owned)
+    };
+    let mut system = ModeSystem {
+        name: words("name"),
+        description: words("description"),
+        ..ModeSystem::default()
+    };
     let mut names = BTreeSet::new();
     for (i, entry) in order.unwrap_or(&empty).iter().enumerate() {
         let at = format!("resolutionOrder[{i}]");
