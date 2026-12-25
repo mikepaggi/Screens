@@ -273,6 +273,23 @@ A project that has its own history was moved into a repository called "code".
 | 6 | Click "Starter" at the top of the library | "Showing Starter design system", with how many tokens and components it has |
 | 7 | Click "primary" under "color.text", then Tab until you hear "Values and uses of color.text.primary" and Down Arrow through the list | "Light" and "Dark", each with its color, then each use with its screen, such as "title, in Home, Color" |
 
+### Shared design system
+
+`apps/mac/test-ui.sh listen shared`
+
+The project's design system is in a folder beside it that it doesn't use yet.
+The script prints that folder.
+
+| | Do | Listen for |
+| --- | --- | --- |
+| 1 | VO-M, then File > Attach Design System. Press Shift-Command-G, paste the folder, then Return twice | "Attach Design System" |
+| 2 | VO-Right Arrow through the sheet | The folder, "Tokens, 43", the components, and "space.md" as the token your project's value is used for |
+| 3 | Return | "Attached", the folder, and "All checks pass" |
+| 4 | Click "Library" at the top of the sidebar, then "Starter" in the list. VO-Right Arrow through the page | The folder, "Read-only", and "The project has its own value for 1 token" |
+| 5 | Down Arrow through the library | "Components (shared)" as a heading, apart from the project's own "space" |
+| 6 | Tab to "Detach…" and press Space, then VO-Right Arrow through the sheet | "74 New Errors", then each with its file and layer |
+| 7 | Escape | The sheet closes, and "Starter" is still in the library |
+
 ### Slow files and git
 
 `apps/mac/test-ui.sh listen slow`

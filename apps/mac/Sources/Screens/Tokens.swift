@@ -4,7 +4,9 @@ import SwiftUI
 struct TokenGroup: Identifiable {
     let name: String
     let tokens: [TokenInfo]
-    var id: String { name }
+    /// The library lists a group of the project's own apart from the shared one
+    /// of the same name, and a list needs to tell them apart.
+    var id: String { tokens.allSatisfy(\.isShared) ? "\(name) (shared)" : name }
 
     /// Groups in path order. With `scopedFirst`, groups holding tokens their
     /// file scopes (to the field a picker is for) come before unscoped ones;

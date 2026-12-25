@@ -419,9 +419,14 @@ impl Project {
 
     /// Whether a file, relative to the project root, is its library's.
     pub fn in_library(&self, path: &str) -> bool {
+        self.library.is_some() && self.is_in_library(&self.root.join(path))
+    }
+
+    /// [`Project::in_library`], for a path that is not relative to the root.
+    pub fn is_in_library(&self, path: &Path) -> bool {
         self.library.as_ref().is_some_and(|l| {
             let mut dirs = LIBRARY_DIRS.iter().chain([&ASSETS_DIR]);
-            let path = tidy(&self.root.join(path));
+            let path = tidy(path);
             dirs.any(|d| path.starts_with(tidy(&l.folder.join(d))))
         })
     }

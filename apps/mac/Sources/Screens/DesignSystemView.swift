@@ -15,9 +15,24 @@ struct DesignSystemInfo: Decodable, Equatable {
         let tokens: Int
         var id: String { file }
     }
+    /// The folder it comes from, when the project shares it with others.
+    struct Library: Decodable, Equatable {
+        let path: String
+        let missing: Bool?
+        /// The tokens the project has its own value for.
+        let overrides: [String]
+
+        var isMissing: Bool { missing == true }
+        var about: String {
+            if isMissing { return "This folder can’t be found, so what comes from it is missing on your screens" }
+            guard !overrides.isEmpty else { return "Read-only, and shared with other projects" }
+            return "Read-only. The project has its own value for \(counted(overrides.count, "token"))"
+        }
+    }
     let name: String?
     let description: String?
     let resolver: String?
+    let library: Library?
     let files: [File]
     let tokens: Int
 
@@ -29,6 +44,7 @@ struct DesignSystemInfo: Decodable, Equatable {
 
     /// The file that stands for it: the resolver, or the only token file.
     var source: String {
+        if let library { return library.isMissing ? "Can’t find \(library.path)" : library.path }
         if let resolver { return resolver }
         return files.count == 1 ? files[0].file : files.isEmpty ? "No token files" : "\(files.count) token files"
     }
@@ -173,7 +189,7 @@ struct LibraryHeader<Icon: View>: View {
 }
 
 /// A row of the lists below: its words, and what is beside them.
-private struct LibraryRow<Icon: View>: View {
+struct LibraryRow<Icon: View>: View {
     let title: String
     var detail: String?
     var trailing: String?
@@ -222,9 +238,11 @@ struct DesignSystemView: View {
                 Image(systemName: "swatchpalette").foregroundStyle(.secondary)
             }
             Divider()
-            if system.files.isEmpty {
+            if system.files.isEmpty, system.library == nil {
                 SizedUnavailableView("No tokens yet", systemImage: "swatchpalette",
-                                     text: "Add a DTCG token file to the project’s tokens folder, or make a token from a value in the inspector.")
+                                     text: "Add a DTCG token file to the project’s tokens folder, or make a token from a value in the inspector.") {
+                    Button("Attach Design System…") { model.chooseLibrary() }.sizedButtons()
+                }
             } else {
                 list
             }
@@ -240,14 +258,17 @@ struct DesignSystemView: View {
     private var list: some View {
         List {
             if let about = system.description { Text(about).font(.ui()) }
-            Section {
-                if let resolver = system.resolver {
-                    LibraryRow(title: resolver, detail: "Says which token files to use") { file }
-                }
-                ForEach(system.files) { row in
-                    LibraryRow(title: row.file, trailing: counted(row.tokens, "token")) { file }
-                }
-            } header: { listHeading("Files") }
+            LibrarySection(model: model, library: system.library)
+            if !system.files.isEmpty {
+                Section {
+                    if let resolver = system.resolver {
+                        LibraryRow(title: resolver, detail: "Says which token files to use") { file }
+                    }
+                    ForEach(system.files) { row in
+                        LibraryRow(title: row.file, trailing: counted(row.tokens, "token")) { file }
+                    }
+                } header: { listHeading("Files") }
+            }
             let collections = model.project?.collections ?? []
             if !collections.isEmpty {
                 Section {
@@ -313,11 +334,16 @@ struct TokenView: View {
         .accessibilityLabel("\(token.path) token")
     }
 
+    private var isOverridden: Bool { model.project?.designSystem.library?.overrides.contains(token.path) == true }
+
     private func list(_ reply: TokenReply) -> some View {
         List(selection: $picked) {
             Section {
                 value(reply.token, title: "Value").tag(Item.current)
                 if let about = reply.token.description { Text(about).font(.ui()).selectionDisabled() }
+                if isOverridden {
+                    Text("The project’s own value, used in place of the shared design system’s.").font(.ui()).selectionDisabled()
+                }
             } header: { listHeading("In view") }
             ForEach(reply.collections) { collection in
                 Section {

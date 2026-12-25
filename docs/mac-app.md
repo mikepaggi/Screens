@@ -127,6 +127,15 @@ follows Reduce Transparency, Increase Contrast and Reduce Motion.
   by the `name` in its [resolver file](../spec/format-v0.md#collections-and-modes),
   or as "Design system" without one, and the file it comes from. Pick it to see
   its token files and modes.
+- Shared design systems: File > Attach Design System, or the button on the design
+  system's page, uses the tokens, components, images and fonts in
+  [another folder](../spec/format-v0.md#libraries), which Screens never changes.
+  Before it does, it shows what the folder has, which tokens the project has its
+  own value for, and any new errors. The Library tab then lists the project's own
+  components and tokens first, and those from the folder under headings that say
+  "(shared)". Replace and Detach are on the same page. If the folder is gone, the
+  page and the Checks tab say so, with Locate to choose it again. Each is one undo
+  step.
 - Tokens: pick one in the Library tab to see its value in each mode, the file and
   token that gives it, the tokens that refer to it, and every layer whose own file
   uses it, with the field. Return or a double-click goes to that layer, component

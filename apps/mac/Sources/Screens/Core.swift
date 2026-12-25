@@ -267,6 +267,9 @@ struct ProjectInfo: Decodable {
         let props: [String: Prop]?
         let slots: [String: Slot]?
         let code: [String: Binding]?
+        /// It is in the shared folder, so read-only.
+        let library: Bool?
+        var isShared: Bool { library == true }
     }
     let name: String
     /// The design system's breakpoints, narrowest first.
@@ -400,12 +403,14 @@ struct TokenInfo: Decodable, Identifiable, Hashable {
     var fields: [String]
     /// The scopes its file gives it; `nil` when it has none.
     let scopes: [String]?
+    /// Its value comes from the shared folder.
+    let isShared: Bool
 
     var id: String { path }
     var reference: String { "{\(path)}" }
     var group: String { path.split(separator: ".").dropLast().joined(separator: ".") }
 
-    private enum Keys: String, CodingKey { case path, type, value, color, fields, scopes }
+    private enum Keys: String, CodingKey { case path, type, value, color, fields, scopes, library }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Keys.self)
         path = try c.decode(String.self, forKey: .path)
@@ -417,6 +422,7 @@ struct TokenInfo: Decodable, Identifiable, Hashable {
         color = try c.decodeIfPresent(ColorInfo.self, forKey: .color)
         fields = try c.decodeIfPresent([String].self, forKey: .fields) ?? []
         scopes = try c.decodeIfPresent([String].self, forKey: .scopes)
+        isShared = try c.decodeIfPresent(Bool.self, forKey: .library) ?? false
     }
 
     /// What the token resolves to, for showing beside its name.

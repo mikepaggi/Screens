@@ -3237,6 +3237,9 @@ fn token_row(project: &Project, t: &TokenSet, path: &str) -> Json {
     if let Some(scopes) = t.get(path).and_then(|t| t.scopes.as_ref()) {
         row["scopes"] = json!(scopes);
     }
+    if t.get(path).is_some_and(|t| project.is_in_library(&t.file)) {
+        row["library"] = json!(true);
+    }
     if let Some(c) = &color {
         row["color"] = color_info(c);
     }
