@@ -38,6 +38,14 @@ struct CanvasDrag {
     var drop: CanvasDrop?
     /// For an edge, the screens in a row it would give.
     var columns: Int?
+    /// For a note, whether it was picked before, and so may be a larger card.
+    /// It keeps the shape it was grabbed in.
+    var wasPicked = false
+
+    /// How far the pointer has gone, in view points.
+    var offset: CGSize { moved ? CGSize(width: at.x - start.x, height: at.y - start.y) : .zero }
+
+    func isOf(_ n: AllScreensReply.Note) -> Bool { what == .note(section: n.section, id: n.id) }
 }
 
 extension AllScreensReply {
@@ -60,12 +68,14 @@ extension AllScreensReply {
     }
 
     /// The first of the slots that `p` comes before, and a line in the gap there.
-    private static func place(_ p: CGPoint, among slots: [Slot], in empty: CGRect?) -> (index: Int, line: CGRect) {
-        let half = Self.gap / 2
+    /// A section goes by its own edge, `lead`, as it is wherever it was grabbed.
+    private static func place(_ p: CGPoint, lead: CGFloat? = nil, among slots: [Slot], in empty: CGRect?) -> (index: Int, line: CGRect) {
+        let half = Self.gap / 2, sectionHalf = Self.sectionGap / 2
         func bottom(of row: CGFloat) -> CGFloat { slots.filter { $0.start.minY == row }.map(\.start.maxY).max() ?? row }
         let index = slots.firstIndex { slot in
             let r = slot.start
-            if slot.isSection { return p.y < r.midY }
+            if slot.isSection { return (lead ?? p.y) < r.midY }
+            if let lead, p.y < r.minY - half || p.y > bottom(of: r.minY) + half { return lead < r.midY }
             return p.y < r.minY - half || (p.y <= bottom(of: r.minY) + half && p.x < r.midX)
         } ?? slots.count
         func level(_ y: CGFloat, _ r: CGRect) -> CGRect { CGRect(x: r.minX, y: y, width: r.width, height: 0) }
@@ -77,9 +87,9 @@ extension AllScreensReply {
         // Beside the one it goes before, unless the pointer is at the end of the row above.
         let next = index < slots.count ? slots[index] : nil, last = index > 0 ? slots[index - 1] : nil
         if let next, next.isSection, last?.isSection != false || p.y > (last?.end.maxY ?? 0) {
-            return (index, level(next.start.minY - half, next.start))
+            return (index, level(next.start.minY - sectionHalf, next.start))
         }
-        if let last, last.isSection, next == nil || p.y < last.end.maxY + half { return (index, level(last.end.maxY + half, last.end)) }
+        if let last, last.isSection, next == nil || p.y < last.end.maxY + sectionHalf { return (index, level(last.end.maxY + sectionHalf, last.end)) }
         if index < slots.count, index == 0 || p.y >= slots[index].start.minY - half {
             return (index, upright(slots[index].start.minX - half, slots[index].start))
         }
@@ -87,7 +97,8 @@ extension AllScreensReply {
     }
 
     /// Where something dropped at `p` goes.
-    func drop(_ what: CanvasDrag.What, at p: CGPoint, in project: ProjectInfo) -> CanvasDrop? {
+    /// `moved` is how far down it was dragged.
+    func drop(_ what: CanvasDrag.What, at p: CGPoint, moved: CGFloat, in project: ProjectInfo) -> CanvasDrop? {
         switch what {
         case .edge: return nil
         case .screen(let id):
@@ -121,11 +132,12 @@ extension AllScreensReply {
             return CanvasDrop(section: section, index: place.index, after: place.index > 0 ? screens[place.index - 1] : nil, line: place.line)
         case .section(let id):
             // One without a production screen has no place in the order.
-            return project.places.contains(.section(id)) ? loose(what, at: p, in: project) : nil
+            guard project.places.contains(.section(id)), let r = sections.first(where: { $0.id == id })?.rect else { return nil }
+            return loose(what, at: p, lead: (moved > 0 ? r.maxY : r.minY) + moved, in: project)
         }
     }
 
-    private func loose(_ what: CanvasDrag.What, at p: CGPoint, in project: ProjectInfo) -> CanvasDrop? {
+    private func loose(_ what: CanvasDrag.What, at p: CGPoint, lead: CGFloat? = nil, in project: ProjectInfo) -> CanvasDrop? {
         let slots = project.places.compactMap { place -> Slot? in
             switch place {
             case .screen(let id):
@@ -136,7 +148,7 @@ extension AllScreensReply {
                 return Slot(start: r, end: r, isSection: true)
             }
         }
-        let place = Self.place(p, among: slots, in: nil)
+        let place = Self.place(p, lead: lead, among: slots, in: nil)
         return CanvasDrop(section: nil, index: place.index, line: place.line)
     }
 }
@@ -226,7 +238,7 @@ extension CanvasNSView {
             // From where it was grabbed, so that it doesn't jump.
             drag.columns = grabbed.map { $0.columns(at: $0.rect.maxX + (p.x - drag.start.x) / zoom) }
         } else {
-            drag.drop = all.drop(drag.what, at: docPoint(p), in: project)
+            drag.drop = all.drop(drag.what, at: docPoint(p), moved: drag.offset.height / zoom, in: project)
         }
         canvasDrag = drag
         updateOverlay()
@@ -323,8 +335,7 @@ final class SectionCanvasOverlay: CALayer {
         }
         if let drag, drag.moved {
             let pointer = CGPoint(x: drag.at.x + 14, y: drag.at.y + 18)
-            /// In canvas points, or in view points for a note.
-            var moving: CGRect?, card: CGRect?
+            var moving: CGRect?
             switch drag.what {
             case .edge(let id):
                 guard let s = all.sections.first(where: { $0.id == id }), let columns = drag.columns, s.edges.indices.contains(columns - 1) else { break }
@@ -336,18 +347,19 @@ final class SectionCanvasOverlay: CALayer {
                 let to = drag.drop?.section.flatMap { model.project?.section($0)?.name }
                 let name = model.project?.screen(id)?.name ?? id
                 (text, by) = (to.map { "\(name), in \($0)" } ?? name, pointer)
-            case .note(let section, let id):
-                if let n = all.notes.first(where: { $0.section == section && $0.id == id }) { card = canvas.noteFrame(n) }
+            case .note:
+                // The note itself follows the pointer, with this under it.
+                let card = all.notes.first(where: drag.isOf).map(canvas.noteFrame) ?? .zero
+                let under = CGPoint(x: card.minX + drag.offset.width, y: card.maxY + drag.offset.height + 18)
                 let after = drag.drop?.after.map { "after \(model.project?.screen($0)?.name ?? $0)" }
-                (text, by) = (drag.drop == nil ? "Notes stay in their section" : "Note, \(after ?? "at the start")", pointer)
+                (text, by) = (drag.drop == nil ? "Notes stay in their section" : "Note, \(after ?? "at the start")", under)
             case .section(let id):
                 moving = all.sections.first { $0.id == id }?.rect
-                (text, by) = (model.project?.section(id)?.name ?? id, pointer)
+                let name = model.project?.section(id)?.name ?? id
+                (text, by) = (drag.drop == nil ? "Add a screen to move \(name)" : name, pointer)
             }
-            if let from = card ?? moving.map(canvas.boardRect) {
-                var r = from.offsetBy(dx: drag.at.x - drag.start.x, dy: drag.at.y - drag.start.y)
-                // Grabbed where only the larger card of a picked note was.
-                if card != nil, !from.contains(drag.start) { r.origin = CGPoint(x: drag.at.x - r.width / 2, y: drag.at.y - r.height / 2) }
+            if let moving {
+                let r = canvas.boardRect(moving).offsetBy(dx: drag.offset.width, dy: drag.offset.height)
                 ghost.path = CGPath(rect: r, transform: nil)
                 ghost.fillColor = NSColor.controlAccentColor.withAlphaComponent(contrast ? 0.25 : 0.12).cgColor
                 ghost.strokeColor = accent

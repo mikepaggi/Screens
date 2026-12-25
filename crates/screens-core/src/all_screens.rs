@@ -7,8 +7,11 @@ use crate::sections::{NoteInfo, SectionInfo};
 use serde::Serialize;
 use std::collections::HashSet;
 
-/// Space between screens, and between a section and what is around it, in points.
+/// Space between screens, in points.
 pub const GAP: f64 = 120.0;
+/// Space above and below a section, whose name goes there too. More than
+/// between rows, so that where one ends is clear when zoomed out.
+pub const SECTION_GAP: f64 = 280.0;
 /// Space inside a section around its screens.
 pub const SECTION_PADDING: f64 = 60.0;
 /// The same above its first row, where the names of those screens go. As much
@@ -101,8 +104,14 @@ impl Project {
             }
         }
         canvas.add(self, &loose, None, &mut y);
+        let mut after_screens = !loose.is_empty();
         for info in sections.iter().filter(|s| !placed.contains(s.id.as_str())) {
             canvas.add(self, &info.screens, Some(info), &mut y);
+            after_screens = false;
+        }
+        if after_screens {
+            // No section between them and the explorations.
+            y += GAP - SECTION_GAP;
         }
         let explorations = self.explorations().into_iter().map(|s| s.doc.id.clone());
         let loose: Vec<_> = explorations
@@ -225,6 +234,6 @@ impl AllScreens {
                 height: bottom + padding - *y,
             });
         }
-        *y = bottom + padding + GAP;
+        *y = bottom + padding + SECTION_GAP;
     }
 }

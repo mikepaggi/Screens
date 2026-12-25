@@ -91,7 +91,9 @@ follows Reduce Transparency, Increase Contrast and Reduce Motion.
   open it. Drag a screen into, out of or within a section, or a section by its name or
   the space around its screens; a line shows where it lands, and Escape cancels.
   A note can be dragged to follow another screen of its section.
-  Places stay automatic: a drag only changes the order. Click a section's name to
+  Places stay automatic: a drag only changes the order, which the sidebar shows
+  too. A section moves once its edge passes the middle of the next one. One with
+  no production screen always comes last, as the order is that of the screens. Click a section's name to
   pick it, double-click or press Return to rename it, and Delete to remove it and
   keep its screens. Drag its right edge to change its screens per row, or press Tab
   to reach the edge, Return, then the arrow keys. To VoiceOver the edge is a slider.

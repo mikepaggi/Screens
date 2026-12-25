@@ -355,7 +355,7 @@ final class CanvasNSView: NSView {
             spacingHandles = []
             outsideLayer.show(false, pulse: model.outside.pulse)
             effectiveAppearance.performAsCurrentDrawingAppearance {
-                allScreensLayer.update(all, model: model, zoom: zoom, dragging: canvasDrag?.moved == true, scale: window?.backingScaleFactor ?? 2, place: boardRect)
+                allScreensLayer.update(all, model: model, zoom: zoom, drag: canvasDrag, scale: window?.backingScaleFactor ?? 2, place: boardRect)
                 sectionLayer.update(all, model: model, drag: canvasDrag, canvas: self, scale: window?.backingScaleFactor ?? 2)
             }
             return

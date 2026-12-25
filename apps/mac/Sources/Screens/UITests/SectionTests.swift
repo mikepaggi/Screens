@@ -313,6 +313,25 @@ extension UITests {
             model.pickScreen("settings")
             await pause(200)
         }
+        await unpick()
+        if let goal = model.allScreens?.notes.first(where: { $0.id == "goal" }) {
+            let before = canvas.noteFrame(goal), at = note("goal")
+            mouse(.leftMouseDown, at)
+            check("a note keeps its shape when pressed", canvas.noteFrame(goal), is: before)
+            mouse(.leftMouseDragged, CGPoint(x: at.x + 40, y: at.y + 30))
+            check("and while it is dragged", canvas.noteFrame(goal), is: before)
+            await press(.escape)
+            mouse(.leftMouseUp, at)
+            // One already picked may be larger, and stays so.
+            await pause(200)
+            let picked = canvas.noteFrame(goal)
+            mouse(.leftMouseDown, at)
+            mouse(.leftMouseDragged, CGPoint(x: at.x + 40, y: at.y + 30))
+            check("as does a picked one", canvas.noteFrame(goal), is: picked)
+            await press(.escape)
+            mouse(.leftMouseUp, at)
+            await pause(200)
+        }
         let beside = CGPoint(x: screen("whats-new").midX + 6, y: screen("whats-new").midY)
         await unpick()
         await drag(note("goal"), beside, shot: "all-screens-drag-note")
@@ -340,6 +359,33 @@ extension UITests {
         await press(.down, [.command, .control])
         await checkSoon("⌃⌘↓ moves the picked section", order, is: ["settings", "home", "whats-new"])
         await undo()
+
+        /// The sections from top to bottom, in the sidebar as it is on screen.
+        func listed() -> [String] {
+            (self.window?.all ?? []).filter { $0.role == "StaticText" && $0.name.contains(", section, ") }.map { String($0.name.prefix { $0 != "," }) }
+        }
+        func onCanvas() -> [String] {
+            (model.allScreens?.sections ?? []).sorted { $0.rect.minY < $1.rect.minY }.map { model.project?.section($0.id)?.name ?? $0.id }
+        }
+        await drag(name("later"), CGPoint(x: name("later").x, y: frame("flow").minY - 20), shot: "all-screens-drag-empty")
+        check("an empty section stays last, in both", [listed(), onCanvas()], is: [["Main flow", "Later"], ["Main flow", "Later"]])
+        model.moveScreen("settings", toSection: "later")
+        await pause(300)
+        // By its name, and only until its lower edge is past the middle of the next.
+        let far = frame("later").midY - frame("flow").maxY + 6
+        await drag(name("flow"), CGPoint(x: name("flow").x, y: name("flow").y + far))
+        await checkSoon("a section dragged down is after the next one, on the canvas", onCanvas(), are: ["Later", "Main flow"])
+        await checkSoon("and in the sidebar", listed(), are: ["Later", "Main flow"])
+        await screenshots("all-screens-sections-moved")
+        let back = frame("later").midY - frame("flow").minY - 6
+        await drag(name("flow"), CGPoint(x: name("flow").x, y: name("flow").y + back))
+        await checkSoon("dragged up, it is first again", onCanvas(), are: ["Main flow", "Later"])
+        await checkSoon("and in the sidebar too", listed(), are: ["Main flow", "Later"])
+        await undo()
+        await checkSoon("undo changes both", [listed(), onCanvas()], is: [["Later", "Main flow"], ["Later", "Main flow"]])
+        await undo()
+        await undo()
+        await checkSoon("and all of it can be undone", [flow, model.project?.section("later")?.screens ?? []], is: [["home", "home-b", "whats-new"], []])
 
         // Its edge.
         guard let flowSection = section("flow"), flowSection.edges.count == 3 else { return check("the section's edges", false) }

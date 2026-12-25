@@ -402,12 +402,12 @@ fn all_screens_are_placed_in_rows_by_section() {
         [
             at("d", 0.0, 0.0),
             // The section starts a row, with space around its screens.
-            at("a", 0.0, 340.0),
-            at("b", 220.0, 340.0),
-            at("b-2", 0.0, 560.0),
+            at("a", 0.0, 500.0),
+            at("b", 220.0, 500.0),
+            at("b-2", 0.0, 720.0),
             // So does what follows it.
-            at("c", 0.0, 840.0),
-            at("an-idea", 0.0, 1600.0),
+            at("c", 0.0, 1160.0),
+            at("an-idea", 0.0, 2240.0),
         ]
     );
     let canvas = p.all_screens();
@@ -419,8 +419,8 @@ fn all_screens_are_placed_in_rows_by_section() {
     assert_eq!(
         areas,
         [
-            ("x", -60.0, 220.0, 440.0, 500.0),
-            ("none", -60.0, 1060.0, 510.0, 420.0),
+            ("x", -60.0, 380.0, 440.0, 500.0),
+            ("none", -60.0, 1540.0, 510.0, 420.0),
         ]
     );
     let of: Vec<_> = canvas

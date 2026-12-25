@@ -115,6 +115,8 @@ struct AllScreensReply: Decodable {
 
     /// The space the core leaves above every screen and section, for its name.
     static let gap: CGFloat = 120
+    /// Above and below a section.
+    static let sectionGap: CGFloat = 280
 }
 
 /// All Screens: every screen and note on one canvas, to look at and to pick one from.
@@ -268,7 +270,7 @@ final class AllScreensOverlay: CALayer {
     /// `place` turns canvas points into view points. Called with the canvas's
     /// appearance as the current one.
     @MainActor
-    func update(_ all: AllScreensReply, model: DocumentModel, zoom: CGFloat, dragging: Bool, scale: CGFloat, place: (CGRect) -> CGRect) {
+    func update(_ all: AllScreensReply, model: DocumentModel, zoom: CGFloat, drag: CanvasDrag?, scale: CGFloat, place: (CGRect) -> CGRect) {
         let contrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
         let quiet = (contrast ? NSColor.labelColor : .secondaryLabelColor).cgColor
         let gap = AllScreensReply.gap * zoom
@@ -322,9 +324,14 @@ final class AllScreensOverlay: CALayer {
         // The picked one comes last, over the others.
         notes.sublayers = all.notes.sorted { !model.isPicked(.note($0)) && model.isPicked(.note($1)) }.map { n in
             let open = model.isPicked(.note(n))
-            let card = NoteCard(model.noteText(n), in: place(n.rect), picked: open && !dragging, color: ink)
+            let card = NoteCard(model.noteText(n), in: place(n.rect), picked: open && canvasKeepsSmall(n, drag) == false, color: ink)
             let l = CALayer()
             l.frame = card.frame
+            // It goes with the pointer as it is, over the rest.
+            if let drag, drag.moved, drag.isOf(n) {
+                l.frame = card.frame.offsetBy(dx: drag.offset.width, dy: drag.offset.height)
+                l.opacity = 0.9
+            }
             l.cornerRadius = min(6, card.frame.width / 4)
             l.backgroundColor = Palette.note.cgColor
             l.borderColor = (open ? NSColor.controlAccentColor : contrast ? .labelColor : .separatorColor).cgColor
@@ -342,15 +349,19 @@ final class AllScreensOverlay: CALayer {
     }
 }
 
+/// Whether a note was pressed before it was picked, and so hasn't grown.
+private func canvasKeepsSmall(_ n: AllScreensReply.Note, _ drag: CanvasDrag?) -> Bool {
+    drag.map { $0.isOf(n) && !$0.wasPicked } ?? false
+}
+
 extension CanvasNSView {
     /// The screens to draw and pick from, when the canvas shows them all.
     var shownScreens: AllScreensReply? { model?.showAllScreens == true ? model?.allScreens : nil }
 
-    /// Where a note is drawn, in view points. While something is dragged the
-    /// picked one is as small as the others, so it doesn't hide where to drop.
+    /// Where a note is drawn when it isn't dragged, in view points.
     func noteFrame(_ n: AllScreensReply.Note) -> CGRect {
         guard let model else { return .zero }
-        return NoteCard(model.noteText(n), in: boardRect(n.rect), picked: model.isPicked(.note(n)) && canvasDrag?.moved != true).frame
+        return NoteCard(model.noteText(n), in: boardRect(n.rect), picked: model.isPicked(.note(n)) && !canvasKeepsSmall(n, canvasDrag)).frame
     }
 
     private func item(at p: CGPoint) -> AllScreensReply.Item? {
@@ -378,13 +389,15 @@ extension CanvasNSView {
         }
         guard let item = item(at: p) else { return }
         guard event.clickCount == 2 else {
-            model.pick(item)
+            let wasPicked = model.isPicked(item)
             switch item {
             case .screen(let s): canvasDrag = CanvasDrag(what: .screen(s.id), start: p, at: p)
             case .section(let s): canvasDrag = CanvasDrag(what: .section(s.id), start: p, at: p)
-            case .note(let n): canvasDrag = CanvasDrag(what: .note(section: n.section, id: n.id), start: p, at: p)
+            case .note(let n): canvasDrag = CanvasDrag(what: .note(section: n.section, id: n.id), start: p, at: p, wasPicked: wasPicked)
             case .edge: break
             }
+            // After, so that a note doesn't grow under the pointer.
+            model.pick(item)
             return
         }
         switch item {
