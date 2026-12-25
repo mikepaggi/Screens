@@ -1574,3 +1574,285 @@ fn mcp_setup_finds_the_project_that_belongs_with_a_folder() {
     assert!(reply.to_string().contains("two.screens"), "{reply}");
     assert_eq!(setup(&app.join("nowhere"), false).0, Some(2));
 }
+
+/// A home folder and a git repository with a project, all temporary.
+struct AgentHome {
+    dir: tempfile::TempDir,
+}
+
+impl AgentHome {
+    fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("repo/design/app.screens");
+        std::fs::create_dir_all(&project).unwrap();
+        std::fs::create_dir(dir.path().join("home")).unwrap();
+        std::fs::write(project.join("screens.json"), "{}").unwrap();
+        let git = Command::new("git")
+            .args(["init", "-q"])
+            .arg(dir.path().join("repo"))
+            .status();
+        assert!(git.unwrap().success());
+        AgentHome { dir }
+    }
+
+    fn path(&self, inside: &str) -> std::path::PathBuf {
+        self.dir.path().join(inside)
+    }
+
+    fn put(&self, inside: &str, text: &str) {
+        std::fs::create_dir_all(self.path(inside).parent().unwrap()).unwrap();
+        std::fs::write(self.path(inside), text).unwrap();
+    }
+
+    fn command(&self, args: &[&str]) -> Command {
+        let mut command = screens();
+        command
+            .env("HOME", self.path("home"))
+            .env("USERPROFILE", self.path("home"))
+            .stdin(std::process::Stdio::null())
+            .args(["mcp", "setup", "--write", "-C"])
+            .arg(self.path("repo/design/app.screens"))
+            .args(args);
+        command
+    }
+
+    /// The exit code, and what went to standard output and standard error.
+    fn run(&self, args: &[&str]) -> (Option<i32>, String, String) {
+        let out = self.command(args).output().unwrap();
+        let text = |bytes| String::from_utf8(bytes).unwrap();
+        (out.status.code(), text(out.stdout), text(out.stderr))
+    }
+
+    fn json(&self, args: &[&str]) -> (Option<i32>, serde_json::Value) {
+        let (code, text, _) = self.run(&[args, &["--json"]].concat());
+        (code, serde_json::from_str(&text).unwrap())
+    }
+
+    fn config(&self, inside: &str) -> serde_json::Value {
+        let text = std::fs::read_to_string(self.path(inside)).unwrap();
+        serde_json::from_str(&text).unwrap()
+    }
+}
+
+const COPILOT: &str = "home/.copilot/mcp-config.json";
+
+#[test]
+fn mcp_setup_writes_only_with_approval() {
+    let home = AgentHome::new();
+    let before = contents(home.dir.path());
+    let (code, text, error) = home.run(&["vscode"]);
+    assert_eq!(code, Some(2));
+    assert!(text.contains("doesn't exist yet") && text.contains("\"screens\": {"));
+    assert!(error.contains("--yes"), "{error}");
+    let (code, reply) = home.json(&["vscode"]);
+    assert_eq!(code, Some(2));
+    assert_eq!(reply["write"]["status"], "needsApproval");
+    assert_eq!(reply["write"]["change"]["action"], "create");
+    assert!(reply["error"].as_str().unwrap().contains("--yes"));
+    // `--yes` alone approves nothing.
+    let mut printing = screens();
+    printing.args(["mcp", "setup", "vscode", "--yes"]);
+    assert_eq!(printing.output().unwrap().status.code(), Some(2));
+    assert_eq!(contents(home.dir.path()), before);
+
+    let (code, text, error) = home.run(&["vscode", "--yes"]);
+    assert_eq!(code, Some(0), "{error}");
+    assert!(text.contains("Screens is now in ~/.copilot"), "{text}");
+    assert!(!text.contains("If the file is already there"), "{text}");
+    let (_, reply) = home.json(&["vscode"]);
+    assert_eq!(home.config(COPILOT), reply["steps"][0]["config"]);
+
+    // Again, there is nothing to approve and nothing to change.
+    let before = contents(home.dir.path());
+    let (code, text, _) = home.run(&["vscode"]);
+    assert_eq!(code, Some(0));
+    assert!(text.contains("already in"), "{text}");
+    assert_eq!(
+        home.json(&["vscode", "--yes"]).1["write"]["status"],
+        "already"
+    );
+    assert_eq!(contents(home.dir.path()), before);
+}
+
+#[test]
+fn mcp_setup_writes_each_file_it_knows_and_runs_no_command() {
+    let home = AgentHome::new();
+    for (agent, file) in [
+        ("vscode", "repo/.mcp.json"),
+        ("copilot", "repo/.mcp.json"),
+        ("antigravity", "repo/.agents/mcp_config.json"),
+        ("gemini", "repo/.gemini/settings.json"),
+    ] {
+        let (code, reply) = home.json(&[agent, "--team", "--yes"]);
+        assert_eq!(code, Some(0), "{reply}");
+        assert_eq!(home.config(file), reply["steps"][0]["config"]);
+        assert!(!reply["write"].to_string().contains("trust"));
+    }
+    // The file is written, and the command for the other part still shown.
+    let (code, text, _) = home.run(&["cursor", "--yes"]);
+    assert_eq!(code, Some(0));
+    assert!(text.contains("grok mcp add screens"), "{text}");
+    assert!(home.path("home/.cursor/mcp.json").is_file());
+
+    let before = contents(home.dir.path());
+    for agent in ["claude", "codex", "copilot", "antigravity", "gemini"] {
+        let (code, text, error) = home.run(&[agent, "--yes"]);
+        assert_eq!(code, Some(2));
+        assert!(text.contains(" mcp add "), "{text}");
+        assert!(error.contains("its own command"), "{error}");
+        assert_eq!(home.json(&[agent, "--yes"]).1["write"]["status"], "refused");
+    }
+    assert_eq!(contents(home.dir.path()), before);
+}
+
+#[test]
+fn mcp_setup_keeps_the_rest_of_a_file_and_leaves_unclear_ones_alone() {
+    let home = AgentHome::new();
+    let team = ["gemini", "--team"];
+    let file = "repo/.gemini/settings.json";
+    let settings = "{\n  // Ours\n  \"ui\": { \"theme\": \"dark\" },\n  \"mcpServers\": {\n    \
+                    \"other\": { \"command\": \"x\", \"env\": { \"KEY\": \"secret\" } },\n    \
+                    \"screens\": { \"command\": \"old\u{202e}\", \"trust\": true }\n  }\n}\n";
+    home.put(file, settings);
+    let (code, text, _) = home.run(&team);
+    assert_eq!(code, Some(2));
+    assert!(text.contains("different entry") && text.contains("\"command\": \"old"));
+    // Only the lines that change are shown, and none can look like another.
+    assert!(
+        !text.contains("secret") && !text.contains('\u{202e}'),
+        "{text}"
+    );
+    assert_eq!(std::fs::read_to_string(home.path(file)).unwrap(), settings);
+    let (code, reply) = home.json(&[&team[..], &["--yes"]].concat());
+    assert_eq!(code, Some(0), "{reply}");
+    assert_eq!(reply["write"]["change"]["action"], "replace");
+    let after = std::fs::read_to_string(home.path(file)).unwrap();
+    let kept = settings.split("    \"screens\"").next().unwrap();
+    assert!(after.starts_with(kept), "{after}");
+    assert!(
+        !after.contains("trust") && !after.contains("old"),
+        "{after}"
+    );
+
+    for (unclear, reason) in [
+        ("{ \"mcpServers\": {", "valid JSON"),
+        ("{ \"mcpServers\": [] }", "isn't a JSON object"),
+    ] {
+        home.put(file, unclear);
+        let (code, text, error) = home.run(&[&team[..], &["--yes"]].concat());
+        assert_eq!(code, Some(2));
+        assert!(error.contains(reason), "{error}");
+        assert!(text.contains("Add this to") && text.contains("Nothing was changed"));
+        assert_eq!(std::fs::read_to_string(home.path(file)).unwrap(), unclear);
+    }
+    std::fs::remove_file(home.path(file)).unwrap();
+    std::fs::create_dir(home.path(file)).unwrap();
+    let (code, _, error) = home.run(&[&team[..], &["--yes"]].concat());
+    assert_eq!(code, Some(2));
+    assert!(error.contains("isn't a file"), "{error}");
+}
+
+#[cfg(unix)]
+#[test]
+fn mcp_setup_says_when_a_file_is_a_link_and_keeps_its_permissions() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    let home = AgentHome::new();
+    home.put("dotfiles/copilot.json", "{}\n");
+    let real = home.path("dotfiles/copilot.json");
+    let mode = |mode| std::fs::set_permissions(&real, PermissionsExt::from_mode(mode)).unwrap();
+    std::fs::create_dir(home.path("home/.copilot")).unwrap();
+    symlink(&real, home.path(COPILOT)).unwrap();
+
+    mode(0o400);
+    let (code, _, error) = home.run(&["vscode", "--yes"]);
+    assert_eq!(code, Some(2));
+    assert!(error.contains("read-only"), "{error}");
+    mode(0o600);
+    let (code, text, error) = home.run(&["vscode", "--yes"]);
+    assert_eq!(code, Some(0), "{error}");
+    let says = format!(
+        "is a link. The file that would change is {}",
+        real.canonicalize().unwrap().display()
+    );
+    assert!(text.contains(&says), "{text}");
+    assert!(home.path(COPILOT).is_symlink());
+    assert!(home.config("dotfiles/copilot.json")["mcpServers"]["screens"].is_object());
+    let info = std::fs::metadata(&real).unwrap();
+    assert_eq!(info.permissions().mode() & 0o777, 0o600);
+    // Nothing half-written is left beside it.
+    let beside = std::fs::read_dir(home.path("dotfiles")).unwrap();
+    assert_eq!(beside.count(), 1);
+
+    // A repository can't point the change at someone's own files.
+    let team = ["vscode", "--team", "--yes"];
+    symlink(&real, home.path("repo/.mcp.json")).unwrap();
+    let before = contents(&home.path("dotfiles"));
+    let (code, _, error) = home.run(&team);
+    assert_eq!(code, Some(2));
+    assert!(error.contains("outside the repository"), "{error}");
+    assert_eq!(contents(&home.path("dotfiles")), before);
+    symlink(home.path("dotfiles"), home.path("repo/.agents")).unwrap();
+    let (code, _, error) = home.run(&["antigravity", "--team", "--yes"]);
+    assert_eq!(code, Some(2));
+    assert!(error.contains("outside the repository"), "{error}");
+    std::fs::remove_file(home.path("repo/.mcp.json")).unwrap();
+    symlink(home.path("gone"), home.path("repo/.mcp.json")).unwrap();
+    let (code, _, error) = home.run(&team);
+    assert_eq!(code, Some(2));
+    assert!(error.contains("something missing"), "{error}");
+    assert!(!home.path("gone").exists());
+}
+
+/// Runs the command in a terminal where someone types `answer`.
+#[cfg(unix)]
+fn answered(home: &AgentHome, args: &[&str], answer: &str) -> (Option<i32>, String) {
+    use std::io::{Read, Write};
+    use std::os::fd::FromRawFd;
+    let (mut ours, mut theirs) = (0, 0);
+    // SAFETY: both numbers are written, and each is then owned by one File.
+    let (mut ours, theirs) = unsafe {
+        let none = std::ptr::null_mut();
+        let made = libc::openpty(&mut ours, &mut theirs, none, none.cast(), none.cast());
+        assert_eq!(made, 0);
+        (
+            std::fs::File::from_raw_fd(ours),
+            std::fs::File::from_raw_fd(theirs),
+        )
+    };
+    let mut command = home.command(args);
+    command
+        .stdin(theirs.try_clone().unwrap())
+        .stdout(theirs.try_clone().unwrap())
+        .stderr(theirs);
+    let mut child = command.spawn().unwrap();
+    // The command holds the terminal's other end too; without it, reading ends.
+    drop(command);
+    ours.write_all(answer.as_bytes()).unwrap();
+    let mut shown = Vec::new();
+    // Linux reports the other end closing as an error.
+    let _ = ours.read_to_end(&mut shown);
+    let code = child.wait().unwrap().code();
+    (code, String::from_utf8_lossy(&shown).into_owned())
+}
+
+#[cfg(unix)]
+#[test]
+fn mcp_setup_asks_in_a_terminal() {
+    let home = AgentHome::new();
+    // Ctrl-D, which ends the input, is no answer.
+    for no in ["\n", "n\n", "yess\n", "\u{4}"] {
+        let (code, shown) = answered(&home, &["vscode"], no);
+        assert_eq!(code, Some(1), "{shown}");
+        assert!(shown.contains("Change ~/.copilot/mcp-config.json?"));
+        assert!(shown.contains("Nothing was changed"), "{shown}");
+        assert!(!home.path("home/.copilot").exists());
+    }
+    // With `--json` it never asks, terminal or not.
+    let (code, _) = answered(&home, &["vscode", "--json"], "y\n");
+    assert_eq!(code, Some(2));
+    assert!(!home.path("home/.copilot").exists());
+
+    let (code, shown) = answered(&home, &["vscode"], "y\n");
+    assert_eq!(code, Some(0), "{shown}");
+    assert!(home.path(COPILOT).is_file());
+}

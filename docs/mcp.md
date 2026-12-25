@@ -30,7 +30,7 @@ server has to be started with the folder of the one you want.
 Install the CLI first: `cargo install --path crates/screens-cli` (puts `screens` on your PATH).
 
 `screens mcp setup` prints any of the setups below with your project's path filled
-in, and changes nothing. `--team` prints the one a team can commit:
+in. `--team` prints the one a team can commit:
 
 ```sh
 screens mcp setup                                  # lists the agents it knows
@@ -38,7 +38,15 @@ screens mcp setup codex -C design/my-app.screens
 screens mcp setup vscode --team -C design/my-app.screens
 ```
 
-See [`mcp setup`](cli.md#mcp-setup-agent---team). To do it by hand, replace the
+For the setups below that are JSON in a file, `--write` adds Screens to that file for
+you, after showing the change and asking. It keeps everything else in the file, and
+never adds a setting that skips an agent's approval:
+
+```sh
+screens mcp setup vscode --write -C design/my-app.screens
+```
+
+See [`mcp setup`](cli.md#mcp-setup-agent---team---write---yes). To do it by hand, replace the
 example path with your own.
 
 **Claude Code**

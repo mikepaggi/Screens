@@ -640,7 +640,7 @@ enum StringsCommand {
 
 #[derive(Subcommand)]
 enum McpCommand {
-    /// Print how to connect an agent to the project. Changes nothing.
+    /// Print how to connect an agent to the project. Changes nothing without `--write`.
     Setup(mcp_setup::Setup),
 }
 
