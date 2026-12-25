@@ -1295,10 +1295,10 @@ mod tests {
         assert_eq!(r["ok"], true, "{r}");
         let r = s.handle(&json!({ "cmd": "attach_library" }));
         assert_eq!(r["ok"], false);
-        assert_eq!(
-            s.handle(&json!({ "cmd": "validate" }))["diagnostics"],
-            json!([])
-        );
+        // Only errors: there is a warning where the font isn't installed.
+        let r = s.handle(&json!({ "cmd": "validate" }));
+        let found = r["diagnostics"].as_array().unwrap();
+        assert!(found.iter().all(|d| d["severity"] != "error"), "{r}");
     }
 
     #[test]
