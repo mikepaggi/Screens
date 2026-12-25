@@ -30,7 +30,7 @@ commands are in
 
 | Command | Writes | Purpose |
 | --- | --- | --- |
-| `project` | | Name, breakpoints, `designSystem` (its `name`, if the resolver file gives one, its `files` and how many `tokens` it has), token collections, screens, `explorations`, [`sections`](#sections), components, canvas background |
+| `project` | | Name, breakpoints, `designSystem` (its `name`, if the resolver file gives one, its `files` and how many `tokens` it has, and the [`library`](../spec/format-v0.md#libraries) it comes from: its `path`, `missing` if it can't be used, and the tokens the project `overrides`; a file or component of the library's has `library: true`), token collections, screens, `explorations`, [`sections`](#sections), components, canvas background |
 | `screen` | | Everything the canvas needs for one screen: resolved tree, document, overrides, reading order, diagnostics, `textProblems`, the text that doesn't fit in the language and modes shown, and its [area](#areas) |
 | `document`, `component`, `tokens`, `breakpoints` | | Stored documents and token values. Each token row lists the `fields` it is meant for and its `scopes`, if its file gives any; `tokens` with `field` returns only the tokens meant for that field |
 | `token` | | Everything about one `token`, in `modes`. `token` is its row as in `tokens`, with its `description`, the `file` that sets it, the token it refers to (`alias`), and its value in words (`text`) or why it has none (`problem`). `collections` has the same for each mode of the collections that change it, also through an alias, with `token` null where a mode leaves it out. `uses` lists the screens, components and templates whose file names it, each with its `layers`: the layer's `id` (left out for the screen's own background), its `field`, and `at`, the breakpoints or `prop=value`s that set it when the base design doesn't. `tokens` are those that refer to it, and `breakpoint` the one it is the width of |
@@ -63,7 +63,7 @@ commands are in
 | `add_comment`, `reply_comment`, `resolve_comment`, `remove_comment` | yes | Review comments and their threads on a screen |
 | `create_component` | yes | Turn a layer into a component and an instance, as one undo step over both files |
 | `set_canvas_background` | yes | Set or clear (`null`) the project's canvas color for `appearance` `light` or `dark` in `screens.json`; not an undo step |
-| `promote_to_token` | yes | Turn a layer's raw color or size (`field`) into a new token (`token`) and point the field at it, as one undo step over the screen and the token file; replies with `file` and `reference` |
+| `promote_to_token` | yes | Turn a layer's raw color or size (`field`) into a new token (`token`) and point the field at it, as one undo step over the screen and the token file; replies with `file` and `reference`. The file is always the project's own |
 | `strings` | | Every string, with its translation in `locale` and a `todo` (`untranslated` or `stale`), the wider language it is `from` if any, and `uses`, how many places refer to it; with `todo: true`, only those. `preview` takes `strings` and `stringsLocale` in place of a field, to show words before `set_strings` saves them |
 | `set_strings` | yes | Set `strings`, an object of texts by id, in `locale` or the source language, and `descriptions`; null removes one. Checked against the whole project, and one undo step over every string file |
 | `extract_strings` | yes | Turn plain text into strings: `strings` is a list of `{node, field, id}` on a `screen`. With a `component` in its place, the text is the component's own, `{prop, id}` is the default of a text prop, and the edit is checked against the whole project |
@@ -220,6 +220,10 @@ reads again. In between:
 - `git_` commands read everything themselves, and wait for it.
 
 Without `later`, as in the MCP server and the CLI, files are read in place.
+
+Changes in the project's [library](../spec/format-v0.md#libraries) are picked up
+the same way, but they are not an undo step, as the library is read-only. Token
+files outside the project that `tokens` lists are not watched.
 
 ## Git
 

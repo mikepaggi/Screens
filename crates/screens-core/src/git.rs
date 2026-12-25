@@ -334,6 +334,11 @@ impl Repo {
         })
     }
 
+    /// The project folder.
+    pub(crate) fn root(&self) -> &Path {
+        &self.root
+    }
+
     pub fn status(&self) -> Result<Status, GitError> {
         let out = self.git(&[
             "status",
@@ -1347,8 +1352,15 @@ impl Checkout {
         Ok(())
     }
 
+    /// Some levels down, so that a path that leaves the repo with `../`, such
+    /// as a library's, still ends in the temporary folder.
     fn files(&self) -> PathBuf {
-        self.dir.path().join("files")
+        self.dir.path().join("a/a/a/a/a/a/a/a/files")
+    }
+
+    /// Whether a path is in the temporary folder, so that it can be written.
+    pub(crate) fn holds(&self, path: &Path) -> bool {
+        crate::modes::tidy(path).starts_with(crate::modes::tidy(self.dir.path()))
     }
 
     /// A path from the project folder, relative to the repo's top. `None`

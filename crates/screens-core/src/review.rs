@@ -12,6 +12,7 @@
 use crate::breakpoints::{screen_at, system_breakpoints};
 use crate::diff::{FieldChange, LayerChange, LayerState, ScreenDiff, all_layers, compare_with};
 use crate::git::{Change, ChangeState, Checkout, FileKind, GitError, Repo, Status, is_json_file};
+use crate::library::{LIBRARY_DIRS, library_files, library_path};
 use crate::model::{Area, Modes, Node, NodeType, Screen, Severity};
 use crate::modes;
 use crate::project::{MANIFEST_FILE, Project, ProjectError};
@@ -19,6 +20,7 @@ use crate::resolve::{ResolvedScreen, TextMeasurer, resolve_screen_in};
 use serde::Serialize;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::path::Path;
 
 mod glance;
 pub use glance::{Glance, GlanceCounts, GlanceLayer, GlanceLayout, Mark};
@@ -67,9 +69,16 @@ impl Committed {
         {
             paths.extend(listed.iter().filter_map(|t| t.as_str().map(str::to_owned)));
         }
+        let library = library_path(&checkout.root());
+        if let Some(library) = &library {
+            paths.extend(LIBRARY_DIRS.map(|d| format!("{library}/{d}")));
+        }
         let mut files = checkout.list(&paths)?;
         files.retain(|f| is_json_file(f));
         checkout.write(&files)?;
+        if let Some(library) = &library {
+            stand_in(&checkout, repo.root(), library);
+        }
         // A resolver file can name more, anywhere in the project.
         let mut more = Vec::new();
         for file in files.iter().filter_map(|f| checkout.in_project(f)) {
@@ -124,15 +133,38 @@ impl Committed {
             // An image that can't be had is drawn as missing, as anywhere else.
             let found = checkout.list(&[src.to_owned()]).unwrap_or_default();
             let _ = checkout.write(&found);
+            let to = project.root.join(src);
             let inside = src.split(['/', '\\']).all(|p| p != "..") && !src.starts_with('/');
-            if found.is_empty() && inside && !changed.contains(plain(src)) {
-                let to = project.root.join(src);
+            let usable = inside || (project.in_library(src) && checkout.holds(&to));
+            if found.is_empty() && usable && !changed.contains(plain(src)) {
                 if let Some(dir) = to.parent() {
                     let _ = std::fs::create_dir_all(dir);
                 }
                 let _ = std::fs::copy(now.root.join(src), to);
             }
         }
+    }
+}
+
+/// Copies the library's design files as they are now into `checkout`, when the
+/// commit doesn't have them: it is in another repo, or a submodule. Without
+/// them every screen would look changed. What can't be copied is missing, as
+/// it is anywhere else.
+fn stand_in(checkout: &Checkout, now: &Path, library: &str) {
+    let to = checkout.root().join(library);
+    if !checkout.holds(&to) || LIBRARY_DIRS.iter().any(|d| to.join(d).is_dir()) {
+        return;
+    }
+    let from = now.join(library);
+    for file in library_files(&from) {
+        let Ok(rest) = file.strip_prefix(&from) else {
+            continue;
+        };
+        let copy = to.join(rest);
+        if let Some(dir) = copy.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let _ = std::fs::copy(&file, copy);
     }
 }
 
@@ -442,6 +474,9 @@ impl<'a> Review<'a> {
             .flatten()
             // Git is asked about the project folder only.
             .any(|p| {
+                if p.library.is_some() {
+                    return true;
+                }
                 let files = p.manifest.tokens.iter().chain(&p.modes.sources);
                 files.into_iter().any(|t| t.contains(".."))
             });

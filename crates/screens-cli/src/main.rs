@@ -9,7 +9,7 @@ use screens_core::diagnostic::{Diagnostic, has_errors};
 use screens_core::display::display_list;
 use screens_core::model::{Modes, Severity};
 use screens_core::part::Part;
-use screens_core::project::{MANIFEST_FILE, to_canonical_json};
+use screens_core::project::{Loaded, MANIFEST_FILE, to_canonical_json};
 use screens_core::resolve::resolve_screen_locale;
 use screens_core::sections::SectionInfo;
 use screens_core::strings::canonical;
@@ -1841,7 +1841,9 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             for s in project.screens.values().chain(project.templates.values()) {
                 fmt_file(&s.path, to_canonical_json(&s.doc))?;
             }
-            for c in project.components.values() {
+            // The library's are not the project's to change.
+            let own = |c: &&Loaded<_>| !project.in_library(&c.path);
+            for c in project.components.values().filter(own) {
                 fmt_file(&c.path, to_canonical_json(&c.doc))?;
             }
             for s in project.sections.values() {

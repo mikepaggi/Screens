@@ -1265,3 +1265,33 @@ fn a_platform_is_checked_and_then_added() {
     assert!(ok && reply["applied"] == true, "{text}");
     assert!(manifest().contains("\"minTouchTarget\": 48"));
 }
+
+#[test]
+fn fmt_leaves_the_library_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let write = |path: &str, text: &str| {
+        let path = dir.path().join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    write(
+        "app/screens.json",
+        r#"{ "format": "screens/0", "name": "App", "libraries": [{ "path": "../system" }] }"#,
+    );
+    let component = |id: &str| {
+        format!(
+            r#"{{ "format": "screens/0", "id": "{id}", "name": "X", "root": {{ "id": "r", "type": "rect" }} }}"#
+        )
+    };
+    write("app/components/mine.json", &component("mine"));
+    write("system/components/theirs.json", &component("theirs"));
+    let app = dir.path().join("app");
+    let out = screens().arg("fmt").arg("-C").arg(&app).output().unwrap();
+    let said = String::from_utf8_lossy(&out.stdout).into_owned();
+    assert!(
+        said.contains("components/mine.json") && !said.contains("theirs"),
+        "{said}"
+    );
+    let theirs = std::fs::read_to_string(dir.path().join("system/components/theirs.json"));
+    assert_eq!(theirs.unwrap(), component("theirs"));
+}

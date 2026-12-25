@@ -530,7 +530,9 @@ The token goes into the token file and group of its nearest neighbors, as a
 DTCG `color` (kept in the color space it was written in, with a `hex`
 fallback), a `dimension` in px, or a `number` for `opacity`. The name must
 not be taken. With `--breakpoint`, a value that breakpoint overrides is
-promoted there; otherwise the base value is.
+promoted there; otherwise the base value is. It never goes in the project's
+[library](../spec/format-v0.md#libraries) or another file outside the project,
+which are read-only.
 
 ### `strings list [-l <language>] [--todo]`
 
@@ -628,7 +630,8 @@ Prints the JSON Schema for a file kind. The committed copies in
 ### `fmt [--check]`
 
 Rewrites every screen, component, section and string file in canonical form: fixed key
-order, defaults left out, stable indentation. With `--check`, lists the files that
+order, defaults left out, stable indentation. A
+[library](../spec/format-v0.md#libraries)'s files are left alone. With `--check`, lists the files that
 would change and exits `1` without writing.
 
 JSON: `{"changed": [...], "check": true|false}`.

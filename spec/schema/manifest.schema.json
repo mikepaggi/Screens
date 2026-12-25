@@ -17,6 +17,13 @@
         "type": "string"
       }
     },
+    "libraries": {
+      "description": "Design systems in other folders to use the tokens, components, images\nand fonts of. They are read, never changed. Only one for now.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/LibraryRef"
+      }
+    },
     "codeRoot": {
       "description": "Folder of the app's source code, relative to this project, used to check\n`code.source` paths on components and screens. Usually \"..\".",
       "type": [
@@ -66,6 +73,20 @@
     "name"
   ],
   "$defs": {
+    "LibraryRef": {
+      "description": "A design system in another folder.",
+      "type": "object",
+      "properties": {
+        "path": {
+          "description": "Its folder, relative to the project root, with `tokens/`,\n`components/` and `assets/` as in a project.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "path"
+      ]
+    },
     "Canvas": {
       "description": "The area around the screens in a design tool. Each person's app settings\ngive the default; a project sets these only to override it for everyone.",
       "type": "object",

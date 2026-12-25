@@ -192,6 +192,12 @@ pub fn extract_component_string(
         .ok_or_else(|| EditError::NoComponent(component_id.to_owned()))?
         .doc
         .clone();
+    if project.in_library(&project.components[component_id].path) {
+        return Err(invalid(
+            "component",
+            format!("`{component_id}` is in the project's library, which is read-only"),
+        ));
+    }
     match at {
         ComponentText::Prop(name) => {
             let prop = doc.props.get_mut(name);

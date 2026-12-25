@@ -95,6 +95,10 @@ fn list_in_resolver(root: &Path, file: &Path) -> Result<Option<PathBuf>, ImportE
         return Ok(None);
     }
     let path = root.join(resolver);
+    // Validation says that the file is not used.
+    if !project.is_own(&path) {
+        return Ok(None);
+    }
     let mut doc: Json = serde_json::from_str(&std::fs::read_to_string(&path)?)
         .map_err(|e| ImportError::Invalid(format!("{resolver}: {e}")))?;
     let set = doc["resolutionOrder"]
