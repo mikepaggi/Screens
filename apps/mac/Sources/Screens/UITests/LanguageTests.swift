@@ -89,6 +89,7 @@ extension UITests {
         await textBoxes()
         await composing()
         await editingStrings()
+        await textWraps()
     }
 
     /// The steps of the script in `docs/voiceover-testing.md`.
