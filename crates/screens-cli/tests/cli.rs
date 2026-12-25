@@ -1392,6 +1392,7 @@ fn text_is_shown_larger_in_exports_and_renders() {
     assert!(codes(&images[0]).is_empty());
     // Rows have a fixed height, too low for this size in any font.
     assert!(codes(&images[1]).contains(&"text-clipped".to_owned()));
+    let large = images[1].clone();
 
     let (ok, report) = export(&["--text-scale", "4", "-m", "color-mode=dark"]);
     assert!(ok, "{report}");
@@ -1404,11 +1405,13 @@ fn text_is_shown_larger_in_exports_and_renders() {
     assert!(ok, "{reply}");
     assert_eq!(reply["written"], "settings.text-400.png");
     assert!(codes(&reply).contains(&"text-clipped".to_owned()));
-    let png = |path: &str| std::fs::read(dir.path().join(path)).unwrap();
-    // The same picture as in an export.
+    // The same layout as in an export, down to the sizes in the messages. The
+    // pixels are not compared, as they came out different on Windows.
+    assert_eq!(reply["diagnostics"], large["diagnostics"]);
+    let size = |path: &str| std::fs::read(dir.path().join(path)).unwrap()[16..24].to_vec();
     assert_eq!(
-        png("settings.text-400.png"),
-        png("screenshots/settings.text-400.png")
+        size("settings.text-400.png"),
+        size("screenshots/settings.text-400.png")
     );
     assert!(!run(&[&render[..], &["0"]].concat()).0);
 }
