@@ -3,7 +3,7 @@
 
 use screens_core::model::Modes;
 use screens_core::project::Project;
-use screens_core::resolve::resolve_screen_at;
+use screens_core::resolve::{resolve_screen_at, resolve_screen_locale};
 use screens_core::{Color, display::display_list};
 use screens_render::canvas::{Frame, ScreenCache, ViewTransform, paint};
 use screens_render::{RenderOptions, Renderer, SkiaRasterRenderer};
@@ -225,6 +225,47 @@ fn an_image_drawn_smaller_is_smooth() {
     // Black and white lines too thin to see are gray.
     let middle = bytes[(8 * 16 + 8) * 4];
     assert!((90..=165).contains(&middle), "{middle}");
+}
+
+#[test]
+fn a_mirrored_image_is_turned_around_right_to_left() {
+    let dir = project();
+    let root = dir.path();
+    // Black on the left, white on the right.
+    let mut surface = surfaces::raster_n32_premul((20, 20)).unwrap();
+    surface.canvas().clear(skia_safe::Color::WHITE);
+    let left = skia_safe::Rect::from_xywh(0.0, 0.0, 10.0, 20.0);
+    surface
+        .canvas()
+        .draw_rect(left, &skia_safe::Paint::default());
+    let png = surface
+        .image_snapshot()
+        .encode(None, EncodedImageFormat::PNG, None)
+        .unwrap();
+    std::fs::create_dir_all(root.join("assets")).unwrap();
+    std::fs::write(root.join("assets/p.png"), png.as_bytes()).unwrap();
+    let image = json!([{ "id": "p", "type": "image", "mirror": true, "src": "assets/p.png", "x": 10, "y": 0, "width": 20, "height": 20 }]);
+    write(root, "screens/a.json", &screen("a", image));
+    let project = Project::open(root).unwrap();
+    let mut renderer = SkiaRasterRenderer::for_project(root);
+    let options = RenderOptions {
+        scale: 1.0,
+        assets_root: root.to_path_buf(),
+    };
+    for (locale, expected) in [(None, [0, 255]), (Some("ar-XB"), [255, 0])] {
+        let modes = Default::default();
+        let (resolved, _) =
+            resolve_screen_locale(&project, "a", None, &modes, locale, &renderer).unwrap();
+        let png = renderer
+            .render_png(&display_list(&resolved), &options)
+            .unwrap();
+        let drawn = skia_safe::Image::from_encoded(skia_safe::Data::new_copy(&png)).unwrap();
+        let mut surface = surfaces::raster_n32_premul((40, 20)).unwrap();
+        surface.canvas().draw_image(&drawn, (0, 0), None);
+        let bytes = surface.peek_pixels().unwrap().bytes().unwrap().to_vec();
+        let at = |x: usize| bytes[(10 * 40 + x) * 4];
+        assert_eq!([at(14), at(26)], expected, "{locale:?}");
+    }
 }
 
 #[test]

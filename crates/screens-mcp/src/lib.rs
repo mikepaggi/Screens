@@ -251,7 +251,7 @@ pub fn tools() -> Vec<Json> {
         ),
         tool(
             "screens_add_node",
-            "Insert a node (with any children) into a frame, or at the top level of the screen. See spec/format-v0.md for node fields. Use design tokens such as `{color.text.primary}` and `{space.md}`, not raw values; prefer auto layout (`layout`) to absolute positions; and reuse components (`instance`) from screens_project. When a component there has `slots`, put layers in an instance of it by giving the instance as `parent` with `slot`, or in the instance's own `children`, each with its `slot`. Draw vectors as `path` nodes, with SVG path data in `d`, bounds at `x`, `y`, and a `fill` or `stroke`; bring in SVG files with screens_import_svg.",
+            "Insert a node (with any children) into a frame, or at the top level of the screen. See spec/format-v0.md for node fields. Use design tokens such as `{color.text.primary}` and `{space.md}`, not raw values; prefer auto layout (`layout`) to absolute positions; and reuse components (`instance`) from screens_project. When a component there has `slots`, put layers in an instance of it by giving the instance as `parent` with `slot`, or in the instance's own `children`, each with its `slot`. Draw vectors as `path` nodes, with SVG path data in `d`, bounds at `x`, `y`, and a `fill` or `stroke`; bring in SVG files with screens_import_svg. Give icons that point along the line, such as a back arrow, `mirror: true`, so they turn around in right-to-left languages.",
             json!({
                 "screen": screen,
                 "node": { "type": "object", "description": "Node JSON, e.g. {\"id\":\"cta\",\"type\":\"instance\",\"component\":\"button\",\"width\":\"fill\",\"props\":{\"label\":\"Continue\"}}" },

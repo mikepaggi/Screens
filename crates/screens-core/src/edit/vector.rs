@@ -14,25 +14,22 @@ fn invalid(field: &str, reason: impl Into<String>) -> EditError {
     }
 }
 
-fn resolved_node<'a>(nodes: &'a [ResolvedNode], id: &str) -> Option<&'a ResolvedNode> {
-    nodes.iter().find_map(|n| {
-        if n.id == id {
-            Some(n)
-        } else {
-            resolved_node(&n.children, id)
-        }
-    })
-}
-
-/// A path as it is stored in a frame whose corner is `origin`: its data from
-/// its own corner, and where that corner is.
-fn stored(data: &PathData, origin: Rect) -> Result<(String, f64, f64), EditError> {
+/// A path drawn at `data` as it is stored in `frame` (the screen for `None`):
+/// its data from its own corner, and its `x` and `y`. `flipped` says that the
+/// layer is drawn turned around, so the data is stored the other way.
+fn stored(
+    data: &PathData,
+    frame: Option<&ResolvedNode>,
+    flipped: bool,
+) -> Result<(String, f64, f64), EditError> {
     let b = data
         .bounds()
         .filter(|_| data.has_extent())
         .ok_or_else(|| invalid("d", "a path needs at least two points apart"))?;
-    let d = data.translated(-b.x, -b.y).to_d();
-    Ok((d, round2(b.x - origin.x), round2(b.y - origin.y)))
+    let data = data.translated(-b.x, -b.y);
+    let d = if flipped { data.mirrored() } else { data }.to_d();
+    let (x, y) = frame.map_or((b.x, b.y), |f| f.place_of(b));
+    Ok((d, round2(x), round2(y)))
 }
 
 /// Adds a path drawn at `data`, in screen points. `node` has everything but
@@ -53,7 +50,9 @@ pub fn add_path(
     let frame = parent
         .map(|p| place_id(project, screen_id, p, node.slot.as_deref()))
         .and_then(|p| resolved_node(&resolved.children, &p));
-    let (d, x, y) = stored(data, frame.map(|f| f.rect).unwrap_or_default())?;
+    let mirrored = node.mirror.unwrap_or(frame.is_some_and(|f| f.mirrored));
+    let flipped = mirrored && resolved.right_to_left;
+    let (d, x, y) = stored(data, frame, flipped)?;
     node.kind = NodeType::Path;
     node.d = Some(d);
     let in_layout = frame.is_some_and(|f| f.spacing.is_some()) && node.absolute != Some(true);
@@ -99,8 +98,9 @@ pub fn edit_path_at(
         ));
     }
     let shown = resolved_node(&resolved.children, node_id)
-        .and_then(|n| n.path.as_ref())
+        .and_then(|n| Some((n.path.as_ref()?, n.flipped)))
         .ok_or_else(|| invalid("node", format!("`{node_id}` is not drawn here")))?;
+    let (shown, flipped) = shown;
     let mut data = shown.data.clone();
     let mut selected = Vec::new();
     for edit in edits {
@@ -113,10 +113,11 @@ pub fn edit_path_at(
         ));
     }
     let (parent, _) = locate(&children, node_id, None).expect("just found");
-    let origin = parent
-        .and_then(|p| resolved_rect(resolved, &p))
-        .unwrap_or_default();
-    let (d, x, y) = stored(&data, origin)?;
+    let slot = node.slot.as_deref();
+    let frame = parent
+        .map(|p| place_id(project, screen_id, &p, slot))
+        .and_then(|p| resolved_node(&resolved.children, &p));
+    let (d, x, y) = stored(&data, frame, flipped)?;
     let mut fields = vec![("d", Json::from(d))];
     if placed_by_layout(&Slots::of(project), &children, node_id) == Some(false) {
         fields.push(("x", Json::from(x)));
@@ -188,10 +189,9 @@ pub fn convert_to_path(
         let (parent, _) = locate(&screen.children, node_id, None)
             .ok_or_else(|| EditError::NoNode(node_id.to_owned()))?;
         let slot = find_ref(&screen.children, node_id).and_then(|n| n.slot.as_deref());
-        let origin = parent
+        let frame = parent
             .and_then(|p| find_ref(&screen.children, &p))
-            .and_then(|p| resolved_rect(resolved, &slots.frame_id(p, slot)))
-            .unwrap_or_default();
+            .and_then(|p| resolved_node(&resolved.children, &slots.frame_id(p, slot)));
         // A shape's stroke is inside its box and a path's is on its outline,
         // so the outline moves in. In auto layout the box must keep its size.
         let inset = match shown.stroke {
@@ -199,7 +199,7 @@ pub fn convert_to_path(
             _ => 0.0,
         };
         let (data, _) = outline(shown, inset)?;
-        let (d, x, y) = stored(&data, origin)?;
+        let (d, x, y) = stored(&data, frame, shown.flipped)?;
         let node = find(&mut screen.children, node_id).expect("just located");
         node.kind = NodeType::Path;
         node.d = Some(d);
@@ -276,11 +276,11 @@ pub fn combine_nodes(
         return Err(invalid("nodes", "nothing would be left of these shapes"));
     }
     let (parent, slot) = place.unwrap_or_default();
-    let origin = parent
+    let frame = parent
         .map(|p| place_id(project, screen_id, &p, slot))
-        .and_then(|p| resolved_rect(resolved, &p))
-        .unwrap_or_default();
-    let (d, x, y) = stored(&data, origin)?;
+        .and_then(|p| resolved_node(&resolved.children, &p));
+    let flipped = resolved_node(&resolved.children, places[0].1).is_some_and(|n| n.flipped);
+    let (d, x, y) = stored(&data, frame, flipped)?;
     let slots = Slots::of(project);
     let keep = places[0].1.clone();
     for (_, id) in &places[1..] {

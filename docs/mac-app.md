@@ -198,6 +198,8 @@ follows Reduce Transparency, Increase Contrast and Reduce Motion.
   break. Arabic, Hebrew and other right-to-left languages mirror the screen, and
   Right-to-Left Test does that with your own text. Dragging layers and spacing
   follows: in a mirrored frame, `left` padding is on the right.
+  Mirror drawing on the Design tab turns an icon, such as a back arrow, around
+  in those languages; drawings without it stay as they are.
 - Text boxes: Show Text Boxes (Shift-Cmd-T) in the View menu, or Text boxes on
   the Design tab with nothing selected, outlines every text's box in the layout
   being edited. [Text that does not

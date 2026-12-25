@@ -269,6 +269,14 @@ impl PathData {
         self.map(|p| Point::new(p.x + dx, p.y + dy))
     }
 
+    /// The path turned around, left to right, within its own bounds.
+    pub fn mirrored(&self) -> PathData {
+        let Some(b) = self.bounds() else {
+            return self.clone();
+        };
+        self.map(|p| Point::new(2.0 * b.x + b.w - p.x, p.y))
+    }
+
     /// Moves and stretches the path so its bounds are `rect`. A side the path
     /// has no size along (a straight line's) is not stretched.
     pub fn fitted(&self, rect: Rect) -> PathData {

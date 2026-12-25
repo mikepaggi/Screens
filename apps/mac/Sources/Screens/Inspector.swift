@@ -328,6 +328,9 @@ private struct DesignSections: View {
             }
         }
         if node.kind == "path" { pathSection }
+        if component != nil || ["path", "image", "frame"].contains(node.kind) {
+            Section("Right to left") { mirror }
+        }
         if node.kind == "frame" || component != nil { ModesSection(model: model, node: node.id) }
         if source["layout"] != nil {
             Section("Auto layout") {
@@ -391,6 +394,19 @@ private struct DesignSections: View {
                 .font(.ui(.caption1))
                 .foregroundStyle(.secondary)
         }
+    }
+
+    /// Off is the default, so it is left out where that means the same. A
+    /// component, a layer around this one or a narrower layout can have it on.
+    private var mirror: some View {
+        let what = "Turns icons that point somewhere, such as a back arrow, around in Arabic, Hebrew and other right-to-left languages. Leave it off for logos and photos."
+        let around = model.ancestors(of: node.id).first.flatMap { model.reply?.screen.node($0) }?.mirrored ?? false
+        let says = component != nil || around || model.breakpoint != nil
+        return Toggle("Mirror drawing", isOn: Binding(
+            get: { node.mirrored ?? false },
+            set: { model.set("mirror", $0 ? true : says ? false : nil, on: node.id) }))
+            .help(what)
+            .accessibilityHint(what)
     }
 
     private func token(_ title: String, _ field: String, type: String) -> some View {

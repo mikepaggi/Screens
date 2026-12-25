@@ -1947,6 +1947,53 @@ mod tests {
         unsafe { screens_close(h) };
     }
 
+    /// What is dragged goes where it is dragged, in the language shown.
+    #[test]
+    fn mirrored_layers_follow_the_pointer() {
+        use serde_json::json;
+        let dir = starter_copy();
+        let h = open(dir.path());
+        let icon = json!({
+            "id": "icon", "type": "frame", "mirror": true, "absolute": true, "x": 0, "y": 0, "width": 40, "height": 20,
+            "children": [{ "id": "arrow", "type": "path", "x": 4, "y": 4, "d": "M8 0 L0 6 L8 12", "stroke": "{color.text.primary}", "strokeWidth": 2 }],
+        });
+        let r = call(
+            h,
+            json!({ "cmd": "add_node", "screen": "home", "node": icon }),
+        );
+        assert_eq!(r["ok"], true, "{r}");
+        let points = |locale: serde_json::Value| {
+            let r = call(
+                h,
+                json!({ "cmd": "path", "screen": "home", "node": "arrow", "locale": locale }),
+            );
+            let anchors = r["path"]["subpaths"][0]["anchors"].as_array().unwrap();
+            let xs = anchors.iter().map(|a| a["x"].as_f64().unwrap());
+            xs.collect::<Vec<_>>()
+        };
+        assert_eq!(points(json!(null)), [12.0, 4.0, 12.0]);
+        assert_eq!(points(json!("ar-XB")), [28.0, 36.0, 28.0]);
+
+        let r = call(
+            h,
+            json!({ "cmd": "move", "screen": "home", "node": "arrow", "dx": -3, "dy": 0, "locale": "ar-XB" }),
+        );
+        assert_eq!(r["ok"], true, "{r}");
+        assert_eq!(points(json!("ar-XB")), [25.0, 33.0, 25.0]);
+        assert_eq!(points(json!(null)), [15.0, 7.0, 15.0]);
+
+        let edits = json!([{ "op": "move", "points": [[0, 1]], "dx": 2, "dy": 0 }]);
+        for cmd in ["preview", "edit_path"] {
+            let r = call(
+                h,
+                json!({ "cmd": cmd, "screen": "home", "node": "arrow", "edits": edits, "locale": "ar-XB" }),
+            );
+            assert_eq!(r["ok"], true, "{r}");
+            assert_eq!(points(json!("ar-XB")), [25.0, 35.0, 25.0], "{cmd}");
+        }
+        unsafe { screens_close(h) };
+    }
+
     #[test]
     fn preview_shows_edits_without_writing() {
         let dir = starter_copy();

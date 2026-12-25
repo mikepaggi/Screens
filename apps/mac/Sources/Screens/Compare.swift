@@ -91,6 +91,7 @@ struct FieldChange: Decodable, Hashable {
         case "strokeWidth": "Stroke width"
         case "radius": "Corner radius"
         case "clip": "Clips content"
+        case "mirror": "Mirror right to left"
         case "src": "Image file"
         case "image": "Image"
         case "d": "Shape"

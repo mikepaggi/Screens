@@ -1749,7 +1749,8 @@ impl Session {
                     // A path's points instead of a field, as `edit_path` has.
                     // They are counted from the saved path, not the last preview.
                     self.preview = None;
-                    let (resolved, _) = self.resolve(screen, bp, &Modes::new(), None)?;
+                    let (resolved, _) =
+                        self.resolve(screen, bp, &Modes::new(), locale.as_deref())?;
                     edit::edit_path_at(&mut draft, screen, &resolved, node, &path_edits(req)?, bp)
                         .map_err(|e| e.to_string())?;
                 } else if req.get("strings").is_some() {
@@ -1805,6 +1806,9 @@ impl Session {
             }
             "move" => {
                 let (screen, node, dx, dy) = (s("screen")?, s("node")?, n("dx")?, n("dy")?);
+                // As it is drawn in the language shown.
+                let (resolved, _) = self.resolve(screen, bp, &Modes::new(), locale?.as_deref())?;
+                let dx = edit::stored_dx(&resolved, node, dx);
                 self.guarded(screen, force, |p| {
                     edit::move_node_at(p, screen, node, dx, dy, bp).map_err(|e| e.to_string())
                 })
@@ -2667,7 +2671,7 @@ impl Session {
                 let data = drawn_path(req)?;
                 let parent = req.get("parent").and_then(Json::as_str);
                 let index = req.get("index").and_then(Json::as_u64).map(|i| i as usize);
-                let (resolved, _) = self.resolve(screen, bp, &Modes::new(), None)?;
+                let (resolved, _) = self.resolve(screen, bp, &Modes::new(), locale?.as_deref())?;
                 self.guarded(screen, force, |p| {
                     edit::add_path(p, screen, &resolved, parent, index, node, &data, bp)
                         .map_err(|e| e.to_string())
@@ -2677,7 +2681,7 @@ impl Session {
             "edit_path" => {
                 let (screen, node) = (s("screen")?, s("node")?);
                 let edits = path_edits(req)?;
-                let (resolved, _) = self.resolve(screen, bp, &Modes::new(), None)?;
+                let (resolved, _) = self.resolve(screen, bp, &Modes::new(), locale?.as_deref())?;
                 let mut points = Vec::new();
                 let mut reply = self.guarded(screen, force, |p| {
                     points = edit::edit_path_at(p, screen, &resolved, node, &edits, bp)

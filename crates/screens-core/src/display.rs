@@ -35,6 +35,8 @@ pub enum DrawOp {
         radius: f64,
         src: String,
         opacity: f32,
+        /// Drawn turned around, left to right.
+        flipped: bool,
     },
     PushClip {
         rect: Rect,
@@ -162,6 +164,7 @@ fn emit(n: &ResolvedNode, ops: &mut Vec<DrawOp>) {
                     radius: n.radius,
                     src: src.clone(),
                     opacity: n.opacity,
+                    flipped: n.flipped,
                 });
             }
             if let Some((c, w)) = n.stroke {

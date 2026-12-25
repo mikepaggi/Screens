@@ -8,7 +8,7 @@ use crate::model::{
     Padding, Screen, ScreenBreakpoint, Severity, token_ref,
 };
 use crate::project::{Project, ProjectError};
-use crate::resolve::{Rect, ResolvedNode, ResolvedScreen};
+use crate::resolve::{Rect, ResolvedNode, ResolvedScreen, place_from};
 use crate::slots::Slots;
 use crate::strings::is_string_ref;
 use serde_json::Value as Json;
@@ -1615,17 +1615,28 @@ fn siblings_mut<'a>(screen: &'a mut Screen, parent: Option<&str>) -> &'a mut Vec
     }
 }
 
+fn resolved_node<'a>(nodes: &'a [ResolvedNode], id: &str) -> Option<&'a ResolvedNode> {
+    nodes.iter().find_map(|n| {
+        if n.id == id {
+            Some(n)
+        } else {
+            resolved_node(&n.children, id)
+        }
+    })
+}
+
 fn resolved_rect(screen: &ResolvedScreen, id: &str) -> Option<Rect> {
-    fn go(nodes: &[ResolvedNode], id: &str) -> Option<Rect> {
-        nodes.iter().find_map(|n| {
-            if n.id == id {
-                Some(n.rect)
-            } else {
-                go(&n.children, id)
-            }
-        })
-    }
-    go(&screen.children, id)
+    resolved_node(&screen.children, id).map(|n| n.rect)
+}
+
+/// How far to change a layer's `x` to move it `dx` to the right as drawn: the
+/// other way in a frame that is turned around, for [`move_node_at`].
+pub fn stored_dx(resolved: &ResolvedScreen, node_id: &str, dx: f64) -> f64 {
+    let flipped = resolved
+        .walk()
+        .iter()
+        .any(|(n, _)| n.flipped && n.children.iter().any(|c| c.id == node_id));
+    if flipped { -dx } else { dx }
 }
 
 /// Moves a screen to `index` in the project's screen order (as listed in
@@ -1810,8 +1821,9 @@ pub fn group_nodes(
         let around = parent
             .as_deref()
             .and_then(|p| find_ref(&screen.children, p));
-        let origin = around.map(|p| rect(&slots.frame_id(p, slot.as_deref())));
-        let origin = origin.unwrap_or_default();
+        let frame = around
+            .and_then(|p| resolved_node(&resolved.children, &slots.frame_id(p, slot.as_deref())));
+        let place = |r: Rect| frame.map_or((r.x, r.y), |f| f.place_of(r));
         let parent_layout = around.is_some_and(|p| slots.lays_out(p, slot.as_deref()));
 
         indices.sort_unstable();
@@ -1821,13 +1833,24 @@ pub fn group_nodes(
         let rects: Vec<Rect> = members.iter().map(|n| rect(&n.id)).collect();
         let min_x = rects.iter().map(|r| r.x).fold(f64::INFINITY, f64::min);
         let min_y = rects.iter().map(|r| r.y).fold(f64::INFINITY, f64::min);
+        let max_x = rects.iter().map(|r| r.x + r.w).fold(min_x, f64::max);
+        let max_y = rects.iter().map(|r| r.y + r.h).fold(min_y, f64::max);
+        let bounds = Rect {
+            x: min_x,
+            y: min_y,
+            w: max_x - min_x,
+            h: max_y - min_y,
+        };
+        // The group is turned around if the frame it goes in is.
+        let flipped = frame.is_some_and(|f| f.flipped);
         for (n, r) in members.iter_mut().zip(&rects) {
             if layout.is_some() {
                 n.x = None;
                 n.y = None;
             } else {
-                n.x = Some(NumValue::Num((r.x - min_x).round()));
-                n.y = Some(NumValue::Num((r.y - min_y).round()));
+                let (x, y) = place_from(bounds, flipped, *r);
+                n.x = Some(NumValue::Num(x.round()));
+                n.y = Some(NumValue::Num(y.round()));
             }
             n.absolute = None;
             n.slot = None;
@@ -1857,8 +1880,9 @@ pub fn group_nodes(
             }
         }
         if !parent_layout {
-            group.x = Some(NumValue::Num((min_x - origin.x).round()));
-            group.y = Some(NumValue::Num((min_y - origin.y).round()));
+            let (x, y) = place(bounds);
+            group.x = Some(NumValue::Num(x.round()));
+            group.y = Some(NumValue::Num(y.round()));
         }
         group.slot = slot;
         group.children = members;
@@ -1907,8 +1931,9 @@ pub fn ungroup_node(
         let around = parent
             .as_deref()
             .and_then(|p| find_ref(&screen.children, p));
-        let origin = around.map(|p| rect(&slots.frame_id(p, slot.as_deref())));
-        let origin = origin.unwrap_or_default();
+        let frame = around
+            .and_then(|p| resolved_node(&resolved.children, &slots.frame_id(p, slot.as_deref())));
+        let place = |r: Rect| frame.map_or((r.x, r.y), |f| f.place_of(r));
         let parent_layout = around.is_some_and(|p| slots.lays_out(p, slot.as_deref()));
         let siblings = siblings_mut(screen, parent.as_deref());
         if siblings[at].kind != crate::model::NodeType::Frame {
@@ -1926,9 +1951,9 @@ pub fn ungroup_node(
                 c.y = None;
                 c.absolute = None;
             } else {
-                let r = rect(&c.id);
-                c.x = Some(NumValue::Num((r.x - origin.x).round()));
-                c.y = Some(NumValue::Num((r.y - origin.y).round()));
+                let (x, y) = place(rect(&c.id));
+                c.x = Some(NumValue::Num(x.round()));
+                c.y = Some(NumValue::Num(y.round()));
             }
         }
         let ids = children.iter().map(|c| c.id.clone()).collect();
@@ -2002,7 +2027,7 @@ pub fn move_into(
     };
     with_screen(project, screen_id, |screen| {
         let mut new_layout = false;
-        let mut origin = Rect::default();
+        let mut around = None;
         if let Some(p) = parent {
             if p == node_id {
                 return Err(invalid(format!("`{p}` cannot go inside itself")));
@@ -2014,7 +2039,7 @@ pub fn move_into(
             }
             new_layout = slots.lays_out(frame, slot.as_deref());
             let frame = slots.frame_id(frame, slot.as_deref());
-            origin = resolved_rect(resolved, &frame).unwrap_or_default();
+            around = resolved_node(&resolved.children, &frame);
         }
         let old = old.as_deref();
         let (_, at) = locate(&screen.children, node_id, None).expect("just located");
@@ -2024,8 +2049,9 @@ pub fn move_into(
             node.x = None;
             node.y = None;
         } else if let Some(r) = resolved_rect(resolved, node_id) {
-            node.x = Some(NumValue::Num((r.x - origin.x).round()));
-            node.y = Some(NumValue::Num((r.y - origin.y).round()));
+            let (x, y) = around.map_or((r.x, r.y), |f| f.place_of(r));
+            node.x = Some(NumValue::Num(x.round()));
+            node.y = Some(NumValue::Num(y.round()));
             for (size, v) in [(r.w, &mut node.width), (r.h, &mut node.height)] {
                 if matches!(v, Some(NumValue::Ref(s)) if s == FILL) {
                     *v = Some(NumValue::Num(size.round()));

@@ -559,6 +559,7 @@ Every node is one flat object. `type` decides which fields apply.
 | `d`, `fillRule`, `strokeCap`, `strokeJoin` | path | The shape and how it is painted. See [Paths](#paths) |
 | `opacity` | all | 0 to 1, multiplied down the tree |
 | `visible` | all | `false` leaves the node out entirely: not drawn, not laid out, not read by assistive technology (CSS `display: none`). Mostly set per breakpoint. For decorative layers that should still be drawn, use `a11y.hidden` |
+| `mirror` | path, image, frame, instance | `true` turns the drawing around in [right-to-left](#right-to-left) languages, for icons such as a back arrow |
 | `modes` | frame, instance | Modes for this layer and everything in it, by collection. See [Setting modes](#setting-modes) |
 | `clip` | frame | Clip children (default `true`) |
 | `layout` | frame | Auto layout for the children (below) |
@@ -861,8 +862,8 @@ the design system's defaults. `code` and `description` are not copied.
   where they differ. With `codeRoot` set, `source` paths are checked to exist.
 
 Inside a screen, nodes of an instance get ids of the form `instanceId/nodeId`.
-The instance's `x`, `y`, `width`, `height`, `opacity`, `name`, `modes` and `a11y`
-override the component root.
+The instance's `x`, `y`, `width`, `height`, `opacity`, `name`, `mirror`, `modes`
+and `a11y` override the component root.
 
 ### Slots
 
@@ -991,7 +992,7 @@ so: one with `"sourceLocale": "ar"` is always right to left.
 | Mirrored | Not mirrored |
 | --- | --- |
 | Auto layout: rows run from the right, and wrapped lines start there | `x` and `y`, outside auto layout and of `absolute` layers |
-| `start` and `end`, in `layout.align`, `layout.justify` and `style.align` | Images and paths |
+| `start` and `end`, in `layout.align`, `layout.justify` and `style.align` | Images and paths, without `mirror` |
 | `padding.left` and `padding.right`: `left` is the side lines start from | Numbers inside the text |
 
 - `padding.left` is SwiftUI's `.leading` and CSS's `padding-inline-start`, not
@@ -999,6 +1000,26 @@ so: one with `"sourceLocale": "ar"` is always right to left.
 - The order of layers, and so the reading order, does not change.
 - Text with no translation is laid out right to left too, so its last full stop
   is on the left, as it would be in an app.
+
+Icons that point somewhere, such as a back arrow, should turn around too, while
+logos, photos and most other icons should not. Only the design can tell, so it
+says so with `mirror`:
+
+```json
+{ "id": "back", "type": "path", "mirror": true, "d": "M8 0 L0 8 L8 16", "stroke": "{color.text.primary}", "strokeWidth": 2 }
+```
+
+- The layer keeps its box, and its drawing is flipped left to right in it. In
+  left-to-right languages `mirror` changes nothing.
+- On a frame or an instance, every path and image in it is flipped, and layers
+  that auto layout doesn't place have `x` from the right edge instead of the
+  left. So an icon made of several layers turns around as one. Text moves with
+  the rest but is never flipped.
+- `"mirror": false` on a layer inside keeps its drawing as it is, such as a logo
+  in a mirrored frame. On an instance, it undoes the component's.
+- It can be set at a breakpoint like any other field.
+- In code this is `flipsForRightToLeftLayoutDirection` in SwiftUI, `autoMirrored`
+  in Android and Compose, and `transform: scaleX(-1)` under `:dir(rtl)` in CSS.
 
 ## Accessibility
 
@@ -1135,8 +1156,6 @@ warnings `section-screen` and `section-note` (see
 
 ## Planned for v0.x
 
-- A way to say that an icon, such as a back arrow, is mirrored
-  [right to left](#right-to-left).
 - Min/max sizes and anchoring to the parent's edges.
 - An editor for collections, and for token scopes.
 - Shadows, gradients, borders and blur as DTCG composite tokens.

@@ -195,7 +195,8 @@ Direction comes from the locale.
 - **Reading order doesn't change.** It is the layer order, and the first layer
   moves to the right, where reading starts.
 - Back arrows and similar icons [should flip](https://developer.apple.com/design/human-interface-guidelines/right-to-left);
-  logos should not. That needs a `mirror` field on the layer. Later.
+  logos should not. A `mirror` field on the layer says so
+  ([format](../../spec/format-v0.md#right-to-left)).
 - SVG export places its own lines and needs the direction too.
 
 ## Accessibility
