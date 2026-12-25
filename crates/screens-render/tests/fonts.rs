@@ -96,6 +96,23 @@ fn a_familys_weights_are_listed() {
 }
 
 #[test]
+fn text_uses_the_librarys_fonts() {
+    let dir = tempfile::tempdir().unwrap();
+    let (app, system) = (dir.path().join("app"), dir.path().join("system"));
+    add(&system, "ScreensTest.ttf", STATIC);
+    std::fs::create_dir(&app).unwrap();
+    let mut r = SkiaRasterRenderer::for_project(&app);
+    assert!(!r.has_font("Screens Test"));
+    let manifest =
+        r#"{ "format": "screens/0", "name": "A", "libraries": [{ "path": "../system" }] }"#;
+    std::fs::write(app.join("screens.json"), manifest).unwrap();
+    assert!(r.fonts_changed(&app, Some(&app.join("../system"))));
+    assert!(r.refresh_fonts(&app));
+    assert!(r.has_font("Screens Test"));
+    assert!(!r.fonts_changed(&app, Some(&app.join("../system"))));
+}
+
+#[test]
 fn fonts_are_read_again_when_their_files_change() {
     let dir = tempfile::tempdir().unwrap();
     let mut r = SkiaRasterRenderer::for_project(dir.path());

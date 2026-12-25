@@ -2088,7 +2088,8 @@ pub fn move_into(
 /// The token file a new token at `path` goes into: the file of the existing
 /// token sharing the longest group with it, else the project's first token
 /// file, else `tokens/tokens.tokens.json`. Absolute. Never a mode's file, as
-/// the token would be missing from the other modes.
+/// the token would be missing from the other modes, and never one outside the
+/// project or in its library, which are read-only.
 pub fn token_file_for(project: &Project, path: &str) -> std::path::PathBuf {
     let parts: Vec<&str> = path.split('.').collect();
     let shared = |other: &str| {
@@ -2098,31 +2099,45 @@ pub fn token_file_for(project: &Project, path: &str) -> std::path::PathBuf {
             .take_while(|(a, b)| a == *b)
             .count()
     };
-    let everywhere = || -> Box<dyn Iterator<Item = &crate::tokens::Token>> {
-        if project.modes.file.is_some() {
+    let own = || {
+        let every: Box<dyn Iterator<Item = &crate::tokens::Token>> = if project.modes.file.is_some()
+        {
             Box::new(project.modes.set_tokens())
         } else {
             Box::new(project.tokens.tokens.values())
-        }
+        };
+        every.filter(|t| project.is_own(&t.file))
     };
-    let best = everywhere()
+    let best = own()
         .map(|t| (shared(&t.path), t))
         .filter(|(n, _)| *n > 0)
         .max_by_key(|(n, _)| *n);
     if let Some((_, token)) = best {
         return token.file.clone();
     }
-    if let Some(first) = project.manifest.tokens.first()
-        && project.modes.file.is_none()
+    if own_resolver(project).is_none()
+        && let Some(first) = own_listed(project)
     {
-        return project.root.join(first);
+        return first;
     }
-    let mut files: Vec<_> = everywhere().map(|t| t.file.clone()).collect();
-    files.sort();
-    files
-        .into_iter()
-        .next()
+    own()
+        .map(|t| t.file.clone())
+        .min()
         .unwrap_or_else(|| project.root.join("tokens").join("tokens.tokens.json"))
+}
+
+/// The resolver file the project's own tokens are listed in, which is not its
+/// library's.
+fn own_resolver(project: &Project) -> Option<&String> {
+    let theirs = project.library.as_ref().is_some_and(|l| l.has_modes);
+    project.modes.file.as_ref().filter(|_| !theirs)
+}
+
+/// The first token file `screens.json` lists that can be written.
+fn own_listed(project: &Project) -> Option<std::path::PathBuf> {
+    let listed = project.manifest.tokens.iter();
+    let mut files = listed.map(|t| project.root.join(t));
+    files.find(|f| project.is_own(f))
 }
 
 /// A raw field value as a DTCG token: CSS colors become `color` objects (in
@@ -2207,11 +2222,20 @@ pub fn add_token(
         return Err(invalid(format!("`{path}` is already a group of tokens")));
     }
     let file = token_file_for(project, path);
-    if let Some(resolver) = &project.modes.file
+    if own_resolver(project).is_none()
+        && !project.manifest.tokens.is_empty()
+        && own_listed(project).is_none()
+    {
+        return Err(invalid(format!(
+            "`tokens` in {} lists only files outside the project, which are read-only; list one of the project's own too",
+            crate::project::MANIFEST_FILE
+        )));
+    }
+    if let Some(resolver) = own_resolver(project)
         && !project.modes.set_tokens().any(|t| t.file == file)
     {
         return Err(invalid(format!(
-            "{resolver} has no set with a token file to add it to; add one first"
+            "{resolver} has no set with a token file of the project's own to add it to; add one first"
         )));
     }
     if project

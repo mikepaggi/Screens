@@ -10,6 +10,7 @@ pub use fonts::{FontStyles, ProjectFont};
 use screens_core::Color;
 use screens_core::color::contrast_ratio;
 use screens_core::display::{DisplayList, DrawOp, PathStroke};
+use screens_core::library::library_folder;
 use screens_core::model::{FillRule, StrokeCap, StrokeJoin, TextAlign};
 use screens_core::path::{Anchor, BooleanOp, PathData, PathOps, Point, Subpath};
 use screens_core::resolve::{BrokenWord, Rect, ResolvedText, TextFit, TextMeasurer};
@@ -86,9 +87,10 @@ impl SkiaRasterRenderer {
         Self::with_fonts(Vec::new())
     }
 
-    /// Uses the fonts of the project in the folder `root` too.
+    /// Uses the fonts of the project in the folder `root`, and of its library,
+    /// too.
     pub fn for_project(root: &std::path::Path) -> Self {
-        Self::with_fonts(fonts::font_files(root))
+        Self::with_fonts(fonts::font_files(root, library_folder(root).as_deref()))
     }
 
     fn with_fonts(files: Vec<fonts::FontFile>) -> Self {
@@ -106,14 +108,16 @@ impl SkiaRasterRenderer {
     }
 
     /// Whether a font file was added, changed or removed since they were loaded.
-    pub fn fonts_changed(&self, root: &std::path::Path) -> bool {
-        fonts::font_files(root) != self.project.files
+    /// `library` is the folder of the project's library: this reads no file, as
+    /// one may have to be downloaded.
+    pub fn fonts_changed(&self, root: &std::path::Path, library: Option<&std::path::Path>) -> bool {
+        fonts::font_files(root, library) != self.project.files
     }
 
     /// Loads the project's fonts again if a font file was added, changed or
     /// removed. Returns whether one was.
     pub fn refresh_fonts(&mut self, root: &std::path::Path) -> bool {
-        let files = fonts::font_files(root);
+        let files = fonts::font_files(root, library_folder(root).as_deref());
         let changed = files != self.project.files;
         if changed {
             *self = Self::with_fonts(files);

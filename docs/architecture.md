@@ -56,6 +56,7 @@ Outside the crates:
 | --- | --- |
 | `model` | The on-disk document types (manifest, screen, node, component, section). Field order is the order keys are written. |
 | `project` | Loads a project folder, saves files in canonical form. `screens` holds production screens and explorations; `Loaded::area` tells them apart by folder. |
+| `library` | The design system in another folder that a project uses: finds it, makes its image paths relative to the project, and says which files are the project's own to write (`Project::is_own`). |
 | `sections` | Sections as they are shown: which one a screen is in, and the order of sections, their screens and notes, from the project's screen order. |
 | `all_screens` | Where every screen, section and note sits on a canvas that shows them all, in rows, from the screen order and the sections. |
 | `tokens` | W3C DTCG tokens: groups, `$type` inheritance, `{alias}` references, and scopes (which fields a token is meant for, from Screens' `$extensions` key). |
@@ -78,7 +79,7 @@ Outside the crates:
 | `diff` | Compares two resolved screens layer by layer, matched by id: added, removed and changed layers with the old and new value of each field, and which ones only moved to make room. Knows nothing about git, so it works for any two versions |
 | `merge` | Merges two versions of a project file by layer, token and field (and a section's screens and notes), and lists the clashes a person has to pick a side for. Knows nothing about git. |
 | `git` | Runs the person's own `git`: status, diffs, commits, branches, remotes, pulls with conflicts (through `merge`), and a temporary checkout of the project at a commit. `git::local` gives a project outside any repository one of its own, and switches it to a repository it is moved into; `git::synced` spots folders that a service such as iCloud Drive syncs. `git::pulls` runs `gh` for pull requests, and `git::process` starts both and makes sure they end. |
-| `review` | The project against its last commit, or one commit against another: which screens look different and why, each version of a screen, and its layers through `diff`. |
+| `review` | The project against its last commit, or one commit against another: which screens look different and why, each version of a screen, and its layers through `diff`. A library that git has no older version of stands in as it is now. |
 | `setup` | First-time project setup: finds apps and tokens in a folder, suggests a setup, and creates the project. See [Project setup](#project-setup). |
 | `diagnostic` | The `Diagnostic` type: stable `code`, severity, file and node. |
 

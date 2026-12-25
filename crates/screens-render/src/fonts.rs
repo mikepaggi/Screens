@@ -125,10 +125,11 @@ fn has_font_extension(path: &Path) -> bool {
     ext.is_some_and(|e| EXTENSIONS.iter().any(|x| e.eq_ignore_ascii_case(x)))
 }
 
-/// The font files anywhere in the project's `assets/`, sorted. Hidden files
-/// and links to folders are skipped.
-pub(crate) fn font_files(root: &Path) -> Vec<FontFile> {
+/// The font files anywhere in the `assets/` of the project and of its library,
+/// sorted. Hidden files and links to folders are skipped.
+pub(crate) fn font_files(root: &Path, library: Option<&Path>) -> Vec<FontFile> {
     let mut stack = vec![root.join(FONT_DIR)];
+    stack.extend(library.map(|l| l.join(FONT_DIR)));
     let mut files = Vec::new();
     while let Some(dir) = stack.pop() {
         for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {

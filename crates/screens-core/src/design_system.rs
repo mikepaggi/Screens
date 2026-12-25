@@ -24,10 +24,25 @@ pub struct DesignSystem {
     /// The resolver file, relative to the project root.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub resolver: Option<String>,
+    /// The folder the project shares it from, if it does.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub library: Option<LibraryUse>,
     pub files: Vec<TokenFile>,
     /// How many tokens there are. Less than the sum of `files` when modes give
     /// the same token other values.
     pub tokens: usize,
+}
+
+/// The library a project uses. Its files are read-only.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct LibraryUse {
+    /// Its folder, relative to the project root.
+    pub path: String,
+    /// It is not there, or can't be used.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub missing: bool,
+    /// The tokens the project gives a value of its own.
+    pub overrides: BTreeSet<String>,
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -37,6 +52,9 @@ pub struct TokenFile {
     /// The tokens it gives a value. Without a resolver, one that a later file
     /// sets again counts there.
     pub tokens: usize,
+    /// It is the library's, so read-only.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub library: bool,
 }
 
 pub fn design_system(project: &Project) -> DesignSystem {
@@ -47,6 +65,7 @@ pub fn design_system(project: &Project) -> DesignSystem {
         .map(|file| TokenFile {
             file: file.clone(),
             tokens: 0,
+            library: project.in_library(file),
         })
         .collect();
     // Each token once for each file: one file can be in several modes.
@@ -61,13 +80,22 @@ pub fn design_system(project: &Project) -> DesignSystem {
         match files.iter_mut().find(|f| f.file == file) {
             Some(f) => f.tokens += 1,
             // Made since the project was read.
-            None => files.push(TokenFile { file, tokens: 1 }),
+            None => files.push(TokenFile {
+                library: project.in_library(&file),
+                file,
+                tokens: 1,
+            }),
         }
     }
     DesignSystem {
         name: project.modes.name.clone(),
         description: project.modes.description.clone(),
         resolver: project.modes.file.clone(),
+        library: project.library.as_ref().map(|l| LibraryUse {
+            path: l.path.clone(),
+            missing: project.library_missing(),
+            overrides: l.overrides.clone(),
+        }),
         files,
         tokens: paths.len(),
     }

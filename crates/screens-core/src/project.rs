@@ -16,14 +16,15 @@
 
 use crate::breakpoints::{DEFAULT_GROUP, plain_group};
 use crate::diagnostic::Diagnostic;
+use crate::library::{self, Library};
 use crate::model::{Area, Component, FORMAT_VERSION, Manifest, Screen, Section};
 use crate::modes::{self, ModeSystem, RESOLVER_SUFFIX};
 use crate::strings::{self, STRINGS_DIR, STRINGS_SUFFIX, Strings};
 use crate::tokens::TokenSet;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -74,6 +75,11 @@ pub struct Project {
     pub tokens: Arc<TokenSet>,
     /// The token collections and their modes, if there are any.
     pub modes: ModeSystem,
+    /// The design system in another folder that it uses, if `screens.json`
+    /// names one. See [`Project::library_missing`].
+    pub library: Option<Library>,
+    pub(crate) library_missing: bool,
+    /// Its own and its library's: see [`Project::in_library`].
     pub components: BTreeMap<String, Loaded<Component>>,
     /// Every screen, those being explored included: see [`Loaded::area`].
     pub screens: BTreeMap<String, Loaded<Screen>>,
@@ -116,10 +122,29 @@ impl Project {
             );
         }
 
-        let (tokens, modes) = load_tokens(&root, &manifest, &mut diags)?;
+        let (mut library, library_missing) = library::find(&root, &manifest, &mut diags);
+        let used = library.as_mut().filter(|_| !library_missing);
+        let (tokens, modes) = load_tokens(&root, &manifest, used, &mut diags)?;
 
-        let components =
+        let mut components =
             load_docs::<Component>(&root, "components", &mut diags, |c| (&c.id, &c.format))?;
+        if let Some(library) = library.as_ref().filter(|_| !library_missing) {
+            let dir = format!("{}/components", library.path);
+            let mut theirs =
+                load_docs::<Component>(&root, &dir, &mut diags, |c| (&c.id, &c.format))?;
+            library.adopt_components(&mut theirs);
+            for (id, loaded) in theirs {
+                match components.entry(id) {
+                    Entry::Vacant(e) => {
+                        e.insert(loaded);
+                    }
+                    // Said of the project's file, as that is the one to change.
+                    Entry::Occupied(e) => {
+                        diags.push(duplicate_id(e.key(), &loaded.path, &e.get().path));
+                    }
+                }
+            }
+        }
         // Production first, so it keeps an id that both folders use.
         let mut screens = BTreeMap::new();
         for area in Area::ALL {
@@ -152,6 +177,8 @@ impl Project {
             manifest,
             tokens,
             modes,
+            library,
+            library_missing,
             components,
             screens,
             sections,
@@ -179,7 +206,7 @@ impl Project {
     /// `screens.json`'s `screens` first, then the rest by file name. An id
     /// listed twice keeps its first place.
     pub fn screen_order(&self) -> Vec<String> {
-        let mut seen = std::collections::BTreeSet::new();
+        let mut seen = BTreeSet::new();
         let mut order: Vec<String> = self
             .manifest
             .screens
@@ -263,6 +290,7 @@ impl Project {
         path: &Path,
         doc: &serde_json::Value,
     ) -> Result<(), ProjectError> {
+        self.check_own(path)?;
         if self.detached {
             return Ok(());
         }
@@ -273,13 +301,25 @@ impl Project {
         Ok(())
     }
 
+    /// Refuses to write a file that other projects can share.
+    fn check_own(&self, path: &Path) -> Result<(), ProjectError> {
+        if self.is_own(path) {
+            return Ok(());
+        }
+        Err(ProjectError::Invalid {
+            path: path.to_path_buf(),
+            message: "this file is not the project's own, so it is read-only".into(),
+        })
+    }
+
     /// Writes a file's text at a path relative to the project. A detached
     /// project writes nothing.
     pub(crate) fn save_text(&self, path: &str, text: &str) -> Result<(), ProjectError> {
+        let path = self.root.join(path);
+        self.check_own(&path)?;
         if self.detached {
             return Ok(());
         }
-        let path = self.root.join(path);
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
         }
@@ -324,9 +364,116 @@ fn read_json<T: DeserializeOwned>(path: &Path) -> Result<T, String> {
     serde_json::from_str(&text).map_err(|e| e.to_string())
 }
 
+/// Reads the project's tokens, over those of its library.
+fn load_tokens(
+    root: &Path,
+    manifest: &Manifest,
+    library: Option<&mut Library>,
+    diags: &mut Vec<Diagnostic>,
+) -> Result<(Arc<TokenSet>, ModeSystem), std::io::Error> {
+    let (mut own, mut system) = load_own_tokens(root, manifest, diags)?;
+    let Some(library) = library else {
+        return Ok((own, system));
+    };
+    let group = manifest.breakpoints.as_deref();
+    let (mut under, mut theirs) = load_library_tokens(root, library, group, diags)?;
+    let mine: BTreeSet<&String> = system.every_token(&own).map(|t| &t.path).collect();
+    library.overrides = theirs
+        .every_token(&under)
+        .filter(|t| mine.contains(&t.path))
+        .map(|t| t.path.clone())
+        .collect();
+    let mut sources = std::mem::take(&mut theirs.sources);
+    sources.append(&mut system.sources);
+    if let (Some(file), Some(_)) = (&system.file, &theirs.file) {
+        diags.push(
+            Diagnostic::error(
+                "library",
+                format!(
+                    "the project and its library `{}` each have a resolver file, and only one can. The library's modes are left out",
+                    library.path
+                ),
+            )
+            .in_file(file),
+        );
+        under = theirs.default_tokens();
+    }
+    if system.file.is_some() {
+        system.put_under(Arc::unwrap_or_clone(under));
+        own = system.default_tokens();
+    } else if theirs.file.is_some() {
+        theirs.put_over(Arc::unwrap_or_clone(own));
+        own = theirs.default_tokens();
+        library.has_modes = true;
+        system = theirs;
+    } else {
+        Arc::make_mut(&mut under).overlay(&own);
+        own = under;
+    }
+    system.sources = sources;
+    Ok((own, system))
+}
+
+/// The tokens in a library's `tokens/`: its resolver file's, with the modes,
+/// or those of every token file.
+fn load_library_tokens(
+    root: &Path,
+    library: &Library,
+    group: Option<&str>,
+    diags: &mut Vec<Diagnostic>,
+) -> Result<(Arc<TokenSet>, ModeSystem), std::io::Error> {
+    let dir = library.folder.join("tokens");
+    let resolvers = list_files(&dir, RESOLVER_SUFFIX)?;
+    if let Some(resolver) = resolvers.first() {
+        let file = rel(root, resolver);
+        if let Some(other) = resolvers.get(1) {
+            let message = format!(
+                "a library has one resolver file, but there is also {}",
+                rel(root, other)
+            );
+            diags.push(Diagnostic::error("resolver", message).in_file(&file));
+        }
+        let group = plain_group(group.unwrap_or(DEFAULT_GROUP));
+        match modes::load(resolver, group) {
+            Ok(loaded) => {
+                let mut system = loaded.system;
+                system.each_set(|set| library.adopt_tokens(set));
+                system.file = Some(file);
+                system.sources = loaded.files.iter().map(|f| rel(root, f)).collect();
+                return Ok((system.default_tokens(), system));
+            }
+            Err(problems) => {
+                let error = |m| Diagnostic::error("resolver", m).in_file(&file);
+                diags.extend(problems.into_iter().map(error));
+            }
+        }
+    }
+    let files = list_files(&dir, ".tokens.json")?;
+    let (mut tokens, system) = load_flat(root, &files, diags);
+    library.adopt_tokens(&mut tokens);
+    Ok((Arc::new(tokens), system))
+}
+
+/// Reads one token file after the other.
+fn load_flat(
+    root: &Path,
+    files: &[PathBuf],
+    diags: &mut Vec<Diagnostic>,
+) -> (TokenSet, ModeSystem) {
+    let mut tokens = TokenSet::default();
+    for file in files {
+        if let Err(e) = tokens.load_file(file) {
+            diags.push(Diagnostic::error("token-file", e.to_string()).in_file(rel(root, file)));
+        }
+    }
+    let mut system = ModeSystem::default();
+    system.sources = files.iter().map(|f| rel(root, f)).collect();
+    (tokens, system)
+}
+
 /// Reads the tokens through the resolver file when there is one, and
 /// otherwise one token file after the other.
-fn load_tokens(
+fn load_own_tokens(
     root: &Path,
     manifest: &Manifest,
     diags: &mut Vec<Diagnostic>,
@@ -387,14 +534,7 @@ fn load_tokens(
     } else {
         listed.into_iter().filter(|p| !is_resolver(p)).collect()
     };
-    let mut tokens = TokenSet::default();
-    for file in &files {
-        if let Err(e) = tokens.load_file(file) {
-            diags.push(Diagnostic::error("token-file", e.to_string()).in_file(rel(root, file)));
-        }
-    }
-    let mut system = ModeSystem::default();
-    system.sources = files.iter().map(|f| rel(root, f)).collect();
+    let (tokens, system) = load_flat(root, &files, diags);
     Ok((Arc::new(tokens), system))
 }
 
@@ -415,11 +555,32 @@ fn list_files(dir: &Path, suffix: &str) -> Result<Vec<PathBuf>, std::io::Error> 
     Ok(files)
 }
 
+/// `path` from the project folder, going up with `../` when it is outside.
 pub(crate) fn rel(root: &Path, path: &Path) -> String {
-    path.strip_prefix(root)
-        .unwrap_or(path)
+    let inside = path.strip_prefix(root).map(Path::to_path_buf);
+    inside
+        .unwrap_or_else(|_| from_outside(root, path).unwrap_or_else(|| path.to_path_buf()))
         .to_string_lossy()
         .replace('\\', "/")
+}
+
+fn from_outside(root: &Path, path: &Path) -> Option<PathBuf> {
+    let (root, path) = (modes::tidy(root), modes::tidy(path));
+    let same = root.components().zip(path.components());
+    let same = same.take_while(|(a, b)| a == b).count();
+    // Nothing in common, such as another drive, can't be reached this way.
+    if root.is_absolute() != path.is_absolute() || (same == 0 && root.is_absolute()) {
+        return None;
+    }
+    let mut out = PathBuf::new();
+    for part in root.components().skip(same) {
+        if part == std::path::Component::ParentDir {
+            return None;
+        }
+        out.push("..");
+    }
+    out.extend(path.components().skip(same));
+    Some(out)
 }
 
 fn duplicate_id(id: &str, first: &str, path: &str) -> Diagnostic {

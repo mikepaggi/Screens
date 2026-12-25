@@ -1078,3 +1078,52 @@ fn a_changed_string_lists_the_screens_that_show_it() {
     let c = compared(&root, "screens/home.json", None);
     assert_eq!(fields(&c.layers[0])[0], ("text", "Hello", "Hi there"));
 }
+
+/// Moves the tokens and components of the test project to a library at
+/// `library`, relative to it, and commits what is in the repo.
+fn use_library(top: &Path, root: &Path, library: &str) -> PathBuf {
+    let folder = root.join(library);
+    std::fs::create_dir_all(&folder).unwrap();
+    for sub in ["tokens", "components"] {
+        std::fs::rename(root.join(sub), folder.join(sub)).unwrap();
+    }
+    edit(root, "screens.json", |m| {
+        m["libraries"] = json!([{ "path": library }]);
+    });
+    git(top, &["add", "--all", "."]);
+    git(top, &["commit", "--quiet", "-m", "library"]);
+    folder
+}
+
+#[test]
+fn a_library_in_the_same_repo_is_compared_with_its_own_commit() {
+    let (dir, root) = repo();
+    let library = use_library(dir.path(), &root, "../system");
+    assert_eq!(screens(&root), []);
+    write(&library, "tokens/base.tokens.json", tokens("#ff00ff"));
+    let list = screens(&root);
+    assert_eq!(list.len(), 1, "{list:#?}");
+    assert_eq!(list[0].state, ScreenState::Affected);
+    let c = compared(&root, "screens/home.json", None);
+    assert_eq!(fields(&c.layers[0]), [("fill", "#0000ff", "#ff00ff")]);
+}
+
+/// Git has no older version of it, so only the project's own changes show.
+#[test]
+fn a_library_outside_the_repo_stands_in_as_it_is_now() {
+    let outer = tempfile::tempdir().unwrap();
+    let (dir, _) = repo();
+    let top = outer.path().join("repo");
+    std::fs::rename(dir.path(), &top).unwrap();
+    let root = top.join("design");
+    let library = use_library(&top, &root, "../../system");
+    assert_eq!(screens(&root), []);
+    write(&library, "tokens/base.tokens.json", tokens("#ff00ff"));
+    assert_eq!(screens(&root), []);
+    edit(&root, "screens/home.json", |s| {
+        s["children"][1]["text"] = json!("Hi there");
+    });
+    let list = screens(&root);
+    assert_eq!(list.len(), 1, "{list:#?}");
+    assert_eq!(list[0].layers.changed, 1);
+}

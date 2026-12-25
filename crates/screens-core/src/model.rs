@@ -58,6 +58,10 @@ pub struct Manifest {
     /// `tokens/*.tokens.json`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tokens: Vec<String>,
+    /// Design systems in other folders to use the tokens, components, images
+    /// and fonts of. They are read, never changed. Only one for now.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub libraries: Vec<LibraryRef>,
     /// Folder of the app's source code, relative to this project, used to check
     /// `code.source` paths on components and screens. Usually "..".
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -79,6 +83,15 @@ pub struct Manifest {
     pub canvas: Canvas,
     #[serde(default)]
     pub rules: Rules,
+}
+
+/// A design system in another folder.
+#[derive(Serialize, Deserialize, JsonSchema, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct LibraryRef {
+    /// Its folder, relative to the project root, with `tokens/`,
+    /// `components/` and `assets/` as in a project.
+    pub path: String,
 }
 
 /// The area around the screens in a design tool. Each person's app settings

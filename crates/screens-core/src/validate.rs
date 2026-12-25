@@ -45,9 +45,13 @@ fn check_project(
     let mut diags = project.load_diagnostics.clone();
     diags.extend(validate_manifest(project));
     diags.extend(validate_sections(project));
+    diags.extend(project.strings.check());
+    // Everything that uses the library would be an error of its own.
+    if project.library_missing() {
+        return diags;
+    }
     diags.extend(modes::check(project));
     diags.extend(check_scopes(project));
-    diags.extend(project.strings.check());
     for id in project.components.keys() {
         diags.extend(validate_component(project, id));
     }
@@ -937,7 +941,10 @@ pub fn validate_component(project: &Project, id: &str) -> Vec<Diagnostic> {
                 );
             }
         }
-        if let Some(src) = &binding.source {
+        // A library's are in its own source code.
+        if let Some(src) = &binding.source
+            && !project.in_library(file)
+        {
             check_code_source(project, src, file, Some(framework), &mut diags);
         }
     }

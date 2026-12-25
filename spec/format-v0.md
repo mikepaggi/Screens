@@ -61,6 +61,7 @@ export names the family and does not embed the font.
 | `format` | `"screens/0"` | Format version |
 | `name` | string | Project name |
 | `tokens` | string[] | Token files to load, in order, or one [resolver file](#collections-and-modes). Default: the resolver in `tokens/` if there is one, otherwise every `tokens/*.tokens.json` |
+| `libraries` | object[] | A design system in another folder to use, as `{ "path": "../acme-design-system" }`. One at most for now. See [Libraries](#libraries) |
 | `codeRoot` | string | App source folder relative to the project, e.g. `".."`. Used to check `code.source` paths; without it they are not checked |
 | `breakpoints` | string | Token group that holds the design system's breakpoints (default `"breakpoint"`) |
 | `screens` | string[] | Screen ids in the order to show them, such as a flow. [Explorations](#explorations-explorationsidjson) are not listed. Screens not listed follow, by file name. An id listed twice keeps its first place. Reordering edits this list, never file names |
@@ -72,6 +73,42 @@ export names the family and does not embed the font.
 | `rules.a11ySeverity` | `"error"` \| `"warning"` | Severity of accessibility failures (default `"error"`) |
 | `rules.minTouchTarget` | number | Recommended target size in points (default 44, Apple HIG) |
 | `rules.minFontSize` | number | Smallest text size without a warning (default 12) |
+
+### Libraries
+
+A project can use the design system in another folder, so that several projects
+share one:
+
+```json
+"libraries": [{ "path": "../acme-design-system" }]
+```
+
+`path` is relative to the project. A full path is refused, as it would only work
+on one computer. The folder can be in the same repository, a clone of another
+one or a git submodule. It is laid out like a project, with `tokens/`,
+`components/` and `assets/`. It needs no `screens.json`, and anything else in it
+is ignored.
+
+- **It is read-only.** New tokens and components go in the project. The same
+  holds for files outside the project that `tokens` lists.
+- **Tokens:** when both have a token, the project's value wins, in every mode of
+  the library, and the library's aliases to it follow. The library's scopes stay.
+- **Modes:** only one of the two can have a
+  [resolver file](#collections-and-modes). With the library's, the project's
+  tokens apply in every mode. With the project's, its sets and modes go over the
+  library's tokens.
+- **Components:** an id in both is an error (`duplicate-id`). The project's is
+  shown.
+- **Images and fonts:** paths in the library's files are from the library's
+  folder. An image an instance names is from the folder of the file the instance
+  is in. Fonts in both `assets/` folders are used.
+- **Code links** in the library's components are not checked, as `codeRoot` is
+  the project's.
+- **Strings** are not read from a library. A `{strings.…}` in one of its
+  components needs that string in the project.
+
+A library that is not there is one `library-missing` error. The components and
+screens are not checked until it is, as each use would be an error of its own.
 
 ## Values and tokens
 
@@ -157,7 +194,7 @@ different logo in each brand, or in light and dark:
 ```
 
 - Paths are from the project root, as in `src`, whichever folder the token
-  file is in.
+  file is in. In a [library](#libraries) they are from the library's folder.
 - The **label** is a Screens `$extensions` key: what the picture says to someone
   who can't see it. It is the accessible name of an image that has no
   `a11y.label` of its own. An alias takes the label of the token it points at,
@@ -1031,6 +1068,9 @@ Mode codes: `resolver` (the resolver file cannot be read as written;
 a warning when it has a modifier that is not in `resolutionOrder`),
 `unknown-collection`, `unknown-mode`, `mode-type`, `mode-breakpoint`, and the
 warnings `mode-missing`, `mode-scope` and `token-unlisted`.
+Library codes: `library-missing` (the [library](#libraries)'s folder is not
+there, or has no design system in it) and `library` (a path that can't be used,
+more than one library, or a second resolver file).
 Scope code: the warning `token-scope` (a token used in a field its scopes
 leave out, or a scope name no field has).
 String codes: `string-file` (a string file, or an entry in it, that can't be

@@ -1205,6 +1205,81 @@ mod tests {
         r
     }
 
+    /// The starter project with its design system moved to a folder beside it.
+    fn starter_with_library() -> (tempfile::TempDir, std::path::PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        let app = dir.path().join("app");
+        let copy = starter_copy();
+        std::fs::rename(copy.path(), &app).unwrap();
+        let system = dir.path().join("system");
+        std::fs::create_dir(&system).unwrap();
+        for sub in ["tokens", "components"] {
+            std::fs::rename(app.join(sub), system.join(sub)).unwrap();
+        }
+        let path = app.join("screens.json");
+        let mut doc: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        doc["libraries"] = serde_json::json!([{ "path": "../system" }]);
+        std::fs::write(&path, doc.to_string()).unwrap();
+        (dir, app)
+    }
+
+    #[test]
+    fn a_change_in_the_library_shows_but_is_not_an_undo_step() {
+        use serde_json::json;
+        let (dir, app) = starter_with_library();
+        let mut s = Session::open(&app).unwrap();
+        let p = s.handle(&json!({ "cmd": "project" }));
+        let rows = p["components"].as_array().unwrap();
+        assert!(
+            !rows.is_empty() && rows.iter().all(|c| c["library"] == true),
+            "{p}"
+        );
+        assert_eq!(p["designSystem"]["library"]["path"], "../system");
+        assert_eq!(
+            s.handle(&json!({ "cmd": "reload_if_changed" }))["changed"],
+            false
+        );
+
+        // A mode's file, a folder further down.
+        let token = json!({ "cmd": "token", "token": "color.surface.default" });
+        let before = s.handle(&token);
+        assert_eq!(before["ok"], true, "{before}");
+        let dark = dir.path().join("system/tokens/color-mode/dark.tokens.json");
+        let mut doc: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&dark).unwrap()).unwrap();
+        doc["color"]["surface"]["default"]["$value"] = json!("#010203");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        std::fs::write(&dark, doc.to_string()).unwrap();
+        assert_eq!(
+            s.handle(&json!({ "cmd": "reload_if_changed" }))["changed"],
+            true
+        );
+        assert_ne!(s.handle(&token), before);
+        assert_eq!(s.handle(&json!({ "cmd": "undo" }))["ok"], false);
+        assert_eq!(
+            s.handle(&json!({ "cmd": "reload_if_changed" }))["changed"],
+            false
+        );
+    }
+
+    #[test]
+    fn a_new_token_goes_in_the_project_not_its_library() {
+        use serde_json::json;
+        let (dir, app) = starter_with_library();
+        let base = dir.path().join("system/tokens/base.tokens.json");
+        let before = std::fs::read(&base).unwrap();
+        let mut s = Session::open(&app).unwrap();
+        let set = json!({ "cmd": "set", "screen": "home", "node": "title", "field": "style.color", "value": "#7a7a7a", "force": true });
+        let r = s.handle(&set);
+        assert_eq!(r["ok"], true, "{r}");
+        let r = s.handle(&json!({ "cmd": "promote_to_token", "screen": "home", "node": "title", "field": "style.color", "token": "color.text.new", "force": true }));
+        assert_eq!(r["file"], "tokens/tokens.tokens.json", "{r}");
+        assert_eq!(std::fs::read(&base).unwrap(), before);
+        assert_eq!(s.handle(&json!({ "cmd": "undo" }))["ok"], true);
+        assert!(!app.join("tokens/tokens.tokens.json").exists());
+    }
+
     #[test]
     fn a_string_changed_outside_shows_and_can_be_undone() {
         use serde_json::json;

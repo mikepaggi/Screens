@@ -178,6 +178,7 @@ fn write(setup: &Setup, root: &Path) -> Result<Vec<String>, SetupError> {
         format: FORMAT_VERSION.to_owned(),
         name: setup.name.trim().to_owned(),
         tokens: Vec::new(),
+        libraries: Vec::new(),
         code_root: setup.code_root.clone(),
         breakpoints: None,
         screens: Vec::new(),

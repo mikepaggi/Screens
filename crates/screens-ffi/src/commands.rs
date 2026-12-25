@@ -14,6 +14,7 @@ use screens_core::git::local::{self, History};
 use screens_core::git::{
     Change as FileDiff, GitError, MergeMethod, NewPull, Pulls, Repo, Resolution, Verdict,
 };
+use screens_core::library::{library_files, library_folder};
 use screens_core::model::{Area, Modes, Node, Screen, Severity};
 use screens_core::part;
 use screens_core::path::{BooleanOp, PathData, PathEdit, Point, Subpath};
@@ -594,7 +595,7 @@ impl Session {
     pub fn open(path: &Path) -> Result<Session, String> {
         // Listed before they are read, which can take long: a file that changes
         // meanwhile is then found by the next `reload_if_changed`.
-        let seen = project_files(path);
+        let seen = project_files(path, library_folder(path).as_deref());
         let project = Project::open(path).map_err(|e| e.to_string())?;
         let known = snapshot(&project.root, &seen, &[], &[]);
         let fonts = SkiaRasterRenderer::for_project(&project.root);
@@ -1048,7 +1049,7 @@ impl Session {
     fn synced(&mut self, paths: &[PathBuf]) {
         let root = &self.project.root;
         if !self.waiting {
-            let now = project_files(root);
+            let now = project_files(root, library_folder(root).as_deref());
             self.known = snapshot(root, &now, &self.known, &self.seen);
             self.seen = now;
             self.fonts.refresh_fonts(&self.project.root);
@@ -1088,7 +1089,8 @@ impl Session {
         if !self.waiting {
             return Ok(());
         }
-        let now = project_files(&self.project.root);
+        let root = &self.project.root;
+        let now = project_files(root, library_folder(root).as_deref());
         let find = |files: &[Stamp], path: &PathBuf| files.iter().find(|f| f.0 == *path).cloned();
         match paths.iter().any(|p| find(&now, p) != find(&self.seen, p)) {
             true => Err(STILL_READING.into()),
@@ -1106,7 +1108,8 @@ impl Session {
             self.unreported.get_or_insert(Json::Null);
             self.reviewed = None;
         }
-        let now = project_files(&self.project.root);
+        let root = &self.project.root;
+        let now = project_files(root, library_folder(root).as_deref());
         self.waiting = now != self.seen;
         if self.waiting && now == reading.seen {
             self.waiting = false;
@@ -1140,8 +1143,11 @@ impl Session {
 
     /// Lists the files, and says in `pending` whether any has to be read.
     fn look(&mut self) -> Json {
-        let fonts = self.fonts.fonts_changed(&self.project.root);
-        self.waiting = fonts || project_files(&self.project.root) != self.seen;
+        // Where the library was when the project was read, as `screens.json` may
+        // have to be downloaded. When it names another, it has changed itself.
+        let library = self.project.library.as_ref().map(|l| &*l.folder);
+        let fonts = self.fonts.fonts_changed(&self.project.root, library);
+        self.waiting = fonts || project_files(&self.project.root, library) != self.seen;
         let mut reply = self.outside_change();
         reply["pending"] = json!(self.waiting);
         reply["fonts"] = json!(fonts);
@@ -1161,7 +1167,8 @@ impl Session {
     /// person has not seen yet; see [`Outside`].
     fn absorb_outside_changes(&mut self) -> Result<(), String> {
         self.waiting = false;
-        let now = project_files(&self.project.root);
+        let root = &self.project.root;
+        let now = project_files(root, library_folder(root).as_deref());
         // Fonts change how the design looks, like the tokens do, but they are
         // not design files, so there is no undo step for them.
         let new_fonts = self.fonts.refresh_fonts(&self.project.root);
@@ -1685,7 +1692,13 @@ impl Session {
                 let components: Vec<Json> = p
                     .components
                     .values()
-                    .map(|c| json!({ "id": c.doc.id, "name": c.doc.name, "file": c.path, "props": c.doc.props, "slots": c.doc.slots, "code": c.doc.code }))
+                    .map(|c| {
+                        let mut row = json!({ "id": c.doc.id, "name": c.doc.name, "file": c.path, "props": c.doc.props, "slots": c.doc.slots, "code": c.doc.code });
+                        if p.in_library(&c.path) {
+                            row["library"] = json!(true);
+                        }
+                        row
+                    })
                     .collect();
                 // The project's canvas colors, as the sRGB hex the canvas
                 // draws and as authored. Dark falls back to light.
@@ -3098,7 +3111,7 @@ pub struct Reading {
 impl Reading {
     /// Reads the project in `root`, and its fonts when those changed.
     pub fn new(root: &Path, fonts: bool) -> Reading {
-        let seen = project_files(root);
+        let seen = project_files(root, library_folder(root).as_deref());
         Reading {
             project: Project::open(root).map_err(|e| e.to_string()),
             files: snapshot(root, &seen, &[], &[]),
@@ -3108,10 +3121,11 @@ impl Reading {
     }
 }
 
-/// Reads the files in `assets/` once, so drawing them later doesn't wait for a
+/// Reads the files in `assets/`, the library's too, once, so drawing them later doesn't wait for a
 /// download.
 pub(crate) fn fetch_assets(root: &Path) {
     let mut stack = vec![root.join("assets")];
+    stack.extend(library_folder(root).map(|l| l.join("assets")));
     while let Some(dir) = stack.pop() {
         for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
             match e.file_type() {
@@ -3138,10 +3152,16 @@ fn stamp(path: PathBuf, meta: Option<&std::fs::Metadata>) -> Stamp {
 }
 
 /// The JSON and string files in a project folder and one or two levels below it, sorted,
-/// with when each was last modified and its size.
-fn project_files(root: &Path) -> Vec<Stamp> {
+/// with when each was last modified and its size. The library's design files
+/// are among them, so that a change there is seen, but they are not
+/// [design files](is_design_file) here, so it is not an undo step.
+fn project_files(root: &Path, library: Option<&Path>) -> Vec<Stamp> {
     let mut stack = vec![root.to_path_buf()];
     let mut entries = Vec::new();
+    for path in library.map(library_files).unwrap_or_default() {
+        let meta = path.metadata().ok();
+        entries.push(stamp(path, meta.as_ref()));
+    }
     while let Some(dir) = stack.pop() {
         let Ok(read) = std::fs::read_dir(&dir) else {
             continue;
@@ -3163,6 +3183,8 @@ fn project_files(root: &Path) -> Vec<Stamp> {
         }
     }
     entries.sort();
+    // A library in the project folder can be listed twice.
+    entries.dedup();
     entries
 }
 

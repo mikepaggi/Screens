@@ -133,11 +133,35 @@ impl ModeSystem {
             .layers
             .iter()
             .position(holds)
-            .or_else(|| self.layers.iter().position(|l| matches!(l, Layer::Set(_))));
+            // The project's own tokens come after its library's.
+            .or_else(|| self.layers.iter().rposition(|l| matches!(l, Layer::Set(_))));
         if let Some(Layer::Set(set)) = i.map(|i| &mut self.layers[i]) {
             set.tokens.insert(token.path.clone(), token.clone());
         }
         // Other copies of the project keep theirs.
+        self.merged = Cache::default();
+    }
+
+    /// Puts a library's tokens under everything else.
+    pub(crate) fn put_under(&mut self, tokens: TokenSet) {
+        self.layers.insert(0, Layer::Set(tokens));
+        self.merged = Cache::default();
+    }
+
+    /// Puts the project's own tokens over everything else, in every mode.
+    pub(crate) fn put_over(&mut self, tokens: TokenSet) {
+        self.layers.push(Layer::Set(tokens));
+        self.merged = Cache::default();
+    }
+
+    /// Changes the tokens of every set and mode.
+    pub(crate) fn each_set(&mut self, mut change: impl FnMut(&mut TokenSet)) {
+        for layer in &mut self.layers {
+            match layer {
+                Layer::Set(set) => change(set),
+                Layer::Collection(_, modes) => modes.iter_mut().for_each(&mut change),
+            }
+        }
         self.merged = Cache::default();
     }
 
@@ -286,12 +310,22 @@ impl Project {
 
     /// Every token as each file has it, so once for each mode that changes it.
     pub(crate) fn every_token(&self) -> impl Iterator<Item = &Token> {
-        let sets = self.modes.layers.iter().flat_map(|layer| match layer {
+        self.modes.every_token(&self.tokens)
+    }
+}
+
+impl ModeSystem {
+    /// See [`Project::every_token`]. `tokens` are the ones in the default modes.
+    pub(crate) fn every_token<'a>(
+        &'a self,
+        tokens: &'a TokenSet,
+    ) -> impl Iterator<Item = &'a Token> {
+        let sets = self.layers.iter().flat_map(|layer| match layer {
             Layer::Set(set) => std::slice::from_ref(set),
             Layer::Collection(_, modes) => modes.as_slice(),
         });
         // Without a resolver file there are no layers.
-        let flat = self.modes.layers.is_empty().then_some(&*self.tokens);
+        let flat = self.layers.is_empty().then_some(tokens);
         sets.chain(flat).flat_map(|set| set.tokens.values())
     }
 }
