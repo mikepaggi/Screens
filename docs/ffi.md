@@ -126,6 +126,10 @@ optional `locale`, such as `de`, to show another language. `project` lists the
 project's as `locales`, and the design's own as `sourceLocale`. `export` also takes `allLocales`.
 `screens_render_metal` takes it too.
 
+`render` and `export` take an optional `textScale`, such as `2` to show all text
+at 200%, and `export` also `addTextScales`, a list. `render` then replies with
+`textProblems` too, the text that doesn't fit at that size.
+
 ### Project setup
 
 These make a project, so there is none to open yet. They go through

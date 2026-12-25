@@ -120,11 +120,12 @@ language it is in, such as `(en)`.
 JSON: `{"readingOrder": [...], "diagnostics": [...]}`. With `-l`, each element
 has the `lang` of its name.
 
-### `render <screen> [-b <breakpoint>] [-m <collection>=<mode>] [-l <language>] [-o <file>] [--scale <n>]`
+### `render <screen> [-b <breakpoint>] [-m <collection>=<mode>] [-l <language>] [--text-scale <n>] [-o <file>] [--scale <n>]`
 
 Renders the screen to PNG with the CPU renderer. The default file is
 `<screen>.png`, or `<screen>@<breakpoint>.png` at a breakpoint, with the
-language and any modes before the extension (`home@md.de.dark.png`). `--scale` defaults to `2`.
+language, any modes and the text scale before the extension
+(`home@md.de.dark.text-200.png`). `--scale`, the pixels per point, defaults to `2`.
 
 `-m` (`--mode`) shows the screen in a token mode, such as `-m color-mode=dark`,
 in place of the one it is set to. Repeat it for more collections. It changes no
@@ -149,9 +150,25 @@ what a translation would break:
 - A missing bracket means text is cut off.
 - Short text grows most, as it does in translation.
 
+`--text-scale` shows all text larger, as for someone who set their device to
+larger text: `--text-scale 2` is 200%, the size WCAG 1.4.4 asks designs to
+work at. It takes 0.5 to 4, rounded to a whole percent, changes no file, and works
+the same on `export`. The screen is laid out again with the larger text:
+
+- Every text grows by the same factor, in components too. iOS and Android
+  enlarge headings less than body text; this doesn't imitate that.
+- Line heights are multiples of the font size, so they grow with it.
+- Layers that hug or fill make room, and push what follows. Text wraps in the
+  width it has.
+- Everything with a size of its own keeps it: fixed widths and heights,
+  spacing, icons, images, and the screen. The breakpoint shown stays too.
+- [Text that does not fit](../spec/format-v0.md#text-that-does-not-fit) then is
+  reported, with the codes `validate` uses. That includes text pushed past the
+  bottom of the screen, which the image cuts off.
+
 JSON: `{"written": "<file>", "diagnostics": [...]}`.
 
-### `export [<screen>...] [-o <dir>] [--scale <n>] [--base-only] [-m <collection>=<mode>] [--all-modes] [-l <language> | --all-locales] [--a11y]`
+### `export [<screen>...] [-o <dir>] [--scale <n>] [--base-only] [-m <collection>=<mode>] [--all-modes] [-l <language> | --all-locales] [--text-scale <n>] [--add-text-scale <n>] [--a11y]`
 
 Exports screenshots for review and handoff: every production screen (or the ones
 named, in that order, which can be explorations) at its base design and at each breakpoint it defines, narrowest
@@ -179,8 +196,8 @@ with `-m` stays in that mode, so `-m color-mode=dark --all-modes` writes
 not varied; its modes show at the breakpoints. Frames that set a mode
 themselves keep it.
 
-A mode name that two collections share, `a11y`, or a language in the export, gets its collection in
-front: `home.contrast-high.png`. Characters that would confuse a file name,
+A mode name that two collections share, `a11y`, or a language or text scale
+(`text-200`) in the export, gets its collection in front: `home.contrast-high.png`. Characters that would confuse a file name,
 such as `.` and `/`, become `-`. Use `modes` in `index.json`, not the file
 name, to tell what an image shows.
 
@@ -192,17 +209,35 @@ For languages:
   string file, in the modes shown: `home.png`, `home.de.png`. It does not
   multiply with `--all-modes`, and leaves out `en-XA` and `ar-XB`.
 
+For large text, with sizes and layout as on
+[`render`](#render-screen--b-breakpoint--m-collectionmode--l-language---text-scale-n--o-file---scale-n):
+
+- `--add-text-scale 2` adds an image of each layout with its text at 200%, in
+  the modes and language shown: `home.png`, `home.text-200.png`. Repeat it for
+  more sizes. It does not multiply with `--all-modes` or `--all-locales`, so
+  all three together give `home.png`, `home.dark.png`, `home.de.png` and
+  `home.text-200.png`.
+- `--text-scale 2` shows every image that way: `home@md.dark.text-200.png`.
+  Use it with `--all-modes` or `--all-locales` to see each mode or language in
+  large text.
+
+The text that does not fit at that size is in the image's `diagnostics`. At
+the designed size, `validate` reports it.
+
 `--a11y` adds an accessibility review copy of each layout:
 
 - `<name>.a11y.png`: the screen with every element a screen reader announces
   outlined and numbered in reading order (1 is read first).
 - `<name>.a11y.md`: the annotated image, a table of what is announced at each
   number (role, name, hint, layer), and the screen's accessibility issues, such
-  as contrast, in the modes shown.
+  as contrast, in the modes shown. For large text it also lists the text that
+  does not fit. Contrast and the smallest text size are judged by the size in
+  the design, so larger text hides no issue.
 
 JSON: the contents of `index.json`, `{"dir": ..., "scale": ..., "images": [...]}`.
 Each image has `screen`, `name`, `breakpoint`?, `modes`? (the mode of every
-collection, with `-m` or `--all-modes`), `locale`? (with `-l` or `--all-locales`), `width`, `height`, `image`,
+collection, with `-m` or `--all-modes`), `locale`? (with `-l` or `--all-locales`),
+`textScale`? (with `--text-scale` or `--add-text-scale`), `width`, `height`, `image`,
 `diagnostics`?, and with `--a11y`, `a11y: {image, notes, readingOrder, issues}`.
 
 ### `inspect <screen> [-b <breakpoint>] [-m <collection>=<mode>] [-l <language>] [--node <id>] [--depth <n>]`

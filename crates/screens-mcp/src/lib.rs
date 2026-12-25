@@ -199,14 +199,14 @@ pub fn tools() -> Vec<Json> {
         ),
         tool(
             "screens_render",
-            "Render a screen to a PNG image so you can see it.",
-            json!({ "screen": screen, "breakpoint": bp, "modes": modes, "locale": locale, "scale": { "type": "number", "description": "Pixel density, default 1", "minimum": 0.25, "maximum": 3 } }),
+            "Render a screen to a PNG image so you can see it. With `textScale`, also lists the text that doesn't fit at that size.",
+            json!({ "screen": screen, "breakpoint": bp, "modes": modes, "locale": locale, "textScale": { "type": "number", "description": "Show all text this many times larger, as for someone who set their device to larger text: 2 is 200%. The layout makes room for it. Changes no file. Default 1", "minimum": 0.5, "maximum": 4 }, "scale": { "type": "number", "description": "Pixel density, default 1", "minimum": 0.25, "maximum": 3 } }),
             &["screen"],
             true,
         ),
         tool(
             "screens_export",
-            "Export screenshots for review and handoff: each screen's base design and every breakpoint it defines as PNGs, plus index.json listing them. Images show the modes each screen is set to; pass `modes` to choose others, or `allModes` for light, dark and every other mode. `locale` shows another language, and `allLocales` adds every one. With `a11y`, also an annotated copy of each image (elements a screen reader announces, outlined and numbered in reading order) and a Markdown note of the reading order and accessibility issues. Returns what was written.",
+            "Export screenshots for review and handoff: each screen's base design and every breakpoint it defines as PNGs, plus index.json listing them. Images show the modes each screen is set to; pass `modes` to choose others, or `allModes` for light, dark and every other mode. `locale` shows another language, and `allLocales` adds every one. `textScale` shows larger text, and `addTextScales` adds images of it; the text that doesn't fit then is in each image's `diagnostics`. With `a11y`, also an annotated copy of each image (elements a screen reader announces, outlined and numbered in reading order) and a Markdown note of the reading order and accessibility issues. Returns what was written.",
             json!({
                 "screens": { "type": "array", "items": { "type": "string" }, "description": "Screen ids to export; default every screen, in screen order" },
                 "dir": { "type": "string", "description": "Folder to write into, relative to the project folder unless absolute. Default `screenshots`" },
@@ -216,6 +216,8 @@ pub fn tools() -> Vec<Json> {
                 "allModes": { "type": "boolean", "description": "Also export each layout in every other mode, one collection at a time (not every combination). Collections in `modes` stay in that mode. Default false" },
                 "locale": { "type": "string", "description": "Language to show every image in, e.g. `de`, or a test language made from the source text: `en-XA` (longer, accented) or `ar-XB` (right to left)" },
                 "allLocales": { "type": "boolean", "description": "Also export each layout in every other language the project has, in the modes shown. Not together with `locale`. Default false" },
+                "textScale": { "type": "number", "description": "How many times larger to show the text in every image: 2 is 200%. The layout makes room for it. Default 1", "minimum": 0.5, "maximum": 4 },
+                "addTextScales": { "type": "array", "items": { "type": "number", "minimum": 0.5, "maximum": 4 }, "description": "Also export each layout with its text at each of these scales, in the modes and language shown, e.g. [2] for one more image at 200%. Default none" },
                 "a11y": { "type": "boolean", "description": "Also write accessibility review images and notes. Default false" }
             }),
             &[],
@@ -934,7 +936,13 @@ impl Server {
         }
         if cmd == "render" {
             let data = reply["png"].as_str().unwrap_or_default().to_owned();
-            return json!({ "content": [{ "type": "image", "data": data, "mimeType": "image/png" }], "isError": false });
+            let mut content =
+                vec![json!({ "type": "image", "data": data, "mimeType": "image/png" })];
+            if let Some(problems) = reply.get("textProblems") {
+                let text = json!({ "textProblems": problems }).to_string();
+                content.push(json!({ "type": "text", "text": text }));
+            }
+            return json!({ "content": content, "isError": false });
         }
         if let Some(part) = part
             && let Err(e) = part.keep(&mut reply)

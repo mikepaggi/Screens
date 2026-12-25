@@ -222,10 +222,29 @@ pub struct ResolvedScreen {
     /// The modes the screen sets itself, which `modes` includes.
     #[serde(skip_serializing_if = "Modes::is_empty")]
     pub own_modes: Modes,
+    /// How much larger than designed all text is: 2 at 200%.
+    #[serde(skip_serializing_if = "is_designed_size")]
+    pub text_scale: f64,
     pub width: f64,
     pub height: f64,
     pub background: Color,
     pub children: Vec<ResolvedNode>,
+}
+
+fn is_designed_size(scale: &f64) -> bool {
+    *scale == 1.0
+}
+
+/// Checks how much larger to show text, such as 2 for 200%, and rounds it to a
+/// whole percent, which is what file names say.
+pub fn text_scale(asked: f64) -> Result<f64, String> {
+    if (0.5..=4.0).contains(&asked) {
+        Ok((asked * 100.0).round() / 100.0)
+    } else {
+        Err(format!(
+            "the text scale must be from 0.5 to 4, such as 2 for text at 200%, not {asked}"
+        ))
+    }
 }
 
 /// The frame a layer is placed in, and what the layer takes from it.
@@ -398,6 +417,8 @@ struct Ctx<'a> {
     locale: Option<&'a str>,
     /// That language is written right to left.
     rtl: bool,
+    /// What every font size is multiplied by.
+    text_scale: f64,
     file: String,
     diags: Vec<Diagnostic>,
     /// The tokens in the screen's modes.
@@ -680,6 +701,25 @@ pub fn resolve_screen_locale(
     locale: Option<&str>,
     measurer: &dyn TextMeasurer,
 ) -> Result<(ResolvedScreen, Vec<Diagnostic>), BreakpointError> {
+    resolve_screen_scaled(
+        project, screen_id, breakpoint, preview, locale, 1.0, measurer,
+    )
+}
+
+/// Like [`resolve_screen_locale`], with all text `scale` times its size, as for
+/// someone who set their device to larger text. Check it with [`text_scale`]
+/// first. Only font sizes change, and line heights with them, as those are
+/// multiples of the font size. Layers that hug or fill make room, and
+/// everything with a size of its own keeps it, the screen included.
+pub fn resolve_screen_scaled(
+    project: &Project,
+    screen_id: &str,
+    breakpoint: Option<&str>,
+    preview: &Modes,
+    locale: Option<&str>,
+    scale: f64,
+    measurer: &dyn TextMeasurer,
+) -> Result<(ResolvedScreen, Vec<Diagnostic>), BreakpointError> {
     let (at, bp_diags) = screen_at(project, screen_id, breakpoint)?;
     let loaded = &project.screens[screen_id];
     let screen = &at.screen;
@@ -693,6 +733,7 @@ pub fn resolve_screen_locale(
         measurer,
         locale,
         rtl: is_right_to_left(locale.unwrap_or(&project.strings.source_locale)),
+        text_scale: scale,
         file: loaded.path.clone(),
         diags: Vec::new(),
         quiet: 0,
@@ -721,6 +762,7 @@ pub fn resolve_screen_locale(
         right_to_left: ctx.rtl,
         modes: screen_modes,
         own_modes: screen.modes.clone(),
+        text_scale: scale,
         width: screen.width,
         height: screen.height,
         background,
@@ -1415,7 +1457,7 @@ fn resolve_text(ctx: &mut Ctx, node: &Node, id: &str) -> ResolvedText {
     ResolvedText {
         content: ctx.string(node.text.as_deref().unwrap_or_default(), id, "text"),
         font_family,
-        font_size,
+        font_size: font_size * ctx.text_scale,
         font_weight,
         font_style: style.font_style.unwrap_or_default(),
         line_height,

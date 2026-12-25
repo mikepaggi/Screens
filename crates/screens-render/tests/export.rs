@@ -242,3 +242,130 @@ fn one_language_for_every_image() {
     }
     assert!(!dir.exists(), "a bad language writes nothing");
 }
+
+#[test]
+fn larger_text_adds_images_and_does_not_multiply() {
+    let dir = tempfile::tempdir().unwrap();
+    // A mode called what the larger text is gets its collection in front.
+    let modes =
+        json!({ "theme": { "contexts": { "light": [], "text-200": [] }, "default": "light" } });
+    let p = translated(dir.path(), modes);
+    let report = run(
+        &p,
+        ExportOptions {
+            all_locales: true,
+            // The first is what every image has, and 2 is there twice.
+            add_text_scales: vec![1.0, 2.0, 2.001, 1.5],
+            ..all_modes()
+        },
+    );
+    assert_eq!(
+        files(&report),
+        [
+            "home.png",
+            "home.theme-text-200.png",
+            "home.ar.png",
+            "home.de.png",
+            "home.text-200.png",
+            "home.text-150.png",
+        ]
+    );
+    let scales: Vec<_> = report.images.iter().map(|i| i.text_scale).collect();
+    assert_eq!(scales, [1.0, 1.0, 1.0, 1.0, 2.0, 1.5].map(Some));
+    let bytes = |f: &str| std::fs::read(p.root.join("out").join(f)).unwrap();
+    assert_ne!(bytes("home.png"), bytes("home.text-200.png"));
+    // Every image is the size of the screen.
+    assert!(report.images.iter().all(|i| i.width == 200.0));
+    let plain = run(&p, ExportOptions::default());
+    assert!(plain.images[0].text_scale.is_none());
+}
+
+#[test]
+fn one_text_scale_for_every_image() {
+    let dir = tempfile::tempdir().unwrap();
+    let theme = json!({ "theme": { "contexts": { "light": [], "dark": [] }, "default": "light" } });
+    let p = translated(dir.path(), theme);
+    let report = run(
+        &p,
+        ExportOptions {
+            locale: Some("de".into()),
+            text_scale: Some(2.0),
+            add_text_scales: vec![1.0],
+            ..all_modes()
+        },
+    );
+    assert_eq!(
+        files(&report),
+        [
+            "home.de.text-200.png",
+            "home.de.dark.text-200.png",
+            "home.de.png"
+        ]
+    );
+
+    let mut renderer = SkiaRasterRenderer::for_project(&p.root);
+    let dir = p.root.join("bad");
+    for (all, add) in [(Some(9.0), vec![]), (None, vec![2.0, 0.0])] {
+        let opts = ExportOptions {
+            dir: dir.clone(),
+            text_scale: all,
+            add_text_scales: add,
+            ..Default::default()
+        };
+        assert!(export(&p, &mut renderer, &opts).is_err());
+    }
+    assert!(!dir.exists(), "a bad text scale writes nothing");
+}
+
+#[test]
+fn text_that_no_longer_fits_is_reported() {
+    let dir = tempfile::tempdir().unwrap();
+    // "Hello" at 200% fits a screen 200 wide.
+    let p = project(dir.path(), json!({}), json!({}));
+    let report = run(
+        &p,
+        ExportOptions {
+            add_text_scales: vec![2.0],
+            a11y: true,
+            ..Default::default()
+        },
+    );
+    let found = |i: usize| -> Vec<&str> {
+        let found = report.images[i].diagnostics.iter();
+        found.map(|d| d.code.as_str()).collect()
+    };
+    let before = found(0);
+    assert!(!before.iter().any(|c| c.starts_with("text-")), "{before:?}");
+    assert_eq!(found(1), before);
+    let notes = |f: &str| std::fs::read_to_string(p.root.join("out").join(f)).unwrap();
+    assert!(!notes("home.a11y.md").contains("does not fit"));
+    let large = notes("home.text-200.a11y.md");
+    assert!(large.contains("# Home, text at 200%: "), "{large}");
+    assert!(
+        large.contains("## Text that does not fit at 200%\n\nAll text fits."),
+        "{large}"
+    );
+
+    // On one 60 wide it only fits as designed.
+    let home = p.root.join("screens/home.json");
+    let text = std::fs::read_to_string(&home).unwrap();
+    std::fs::write(&home, text.replace("\"width\":200", "\"width\":60")).unwrap();
+    let p = Project::open(&p.root).unwrap();
+    let report = run(
+        &p,
+        ExportOptions {
+            add_text_scales: vec![2.0],
+            a11y: true,
+            ..Default::default()
+        },
+    );
+    let codes = |i: usize| -> Vec<&str> {
+        let found = report.images[i].diagnostics.iter();
+        let codes = found.map(|d| d.code.as_str());
+        codes.filter(|c| c.starts_with("text-")).collect()
+    };
+    assert!(codes(0).is_empty());
+    assert_eq!(codes(1), ["text-clipped"]);
+    let notes = std::fs::read_to_string(p.root.join("out/home.text-200.a11y.md")).unwrap();
+    assert!(notes.contains("- warning[text-clipped]"), "{notes}");
+}

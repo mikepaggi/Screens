@@ -1,6 +1,6 @@
 //! Screenshots of a whole project for review and handoff: every screen at its
 //! base design and each breakpoint it defines, optionally in chosen token modes
-//! or in every mode, and optionally with an
+//! or in every mode, in other languages, with larger text, and optionally with an
 //! accessibility-annotated copy and reading-order notes, plus an `index.json`
 //! that lists what was written. The CLI's `screens export` and the MCP
 //! `screens_export` tool both use this.
@@ -13,7 +13,8 @@ use screens_core::display::{a11y_annotations, display_list};
 use screens_core::model::Modes;
 use screens_core::modes::ModeSystem;
 use screens_core::project::Project;
-use screens_core::resolve::resolve_screen_locale;
+use screens_core::resolve::{resolve_screen_scaled, text_scale};
+use screens_core::validate::check_scaled_text;
 use serde::Serialize;
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
@@ -45,6 +46,11 @@ pub struct ExportOptions {
     /// string file for. It adds to the images of `all_modes` rather than
     /// multiplying them, and does not go with `locale`.
     pub all_locales: bool,
+    /// How much larger to show the text in every image: 2 for 200%.
+    pub text_scale: Option<f64>,
+    /// Also export each layout with its text at each of these scales. Like
+    /// `all_locales`, it adds images rather than multiplying them.
+    pub add_text_scales: Vec<f64>,
     /// Also write `<name>.a11y.png` (reading-order outlines and badges) and
     /// `<name>.a11y.md` (what a screen reader announces, and the issues).
     pub a11y: bool,
@@ -61,6 +67,8 @@ impl Default for ExportOptions {
             all_modes: false,
             locale: None,
             all_locales: false,
+            text_scale: None,
+            add_text_scales: Vec::new(),
             a11y: false,
         }
     }
@@ -76,6 +84,9 @@ pub enum ExportError {
     /// A language the project does not have or that can't be shown yet.
     #[error("{0}")]
     Locale(String),
+    /// A text scale out of range.
+    #[error("{0}")]
+    TextScale(String),
     #[error("{0}")]
     Breakpoint(#[from] screens_core::breakpoints::BreakpointError),
     #[error(transparent)]
@@ -103,13 +114,18 @@ pub struct ExportedImage {
     /// The language shown. Only in exports that ask for languages.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub locale: Option<String>,
+    /// How much larger than designed the text is, 2 at 200%. Only in exports
+    /// that ask for a text scale.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text_scale: Option<f64>,
     /// Size in points; the image is this times the scale in pixels.
     pub width: f64,
     pub height: f64,
     pub image: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub a11y: Option<ExportedA11y>,
-    /// Problems found while resolving this layout (tokens, layout).
+    /// Problems found while resolving this layout (tokens, layout), and with
+    /// text larger or smaller than designed, the text that does not fit.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub diagnostics: Vec<Diagnostic>,
 }
@@ -174,7 +190,27 @@ pub fn export(
     let first_locale = locale
         .clone()
         .or_else(|| opts.all_locales.then(|| strings.source_locale.clone()));
-    let named: Vec<&str> = locale.iter().chain(&others).map(String::as_str).collect();
+    let scale = |asked: f64| text_scale(asked).map_err(ExportError::TextScale);
+    let first_scale = opts.text_scale.map(scale).transpose()?.unwrap_or(1.0);
+    let mut other_scales: Vec<f64> = Vec::new();
+    for asked in &opts.add_text_scales {
+        let asked = scale(*asked)?;
+        // The first image of each layout has the first scale already.
+        if asked != first_scale && !other_scales.contains(&asked) {
+            other_scales.push(asked);
+        }
+    }
+    let scales_asked = opts.text_scale.is_some() || !opts.add_text_scales.is_empty();
+    let scale_labels: Vec<String> = std::iter::once(&first_scale)
+        .chain(&other_scales)
+        .filter_map(|s| scale_label(*s))
+        .collect();
+    let named: Vec<&str> = locale
+        .iter()
+        .chain(&others)
+        .chain(&scale_labels)
+        .map(String::as_str)
+        .collect();
     let labels = mode_labels(&project.modes, &named);
     let io = |path: &Path| {
         let path = path.to_path_buf();
@@ -200,10 +236,11 @@ pub fn export(
             );
         }
         for bp in layouts {
-            let resolve = |modes: &Modes, locale: Option<&str>| {
-                resolve_screen_locale(project, id, bp.as_deref(), modes, locale, &*renderer)
+            let resolve = |modes: &Modes, locale: Option<&str>, scale: f64| {
+                let bp = bp.as_deref();
+                resolve_screen_scaled(project, id, bp, modes, locale, scale, &*renderer)
             };
-            let first = resolve(&chosen, first_locale.as_deref())?;
+            let first = resolve(&chosen, first_locale.as_deref(), first_scale)?;
             // With the modes and language that go in the file name.
             let mut shown = vec![(chosen.clone(), locale.clone(), first)];
             if opts.all_modes {
@@ -215,15 +252,21 @@ pub fn export(
                     }
                     let mut modes = chosen.clone();
                     modes.insert(c.name.clone(), mode.to_owned());
-                    let other = resolve(&modes, first_locale.as_deref())?;
+                    let other = resolve(&modes, first_locale.as_deref(), first_scale)?;
                     shown.push((modes, locale.clone(), other));
                 }
             }
             for other in &others {
-                let resolved = resolve(&chosen, Some(other))?;
+                let resolved = resolve(&chosen, Some(other), first_scale)?;
                 shown.push((chosen.clone(), Some(other.clone()), resolved));
             }
-            for (modes, locale, (resolved, diagnostics)) in shown {
+            for other in &other_scales {
+                let resolved = resolve(&chosen, first_locale.as_deref(), *other)?;
+                shown.push((chosen.clone(), locale.clone(), resolved));
+            }
+            for (modes, locale, (resolved, mut diagnostics)) in shown {
+                let unfit = check_scaled_text(&resolved, &*renderer);
+                diagnostics.extend(unfit.iter().cloned());
                 let mut stem = id.clone();
                 let mut title = resolved.name.clone();
                 if let Some(bp) = &bp {
@@ -238,6 +281,11 @@ pub fn export(
                     let label = &labels[&(collection.as_str(), mode.as_str())];
                     stem.push_str(&format!(".{label}"));
                     title.push_str(&format!(", {collection} {mode}"));
+                }
+                let larger = scale_label(resolved.text_scale);
+                if let Some(label) = &larger {
+                    stem.push_str(&format!(".{label}"));
+                    title.push_str(&format!(", text at {}", percent(resolved.text_scale)));
                 }
                 let mut list = display_list(&resolved);
                 let image = format!("{stem}.png");
@@ -254,7 +302,10 @@ pub fn export(
                     std::fs::write(&path, png).map_err(io(&path))?;
                     let notes = format!("{stem}.a11y.md");
                     let path = opts.dir.join(&notes);
-                    let md = a11y_notes(&title, &image, &a11y_image, &order, &issues);
+                    let mut md = a11y_notes(&title, &image, &a11y_image, &order, &issues);
+                    if larger.is_some() {
+                        md.push_str(&text_fit_notes(resolved.text_scale, &unfit));
+                    }
                     std::fs::write(&path, md).map_err(io(&path))?;
                     Some(ExportedA11y {
                         image: a11y_image,
@@ -275,6 +326,7 @@ pub fn export(
                         Modes::new()
                     },
                     locale: resolved.locale.clone(),
+                    text_scale: scales_asked.then_some(resolved.text_scale),
                     width: resolved.width,
                     height: resolved.height,
                     image,
@@ -295,15 +347,23 @@ pub fn export(
     Ok(report)
 }
 
+/// `200%` for 2.
+fn percent(scale: f64) -> String {
+    format!("{}%", (scale * 100.0).round())
+}
+
+/// What text at this scale is called in file names, such as `text-200`. `None`
+/// for the size it is designed at.
+pub fn scale_label(scale: f64) -> Option<String> {
+    (scale != 1.0).then(|| format!("text-{}", (scale * 100.0).round()))
+}
+
 /// What each mode, by collection, is called in file names: the mode's name, or
 /// `<collection>-<mode>` when that alone could be mistaken for a mode of
-/// another collection, for a language or for the accessibility copy. No two are the same, even
-/// where file names ignore case, and none holds a `.` or a character a file
-/// name can't have.
-fn mode_labels<'a>(
-    system: &'a ModeSystem,
-    locales: &[&str],
-) -> HashMap<(&'a str, &'a str), String> {
+/// another collection or for one of the names in `others` (languages and text
+/// scales), or for the accessibility copy. No two are the same, even where file
+/// names ignore case, and none holds a `.` or a character a file name can't have.
+fn mode_labels<'a>(system: &'a ModeSystem, others: &[&str]) -> HashMap<(&'a str, &'a str), String> {
     let safe =
         |name: &str| name.replace(|c: char| c.is_control() || r#"./\:*?"<>|"#.contains(c), "-");
     let all: Vec<(&str, &str)> = system
@@ -312,7 +372,7 @@ fn mode_labels<'a>(
         .map(|(c, mode)| (c.name.as_str(), mode))
         .collect();
     let mut uses: HashMap<String, usize> = HashMap::from([("a11y".into(), 1)]);
-    uses.extend(locales.iter().map(|l| (l.to_lowercase(), 1)));
+    uses.extend(others.iter().map(|l| (l.to_lowercase(), 1)));
     for (_, mode) in &all {
         *uses.entry(safe(mode).to_lowercase()).or_default() += 1;
     }
@@ -400,6 +460,18 @@ pub fn a11y_notes(
         for d in issues {
             md.push_str(&format!("- {}\n", cell(&d.to_string())));
         }
+    }
+    md
+}
+
+/// The section of the notes on text at another size: what no longer fits.
+fn text_fit_notes(scale: f64, unfit: &[Diagnostic]) -> String {
+    let mut md = format!("\n## Text that does not fit at {}\n\n", percent(scale));
+    if unfit.is_empty() {
+        md.push_str("All text fits.\n");
+    }
+    for d in unfit {
+        md.push_str(&format!("- {}\n", d.to_string().replace('\n', " ")));
     }
     md
 }

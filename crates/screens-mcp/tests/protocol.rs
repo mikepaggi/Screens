@@ -1507,3 +1507,49 @@ fn agents_find_and_fill_slots() {
     );
     assert_eq!(r["isError"], true, "{r}");
 }
+
+#[test]
+fn text_is_shown_larger_in_renders_and_exports() {
+    let (_tmp, dir) = starter();
+    let mut s = Server::open(&dir).unwrap();
+    let before = std::fs::read(dir.join("screens/settings.json")).unwrap();
+    let plain = call(&mut s, "screens_render", json!({ "screen": "settings" }));
+    assert_eq!(plain["content"].as_array().unwrap().len(), 1);
+    // Rows have a fixed height, too low for this size in any font.
+    let args = json!({ "screen": "settings", "textScale": 4 });
+    let large = call(&mut s, "screens_render", args);
+    assert_eq!(large["isError"], false, "{large}");
+    assert_ne!(large["content"][0]["data"], plain["content"][0]["data"]);
+    let said = large["content"][1]["text"].as_str().unwrap();
+    assert!(said.contains("text-clipped"), "{said}");
+
+    let args =
+        json!({ "screens": ["settings"], "breakpoints": false, "scale": 1, "addTextScales": [2] });
+    let r = call(&mut s, "screens_export", args);
+    assert_eq!(r["isError"], false, "{r}");
+    let images = r["structuredContent"]["images"].as_array().unwrap();
+    let names: Vec<_> = images.iter().map(|i| &i["image"]).collect();
+    assert_eq!(names, ["settings.png", "settings.text-200.png"]);
+    assert_eq!(images[1]["textScale"], 2.0);
+    let r = call(
+        &mut s,
+        "screens_export",
+        json!({ "screens": ["settings"], "breakpoints": false, "scale": 1, "textScale": 1.5 }),
+    );
+    let image = &r["structuredContent"]["images"][0]["image"];
+    assert_eq!(image, "settings.text-150.png");
+
+    for bad in [
+        json!({ "textScale": 9 }),
+        json!({ "textScale": "2" }),
+        json!({ "addTextScales": 2 }),
+        json!({ "addTextScales": ["2"] }),
+    ] {
+        let r = call(&mut s, "screens_export", bad);
+        assert_eq!(r["isError"], true, "{r}");
+    }
+    let bad = json!({ "screen": "settings", "textScale": 0 });
+    assert_eq!(call(&mut s, "screens_render", bad)["isError"], true);
+    let after = std::fs::read(dir.join("screens/settings.json")).unwrap();
+    assert_eq!(before, after);
+}
