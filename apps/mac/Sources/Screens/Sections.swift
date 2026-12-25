@@ -193,7 +193,7 @@ extension DocumentModel {
 
     /// Picks a section or note, in place of a layer or component.
     func pick(_ row: SectionRow) {
-        componentID = nil
+        libraryItem = nil
         selection = nil
         sectionRow = row
     }

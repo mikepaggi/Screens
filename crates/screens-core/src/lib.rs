@@ -8,6 +8,7 @@ pub mod all_screens;
 pub mod breakpoints;
 pub mod color;
 pub mod colorspace;
+pub mod design_system;
 pub mod diagnostic;
 pub mod diff;
 pub mod display;

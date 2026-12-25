@@ -7,7 +7,7 @@ extension UITests {
 
     /// Puts the keyboard on the sidebar's tabs or its list. `MainWindowTests`
     /// checks that Tab gets there.
-    private func focusSidebar<V: NSView>(_ type: V.Type) {
+    func focusSidebar<V: NSView>(_ type: V.Type) {
         func find(_ view: NSView) -> V? {
             if let found = view as? V, found is NSOutlineView || found.accessibilityLabel() == "Sidebar" { return found }
             for child in view.subviews { if let found = find(child) { return found } }
@@ -20,19 +20,22 @@ extension UITests {
     }
 
     /// Chooses the sidebar tab beside the one shown.
-    private func switchTab(_ key: Key) async {
+    func switchTab(_ key: Key) async {
         focusSidebar(NSSegmentedControl.self)
         await press(key)
         await press(.space)
         await pause(300)
     }
 
-    /// The way a person does: the Library tab, then the first component.
+    /// The way a person does: the Library tab, past the design system, then
+    /// the first component.
     private func pickButton() async -> Bool {
         await switchTab(.right)
         await wait("the library") { window?.all.contains { $0.line == "Heading Components" } == true }
         check("the Library tab alone keeps the screen", model.componentID, is: nil)
         focusSidebar(NSOutlineView.self)
+        await press(.down)
+        await wait("the design system") { model.libraryItem == .designSystem }
         await press(.down)
         return await wait("the component") { view?.all.contains { $0.role == "Image" && $0.name.hasPrefix("Picture of") } == true }
     }
@@ -42,7 +45,7 @@ extension UITests {
         await open(work.appendingPathComponent("component/mine"))
         await wait("the project") { model.reply?.screen.id == "home" }
         var opened = false
-        await checkSaid("the component and where it is used", ["Showing Button component, used in 4 screens, 1 component, 1 template"]) {
+        await checkSaid("the component and where it is used", ["Showing \(starterSystem)", "Showing Button component, used in 4 screens, 1 component, 1 template"]) {
             opened = await pickButton()
         }
         save(window?.outline() ?? "", as: "component-window.txt")
@@ -53,7 +56,7 @@ extension UITests {
             "Group Button component", "Heading Button, used in 4 screens, 1 component, 1 template", "Button Back to Home",
             "Outline Uses of Button", "StaticText Button itself, components/button.json",
             "Heading Home", "StaticText sign-in, in Home", "StaticText create-account, in Home",
-            "Heading Offers", "StaticText Offer, in Offers, Inside Card", "StaticText Wide, in Offers, Hidden at base design",
+            "Heading Offers", "StaticText Offer, in Offers, Inside Card", "StaticText sign-in, in Offers", "StaticText Wide, in Offers, Hidden at base design",
             "Heading Settings", "StaticText sign-out, in Settings",
             "Heading What's new", "StaticText open-library, in What's new",
             "Heading Card component", "StaticText Action, in Card component, Hidden at kind: plain",

@@ -60,6 +60,7 @@ Outside the crates:
 | `all_screens` | Where every screen, section and note sits on a canvas that shows them all, in rows, from the screen order and the sections. |
 | `tokens` | W3C DTCG tokens: groups, `$type` inheritance, `{alias}` references, and scopes (which fields a token is meant for, from Screens' `$extensions` key). |
 | `modes` | Token collections and modes, read from a DTCG resolver file: merges the token layers of one combination of modes, and checks them. |
+| `design_system` | What the design system is made of (its name and token files), and one token's value in each mode, the layers that use it and the tokens that refer to it. |
 | `strings` | Strings layers refer to, read from one ARB file per language: references, placeholders, the `en-XA` and `ar-XB` test languages, which languages are right to left, checks between languages, canonical form. |
 | `import` | Imports DTCG files (Figma variables, Tokens Studio, Style Dictionary) and CSS custom properties. |
 | `breakpoints` | Reads breakpoints from the design system's tokens and cascades a screen's per-breakpoint overrides and layer order onto its base design. |
@@ -222,6 +223,7 @@ Rust library as a static library through a system-library target
 | `Explorations.swift` | Explore a Copy, which screen is the final one, and the sheet that promotes an exploration to production |
 | `Sections.swift` | Sections and their notes: rows in the sidebar, moving screens in, out and around, the Screen menu, and the sheet that names a section or writes a note |
 | `ComponentView.swift` | What the canvas shows for a component picked in the library: a list of the places that use it, and a picture of the one picked |
+| `DesignSystemView.swift` | What the canvas shows for the design system or a token picked in the library, their inspector sections, and the header it shares with `ComponentView` |
 | `TextSize.swift` | The text size from Settings, as fonts (`Font.ui`), lengths and control sizes, and versions of buttons, pop-up menus, form rows, list sections and empty states that follow it |
 | `Inspector.swift` | Properties and checks for the selection |
 | `FontPickers.swift` | A text layer's font family, weight and italic in the inspector |

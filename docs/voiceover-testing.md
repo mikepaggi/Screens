@@ -270,6 +270,8 @@ A project that has its own history was moved into a repository called "code".
 | 3 | Down Arrow through the list | Each use with its screen, among them "Offer, in Offers, Inside Card" and "Wide, in Offers, Hidden at base design" |
 | 4 | Up Arrow to "sign-in, in Home", then Return | "Selected", with the name of the button |
 | 5 | Click "Button" in the library again, then press Escape | "Showing Home" |
+| 6 | Click "Starter" at the top of the library | "Showing Starter design system", with how many tokens and components it has |
+| 7 | Click "primary" under "color.text", then Tab until you hear "Values and uses of color.text.primary" and Down Arrow through the list | "Light" and "Dark", each with its color, then each use with its screen, such as "title, in Home, Color" |
 
 ### Slow files and git
 

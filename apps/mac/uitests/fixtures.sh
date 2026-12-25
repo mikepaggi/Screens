@@ -160,6 +160,7 @@ JSON
  "children": [{"id": "stack", "type": "frame", "x": 16, "y": 16, "width": 358,
   "layout": {"direction": "column", "gap": "{space.md}"}, "children": [
    {"id": "offer", "type": "instance", "name": "Offer", "component": "card", "width": "fill"},
+   {"id": "sign-in", "type": "instance", "component": "button"},
    {"id": "wide", "type": "instance", "name": "Wide", "component": "button", "visible": false}]}],
  "breakpoints": {"md": {"overrides": {"wide": {"visible": true}}}}}
 JSON

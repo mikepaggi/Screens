@@ -66,7 +66,10 @@ final class UITests {
         if ["", "sections"].contains(only) { await sections() }
         if ["", "conflicts"].contains(only) { await conflictSheet() }
         if ["", "pulls"].contains(only) { await pullRequestsSheet() }
-        if ["", "component"].contains(only) { await componentView() }
+        if ["", "component"].contains(only) {
+            await componentView()
+            await designSystem()
+        }
         if ["", "slots"].contains(only) { await slots() }
         if ["", "images"].contains(only) { await images() }
         if ["", "repository"].contains(only) {

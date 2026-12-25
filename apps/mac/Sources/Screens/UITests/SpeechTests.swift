@@ -280,7 +280,7 @@ extension UITests {
         for row in ["sign-in, in Home", "Offer, in Offers, Inside Card", "Wide, in Offers, Hidden at base design"] {
             check("VoiceOver says the use \(row)", rows.contains { $0.contains(row) }, rows.joined(separator: "\n"))
         }
-        await checkSpoken("the screen it goes back to", ["Showing Home"]) { model.closeComponent() }
+        await checkSpoken("the screen it goes back to", ["Showing Home"]) { model.closeLibraryItem() }
     }
 
     private func historySpeech() async {

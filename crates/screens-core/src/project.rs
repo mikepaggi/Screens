@@ -393,7 +393,9 @@ fn load_tokens(
             diags.push(Diagnostic::error("token-file", e.to_string()).in_file(rel(root, file)));
         }
     }
-    Ok((Arc::new(tokens), ModeSystem::default()))
+    let mut system = ModeSystem::default();
+    system.sources = files.iter().map(|f| rel(root, f)).collect();
+    Ok((Arc::new(tokens), system))
 }
 
 fn list_files(dir: &Path, suffix: &str) -> Result<Vec<PathBuf>, std::io::Error> {

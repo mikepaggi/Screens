@@ -669,6 +669,30 @@ mod tests {
     }
 
     #[test]
+    fn a_token_comes_with_its_modes_and_uses() {
+        use serde_json::json;
+        let dir = starter_copy();
+        let h = open(dir.path());
+        let project = call(h, json!({ "cmd": "project" }));
+        assert_eq!(project["designSystem"]["name"], "Starter", "{project}");
+        let r = call(
+            h,
+            json!({ "cmd": "token", "token": "color.text.primary", "modes": { "color-mode": "dark" } }),
+        );
+        assert_eq!(r["token"]["file"], "tokens/color-mode/dark.tokens.json");
+        let modes = &r["collections"][0];
+        assert_eq!(modes["name"], "color-mode", "{r}");
+        let values = modes["values"].as_array().unwrap();
+        assert_eq!(values.len(), 2);
+        assert_ne!(values[0]["token"]["value"], values[1]["token"]["value"]);
+        assert_eq!(values[1]["token"]["value"], r["token"]["value"]);
+        assert!(!r["uses"].as_array().unwrap().is_empty(), "{r}");
+        let missing = call(h, json!({ "cmd": "token", "token": "color.nope" }));
+        assert_eq!(missing["ok"], false, "{missing}");
+        unsafe { screens_close(h) };
+    }
+
+    #[test]
     fn tokens_for_a_field_follow_their_scopes() {
         let dir = starter_copy();
         let h = open(dir.path());

@@ -118,7 +118,7 @@ struct AllScreensReply: Decodable {
 /// it. Anything done to its layers goes back to that screen alone.
 extension DocumentModel {
     /// Every screen is what shows, not a component over them.
-    var showsAllScreensOnly: Bool { showAllScreens && selectedComponent == nil }
+    var showsAllScreensOnly: Bool { showAllScreens && !showsLibraryItem }
 
     func loadAllScreens() {
         guard showAllScreens else { return }
@@ -197,7 +197,7 @@ extension DocumentModel {
     /// that was open stays picked.
     func backToAllScreens() {
         sectionRow = nil
-        componentID = nil
+        libraryItem = nil
         selection = nil
         showAllScreens = true
     }

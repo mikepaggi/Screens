@@ -283,6 +283,7 @@ struct ProjectInfo: Decodable {
     /// Named groups of screens, in the order they are shown.
     let sections: [SectionInfo]
     let components: [ComponentInfo]
+    let designSystem: DesignSystemInfo
     /// The project's own canvas colors, when it sets them in `screens.json`.
     let canvas: Canvas
     /// The `strictTokens` rule: raw colors and sizes are refused.

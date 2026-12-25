@@ -30,9 +30,10 @@ commands are in
 
 | Command | Writes | Purpose |
 | --- | --- | --- |
-| `project` | | Name, breakpoints, token collections, screens, `explorations`, [`sections`](#sections), components, canvas background |
+| `project` | | Name, breakpoints, `designSystem` (its `name`, if the resolver file gives one, its `files` and how many `tokens` it has), token collections, screens, `explorations`, [`sections`](#sections), components, canvas background |
 | `screen` | | Everything the canvas needs for one screen: resolved tree, document, overrides, reading order, diagnostics, `textProblems`, the text that doesn't fit in the language and modes shown, and its [area](#areas) |
 | `document`, `component`, `tokens`, `breakpoints` | | Stored documents and token values. Each token row lists the `fields` it is meant for and its `scopes`, if its file gives any; `tokens` with `field` returns only the tokens meant for that field |
+| `token` | | Everything about one `token`, in `modes`. `token` is its row as in `tokens`, with its `description`, the `file` that sets it, the token it refers to (`alias`), and its value in words (`text`) or why it has none (`problem`). `collections` has the same for each mode of the collections that change it, also through an alias, with `token` null where a mode leaves it out. `uses` lists the screens, components and templates whose file names it, each with its `layers`: the layer's `id` (left out for the screen's own background), its `field`, and `at`, the breakpoints or `prop=value`s that set it when the base design doesn't. `tokens` are those that refer to it, and `breakpoint` the one it is the width of |
 | `component_usages` | | Every place that uses a `component`, as `uses`. The same reply as [`screens usages --json`](cli.md#usages-component), which describes it |
 | `component_preview` | | A picture of a `component` with its default props and once for each variant or, with a use's `in`, `id`, `layer` and `through`, of that screen, component or template in the first layout that shows the use. Replies with `png` (base64), `width`, `height`, the `layout` shown, and `marks`: the `rect` of the use, or of each variant with its `label` |
 | `snap` | | The step of a size `field`'s scale nearest to `value` points, or with `step` `next` or `previous` the one after or before it: `snap` with its `token`, `reference` and `value`, or null past the end. The scale is the tokens scoped to the field, or every size token when none is; `none: true` adds zero without a token (leave the field out). With `reach`, for projects that allow raw sizes, only a step nearer than that many points counts (and at most a quarter of the way to the next); otherwise `snap` is `value` as a whole number with no `token`. `tokens` is false when the design system has no size for the field |
@@ -111,14 +112,14 @@ Screen commands take an optional `breakpoint`. Edits at a breakpoint are stored
 as overrides that apply from that breakpoint up.
 
 Commands that show a screen or tokens (`screen`, `preview`, `a11y`, `hit`,
-`board`, `tokens`, `path`, `component_preview`, `render`, `export_png`, `export_svg`, `git_compare`, `git_render`) take
+`board`, `tokens`, `token`, `path`, `component_preview`, `render`, `export_png`, `export_svg`, `git_compare`, `git_render`) take
 optional `modes`, such as `{"color-mode": "dark"}`, to preview in place of the
 screen's own. The Mac app passes the same to `screens_render_metal`. Nothing
 about a preview is stored; `set_mode` is the edit. `publish_state` ignores
 `modes`: what the designer views is not shared with agents. `export` takes
 `modes` for its images, and `allModes` to add every other mode.
 
-The same commands, except `tokens`, `git_compare` and `git_render`, take an
+The same commands, except `tokens`, `token`, `git_compare` and `git_render`, take an
 optional `locale`, such as `de`, to show another language. `project` lists the
 project's as `locales`, and the design's own as `sourceLocale`. `export` also takes `allLocales`.
 `screens_render_metal` takes it too.

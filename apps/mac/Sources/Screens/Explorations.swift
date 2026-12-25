@@ -34,7 +34,7 @@ extension DocumentModel {
             let made = try core.call(["cmd": "new_screen", "area": "exploration", "from": id])
             refreshProject()
             guard let new = made["id"] as? String, let screen = project?.screen(new) else { return }
-            componentID = nil
+            libraryItem = nil
             screenID = new
             announce("Created \(screen.name), \(explorationTitle(screen).lowercasedFirst)")
         } catch {
@@ -45,7 +45,7 @@ extension DocumentModel {
     /// Opens an exploration and the sheet to promote it with.
     func startPromoting(_ id: String) {
         guard project?.screen(id)?.isExploration == true else { return }
-        componentID = nil
+        libraryItem = nil
         if screenID != id { screenID = id }
         promoting = id
     }
