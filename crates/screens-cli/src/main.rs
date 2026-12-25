@@ -24,6 +24,7 @@ use std::process::ExitCode;
 
 mod bench;
 mod init;
+mod mcp_setup;
 mod usages;
 
 #[derive(Parser)]
@@ -380,10 +381,12 @@ enum Command {
         #[arg(long)]
         check: bool,
     },
-    /// Serve the project to AI agents over MCP (stdio). Add it to Claude Code with
-    /// `claude mcp add screens -- screens mcp -C /path/to/project`, or to Codex with
-    /// `codex mcp add screens -- screens mcp -C /path/to/project`.
-    Mcp,
+    /// Serve the project to AI agents over MCP (stdio). `screens mcp setup` prints
+    /// how to connect Claude Code, Codex and others to it.
+    Mcp {
+        #[command(subcommand)]
+        command: Option<McpCommand>,
+    },
 }
 
 /// Where a layer goes.
@@ -633,6 +636,12 @@ enum StringsCommand {
         #[arg(long)]
         force: bool,
     },
+}
+
+#[derive(Subcommand)]
+enum McpCommand {
+    /// Print how to connect an agent to the project. Changes nothing.
+    Setup(mcp_setup::Setup),
 }
 
 #[derive(Subcommand)]
@@ -1198,7 +1207,10 @@ fn report(cli: &Cli, diags: &[Diagnostic]) -> ExitCode {
 fn run(cli: &Cli) -> Result<ExitCode> {
     match &cli.command {
         Command::Init(options) => init::run(options, cli.json),
-        Command::Mcp => {
+        Command::Mcp {
+            command: Some(McpCommand::Setup(options)),
+        } => mcp_setup::run(options, &cli.project, cli.json),
+        Command::Mcp { command: None } => {
             screens_mcp::run_stdio(&cli.project).map_err(anyhow::Error::msg)?;
             Ok(ExitCode::SUCCESS)
         }

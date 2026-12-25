@@ -1415,3 +1415,162 @@ fn text_is_shown_larger_in_exports_and_renders() {
     );
     assert!(!run(&[&render[..], &["0"]].concat()).0);
 }
+
+/// Every file and folder in `dir`, with what the files hold.
+fn contents(dir: &std::path::Path) -> std::collections::BTreeMap<std::path::PathBuf, Vec<u8>> {
+    let mut found = std::collections::BTreeMap::new();
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            found.extend(contents(&path));
+            found.insert(path, Vec::new());
+        } else {
+            let bytes = std::fs::read(&path).unwrap();
+            found.insert(path, bytes);
+        }
+    }
+    found
+}
+
+#[test]
+fn mcp_setup_prints_each_agents_setup_and_writes_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let top = dir.path().to_path_buf();
+    let home = top.join("home");
+    std::fs::create_dir(&home).unwrap();
+    let repo = top.join("repo");
+    // Windows allows no double quote in a name.
+    let name = if cfg!(windows) {
+        "Ana's App.screens"
+    } else {
+        "Ana's \"best\" App.screens"
+    };
+    let project = repo.join("design").join(name);
+    std::fs::create_dir_all(&project).unwrap();
+    let git = Command::new("git").arg("init").arg(&repo).output().unwrap();
+    assert!(git.status.success());
+    std::fs::write(project.join("screens.json"), "{}").unwrap();
+
+    let run = |args: &[&str]| {
+        let out = screens()
+            .env("HOME", &home)
+            .env("USERPROFILE", &home)
+            .current_dir(repo.join("design"))
+            .args(["mcp", "setup", "-C", name])
+            .args(args)
+            .output()
+            .unwrap();
+        let text = |bytes| String::from_utf8(bytes).unwrap();
+        (out.status.code(), text(out.stdout), text(out.stderr))
+    };
+    let before = contents(&top);
+
+    let (_, listed, _) = run(&["--json"]);
+    let listed: serde_json::Value = serde_json::from_str(&listed).unwrap();
+    let agents = listed["agents"].as_array().unwrap();
+    assert_eq!(agents.len(), 7);
+    let (_, plain, _) = run(&[]);
+    for agent in agents {
+        let id = agent["id"].as_str().unwrap();
+        assert!(plain.contains(&format!("{id}: ")), "{plain}");
+        for team in [false, true] {
+            let mut args = vec![id];
+            args.extend(team.then_some("--team"));
+            let (code, text, error) = run(&args);
+            if team && agent["team"] == false {
+                assert_eq!(code, Some(2));
+                assert!(error.contains("no setup to commit"), "{error}");
+                continue;
+            }
+            assert_eq!(code, Some(0), "{error}");
+            assert!(text.contains("docs/mcp.md#"), "{text}");
+            for skips_approval in ["trust\"", "--trust", "approval_mode", "allow"] {
+                assert!(!text.contains(skips_approval), "{text}");
+            }
+
+            args.push("--json");
+            let setup: serde_json::Value = serde_json::from_str(&run(&args).1).unwrap();
+            let steps = setup["steps"].as_array().unwrap();
+            assert!(!steps.is_empty());
+            for step in steps {
+                let path = if step["kind"] == "command" {
+                    let command = step["command"].as_str().unwrap();
+                    assert!(text.contains(command), "{text}");
+                    let argv = step["argv"].as_array().unwrap();
+                    #[cfg(unix)]
+                    assert_eq!(&shell_reads(command), argv);
+                    argv.last().unwrap()
+                } else {
+                    let config = serde_json::to_string_pretty(&step["config"]).unwrap();
+                    assert!(text.contains(&config), "{text}");
+                    let file = step["file"].as_str().unwrap();
+                    assert!(text.contains(file), "{text}");
+                    let args = step["config"]["mcpServers"]["screens"]["args"].as_array();
+                    args.unwrap().last().unwrap()
+                };
+                let path = path.as_str().unwrap();
+                if team {
+                    assert_eq!(path, format!("design/{name}"));
+                } else {
+                    let path = std::path::Path::new(path);
+                    assert!(path.is_absolute());
+                    assert_eq!(
+                        path.canonicalize().unwrap(),
+                        project.canonicalize().unwrap()
+                    );
+                }
+            }
+        }
+    }
+
+    let (code, _, error) = run(&["emacs"]);
+    assert_eq!(code, Some(2));
+    assert!(error.contains("claude-code, codex, grok"), "{error}");
+    assert_eq!(contents(&top), before);
+}
+
+/// The arguments a real shell makes of a command line.
+#[cfg(unix)]
+fn shell_reads(command: &str) -> Vec<serde_json::Value> {
+    let script = format!("printf '%s\\n' {command}");
+    let out = Command::new("sh").args(["-c", &script]).output().unwrap();
+    let text = String::from_utf8(out.stdout).unwrap();
+    text.lines().map(Into::into).collect()
+}
+
+#[test]
+fn mcp_setup_finds_the_project_that_belongs_with_a_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let setup = |folder: &std::path::Path, team: bool| {
+        let mut command = screens();
+        command.args(["mcp", "setup", "vscode", "--json", "-C"]);
+        command.arg(folder).args(team.then_some("--team"));
+        let out = command.output().unwrap();
+        let reply: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        (out.status.code(), reply)
+    };
+    let app = dir.path().join("app");
+    std::fs::create_dir(&app).unwrap();
+    let (code, reply) = setup(&app, false);
+    assert_eq!(code, Some(0));
+    assert_eq!(reply["project"], app.to_str().unwrap());
+    assert!(reply.to_string().contains("no Screens project"), "{reply}");
+    let (code, reply) = setup(&app, true);
+    assert_eq!(code, Some(2));
+    assert!(reply.to_string().contains("git repository"), "{reply}");
+
+    let project = |name: &str| {
+        let folder = app.join(name);
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::write(folder.join("screens.json"), "{}").unwrap();
+        folder
+    };
+    let one = project("one.screens");
+    let (_, reply) = setup(&app, false);
+    assert_eq!(reply["project"], one.to_str().unwrap());
+    project("two.screens");
+    let (code, reply) = setup(&app, false);
+    assert_eq!(code, Some(2));
+    assert!(reply.to_string().contains("two.screens"), "{reply}");
+    assert_eq!(setup(&app.join("nowhere"), false).0, Some(2));
+}
