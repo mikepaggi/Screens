@@ -80,6 +80,7 @@ final class UITests {
         if ["", "setup"].contains(only) { 
             await projectSetup()
             await addPlatform()
+            await connectAgent()
         }
         if ["", "slow"].contains(only) {
             await slowGit()

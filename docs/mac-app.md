@@ -243,6 +243,12 @@ follows Reduce Transparency, Increase Contrast and Reduce Motion.
 - VoiceOver reads the canvas layers in the screen's reading order with their
   roles and names, then how deep each is and the frame it is in. Increase
   Contrast thickens the selection outline and the lines that show nesting.
+- Connecting an agent: File > Connect an Agent shows how to connect one, such as
+  Claude Code, Codex or VS Code, to the open project: the command to run, or the
+  JSON and the file it goes in, with the project's own path, and a link to what to
+  expect. Copy Command or Copy JSON puts it on the clipboard. Where an agent has
+  one, Setup for a team to commit shows that instead. It changes nothing itself.
+  It is the same text as [`screens mcp setup`](cli.md#mcp).
 - Edits from agents, the CLI or git show up within half a second. The layers
   they changed, added or removed are outlined for a few seconds, and a note
   lists the screens that changed, with Undo for all of it. Ignore or dismiss

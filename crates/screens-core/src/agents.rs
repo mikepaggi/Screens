@@ -97,6 +97,18 @@ pub enum Step {
     },
 }
 
+impl Step {
+    /// What to paste: the command line, or the JSON as it would look in the file.
+    pub fn text(&self) -> String {
+        match self {
+            Step::Command { command, .. } => command.clone(),
+            Step::File { config, .. } => {
+                serde_json::to_string_pretty(config).expect("serializable")
+            }
+        }
+    }
+}
+
 /// Whose quoting rules a command line follows.
 #[derive(Clone, Copy)]
 enum Shell {

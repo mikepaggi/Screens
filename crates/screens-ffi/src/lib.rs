@@ -85,8 +85,8 @@ pub unsafe extern "C" fn screens_call(
 
 /// Runs one JSON command that can take long on the project folder at `path`,
 /// and returns the JSON reply: one that uses the network (`git_push`,
-/// `git_fetch` or a `pr_` one), another `git_` one that waits for the disk, or a
-/// `setup_` one, for which `path` is the folder to look for an app in.
+/// `git_fetch` or a `pr_` one), another `git_` one that waits for the disk,
+/// `agents` or `agent_setup`, or a `setup_` one, for which `path` is the folder to look for an app in.
 /// It takes no handle, so it may run on any thread while a handle is in use.
 ///
 /// # Safety
@@ -275,6 +275,46 @@ mod tests {
         let h = unsafe { screens_open(path.as_ptr(), std::ptr::null_mut()) };
         assert!(!h.is_null());
         h
+    }
+
+    #[test]
+    fn an_agents_setup_is_shown_and_nothing_is_written() {
+        use serde_json::json;
+        let dir = starter_copy();
+        let root = dir.path();
+        let files = || {
+            let found = std::fs::read_dir(root).unwrap();
+            let mut names: Vec<_> = found.map(|f| f.unwrap().file_name()).collect();
+            names.sort();
+            names
+        };
+        let before = files();
+        let call = |request| commands::remote_command(root, &request);
+        let agents = call(json!({ "cmd": "agents" }));
+        assert_eq!(agents["ok"], true);
+        for agent in agents["agents"].as_array().unwrap() {
+            let setup = call(json!({ "cmd": "agent_setup", "agent": agent["id"] }));
+            assert_eq!(setup["name"], agent["name"]);
+            for step in setup["steps"].as_array().unwrap() {
+                let text = step["text"].as_str().unwrap();
+                if step["kind"] == "command" {
+                    assert_eq!(step["command"], text);
+                } else {
+                    let config: serde_json::Value = serde_json::from_str(text).unwrap();
+                    assert_eq!(step["config"], config);
+                    assert!(text.contains('\n'));
+                }
+            }
+        }
+        let refused = call(json!({ "cmd": "agent_setup", "agent": "codex", "team": true }));
+        assert_eq!(refused["ok"], false);
+        assert!(
+            refused["error"]
+                .as_str()
+                .unwrap()
+                .contains("no setup to commit")
+        );
+        assert_eq!(files(), before);
     }
 
     #[test]

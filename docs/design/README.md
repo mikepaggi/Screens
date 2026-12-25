@@ -8,6 +8,7 @@ Screenshots kept next to the code as visual references for the Mac app.
 - `screens-adaptive-layouts.png`: Show All with a row of chips that wraps at phone width, and is one line in another order from md up, with the inspector's Wrap switch and "Changed here: layer order, layout".
 - `screens-token-modes.png`: the home screen previewed in dark mode from the bar over the canvas, with a card that the inspector's Modes section sets to light, so it keeps light colors.
 - `screens-large-text.png`: the smallest window at the largest text size, with panel text twice its default size, values below their labels in the inspector, the breakpoints in one menu, and the design at its own size.
+- `screens-connect-agent.png`: the Connect an Agent sheet with VS Code's setup for a team: the file it goes in, the JSON with the project's path in the repository, and the Copy JSON button.
 - `screens-v0-home-preview.png`: the starter project's home screen as rendered by the v0 CLI renderer.
 
 ## App icon

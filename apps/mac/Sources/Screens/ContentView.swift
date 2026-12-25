@@ -172,6 +172,7 @@ struct ContentView: View {
         .sheet(isPresented: $model.showingPulls) { PullRequestsSheet(model: model) }
         .sheet(item: $model.addingPlatform) { AddPlatformSheet(adding: $0) }
         .sheet(item: $model.attachingLibrary) { AttachLibrarySheet(attaching: $0) }
+        .sheet(isPresented: $model.connectingAgent) { ConnectAgentSheet(model: model) }
         .sheet(isPresented: $model.creatingScreen) { NewScreenSheet(model: model) }
         .sheet(item: $model.sectionSheet) { target in SectionSheet(model: model, target: target) }
         .sheet(item: Binding(get: { model.promoting.map(RenameTarget.init) }, set: { model.promoting = $0?.id })) { target in

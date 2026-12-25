@@ -233,6 +233,11 @@ command shows its path for you to copy.
 | 9 | Press Space and choose Android | "1 change" |
 | 10 | Tab to "Raise the smallest touch target from 44 to 48 points" and press Space | "0 changes" |
 | 11 | Space again, then Return | "Added Android" |
+| 12 | VO-M, then File > Connect an Agent… | "Connect an Agent", then "Agent", the menu you are now in |
+| 13 | VO-Right Arrow through the sheet | "Run this command in the folder where you use Claude Code", then the command |
+| 14 | Tab to "Copy Command" and press Space | "Copied the command" |
+| 15 | Go back to "Agent", press Space and choose VS Code. Tab to "Setup for a team to commit" and press Space, then VO-Right Arrow on | "Add this to", the file, "and commit it", then the JSON |
+| 16 | Escape | Something in the main window, so that you know the sheet closed |
 
 ### Local history
 
