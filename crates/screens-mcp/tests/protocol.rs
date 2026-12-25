@@ -1515,7 +1515,8 @@ fn text_is_shown_larger_in_renders_and_exports() {
     let before = std::fs::read(dir.join("screens/settings.json")).unwrap();
     let plain = call(&mut s, "screens_render", json!({ "screen": "settings" }));
     assert_eq!(plain["content"].as_array().unwrap().len(), 1);
-    let args = json!({ "screen": "settings", "textScale": 2 });
+    // Rows have a fixed height, too low for this size in any font.
+    let args = json!({ "screen": "settings", "textScale": 4 });
     let large = call(&mut s, "screens_render", args);
     assert_eq!(large["isError"], false, "{large}");
     assert_ne!(large["content"][0]["data"], plain["content"][0]["data"]);

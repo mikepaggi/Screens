@@ -346,10 +346,10 @@ fn text_that_no_longer_fits_is_reported() {
         "{large}"
     );
 
-    // On one 80 wide it only fits as designed.
+    // On one 60 wide it only fits as designed.
     let home = p.root.join("screens/home.json");
     let text = std::fs::read_to_string(&home).unwrap();
-    std::fs::write(&home, text.replace("\"width\":200", "\"width\":80")).unwrap();
+    std::fs::write(&home, text.replace("\"width\":200", "\"width\":60")).unwrap();
     let p = Project::open(&p.root).unwrap();
     let report = run(
         &p,

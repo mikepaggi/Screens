@@ -1376,7 +1376,7 @@ fn text_is_shown_larger_in_exports_and_renders() {
             .map(|d| d["code"].as_str().unwrap().to_owned())
             .collect()
     };
-    let (ok, report) = export(&["--add-text-scale", "2", "--add-text-scale", "1.5"]);
+    let (ok, report) = export(&["--add-text-scale", "4", "--add-text-scale", "1.5"]);
     assert!(ok, "{report}");
     let images = report["images"].as_array().unwrap();
     let names: Vec<_> = images.iter().map(|i| &i["image"]).collect();
@@ -1384,31 +1384,31 @@ fn text_is_shown_larger_in_exports_and_renders() {
         names,
         [
             "settings.png",
-            "settings.text-200.png",
+            "settings.text-400.png",
             "settings.text-150.png"
         ]
     );
-    assert_eq!(images[1]["textScale"], 2.0);
+    assert_eq!(images[1]["textScale"], 4.0);
     assert!(codes(&images[0]).is_empty());
-    // "Appearance" is in a row of a fixed height, next to its value.
+    // Rows have a fixed height, too low for this size in any font.
     assert!(codes(&images[1]).contains(&"text-clipped".to_owned()));
 
-    let (ok, report) = export(&["--text-scale", "2", "-m", "color-mode=dark"]);
+    let (ok, report) = export(&["--text-scale", "4", "-m", "color-mode=dark"]);
     assert!(ok, "{report}");
-    assert_eq!(report["images"][0]["image"], "settings.dark.text-200.png");
+    assert_eq!(report["images"][0]["image"], "settings.dark.text-400.png");
     let (ok, reply) = export(&["--add-text-scale", "200"]);
     assert!(!ok && reply["error"].as_str().unwrap().contains("from 0.5 to 4"));
 
     let render = ["render", "settings", "--scale", "1", "--text-scale"];
-    let (ok, reply) = run(&[&render[..], &["2"]].concat());
+    let (ok, reply) = run(&[&render[..], &["4"]].concat());
     assert!(ok, "{reply}");
-    assert_eq!(reply["written"], "settings.text-200.png");
+    assert_eq!(reply["written"], "settings.text-400.png");
     assert!(codes(&reply).contains(&"text-clipped".to_owned()));
     let png = |path: &str| std::fs::read(dir.path().join(path)).unwrap();
     // The same picture as in an export.
     assert_eq!(
-        png("settings.text-200.png"),
-        png("screenshots/settings.text-200.png")
+        png("settings.text-400.png"),
+        png("screenshots/settings.text-400.png")
     );
     assert!(!run(&[&render[..], &["0"]].concat()).0);
 }
