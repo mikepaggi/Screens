@@ -301,11 +301,14 @@ Gemini CLI:
 | `screens_remove_breakpoint` | `screen`, `name`, `force`? | Remove a breakpoint and its overrides from a screen. |
 | `screens_suggest_platform` | `platform`, `changes`? | What the design system needs for another platform: `changes` (breakpoints to add, a larger smallest touch target), `notes` on what stays, and the new `problems` by screen. Writes nothing. See [`add-platform`](cli.md#add-platform-platform---check---only-change). |
 | `screens_add_platform` | the same | Make those changes, or only the `changes` named by `id`. Changes no screen. |
+| `screens_check_library` | `path`? | What using the design system in the folder `path` would do, or, without it, what detaching the one in use would: `tokens`, `components`, `overrides` and new `problems`. Writes nothing. See [`library attach`](cli.md#library-attach-folder---check----force). |
+| `screens_attach_library` | `path`, `force`? | Use that folder's tokens, components, images and fonts. They stay read-only. |
+| `screens_detach_library` | `force`? | Stop using it. Refused while anything uses its tokens or components, unless forced. |
 
 Parameters marked `?` are optional. The read tools (`screens_suggest_setup`,
-`screens_suggest_platform`, those from `screens_project` to `screens_render`, and `screens_export_svg`) are
+`screens_suggest_platform`, `screens_check_library`, those from `screens_project` to `screens_render`, and `screens_export_svg`) are
 marked `readOnlyHint`; `screens_remove_node`, `screens_remove_breakpoint`,
-`screens_remove_section` and `screens_promote` are marked `destructiveHint`. The full input schemas come from `tools/list`, or
+`screens_remove_section`, `screens_detach_library` and `screens_promote` are marked `destructiveHint`. The full input schemas come from `tools/list`, or
 from `tools()` in [`crates/screens-mcp/src/lib.rs`](../crates/screens-mcp/src/lib.rs).
 
 `screens_inspect_screen`, `screens_a11y`, `screens_render`, `screens_set`,

@@ -692,6 +692,38 @@ fn a_platform_is_shown_and_then_added() {
 }
 
 #[test]
+fn a_library_is_checked_attached_and_detached() {
+    let (tmp, dir) = starter();
+    let system = tmp.path().join("system");
+    std::fs::create_dir(&system).unwrap();
+    std::fs::rename(dir.join("tokens"), system.join("tokens")).unwrap();
+    std::fs::rename(dir.join("components"), system.join("components")).unwrap();
+    let mut s = Server::open(&dir).unwrap();
+    let manifest = || std::fs::read_to_string(dir.join("screens.json")).unwrap();
+    let before = manifest();
+
+    let args = json!({ "path": system });
+    let r = call(&mut s, "screens_check_library", args.clone());
+    let plan = &r["structuredContent"];
+    assert_eq!(
+        (&plan["path"], &plan["problems"]),
+        (&json!("../system"), &json!([])),
+        "{r}"
+    );
+    assert_eq!(manifest(), before);
+    let r = call(&mut s, "screens_attach_library", args);
+    assert_eq!(r["isError"], false, "{r}");
+    let r = call(&mut s, "screens_validate", json!({}));
+    assert_eq!(r["structuredContent"]["diagnostics"], json!([]), "{r}");
+
+    let r = call(&mut s, "screens_detach_library", json!({}));
+    assert_eq!(r["isError"], true, "{r}");
+    let r = call(&mut s, "screens_detach_library", json!({ "force": true }));
+    assert_eq!(r["isError"], false, "{r}");
+    assert!(!manifest().contains("libraries"));
+}
+
+#[test]
 fn selection_reads_what_the_app_shows() {
     let (_tmp, dir) = starter();
     let state = tempfile::tempdir().unwrap();

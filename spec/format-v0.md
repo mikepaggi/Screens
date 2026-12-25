@@ -83,7 +83,7 @@ share one:
 "libraries": [{ "path": "../acme-design-system" }]
 ```
 
-`path` is relative to the project. A full path is refused, as it would only work
+`screens library attach` writes this. `path` is relative to the project. A full path is refused, as it would only work
 on one computer. The folder can be in the same repository, a clone of another
 one or a git submodule. It is laid out like a project, with `tokens/`,
 `components/` and `assets/`. It needs no `screens.json`, and anything else in it

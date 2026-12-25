@@ -14,7 +14,7 @@ use screens_core::git::local::{self, History};
 use screens_core::git::{
     Change as FileDiff, GitError, MergeMethod, NewPull, Pulls, Repo, Resolution, Verdict,
 };
-use screens_core::library::{library_files, library_folder};
+use screens_core::library::{self, library_files, library_folder};
 use screens_core::model::{Area, Modes, Node, Screen, Severity};
 use screens_core::part;
 use screens_core::path::{BooleanOp, PathData, PathEdit, Point, Subpath};
@@ -2460,6 +2460,24 @@ impl Session {
                     reply["applied"] = json!(applied);
                 }
                 Ok(reply)
+            }
+            // What using the library at `path` would do, or none when that is
+            // null. The others do it, as one undo step.
+            "plan_library" | "attach_library" | "detach_library" => {
+                let path = match req.get("path") {
+                    _ if cmd == "detach_library" => None,
+                    None | Some(Json::Null) if cmd == "plan_library" => None,
+                    _ => Some(s("path")?),
+                };
+                let plan = library::plan_library(&self.project, path, &self.fonts)
+                    .map_err(|e| e.to_string())?;
+                if cmd != "plan_library" {
+                    let manifest = self.project.root.join(screens_core::project::MANIFEST_FILE);
+                    self.guarded_paths(Reach::Project, vec![manifest], force, |p| {
+                        library::set_library(p, path).map_err(|e| e.to_string())
+                    })?;
+                }
+                Ok(json!(plan))
             }
             "undo" => self.step_history(true),
             "redo" => self.step_history(false),

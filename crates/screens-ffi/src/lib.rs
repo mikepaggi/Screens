@@ -1264,6 +1264,44 @@ mod tests {
     }
 
     #[test]
+    fn a_library_is_detached_only_when_asked_twice_and_can_be_undone() {
+        use serde_json::json;
+        let (_dir, app) = starter_with_library();
+        let manifest = || std::fs::read_to_string(app.join("screens.json")).unwrap();
+        let before = manifest();
+        let mut s = Session::open(&app).unwrap();
+        let plan = s.handle(&json!({ "cmd": "plan_library" }));
+        assert_eq!(plan["replaces"], "../system", "{plan}");
+        assert!(!plan["problems"].as_array().unwrap().is_empty());
+        let r = s.handle(&json!({ "cmd": "detach_library" }));
+        assert_eq!(r["ok"], false, "{r}");
+        assert_eq!(manifest(), before);
+        assert!(s.handle(&json!({ "cmd": "component", "component": "button" }))["ok"] == true);
+
+        let r = s.handle(&json!({ "cmd": "detach_library", "force": true }));
+        assert_eq!(r["ok"], true, "{r}");
+        assert_eq!(
+            s.handle(&json!({ "cmd": "component", "component": "button" }))["ok"],
+            false
+        );
+        assert_eq!(s.handle(&json!({ "cmd": "undo" }))["ok"], true);
+        assert_eq!(manifest(), before);
+        assert_eq!(
+            s.handle(&json!({ "cmd": "component", "component": "button" }))["ok"],
+            true
+        );
+        assert_eq!(s.handle(&json!({ "cmd": "redo" }))["ok"], true);
+        let r = s.handle(&json!({ "cmd": "attach_library", "path": "../system" }));
+        assert_eq!(r["ok"], true, "{r}");
+        let r = s.handle(&json!({ "cmd": "attach_library" }));
+        assert_eq!(r["ok"], false);
+        assert_eq!(
+            s.handle(&json!({ "cmd": "validate" }))["diagnostics"],
+            json!([])
+        );
+    }
+
+    #[test]
     fn a_new_token_goes_in_the_project_not_its_library() {
         use serde_json::json;
         let (dir, app) = starter_with_library();

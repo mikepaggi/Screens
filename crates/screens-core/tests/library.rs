@@ -101,6 +101,63 @@ fn the_projects_token_wins_and_the_librarys_aliases_follow_it() {
     assert_eq!(used.overrides.iter().collect::<Vec<_>>(), ["color.ink"]);
 }
 
+#[test]
+fn a_library_is_planned_attached_and_detached() {
+    use screens_core::library::{plan_library, set_library};
+    use screens_core::resolve::EstimateMeasurer;
+    let (dir, app, system) = folders();
+    let with = std::fs::read_to_string(app.join("screens.json")).unwrap();
+    let without = json!({ "format": "screens/0", "name": "App" });
+    write(&app, "screens.json", &without);
+    write(&app, "tokens/own.tokens.json", &color("ink", "#ff0000"));
+    write(&system, "tokens/x.resolver.json", &resolver("System"));
+    write(&system, "tokens/dark.tokens.json", &color("ink", "#eeeeee"));
+    let mut p = Project::open(&app).unwrap();
+    assert_ne!(errors(&p), Vec::<String>::new());
+
+    // A full path becomes one that works on another computer.
+    let full = system.to_str().unwrap();
+    let plan = plan_library(&p, Some(full), &EstimateMeasurer).unwrap();
+    assert_eq!(
+        serde_json::to_value(&plan).unwrap(),
+        json!({ "path": "../system", "replaces": null, "tokens": 2, "components": ["card"],
+            "collections": ["theme"], "overrides": ["color.ink"], "problems": [] })
+    );
+    assert_eq!(read(&app, "screens.json"), without);
+    set_library(&mut p, Some(full)).unwrap();
+    assert_eq!(
+        read(&app, "screens.json")["libraries"],
+        serde_json::from_str::<Json>(&with).unwrap()["libraries"]
+    );
+    for p in [&p, &Project::open(&app).unwrap()] {
+        assert_eq!(errors(p), Vec::<String>::new());
+    }
+
+    let plan = plan_library(&p, None, &EstimateMeasurer).unwrap();
+    assert_eq!(
+        (plan.path, plan.replaces.as_deref()),
+        (None, Some("../system"))
+    );
+    assert_eq!((plan.tokens, plan.components), (2, vec!["card".to_owned()]));
+    assert!(plan.problems.iter().any(|d| d.code == "unknown-component"));
+
+    std::fs::create_dir(dir.path().join("empty")).unwrap();
+    for (path, says) in [
+        (Some("../system/"), "already"),
+        (Some("../nowhere"), "no folder"),
+        (Some("../empty"), "not a design system"),
+        (Some("."), "this project"),
+        (Some(""), "needs a `path`"),
+    ] {
+        let e = plan_library(&p, path, &EstimateMeasurer).unwrap_err();
+        assert!(e.to_string().contains(says), "{path:?}: {e}");
+    }
+    set_library(&mut p, None).unwrap();
+    assert_eq!(read(&app, "screens.json").get("libraries"), None);
+    assert!(set_library(&mut p, None).is_err());
+    assert!(system.join("components/card.json").exists());
+}
+
 fn resolver(name: &str) -> Json {
     json!({ "version": "2025.10", "name": name,
         "sets": { "base": { "sources": [{ "$ref": "base.tokens.json" }] } },

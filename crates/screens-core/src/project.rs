@@ -93,7 +93,7 @@ pub struct Project {
     /// Problems found while reading files that did not stop the load.
     pub load_diagnostics: Vec<Diagnostic>,
     /// Edits stay in memory and are never written, for previews.
-    detached: bool,
+    pub(crate) detached: bool,
 }
 
 impl Project {
@@ -108,6 +108,11 @@ impl Project {
                 path: manifest_path.clone(),
                 message,
             })?;
+        Project::read(root, manifest)
+    }
+
+    /// The project in `root` as it is with another `screens.json`.
+    pub(crate) fn read(root: PathBuf, manifest: Manifest) -> Result<Project, ProjectError> {
         let mut diags = Vec::new();
         if manifest.format != FORMAT_VERSION {
             diags.push(

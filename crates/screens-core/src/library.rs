@@ -3,10 +3,13 @@
 //! one project can't change what others share.
 
 use crate::diagnostic::Diagnostic;
-use crate::model::{Component, Manifest, Node, token_ref};
+use crate::model::{Component, LibraryRef, Manifest, Node, Severity, token_ref};
 use crate::modes::tidy;
-use crate::project::{ASSETS_DIR, Loaded, MANIFEST_FILE, Project};
+use crate::project::{ASSETS_DIR, Loaded, MANIFEST_FILE, Project, ProjectError, rel};
+use crate::resolve::TextMeasurer;
 use crate::tokens::TokenSet;
+use crate::validate::validate_project_in_source;
+use serde::Serialize;
 use serde_json::Value as Json;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component as PathPart, Path, PathBuf};
@@ -121,7 +124,7 @@ pub(crate) fn find(
     };
     let missing = if !library.folder.is_dir() {
         "there is no folder"
-    } else if !LIBRARY_DIRS.iter().any(|d| library.folder.join(d).is_dir()) {
+    } else if !library.has_design() {
         // Such as a git submodule that has not been fetched.
         "there is no `tokens` or `components` folder in"
     } else {
@@ -153,6 +156,10 @@ fn is_own_file(src: &str) -> bool {
 }
 
 impl Library {
+    fn has_design(&self) -> bool {
+        LIBRARY_DIRS.iter().any(|d| self.folder.join(d).is_dir())
+    }
+
     /// A path from the library's folder as one from the project's.
     fn seen_from_project(&self, src: &str) -> String {
         format!("{}/{src}", self.path)
@@ -219,6 +226,136 @@ impl Library {
             self.adopt_node(child, props);
         }
     }
+}
+
+/// What attaching or detaching a library would do, to show before
+/// [`set_library`] does it.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct LibraryPlan {
+    /// The library to attach, relative to the project root. Null to detach.
+    pub path: Option<String>,
+    /// The one in use now, which goes away.
+    pub replaces: Option<String>,
+    /// How many tokens the project gains or, when detaching, loses.
+    pub tokens: usize,
+    /// The components it gains or loses, by id.
+    pub components: Vec<String>,
+    /// The token collections it gains or loses.
+    pub collections: Vec<String>,
+    /// The library's tokens that the project gives a value of its own.
+    pub overrides: BTreeSet<String>,
+    /// The errors the project would have that it doesn't have now.
+    pub problems: Vec<Diagnostic>,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum LibraryError {
+    #[error("{0}")]
+    Invalid(String),
+    #[error(transparent)]
+    Project(#[from] ProjectError),
+}
+
+/// What `path` is from the project root. It can be a full path, or start at
+/// the project.
+fn path_from_project(root: &Path, path: &str) -> Result<String, LibraryError> {
+    let invalid = LibraryError::Invalid;
+    if path.trim().is_empty() {
+        return Err(invalid("a library needs a `path`".into()));
+    }
+    // Joining a full path gives that path.
+    let folder = root.join(path);
+    let found = folder.canonicalize().ok().filter(|f| f.is_dir());
+    let found = found.ok_or_else(|| invalid(format!("there is no folder `{path}`")))?;
+    let root = root.canonicalize().map_err(ProjectError::from)?;
+    if found == root {
+        return Err(invalid(format!("`{path}` is this project")));
+    }
+    let path = rel(&root, &found);
+    let library = locate(&root, &path).map_err(invalid)?;
+    if !library.has_design() {
+        return Err(invalid(format!(
+            "there is no `tokens` or `components` folder in `{path}`, so it is not a design system"
+        )));
+    }
+    Ok(path)
+}
+
+/// The project with another library, or none, before anything is written.
+fn with_library(project: &Project, path: Option<&str>) -> Result<Project, LibraryError> {
+    let invalid = |m: String| Err(LibraryError::Invalid(m));
+    let now = project.manifest.libraries.first().map(|l| l.path.as_str());
+    let libraries = match path {
+        None if now.is_none() => return invalid("the project has no library to detach".into()),
+        None => Vec::new(),
+        Some(path) => {
+            let path = path_from_project(&project.root, path)?;
+            if now.is_some_and(|n| n.trim_end_matches('/') == path) {
+                return invalid(format!("the project uses the library `{path}` already"));
+            }
+            vec![LibraryRef { path }]
+        }
+    };
+    let manifest = Manifest {
+        libraries,
+        ..project.manifest.clone()
+    };
+    let mut after = Project::read(project.root.clone(), manifest)?;
+    after.detached = project.detached;
+    Ok(after)
+}
+
+/// What [`set_library`] would do. Writes nothing.
+pub fn plan_library(
+    project: &Project,
+    path: Option<&str>,
+    measurer: &dyn TextMeasurer,
+) -> Result<LibraryPlan, LibraryError> {
+    let after = with_library(project, path)?;
+    let named = |p: &Project| p.manifest.libraries.first().map(|l| l.path.clone());
+    let errors = |p: &Project| {
+        let mut found = validate_project_in_source(p, measurer);
+        found.retain(|d| d.severity == Severity::Error);
+        found
+    };
+    let before = errors(project);
+    let mut problems = errors(&after);
+    problems.retain(|d| !before.contains(d));
+
+    // The one that has the library in question.
+    let with = if path.is_some() { &after } else { project };
+    let library = with.library.as_ref().filter(|_| !with.library_missing());
+    let overrides = library.map(|l| l.overrides.clone()).unwrap_or_default();
+    let theirs = with
+        .every_token()
+        .filter(|t| with.in_library(&rel(&with.root, &t.file)));
+    let mut tokens: BTreeSet<&String> = theirs.map(|t| &t.path).collect();
+    tokens.extend(&overrides);
+    let components = with.components.iter();
+    let components = components.filter(|(_, c)| with.in_library(&c.path));
+    let modes = library.filter(|l| l.has_modes);
+    Ok(LibraryPlan {
+        path: path.and_then(|_| named(&after)),
+        replaces: named(project),
+        tokens: tokens.len(),
+        components: components.map(|(id, _)| id.clone()).collect(),
+        collections: modes
+            .into_iter()
+            .flat_map(|_| with.modes.collections.iter().map(|c| c.name.clone()))
+            .collect(),
+        overrides,
+        problems,
+    })
+}
+
+/// Has the project use the library at `path`, or none. `path` can be a full
+/// one: `screens.json` gets it relative to the project. Writes only that file.
+pub fn set_library(project: &mut Project, path: Option<&str>) -> Result<(), LibraryError> {
+    let after = with_library(project, path)?;
+    after.save_manifest()?;
+    *project = after;
+    Ok(())
 }
 
 /// The component of each instance in a layer, by the instance's id.
