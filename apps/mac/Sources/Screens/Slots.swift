@@ -40,6 +40,12 @@ extension DocNode {
     /// the slot, the instance itself takes the layers.
     var isSlotFrame: Bool { slot != nil && !isOwn }
 
+    /// What to say of a slot with no layers, which may show the component's own.
+    var unfilled: String? {
+        guard isSlotFrame, listedChildren.isEmpty else { return nil }
+        return children.isEmpty ? "Empty" : "Default content"
+    }
+
     /// The layers people can work with inside this one. Those inside an
     /// instance belong to its component, apart from what is in its slots.
     var listedChildren: [DocNode] {

@@ -1147,7 +1147,7 @@ final class DocumentModel: ObservableObject {
     private func announceSelection() {
         guard let node = selectedNode else { return }
         let entry = reply?.readingOrder.first { $0.node == node.id }
-        let role = entry?.role ?? node.kind
+        let role = entry?.role ?? node.unfilled?.lowercased() ?? node.kind
         let name = entry?.name ?? node.displayName
         let frame = parents[node.id].map { ", in \(layerName($0))" } ?? ""
         announce("Selected \(name), \(role)\(frame)")

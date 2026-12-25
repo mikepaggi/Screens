@@ -524,12 +524,6 @@ private struct LayerRow: View {
     private var isGroup: Bool { !node.listedChildren.isEmpty }
     private var isOpen: Bool { !collapsed.contains(node.id) }
 
-    /// A slot with no layers says so, as it may show the component's own.
-    private var empty: String? {
-        guard node.isSlotFrame, node.listedChildren.isEmpty else { return nil }
-        return node.children.isEmpty ? "Empty" : "Default content"
-    }
-
     var body: some View {
         HStack(alignment: TextSize.scale > 1 ? .firstTextBaseline : .center, spacing: 4) {
             Button(action: toggle) {
@@ -543,14 +537,14 @@ private struct LayerRow: View {
             .foregroundStyle(around.contains(node.id) ? .primary : .secondary)
             .opacity(isGroup ? 1 : 0)
             .disabled(!isGroup)
-            NeutralLabel(title: node.displayName, symbol: node.symbol, caption: empty, isComponent: node.component != nil || node.isSlotFrame, isStrong: around.contains(node.id))
+            NeutralLabel(title: node.displayName, symbol: node.symbol, caption: node.unfilled, isComponent: node.component != nil || node.isSlotFrame, isStrong: around.contains(node.id))
                 .lineLimit(TextSize.scale >= 1.3 ? 2 : 1)
             OutsideBadge(state: changed)
         }
         .padding(.leading, CGFloat(path.count) * IndentGuides.step)
         // Reaches past the row's own margins, so the lines of rows join up.
         .background(alignment: .leading) { IndentGuides(path: path, selected: around).padding(.vertical, -6) }
-        .spokenRow(node.displayName, "level \(path.count + 1)", isGroup ? (isOpen ? "expanded" : "collapsed") : nil, empty?.lowercased(), OutsideBadge.spoken(changed))
+        .spokenRow(node.displayName, "level \(path.count + 1)", isGroup ? (isOpen ? "expanded" : "collapsed") : nil, node.unfilled?.lowercased(), OutsideBadge.spoken(changed))
         // A hint, so it comes last and people can turn it off.
         .accessibilityHint(inside.map { "In \($0)" } ?? "")
         .accessibilityActions {

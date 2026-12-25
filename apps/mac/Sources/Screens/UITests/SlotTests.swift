@@ -23,7 +23,9 @@ extension UITests {
         await screenshots("slots-instance")
 
         group("Slots: keyboard")
-        window?.first("Button", "Empty body slot, in Offer")?.press()
+        await checkSaid("that the slot is empty", ["Selected body slot, empty, in Offer"]) {
+            window?.first("Button", "Empty body slot, in Offer")?.press()
+        }
         await checkSoon("pressing it selects the slot", model.selection, is: "panel/body")
         check("the instance's slots stay outlined", model.slotMarks().map { $0.label ?? "" }, are: ["body, empty", "actions"])
         await wait("the inspector") { window?.all.contains { $0.line.contains("What the panel is about") } == true }
