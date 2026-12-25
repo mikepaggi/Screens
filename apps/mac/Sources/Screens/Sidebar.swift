@@ -332,7 +332,7 @@ struct Sidebar: View {
                 .tag(SidebarItem.section(.section(id)))
                 .contextMenu { sectionMenu(.section(id)) }
                 .moveActions(model.moves(of: .section(id)))
-                .accessibilityActions { SectionItems(model: model, row: .section(id)) }
+                .accessibilityActions { SectionItems(model: model, row: .section(id), asActions: true) }
             }
         case .note(let section, let id):
             if let note = model.project?.note(id, in: section) {
@@ -342,7 +342,7 @@ struct Sidebar: View {
                     .tag(SidebarItem.section(row))
                     .contextMenu { sectionMenu(row) }
                     .moveActions(model.moves(of: row))
-                    .accessibilityActions { SectionItems(model: model, row: row) }
+                    .accessibilityActions { SectionItems(model: model, row: row, asActions: true) }
             }
         }
     }

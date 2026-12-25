@@ -202,7 +202,15 @@ final class DocumentModel: ObservableObject {
     }
     /// The section or note picked in the sidebar, which the Screen menu acts
     /// on. The canvas keeps showing the open screen.
-    @Published var sectionRow: SectionRow?
+    @Published var sectionRow: SectionRow? {
+        didSet { if let edge = sectionEdge, sectionRow != .section(edge.section) { sectionEdge = nil } }
+    }
+
+    /// The edge handle of the picked section, when the keyboard is on that.
+    @Published var sectionEdge: SectionEdge?
+
+    /// Goes up when an edit here may have moved what is picked on All Screens.
+    var movedPicked = 0
     /// What the section or note sheet is open for.
     @Published var sectionSheet: SectionSheetTarget?
     /// The exploration the Promote sheet is open for.

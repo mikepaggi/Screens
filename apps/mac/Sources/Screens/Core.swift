@@ -302,6 +302,8 @@ struct ProjectInfo: Decodable {
         let id: String
         let name: String
         let screens: [String]
+        /// Screens in a row, when the section says.
+        let columns: Int?
         let notes: [Note]
     }
 

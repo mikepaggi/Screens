@@ -101,9 +101,17 @@ struct NoteCard {
     /// None where the canvas is zoomed out too far to read it.
     let text: NSAttributedString?
     let padding: CGFloat
+    /// Whether all of the text shows.
+    private let isWhole: Bool
 
     init(_ note: NoteText, in slot: CGRect, picked: Bool, color: NSColor = .labelColor) {
-        // The picked one can always be read, over what is beside it.
+        let small = NoteCard(note, in: slot, larger: false, color: color)
+        // The picked one can always be read, over what is beside it. It only
+        // grows if some of it is missing.
+        self = picked && !small.isWhole ? NoteCard(note, in: slot, larger: true, color: color) : small
+    }
+
+    private init(_ note: NoteText, in slot: CGRect, larger picked: Bool, color: NSColor) {
         let width = picked ? max(slot.width, 220) : slot.width
         let size: CGFloat = width < 80 ? 10 : width < 120 ? 11 : 13
         padding = width < 80 ? 4 : width < 120 ? 6 : 10
@@ -113,6 +121,7 @@ struct NoteCard {
         let height = min(needed, picked ? max(slot.height, 320) : slot.height)
         let fits = width >= 44 && height >= size * 1.2 + 2 * padding
         self.text = fits ? text : nil
+        isWhole = fits && height >= needed
         frame = CGRect(x: slot.minX, y: slot.minY, width: width, height: fits ? height : min(slot.height, slot.width))
     }
 }

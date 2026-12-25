@@ -402,12 +402,12 @@ fn all_screens_are_placed_in_rows_by_section() {
         [
             at("d", 0.0, 0.0),
             // The section starts a row, with space around its screens.
-            at("a", 0.0, 340.0),
-            at("b", 220.0, 340.0),
-            at("b-2", 0.0, 560.0),
+            at("a", 0.0, 500.0),
+            at("b", 220.0, 500.0),
+            at("b-2", 0.0, 720.0),
             // So does what follows it.
-            at("c", 0.0, 840.0),
-            at("an-idea", 0.0, 1600.0),
+            at("c", 0.0, 1160.0),
+            at("an-idea", 0.0, 2240.0),
         ]
     );
     let canvas = p.all_screens();
@@ -419,8 +419,8 @@ fn all_screens_are_placed_in_rows_by_section() {
     assert_eq!(
         areas,
         [
-            ("x", -60.0, 220.0, 440.0, 500.0),
-            ("none", -60.0, 1060.0, 510.0, 420.0),
+            ("x", -60.0, 380.0, 440.0, 500.0),
+            ("none", -60.0, 1540.0, 510.0, 420.0),
         ]
     );
     let of: Vec<_> = canvas
@@ -456,20 +456,25 @@ fn all_screens_have_room_for_notes_beside_what_they_follow() {
     let screen = |id: &str| canvas.screens.iter().find(|s| s.id == id).unwrap();
     let (a, b, c) = (screen("a"), screen("b"), screen("c"));
     // Notes don't count as one of the two screens in a row.
-    assert_eq!((a.x, b.x, c.x), (540.0, 1300.0, 0.0));
+    assert_eq!((a.x, b.x, c.x), (540.0, 1840.0, 0.0));
     assert_eq!(a.y, b.y);
     assert_eq!(
         notes,
         [
             ("goal", 1, 0.0, a.y, 200.0),
-            // Two after one screen stand on top of each other, and make the row taller.
+            // Two after one screen stand side by side.
             ("one", 2, 760.0, a.y, 200.0),
-            ("two", 2, 760.0, a.y + 240.0, 200.0),
+            ("two", 2, 1300.0, a.y, 200.0),
             ("end", 4, 220.0, c.y, 200.0),
             ("why", 4, 0.0, canvas.sections[1].y + 120.0, 240.0),
         ]
     );
-    assert_eq!(c.y, a.y + 440.0 + 120.0);
+    assert_eq!(c.y, a.y + 200.0 + 120.0);
+    // Where the edge would be with 1, 2 and 3 screens in a row.
+    let (x, none) = (&canvas.sections[0], &canvas.sections[1]);
+    assert_eq!((x.columns, none.columns), (2, 1));
+    assert_eq!(x.edges, [1780.0, x.x + x.width, 2760.0]);
+    assert!(none.edges.is_empty());
 
     let mut areas: Vec<_> = canvas
         .screens

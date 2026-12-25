@@ -73,8 +73,8 @@ follows Reduce Transparency, Increase Contrast and Reduce Motion.
   between them. File > New Section (Control-Cmd-N) starts one with the open
   screen. Drag screens, sections and notes to move them, or use the Screen
   menu: Move Up and Move Down (Control-Cmd-Up and Down Arrow), Move to Section,
-  Move Out of Section, and items to add, edit and delete notes and to rename and
-  remove a section. The menu acts on the section or note picked in the sidebar, or
+  Move Out of Section, and items to add, edit and delete notes, to rename and
+  remove a section, and to choose its screens per row. The menu acts on the section or note picked in the sidebar, or
   else on the open screen. The same items are in each row's right-click menu and
   VoiceOver actions. Left and Right Arrow close and open a section. Delete removes
   the picked section or note; a removed section's screens stay. An exploration can
@@ -88,7 +88,16 @@ follows Reduce Transparency, Increase Contrast and Reduce Motion.
   press Return, or pick any screen in the sidebar to open it alone. Picking a layer or a tool opens it too. The back button
   at the start of the toolbar returns to all of them, with that screen still picked. Explorations
   have a dashed outline and say what they explore. To edit a screen,
-  open it. Screens can't be moved on this canvas yet. Notes stand beside the screen
+  open it. Drag a screen into, out of or within a section, or a section by its name or
+  the space around its screens; a line shows where it lands, and Escape cancels.
+  A note can be dragged to follow another screen of its section.
+  Places stay automatic: a drag only changes the order, which the sidebar shows
+  too. A section moves once its edge passes the middle of the next one. One with
+  no production screen always comes last, as the order is that of the screens. Click a section's name to
+  pick it, double-click or press Return to rename it, and Delete to remove it and
+  keep its screens. Drag its right edge to change its screens per row, or press Tab
+  to reach the edge, Return, then the arrow keys. To VoiceOver the edge is a slider.
+  Right-click for the same moves, or an empty place for a new section. Notes stand side by side after the screen
   they follow, and are picked in the same ways. Return or a double click edits the
   picked note, and Delete removes it. Zoomed out, its text
   stays large enough to read. Below about 10% notes are only colored cards, but the
