@@ -258,6 +258,7 @@ pub struct Section {
 #[derive(Serialize, Deserialize, JsonSchema, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SectionNote {
+    /// Can use Markdown for bold, italics, inline code, links and lists.
     pub text: String,
     /// The screen in the section that it follows, on the canvas and when read
     /// aloud. Left out, it comes before the first one.

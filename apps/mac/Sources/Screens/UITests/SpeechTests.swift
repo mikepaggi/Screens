@@ -186,8 +186,10 @@ extension UITests {
         await checkSpoken("that every screen is shown", ["Showing all screens"]) { model.showAllScreens = true }
         await checkSpoken("the canvas", ["Canvas, all screens"]) { if let canvas { mainWindow?.makeFirstResponder(canvas) } }
         await letHintPass()
+        await checkSpoken("the note picked", ["Picked note, People skip this one"]) { await press(.right) }
         await checkSpoken("the screen picked and its checks", ["Picked Home B, exploration of Home. Checks: 3 warnings"]) { await press(.right) }
-        await checkSpoken("the one before", ["Picked Home. Checks: All checks pass"]) { await press(.left) }
+        await checkSpoken("the note before", ["Picked note, People skip this one"]) { await press(.left) }
+        await checkSpoken("the screen before", ["Picked Home. Checks: All checks pass"]) { await press(.left) }
         await checkSpoken("the screen opened", ["Showing Home"]) { await press(.enter) }
     }
 

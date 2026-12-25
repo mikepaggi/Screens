@@ -79,14 +79,21 @@ follows Reduce Transparency, Increase Contrast and Reduce Motion.
   VoiceOver actions. Left and Right Arrow close and open a section. Delete removes
   the picked section or note; a removed section's screens stay. An exploration can
   be in a section beside its final screen. All Screens shows them on
-  the canvas too, without their notes so far.
+  the canvas too, with their notes. Notes can use Markdown for bold, italics, lists,
+  links and inline code; VoiceOver reads the words without the symbols. A note's
+  menu opens its web and email links.
 - All Screens (All, at the top of the sidebar's Screens list, or Control-Cmd-A) shows every screen on one
   canvas, in its base design and grouped by section. Click a screen, or use the arrow keys or Tab,
   to pick it: the layers and inspector are then about it. Double-click it,
   press Return, or pick any screen in the sidebar to open it alone. Picking a layer or a tool opens it too. The back button
   at the start of the toolbar returns to all of them, with that screen still picked. Explorations
   have a dashed outline and say what they explore. To edit a screen,
-  open it. Screens can't be moved on this canvas yet.
+  open it. Screens can't be moved on this canvas yet. Notes stand beside the screen
+  they follow, and are picked in the same ways. Return or a double click edits the
+  picked note, and Delete removes it. Zoomed out, its text
+  stays large enough to read. Below about 10% notes are only colored cards, but the
+  picked one still shows its text. To add one, right-click a
+  screen or an empty part of a section, or use the Screen menu.
 - Explorations: File > Explore a Copy (Option-Cmd-N), or right-click a screen, makes
   a copy to try an idea in and leaves the screen alone. Those in no section have
   their own group in the sidebar. They have a label and a dashed outline on the canvas, and

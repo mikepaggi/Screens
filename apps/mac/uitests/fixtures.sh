@@ -105,7 +105,7 @@ make_sections() {
     mkdir "$mine/sections"
     cat >"$mine/sections/flow.json" <<'JSON'
 {"format": "screens/0", "id": "flow", "name": "Main flow", "screens": ["home", "home-b", "whats-new"],
- "notes": {"goal": {"text": "Three steps at most"}, "why": {"text": "People skip this one", "after": "home"}}}
+ "notes": {"goal": {"text": "**Three steps** at most"}, "why": {"text": "People skip this one", "after": "home"}}}
 JSON
     echo '{"format": "screens/0", "id": "later", "name": "Later", "screens": []}' >"$mine/sections/later.json"
     commit "$mine" "Sections"

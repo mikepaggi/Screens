@@ -82,7 +82,7 @@ pub fn tools() -> Vec<Json> {
         "additionalProperties": {
             "type": ["object", "null"],
             "properties": {
-                "text": { "type": "string", "description": "Needed for a new note" },
+                "text": { "type": "string", "description": "Needed for a new note. Keep it short; Markdown works for bold, italics, inline code, links and lists" },
                 "after": { "type": ["string", "null"], "description": "The screen in the section that it follows. null puts it before the first one." }
             },
             "additionalProperties": false

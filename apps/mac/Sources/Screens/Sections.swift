@@ -282,6 +282,9 @@ struct SectionItems: View {
             Button("Remove Section") { model.removeSection(id) }
         case .note(let section, let id):
             Button("Edit Note…") { model.sectionSheet = .note(section: section, id: id) }
+            ForEach(NoteText.of(model.project?.note(id, in: section)?.text ?? "").links, id: \.self) { link in
+                Button("Open \(link.absoluteString)") { NSWorkspace.shared.open(link) }
+            }
             Button("Delete Note") { model.deleteNote(id, in: section) }
         }
     }
@@ -450,10 +453,11 @@ struct NoteLabel: View {
     let section: String
 
     var body: some View {
-        NeutralLabel(title: note.text, symbol: "note.text")
+        let text = NoteText.of(note.text)
+        NeutralLabel(title: text.spoken, symbol: "note.text", styled: text.styled)
             .lineLimit(3)
-            .help(note.text)
-            .spokenRow(note.text, "note")
+            .help(text.spoken)
+            .spokenRow(text.spoken, "note")
             .accessibilityHint("In \(section)")
     }
 }
@@ -507,6 +511,9 @@ struct SectionSheet: View {
                         .lineLimit(3...8)
                         .focused($focused)
                         .onSubmit(save)
+                    Text("Markdown works for bold, italics, lists, links and code. Option-Return starts a new line.")
+                        .font(.ui(.callout))
+                        .foregroundStyle(.secondary)
                     SizedPicker("Place", selection: $after, value: name(after)) {
                         Text(name(nil)).tag(String?.none)
                         ForEach(section.screens, id: \.self) { Text(name($0)).tag(Optional($0)) }

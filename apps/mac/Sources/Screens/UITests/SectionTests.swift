@@ -74,10 +74,12 @@ extension UITests {
         await checkSaid("that every screen is shown", ["Showing all screens"]) { model.showAllScreens = true }
         guard let canvas else { return check("the canvas", false) }
         mainWindow?.makeFirstResponder(canvas)
+        await checkSaid("which note → picked", ["Picked note, People skip this one"]) { await press(.right) }
         await checkSaid("which screen → picked, once", ["Picked Home B, exploration of Home. Checks: 3 warnings"]) { await press(.right) }
+        await checkSaid("which note ← picked", ["Picked note, People skip this one"]) { await press(.left) }
         await checkSaid("which screen ← picked, once", ["Picked Home. Checks: All checks pass"]) { await press(.left) }
-        await checkSaid("which screen Tab picked, once", ["Picked Home B, exploration of Home. Checks: 3 warnings"]) { await press(.tab) }
-        await checkSaid("which screen Shift-Tab picked, once", ["Picked Home. Checks: All checks pass"]) { await press(.tab, .shift) }
+        await checkSaid("which note Tab picked", ["Picked note, People skip this one"]) { await press(.tab) }
+        await checkSaid("which screen Shift-Tab picked, once", ["Picked Home"]) { await press(.tab, .shift) }
         await checkSaid("which screen opened", ["Showing Home"]) { await press(.enter) }
     }
 
@@ -152,9 +154,9 @@ extension UITests {
         save(window.outline(), as: "all-screens.txt")
         checkBasics(window)
         let found = window.all.first { $0.name == "Canvas, all screens" }?.all.dropFirst().map(\.line) ?? []
-        check("sections and screens are in reading order", Array(found), are: [
-            "StaticText Main flow, section, 3 screens", "Button Home = picked", "Button Home B, exploration of Home",
-            "Button What's new", "Button Settings", "StaticText Later, section, 0 screens",
+        check("sections, screens and notes are in reading order", Array(found), are: [
+            "StaticText Main flow, section, 3 screens", "Button Three steps at most, note", "Button Home = picked",
+            "Button People skip this one, note", "Button Home B, exploration of Home", "Button What's new", "Button Settings", "StaticText Later, section, 0 screens",
         ])
         check("the window says so", mainWindow?.subtitle, is: "All screens")
         await screenshots("all-screens")
@@ -171,19 +173,24 @@ extension UITests {
         guard let canvas else { return check("the canvas", false) }
         mainWindow?.makeFirstResponder(canvas)
         await press(.right)
-        await checkSoon("→ picks the next in the row", model.screenID, is: "home-b")
-        await press(.left)
-        await checkSoon("← goes back", model.screenID, is: "home")
+        await checkSoon("→ picks the note after the screen", model.sectionRow, is: .note(section: "flow", id: "why"))
+        check("the open screen stays", model.screenID, is: "home")
+        await press(.right)
+        await checkSoon("→ then picks the next screen in the row", [model.screenID, model.sectionRow?.section], is: ["home-b", nil])
+        await press(.left, times: 2)
+        await checkSoon("← goes back", [model.screenID, model.sectionRow?.section], is: ["home", nil])
         await press(.down)
         await checkSoon("↓ picks one in the next row", model.screenID, is: "settings")
         model.pickScreen("home")
-        var visited = ["home"]
+        func picked() -> String? { model.pickedNote?.id ?? model.screenID }
+        await press(.tab, .shift)
+        var visited = [picked() ?? ""]
         for _ in 0..<10 {
             await press(.tab)
-            guard mainWindow?.firstResponder === canvas, let id = model.screenID, id != visited.last else { break }
+            guard mainWindow?.firstResponder === canvas, let id = picked(), id != visited.last else { break }
             visited.append(id)
         }
-        check("Tab goes through the screens and then leaves the canvas", visited, are: ["home", "home-b", "whats-new", "settings"])
+        check("Tab goes through the screens and notes and then leaves the canvas", visited, are: ["goal", "home", "why", "home-b", "whats-new", "settings"])
         check("and is not stuck there", mainWindow?.firstResponder !== canvas)
         mainWindow?.makeFirstResponder(canvas)
         await press(.enter)
@@ -227,6 +234,7 @@ extension UITests {
         await pause(300)
         await checkSoon("a screen's row opens it", [String(model.showAllScreens), model.screenID ?? ""], are: ["false", "home"])
 
+        await canvasNotes()
         model.showAllScreens = true
         model.selection = "title"
         await checkSoon("picking a layer goes to its screen", model.showAllScreens, is: false)
@@ -236,6 +244,100 @@ extension UITests {
         check("it takes the place of all breakpoints", model.showAll, is: false)
         model.showAllScreens = false
         await pause(400)
+    }
+
+    /// Picking, editing, adding and deleting notes on the canvas.
+    private func canvasNotes() async {
+        group("All Screens: notes")
+        let text = NoteText.of("**Bold**, *italic* and `code`\n- [Site](https://example.com)\n* [File](file:///etc/hosts)\n2 * 3 * 4")
+        check("VoiceOver gets the words without the symbols", text.spoken, is: "Bold, italic and code\nSite\nFile\n2 * 3 * 4")
+        check("only web and email links can be opened", text.links.map(\.absoluteString), are: ["https://example.com"])
+
+        model.showAllScreens = true
+        await pause(400)
+        guard let canvas, let why = model.allScreens?.notes.first(where: { $0.id == "why" }) else { return check("the note", false) }
+        func click(count: Int) {
+            guard let window = mainWindow else { return }
+            let r = canvas.noteFrame(why), point = canvas.convert(CGPoint(x: r.midX, y: r.midY), to: nil)
+            for n in 1...count {
+                guard let event = NSEvent.mouseEvent(
+                    with: .leftMouseDown, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: n, pressure: 1) else { return }
+                canvas.mouseDown(with: event)
+            }
+        }
+        // How much fits depends on how wide earlier parts left the sidebars.
+        canvas.zoom(by: 0.14 / canvas.zoom)
+        await pause(200)
+        click(count: 1)
+        await checkSoon("a click picks a note, in the sidebar too", model.sectionRow, is: why.row)
+        await screenshots("all-screens-note")
+        for note in model.allScreens?.notes ?? [] {
+            let card = NoteCard(model.noteText(note), in: canvas.boardRect(note.rect), picked: false)
+            check("\(note.id) can be read at 14%", card.text != nil)
+            let picked = NoteCard(model.noteText(note), in: canvas.boardRect(note.rect), picked: true)
+            check("and when it is picked", picked.text != nil)
+        }
+        let zoom = canvas.zoom
+        canvas.zoom(by: 0.4)
+        await pause(300)
+        check("the picked note can be read zoomed far out", canvas.noteFrame(why).width >= 220)
+        await screenshot("all-screens-note-far")
+        canvas.zoom(by: zoom / canvas.zoom)
+        click(count: 2)
+        await wait("the note's sheet") { sheet?.first("Button", "Save") != nil }
+        await pause(400)
+        await press(.escape)
+        await wait("the sheet to close") { sheet == nil }
+        await pause(300)
+
+        mainWindow?.makeFirstResponder(canvas)
+        await press(.enter)
+        await wait("the sheet, from Return") { sheet?.first("Button", "Save") != nil }
+        await pause(400)
+        await type("- *Never* skip")
+        await press(.enter, .option)
+        await type("- See [why](https://example.com)")
+        await press(.enter)
+        await wait("the sheet to close") { sheet == nil }
+        let saved = { self.model.project?.note("why", in: "flow")?.text }
+        await checkSoon("Return edits it, with Option-Return for a new line", saved(), is: "- *Never* skip\n- See [why](https://example.com)")
+        await checkSoon("the keyboard is back on the canvas", mainWindow?.firstResponder === canvas)
+        await pause(300)
+        let button = { self.window?.all.first { $0.name.hasSuffix("skip\nSee why, note") && $0.role == "Button" } }
+        check("VoiceOver finds it by its words", button() != nil)
+        await screenshots("all-screens-markdown")
+        check("its menu opens its link", canvas.allScreensMenu(for: .note(why)).items.map(\.title), are: [
+            "Edit Note…", "Open https://example.com", "Move Up", "Move Down", "Delete Note",
+        ])
+        await undo()
+
+        _ = model.saveNote("A second. \(String(repeating: "Long notes end in dots. ", count: 12))", after: "home", id: nil, in: "flow")
+        await wait("a second note after the screen") { model.allScreens?.notes.count == 3 }
+        model.pickScreen("home")
+        mainWindow?.makeFirstResponder(canvas)
+        await press(.right)
+        let first = model.pickedNote?.id
+        await press(.down)
+        check("↓ goes to the note under it", [first, model.pickedNote?.id].compactMap { $0 }.sorted(), are: ["note", "why"])
+        await screenshot("all-screens-two-notes")
+        await press(.right)
+        await checkSoon("→ goes on to the next screen from there", model.screenID, is: "home-b")
+        model.pickScreen("home")
+        await undo()
+
+        let screen = model.allScreens?.screens.first { $0.id == "home" }
+        let add = screen.map { canvas.allScreensMenu(for: .screen($0)).items.first { $0.title == "Add Note After…" } } ?? nil
+        check("a screen's menu adds a note", add != nil)
+        model.pickNote(why)
+        mainWindow?.makeFirstResponder(canvas)
+        await press(.delete)
+        await checkSoon("Delete removes the picked note", model.project?.note("why", in: "flow") == nil)
+        check("and picks the open screen", [model.screenID, model.sectionRow?.section], is: ["home", nil])
+        await undo()
+        await checkSoon("undo brings it back", model.allScreens?.notes.map(\.id) ?? [], are: ["goal", "why"])
+        model.showAllScreens = false
+        await pause(300)
     }
 
     private var sidebar: Element? { window?.first("Outline", "Screens") }
@@ -394,6 +496,7 @@ extension UITests {
         await wait("the sheet to close") { self.sheet == nil }
         let added = { self.model.project?.section("flow")?.notes.first { $0.text == "Skip it" } }
         await checkSoon("Return adds the note after the screen", added()?.after, is: "home")
+        if let id = added()?.id { model.deleteNote(id, in: "flow") }
 
         guard await openSheet(.new(screen: "settings")), let made = self.sheet else { return }
         checkBasics(made, in: "new section")

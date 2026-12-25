@@ -53,7 +53,7 @@ final class CanvasNSView: NSView {
     /// the window or its panels change size.
     private var fitted = false
 
-    private var clearRect: CGRect {
+    var clearRect: CGRect {
         CGRect(x: obstructed.left, y: obstructed.top,
                width: max(bounds.width - obstructed.left - obstructed.right, 1),
                height: max(bounds.height - obstructed.top - obstructed.bottom, 1))
@@ -535,10 +535,11 @@ final class CanvasNSView: NSView {
         redraw()
     }
 
-    /// Pans just enough to show the picked screen, if it is out of view.
-    func revealPickedScreen() {
-        guard let picked = shownScreens?.screens.first(where: { $0.id == model?.screenID }) else { return }
-        let r = boardRect(picked.rect).insetBy(dx: -12, dy: -28)
+    /// Pans just enough to show the picked screen or note, if it is out of view.
+    func revealPicked() {
+        guard let model, let picked = shownScreens?.items.first(where: model.isPicked) else { return }
+        let shown = if case .note(let n) = picked { noteFrame(n) } else { boardRect(picked.rect) }
+        let r = shown.insetBy(dx: -12, dy: -28)
         let area = CGRect(x: clearRect.minX, y: clearRect.minY, width: clearRect.width, height: clearRect.height - 60)
         /// One that doesn't fit shows from its start.
         func shift(_ from: CGFloat, _ to: CGFloat, _ low: CGFloat, _ high: CGFloat) -> CGFloat {
@@ -936,10 +937,7 @@ final class CanvasNSView: NSView {
     /// and the keyboard.
     func showMenu(for id: String?) {
         guard let model else { return }
-        if shownScreens != nil, let id = model.screenID {
-            allScreensMenu(for: id).popUp(positioning: nil, at: CGPoint(x: clearRect.midX, y: clearRect.midY), in: self)
-            return
-        }
+        if shownScreens != nil { return showAllScreensMenu() }
         if let id { model.selection = id }
         let menu = LayerAction.menu(for: model.selection, model: model)
         let at = model.selectedNode.map { viewRect($0.rect.cgRect) }
@@ -1396,9 +1394,12 @@ struct CanvasView: NSViewRepresentable {
             DispatchQueue.main.async { view.fit() }
         } else {
             view.redraw()
-            if context.coordinator.screen != model.screenID { DispatchQueue.main.async { view.revealPickedScreen() } }
+            if context.coordinator.screen != model.screenID || context.coordinator.note != model.pickedNote?.row {
+                DispatchQueue.main.async { view.revealPicked() }
+            }
         }
         context.coordinator.screen = model.screenID
+        context.coordinator.note = model.pickedNote?.row
         if let id = model.commentRequest {
             DispatchQueue.main.async {
                 model.commentRequest = nil
@@ -1418,6 +1419,7 @@ struct CanvasView: NSViewRepresentable {
     final class Coordinator {
         var fitRequest = -1
         var screen: String?
+        var note: SectionRow?
     }
 }
 

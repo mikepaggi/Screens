@@ -430,3 +430,63 @@ fn all_screens_are_placed_in_rows_by_section() {
         .collect();
     assert_eq!(of, [None, Some("x"), Some("x"), Some("x"), None, None]);
 }
+
+#[test]
+fn all_screens_have_room_for_notes_beside_what_they_follow() {
+    let (dir, _) = project();
+    let mut x = section("x", json!(["a", "b", "c"]));
+    x["columns"] = json!(2);
+    x["notes"] = json!({
+        "goal": { "text": "First" },
+        "one": { "text": "One", "after": "a" },
+        "two": { "text": "Two", "after": "a" },
+        "end": { "text": "Last", "after": "c" },
+    });
+    write(dir.path(), "sections/x.json", &x);
+    let mut none = section("none", json!([]));
+    none["notes"] = json!({ "why": { "text": "Nothing here yet" } });
+    write(dir.path(), "sections/none.json", &none);
+    let canvas = Project::open(dir.path()).unwrap().all_screens();
+
+    let notes: Vec<_> = canvas
+        .notes
+        .iter()
+        .map(|n| (n.id.as_str(), n.screens_before, n.x, n.y, n.height))
+        .collect();
+    let screen = |id: &str| canvas.screens.iter().find(|s| s.id == id).unwrap();
+    let (a, b, c) = (screen("a"), screen("b"), screen("c"));
+    // Notes don't count as one of the two screens in a row.
+    assert_eq!((a.x, b.x, c.x), (540.0, 1300.0, 0.0));
+    assert_eq!(a.y, b.y);
+    assert_eq!(
+        notes,
+        [
+            ("goal", 1, 0.0, a.y, 200.0),
+            // Two after one screen stand on top of each other, and make the row taller.
+            ("one", 2, 760.0, a.y, 200.0),
+            ("two", 2, 760.0, a.y + 240.0, 200.0),
+            ("end", 4, 220.0, c.y, 200.0),
+            ("why", 4, 0.0, canvas.sections[1].y + 120.0, 240.0),
+        ]
+    );
+    assert_eq!(c.y, a.y + 440.0 + 120.0);
+
+    let mut areas: Vec<_> = canvas
+        .screens
+        .iter()
+        .map(|s| (s.x, s.y, s.width, s.height))
+        .collect();
+    areas.extend(canvas.notes.iter().map(|n| (n.x, n.y, n.width, n.height)));
+    for (i, p) in areas.iter().enumerate() {
+        for q in &areas[i + 1..] {
+            let apart =
+                p.0 + p.2 <= q.0 || q.0 + q.2 <= p.0 || p.1 + p.3 <= q.1 || q.1 + q.3 <= p.1;
+            assert!(apart, "{p:?} overlaps {q:?}");
+        }
+    }
+    for n in &canvas.notes {
+        let s = canvas.sections.iter().find(|s| s.id == n.section).unwrap();
+        assert!(n.x >= s.x && n.x + n.width <= s.x + s.width);
+        assert!(n.y >= s.y && n.y + n.height <= s.y + s.height);
+    }
+}
