@@ -21,7 +21,7 @@ run it in place with `cargo run -p screens-cli -- <command>`.
 | Code | Meaning |
 | --- | --- |
 | `0` | Success |
-| `1` | The command ran and found errors (`validate`, `a11y`, `promote --check`), or `fmt --check` found files to format |
+| `1` | The command ran and found errors (`validate`, `a11y`, `promote --check`), `fmt --check` found files to format, or you answered no to `mcp setup --write` |
 | `2` | The command could not run: no project, unknown screen, unreadable file... |
 
 Warnings never change the exit code.
@@ -726,11 +726,11 @@ Serves the project to agents over the Model Context Protocol on stdio. See
 [mcp.md](mcp.md). Agents start it themselves once they are set up, which
 `mcp setup` helps with.
 
-### `mcp setup [<agent>] [--team]`
+### `mcp setup [<agent>] [--team] [--write [--yes]]`
 
 Prints how to connect an agent to the project, with the project's full path filled
-in: the command to run, or the JSON and the file it goes in. It writes nothing and
-starts nothing.
+in: the command to run, or the JSON and the file it goes in. It starts nothing, and
+writes nothing unless you add [`--write`](#writing-the-config).
 
 ```sh
 screens mcp setup codex -C "design/My App.screens"
@@ -762,3 +762,58 @@ JSON: `{"harness", "name", "project", "team", "steps", "notes", "docs"}`. A step
 an `intro` and is either `"kind": "command"`, with the quoted `command` and its
 unquoted `argv`, or `"kind": "file"`, with the `file` and the `config` to add to it.
 Without an agent: `{"agents": [{"id", "name", "team"}]}`.
+
+#### Writing the config
+
+`--write` adds Screens to the agent's config file. It shows the lines that would
+change and the file they are in, then asks. Only `y` or `yes` changes anything.
+
+```sh
+screens mcp setup vscode --write -C design/my-app.screens
+# VS Code setup for /Users/ana/app/design/my-app.screens
+#
+# Screens would be added to ~/.copilot/mcp-config.json.
+# This is at line 5 now:
+#
+#     }
+#
+# It would become:
+#
+#     },
+#     "screens": {
+#       "type": "stdio",
+#       "command": "screens",
+#       "args": ["mcp", "-C", "/Users/ana/app/design/my-app.screens"]
+#     }
+#
+# Change ~/.copilot/mcp-config.json? Type y for yes. Anything else leaves it as it is:
+```
+
+It writes for `vscode`, for the desktop app of `grok`, and with `--team` for every
+agent that has a setup for a team. The others are set up by a command of their own
+(`claude mcp add`, `codex mcp add` and so on). `--write` never runs that command:
+it prints it and exits `2`, as only the agent's own command knows what it will change.
+
+- **Everything else in the file stays**: other servers, settings, comments, indents
+  and line ends.
+- **If Screens is already there** for the same project, it says so and changes
+  nothing, even if you gave that entry settings of your own. A different entry for
+  Screens is replaced as a whole, once you approve.
+- **If the file isn't clear, it is left alone**, and you get the printed setup and the
+  reason. That goes for one that isn't valid JSON (comments and trailing commas are
+  fine), has the same key twice, is read-only, or changed while you were asked.
+- **If the file is a link**, it says which file that is, changes that one and keeps the
+  link. A team's file that leads outside the repository is refused.
+- **The file is replaced in one step**, so it is never half-written.
+
+With no terminal to ask in, or with `--json`, it shows the change, writes nothing and
+exits `2`. Add `--yes` to approve without being asked, also when it replaces a
+different entry.
+
+With `--write`, the JSON also has `write`: a `status` (`written`, `already`,
+`needsApproval` or `refused`) and the `change`, which is `null` when there is no plan.
+A change has an `action` (`create`, `add`, `replace` or `keep`), the `file`, the `path`
+that is really written, whether that is through a `link`, and the lines `removed` and
+`added`, from `line`. When nothing could be written, `error` says why.
+
+The MCP server has no tool for this, so an agent can't change its own config with it.

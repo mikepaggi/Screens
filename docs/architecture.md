@@ -81,7 +81,7 @@ Outside the crates:
 | `git` | Runs the person's own `git`: status, diffs, commits, branches, remotes, pulls with conflicts (through `merge`), and a temporary checkout of the project at a commit. `git::local` gives a project outside any repository one of its own, and switches it to a repository it is moved into; `git::synced` spots folders that a service such as iCloud Drive syncs. `git::pulls` runs `gh` for pull requests, and `git::process` starts both and makes sure they end. |
 | `review` | The project against its last commit, or one commit against another: which screens look different and why, each version of a screen, and its layers through `diff`. A library that git has no older version of stands in as it is now. |
 | `setup` | First-time project setup: finds apps and tokens in a folder, suggests a setup, and creates the project. See [Project setup](#project-setup). |
-| `agents` | How to connect each agent harness to a project's MCP server: the command, or the config file and its JSON. Writes nothing. |
+| `agents` | How to connect each agent harness to a project's MCP server: the command, or the config file and its JSON. `agents::config` plans a change to that file, and writes it once the person approves; only the CLI offers it. |
 | `diagnostic` | The `Diagnostic` type: stable `code`, severity, file and node. |
 
 The pipeline for showing a screen is always the same:

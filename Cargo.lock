@@ -469,6 +469,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "jsonc-parser"
+version = "0.34.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "37d02357f104f0cb7ef2b2d8c18b814af0350311618e8741ffb201d834fcc3f7"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "kurbo"
 version = "0.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -735,6 +744,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "clap",
+ "libc",
  "screens-core",
  "screens-ffi",
  "screens-mcp",
@@ -750,6 +760,7 @@ version = "0.1.0"
 dependencies = [
  "base64",
  "ignore",
+ "jsonc-parser",
  "libc",
  "schemars",
  "serde",

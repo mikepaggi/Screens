@@ -1,14 +1,21 @@
 //! How to connect an agent harness, such as Codex or VS Code, to a project's MCP
 //! server: the command to run, or what to put in which config file. This only
-//! describes the setup. It writes nothing and starts nothing.
+//! describes the setup. It writes nothing and starts nothing; [`config`] can
+//! write a config file, once a person approves.
 //!
 //! `docs/mcp.md` says the same with an example path. A test keeps the two in step.
+
+pub mod config;
 
 use crate::git::Repo;
 use crate::setup::projects_near;
 use serde::Serialize;
 use serde_json::{Value as Json, json};
 use std::path::{Path, PathBuf};
+
+/// The note for someone who edits a config file by hand.
+const KEEP: &str = "If the file is already there, keep what is in it and add only the \
+                    \"screens\" entry to its \"mcpServers\".";
 
 const DOCS: &str = "https://github.com/mikepaggi/Screens/blob/main/docs/mcp.md";
 
@@ -75,6 +82,16 @@ pub struct AgentSetup {
     pub notes: Vec<String>,
     /// The harness's section of the documentation.
     pub docs: String,
+    /// The top of the repository a team's file is in.
+    #[serde(skip)]
+    base: PathBuf,
+}
+
+impl AgentSetup {
+    /// The notes that still matter once Screens has changed the config file.
+    pub fn notes_once_written(&self) -> impl Iterator<Item = &String> {
+        self.notes.iter().filter(|n| *n != KEEP)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -244,9 +261,7 @@ impl Harness {
         };
         let run = "Run this command:";
         let adds_to = |file: &str| format!("The command adds Screens to {file}.");
-        let keep = "If the file is already there, keep what is in it and add only the \
-                    \"screens\" entry to its \"mcpServers\"."
-            .to_owned();
+        let keep = KEEP.to_owned();
         match self {
             Harness::ClaudeCode => (
                 vec![command(
@@ -320,9 +335,7 @@ impl Harness {
             p => p.to_owned(),
         };
         let mut notes = vec![
-            "If the file is already there, keep what is in it and add only the \
-             \"screens\" entry to its \"mcpServers\"."
-                .to_owned(),
+            KEEP.to_owned(),
             format!(
                 "The project's path starts at the top of the repository, so open that folder in {}.",
                 self.name()
@@ -369,11 +382,13 @@ pub fn agent_setup(harness: Harness, folder: &Path, team: bool) -> Result<AgentS
         .to_str()
         .ok_or_else(|| AgentError::NotText(root.clone()))?;
 
+    let mut base = PathBuf::new();
     let (steps, mut notes) = if team {
         if harness.team_file().is_none() {
             return Err(AgentError::NoTeamSetup(harness.name()));
         }
         let repo = Repo::open(&root).map_err(|_| AgentError::NoRepository(root.clone()))?;
+        base = repo.top().to_path_buf();
         let setup = harness.team(repo.top(), repo.prefix().trim_end_matches('/'));
         setup.ok_or(AgentError::NoTeamSetup(harness.name()))?
     } else {
@@ -401,6 +416,7 @@ pub fn agent_setup(harness: Harness, folder: &Path, team: bool) -> Result<AgentS
         steps,
         notes,
         docs: format!("{DOCS}#{}", harness.anchor()),
+        base,
     })
 }
 
