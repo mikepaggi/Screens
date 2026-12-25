@@ -723,9 +723,42 @@ of Interest or os_signpost instrument to see frame times.
 ### `mcp`
 
 Serves the project to agents over the Model Context Protocol on stdio. See
-[mcp.md](mcp.md).
+[mcp.md](mcp.md). Agents start it themselves once they are set up, which
+`mcp setup` helps with.
+
+### `mcp setup [<agent>] [--team]`
+
+Prints how to connect an agent to the project, with the project's full path filled
+in: the command to run, or the JSON and the file it goes in. It writes nothing and
+starts nothing.
 
 ```sh
-claude mcp add screens -- screens mcp -C /path/to/project.screens  # Claude Code
-codex mcp add screens -- screens mcp -C /path/to/project.screens   # Codex
+screens mcp setup codex -C "design/My App.screens"
+# Codex setup for /Users/ana/app/design/My App.screens
+#
+# Run this command:
+#
+# codex mcp add screens -- screens mcp -C '/Users/ana/app/design/My App.screens'
+#
+# The command adds Screens to ~/.codex/config.toml.
+# The agent needs the screens command on your PATH.
+# Nothing was changed. What to expect: https://github.com/mikepaggi/Screens/blob/main/docs/mcp.md#using-codex
 ```
+
+Without an agent, it lists them: `claude-code`, `codex`, `grok` (Grok Build, or
+`cursor`), `vscode`, `copilot`, `antigravity` and `gemini`.
+
+`--team` prints the setup a team can commit, with the project's path from the top
+of the git repository. `vscode`, `copilot`, `antigravity` and `gemini` have one.
+
+`-C` can also be an app's folder. The setup then has the one project that belongs
+with it, found [as the server finds it](mcp.md#without-a-project), or that folder
+when there is none yet. With several, it lists them and exits `2`.
+
+Commands are quoted for the shell of the system it runs on: sh, bash and zsh, or
+PowerShell on Windows. It never prints a setting that skips an agent's approval.
+
+JSON: `{"harness", "name", "project", "team", "steps", "notes", "docs"}`. A step has
+an `intro` and is either `"kind": "command"`, with the quoted `command` and its
+unquoted `argv`, or `"kind": "file"`, with the `file` and the `config` to add to it.
+Without an agent: `{"agents": [{"id", "name", "team"}]}`.

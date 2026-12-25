@@ -72,7 +72,8 @@ codex mcp add screens -- screens mcp -C ~/my-app.screens   # Codex
 ```
 
 Then ask for a change, such as "add a sign out button to the home screen". The
-[MCP reference](docs/mcp.md) has the setup for other clients and the full tool list.
+[MCP reference](docs/mcp.md) has the setup for other clients and the full tool list,
+and `screens mcp setup` prints one with your project's path filled in.
 
 Edits made through MCP are outlined on your canvas, with a note to undo them:
 

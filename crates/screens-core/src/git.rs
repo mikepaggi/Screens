@@ -334,6 +334,11 @@ impl Repo {
         })
     }
 
+    /// The project folder relative to the top, with a trailing `/`, or empty.
+    pub(crate) fn prefix(&self) -> &str {
+        &self.prefix
+    }
+
     /// The project folder.
     pub(crate) fn root(&self) -> &Path {
         &self.root

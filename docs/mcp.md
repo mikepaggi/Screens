@@ -29,11 +29,26 @@ server has to be started with the folder of the one you want.
 
 Install the CLI first: `cargo install --path crates/screens-cli` (puts `screens` on your PATH).
 
+`screens mcp setup` prints any of the setups below with your project's path filled
+in, and changes nothing. `--team` prints the one a team can commit:
+
+```sh
+screens mcp setup                                  # lists the agents it knows
+screens mcp setup codex -C design/my-app.screens
+screens mcp setup vscode --team -C design/my-app.screens
+```
+
+See [`mcp setup`](cli.md#mcp-setup-agent---team). To do it by hand, replace the
+example path with your own.
+
 **Claude Code**
 
 ```sh
 claude mcp add screens -- screens mcp -C /path/to/project.screens
 ```
+
+This adds the server only for the folder you run it in. For every folder, put
+`--scope user` after `add`.
 
 **Codex**
 
@@ -46,8 +61,21 @@ what to expect.
 
 **Cursor, now Grok Build**
 
-For the desktop app, add the JSON below to `~/.cursor/mcp.json`. For the `grok`
-command:
+For the desktop app, add this to `~/.cursor/mcp.json`:
+
+```json
+{
+  "mcpServers": {
+    "screens": {
+      "type": "stdio",
+      "command": "screens",
+      "args": ["mcp", "-C", "/path/to/project.screens"]
+    }
+  }
+}
+```
+
+For the `grok` command:
 
 ```sh
 grok mcp add screens -- screens mcp -C /path/to/project.screens
@@ -71,8 +99,9 @@ For one repository, add a `.mcp.json` at its root. The path can be relative to i
 }
 ```
 
-For every folder, if you have the `copilot` command (VS Code reads the same file,
-`~/.copilot/mcp-config.json`):
+For every folder, add the server to `~/.copilot/mcp-config.json`, which both read.
+The JSON is the same as for [Cursor](#connect-a-client) above. If you have the
+`copilot` command, it can do that:
 
 ```sh
 copilot mcp add screens -- screens mcp -C /path/to/project.screens
@@ -92,10 +121,24 @@ agy mcp add screens -- screens mcp -C /path/to/project.screens           # Antig
 gemini mcp add -s user screens screens mcp -C /path/to/project.screens   # Gemini CLI
 ```
 
+A team can commit this instead, as `.agents/mcp_config.json` for Antigravity CLI or
+`.gemini/settings.json` for Gemini CLI. The path can be relative to the repository:
+
+```json
+{
+  "mcpServers": {
+    "screens": {
+      "command": "screens",
+      "args": ["mcp", "-C", "design/my-app.screens"]
+    }
+  }
+}
+```
+
 [Using Antigravity CLI or Gemini CLI](#using-antigravity-cli-or-gemini-cli) has
 what to expect.
 
-**Claude Desktop, Cursor and other JSON-configured clients**
+**Claude Desktop and other JSON-configured clients**
 
 ```json
 {
@@ -223,9 +266,8 @@ Antigravity CLI:
   ```
 
   Screens still validates every edit, and rejects one that adds errors.
-- **A team can commit the setup** as `.agents/mcp_config.json`, with the
-  `mcpServers` JSON from [Connect a client](#connect-a-client). Its path can be
-  relative to the repository.
+- **A team can commit the setup** as `.agents/mcp_config.json`, from
+  [Connect a client](#connect-a-client).
 - **The model sees only the tools' names at first.** It has to open files for their
   descriptions and the server's instructions. If it starts editing the JSON files
   directly, say "use the Screens tools".
@@ -239,8 +281,8 @@ Gemini CLI:
 - **`gemini -p` hides the Screens tools**, because it can't ask for approval. Add
   `--trust` to `gemini mcp add` to allow them without asking, deletions included.
   This then applies to every session, not only `-p`.
-- **A team can commit the setup** as `.gemini/settings.json`, with the same
-  JSON and a path relative to the repository. It loads once each person
+- **A team can commit the setup** as `.gemini/settings.json`, from
+  [Connect a client](#connect-a-client). It loads once each person
   trusts the folder, but not with `--skip-trust`. Don't commit `"trust": true`: it
   would skip approval for everyone.
 - **Long replies lose their middle.** The model gets the first 8,000 and last 32,000
@@ -473,3 +515,10 @@ the person.
    the command in `call_tool`.
 3. Add a test in `crates/screens-mcp/tests/protocol.rs` and a row to the table
    above.
+
+## Changing a client's setup
+
+`screens mcp setup` has its setups in
+[`crates/screens-core/src/agents.rs`](../crates/screens-core/src/agents.rs). Change
+one there and in [Connect a client](#connect-a-client) together: a test fails when
+they differ. Leave out settings that skip approval.
