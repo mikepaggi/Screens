@@ -10,13 +10,13 @@ use screens_core::display::display_list;
 use screens_core::model::{Modes, Severity};
 use screens_core::part::Part;
 use screens_core::project::{Loaded, MANIFEST_FILE, to_canonical_json};
-use screens_core::resolve::resolve_screen_locale;
+use screens_core::resolve::{resolve_screen_locale, resolve_screen_scaled, text_scale};
 use screens_core::sections::SectionInfo;
 use screens_core::strings::canonical;
 use screens_core::usages::component_usages;
-use screens_core::validate::{validate_project_with, validate_screen_with};
+use screens_core::validate::{check_scaled_text, validate_project_with, validate_screen_with};
 use screens_core::{ColorSpace, Project, SchemaKind, import, json_schema};
-use screens_render::export::{ExportOptions, export};
+use screens_render::export::{ExportOptions, export, scale_label};
 use screens_render::{RenderOptions, Renderer, SkiaRasterRenderer};
 use std::io::IsTerminal;
 use std::path::PathBuf;
@@ -76,6 +76,10 @@ enum Command {
         /// `ar-XB`, laid out right to left.
         #[arg(short, long)]
         locale: Option<String>,
+        /// How much larger to show all text, such as `2` for 200%, from 0.5 to
+        /// 4. The layout makes room for it. This changes no file.
+        #[arg(long, value_name = "N")]
+        text_scale: Option<f64>,
         #[arg(short, long)]
         out: Option<PathBuf>,
         #[arg(long, default_value_t = 2.0)]
@@ -111,6 +115,15 @@ enum Command {
         /// Also export each layout in every other language the project has.
         #[arg(long, conflicts_with = "locale")]
         all_locales: bool,
+        /// How much larger to show the text in every image, such as `2` for
+        /// 200%, from 0.5 to 4. The layout makes room for it. This changes no
+        /// file.
+        #[arg(long, value_name = "N")]
+        text_scale: Option<f64>,
+        /// Also export each layout with its text this much larger, such as
+        /// `2`; repeat for more sizes.
+        #[arg(long = "add-text-scale", value_name = "N")]
+        add_text_scales: Vec<f64>,
         /// Also write an accessibility review copy of each image (elements
         /// outlined and numbered in reading order) and a Markdown note of what
         /// a screen reader announces and the accessibility issues.
@@ -1249,21 +1262,25 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             breakpoint,
             modes,
             locale,
+            text_scale: larger,
             out,
             scale,
         } => {
             let project = open(cli)?;
             let modes = modes_in(&project, modes)?;
             let locale = locale_in(&project, locale)?;
+            let larger = text_scale(larger.unwrap_or(1.0)).map_err(anyhow::Error::msg)?;
             let mut renderer = SkiaRasterRenderer::for_project(&project.root);
-            let (resolved, diags) = resolve_screen_locale(
+            let (resolved, mut diags) = resolve_screen_scaled(
                 &project,
                 screen,
                 breakpoint.as_deref(),
                 &modes,
                 locale.as_deref(),
+                larger,
                 &renderer,
             )?;
+            diags.extend(check_scaled_text(&resolved, &renderer));
             for d in &diags {
                 eprintln!("{d}");
             }
@@ -1284,6 +1301,9 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 for mode in modes.values() {
                     name.push_str(&format!(".{mode}"));
                 }
+                if let Some(label) = scale_label(larger) {
+                    name.push_str(&format!(".{label}"));
+                }
                 PathBuf::from(format!("{name}.png"))
             });
             std::fs::write(&out, png).with_context(|| format!("writing {}", out.display()))?;
@@ -1303,6 +1323,8 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             all_modes,
             locale,
             all_locales,
+            text_scale,
+            add_text_scales,
             a11y,
         } => {
             let project = open(cli)?;
@@ -1315,6 +1337,8 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 all_modes: *all_modes,
                 locale: locale.clone(),
                 all_locales: *all_locales,
+                text_scale: *text_scale,
+                add_text_scales: add_text_scales.clone(),
                 a11y: *a11y,
             };
             let report = export(
@@ -1327,8 +1351,11 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             } else {
                 for image in &report.images {
                     for d in &image.diagnostics {
-                        // The same problem can be in one mode or in several.
-                        if image.modes.is_empty() && image.locale.is_none() {
+                        // The same problem can be in one image or in several.
+                        if image.modes.is_empty()
+                            && image.locale.is_none()
+                            && image.text_scale.is_none()
+                        {
                             eprintln!("{d}");
                         } else {
                             eprintln!("{}: {d}", image.image);

@@ -19,15 +19,18 @@ use screens_core::model::{Area, Modes, Node, Screen, Severity};
 use screens_core::part;
 use screens_core::path::{BooleanOp, PathData, PathEdit, Point, Subpath};
 use screens_core::project::{DESIGN_DIRS, Loaded, Project};
-use screens_core::resolve::{ResolvedNode, ResolvedScreen, resolve_screen_locale};
+use screens_core::resolve::{
+    ResolvedNode, ResolvedScreen, resolve_screen_locale, resolve_screen_scaled, text_scale,
+};
 use screens_core::review::{Committed, Review, Which};
 use screens_core::setup::{self, Choices, Platform, SetupError};
 use screens_core::svg;
 use screens_core::tokens::TokenSet;
 use screens_core::usages::{At, component_usages, preview_component, preview_use};
 use screens_core::validate::{
-    check_promotion, check_text_fit, validate_component, validate_project_in_source,
-    validate_project_with, validate_screen_in_source, validate_screen_with, validate_sections,
+    check_promotion, check_scaled_text, check_text_fit, validate_component,
+    validate_project_in_source, validate_project_with, validate_screen_in_source,
+    validate_screen_with, validate_sections,
 };
 use screens_render::canvas::{Frame, ScreenCache};
 use screens_render::export::{ExportOptions, export};
@@ -2873,10 +2876,25 @@ impl Session {
             // Undoes the group's steps, if nothing was done since. `steps` is
             // how many the person was shown.
             "undo_outside" => self.undo_outside(req),
-            // A PNG for agents to look at, returned as base64.
+            // A PNG for agents to look at, returned as base64. With a
+            // `textScale`, `textProblems` is the text that doesn't fit then.
             "render" => {
                 let id = s("screen")?;
-                let (resolved, _) = self.resolve(id, bp, &modes?, locale?.as_deref())?;
+                let larger = match req.get("textScale") {
+                    None | Some(Json::Null) => 1.0,
+                    Some(v) => text_scale(v.as_f64().ok_or("`textScale` must be a number")?)?,
+                };
+                let (resolved, _) = resolve_screen_scaled(
+                    self.shown(),
+                    id,
+                    bp,
+                    &modes?,
+                    locale?.as_deref(),
+                    larger,
+                    &self.fonts,
+                )
+                .map_err(|e| e.to_string())?;
+                let unfit = check_scaled_text(&resolved, &self.fonts);
                 let opts = RenderOptions {
                     scale: n("scale").unwrap_or(1.0) as f32,
                     assets_root: self.project.root.clone(),
@@ -2886,7 +2904,12 @@ impl Session {
                     .render_png(&display_list(&resolved), &opts)
                     .map_err(|e| e.to_string())?;
                 use base64::Engine;
-                Ok(json!({ "png": base64::engine::general_purpose::STANDARD.encode(png) }))
+                let mut reply =
+                    json!({ "png": base64::engine::general_purpose::STANDARD.encode(png) });
+                if larger != 1.0 {
+                    reply["textProblems"] = json!(unfit);
+                }
+                Ok(reply)
             }
             // Screenshots of the whole project for review and handoff. A
             // relative `dir` is inside the project folder.
@@ -2920,6 +2943,17 @@ impl Session {
                     all_modes: flag("allModes", false),
                     locale: locale?,
                     all_locales: flag("allLocales", false),
+                    text_scale: match req.get("textScale") {
+                        None | Some(Json::Null) => None,
+                        Some(v) => Some(v.as_f64().ok_or("`textScale` must be a number")?),
+                    },
+                    add_text_scales: match req.get("addTextScales") {
+                        None | Some(Json::Null) => Vec::new(),
+                        Some(v) => v
+                            .as_array()
+                            .and_then(|a| a.iter().map(Json::as_f64).collect())
+                            .ok_or("`addTextScales` must be a list of numbers")?,
+                    },
                     a11y: flag("a11y", false),
                 };
                 let report =

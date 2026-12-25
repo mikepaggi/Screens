@@ -1348,3 +1348,67 @@ fn a_library_is_attached_and_detached() {
     assert!(ok && said.contains("Detached ../system."), "{said}");
     assert!(!manifest().contains("libraries"));
 }
+
+#[test]
+fn text_is_shown_larger_in_exports_and_renders() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../examples/starter.screens"
+    );
+    let run = |args: &[&str]| {
+        let out = screens()
+            .current_dir(dir.path())
+            .args(["-C", project, "--json"])
+            .args(args)
+            .output()
+            .unwrap();
+        let reply: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        (out.status.success(), reply)
+    };
+    let export = |args: &[&str]| {
+        let base = ["export", "settings", "--base-only", "--scale", "1"];
+        run(&[&base, args].concat())
+    };
+    let codes = |v: &serde_json::Value| -> Vec<String> {
+        let list = v["diagnostics"].as_array().cloned().unwrap_or_default();
+        list.iter()
+            .map(|d| d["code"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let (ok, report) = export(&["--add-text-scale", "2", "--add-text-scale", "1.5"]);
+    assert!(ok, "{report}");
+    let images = report["images"].as_array().unwrap();
+    let names: Vec<_> = images.iter().map(|i| &i["image"]).collect();
+    assert_eq!(
+        names,
+        [
+            "settings.png",
+            "settings.text-200.png",
+            "settings.text-150.png"
+        ]
+    );
+    assert_eq!(images[1]["textScale"], 2.0);
+    assert!(codes(&images[0]).is_empty());
+    // "Appearance" is in a row of a fixed height, next to its value.
+    assert!(codes(&images[1]).contains(&"text-clipped".to_owned()));
+
+    let (ok, report) = export(&["--text-scale", "2", "-m", "color-mode=dark"]);
+    assert!(ok, "{report}");
+    assert_eq!(report["images"][0]["image"], "settings.dark.text-200.png");
+    let (ok, reply) = export(&["--add-text-scale", "200"]);
+    assert!(!ok && reply["error"].as_str().unwrap().contains("from 0.5 to 4"));
+
+    let render = ["render", "settings", "--scale", "1", "--text-scale"];
+    let (ok, reply) = run(&[&render[..], &["2"]].concat());
+    assert!(ok, "{reply}");
+    assert_eq!(reply["written"], "settings.text-200.png");
+    assert!(codes(&reply).contains(&"text-clipped".to_owned()));
+    let png = |path: &str| std::fs::read(dir.path().join(path)).unwrap();
+    // The same picture as in an export.
+    assert_eq!(
+        png("settings.text-200.png"),
+        png("screenshots/settings.text-200.png")
+    );
+    assert!(!run(&[&render[..], &["0"]].concat()).0);
+}

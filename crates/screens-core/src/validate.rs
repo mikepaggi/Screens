@@ -595,6 +595,19 @@ pub fn check_text_fit(screen: &ResolvedScreen, measurer: &dyn TextMeasurer) -> V
     out.into_iter().map(|d| d.in_file(&screen.file)).collect()
 }
 
+/// [`check_text_fit`] for a screen shown with larger or smaller text than
+/// designed. At its designed size there is nothing to add: validation has that.
+pub fn check_scaled_text(screen: &ResolvedScreen, measurer: &dyn TextMeasurer) -> Vec<Diagnostic> {
+    if screen.text_scale == 1.0 {
+        return Vec::new();
+    }
+    let mut found = check_text_fit(screen, measurer);
+    for d in &mut found {
+        d.breakpoint = screen.breakpoint.clone();
+    }
+    found
+}
+
 /// Something that clips the layers in it: a frame, or the screen (no id).
 struct Clip<'a> {
     /// Without a bottom for the page, as [`Below`] has what is past it.

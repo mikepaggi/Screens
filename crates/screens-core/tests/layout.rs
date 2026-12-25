@@ -2,10 +2,12 @@
 //! (glyphs 0.55em wide, so 16pt text is 8.8pt per character and 20pt per line).
 
 use screens_core::Project;
+use screens_core::a11y::check_screen_in;
 use screens_core::edit;
 use screens_core::model::{Direction, Modes, NumValue};
 use screens_core::resolve::{
     EstimateMeasurer, Rect, ResolvedNode, Spacing, resolve_screen, resolve_screen_locale,
+    resolve_screen_scaled, text_scale,
 };
 use screens_core::validate::validate_screen;
 use serde_json::{Value, json};
@@ -703,4 +705,90 @@ fn right_to_left_mirrors_alignment_wrapping_and_overflow() {
         row(false),
         (r(40.0, 0.0, 60.0, 20.0), r(-20.0, 0.0, 60.0, 20.0))
     );
+}
+
+#[test]
+fn larger_text_reflows_and_fixed_sizes_stay() {
+    let label = |id: &str| {
+        let mut t = text(id, "0123456789");
+        t["style"] = json!({ "lineHeight": 1.5 });
+        t
+    };
+    let (_d, p) = project_with(json!([{
+        "id": "col", "type": "frame", "width": 100,
+        "layout": { "direction": "column" },
+        "children": [
+            { "id": "wraps", "type": "text", "text": "0123456789", "width": "fill" },
+            { "id": "box", "type": "rect", "width": 100, "height": 30 },
+            { "id": "fixed", "type": "frame", "width": 60, "height": 20, "children": [label("inside")] }
+        ]
+    }]));
+    let at = |scale: f64| {
+        let (screen, _) =
+            resolve_screen_scaled(&p, "s", None, &Modes::new(), None, scale, &EstimateMeasurer)
+                .unwrap();
+        let nodes = screen.walk().into_iter();
+        let rects: std::collections::HashMap<String, Rect> =
+            nodes.map(|(n, _)| (n.id.clone(), n.rect)).collect();
+        (screen, rects)
+    };
+    // 88 wide on one line of 20; at 200%, 176 wide on two lines of 40.
+    let (screen, normal) = at(1.0);
+    assert_eq!(normal["wraps"], r(0.0, 0.0, 100.0, 20.0));
+    assert_eq!(normal["box"].y, 20.0);
+    let json = serde_json::to_value(&screen).unwrap();
+    assert!(json.get("textScale").is_none());
+
+    let (screen, large) = at(2.0);
+    assert_eq!(large["wraps"], r(0.0, 0.0, 100.0, 80.0));
+    assert_eq!(large["box"], r(0.0, 80.0, 100.0, 30.0));
+    assert_eq!(large["fixed"], r(0.0, 110.0, 60.0, 20.0));
+    // The line height, a multiple of the font size, grows with it.
+    assert_eq!(large["inside"].h, 2.0 * normal["inside"].h);
+    assert_eq!(large["inside"].h, 48.0);
+    assert_eq!((screen.width, screen.height), (400.0, 800.0));
+    assert_eq!(serde_json::to_value(&screen).unwrap()["textScale"], 2.0);
+}
+
+#[test]
+fn larger_text_does_not_hide_accessibility_issues() {
+    // 3.5:1, enough for large text only, and too small.
+    let mut t = text("t", "Hello");
+    t["style"] = json!({ "color": "#888888", "fontSize": 10 });
+    let (_d, p) = project_with(json!([t]));
+    let codes = |scale: f64| -> Vec<String> {
+        let (screen, _) =
+            resolve_screen_scaled(&p, "s", None, &Modes::new(), None, scale, &EstimateMeasurer)
+                .unwrap();
+        let found = check_screen_in(&p, &screen);
+        found.into_iter().map(|d| d.message).collect()
+    };
+    assert!(codes(1.0).iter().any(|m| m.contains("contrast")));
+    assert!(codes(1.0).iter().any(|m| m.contains("text is 10pt")));
+    assert_eq!(codes(3.0), codes(1.0));
+
+    // The smallest size allowed is still that size after any scale.
+    let mut t = text("t", "Hello");
+    t["style"] = json!({ "color": "#000000", "fontSize": 12 });
+    let (_d, p) = project_with(json!([t]));
+    for percent in 50..=400 {
+        let scale = f64::from(percent) / 100.0;
+        let (screen, _) =
+            resolve_screen_scaled(&p, "s", None, &Modes::new(), None, scale, &EstimateMeasurer)
+                .unwrap();
+        let found = check_screen_in(&p, &screen);
+        assert!(
+            found.iter().all(|d| d.code != "a11y-font-size"),
+            "{percent}%: {found:?}"
+        );
+    }
+}
+
+#[test]
+fn text_scales_are_whole_percents_in_range() {
+    assert_eq!(text_scale(2.0), Ok(2.0));
+    assert_eq!(text_scale(1.3529), Ok(1.35));
+    for bad in [0.0, 0.49, 4.1, -2.0, f64::NAN, f64::INFINITY] {
+        assert!(text_scale(bad).is_err(), "{bad}");
+    }
 }

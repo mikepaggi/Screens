@@ -247,13 +247,17 @@ pub fn check_screen(screen: &ResolvedScreen, rules: &Rules) -> Vec<Diagnostic> {
         }
 
         if let Some(t) = &n.text {
-            if t.font_size < rules.min_font_size {
+            // The size it is designed at: showing text larger doesn't make a
+            // small size or a low contrast in the design any better.
+            // Rounded, as the division can leave a 12 just under 12.
+            let size = (t.font_size / screen.text_scale * 1e6).round() / 1e6;
+            if size < rules.min_font_size {
                 push(
                     Diagnostic::warning(
                         "a11y-font-size",
                         format!(
                             "text is {}pt; keep body text at {}pt or larger",
-                            t.font_size, rules.min_font_size
+                            size, rules.min_font_size
                         ),
                     ),
                     &n.id,
@@ -261,8 +265,7 @@ pub fn check_screen(screen: &ResolvedScreen, rules: &Rules) -> Vec<Diagnostic> {
             }
             match background_at(screen, &painted, n) {
                 Background::Solid(bg) => {
-                    let large =
-                        t.font_size >= 24.0 || (t.font_size >= 18.66 && t.font_weight >= 700.0);
+                    let large = size >= 24.0 || (size >= 18.66 && t.font_weight >= 700.0);
                     let need = match (rules.contrast_level, large) {
                         (ContrastLevel::AA, false) => 4.5,
                         (ContrastLevel::AA, true) => 3.0,

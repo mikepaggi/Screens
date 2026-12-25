@@ -169,7 +169,8 @@ when it checks for outside changes.
 
 `export` renders a whole project for review and handoff (`screens export`, the
 MCP `screens_export` tool): each screen and breakpoint as PNG, in chosen
-token modes or every mode, an `index.json`, and optionally accessibility review
+token modes or every mode, in other languages and with larger text
+(`resolve_screen_scaled`), an `index.json`, and optionally accessibility review
 copies drawn with the core's `display::a11y_annotations` overlay plus Markdown
 reading-order notes.
 
