@@ -13,27 +13,27 @@ final class CanvasTextEditor: NSTextView, NSTextViewDelegate {
     var onChange: ((String) -> Void)?
     private var finished = false
 
-    /// True when the layer wraps at its width; otherwise the editor grows
-    /// sideways instead of wrapping, so no character hides on a second line.
-    let wraps: Bool
+    /// The editor shows the text itself; see `init`.
+    private let drawsText: Bool
 
     /// `drawsText` is for words the canvas shows differently, such as with
     /// examples in place of placeholders, so the cursor has nothing to match.
     init(nodeID: String, text: String, name: String, language: String?, drawsText: Bool, style: TextInfo?, fontFiles: [URL], zoom: CGFloat) {
         self.nodeID = nodeID
         original = text
-        wraps = style?.wrap ?? false
+        self.drawsText = drawsText
         let storage = NSTextStorage()
         let layout = NSLayoutManager()
         storage.addLayoutManager(layout)
         let container = NSTextContainer(size: NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude))
-        container.widthTracksTextView = wraps
+        // `place` sets its width, as whether the text wraps changes with typing.
+        container.widthTracksTextView = false
         container.lineFragmentPadding = 0
         layout.addTextContainer(container)
         super.init(frame: .zero, textContainer: container)
         string = text
         isRichText = false
-        isHorizontallyResizable = !wraps
+        isHorizontallyResizable = false
         // Match the canvas's font, size, weight, line height and alignment so
         // the caret and selection land on the glyphs the canvas draws.
         let size = CGFloat(style?.fontSize ?? 16) * zoom
@@ -135,8 +135,29 @@ final class CanvasTextEditor: NSTextView, NSTextViewDelegate {
         return NSFont(descriptor: exact, size: size) ?? font
     }
 
+    /// Puts the editor over its layer, at `box` in the canvas. A text that
+    /// `wraps` there does so in the editor too. Any other gets the width it
+    /// needs, so that no character hides on a second line.
+    func place(over box: CGRect, wraps: Bool) {
+        let width = wraps ? max(box.width, 40) : max(box.width, neededWidth, 40)
+        // Extra width grows away from the text's alignment edge, as the layer does.
+        let x = switch alignment {
+        case .center: box.midX - width / 2
+        case .right: box.maxX - width
+        default: box.minX
+        }
+        textContainer?.size = NSSize(width: width, height: .greatestFiniteMagnitude)
+        var height = max(box.height, font?.pointSize ?? 16)
+        // Its words can take more lines than the ones the canvas shows.
+        if drawsText, let textContainer, let layoutManager {
+            layoutManager.ensureLayout(for: textContainer)
+            height = max(height, layoutManager.usedRect(for: textContainer).height)
+        }
+        frame = CGRect(x: x, y: box.minY, width: width, height: height)
+    }
+
     /// Width the text needs on one line, plus room for the caret.
-    var neededWidth: CGFloat {
+    private var neededWidth: CGFloat {
         let attributes: [NSAttributedString.Key: Any] = [.font: font ?? NSFont.systemFont(ofSize: 16)]
         let widest = string.components(separatedBy: "\n")
             .map { ($0 as NSString).size(withAttributes: attributes).width }
@@ -149,7 +170,7 @@ final class CanvasTextEditor: NSTextView, NSTextViewDelegate {
     override init(frame frameRect: NSRect, textContainer container: NSTextContainer?) {
         nodeID = ""
         original = ""
-        wraps = true
+        drawsText = false
         super.init(frame: frameRect, textContainer: container)
     }
 

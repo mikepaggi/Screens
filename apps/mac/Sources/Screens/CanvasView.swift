@@ -1085,16 +1085,7 @@ final class CanvasNSView: NSView {
     /// Keeps the editor over its layer as the text reflows or the view moves.
     private func positionTextEditor() {
         guard let editor = textEditor, let node = model?.reply?.screen.node(editor.nodeID) else { return }
-        let r = viewRect(node.rect.cgRect)
-        let width = editor.wraps ? max(r.width, 40) : max(r.width, editor.neededWidth, 40)
-        // Extra width grows away from the text's alignment edge, as the layer does.
-        let x = switch editor.alignment {
-        case .center: r.midX - width / 2
-        case .right: r.maxX - width
-        default: r.minX
-        }
-        editor.frame = CGRect(x: x, y: r.minY, width: width, height: max(r.height, editor.font?.pointSize ?? 16))
-        if !editor.wraps { editor.textContainer?.size = NSSize(width: width, height: .greatestFiniteMagnitude) }
+        editor.place(over: viewRect(node.rect.cgRect), wraps: node.text?.wrap ?? false)
     }
 
     // MARK: Keyboard: everything a pointer does is reachable from the keyboard
