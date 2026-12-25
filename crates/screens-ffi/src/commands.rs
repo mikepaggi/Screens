@@ -5,6 +5,7 @@ use crate::app_state::{self, WindowState};
 use crate::outside::Outside;
 use screens_core::Diagnostic;
 use screens_core::a11y::{accessibility_tree, check_screen_in};
+use screens_core::agents::{Harness, agent_setup};
 use screens_core::breakpoints::{screen_at, system_breakpoints};
 use screens_core::design_system;
 use screens_core::diff::LayerState;
@@ -153,6 +154,8 @@ pub fn remote_command(root: &Path, request: &Json) -> Json {
     }
     let backups = || app_state::default_state_dir().map(|d| backups_beside(&d));
     let reply = match request["cmd"].as_str() {
+        Some("agents") => Ok(json!({ "agents": Harness::ALL.map(Harness::info) })),
+        Some("agent_setup") => agent_setup_reply(root, request),
         Some("git_status") => status_reply(root, backups().as_deref()),
         Some("git_prepare") => prepare_reply(root),
         Some("git_branches") => branches_reply(root),
@@ -176,6 +179,21 @@ pub fn remote_command(root: &Path, request: &Json) -> Json {
         }
         Err(e) => json!({ "ok": false, "error": e }),
     }
+}
+
+/// How to connect an agent to the project, with what to paste as the `text` of
+/// each step. Only for a person to read and copy: it writes nothing, and nothing
+/// here may write an agent's config.
+fn agent_setup_reply(root: &Path, request: &Json) -> Result<Json, String> {
+    let agent = request["agent"].as_str().ok_or("missing field `agent`")?;
+    let team = request["team"].as_bool().unwrap_or(false);
+    let harness = Harness::parse(agent).map_err(|e| e.to_string())?;
+    let setup = agent_setup(harness, root, team).map_err(|e| e.to_string())?;
+    let mut reply = json!(setup);
+    for (i, step) in setup.steps.iter().enumerate() {
+        reply["steps"][i]["text"] = json!(step.text());
+    }
+    Ok(reply)
 }
 
 /// The steps of setting up a project, before there is one to open. `root` is

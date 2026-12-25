@@ -28,6 +28,8 @@ server has to be started with the folder of the one you want.
 ## Connect a client
 
 Install the CLI first: `cargo install --path crates/screens-cli` (puts `screens` on your PATH).
+In the Mac app, File > Connect an Agent then shows any of the setups below for the
+open project, ready to copy.
 
 `screens mcp setup` prints any of the setups below with your project's path filled
 in. `--team` prints the one a team can commit:
