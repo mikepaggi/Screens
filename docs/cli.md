@@ -265,6 +265,36 @@ JSON: `{"platform", "label", "changes": [{"id", "message", "from", "to",
 "included"}], "notes": [...], "problems": [{"file", "name", "screen",
 "diagnostics"}]}`, and `applied` without `--check`.
 
+### `library attach <folder> [--check | --force]`
+
+Uses the design system in another folder: its tokens, components, images and
+fonts. See [Libraries](../spec/format-v0.md#libraries).
+
+```sh
+screens library attach ../acme-design-system --check
+screens library attach ../acme-design-system
+# ../acme-design-system has 84 tokens and 6 components.
+# Attached ../acme-design-system.
+```
+
+The folder is given from where you run it, and `screens.json` gets it relative
+to the project. It is read where it is and never changed. It replaces the library
+the project uses now, if any.
+
+It first shows how many tokens and components the project gains, how many of the
+tokens it has its own value for, and the errors that would be new, such as a
+component both have. With errors it writes nothing and exits `1`, unless you
+pass `--force`. `--check` never writes, and exits `1` for errors too.
+
+JSON: `{"path", "replaces", "tokens", "components": [...], "collections": [...],
+"overrides": [...], "problems": [...], "applied"}`. `path` is null for `detach`.
+
+### `library detach [--check | --force]`
+
+Stops using the library, and leaves its folder as it is. Whatever uses its tokens
+or components then has errors, which it lists in the same way, so it needs
+`--force` unless nothing does.
+
 ### `modes`
 
 Lists the design system's token collections, such as color mode or density,

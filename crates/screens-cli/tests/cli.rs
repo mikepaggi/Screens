@@ -1295,3 +1295,56 @@ fn fmt_leaves_the_library_alone() {
     let theirs = std::fs::read_to_string(dir.path().join("system/components/theirs.json"));
     assert_eq!(theirs.unwrap(), component("theirs"));
 }
+
+#[test]
+fn a_library_is_attached_and_detached() {
+    let dir = tempfile::tempdir().unwrap();
+    let starter = |name: &str| {
+        let made = screens()
+            .current_dir(dir.path())
+            .args(["init", name])
+            .output();
+        assert!(made.unwrap().status.success());
+    };
+    starter("app");
+    std::fs::create_dir(dir.path().join("system")).unwrap();
+    for sub in ["tokens", "components"] {
+        let to = dir.path().join("system").join(sub);
+        std::fs::rename(dir.path().join("app").join(sub), to).unwrap();
+    }
+    let manifest = || std::fs::read_to_string(dir.path().join("app/screens.json")).unwrap();
+    // The folder is given from here, not from the project.
+    let run = |args: &[&str]| {
+        let out = screens()
+            .current_dir(dir.path())
+            .args(["-C", "app", "library"])
+            .args(args)
+            .output()
+            .unwrap();
+        let all = [out.stdout, out.stderr].concat();
+        (
+            out.status.success(),
+            String::from_utf8_lossy(&all).into_owned(),
+        )
+    };
+    let before = manifest();
+    let (ok, said) = run(&["attach", "system", "--check"]);
+    assert!(ok && said.contains("Nothing was written"), "{said}");
+    assert_eq!(manifest(), before);
+    let (ok, said) = run(&["attach", "system"]);
+    assert!(ok && said.contains("Attached ../system."), "{said}");
+    assert!(manifest().contains(r#""path": "../system""#));
+    let (ok, said) = run(&["attach", "system"]);
+    assert!(!ok && said.contains("already"), "{said}");
+
+    let attached = manifest();
+    let (ok, said) = run(&["detach"]);
+    assert!(
+        !ok && said.contains("more") && said.contains("--force"),
+        "{said}"
+    );
+    assert_eq!(manifest(), attached);
+    let (ok, said) = run(&["detach", "--force"]);
+    assert!(ok && said.contains("Detached ../system."), "{said}");
+    assert!(!manifest().contains("libraries"));
+}

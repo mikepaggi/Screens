@@ -156,6 +156,12 @@ enum Command {
         #[arg(long, value_name = "CHANGE", value_delimiter = ',')]
         only: Option<Vec<String>>,
     },
+    /// Use the design system in another folder, or stop using it. The folder is
+    /// read where it is and never changed.
+    Library {
+        #[command(subcommand)]
+        command: LibraryCommand,
+    },
     /// List the design system's token collections, such as color mode or
     /// density, their modes, and the screens that set one.
     Modes,
@@ -520,6 +526,31 @@ enum SectionsCommand {
 }
 
 #[derive(Subcommand)]
+enum LibraryCommand {
+    /// Use the tokens, components, images and fonts in a folder. It replaces
+    /// the library the project uses now, if any.
+    Attach {
+        /// The folder with `tokens/` and `components/`.
+        folder: PathBuf,
+        /// Only show what would change.
+        #[arg(long)]
+        check: bool,
+        /// Attach it even if that adds errors.
+        #[arg(long, conflicts_with = "check")]
+        force: bool,
+    },
+    /// Stop using the library. Its folder is left as it is.
+    Detach {
+        /// Only show what would change.
+        #[arg(long)]
+        check: bool,
+        /// Detach it even if that adds errors.
+        #[arg(long, conflicts_with = "check")]
+        force: bool,
+    },
+}
+
+#[derive(Subcommand)]
 enum StringsCommand {
     /// List every string, with its translation in one language.
     List {
@@ -732,6 +763,98 @@ fn add_platform(
         println!("Added {label}.");
     }
     Ok(ExitCode::SUCCESS)
+}
+
+/// The most errors to list: without its design system, a project can have one
+/// for each use of a token.
+const LISTED: usize = 20;
+
+fn library(cli: &Cli, command: &LibraryCommand) -> Result<ExitCode> {
+    use serde_json::json;
+    let (path, check, force) = match command {
+        LibraryCommand::Attach {
+            folder,
+            check,
+            force,
+        } => {
+            // From here, not from the project.
+            let full = std::path::absolute(folder)?;
+            let full = full.to_str().context("the folder's name is not text")?;
+            (Some(full.to_owned()), *check, *force)
+        }
+        LibraryCommand::Detach { check, force } => (None, *check, *force),
+    };
+    let mut session = screens_ffi::Session::open(&cli.project).map_err(anyhow::Error::msg)?;
+    let mut run = |cmd: &str| {
+        let reply = session.handle(&json!({ "cmd": cmd, "path": path, "force": force }));
+        if reply["ok"] != true {
+            bail!("{}", reply["error"].as_str().unwrap_or("failed"));
+        }
+        Ok(reply)
+    };
+    let mut reply = run("plan_library")?;
+    let problems: Vec<Diagnostic> = serde_json::from_value(reply["problems"].clone())?;
+    let apply = !check && (force || problems.is_empty());
+    if apply {
+        run(match path {
+            Some(_) => "attach_library",
+            None => "detach_library",
+        })?;
+    }
+    let code = if apply || problems.is_empty() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    };
+    if cli.json {
+        reply["applied"] = json!(apply);
+        print_json(&reply);
+        return Ok(code);
+    }
+
+    let text = |key: &str| reply[key].as_str().unwrap_or_default();
+    let count = |n: usize, what: &str| format!("{n} {what}{}", if n == 1 { "" } else { "s" });
+    let length = |key: &str| reply[key].as_array().map_or(0, Vec::len);
+    let tokens = reply["tokens"].as_u64().unwrap_or_default() as usize;
+    let what = format!(
+        "{} and {}",
+        count(tokens, "token"),
+        count(length("components"), "component")
+    );
+    match (&path, reply["replaces"].as_str()) {
+        (Some(_), None) => println!("{} has {what}.", text("path")),
+        (Some(_), Some(old)) => println!("{} has {what}. It replaces {old}.", text("path")),
+        (None, _) => println!("The project uses {what} from {}.", text("replaces")),
+    }
+    let overrides = length("overrides");
+    if overrides > 0 {
+        println!("The project has its own value for {overrides} of these tokens.");
+    }
+    if !problems.is_empty() {
+        println!("{}:", count(problems.len(), "new error"));
+        for d in problems.iter().take(LISTED) {
+            println!("  {d}");
+        }
+        if problems.len() > LISTED {
+            println!("  and {} more", problems.len() - LISTED);
+        }
+    }
+    let done = if path.is_some() {
+        "Attached"
+    } else {
+        "Detached"
+    };
+    if apply {
+        println!(
+            "{done} {}.",
+            text(if path.is_some() { "path" } else { "replaces" })
+        );
+    } else if check {
+        println!("Nothing was written.");
+    } else {
+        println!("Nothing was written. Fix the errors, or run it again with --force.");
+    }
+    Ok(code)
 }
 
 fn sections(cli: &Cli, command: &SectionsCommand) -> Result<ExitCode> {
@@ -1256,6 +1379,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             check,
             only,
         } => add_platform(cli, platform, *check, only.as_deref()),
+        Command::Library { command } => library(cli, command),
         Command::Breakpoints => {
             let project = open(cli)?;
             let (system, diags) = system_breakpoints(&project);

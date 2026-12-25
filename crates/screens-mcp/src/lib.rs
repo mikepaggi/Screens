@@ -66,7 +66,7 @@ fn tool(
         "name": name,
         "description": description,
         "inputSchema": { "type": "object", "properties": properties, "required": required, "additionalProperties": false },
-        "annotations": { "readOnlyHint": read_only, "destructiveHint": !read_only && matches!(name, "screens_remove_node" | "screens_remove_breakpoint" | "screens_promote" | "screens_remove_section"), "idempotentHint": read_only },
+        "annotations": { "readOnlyHint": read_only, "destructiveHint": !read_only && matches!(name, "screens_remove_node" | "screens_remove_breakpoint" | "screens_promote" | "screens_remove_section" | "screens_detach_library"), "idempotentHint": read_only },
     })
 }
 
@@ -111,6 +111,7 @@ pub fn tools() -> Vec<Json> {
         "platform": { "type": "string", "enum": ["ios", "ipados", "android", "macos", "web"], "description": "The platform to add" },
         "changes": { "type": "array", "items": { "type": "string" }, "description": "The `id`s of the changes to make, from screens_suggest_platform, such as `breakpoint.lg` or `minTouchTarget`. Default: all of them." }
     });
+    let library_path = json!({ "type": "string", "description": "The folder with the design system's `tokens/` and `components/`: a full path, or one relative to the project folder, such as `../acme-design-system`" });
     vec![
         tool(
             "screens_suggest_setup",
@@ -592,6 +593,27 @@ pub fn tools() -> Vec<Json> {
             &["platform"],
             false,
         ),
+        tool(
+            "screens_check_library",
+            "See what using the design system in another folder (a library) would do to this project, or, without `path`, what removing the one it uses would. Writes nothing. `tokens` counts the tokens and `components` lists the components it gains or loses, `replaces` is the library in use now, `overrides` are the library's tokens the project has its own value for, and `problems` are the errors it would add. Show the user before you call screens_attach_library or screens_detach_library.",
+            json!({ "path": library_path.clone() }),
+            &[],
+            true,
+        ),
+        tool(
+            "screens_attach_library",
+            "Use the design system in another folder: its tokens, components, images and fonts. It is read where it is and never changed; the project's own token wins over the library's. It replaces the library in use, if any. Call screens_check_library first, and attach only a folder the user named or agreed to. Refused when it adds errors, such as a component id that both have.",
+            json!({ "path": library_path, "force": force }),
+            &["path"],
+            false,
+        ),
+        tool(
+            "screens_detach_library",
+            "Stop using the project's library. Its folder is left as it is. Everything that uses its tokens or components breaks, so call screens_check_library without `path` first and show the user the `problems`. Refused when it adds errors; pass force only if the user agrees.",
+            json!({ "force": force }),
+            &[],
+            false,
+        ),
     ]
 }
 
@@ -849,6 +871,9 @@ impl Server {
             "screens_remove_breakpoint" => "remove_breakpoint",
             "screens_suggest_platform" => "plan_platform",
             "screens_add_platform" => "add_platform",
+            "screens_check_library" => "plan_library",
+            "screens_attach_library" => "attach_library",
+            "screens_detach_library" => "detach_library",
             other => return error_result(format!("Unknown tool `{other}`")),
         };
         let Some(obj) = args.as_object_mut() else {

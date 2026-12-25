@@ -56,7 +56,7 @@ Outside the crates:
 | --- | --- |
 | `model` | The on-disk document types (manifest, screen, node, component, section). Field order is the order keys are written. |
 | `project` | Loads a project folder, saves files in canonical form. `screens` holds production screens and explorations; `Loaded::area` tells them apart by folder. |
-| `library` | The design system in another folder that a project uses: finds it, makes its image paths relative to the project, and says which files are the project's own to write (`Project::is_own`). |
+| `library` | The design system in another folder that a project uses: finds it, makes its image paths relative to the project, says which files are the project's own to write (`Project::is_own`), and attaches or detaches one, with a plan to show first. |
 | `sections` | Sections as they are shown: which one a screen is in, and the order of sections, their screens and notes, from the project's screen order. |
 | `all_screens` | Where every screen, section and note sits on a canvas that shows them all, in rows, from the screen order and the sections. |
 | `tokens` | W3C DTCG tokens: groups, `$type` inheritance, `{alias}` references, and scopes (which fields a token is meant for, from Screens' `$extensions` key). |
