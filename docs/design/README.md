@@ -22,7 +22,7 @@ Accessibility: the white screen is at least 4.8:1 against the violet (rising to 
 
 The system accent color appears only on the canvas selection outline, the drop line when dragging to reorder, the active tool, the active breakpoint's title in Show All, the mode being previewed, and the focus rings and default buttons AppKit draws. Layer icons use neutral label colors and the sidebar and inspector tabs use a neutral selected fill, so a purple accent never makes everything look like a component.
 
-Components and their instances use a fixed purple (`Palette.component` in `apps/mac/Sources/Screens/Palette.swift`) in the layers panel, the library, and the canvas selection outline. Contrast against the sidebar and canvas backgrounds:
+Components and their instances use a fixed purple (`Palette.component` in `apps/mac/Sources/Screens/Palette.swift`) in the layers panel, the library, and the canvas selection outline. An instance's slots share it: a dashed square in the layers panel, and long dashes over white on the canvas. Contrast against the sidebar and canvas backgrounds:
 
 | Appearance | Color | Lowest contrast |
 | --- | --- | --- |

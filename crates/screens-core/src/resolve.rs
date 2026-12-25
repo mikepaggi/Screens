@@ -8,6 +8,7 @@ use crate::model::*;
 use crate::modes;
 use crate::path::{PathData, Point};
 use crate::project::Project;
+use crate::slots;
 use crate::strings::is_right_to_left;
 use crate::tokens::TokenSet;
 use serde::Serialize;
@@ -132,6 +133,19 @@ pub struct ResolvedPath {
     pub stroke_join: StrokeJoin,
 }
 
+/// A frame that an instance on the screen can put layers in.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct ResolvedSlot {
+    pub name: String,
+    /// How its auto layout places the layers. `None` when it has none, and they
+    /// are placed at their own `x` and `y`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub direction: Option<Direction>,
+    /// Whether that auto layout flows onto new lines.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub wrap: bool,
+}
+
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct ResolvedNode {
@@ -164,6 +178,11 @@ pub struct ResolvedNode {
     pub lang: Option<String>,
     /// Component id when this node is the root of an instance.
     pub component: Option<String>,
+    /// The slot this frame is, when an instance on the screen can fill it. The
+    /// instance is the first part of `id`. Layers in it whose ids are in the
+    /// instance too are the component's default content.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub slot: Option<ResolvedSlot>,
     /// The token modes set here, by collection, which what is inside inherits.
     #[serde(skip_serializing_if = "Modes::is_empty")]
     pub modes: Modes,
@@ -322,6 +341,8 @@ struct Ctx<'a> {
     /// The tokens for layers that are in other modes than the screen, by id.
     /// Empty for most screens.
     other_tokens: HashMap<String, Arc<TokenSet>>,
+    /// The frames that are slots of the screen's own instances, by id.
+    slots: HashMap<String, String>,
     /// Above zero while measuring, so repeated passes do not repeat diagnostics.
     quiet: u32,
     /// The paint being resolved is a path's.
@@ -603,6 +624,7 @@ pub fn resolve_screen_locale(
     let mut ctx = Ctx {
         tokens: project.tokens_in(&screen_modes),
         other_tokens: HashMap::new(),
+        slots: HashMap::new(),
         project,
         measurer,
         locale,
@@ -1245,6 +1267,11 @@ fn resolve_node(
         a11y,
         lang,
         component: node.component.clone(),
+        slot: ctx.slots.get(&node.id).map(|name| ResolvedSlot {
+            name: name.clone(),
+            direction: node.layout.as_ref().map(|l| l.direction),
+            wrap: node.layout.as_ref().and_then(|l| l.wrap) == Some(true),
+        }),
         modes: match node.kind {
             NodeType::Frame => node.modes.clone(),
             _ if node.component.is_some() => node.modes.clone(),
@@ -1357,13 +1384,15 @@ fn placeholder(ctx: &mut Ctx, node: &Node, id: String, ox: f64, oy: f64) -> Reso
         },
         lang: None,
         component: node.component.clone(),
+        slot: None,
         modes: node.modes.clone(),
         children: Vec::new(),
     }
 }
 
 /// Builds the node tree an instance stands for: prop defaults, instance props,
-/// variant overrides, then `{props.name}` substitution.
+/// variant overrides, `{props.name}` substitution, then the instance's own
+/// layers in its slots.
 fn expand_instance(ctx: &mut Ctx, inst: &Node, id: &str, depth: usize) -> Option<Node> {
     if depth >= MAX_COMPONENT_DEPTH {
         ctx.push(
@@ -1488,6 +1517,15 @@ fn expand_instance(ctx: &mut Ctx, inst: &Node, id: &str, depth: usize) -> Option
     let prefix = inst.id.clone();
     for c in &mut node.children {
         prefix_ids(c, &prefix);
+    }
+    // What fills the slots keeps its own ids, as it belongs to the screen (or
+    // the component) that the instance is in.
+    for (name, slot) in &comp.slots {
+        let frame = slots::frame_id(&comp, slot, &inst.id);
+        if !inst.id.contains('/') {
+            ctx.slots.insert(frame.clone(), name.clone());
+        }
+        slots::fill(&mut node, &frame, name, &inst.children);
     }
     Some(node)
 }

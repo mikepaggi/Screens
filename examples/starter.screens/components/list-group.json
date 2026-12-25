@@ -1,0 +1,75 @@
+{
+  "format": "screens/0",
+  "id": "list-group",
+  "name": "List group",
+  "description": "A heading above a rounded list of rows, such as one group of settings.",
+  "props": {
+    "title": {
+      "type": "string",
+      "default": "Group",
+      "description": "Heading above the list, also the list's accessible name"
+    }
+  },
+  "slots": {
+    "rows": {
+      "node": "rows",
+      "description": "List rows, with a hidden divider between them"
+    }
+  },
+  "code": {
+    "react": {
+      "name": "ListGroup",
+      "import": "@acme/ui",
+      "source": "packages/ui/src/ListGroup.tsx",
+      "slots": {
+        "rows": "children"
+      }
+    },
+    "swiftui": {
+      "name": "AcmeListGroup",
+      "import": "AcmeUI",
+      "slots": {
+        "rows": "content"
+      }
+    }
+  },
+  "root": {
+    "id": "list-group",
+    "type": "frame",
+    "width": "fill",
+    "layout": {
+      "direction": "column",
+      "gap": "{space.sm}"
+    },
+    "children": [
+      {
+        "id": "heading",
+        "type": "text",
+        "width": "fill",
+        "text": "{props.title}",
+        "style": {
+          "typography": "{typography.label}",
+          "color": "{color.text.secondary}"
+        },
+        "a11y": {
+          "role": "heading",
+          "level": 2
+        }
+      },
+      {
+        "id": "rows",
+        "type": "frame",
+        "width": "fill",
+        "fill": "{color.surface.subtle}",
+        "radius": "{radius.md}",
+        "layout": {
+          "direction": "column"
+        },
+        "a11y": {
+          "role": "list",
+          "label": "{props.title}"
+        }
+      }
+    ]
+  }
+}

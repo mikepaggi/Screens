@@ -1420,3 +1420,56 @@ fn a_new_session_opens_the_project_made_for_the_app() {
     let r = call(&mut s, "screens_suggest_setup", json!({}));
     assert_eq!(r["isError"], false, "{r}");
 }
+
+#[test]
+fn agents_find_and_fill_slots() {
+    let (_dir, root) = starter();
+    let mut s = Server::open(&root).unwrap();
+    let r = call(&mut s, "screens_project", json!({}));
+    let components = r["structuredContent"]["components"].as_array().unwrap();
+    let group = components.iter().find(|c| c["id"] == "list-group").unwrap();
+    assert_eq!(group["slots"]["rows"]["node"], "rows");
+
+    let row = |id: &str| json!({ "id": id, "type": "instance", "component": "list-row", "width": "fill" });
+    let mut edit = |tool: &str, mut args: Json| {
+        args["screen"] = json!("settings");
+        let r = call(&mut s, tool, args);
+        assert_eq!(r["isError"], false, "{r}");
+    };
+    edit(
+        "screens_add_node",
+        json!({ "node": row("email"), "parent": "app-section", "slot": "rows", "index": 1 }),
+    );
+    edit(
+        "screens_move_into",
+        json!({ "node": "plan", "parent": "app-section", "slot": "rows", "index": 0 }),
+    );
+    edit(
+        "screens_reorder_node",
+        json!({ "node": "email", "index": 0 }),
+    );
+
+    let r = call(
+        &mut s,
+        "screens_inspect_screen",
+        json!({ "screen": "settings", "node": "app-section/rows", "depth": 1 }),
+    );
+    let rows = &r["structuredContent"]["screen"]["children"][0];
+    assert_eq!(
+        rows["slot"],
+        json!({ "name": "rows", "direction": "column" })
+    );
+    let ids: Vec<_> = rows["children"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| &c["id"])
+        .collect();
+    assert_eq!(ids[..3], ["email", "plan", "notifications"]);
+    let r = call(
+        &mut s,
+        "screens_add_node",
+        json!({ "screen": "settings", "node": row("x"), "parent": "sign-out", "slot": "rows" }),
+    );
+    assert_eq!(r["isError"], true, "{r}");
+}

@@ -277,7 +277,8 @@ JSON: `{"collections": [{"name", "description"?, "modes", "default",
 ### `list`
 
 Lists screens, explorations with the final screen each one explores, sections
-with their screens and notes, and components with their code bindings.
+with their screens and notes, and components with their code bindings and
+[slots](../spec/format-v0.md#slots).
 
 JSON: `{"name", "screens": [...], "explorations": [...], "sections": [...], "components": [...]}`.
 Screens and sections are in the order they are shown. Each section has its `id`,
@@ -444,6 +445,30 @@ screens set-mode home color-mode light --node card
 screens set-mode home color-mode --inherit --node card
 ```
 
+### `add-node <screen> <json> [--parent <frame>] [--slot <slot>] [--index <index>] [-b <breakpoint>] [--force]`
+
+Adds a layer, with everything in it, from its JSON (`-` reads it from standard
+input). It goes last at the top level, or in the frame or instance `--parent`, or
+at `--index` (0 is first). In an instance it goes in a
+[slot](../spec/format-v0.md#slots), which needs `--slot` when the component has
+more than one, and the index counts the layers in that slot. With `-b`, it shows
+only from that breakpoint up.
+
+```sh
+screens add-node settings '{"id": "email", "type": "instance", "component": "list-row", "width": "fill"}' \
+  --parent account-section --slot rows
+```
+
+### `move-into <screen> <node> [--parent <frame>] [--slot <slot>] [--index <index>] [-b <breakpoint>] [--force]`
+
+Moves a layer into another frame or a slot of an instance, chosen as in
+`add-node`, or to the top level without `--parent`. It moves in every layout;
+`-b` only says which order `--index` is in.
+
+```sh
+screens move-into settings text-size --parent account-section --slot rows --index 0
+```
+
 ### `reorder-node <screen> <node> <index> [-b <breakpoint>] [--force]`
 
 Moves a layer to `index` (0 is first) among its siblings: their auto layout,
@@ -475,10 +500,10 @@ file is the layer's or screen's id with `.svg`, in the current folder.
 
 JSON: `{"written": "<file>"}`.
 
-### `svg import <screen> <file> [--id <id>] [--parent <frame>] [--label <text>] [--ink <color>] [--force]`
+### `svg import <screen> <file> [--id <id>] [--parent <frame>] [--slot <slot>] [--label <text>] [--ink <color>] [--force]`
 
 Adds an SVG file to a screen, as a frame with a [path](../spec/format-v0.md#paths)
-for each shape. The frame's id defaults to the file's name. Colors that match a
+for each shape. `--parent` can be an instance, with the `--slot` it goes in. The frame's id defaults to the file's name. Colors that match a
 design token become references to it, and `--ink` replaces black and
 `currentColor`:
 

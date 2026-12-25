@@ -25,6 +25,13 @@
         "$ref": "#/$defs/PropDef"
       }
     },
+    "slots": {
+      "description": "Places where an instance can put layers of its own, by name.",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/SlotDef"
+      }
+    },
     "variants": {
       "type": "object",
       "additionalProperties": {
@@ -91,6 +98,42 @@
         "enum"
       ]
     },
+    "SlotDef": {
+      "description": "A place in a component for an instance's own layers, like a named slot on\nthe web or `@ViewBuilder` content in SwiftUI.",
+      "type": "object",
+      "properties": {
+        "node": {
+          "description": "The frame in the component that the layers go in, and whose auto layout\nplaces them. Its own children are shown while the slot is not filled.",
+          "type": "string"
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "allow": {
+          "description": "Ids of the only components meant to go in it. Empty allows any layer.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "max": {
+          "description": "The most layers meant to go in it.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "node"
+      ]
+    },
     "CodeBinding": {
       "description": "Links a component to its implementation in one framework, so agents can\ngenerate or check code against the design.",
       "type": "object",
@@ -119,6 +162,13 @@
           "additionalProperties": {
             "type": "string"
           }
+        },
+        "slots": {
+          "description": "Screens slot name to the prop or slot that takes its content in code,\nwhere they differ, such as `\"content\": \"children\"`.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
         }
       },
       "additionalProperties": false,
@@ -137,6 +187,13 @@
           "$ref": "#/$defs/NodeType"
         },
         "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "slot": {
+          "description": "On a layer directly in an instance: the slot of its component that the\nlayer goes in.",
           "type": [
             "string",
             "null"
@@ -356,6 +413,7 @@
           ]
         },
         "children": {
+          "description": "The layers in a frame, or the ones an instance puts in the slots of its\ncomponent.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/Node"

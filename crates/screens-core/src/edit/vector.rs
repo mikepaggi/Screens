@@ -49,7 +49,10 @@ pub fn add_path(
     data: &PathData,
     breakpoint: Option<&str>,
 ) -> Result<(), EditError> {
-    let frame = parent.and_then(|p| resolved_node(&resolved.children, p));
+    node.slot = choose_slot(project, screen_id, parent, node.slot.as_deref())?;
+    let frame = parent
+        .map(|p| place_id(project, screen_id, p, node.slot.as_deref()))
+        .and_then(|p| resolved_node(&resolved.children, &p));
     let (d, x, y) = stored(data, frame.map(|f| f.rect).unwrap_or_default())?;
     node.kind = NodeType::Path;
     node.d = Some(d);
@@ -59,6 +62,17 @@ pub fn add_path(
         node.y = Some(NumValue::Num(y));
     }
     insert_node_at(project, screen_id, parent, index, node, breakpoint)
+}
+
+/// The id on the resolved screen of the frame that layers in `parent`, or in
+/// one of its slots, are placed from.
+fn place_id(project: &Project, screen_id: &str, parent: &str, slot: Option<&str>) -> String {
+    let screen = project.screens.get(screen_id);
+    let node = screen.and_then(|s| find_ref(&s.doc.children, parent));
+    node.map_or_else(
+        || parent.to_owned(),
+        |n| Slots::of(project).frame_id(n, slot),
+    )
 }
 
 /// Changes a path's anchors, whose positions are in screen points. The rest
@@ -104,7 +118,7 @@ pub fn edit_path_at(
         .unwrap_or_default();
     let (d, x, y) = stored(&data, origin)?;
     let mut fields = vec![("d", Json::from(d))];
-    if placed_by_layout(&children, node_id, false) == Some(false) {
+    if placed_by_layout(&Slots::of(project), &children, node_id) == Some(false) {
         fields.push(("x", Json::from(x)));
         fields.push(("y", Json::from(y)));
     }
@@ -168,12 +182,15 @@ pub fn convert_to_path(
     if shown.kind == NodeType::Path {
         return Ok(());
     }
+    let slots = Slots::of(project);
     with_screen(project, screen_id, |screen| {
-        let in_layout = placed_by_layout(&screen.children, node_id, false) == Some(true);
+        let in_layout = placed_by_layout(&slots, &screen.children, node_id) == Some(true);
         let (parent, _) = locate(&screen.children, node_id, None)
             .ok_or_else(|| EditError::NoNode(node_id.to_owned()))?;
+        let slot = find_ref(&screen.children, node_id).and_then(|n| n.slot.as_deref());
         let origin = parent
-            .and_then(|p| resolved_rect(resolved, &p))
+            .and_then(|p| find_ref(&screen.children, &p))
+            .and_then(|p| resolved_rect(resolved, &slots.frame_id(p, slot)))
             .unwrap_or_default();
         // A shape's stroke is inside its box and a path's is on its outline,
         // so the outline moves in. In auto layout the box must keep its size.
@@ -222,18 +239,20 @@ pub fn combine_nodes(
         .get(screen_id)
         .ok_or_else(|| EditError::NoScreen(screen_id.to_owned()))?;
     let mut places: Vec<(usize, &String)> = Vec::new();
-    let mut parent: Option<Option<String>> = None;
+    let mut place: Option<(Option<String>, Option<&str>)> = None;
     for id in node_ids {
         check_editable(id)?;
         let (p, i) = locate(&loaded.doc.children, id, None)
             .ok_or_else(|| EditError::NoNode(id.to_owned()))?;
-        if parent.as_ref().is_some_and(|q| *q != p) {
+        let slot = find_ref(&loaded.doc.children, id).and_then(|n| n.slot.as_deref());
+        let here = (p, slot);
+        if place.as_ref().is_some_and(|other| *other != here) {
             return Err(invalid(
                 "nodes",
                 "only layers in the same frame can be combined",
             ));
         }
-        parent = Some(p);
+        place = Some(here);
         if !places.iter().any(|(j, _)| *j == i) {
             places.push((i, id));
         }
@@ -256,17 +275,19 @@ pub fn combine_nodes(
     if !data.has_extent() {
         return Err(invalid("nodes", "nothing would be left of these shapes"));
     }
+    let (parent, slot) = place.unwrap_or_default();
     let origin = parent
-        .flatten()
+        .map(|p| place_id(project, screen_id, &p, slot))
         .and_then(|p| resolved_rect(resolved, &p))
         .unwrap_or_default();
     let (d, x, y) = stored(&data, origin)?;
+    let slots = Slots::of(project);
     let keep = places[0].1.clone();
     for (_, id) in &places[1..] {
         remove_node(project, screen_id, id)?;
     }
     with_screen(project, screen_id, |screen| {
-        let in_layout = placed_by_layout(&screen.children, &keep, false) == Some(true);
+        let in_layout = placed_by_layout(&slots, &screen.children, &keep) == Some(true);
         let node = find(&mut screen.children, &keep).expect("it was located");
         node.kind = NodeType::Path;
         node.d = Some(d);

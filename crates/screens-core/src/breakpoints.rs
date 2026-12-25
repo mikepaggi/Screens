@@ -23,7 +23,7 @@ pub const DEFAULT_BREAKPOINTS: [(&str, f64); 4] =
     [("sm", 640.0), ("md", 768.0), ("lg", 1024.0), ("xl", 1280.0)];
 
 /// Override keys that would change what a node is rather than how it looks.
-pub const FIXED_FIELDS: [&str; 3] = ["id", "type", "children"];
+pub const FIXED_FIELDS: [&str; 4] = ["id", "type", "slot", "children"];
 
 /// One breakpoint of the design system.
 #[derive(Serialize, Clone, Debug, PartialEq)]

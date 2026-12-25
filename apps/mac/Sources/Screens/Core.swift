@@ -253,10 +253,19 @@ struct ProjectInfo: Decodable {
             let `import`: String?
             let source: String?
         }
+        /// A place an instance can put layers of its own.
+        struct Slot: Decodable {
+            let description: String?
+            /// The components it is meant for; nil for any layer.
+            let allow: [String]?
+            /// How many layers it is meant for.
+            let max: Int?
+        }
         let id: String
         let name: String
         let file: String
         let props: [String: Prop]?
+        let slots: [String: Slot]?
         let code: [String: Binding]?
     }
     let name: String
@@ -498,11 +507,14 @@ struct DocNode: Decodable {
     let name: String?
     let rect: DocRect
     let component: String?
+    /// Set on a frame of an instance's component that takes the instance's layers.
+    let slot: SlotInfo?
     let text: TextInfo?
     let a11y: A11yInfo
     let children: [DocNode]
 
     var displayName: String {
+        if let slot, isSlotFrame { return "\(slot.name) slot" }
         if let name { return name }
         if let text { return "“\(text.content.prefix(24))”" }
         return id
@@ -529,11 +541,17 @@ struct DocScreen: Decodable {
         return out
     }
 
-    /// The innermost frame under a point that can take children.
-    func frame(at p: CGPoint) -> DocNode? {
+    /// The innermost frame or slot under a point that can take layers, of
+    /// those that `fits` picks. It is not `moving` or inside it.
+    func frame(at p: CGPoint, moving: String? = nil, where fits: (DocNode) -> Bool = { _ in true }) -> DocNode? {
         func go(_ nodes: [DocNode]) -> DocNode? {
-            for n in nodes.reversed() where n.kind == "frame" && n.component == nil && n.rect.cgRect.contains(p) {
-                return go(n.children) ?? n
+            for n in nodes.reversed() where n.kind == "frame" && n.id != moving {
+                // Only an instance's slots take layers. A small one is easier
+                // to hit than it looks, so it can reach past the instance.
+                let isContainer = n.component == nil || n.slot != nil
+                guard !isContainer || n.dropArea.contains(p) else { continue }
+                if let inner = go(n.listedChildren) { return inner }
+                if isContainer, fits(n) { return n }
             }
             return nil
         }

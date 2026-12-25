@@ -139,6 +139,13 @@
             "null"
           ]
         },
+        "slot": {
+          "description": "On a layer directly in an instance: the slot of its component that the\nlayer goes in.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "x": {
           "anyOf": [
             {
@@ -353,6 +360,7 @@
           ]
         },
         "children": {
+          "description": "The layers in a frame, or the ones an instance puts in the slots of its\ncomponent.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/Node"

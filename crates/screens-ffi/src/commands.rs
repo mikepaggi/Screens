@@ -445,6 +445,15 @@ fn find_node<'a>(
     None
 }
 
+/// The slot a request puts a layer in, when its `parent` is an instance.
+fn slot_in(req: &Json) -> Result<Option<&str>, String> {
+    match req.get("slot") {
+        None | Some(Json::Null) => Ok(None),
+        Some(Json::String(slot)) => Ok(Some(slot)),
+        Some(_) => Err("`slot` must be the name of a slot".into()),
+    }
+}
+
 /// A layer as shown on a resolved screen.
 fn shown_layer<'a>(screen: &'a ResolvedScreen, id: &str) -> Result<&'a ResolvedNode, String> {
     screen
@@ -752,6 +761,12 @@ impl Session {
                 });
                 if let Some(c) = &shown.component {
                     item["component"] = json!(c);
+                }
+                // A slot is in the component's file, so it has no `node`. Its
+                // instance is what to give as the `parent` of new layers.
+                if let Some(slot) = &shown.slot {
+                    item["slot"] = json!(slot);
+                    item["parent"] = json!(edit::editable_id(node_id));
                 }
                 if let Some((node, parent)) = at
                     .as_ref()
@@ -1668,7 +1683,7 @@ impl Session {
                 let components: Vec<Json> = p
                     .components
                     .values()
-                    .map(|c| json!({ "id": c.doc.id, "name": c.doc.name, "file": c.path, "props": c.doc.props, "code": c.doc.code }))
+                    .map(|c| json!({ "id": c.doc.id, "name": c.doc.name, "file": c.path, "props": c.doc.props, "slots": c.doc.slots, "code": c.doc.code }))
                     .collect();
                 // The project's canvas colors, as the sRGB hex the canvas
                 // draws and as authored. Dark falls back to light.
@@ -1812,11 +1827,15 @@ impl Session {
                     edit::set_mode(p, screen, node, collection, mode, bp).map_err(|e| e.to_string())
                 })
             }
+            // `parent` can be an instance, with `slot` for which slot.
             "add_node" => {
                 let screen = s("screen")?;
-                let node: Node =
+                let mut node: Node =
                     serde_json::from_value(req.get("node").cloned().unwrap_or(Json::Null))
                         .map_err(|e| format!("invalid node: {e}"))?;
+                if let Some(slot) = slot_in(req)? {
+                    node.slot = Some(slot.to_owned());
+                }
                 let parent = req.get("parent").and_then(Json::as_str);
                 let index = req.get("index").and_then(Json::as_u64).map(|i| i as usize);
                 self.guarded(screen, force, |p| {
@@ -1884,9 +1903,10 @@ impl Session {
                     None | Some(Json::Null) => None,
                     Some(i) => Some(i.as_u64().ok_or("`index` must be a whole number")? as usize),
                 };
+                let slot = slot_in(req)?;
                 let (resolved, _) = self.resolve(screen, None, &Modes::new(), None)?;
                 self.guarded(screen, force, |p| {
-                    edit::move_into(p, screen, &resolved, node, parent, index, bp)
+                    edit::move_into(p, screen, &resolved, node, parent, slot, index, bp)
                         .map_err(|e| e.to_string())
                 })
             }
@@ -2604,6 +2624,9 @@ impl Session {
                 let screen = s("screen")?;
                 let mut node = req.get("node").cloned().unwrap_or(Json::Null);
                 node["type"] = json!("path");
+                if let Some(slot) = slot_in(req)? {
+                    node["slot"] = json!(slot);
+                }
                 let node: Node =
                     serde_json::from_value(node).map_err(|e| format!("invalid node: {e}"))?;
                 let data = drawn_path(req)?;
@@ -2682,6 +2705,7 @@ impl Session {
                     },
                 )?;
                 let mut node = imported.node;
+                node.slot = slot_in(req)?.map(str::to_owned);
                 node.x = num("x").map(Into::into);
                 node.y = num("y").map(Into::into);
                 let parent = req.get("parent").and_then(Json::as_str);

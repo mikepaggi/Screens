@@ -9,6 +9,7 @@ use crate::model::{
 };
 use crate::project::{Project, ProjectError};
 use crate::resolve::{Rect, ResolvedNode, ResolvedScreen};
+use crate::slots::Slots;
 use crate::strings::is_string_ref;
 use serde_json::Value as Json;
 
@@ -153,16 +154,38 @@ fn find<'a>(nodes: &'a mut [Node], id: &str) -> Option<&'a mut Node> {
 }
 
 /// Whether the node's parent lays it out (so `x`/`y` are ignored).
-fn placed_by_layout(nodes: &[Node], id: &str, parent_layout: bool) -> Option<bool> {
-    for n in nodes {
-        if n.id == id {
-            return Some(parent_layout && n.absolute != Some(true));
-        }
-        if let Some(r) = placed_by_layout(&n.children, id, n.layout.is_some()) {
-            return Some(r);
-        }
+fn placed_by_layout(slots: &Slots, nodes: &[Node], id: &str) -> Option<bool> {
+    let node = find_ref(nodes, id)?;
+    let (parent, _) = locate(nodes, id, None)?;
+    let parent = parent.and_then(|p| find_ref(nodes, &p));
+    let in_layout = parent.is_some_and(|p| slots.lays_out(p, node.slot.as_deref()));
+    Some(in_layout && node.absolute != Some(true))
+}
+
+/// The ids of the layers in `parent` that are in the same slot, or `None` when
+/// it is not an instance and so all of them are.
+fn in_slot(nodes: &[Node], parent: Option<&str>, slot: Option<&str>) -> Option<Vec<String>> {
+    let parent = find_ref(nodes, parent?)?;
+    (parent.kind == NodeType::Instance).then(|| {
+        let same = parent.children.iter().filter(|c| c.slot.as_deref() == slot);
+        same.map(|c| c.id.clone()).collect()
+    })
+}
+
+/// Where the layer at `index` in a slot goes among all the layers of its
+/// instance, which `order` lists. `None` as the index is the end of the slot,
+/// and `None` as the slot is a frame, where the two are the same.
+fn full_index(order: &[String], slot: Option<&[String]>, index: Option<usize>) -> usize {
+    let end = order.len();
+    let Some(slot) = slot else {
+        return index.unwrap_or(end).min(end);
+    };
+    let places = order.iter().enumerate().filter(|(_, id)| slot.contains(id));
+    let places: Vec<usize> = places.map(|(i, _)| i).collect();
+    match index.and_then(|i| places.get(i)) {
+        Some(at) => *at,
+        None => places.last().map_or(end, |last| last + 1),
     }
-    None
 }
 
 fn with_screen<T>(
@@ -221,7 +244,7 @@ fn refuse_raw_values(
 
 /// Turns a layer into a new component, `components/<component_id>.json`,
 /// and puts an instance of it where the layer was. Where the layer sat
-/// (`x`, `y`, `absolute`) and how big it is stay on the instance; everything
+/// (`slot`, `x`, `y`, `absolute`) and how big it is stay on the instance; everything
 /// else moves into the component. Each text inside becomes a string prop,
 /// with its current text as the default, so instances can change it.
 pub fn create_component(
@@ -284,12 +307,12 @@ pub fn create_component(
     instance.insert("id".into(), Json::String(node_id.to_owned()));
     instance.insert("type".into(), Json::String("instance".into()));
     instance.insert("component".into(), Json::String(component_id.to_owned()));
-    for key in ["x", "y", "absolute", "width", "height"] {
+    for key in ["slot", "x", "y", "absolute", "width", "height"] {
         if let Some(v) = obj.get(key) {
             instance.insert(key.into(), v.clone());
         }
     }
-    for key in ["x", "y", "absolute"] {
+    for key in ["slot", "x", "y", "absolute"] {
         obj.remove(key);
     }
     obj.insert("id".into(), Json::String(component_id.to_owned()));
@@ -526,8 +549,9 @@ pub fn move_node(
     dy: f64,
 ) -> Result<(), EditError> {
     check_editable(node_id)?;
+    let slots = Slots::of(project);
     with_screen(project, screen_id, |screen| {
-        match placed_by_layout(&screen.children, node_id, false) {
+        match placed_by_layout(&slots, &screen.children, node_id) {
             None => return Err(EditError::NoNode(node_id.to_owned())),
             Some(true) => return Err(EditError::InLayout(node_id.to_owned())),
             Some(false) => {}
@@ -638,16 +662,21 @@ fn split_padding(padding: &mut Json) {
 
 /// Inserts a node into a frame (or at the top level when `parent` is `None`)
 /// at `index`, or at the end. Ids must be unique on the screen.
+///
+/// `parent` can be an instance whose component has slots. The node's `slot`
+/// says which one it goes in, and can be left out when there is only one;
+/// `index` is then among the layers in that slot.
 pub fn insert_node(
     project: &mut Project,
     screen_id: &str,
     parent: Option<&str>,
     index: Option<usize>,
-    node: Node,
+    mut node: Node,
 ) -> Result<(), EditError> {
     if let Some(p) = parent {
         check_editable(p)?;
     }
+    node.slot = choose_slot(project, screen_id, parent, node.slot.as_deref())?;
     with_screen(project, screen_id, |screen| {
         fn has_id(nodes: &[Node], id: &str) -> bool {
             nodes.iter().any(|n| n.id == id || has_id(&n.children, id))
@@ -662,24 +691,45 @@ pub fn insert_node(
             n.children.iter().try_for_each(|c| check_ids(c, screen))
         }
         check_ids(&node, &screen.children)?;
-        let siblings = match parent {
-            None => &mut screen.children,
-            Some(p) => {
-                let parent =
-                    find(&mut screen.children, p).ok_or_else(|| EditError::NoNode(p.to_owned()))?;
-                if parent.kind != crate::model::NodeType::Frame {
-                    return Err(EditError::Invalid {
-                        field: "parent".into(),
-                        reason: format!("`{p}` is not a frame"),
-                    });
-                }
-                &mut parent.children
-            }
-        };
-        let at = index.unwrap_or(siblings.len()).min(siblings.len());
-        siblings.insert(at, node);
+        let slot = in_slot(&screen.children, parent, node.slot.as_deref());
+        let at = full_index(&child_ids(screen, parent), slot.as_deref(), index);
+        siblings_mut(screen, parent).insert(at, node);
         Ok(())
     })
+}
+
+/// The slot that a layer put in `parent` goes in, which must be a frame or an
+/// instance with slots. `None` for a frame and for the top level.
+fn choose_slot(
+    project: &Project,
+    screen_id: &str,
+    parent: Option<&str>,
+    wanted: Option<&str>,
+) -> Result<Option<String>, EditError> {
+    let invalid = |field: &str, reason: String| EditError::Invalid {
+        field: field.into(),
+        reason,
+    };
+    let Some(id) = parent else {
+        return match wanted {
+            None => Ok(None),
+            Some(_) => Err(invalid(
+                "slot",
+                "only layers in an instance have one; give the instance as `parent`".into(),
+            )),
+        };
+    };
+    let screen = project
+        .screens
+        .get(screen_id)
+        .ok_or_else(|| EditError::NoScreen(screen_id.to_owned()))?;
+    let node =
+        find_ref(&screen.doc.children, id).ok_or_else(|| EditError::NoNode(id.to_owned()))?;
+    if !matches!(node.kind, NodeType::Frame | NodeType::Instance) {
+        return Err(invalid("parent", format!("`{id}` is not a frame")));
+    }
+    let slot = Slots::of(project).choose(node, wanted);
+    slot.map_err(|reason| invalid("slot", reason))
 }
 
 /// Removes a node and everything inside it, with what breakpoints change on
@@ -1264,7 +1314,7 @@ pub fn move_node_at(
     let probe = with_breakpoint(project, screen_id, bp)?;
     let (at, _) = breakpoints::screen_at(&probe, screen_id, Some(bp))?;
     let mut children = at.screen.children;
-    match placed_by_layout(&children, node_id, false) {
+    match placed_by_layout(&Slots::of(project), &children, node_id) {
         None => return Err(EditError::NoNode(node_id.to_owned())),
         Some(true) => return Err(EditError::InLayout(node_id.to_owned())),
         Some(false) => {}
@@ -1307,6 +1357,10 @@ pub fn insert_node_at(
         return insert_node(project, screen_id, parent, index, node);
     };
     require_in_system(project, bp)?;
+    if let Some(p) = parent {
+        check_editable(p)?;
+    }
+    node.slot = choose_slot(project, screen_id, parent, node.slot.as_deref())?;
     let id = node.id.clone();
     node.visible = Some(false);
     let system = system_names(project);
@@ -1316,12 +1370,20 @@ pub fn insert_node_at(
         .ok_or_else(|| EditError::NoScreen(screen_id.to_owned()))?
         .doc;
     let mut order = order_at(screen, &system, bp, parent, true);
-    let at = index.unwrap_or(order.len()).min(order.len());
-    let base_index = index.map(|_| match at.checked_sub(1) {
+    let slot = in_slot(&screen.children, parent, node.slot.as_deref());
+    let at = full_index(&order, slot.as_deref(), index);
+    // Counted among the layers of its own slot, as `insert_node` does.
+    let same = |ids: &[String]| -> Vec<String> {
+        let ids = ids
+            .iter()
+            .filter(|id| slot.as_ref().is_none_or(|s| s.contains(id)));
+        ids.cloned().collect()
+    };
+    let base_index = index.map(|_| match same(&order[..at]).last() {
         None => 0,
         Some(before) => {
-            let base = child_ids(screen, parent);
-            let found = base.iter().position(|id| *id == order[before]);
+            let base = same(&child_ids(screen, parent));
+            let found = base.iter().position(|id| id == before);
             found.map_or(base.len(), |i| i + 1)
         }
     });
@@ -1465,7 +1527,7 @@ fn set_child_order(
     with_screen(project, screen_id, |screen| {
         let node = find_ref(&screen.children, node_id)
             .ok_or_else(|| EditError::NoNode(node_id.to_owned()))?;
-        if node.kind != NodeType::Frame {
+        if !matches!(node.kind, NodeType::Frame | NodeType::Instance) {
             return Err(invalid(format!("`{node_id}` is not a frame")));
         }
         let mut order = order_at(screen, &system, breakpoint, Some(node_id), false);
@@ -1490,7 +1552,8 @@ fn set_child_order(
 
 /// Moves a node to `index` among its siblings, in the base design or from a
 /// breakpoint up. At a breakpoint, `index` is in the order shown there, and
-/// `None` puts all the siblings back in the order narrower layouts have.
+/// `None` puts all the siblings back in the order narrower layouts have. In an
+/// instance, the siblings are the layers in the same slot.
 pub fn reorder_node_at(
     project: &mut Project,
     screen_id: &str,
@@ -1514,8 +1577,11 @@ pub fn reorder_node_at(
         let parent = parent.as_deref();
         let mut order = order_at(screen, &system, bp, parent, index.is_some());
         if let Some(index) = index {
+            let node = find_ref(&screen.children, node_id).expect("just located");
+            let slot = in_slot(&screen.children, parent, node.slot.as_deref());
             order.retain(|id| id != node_id);
-            order.insert(index.min(order.len()), node_id.to_owned());
+            let at = full_index(&order, slot.as_deref(), Some(index));
+            order.insert(at, node_id.to_owned());
         }
         set_order(screen, &system, bp, parent, order);
         Ok(())
@@ -1603,10 +1669,11 @@ pub fn reorder_node(
     with_screen(project, screen_id, |screen| {
         let (parent, at) = locate(&screen.children, node_id, None)
             .ok_or_else(|| EditError::NoNode(node_id.to_owned()))?;
-        let siblings = siblings_mut(screen, parent.as_deref());
-        let node = siblings.remove(at);
-        let to = index.min(siblings.len());
-        siblings.insert(to, node);
+        let parent = parent.as_deref();
+        let node = siblings_mut(screen, parent).remove(at);
+        let slot = in_slot(&screen.children, parent, node.slot.as_deref());
+        let to = full_index(&child_ids(screen, parent), slot.as_deref(), Some(index));
+        siblings_mut(screen, parent).insert(to, node);
         Ok(())
     })
 }
@@ -1693,6 +1760,7 @@ pub fn group_nodes(
     }
     node_ids.iter().try_for_each(|id| check_editable(id))?;
     let system = system_names(project);
+    let slots = Slots::of(project);
     with_screen(project, screen_id, |screen| {
         if locate(&screen.children, group_id, None).is_some() {
             return Err(EditError::Invalid {
@@ -1700,23 +1768,25 @@ pub fn group_nodes(
                 reason: format!("`{group_id}` is already used on this screen"),
             });
         }
-        let mut parent: Option<Option<String>> = None;
+        let mut place: Option<(Option<String>, Option<String>)> = None;
         let mut indices = Vec::new();
         for id in node_ids {
             let (p, i) = locate(&screen.children, id, None)
                 .ok_or_else(|| EditError::NoNode(id.to_owned()))?;
-            if parent.as_ref().is_some_and(|q| *q != p) {
+            let slot = find_ref(&screen.children, id).and_then(|n| n.slot.clone());
+            let here = (p, slot);
+            if place.as_ref().is_some_and(|other| *other != here) {
                 return Err(EditError::Invalid {
                     field: "nodes".into(),
                     reason: "only layers in the same frame can be grouped".into(),
                 });
             }
-            parent = Some(p);
+            place = Some(here);
             if !indices.contains(&i) {
                 indices.push(i);
             }
         }
-        let parent = parent.flatten();
+        let (parent, slot) = place.unwrap_or_default();
         // Breakpoints that order these layers keep their order, with the
         // group where the first of them was.
         let mut orders = Vec::new();
@@ -1737,10 +1807,12 @@ pub fn group_nodes(
             }
         }
         let rect = |id: &str| resolved_rect(resolved, id).unwrap_or_default();
-        let origin = parent.as_deref().map(rect).unwrap_or_default();
-        let parent_layout = parent
+        let around = parent
             .as_deref()
-            .is_some_and(|p| find(&mut screen.children, p).is_some_and(|n| n.layout.is_some()));
+            .and_then(|p| find_ref(&screen.children, p));
+        let origin = around.map(|p| rect(&slots.frame_id(p, slot.as_deref())));
+        let origin = origin.unwrap_or_default();
+        let parent_layout = around.is_some_and(|p| slots.lays_out(p, slot.as_deref()));
 
         indices.sort_unstable();
         let siblings = siblings_mut(screen, parent.as_deref());
@@ -1758,6 +1830,7 @@ pub fn group_nodes(
                 n.y = Some(NumValue::Num((r.y - min_y).round()));
             }
             n.absolute = None;
+            n.slot = None;
         }
         let mut group: Node = serde_json::from_value(serde_json::json!({
             "id": group_id, "type": "frame",
@@ -1787,6 +1860,7 @@ pub fn group_nodes(
             group.x = Some(NumValue::Num((min_x - origin.x).round()));
             group.y = Some(NumValue::Num((min_y - origin.y).round()));
         }
+        group.slot = slot;
         group.children = members;
         siblings.insert(indices[0], group);
         for (bp, outer, inner) in orders {
@@ -1807,9 +1881,11 @@ pub fn ungroup_node(
 ) -> Result<Vec<String>, EditError> {
     check_editable(node_id)?;
     let system = system_names(project);
+    let slots = Slots::of(project);
     with_screen(project, screen_id, |screen| {
         let (parent, at) = locate(&screen.children, node_id, None)
             .ok_or_else(|| EditError::NoNode(node_id.to_owned()))?;
+        let slot = find_ref(&screen.children, node_id).and_then(|n| n.slot.clone());
         // Breakpoints that order the frame's layers, or the frame itself, go
         // on showing them in that order.
         let mut orders = Vec::new();
@@ -1828,10 +1904,12 @@ pub fn ungroup_node(
             }
         }
         let rect = |id: &str| resolved_rect(resolved, id).unwrap_or_default();
-        let origin = parent.as_deref().map(rect).unwrap_or_default();
-        let parent_layout = parent
+        let around = parent
             .as_deref()
-            .is_some_and(|p| find(&mut screen.children, p).is_some_and(|n| n.layout.is_some()));
+            .and_then(|p| find_ref(&screen.children, p));
+        let origin = around.map(|p| rect(&slots.frame_id(p, slot.as_deref())));
+        let origin = origin.unwrap_or_default();
+        let parent_layout = around.is_some_and(|p| slots.lays_out(p, slot.as_deref()));
         let siblings = siblings_mut(screen, parent.as_deref());
         if siblings[at].kind != crate::model::NodeType::Frame {
             return Err(EditError::Invalid {
@@ -1842,6 +1920,7 @@ pub fn ungroup_node(
         let mut frame = siblings.remove(at);
         let mut children = std::mem::take(&mut frame.children);
         for c in &mut children {
+            c.slot = slot.clone();
             if parent_layout {
                 c.x = None;
                 c.y = None;
@@ -1877,16 +1956,22 @@ pub fn ungroup_node(
 /// drawn, with a `fill` size made the size it has, since `fill` only works in
 /// auto layout.
 ///
+/// `parent` can also be an instance, to put the node in `slot` of its
+/// component, which can be left out when it has only one. `index` is then
+/// among the layers in that slot.
+///
 /// Every breakpoint shares the layer tree, so the move is made in all of
 /// them. The node leaves the old frame's breakpoint orders, keeps what else
 /// breakpoints change on it, and loses the `x` and `y` they give it, which
 /// were measured from the old frame.
+#[allow(clippy::too_many_arguments)] // The layer and the place it goes.
 pub fn move_into(
     project: &mut Project,
     screen_id: &str,
     resolved: &ResolvedScreen,
     node_id: &str,
     parent: Option<&str>,
+    slot: Option<&str>,
     index: Option<usize>,
     breakpoint: Option<&str>,
 ) -> Result<(), EditError> {
@@ -1903,41 +1988,42 @@ pub fn move_into(
         .ok_or_else(|| EditError::NoScreen(screen_id.to_owned()))?;
     let (old, _) = locate(&loaded.doc.children, node_id, None)
         .ok_or_else(|| EditError::NoNode(node_id.to_owned()))?;
-    if old.as_deref() == parent {
+    let from = find_ref(&loaded.doc.children, node_id).and_then(|n| n.slot.clone());
+    let slot = choose_slot(project, screen_id, parent, slot)?;
+    if old.as_deref() == parent && from == slot {
         let index = Some(index.unwrap_or(usize::MAX));
         return reorder_node_at(project, screen_id, node_id, index, breakpoint);
     }
     let system = system_names(project);
+    let slots = Slots::of(project);
     let invalid = |reason: String| EditError::Invalid {
         field: "parent".into(),
         reason,
     };
     with_screen(project, screen_id, |screen| {
         let mut new_layout = false;
+        let mut origin = Rect::default();
         if let Some(p) = parent {
             if p == node_id {
                 return Err(invalid(format!("`{p}` cannot go inside itself")));
             }
             let frame = find_ref(&screen.children, p).ok_or_else(|| EditError::NoNode(p.into()))?;
-            if frame.kind != NodeType::Frame {
-                return Err(invalid(format!("`{p}` is not a frame")));
-            }
             let node = find_ref(&screen.children, node_id).expect("just located");
             if locate(&node.children, p, None).is_some() {
                 return Err(invalid(format!("`{p}` is inside `{node_id}`")));
             }
-            new_layout = frame.layout.is_some();
+            new_layout = slots.lays_out(frame, slot.as_deref());
+            let frame = slots.frame_id(frame, slot.as_deref());
+            origin = resolved_rect(resolved, &frame).unwrap_or_default();
         }
         let old = old.as_deref();
         let (_, at) = locate(&screen.children, node_id, None).expect("just located");
         let mut node = siblings_mut(screen, old).remove(at);
+        node.slot.clone_from(&slot);
         if new_layout && node.absolute != Some(true) {
             node.x = None;
             node.y = None;
         } else if let Some(r) = resolved_rect(resolved, node_id) {
-            let origin = parent
-                .and_then(|p| resolved_rect(resolved, p))
-                .unwrap_or_default();
             node.x = Some(NumValue::Num((r.x - origin.x).round()));
             node.y = Some(NumValue::Num((r.y - origin.y).round()));
             for (size, v) in [(r.w, &mut node.width), (r.h, &mut node.height)] {
@@ -1979,7 +2065,8 @@ pub fn move_into(
             Some(bp) => order_at(screen, &system, bp, parent, true),
             None => ids.clone(),
         };
-        let place = index.unwrap_or(shown.len()).min(shown.len());
+        let same = in_slot(&screen.children, parent, slot.as_deref());
+        let place = full_index(&shown, same.as_deref(), index);
         let pos = |id: &String| ids.iter().position(|i| i == id).expect("same layers");
         let base_at = match (shown.get(place), shown.last()) {
             (Some(next), _) => pos(next),

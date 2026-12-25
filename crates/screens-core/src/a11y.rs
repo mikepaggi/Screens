@@ -11,7 +11,7 @@ use crate::model::{ContrastLevel, Node, NodeType, Role, Rules, Screen};
 use crate::project::Project;
 use crate::resolve::{ResolvedNode, ResolvedScreen};
 use serde::Serialize;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 /// WCAG's absolute minimum target size (SC 2.5.8, level AA), in points.
 pub const WCAG_MIN_TARGET: f64 = 24.0;
@@ -143,15 +143,12 @@ fn check_reading_order(project: &Project, screen: &ResolvedScreen) -> Vec<Diagno
     let entries = accessibility_tree(screen);
     let mut diags = Vec::new();
     for r in &at.reordered {
-        let (children, stored) = match r.parent.as_deref() {
-            None => (screen.children.as_slice(), at.screen.children.as_slice()),
-            Some(id) => {
-                let shown = screen.walk().into_iter().find(|(n, _)| n.id == id);
-                let Some((shown, stored)) = shown.zip(find_node(&at.screen.children, id)) else {
-                    continue;
-                };
-                (shown.0.children.as_slice(), stored.children.as_slice())
-            }
+        let stored = match r.parent.as_deref() {
+            None => at.screen.children.as_slice(),
+            Some(id) => match find_node(&at.screen.children, id) {
+                Some(parent) => parent.children.as_slice(),
+                None => continue,
+            },
         };
         // Breakpoints from the one that sets the order up.
         let since = at.applied.iter().position(|b| *b == r.breakpoint);
@@ -164,14 +161,21 @@ fn check_reading_order(project: &Project, screen: &ResolvedScreen) -> Vec<Diagno
             out.insert(&n.id, i);
             n.children.iter().for_each(|c| index(c, i, out));
         }
-        for (i, c) in children.iter().enumerate() {
-            index(c, i, &mut place);
+        // Layers in an instance are only in an order within their slot.
+        let shown = screen.walk();
+        for (i, c) in stored.iter().enumerate() {
+            if let Some((n, _)) = shown.iter().find(|(n, _)| n.id == c.id) {
+                index(n, i, &mut place);
+            }
         }
-        let read: Vec<usize> = entries
-            .iter()
-            .filter_map(|e| place.get(e.node.as_str()).copied())
-            .collect();
-        if read.is_sorted() {
+        let slots: BTreeSet<_> = stored.iter().map(|c| c.slot.as_deref()).collect();
+        let in_order = slots.into_iter().all(|slot| {
+            let places = entries.iter().filter_map(|e| place.get(e.node.as_str()));
+            places
+                .filter(|i| stored[**i].slot.as_deref() == slot)
+                .is_sorted()
+        });
+        if in_order {
             continue;
         }
         let mut d = Diagnostic::warning(

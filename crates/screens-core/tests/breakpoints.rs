@@ -678,7 +678,17 @@ fn moving_into_a_frame_lets_its_layout_place_the_layer() {
         "md": { "overrides": { "title": { "x": 40, "visible": false } } }
     })));
     let base = at(&p, None);
-    edit::move_into(&mut p, "s", &base, "title", Some("row"), Some(1), None).unwrap();
+    edit::move_into(
+        &mut p,
+        "s",
+        &base,
+        "title",
+        Some("row"),
+        None,
+        Some(1),
+        None,
+    )
+    .unwrap();
     assert_eq!(order(&p, "row", None), "a title b");
     assert_eq!(order(&p, "", None), "row");
     let title = &p.screens["s"].doc.children[0].children[1];
@@ -700,7 +710,7 @@ fn moving_out_of_auto_layout_keeps_where_and_how_big_the_layer_is() {
     let (_d, mut p) = project(screen(json!({})));
     let base = at(&p, None);
     let drawn = find(&base, "a").unwrap().rect;
-    edit::move_into(&mut p, "s", &base, "a", None, None, None).unwrap();
+    edit::move_into(&mut p, "s", &base, "a", None, None, None, None).unwrap();
     assert_eq!(order(&p, "", None), "title row a");
     let after = at(&p, None);
     let rect = find(&after, "a").unwrap().rect;
@@ -731,13 +741,15 @@ fn moving_into_a_frame_keeps_the_tree_whole() {
         ("row", "inner", "inside `row`"),
         ("title", "a", "not a frame"),
     ] {
-        let e = edit::move_into(&mut p, "s", &base, node, Some(parent), None, None).unwrap_err();
+        let e =
+            edit::move_into(&mut p, "s", &base, node, Some(parent), None, None, None).unwrap_err();
         assert!(e.to_string().contains(why), "{node} into {parent}: {e}");
     }
-    let e = edit::move_into(&mut p, "s", &base, "title", Some("nope"), None, None).unwrap_err();
+    let e =
+        edit::move_into(&mut p, "s", &base, "title", Some("nope"), None, None, None).unwrap_err();
     assert!(matches!(e, edit::EditError::NoNode(_)), "{e}");
     // Within its own frame, it is a reorder.
-    edit::move_into(&mut p, "s", &base, "b", Some("row"), Some(0), None).unwrap();
+    edit::move_into(&mut p, "s", &base, "b", Some("row"), None, Some(0), None).unwrap();
     assert_eq!(order(&p, "row", None), "b a inner");
 }
 
@@ -748,7 +760,7 @@ fn moving_a_layer_out_takes_it_from_breakpoint_orders() {
         "lg": { "overrides": { "list": { "childOrder": ["a", "b", "c", "d"] } } }
     })));
     let base = at(&p, None);
-    edit::move_into(&mut p, "s", &base, "b", None, Some(1), None).unwrap();
+    edit::move_into(&mut p, "s", &base, "b", None, None, Some(1), None).unwrap();
     assert_eq!(order(&p, "", None), "title b list");
     assert_eq!(order(&p, "list", Some("md")), "c d a");
     assert_eq!(
@@ -776,6 +788,7 @@ fn moving_in_at_a_breakpoint_places_the_layer_in_the_order_shown_there() {
         &base,
         "title",
         Some("list"),
+        None,
         Some(1),
         Some("md"),
     )
@@ -793,6 +806,7 @@ fn moving_in_at_a_breakpoint_places_the_layer_in_the_order_shown_there() {
         &base,
         "title",
         Some("list"),
+        None,
         Some(2),
         Some("md"),
     )
