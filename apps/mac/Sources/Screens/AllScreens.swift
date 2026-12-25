@@ -268,7 +268,7 @@ final class AllScreensOverlay: CALayer {
     /// `place` turns canvas points into view points. Called with the canvas's
     /// appearance as the current one.
     @MainActor
-    func update(_ all: AllScreensReply, model: DocumentModel, zoom: CGFloat, scale: CGFloat, place: (CGRect) -> CGRect) {
+    func update(_ all: AllScreensReply, model: DocumentModel, zoom: CGFloat, dragging: Bool, scale: CGFloat, place: (CGRect) -> CGRect) {
         let contrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
         let quiet = (contrast ? NSColor.labelColor : .secondaryLabelColor).cgColor
         let gap = AllScreensReply.gap * zoom
@@ -322,7 +322,7 @@ final class AllScreensOverlay: CALayer {
         // The picked one comes last, over the others.
         notes.sublayers = all.notes.sorted { !model.isPicked(.note($0)) && model.isPicked(.note($1)) }.map { n in
             let open = model.isPicked(.note(n))
-            let card = NoteCard(model.noteText(n), in: place(n.rect), picked: open, color: ink)
+            let card = NoteCard(model.noteText(n), in: place(n.rect), picked: open && !dragging, color: ink)
             let l = CALayer()
             l.frame = card.frame
             l.cornerRadius = min(6, card.frame.width / 4)
@@ -346,10 +346,11 @@ extension CanvasNSView {
     /// The screens to draw and pick from, when the canvas shows them all.
     var shownScreens: AllScreensReply? { model?.showAllScreens == true ? model?.allScreens : nil }
 
-    /// Where a note is drawn, in view points.
+    /// Where a note is drawn, in view points. While something is dragged the
+    /// picked one is as small as the others, so it doesn't hide where to drop.
     func noteFrame(_ n: AllScreensReply.Note) -> CGRect {
         guard let model else { return .zero }
-        return NoteCard(model.noteText(n), in: boardRect(n.rect), picked: model.isPicked(.note(n))).frame
+        return NoteCard(model.noteText(n), in: boardRect(n.rect), picked: model.isPicked(.note(n)) && canvasDrag?.moved != true).frame
     }
 
     private func item(at p: CGPoint) -> AllScreensReply.Item? {
@@ -381,7 +382,8 @@ extension CanvasNSView {
             switch item {
             case .screen(let s): canvasDrag = CanvasDrag(what: .screen(s.id), start: p, at: p)
             case .section(let s): canvasDrag = CanvasDrag(what: .section(s.id), start: p, at: p)
-            case .note, .edge: break
+            case .note(let n): canvasDrag = CanvasDrag(what: .note(section: n.section, id: n.id), start: p, at: p)
+            case .edge: break
             }
             return
         }

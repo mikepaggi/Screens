@@ -25,7 +25,7 @@ final class CanvasNSView: NSView {
     /// Names and outlines when every screen is shown.
     private let allScreensLayer = AllScreensOverlay()
     private let sectionLayer = SectionCanvasOverlay()
-    /// A screen, section or section edge being dragged on All Screens.
+    /// A screen, section, note or section edge being dragged on All Screens.
     var canvasDrag: CanvasDrag?
     var edgeElements: [String: SpacingElement] = [:]
     /// A dashed outline around an exploration, which sets it apart from a final screen.
@@ -355,7 +355,7 @@ final class CanvasNSView: NSView {
             spacingHandles = []
             outsideLayer.show(false, pulse: model.outside.pulse)
             effectiveAppearance.performAsCurrentDrawingAppearance {
-                allScreensLayer.update(all, model: model, zoom: zoom, scale: window?.backingScaleFactor ?? 2, place: boardRect)
+                allScreensLayer.update(all, model: model, zoom: zoom, dragging: canvasDrag?.moved == true, scale: window?.backingScaleFactor ?? 2, place: boardRect)
                 sectionLayer.update(all, model: model, drag: canvasDrag, canvas: self, scale: window?.backingScaleFactor ?? 2)
             }
             return

@@ -305,6 +305,34 @@ extension UITests {
         await checkSoon("Escape cancels a drag", model.project?.section("later")?.screens, is: [])
         check("and All Screens stays", model.showAllScreens)
 
+        // Notes.
+        func note(_ id: String) -> CGPoint { model.allScreens?.notes.first { $0.id == id }.map { CGPoint(x: canvas.noteFrame($0).minX + 12, y: canvas.noteFrame($0).minY + 12) } ?? .zero }
+        func after(_ id: String) -> String? { model.project?.note(id, in: "flow")?.after }
+        /// A picked note is larger, over the ones beside it.
+        func unpick() async {
+            model.pickScreen("settings")
+            await pause(200)
+        }
+        let beside = CGPoint(x: screen("whats-new").midX + 6, y: screen("whats-new").midY)
+        await unpick()
+        await drag(note("goal"), beside, shot: "all-screens-drag-note")
+        await checkSoon("a note dragged past a screen follows it", after("goal"), is: "whats-new")
+        await undo()
+        await unpick()
+        await drag(note("why"), CGPoint(x: screen("home-b").midX + 6, y: screen("home-b").midY))
+        await checkSoon("a note can follow an exploration", after("why"), is: "home-b")
+        await undo()
+        await unpick()
+        await drag(note("why"), CGPoint(x: screen("home").minX + 4, y: screen("home").midY))
+        await checkSoon("one dragged before the first screen is at the start", after("why"), is: nil)
+        await undo()
+        await unpick()
+        await drag(note("why"), center(screen("settings")), shot: "all-screens-drag-note-out")
+        check("one dragged out of its section stays", after("why"), is: "home")
+        await unpick()
+        await drag(note("why"), beside, cancel: true)
+        check("Escape cancels that too", after("why"), is: "home")
+
         // Sections.
         await drag(name("flow"), CGPoint(x: screen("settings").maxX + 20, y: screen("settings").midY), shot: "all-screens-drag-section")
         await checkSoon("a section dragged by its name moves with its screens", order, is: ["settings", "home", "whats-new"])
@@ -400,6 +428,7 @@ extension UITests {
                     with: .leftMouseDown, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                     windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: n, pressure: 1) else { return }
                 canvas.mouseDown(with: event)
+                canvas.mouseUp(with: event)
             }
         }
         // How much fits depends on how wide earlier parts left the sidebars.
@@ -453,8 +482,10 @@ extension UITests {
         model.pickScreen("home")
         mainWindow?.makeFirstResponder(canvas)
         await press(.right)
+        await settle { self.model.pickedNote != nil }
         let first = model.pickedNote?.id
         await press(.down)
+        await settle { self.model.pickedNote?.id != first }
         check("↓ goes to the note under it", [first, model.pickedNote?.id].compactMap { $0 }.sorted(), are: ["note", "why"])
         await screenshot("all-screens-two-notes")
         await press(.right)
