@@ -42,6 +42,11 @@ extension Palette {
     /// Its text is the label color, at 8:1 or more.
     static let note = dynamic("note", light: (0xFF, 0xF3, 0xC4), dark: (0x45, 0x3C, 0x1C))
 
+    /// The selected tab. Opaque, as AppKit picks black or white for its title
+    /// from this color and leaves out what shows through a clear one. The
+    /// title gets at least 7:1.
+    static let tab = dynamic("tab", light: (0xCC, 0xCC, 0xCE), dark: (0x50, 0x50, 0x54))
+
     private static func dynamic(_ name: String, light: (Int, Int, Int), dark: (Int, Int, Int)) -> NSColor {
         func color(_ c: (Int, Int, Int)) -> NSColor {
             NSColor(srgbRed: CGFloat(c.0) / 255, green: CGFloat(c.1) / 255, blue: CGFloat(c.2) / 255, alpha: 1)
@@ -118,7 +123,7 @@ struct NeutralTabs<Tab: Hashable & Identifiable>: NSViewRepresentable {
             target: context.coordinator, action: #selector(SegmentTarget.changed(_:)))
         control.segmentDistribution = .fillEqually
         // A neutral fill; Increase Contrast still adds AppKit's segment borders.
-        if !accented { control.selectedSegmentBezelColor = .quaternaryLabelColor }
+        if !accented { control.selectedSegmentBezelColor = Palette.tab }
         control.setAccessibilityLabel(label)
         size(control)
         control.setContentHuggingPriority(.defaultLow, for: .horizontal)

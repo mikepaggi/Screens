@@ -141,7 +141,7 @@ private struct AppearanceSettings: View {
                     ForEach(TextSize.Step.allCases) { Text($0.label).tag($0) }
                 }
             } footer: {
-                Text("For the panels, popovers and tool bars in Screens. Your designs keep their size. macOS doesn’t share its own Text Size setting with apps like this one.")
+                Text("For the panels, popovers and tool bars in Screens, and the names on the canvas. Your designs keep their size. macOS doesn’t share its own Text Size setting with apps like this one.")
                     .foregroundStyle(.secondary)
             }
         }

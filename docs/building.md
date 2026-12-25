@@ -119,7 +119,8 @@ Everything is in `apps/mac/.build/ui-tests`, made again on each run:
 `main` goes through the sidebar, the bars over the canvas, the inspector's
 tabs, the popovers, the small sheets, the comparison and Settings. It does so
 again at the largest text size, in the smallest window, and checks that
-nothing overlaps or goes past the edge of its panel. It can't tell when a name
+nothing overlaps or goes past the edge of its panel. `checkCanvasText` does the
+same for the names and labels drawn on the canvas, which aren't controls. It can't tell when a name
 is shortened with "…", so look at the `text-` screenshots for that. To add a
 place, add it to `places` in `MainWindowTests.swift`.
 

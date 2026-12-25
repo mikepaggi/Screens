@@ -286,7 +286,6 @@ final class SectionCanvasOverlay: CALayer {
     private let ghost = CAShapeLayer()
     private let badge = CALayer()
     private let label = CATextLayer()
-    private static let font = NSFont.systemFont(ofSize: 12, weight: .medium)
 
     override init() {
         super.init()
@@ -298,8 +297,6 @@ final class SectionCanvasOverlay: CALayer {
         badge.cornerRadius = 5
         // Dark in both appearances, so the text always has the contrast it needs.
         badge.backgroundColor = NSColor.black.withAlphaComponent(0.85).cgColor
-        label.font = Self.font
-        label.fontSize = Self.font.pointSize
         label.foregroundColor = NSColor.white.cgColor
         label.truncationMode = .end
     }
@@ -375,10 +372,13 @@ final class SectionCanvasOverlay: CALayer {
 
         badge.isHidden = text == nil
         guard let text else { return }
-        let size = (text as NSString).size(withAttributes: [.font: Self.font]), visible = canvas.clearRect
+        let font = NSFont.systemFont(ofSize: TextSize.canvas(12), weight: .medium)
+        let size = (text as NSString).size(withAttributes: [.font: font]), visible = canvas.clearRect
+        label.font = font
+        label.fontSize = font.pointSize
         label.string = text
         label.contentsScale = scale
-        var box = CGRect(x: by.x, y: by.y - size.height / 2, width: min(size.width.rounded(.up) + 16, 260), height: size.height.rounded(.up) + 8)
+        var box = CGRect(x: by.x, y: by.y - size.height / 2, width: min(size.width.rounded(.up) + 16, TextSize.canvas(260)), height: size.height.rounded(.up) + 8)
         box.origin.x = max(min(box.minX, visible.maxX - box.width - 4), visible.minX + 4)
         box.origin.y = max(min(box.minY, visible.maxY - box.height - 4), visible.minY + 4)
         badge.frame = box

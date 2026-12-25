@@ -94,7 +94,8 @@ final class NoteTextLayer: CALayer {
 }
 
 /// How a note is drawn in its place on the All Screens canvas, in view points.
-/// Its text keeps its size at any zoom, as the names of screens do.
+/// Its text keeps its size at any zoom, and follows the text size in Settings,
+/// as the names of screens do.
 @MainActor
 struct NoteCard {
     let frame: CGRect
@@ -112,14 +113,14 @@ struct NoteCard {
     }
 
     private init(_ note: NoteText, in slot: CGRect, larger picked: Bool, color: NSColor) {
-        let width = picked ? max(slot.width, 220) : slot.width
-        let size: CGFloat = width < 80 ? 10 : width < 120 ? 11 : 13
+        let width = picked ? max(slot.width, TextSize.canvas(220)) : slot.width
+        let size = TextSize.canvas(width < 80 ? 10 : width < 120 ? 11 : 13)
         padding = width < 80 ? 4 : width < 120 ? 6 : 10
         let text = note.drawn(size: size, color: color)
         let room = CGSize(width: max(1, width - 2 * padding), height: .greatestFiniteMagnitude)
         let needed = text.boundingRect(with: room, options: [.usesLineFragmentOrigin, .usesFontLeading]).height.rounded(.up) + 2 + 2 * padding
-        let height = min(needed, picked ? max(slot.height, 320) : slot.height)
-        let fits = width >= 44 && height >= size * 1.2 + 2 * padding
+        let height = min(needed, picked ? max(slot.height, TextSize.canvas(320)) : slot.height)
+        let fits = width >= TextSize.canvas(44) && height >= size * 1.2 + 2 * padding
         self.text = fits ? text : nil
         isWhole = fits && height >= needed
         frame = CGRect(x: slot.minX, y: slot.minY, width: width, height: fits ? height : min(slot.height, slot.width))

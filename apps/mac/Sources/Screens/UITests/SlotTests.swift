@@ -21,6 +21,7 @@ extension UITests {
         check("the design doesn't mention it", model.reply?.readingOrder.contains { $0.name.contains("slot") } == false)
         if let window { checkBasics(window) }
         await screenshots("slots-instance")
+        await checkCanvasText("slots")
 
         group("Slots: keyboard")
         await checkSaid("that the slot is empty", ["Selected body slot, empty, in Offer"]) {

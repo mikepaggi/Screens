@@ -584,7 +584,6 @@ final class OutsideOutlines: CALayer {
     /// hide the design. The lines still tell the kinds apart.
     private static let mostBadges = 60
     private static let badgeSize: CGFloat = 16
-    private static let nameFont = NSFont.systemFont(ofSize: 11, weight: .medium)
 
     override init() {
         super.init()
@@ -606,8 +605,10 @@ final class OutsideOutlines: CALayer {
     override init(layer: Any) { super.init(layer: layer) }
     required init?(coder: NSCoder) { fatalError() }
 
-    /// `marks` are in view points. Call inside a transaction without actions.
-    func update(_ marks: [(rect: CGRect, state: LayerState, title: String)], visible: CGRect, scale: CGFloat) {
+    /// `marks` are in view points, and `clear` is the part of the canvas
+    /// that nothing covers. Call inside a transaction without actions.
+    @MainActor
+    func update(_ marks: [(rect: CGRect, state: LayerState, title: String)], visible: CGRect, clear: CGRect, scale: CGFloat) {
         let contrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
         let width: CGFloat = contrast ? 3 : 2
         let all = CGMutablePath()
@@ -641,8 +642,6 @@ final class OutsideOutlines: CALayer {
         let gone = badged.filter { $0.state == .removed }
         while names.count < gone.count {
             let name = CATextLayer()
-            name.font = Self.nameFont
-            name.fontSize = Self.nameFont.pointSize
             name.alignmentMode = .center
             name.truncationMode = .end
             name.foregroundColor = NSColor.white.cgColor
@@ -652,13 +651,17 @@ final class OutsideOutlines: CALayer {
             addSublayer(name)
         }
         while names.count > gone.count { names.removeLast().removeFromSuperlayer() }
+        let font = NSFont.systemFont(ofSize: TextSize.canvas(11), weight: .medium), height = TextSize.canvas(16)
         for (name, mark) in zip(names, gone) {
             let text = "Removed: \(mark.title)"
+            name.font = font
+            name.fontSize = font.pointSize
             name.string = text
             name.contentsScale = scale
-            let width = min((text as NSString).size(withAttributes: [.font: Self.nameFont]).width.rounded(.up) + 10, 220)
-            // Above the outline, beside its badge.
-            name.frame = CGRect(x: mark.rect.minX + d / 2 + 2, y: mark.rect.minY - 2 - 18, width: width, height: 16)
+            let width = min((text as NSString).size(withAttributes: [.font: font]).width.rounded(.up) + 10, TextSize.canvas(220), max(clear.width - 8, 40))
+            // Above the outline, beside its badge, and not under the inspector.
+            let x = mark.rect.minX + d / 2 + 2
+            name.frame = CGRect(x: x < clear.maxX ? max(min(x, clear.maxX - width - 4), clear.minX + 4) : x, y: mark.rect.minY - 4 - height, width: width, height: height)
         }
     }
 

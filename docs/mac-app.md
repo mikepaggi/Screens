@@ -7,7 +7,8 @@ follows Reduce Transparency, Increase Contrast and Reduce Motion.
 - Text size: Settings > Appearance makes the text and controls in the sidebar,
   the inspector, a component's uses, popovers, sheets and Settings larger, up to
   twice the size.
-  The bars over the canvas grow up to one and a half times. Designs keep their
+  The bars over the canvas, and the names, notes and labels the app draws on it,
+  grow up to one and a half times. Designs keep their
   size. In large text the comparison and pull request sheets put some choices
   in one menu, to leave room for the designs. It is a setting of the app because
   macOS shares its own Text Size only with the apps listed in System Settings.

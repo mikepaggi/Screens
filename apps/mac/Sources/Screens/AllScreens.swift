@@ -241,6 +241,13 @@ final class AllScreensOverlay: CALayer {
     private let names = CALayer()
     private let notes = CALayer()
 
+    private static let sectionSize: CGFloat = 13
+
+    private static func nameHeight(_ size: CGFloat) -> CGFloat { size + (size / 3).rounded() }
+
+    /// How far a section's name reaches above it.
+    @MainActor static var sectionNameRoom: CGFloat { nameHeight(TextSize.canvas(sectionSize)) + 4 }
+
     override init() {
         super.init()
         for l in [areas, explorations, picked] {
@@ -262,9 +269,10 @@ final class AllScreensOverlay: CALayer {
         let contrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
         let quiet = (contrast ? NSColor.labelColor : .secondaryLabelColor).cgColor
         let gap = AllScreensReply.gap * zoom
-        var texts: [CATextLayer] = []
-        func name(_ text: String, over r: CGRect, size: CGFloat, height: CGFloat, width: CGFloat, weight: NSFont.Weight, color: CGColor) {
-            let l = CATextLayer()
+        var texts: [CATextLayer] = [], pickedName: CATextLayer?
+        @discardableResult
+        func name(_ text: String, over r: CGRect, size: CGFloat, width: CGFloat, weight: NSFont.Weight, color: CGColor) -> CATextLayer {
+            let l = CATextLayer(), size = TextSize.canvas(size), height = Self.nameHeight(size)
             l.string = text
             l.font = NSFont.systemFont(ofSize: size, weight: weight)
             l.fontSize = size
@@ -273,6 +281,7 @@ final class AllScreensOverlay: CALayer {
             l.foregroundColor = color
             l.frame = CGRect(x: r.minX, y: r.minY - height - 4, width: width, height: height)
             texts.append(l)
+            return l
         }
 
         picked.path = nil
@@ -281,10 +290,11 @@ final class AllScreensOverlay: CALayer {
             let r = place(s.rect)
             sections.addRoundedRect(in: r, cornerWidth: min(12, r.width / 2), cornerHeight: min(12, r.height / 2))
             let open = model.sectionRow == .section(s.id)
-            name(model.project?.section(s.id)?.name ?? s.id, over: r, size: 13, height: 17, width: max(r.width, 160),
+            name(model.project?.section(s.id)?.name ?? s.id, over: r, size: Self.sectionSize, width: max(r.width, TextSize.canvas(160)),
                  weight: .semibold, color: (open ? NSColor.controlAccentColor : .labelColor).cgColor)
             if open { picked.path = CGPath(roundedRect: r, cornerWidth: min(12, r.width / 2), cornerHeight: min(12, r.height / 2), transform: nil) }
         }
+        let sectionNames = texts
         for s in all.screens {
             let r = place(s.rect), open = model.isPicked(.screen(s))
             let exploration = model.project?.screen(s.id)?.isExploration == true
@@ -294,10 +304,18 @@ final class AllScreensOverlay: CALayer {
                 dashed.addRect(r.insetBy(dx: -4, dy: -4))
             }
             // Zoomed far out there is no room, but the picked one still says.
-            guard gap >= 22 || open else { continue }
+            guard gap >= Self.nameHeight(TextSize.canvas(12)) + 6 || open else { continue }
             let title = model.project?.screen(s.id).map { exploration ? "\($0.name) · \(model.explorationTitle($0))" : $0.name }
-            name(title ?? s.id, over: r.insetBy(dx: 0, dy: -2), size: 12, height: 16, width: open ? max(r.width + gap - 8, 160) : r.width + gap - 8,
+            let text = name(title ?? s.id, over: r.insetBy(dx: 0, dy: -2), size: 12, width: open ? max(r.width + gap - 8, TextSize.canvas(160)) : r.width + gap - 8,
                  weight: open ? .semibold : .regular, color: open ? NSColor.controlAccentColor.cgColor : quiet)
+            if open { pickedName = text }
+        }
+        // Zoomed far out, the picked screen's name reaches its section's, which
+        // then goes above it.
+        if let pickedName {
+            for title in sectionNames where title.textFrame.intersects(pickedName.textFrame) {
+                title.frame.origin.y = pickedName.frame.minY - title.frame.height
+            }
         }
         areas.path = sections
         areas.strokeColor = (contrast ? NSColor.labelColor : .separatorColor).cgColor
@@ -362,7 +380,7 @@ extension CanvasNSView {
         // A section by its name, or by the space around its screens.
         return all.sections.first { s in
             let r = boardRect(s.rect)
-            return r.contains(p) || (p.x >= r.minX && p.x <= r.maxX && p.y >= r.minY - 21 && p.y < r.minY)
+            return r.contains(p) || (p.x >= r.minX && p.x <= r.maxX && p.y >= r.minY - AllScreensOverlay.sectionNameRoom && p.y < r.minY)
         }.map { .section($0) }
     }
 

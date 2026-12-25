@@ -160,6 +160,7 @@ final class SlotOutlines: CALayer {
     /// `slots` are in view points. The selected one has the selection's outline
     /// in place of its own. Call with the view's appearance current and
     /// Core Animation actions off: nothing here animates.
+    @MainActor
     func update(_ slots: [(rect: CGRect, label: String?, outlined: Bool)], scale: CGFloat) {
         let contrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
         let path = CGMutablePath()
@@ -173,13 +174,14 @@ final class SlotOutlines: CALayer {
         line.strokeColor = Palette.component.cgColor
 
         labels.forEach { $0.removeFromSuperlayer() }
+        var taken: [CGRect] = []
         labels = slots.compactMap { rect, label, _ in
             guard let label else { return nil }
             let text = CATextLayer()
-            let font = NSFont.systemFont(ofSize: 11, weight: .medium)
+            let font = NSFont.systemFont(ofSize: TextSize.canvas(11), weight: .medium)
             text.string = label
             text.font = font
-            text.fontSize = 11
+            text.fontSize = font.pointSize
             text.alignmentMode = .center
             text.contentsScale = scale
             text.foregroundColor = NSColor.textBackgroundColor.cgColor
@@ -187,8 +189,11 @@ final class SlotOutlines: CALayer {
             text.cornerRadius = 3
             let size = (label as NSString).size(withAttributes: [.font: font])
             // On the line, at the end, away from the start of the content.
-            let width = ceil(size.width) + 10
-            text.frame = CGRect(x: rect.maxX - width, y: rect.minY - 8, width: width, height: 15)
+            let width = ceil(size.width) + 10, height = TextSize.canvas(15)
+            text.frame = CGRect(x: rect.maxX - width, y: rect.minY - (height / 2).rounded(), width: width, height: height)
+            // A low slot's name would cover the next one's, which goes beside it.
+            while let other = taken.first(where: { $0.intersects(text.frame) }) { text.frame.origin.x = other.minX - width - 4 }
+            taken.append(text.frame)
             addSublayer(text)
             return text
         }

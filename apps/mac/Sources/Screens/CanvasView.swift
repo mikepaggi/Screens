@@ -56,6 +56,8 @@ final class CanvasNSView: NSView {
     /// True until the person pans or zooms, so the screen stays fitted while
     /// the window or its panels change size.
     private var fitted = false
+    /// The text size the canvas was last fitted for.
+    private var textScale = TextSize.scale
 
     var clearRect: CGRect {
         CGRect(x: obstructed.left, y: obstructed.top,
@@ -142,10 +144,11 @@ final class CanvasNSView: NSView {
         setAccessibilityElement(true)
         setAccessibilityRole(.layoutArea)
         setAccessibilityLabel("Canvas")
-        NotificationCenter.default.addObserver(
+        // The workspace posts this in a center of its own.
+        NSWorkspace.shared.notificationCenter.addObserver(
             self, selector: #selector(displayOptionsChanged),
             name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
-        // The canvas color in Settings.
+        // The canvas color and text size in Settings.
         NotificationCenter.default.addObserver(
             self, selector: #selector(settingsChanged),
             name: UserDefaults.didChangeNotification, object: nil)
@@ -193,7 +196,14 @@ final class CanvasNSView: NSView {
     @objc private func displayOptionsChanged() { updateOverlay() }
 
     @objc private func settingsChanged() {
-        DispatchQueue.main.async { [weak self] in self?.redraw() }
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            // Larger names need more room above the screens. Any other setting
+            // leaves the view where it is, such as after something was moved.
+            let resized = textScale != TextSize.scale
+            textScale = TextSize.scale
+            if resized, fitted { fit() } else { redraw() }
+        }
     }
 
     // MARK: Drawing
@@ -314,20 +324,35 @@ final class CanvasNSView: NSView {
         func label(_ title: String, over r: CGRect, line: CGFloat = 0, width: CGFloat = 120, active: Bool = false) -> CATextLayer {
             let text = CATextLayer()
             text.string = title
-            text.font = NSFont.systemFont(ofSize: 12, weight: active ? .semibold : .regular)
-            text.fontSize = 12
+            let size = TextSize.canvas(12), height = TextSize.canvas(18)
+            text.font = NSFont.systemFont(ofSize: size, weight: active ? .semibold : .regular)
+            text.fontSize = size
+            text.truncationMode = .end
             text.contentsScale = scale
             let color: NSColor = active ? .controlAccentColor : (contrast ? .labelColor : .secondaryLabelColor)
             effectiveAppearance.performAsCurrentDrawingAppearance { text.foregroundColor = color.cgColor }
-            text.frame = CGRect(x: r.minX, y: r.minY - 22 - 18 * line, width: max(r.width, width), height: 18)
+            text.frame = CGRect(x: r.minX, y: r.minY - 4 - height * (line + 1), width: max(r.width, TextSize.canvas(width)), height: height)
             return text
         }
-        var labels = frames.map { label($0.title, over: boardRect($0.rect), active: $0.breakpoint == model?.breakpoint) }
+        // Zoomed out, a name can be wider than its frame. It then goes a line
+        // above the one it would run into.
+        var labels: [CATextLayer] = [], taken: [CGRect] = [], lines = 0
+        for frame in frames {
+            let r = boardRect(frame.rect), active = frame.breakpoint == model?.breakpoint
+            var text = label(frame.title, over: r, active: active), line = 0
+            while taken.contains(where: { $0.intersects(text.textFrame.insetBy(dx: -4, dy: 1)) }) {
+                line += 1
+                text = label(frame.title, over: r, line: CGFloat(line), active: active)
+            }
+            taken.append(text.textFrame)
+            labels.append(text)
+            lines = max(lines, line + 1)
+        }
         let outlines = CGMutablePath()
         if let model, let screen = model.reply?.screen, let title = model.openExploration {
             let rects = frames.isEmpty ? [viewRect(CGRect(x: 0, y: 0, width: screen.width, height: screen.height))] : frames.map { boardRect($0.rect) }
             // Above the breakpoints' own names when those show.
-            labels.append(label(title, over: rects[0], line: frames.isEmpty ? 0 : 1, width: 320))
+            labels.append(label(title, over: rects[0], line: CGFloat(lines), width: 320))
             for r in rects { outlines.addRect(r.insetBy(dx: -4, dy: -4)) }
         }
         labelsLayer.sublayers = labels
@@ -511,7 +536,7 @@ final class CanvasNSView: NSView {
                 let o = origins[bp] ?? .zero
                 return layers.map { (rect: boardRect($0.rect.cgRect.offsetBy(dx: o.x, dy: o.y)), state: $0.state, title: $0.title) }
             }
-            outsideLayer.update(marks, visible: bounds, scale: window?.backingScaleFactor ?? 2)
+            outsideLayer.update(marks, visible: bounds, clear: clearRect, scale: window?.backingScaleFactor ?? 2)
         }
         outsideLayer.show(outside.outlined, pulse: outside.pulse)
     }
@@ -533,8 +558,9 @@ final class CanvasNSView: NSView {
             : CGRect(x: 0, y: 0, width: screen.width, height: screen.height))
         // Leave room at the bottom for the floating controls, and above the frames for their names.
         var area = clearRect.insetBy(dx: 40, dy: 0)
-        area.origin.y += named ? 48 : 24
-        area.size.height -= (named ? 48 : 24) + 72
+        let top = TextSize.canvas(named ? 48 : 24)
+        area.origin.y += top
+        area.size.height -= top + 72
         zoom = max(min(area.width / content.width, area.height / content.height, 2), 0.05)
         offset = CGPoint(x: area.midX - content.midX * zoom, y: area.midY - content.midY * zoom)
         fitted = true
@@ -546,7 +572,7 @@ final class CanvasNSView: NSView {
     func revealPicked() {
         guard let model, let picked = shownScreens?.items.first(where: model.isPicked) else { return }
         let shown = if case .note(let n) = picked { noteFrame(n) } else { boardRect(picked.rect) }
-        let r = shown.insetBy(dx: -12, dy: -28)
+        let r = shown.insetBy(dx: -12, dy: -TextSize.canvas(28))
         let area = CGRect(x: clearRect.minX, y: clearRect.minY, width: clearRect.width, height: clearRect.height - 60)
         /// One that doesn't fit shows from its start.
         func shift(_ from: CGFloat, _ to: CGFloat, _ low: CGFloat, _ high: CGFloat) -> CGFloat {
