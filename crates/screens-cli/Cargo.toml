@@ -21,3 +21,7 @@ anyhow.workspace = true
 
 [dev-dependencies]
 tempfile = "3"
+
+# A terminal to answer in, for the test of a question.
+[target.'cfg(unix)'.dev-dependencies]
+libc = "0.2"
