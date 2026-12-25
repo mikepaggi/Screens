@@ -19,9 +19,7 @@ pub const SECTION_PADDING: f64 = 60.0;
 pub const SECTION_TOP: f64 = GAP;
 /// The room for a note, beside the screen it follows.
 pub const NOTE_WIDTH: f64 = 420.0;
-/// Between notes that follow the same screen, which stand on top of each other.
-pub const NOTE_GAP: f64 = 40.0;
-/// Notes share the height of their row, but each has at least this.
+/// A note is as tall as its row, but at least this.
 pub const NOTE_HEIGHT: f64 = 200.0;
 /// Screens in a row where nothing says how many.
 pub const COLUMNS: usize = 5;
@@ -124,8 +122,8 @@ impl Project {
 
 impl AllScreens {
     /// Adds rows of screens at `y`, and moves it to where the next ones go. A
-    /// section's notes stand in the row of the screen they follow, and don't
-    /// count as screens in that row.
+    /// section's notes stand side by side after the screen they follow, and
+    /// don't count as screens in that row.
     fn add(
         &mut self,
         project: &Project,
@@ -198,29 +196,21 @@ impl AllScreens {
                 }
                 let Some(section) = section else { continue };
                 let follows = |n: &&NoteInfo| n.after.as_ref() == after;
-                let notes: Vec<_> = section.notes.iter().filter(follows).collect();
-                if notes.is_empty() {
-                    continue;
-                }
-                let count = notes.len() as f64;
-                let share = (height - NOTE_GAP * (count - 1.0)) / count;
-                let share = share.max(NOTE_HEIGHT);
-                let mut note_y = row_y;
-                for note in notes {
+                for note in section.notes.iter().filter(follows) {
+                    let height = height.max(NOTE_HEIGHT);
                     self.notes.push(PlacedNote {
                         id: note.id.clone(),
                         section: section.id.clone(),
                         screens_before: self.screens.len(),
                         x,
-                        y: note_y,
+                        y: row_y,
                         width: NOTE_WIDTH,
-                        height: share,
+                        height,
                     });
-                    bottom = f64::max(bottom, note_y + share);
-                    note_y += share + NOTE_GAP;
+                    bottom = f64::max(bottom, row_y + height);
+                    width = f64::max(width, x + NOTE_WIDTH);
+                    x += NOTE_WIDTH + GAP;
                 }
-                width = f64::max(width, x + NOTE_WIDTH);
-                x += NOTE_WIDTH + GAP;
             }
         }
         if let Some(section) = section {

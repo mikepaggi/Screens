@@ -103,12 +103,6 @@ struct AllScreensReply: Decodable {
         return out
     }
 
-    /// The first of the notes that follow the same screen, which stands in the
-    /// row. The others are under it.
-    func topNote(of n: Note) -> Note {
-        notes.first { $0.section == n.section && $0.screensBefore == n.screensBefore } ?? n
-    }
-
     var bounds: CGRect {
         (screens.map(\.rect) + sections.map(\.rect)).reduce(.null) { $0.union($1) }
     }
@@ -223,20 +217,14 @@ extension DocumentModel {
         guard from.isContent else {
             return dx + dy > 0 ? all.items[at...].first(where: \.isContent) : all.items[..<at].last(where: \.isContent)
         }
-        /// The top of the row it is in.
-        func top(_ item: AllScreensReply.Item) -> CGFloat {
-            if case .note(let n) = item { all.topNote(of: n).rect.minY } else { item.rect.minY }
-        }
         func distance(_ to: AllScreensReply.Item) -> Double? {
             let x = to.rect.midX - from.rect.midX
             // Left and right stay in the row. Up and down go to the next one,
-            // whose screens can be of other widths, or between notes that
-            // stand on top of each other.
+            // whose screens can be of other widths.
             if dx != 0 {
                 let along = x * dx
-                return along > 0 && to.rect.minY == top(from) ? along : nil
+                return along > 0 && to.rect.minY == from.rect.minY ? along : nil
             }
-            if to.rect.minY != top(to), top(to) != top(from) || x != 0 { return nil }
             let along = (to.rect.minY - from.rect.minY) * dy
             return along > 0 ? along * 1000 + abs(x) : nil
         }

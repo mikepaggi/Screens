@@ -97,7 +97,7 @@ follows Reduce Transparency, Increase Contrast and Reduce Motion.
   pick it, double-click or press Return to rename it, and Delete to remove it and
   keep its screens. Drag its right edge to change its screens per row, or press Tab
   to reach the edge, Return, then the arrow keys. To VoiceOver the edge is a slider.
-  Right-click for the same moves, or an empty place for a new section. Notes stand beside the screen
+  Right-click for the same moves, or an empty place for a new section. Notes stand side by side after the screen
   they follow, and are picked in the same ways. Return or a double click edits the
   picked note, and Delete removes it. Zoomed out, its text
   stays large enough to read. Below about 10% notes are only colored cards, but the

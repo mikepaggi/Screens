@@ -338,6 +338,19 @@ extension UITests {
         await checkSoon("a note dragged past a screen follows it", after("goal"), is: "whats-new")
         await undo()
         await unpick()
+        if let all = model.allScreens, let project = model.project, let why = all.notes.first(where: { $0.id == "why" }) {
+            let drop = all.drop(.note(section: "flow", id: "goal"), at: CGPoint(x: why.rect.maxX + 5, y: why.rect.midY), moved: 0, in: project)
+            check("the line by another note is where the note will be", drop?.line.minX, is: why.rect.minX - 60)
+        }
+        await drag(note("goal"), CGPoint(x: note("why").x + 20, y: note("why").y + 20), shot: "all-screens-drag-note-beside")
+        await checkSoon("a note dragged onto another follows the same screen", after("goal"), is: "home")
+        await settle { self.model.allScreens?.notes.map(\.screensBefore) == [1, 1] }
+        let pair = model.allScreens?.notes.map(\.rect) ?? []
+        check("and stands beside it, not over or under it", pair.count == 2 && pair[0].minY == pair[1].minY && pair[0].maxX < pair[1].minX)
+        await unpick()
+        await screenshot("all-screens-notes-beside")
+        await undo()
+        await unpick()
         await drag(note("why"), CGPoint(x: screen("home-b").midX + 6, y: screen("home-b").midY))
         await checkSoon("a note can follow an exploration", after("why"), is: "home-b")
         await undo()
@@ -530,9 +543,9 @@ extension UITests {
         await press(.right)
         await settle { self.model.pickedNote != nil }
         let first = model.pickedNote?.id
-        await press(.down)
+        await press(.right)
         await settle { self.model.pickedNote?.id != first }
-        check("↓ goes to the note under it", [first, model.pickedNote?.id].compactMap { $0 }.sorted(), are: ["note", "why"])
+        check("→ goes to the note beside it", [first, model.pickedNote?.id].compactMap { $0 }.sorted(), are: ["note", "why"])
         await screenshot("all-screens-two-notes")
         await press(.right)
         await checkSoon("→ goes on to the next screen from there", model.screenID, is: "home-b")

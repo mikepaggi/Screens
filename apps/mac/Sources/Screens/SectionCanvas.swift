@@ -56,15 +56,6 @@ extension AllScreensReply {
         var end: CGRect
         /// A section, which has its rows to itself.
         var isSection = false
-
-        /// Makes room for what goes with it. A note can be lower than its row.
-        mutating func add(_ item: Item) {
-            if case .note = item {
-                end = CGRect(x: item.rect.minX, y: end.minY, width: item.rect.width, height: end.height)
-            } else {
-                end = item.rect
-            }
-        }
     }
 
     /// The first of the slots that `p` comes before, and a line in the gap there.
@@ -110,7 +101,7 @@ extension AllScreensReply {
                     slots.append(Slot(start: s.rect, end: s.rect))
                 } else if !slots.isEmpty {
                     // An exploration or a note stays after the screen before it.
-                    slots[slots.count - 1].add(item)
+                    slots[slots.count - 1].end = item.rect
                 }
             }
             let place = Self.place(p, among: slots, in: target.rect)
@@ -119,17 +110,28 @@ extension AllScreensReply {
             // Notes belong to their section, as in the sidebar.
             guard let target = sections.first(where: { $0.id == section }), target.rect.contains(p) else { return nil }
             var slots: [Slot] = [], screens: [String] = []
+            // The other notes there, by how many screens come before them.
+            var beside: [Int: [Note]] = [:]
             for item in contents where item.section == section {
                 switch item {
                 case .screen(let s):
                     slots.append(Slot(start: s.rect, end: s.rect))
                     screens.append(s.id)
-                case .note(let n) where n.id != id && !slots.isEmpty: slots[slots.count - 1].add(item)
+                case .note(let n) where n.id != id: beside[slots.count, default: []].append(n)
                 default: break
                 }
             }
             let place = Self.place(p, among: slots, in: target.rect)
-            return CanvasDrop(section: section, index: place.index, after: place.index > 0 ? screens[place.index - 1] : nil, line: place.line)
+            var line = place.line
+            // Notes that follow the same screen go by id, so the line is where
+            // it will be among them, not where the pointer is.
+            let others = beside[place.index] ?? []
+            if let last = others.last(where: { $0.id < id })?.rect {
+                line = CGRect(x: last.maxX + Self.gap / 2, y: last.minY, width: 0, height: last.height)
+            } else if let next = others.first?.rect {
+                line = CGRect(x: next.minX - Self.gap / 2, y: next.minY, width: 0, height: next.height)
+            }
+            return CanvasDrop(section: section, index: place.index, after: place.index > 0 ? screens[place.index - 1] : nil, line: line)
         case .section(let id):
             // One without a production screen has no place in the order.
             guard project.places.contains(.section(id)), let r = sections.first(where: { $0.id == id })?.rect else { return nil }
