@@ -510,6 +510,7 @@ Every node is one flat object. `type` decides which fields apply.
 | `id` | all | Unique in the file; letters, digits, `-`, `_` |
 | `type` | all | `frame`, `rect`, `ellipse`, `path`, `text`, `image`, `instance` |
 | `name` | all | Layer name for people |
+| `slot` | all, directly in an instance | Which of the component's [slots](#slots) the layer goes in |
 | `x`, `y` | all | Position relative to the parent frame (ignored inside auto layout unless `absolute`) |
 | `absolute` | all | Inside auto layout, leave the flow and use `x`/`y` (CSS `position: absolute`) |
 | `width`, `height` | all; required for rect, ellipse, image | Points, a token, `"hug"` or `"fill"` (see Auto layout). Text, frames and paths default to `"hug"` |
@@ -521,7 +522,7 @@ Every node is one flat object. `type` decides which fields apply.
 | `modes` | frame, instance | Modes for this layer and everything in it, by collection. See [Setting modes](#setting-modes) |
 | `clip` | frame | Clip children (default `true`) |
 | `layout` | frame | Auto layout for the children (below) |
-| `children` | frame | Child nodes, painted in order |
+| `children` | frame, instance | Child nodes, painted in order. In an instance, the layers it puts in its component's [slots](#slots) |
 | `text`, `style` | text | Content and style (below). Text wraps when `width` is set |
 | `src` | image | Path relative to the project root, or a [`file` token](#images) |
 | `component`, `props` | instance | Component id and prop values |
@@ -693,7 +694,7 @@ Rules:
   Tailwind's `md:` prefixes and SwiftUI size classes are usually written, so
   the design reads like the code that implements it.
 - The node tree is shared. Show or hide layers per breakpoint with `visible`;
-  `id`, `type` and `children` cannot change. What can change is the order of a
+  `id`, `type`, `slot` and `children` cannot change. What can change is the order of a
   frame's children, with `childOrder`.
 - Every breakpoint is validated like the base design: tokens, components,
   contrast, target sizes, headings. Problems found only at a breakpoint carry
@@ -739,6 +740,8 @@ repeated. Moving one layer shows in git as one line removed and one added.
   - **Children reordered in base** do not affect a breakpoint that lists them.
     It keeps its own order, as it keeps any value it overrides.
 - Hidden children keep their place in the list, and come back there when shown.
+- An instance can have a `childOrder` for the layers in its [slots](#slots). It
+  orders them within each slot.
 - `childOrder` is not a node field: the base design and component variants
   reorder `children` instead.
 
@@ -820,6 +823,65 @@ the design system's defaults. `code` and `description` are not copied.
 Inside a screen, nodes of an instance get ids of the form `instanceId/nodeId`.
 The instance's `x`, `y`, `width`, `height`, `opacity`, `name`, `modes` and `a11y`
 override the component root.
+
+### Slots
+
+A slot is a place in a component for layers of the instance's own, like a named
+slot on the web, `children` in React or `@ViewBuilder` content in SwiftUI. The
+component says which of its frames take layers:
+
+```json
+"slots": {
+  "actions": { "node": "actions", "description": "Buttons at the bottom", "allow": ["button"], "max": 2 }
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `node` | The frame in the component that the layers go in. It can be the root |
+| `description` | What it is for |
+| `allow` | Ids of the only components meant to go in it. Left out, any layer can |
+| `max` | The most layers meant to go in it |
+
+An instance puts layers there as its `children`, each with the name of its
+`slot`:
+
+```json
+{
+  "id": "plan", "type": "instance", "component": "card",
+  "children": [
+    { "id": "buy", "type": "instance", "slot": "actions", "component": "button", "props": { "label": "Buy" } }
+  ]
+}
+```
+
+- **They are layers of the screen**, with plain ids (`buy`, not `plan/buy`), so
+  breakpoints, comments and every edit work on them as on any other layer. Where
+  they go comes from the component: the slot's frame places them, with its auto
+  layout if it has one.
+- **Default content** is what the frame has in the component. It is shown until an
+  instance puts a layer in that slot, and then all of it is replaced. A layer
+  with `visible: false` counts, so hiding one does not bring the default back.
+- **Order** is that of `children`, among the layers of the same slot.
+- **Props** in a slot's layers (`"{props.label}"`) are those of the component the
+  layer is written in, not of the one it is put in. So a component can put its
+  own props, or a frame that is a slot of its own, in another component's slot.
+- **Variants** change the component's own layers: the slot's frame and its default
+  content, never what an instance puts there.
+- **Modes** are inherited from where the layers are shown, so a component root
+  with `modes` sets them for its slots too.
+- **An empty slot** is an empty frame. It is laid out, takes up a gap in its
+  parent's auto layout, and is not read by assistive technology unless it has a
+  role of its own.
+- **`allow` and `max` are guidance.** Going past them gives the warning
+  `slot-limit`, so making them stricter never breaks a screen.
+- **A slot that is renamed or removed** leaves the layers in the file. They are not
+  shown, and each gives the error `unknown-slot` until it has another `slot` or is
+  removed.
+- Two slots can't share a frame, and one can't be in another's default content.
+
+A code binding maps slots to code as it does props: `"slots": { "rows":
+"children" }` names what takes the content where that is not the slot's name.
 
 ## Strings: `strings/<language>.arb`
 
@@ -919,6 +981,9 @@ code see the same semantics.
 Like a rect, a path is decoration and is not announced until it has a `role`.
 Give one that means something `role: "image"` and a `label`.
 
+Layers in a [slot](#slots) are read where they appear in the component, and get
+the same checks as any other layer.
+
 `screens a11y <screen>` prints the reading order a screen reader would follow.
 `screens validate` runs these checks:
 
@@ -954,7 +1019,7 @@ focus and screen readers in the old order.
 Every problem has a stable `code`, a `severity`, the `file` and the `node`.
 Breakpoint codes: `unknown-breakpoint` (not in the design system),
 `breakpoint-node` (override for a node that does not exist), `breakpoint-field`
-(`id`, `type` or `children` overridden), `breakpoint-token` (a breakpoint token
+(`id`, `type`, `slot` or `children` overridden), `breakpoint-token` (a breakpoint token
 that is not a dimension), `breakpoint-order` (a `childOrder` that is not a list
 of ids; a warning when it lists an id that is not a child, or lists one twice), and the warnings `breakpoint-width` (frame
 narrower than where the breakpoint starts) and `breakpoint-base` (base design as
@@ -975,6 +1040,9 @@ Font code: the warning `font-missing` (a font that is neither in `assets/` nor
 installed on this computer, so the result depends on where the check runs).
 Text codes, all warnings: `text-clipped`, `text-overflow`, `text-broken-word`
 and `screen-overflow`. See [Text that does not fit](#text-that-does-not-fit).
+Slot codes: `slot` (a component's slot that is not at a frame of its own),
+`unknown-slot` (a layer in a slot its component does not have), and the warning
+`slot-limit` (more layers, or others, than the slot is meant for).
 Other codes: `layout`, `parse`, `format-version`, `file-name`, `duplicate-id`, `bad-id`,
 `missing-field`, `children`, `bad-value`, `bad-field`, `token`, `token-file`,
 `raw-value`, `unknown-component`, `unknown-prop`, `missing-prop`, `bad-prop`,
@@ -1029,6 +1097,6 @@ warnings `section-screen` and `section-note` (see
 - Min/max sizes and anchoring to the parent's edges.
 - An editor for collections, and for token scopes.
 - Shadows, gradients, borders and blur as DTCG composite tokens.
-- Component slots, and component states (hover, pressed, disabled, focus) with
-  a required visible focus indicator.
+- Component states (hover, pressed, disabled, focus) with a required visible
+  focus indicator.
 - Reduced-motion and Dynamic Type previews.

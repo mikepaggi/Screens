@@ -115,6 +115,16 @@ follows Reduce Transparency, Increase Contrast and Reduce Motion.
   returns to the screen you were on. VoiceOver says how many places use the
   component, and reads each use with its screen. Pictures follow the modes and
   language in view.
+- Slots: a component can have [slots](../spec/format-v0.md#slots), places for
+  layers of your own. Each one an instance has is a row under it in the layers
+  panel, marked when it is empty or shows the component's default content, and
+  is outlined on the canvas with its name while the instance is selected. Drag
+  layers in, out and around as with a frame, or select a slot and paste, or pick
+  a tool and press Return. Move Into Frame Above (Option-Cmd-Right Arrow) puts a
+  layer in the last slot of the instance above it, and again in the slot before;
+  Move Out of Frame (Option-Cmd-Left Arrow) takes it out. The inspector says what
+  a slot is meant for. VoiceOver finds empty slots in the layers panel, and on
+  the canvas after the design's own layers while the instance is selected.
 - Breakpoints: the bar floating over the top of the canvas switches between a screen's base
   design and the breakpoints from the design system's tokens, and adds or
   removes them. Edits at a breakpoint apply from that width up; Delete there

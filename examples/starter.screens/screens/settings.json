@@ -49,167 +49,113 @@
             },
             {
               "id": "account-section",
-              "type": "frame",
+              "type": "instance",
               "name": "Account",
               "width": "fill",
-              "layout": {
-                "direction": "column",
-                "gap": "{space.sm}"
+              "component": "list-group",
+              "props": {
+                "title": "Account"
               },
               "children": [
                 {
-                  "id": "account-heading",
-                  "type": "text",
+                  "id": "name",
+                  "type": "instance",
+                  "slot": "rows",
                   "width": "fill",
-                  "text": "Account",
-                  "style": {
-                    "typography": "{typography.label}",
-                    "color": "{color.text.secondary}"
-                  },
-                  "a11y": {
-                    "role": "heading",
-                    "level": 2
+                  "component": "list-row",
+                  "props": {
+                    "label": "Name",
+                    "value": "Alex Kim"
                   }
                 },
                 {
-                  "id": "account",
-                  "type": "frame",
-                  "name": "Account",
+                  "id": "divider-account-1",
+                  "type": "rect",
+                  "slot": "rows",
                   "width": "fill",
-                  "fill": "{color.surface.subtle}",
-                  "radius": "{radius.md}",
-                  "layout": {
-                    "direction": "column"
-                  },
+                  "height": "{size.divider}",
+                  "fill": "{color.divider}",
                   "a11y": {
-                    "role": "list",
-                    "label": "Account"
-                  },
-                  "children": [
-                    {
-                      "id": "name",
-                      "type": "instance",
-                      "width": "fill",
-                      "component": "list-row",
-                      "props": {
-                        "label": "Name",
-                        "value": "Alex Kim"
-                      }
-                    },
-                    {
-                      "id": "divider-account-1",
-                      "type": "rect",
-                      "width": "fill",
-                      "height": "{size.divider}",
-                      "fill": "{color.divider}",
-                      "a11y": {
-                        "hidden": true
-                      }
-                    },
-                    {
-                      "id": "plan",
-                      "type": "instance",
-                      "width": "fill",
-                      "component": "list-row",
-                      "props": {
-                        "label": "Plan",
-                        "value": "Team"
-                      }
-                    }
-                  ]
+                    "hidden": true
+                  }
+                },
+                {
+                  "id": "plan",
+                  "type": "instance",
+                  "slot": "rows",
+                  "width": "fill",
+                  "component": "list-row",
+                  "props": {
+                    "label": "Plan",
+                    "value": "Team"
+                  }
                 }
               ]
             },
             {
               "id": "app-section",
-              "type": "frame",
+              "type": "instance",
               "name": "App",
               "width": "fill",
-              "layout": {
-                "direction": "column",
-                "gap": "{space.sm}"
+              "component": "list-group",
+              "props": {
+                "title": "App"
               },
               "children": [
                 {
-                  "id": "app-heading",
-                  "type": "text",
+                  "id": "notifications",
+                  "type": "instance",
+                  "slot": "rows",
                   "width": "fill",
-                  "text": "App",
-                  "style": {
-                    "typography": "{typography.label}",
-                    "color": "{color.text.secondary}"
-                  },
-                  "a11y": {
-                    "role": "heading",
-                    "level": 2
+                  "component": "list-row",
+                  "props": {
+                    "label": "Notifications",
+                    "value": "On"
                   }
                 },
                 {
-                  "id": "app",
-                  "type": "frame",
-                  "name": "App",
+                  "id": "divider-app-1",
+                  "type": "rect",
+                  "slot": "rows",
                   "width": "fill",
-                  "fill": "{color.surface.subtle}",
-                  "radius": "{radius.md}",
-                  "layout": {
-                    "direction": "column"
-                  },
+                  "height": "{size.divider}",
+                  "fill": "{color.divider}",
                   "a11y": {
-                    "role": "list",
-                    "label": "App"
-                  },
-                  "children": [
-                    {
-                      "id": "notifications",
-                      "type": "instance",
-                      "width": "fill",
-                      "component": "list-row",
-                      "props": {
-                        "label": "Notifications",
-                        "value": "On"
-                      }
-                    },
-                    {
-                      "id": "divider-app-1",
-                      "type": "rect",
-                      "width": "fill",
-                      "height": "{size.divider}",
-                      "fill": "{color.divider}",
-                      "a11y": {
-                        "hidden": true
-                      }
-                    },
-                    {
-                      "id": "appearance",
-                      "type": "instance",
-                      "width": "fill",
-                      "component": "list-row",
-                      "props": {
-                        "label": "Appearance",
-                        "value": "System"
-                      }
-                    },
-                    {
-                      "id": "divider-app-2",
-                      "type": "rect",
-                      "width": "fill",
-                      "height": "{size.divider}",
-                      "fill": "{color.divider}",
-                      "a11y": {
-                        "hidden": true
-                      }
-                    },
-                    {
-                      "id": "text-size",
-                      "type": "instance",
-                      "width": "fill",
-                      "component": "list-row",
-                      "props": {
-                        "label": "Text size",
-                        "value": "Default"
-                      }
-                    }
-                  ]
+                    "hidden": true
+                  }
+                },
+                {
+                  "id": "appearance",
+                  "type": "instance",
+                  "slot": "rows",
+                  "width": "fill",
+                  "component": "list-row",
+                  "props": {
+                    "label": "Appearance",
+                    "value": "System"
+                  }
+                },
+                {
+                  "id": "divider-app-2",
+                  "type": "rect",
+                  "slot": "rows",
+                  "width": "fill",
+                  "height": "{size.divider}",
+                  "fill": "{color.divider}",
+                  "a11y": {
+                    "hidden": true
+                  }
+                },
+                {
+                  "id": "text-size",
+                  "type": "instance",
+                  "slot": "rows",
+                  "width": "fill",
+                  "component": "list-row",
+                  "props": {
+                    "label": "Text size",
+                    "value": "Default"
+                  }
                 }
               ]
             }

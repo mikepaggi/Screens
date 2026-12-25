@@ -426,6 +426,64 @@ fn selection_reports_the_app_window() {
     let text = run(false);
     assert!(text.contains("Screen: "), "{text}");
     assert!(text.contains("title"), "{text}");
+
+    // A slot says what new layers need to go in it.
+    app.handle(&serde_json::json!({ "cmd": "publish_state", "screen": "settings", "selection": ["account-section/rows"], "active": true }));
+    let r: serde_json::Value = serde_json::from_str(&run(true)).unwrap();
+    assert_eq!(r["selection"][0]["slot"]["name"], "rows");
+    assert_eq!(r["selection"][0]["parent"], "account-section");
+}
+
+#[test]
+fn fill_a_slot() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("demo.screens");
+    let p = project.to_str().unwrap();
+    assert!(screens().args(["init", p]).status().unwrap().success());
+    let run = |args: &[&str]| {
+        let out = screens().args(["-C", p]).args(args).output().unwrap();
+        let text = [out.stdout, out.stderr].concat();
+        (out.status.success(), String::from_utf8(text).unwrap())
+    };
+    let rows = || {
+        let (_, out) = run(&["inspect", "settings", "--node", "account-section/rows"]);
+        let shown: serde_json::Value = serde_json::from_str(&out).unwrap();
+        let rows = shown["screen"]["children"][0]["children"]
+            .as_array()
+            .unwrap()
+            .clone();
+        let ids = rows.iter().map(|r| r["id"].as_str().unwrap().to_owned());
+        ids.collect::<Vec<_>>()
+    };
+    let (_, out) = run(&["list"]);
+    let group = out.lines().find(|l| l.contains("list-group ")).unwrap();
+    assert!(group.ends_with("slot: rows"), "{out}");
+
+    let row = r#"{"id":"email","type":"instance","component":"list-row","width":"fill"}"#;
+    let into = ["--parent", "account-section", "--slot", "rows"];
+    let (ok, out) = run(&[&["add-node", "settings", row], &into[..], &["--index", "0"]].concat());
+    assert!(ok, "{out}");
+    // There is only one slot, so it needs no name.
+    let (ok, out) = run(&[
+        "move-into",
+        "settings",
+        "text-size",
+        "--parent",
+        "account-section",
+    ]);
+    assert!(ok, "{out}");
+    assert_eq!(
+        rows(),
+        ["email", "name", "divider-account-1", "plan", "text-size"]
+    );
+    let (ok, out) = run(&["move-into", "settings", "email"]);
+    assert!(ok, "{out}");
+    assert_eq!(rows(), ["name", "divider-account-1", "plan", "text-size"]);
+
+    let (ok, out) = run(&["add-node", "settings", row, "--parent", "sign-out"]);
+    assert!(!ok && out.contains("has no slots"), "{out}");
+    let (ok, out) = run(&["set", "settings", "plan", "slot", "nope"]);
+    assert!(!ok && out.contains("unknown-slot"), "{out}");
 }
 
 #[test]

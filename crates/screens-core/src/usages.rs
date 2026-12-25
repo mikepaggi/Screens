@@ -15,6 +15,7 @@ use crate::breakpoints::screen_at;
 use crate::model::{Component, Node, NodeType, PropType};
 use crate::project::Project;
 use crate::resolve::{MAX_COMPONENT_DEPTH, fill_component, given_props};
+use crate::slots;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value as Json};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -282,7 +283,8 @@ impl Finder<'_> {
                 };
                 let props = given_props(component, node.props.as_ref());
                 let root = fill_component(component, &props, |_, _, _| {});
-                let root = root.unwrap_or_else(|_| component.root.clone());
+                let mut root = root.unwrap_or_else(|_| component.root.clone());
+                slots::drop_defaults(&mut root, component, &node);
                 let hidden = hidden || node.visible.or(root.visible) == Some(false);
                 if component.id == self.target {
                     if !hidden {
@@ -295,11 +297,10 @@ impl Finder<'_> {
                 let mut inside = Vec::new();
                 if root.kind == NodeType::Instance {
                     inside.push((&root, hidden));
-                } else {
-                    // The instance's own `visible` replaces the root's.
-                    for child in &root.children {
-                        collect_instances(child, hidden, &mut inside);
-                    }
+                }
+                // The instance's own `visible` replaces the root's.
+                for child in &root.children {
+                    collect_instances(child, hidden, &mut inside);
                 }
                 next.extend(inside.into_iter().map(|(n, hidden)| (n.clone(), hidden)));
             }
@@ -314,7 +315,9 @@ impl Finder<'_> {
 fn key(instance: &Node) -> String {
     let none = Map::new();
     let props = instance.props.as_ref().unwrap_or(&none);
-    serde_json::json!([instance.component, instance.visible, props]).to_string()
+    let content = instance.children.iter();
+    let filled: BTreeSet<_> = content.filter_map(|c| c.slot.as_deref()).collect();
+    serde_json::json!([instance.component, instance.visible, props, filled]).to_string()
 }
 
 /// The instances in a tree in layer order, and whether each is hidden by
@@ -322,8 +325,8 @@ fn key(instance: &Node) -> String {
 fn collect_instances<'a>(node: &'a Node, hidden: bool, out: &mut Vec<(&'a Node, bool)>) {
     let hidden = hidden || node.visible == Some(false);
     if node.kind == NodeType::Instance {
+        // What fills its slots is in this file too, so those are uses as well.
         out.push((node, hidden));
-        return;
     }
     for child in &node.children {
         collect_instances(child, hidden, out);

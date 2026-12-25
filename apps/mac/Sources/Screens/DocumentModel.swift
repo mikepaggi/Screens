@@ -271,7 +271,10 @@ final class DocumentModel: ObservableObject {
     @Published var componentizing: String?
     /// Layers as stored, by id, and the parent of each nested layer.
     private(set) var sources: [String: JSONValue] = [:]
-    private(set) var parents: [String: String] = [:]
+    var parents: [String: String] = [:]
+    /// The slots shown in the screen's instances, by the id of their frame.
+    /// Slots.swift reads them after each reload.
+    var slots: [String: ShownSlot] = [:]
     /// Bumped whenever the canvas must redraw.
     @Published private(set) var revision = 0
     /// Set by the canvas when it should fit the screen in view.
@@ -625,12 +628,13 @@ final class DocumentModel: ObservableObject {
             node["children"]?.array?.forEach { go($0, parent: id) }
         }
         reply?.document["children"]?.array?.forEach { go($0, parent: nil) }
+        indexSlots()
     }
 
     /// Whether auto layout decides where this layer goes.
     func isPlacedByLayout(_ id: String) -> Bool {
         guard let parent = parents[id] else { return false }
-        return sources[parent]?["layout"] != nil && sources[id]?["absolute"]?.bool != true
+        return hasLayout(parent) && sources[id]?["absolute"]?.bool != true
     }
 
     /// Agents, the CLI and git edit the same files; pick their changes up.
@@ -807,7 +811,7 @@ final class DocumentModel: ObservableObject {
 
     /// Moves the selection by whole points. Nodes placed by auto layout refuse.
     func moveSelection(dx: Double, dy: Double) {
-        guard let core, let selection, dx != 0 || dy != 0,
+        guard let core, let selection, sources[selection] != nil, dx != 0 || dy != 0,
               let request = command("move", ["node": selection, "dx": dx, "dy": dy]) else { return }
         if isPlacedByLayout(selection) {
             NSSound.beep()
@@ -915,7 +919,7 @@ final class DocumentModel: ObservableObject {
         guard let core, let reply, tool != .select, var request = command("add_node") else { return }
         let anchor = rect?.origin ?? CGPoint(x: reply.screen.width / 2, y: reply.screen.height / 2)
         let parent = rect == nil ? selectedFrame : reply.screen.frame(at: anchor)
-        let inLayout = parent.map { sources[$0.id]?["layout"] != nil } ?? false
+        let inLayout = parent.map { hasLayout($0.id) } ?? false
 
         var node: [String: Any] = ["id": newID(tool.baseID)]
         if !inLayout {
@@ -959,8 +963,8 @@ final class DocumentModel: ObservableObject {
             variants = [node]
         }
 
-        request["parent"] = parent?.id
-        if inLayout, rect != nil, let parent, let slot = flowSlot(among: parent.children, in: parent.id, at: anchor) {
+        request.merge(container(parent?.id)) { $1 }
+        if inLayout, rect != nil, let parent, let slot = flowSlot(among: parent.listedChildren, in: parent.id, at: anchor) {
             request["index"] = storedIndex(in: parent.id, place: slot.index)
         }
         var failure: Error?
@@ -979,9 +983,10 @@ final class DocumentModel: ObservableObject {
         if let failure { report(failure, "Couldn’t add the layer") }
     }
 
+    /// The selected frame or slot, or else the one around the selected layer.
     var selectedFrame: DocNode? {
         guard let selection else { return nil }
-        let id = sources[selection]?["type"]?.string == "frame" ? selection : parents[selection]
+        let id = ([selection] + ancestors(of: selection)).first(where: takesLayers)
         return id.flatMap { reply?.screen.node($0) }
     }
 
@@ -989,10 +994,9 @@ final class DocumentModel: ObservableObject {
     /// in `layers`, and a line in the gap. Nil when none of them is in the flow.
     func flowSlot(among layers: [DocNode], in frame: String, at p: CGPoint) -> (index: Int, line: CGRect)? {
         let placed = layers.enumerated().filter { isPlacedByLayout($0.element.id) }
-        let layout = sources[frame]?["layout"]
         guard let slot = FlowSlot(at: p, among: placed.map(\.element.rect.cgRect),
-                                  row: layout?["direction"]?.string == "row",
-                                  wraps: layout?["wrap"]?.bool == true,
+                                  row: isRow(frame),
+                                  wraps: slots[frame]?.wrap ?? sources[frame]?["layout"]?["wrap"]?.bool ?? false,
                                   rightToLeft: reply?.screen.rightToLeft == true) else { return nil }
         // Layers outside the flow can sit between the ones in it.
         let index = slot.index < placed.count ? placed[slot.index].offset : placed[slot.index - 1].offset + 1
@@ -1015,7 +1019,7 @@ final class DocumentModel: ObservableObject {
     }
 
     func delete(_ id: String) {
-        guard let core, let request = command("remove_node", ["node": id]) else {
+        guard let core, sources[id] != nil, let request = command("remove_node", ["node": id]) else {
             NSSound.beep()
             return
         }
@@ -1143,7 +1147,7 @@ final class DocumentModel: ObservableObject {
     private func announceSelection() {
         guard let node = selectedNode else { return }
         let entry = reply?.readingOrder.first { $0.node == node.id }
-        let role = entry?.role ?? node.kind
+        let role = entry?.role ?? node.unfilled?.lowercased() ?? node.kind
         let name = entry?.name ?? node.displayName
         let frame = parents[node.id].map { ", in \(layerName($0))" } ?? ""
         announce("Selected \(name), \(role)\(frame)")

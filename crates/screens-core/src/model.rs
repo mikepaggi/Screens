@@ -371,6 +371,10 @@ pub struct CodeBinding {
     /// Screens prop name to code prop name, where they differ.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub props: BTreeMap<String, String>,
+    /// Screens slot name to the prop or slot that takes its content in code,
+    /// where they differ, such as `"content": "children"`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub slots: BTreeMap<String, String>,
 }
 
 /// `variants[prop][value][nodeId]` = fields to override on that node.
@@ -387,6 +391,9 @@ pub struct Component {
     pub description: Option<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub props: BTreeMap<String, PropDef>,
+    /// Places where an instance can put layers of its own, by name.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub slots: BTreeMap<String, SlotDef>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub variants: Variants,
     /// Implementations keyed by framework: "react", "swiftui", "vue", "compose", "web".
@@ -406,6 +413,25 @@ pub struct PropDef {
     pub options: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
+}
+
+/// A place in a component for an instance's own layers, like a named slot on
+/// the web or `@ViewBuilder` content in SwiftUI.
+#[derive(Serialize, Deserialize, JsonSchema, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SlotDef {
+    /// The frame in the component that the layers go in, and whose auto layout
+    /// places them. Its own children are shown while the slot is not filled.
+    pub node: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// Ids of the only components meant to go in it. Empty allows any layer.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub allow: Vec<String>,
+    /// The most layers meant to go in it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 1))]
+    pub max: Option<u32>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema, Clone, Copy, Debug, PartialEq, Eq)]
@@ -469,6 +495,10 @@ pub struct Node {
     pub kind: NodeType,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+    /// On a layer directly in an instance: the slot of its component that the
+    /// layer goes in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slot: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub x: Option<NumValue>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -538,6 +568,8 @@ pub struct Node {
     pub props: Option<Map<String, Json>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub a11y: Option<A11y>,
+    /// The layers in a frame, or the ones an instance puts in the slots of its
+    /// component.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub children: Vec<Node>,
 }
@@ -548,6 +580,7 @@ impl Node {
             id: id.into(),
             kind,
             name: None,
+            slot: None,
             x: None,
             y: None,
             absolute: None,

@@ -365,9 +365,9 @@ extension DocumentModel {
         guard let core, let reply, var request = command("add_path", shape) else { return }
         let screen = CGRect(x: 0, y: 0, width: reply.screen.width, height: reply.screen.height)
         let parent = screen.contains(bounds) || bounds.isNull ? start.map { reply.screen.frame(at: $0) } ?? frame : nil
-        request["parent"] = parent?.id
-        if let start, let parent, sources[parent.id]?["layout"] != nil,
-           let slot = flowSlot(among: parent.children, in: parent.id, at: start) {
+        request.merge(container(parent?.id)) { $1 }
+        if let start, let parent, hasLayout(parent.id),
+           let slot = flowSlot(among: parent.listedChildren, in: parent.id, at: start) {
             request["index"] = storedIndex(in: parent.id, place: slot.index)
         }
         let id = newID("path")
@@ -404,7 +404,7 @@ extension DocumentModel {
     /// The nearest shape shown beneath a layer in the same frame.
     func shapeBelow(_ id: String) -> String? {
         guard isPath(id) || isShape(id) else { return nil }
-        let siblings = (parents[id].map { reply?.screen.node($0)?.children } ?? reply?.screen.children) ?? []
+        let siblings = (parents[id].map { reply?.screen.node($0)?.listedChildren } ?? reply?.screen.children) ?? []
         guard let at = siblings.firstIndex(where: { $0.id == id }) else { return nil }
         return siblings[..<at].last { isPath($0.id) || isShape($0.id) }?.id
     }
@@ -444,10 +444,10 @@ extension DocumentModel {
         let id = newID(base.isEmpty ? "svg" : base)
         let parent = selectedFrame
         var fields: [String: Any] = ["svg": text, "id": id, "name": name]
-        fields["parent"] = parent?.id
+        fields.merge(container(parent?.id)) { $1 }
         // Black and `currentColor` follow the design system's text color.
         fields["ink"] = inkTokens(for: "fill").first
-        if parent.map({ sources[$0.id]?["layout"] == nil }) ?? true {
+        if !(parent.map { hasLayout($0.id) } ?? false) {
             fields["x"] = 24
             fields["y"] = 24
         }

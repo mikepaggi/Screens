@@ -64,6 +64,7 @@ Outside the crates:
 | `import` | Imports DTCG files (Figma variables, Tokens Studio, Style Dictionary) and CSS custom properties. |
 | `breakpoints` | Reads breakpoints from the design system's tokens and cascades a screen's per-breakpoint overrides and layer order onto its base design. |
 | `resolve` | Turns a screen into absolute geometry: runs auto layout, resolves tokens and props, expands component instances. Takes a `TextMeasurer` so text is measured with real fonts. |
+| `slots` | Component slots: puts an instance's layers in its component's frames, which slot a layer placed in an instance goes in, and their checks. |
 | `part` | Cuts a screen or document, as JSON, down to one layer or a few levels, for agents reading large screens. |
 | `usages` | Finds every place that uses a component: screens, other components and templates, directly or through another component, in each breakpoint and variant. |
 | `display` | Flattens a resolved screen into a `DisplayList` of draw operations. Every renderer draws from this. |
@@ -210,6 +211,7 @@ Rust library as a static library through a system-library target
 | `PathEditing.swift` | Vector paths in the app: which path and points are being edited, the pen's draft, combining shapes, SVG files, and the Layer menu's Points items |
 | `PathCanvas.swift` | The pen and pencil on the canvas, dragging points and handles, their keys, overlay and VoiceOver elements |
 | `NestingCues.swift` | How deep the selection is nested: broken outlines around the frames it is in on the canvas, indent guides in the layers panel, and the level and frame VoiceOver reads |
+| `Slots.swift` | Component slots: a row in the layers panel and an outline on the canvas for each, which slot a layer is in, and what the inspector says about one |
 | `FlowSlot.swift` | Where a layer dragged over an auto layout frame drops, including between the lines of a wrapping one |
 | `Announcements.swift` | The one place that has VoiceOver say something that isn't on the screen; the UI tests listen there. Also `spokenRow`, how a list row reads |
 | `AllScreens.swift` | Every screen on the canvas: names and outlines, picking and opening one, its keys and VoiceOver elements |

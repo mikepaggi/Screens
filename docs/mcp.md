@@ -252,7 +252,7 @@ Gemini CLI:
 | --- | --- | --- |
 | `screens_suggest_setup` | `root`?, `name`?, `folder`?, `apps`?, `platforms`?, `tokens`?, `tokenFiles`?, `start`?, `linkCode`? | What was `found` in an app's folder, and the project suggested for it. Writes nothing. See [Without a project](#without-a-project). |
 | `screens_create_project` | the same | Create that project. Refused when one is already in its folder. `serving` says whether the other tools now work on it; a server that already had a project keeps that one. |
-| `screens_project` | none | Breakpoints, token collections and their modes, languages (`locales`), screens (and the breakpoints each uses), `explorations`, `sections` with their screens and notes, components (typed props, code bindings), and the git `repository` the project uses. Start here. |
+| `screens_project` | none | Breakpoints, token collections and their modes, languages (`locales`), screens (and the breakpoints each uses), `explorations`, `sections` with their screens and notes, components (typed props, slots, code bindings), and the git `repository` the project uses. Start here. |
 | `screens_selection` | none | What is open in the Screens app: the screen, the breakpoint and the selected layers, each with its frame after auto layout (in the design's default modes, whatever modes the app shows), its parent and its stored JSON at that breakpoint. `running: false` when the app has no window on the project. See [The app's selection](#the-apps-selection). |
 | `screens_get_screen` | `screen`, `node`?, `depth`? | The stored JSON of a screen, or [part of it](#reading-part-of-a-screen), plus its current diagnostics, and the source text of the `strings` it refers to. |
 | `screens_inspect_screen` | `screen`, `node`?, `depth`?, `breakpoint`?, `modes`?, `locale`? | The screen, or [part of it](#reading-part-of-a-screen), resolved: absolute frames after auto layout, token values, expanded instances. See [Inspect replies](#inspect-replies). |
@@ -267,16 +267,16 @@ Gemini CLI:
 | `screens_set` | `screen`, `node`, `field`, `value`, `breakpoint`?, `force`? | Set one node field (`text`, `fill`, `layout.gap`, `layout.wrap`, `a11y.label`...). `null` removes it. With `breakpoint`, `childOrder` takes a frame's child ids in the order to use there. Refuses plain text over a string such as `{strings.title}`, unless forced. |
 | `screens_set_mode` | `screen`, `collection`, `mode`, `node`?, `breakpoint`?, `force`? | Save the mode a screen uses, or a frame or instance (`node`) and everything in it. `mode: null` inherits again. |
 | `screens_move` | `screen`, `node`, `dx`, `dy`, `breakpoint`?, `force`? | Move a node by dx/dy (not for nodes placed by auto layout). |
-| `screens_add_node` | `screen`, `node`, `parent`?, `index`?, `breakpoint`?, `force`? | Insert a node tree into a frame or the screen. |
+| `screens_add_node` | `screen`, `node`, `parent`?, `slot`?, `index`?, `breakpoint`?, `force`? | Insert a node tree into a frame, the screen, or a [slot](../spec/format-v0.md#slots) of an instance (`parent` is the instance; `slot` can be left out when there is one). In a slot, `index` counts the layers in it. |
 | `screens_remove_node` | `screen`, `node`, `breakpoint`?, `force`? | Delete a node and its children. |
 | `screens_reorder_node` | `screen`, `node`, `index`, `breakpoint`?, `force`? | Move a node among its siblings (draw order, auto layout order, reading order). With `breakpoint`, only from there up; `index: null` then goes back to the narrower layouts' order. |
 | `screens_group` | `screen`, `nodes`, `id`, `direction`?, `force`? | Wrap sibling nodes in a new frame that hugs them; with `direction`, an auto layout stack that places them. |
-| `screens_move_into` | `screen`, `node`, `parent`, `index`?, `breakpoint`?, `force`? | Move a node into another frame, or to the top level (`parent: null`). Auto layout places it there; anywhere else it keeps where it is drawn. Moves it in every layout; `breakpoint` only says which order `index` is in. |
+| `screens_move_into` | `screen`, `node`, `parent`, `slot`?, `index`?, `breakpoint`?, `force`? | Move a node into another frame, into a slot of an instance as `screens_add_node` does, or to the top level (`parent: null`). Auto layout places it there; anywhere else it keeps where it is drawn. Moves it in every layout; `breakpoint` only says which order `index` is in. |
 | `screens_add_auto_layout` | `screen`, `node`, `direction`?, `breakpoint`?, `force`? | Make a frame an auto layout stack that hugs its layers. |
 | `screens_edit_path` | `screen`, `node`, `edits`, `breakpoint`?, `force`? | Move, add, delete, smooth or sharpen a path's points and handles. |
 | `screens_combine` | `screen`, `nodes`, `op`, `force`? | Combine sibling shapes into one path: `union`, `subtract`, `intersect` or `exclude`. |
 | `screens_convert_to_path` | `screen`, `node`, `force`? | Turn a rect or an ellipse into a path. |
-| `screens_import_svg` | `screen`, `svg`, `id`, `name`?, `label`?, `ink`?, `parent`?, `index`?, `x`?, `y`?, `breakpoint`?, `force`? | Add an SVG as a frame of path layers, with colors that match a token as references to it. |
+| `screens_import_svg` | `screen`, `svg`, `id`, `name`?, `label`?, `ink`?, `parent`?, `slot`?, `index`?, `x`?, `y`?, `breakpoint`?, `force`? | Add an SVG as a frame of path layers, with colors that match a token as references to it. |
 | `screens_export_svg` | `screen`, `node`?, `breakpoint`?, `modes`?, `locale`? | A screen or one layer as SVG text. |
 | `screens_ungroup` | `screen`, `node`, `force`? | Replace a frame with its children, keeping where they are drawn. |
 | `screens_templates` | | The templates a new screen can start from: Blank plus the project's `templates/*.json`. |
@@ -386,7 +386,9 @@ by an app that quit unexpectedly are ignored.
 `screens_selection` (and `screens selection --json`) read it. With several
 windows on the same project, the one the designer used last is described and
 the others are listed in `otherWindows`. Layers that were selected but are no
-longer on the screen (an agent deleted them) are listed in `missing`. The MCP
+longer on the screen (an agent deleted them) are listed in `missing`. A selected
+[slot](../spec/format-v0.md#slots) has its name in `slot` and its instance as
+`parent`, which is what `screens_add_node` needs to fill it. The MCP
 instructions tell agents to call it first when a request doesn't name what it
 means.
 

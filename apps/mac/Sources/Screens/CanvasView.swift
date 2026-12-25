@@ -19,6 +19,7 @@ final class CanvasNSView: NSView {
     /// Every text's box, when they are shown.
     private let textBoxesLayer = TextBoxOutlines()
     private let nestingLayer = NestingOutlines()
+    private let slotsLayer = SlotOutlines()
     /// Names above each frame when every breakpoint is shown.
     private let labelsLayer = CALayer()
     /// Names and outlines when every screen is shown.
@@ -113,6 +114,8 @@ final class CanvasNSView: NSView {
             l.fillColor = nil
             layer?.addSublayer(l)
         }
+        // Above the selection, whose outline would go through a slot's name.
+        layer?.addSublayer(slotsLayer)
         hoverLayer.lineDashPattern = [4, 3]
         explorationLayer.fillColor = nil
         explorationLayer.lineDashPattern = [8, 5]
@@ -337,7 +340,7 @@ final class CanvasNSView: NSView {
         let all = shownScreens
         allScreensLayer.isHidden = all == nil
         // What is about the layers of one screen.
-        for l in [selectionLayer, hoverLayer, textBoxesLayer, nestingLayer, spacingLayer, paths.overlay, dropLayer,
+        for l in [selectionLayer, hoverLayer, textBoxesLayer, nestingLayer, slotsLayer, spacingLayer, paths.overlay, dropLayer,
                   labelsLayer, explorationLayer, commentsLayer, commentAreasLayer, commentDraftLayer] {
             l.isHidden = all != nil
         }
@@ -355,15 +358,16 @@ final class CanvasNSView: NSView {
         // A path being edited shows its own outline instead of a box.
         if let node = model?.selectedNode, node.id != model?.editingPath {
             // Component instances are outlined in the component purple, as in the layers panel.
-            let color: NSColor = node.component != nil ? Palette.component : (contrast ? .systemBlue : .controlAccentColor)
+            let color: NSColor = node.component != nil || node.slot != nil ? Palette.component : (contrast ? .systemBlue : .controlAccentColor)
             effectiveAppearance.performAsCurrentDrawingAppearance { selectionLayer.strokeColor = color.cgColor }
-            let r = viewRect(node.rect.cgRect).offsetBy(dx: dragDelta.width * zoom, dy: dragDelta.height * zoom)
+            let r = viewRect(node.dropArea).offsetBy(dx: dragDelta.width * zoom, dy: dragDelta.height * zoom)
             selectionLayer.path = CGPath(rect: r.insetBy(dx: -1, dy: -1), transform: nil)
         } else {
             selectionLayer.path = nil
         }
         updateTextBoxes()
         updateNesting()
+        updateSlots()
         updateSpacing()
         updatePaths()
         updateLabels()
@@ -393,6 +397,17 @@ final class CanvasNSView: NSView {
         let frames = model.ancestors(of: node.id).compactMap { screen.node($0)?.rect.cgRect }
         nestingLayer.update(frames.map(viewRect), around: viewRect(node.rect.cgRect))
         nestingLayer.isHidden = false
+    }
+
+    /// Outlines the slots of the instance that is selected or that the
+    /// selection is in, empty ones too, which the design doesn't show.
+    private func updateSlots() {
+        let marks = dragDelta == .zero ? model?.slotMarks() ?? [] : []
+        slotsLayer.isHidden = marks.isEmpty
+        guard !marks.isEmpty else { return }
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            slotsLayer.update(marks.map { (viewRect($0.area), $0.label, $0.id != model?.selection) }, scale: window?.backingScaleFactor ?? 2)
+        }
     }
 
     /// Shows the handles for the selected frame's gap and padding, unless a
@@ -650,7 +665,7 @@ final class CanvasNSView: NSView {
             reorderTarget = (slot.frame, slot.index)
             dragDelta = CGSize(width: (p.x - start.x) / zoom, height: (p.y - start.y) / zoom)
             let other = slot.frame != model?.parents[id]
-            showDropLine(slot.line, outlining: other ? model?.reply?.screen.node(slot.frame)?.rect.cgRect : nil)
+            showDropLine(slot.line, outlining: other ? model?.reply?.screen.node(slot.frame)?.dropArea : nil)
             updateOverlay()
             return
         }
@@ -663,7 +678,7 @@ final class CanvasNSView: NSView {
         let slot = event.modifierFlags.contains(.control) || hypot(p.x - start.x, p.y - start.y) <= 4
             ? nil : flowFrame(for: id, at: localPoint(p)).flatMap { insertSlot(for: id, in: $0, at: localPoint(p)) }
         reorderTarget = slot.map { ($0.frame, $0.index) }
-        showDropLine(slot?.line, outlining: slot.flatMap { model.reply?.screen.node($0.frame)?.rect.cgRect })
+        showDropLine(slot?.line, outlining: slot.flatMap { model.reply?.screen.node($0.frame)?.dropArea })
         updateOverlay()
     }
 
@@ -681,14 +696,7 @@ final class CanvasNSView: NSView {
     /// auto layout stays loose.
     private func flowFrame(for id: String, at p: CGPoint) -> String? {
         guard let model, model.sources[id]?["absolute"]?.bool != true else { return nil }
-        func go(_ nodes: [DocNode]) -> DocNode? {
-            for n in nodes.reversed()
-            where n.id != id && n.kind == "frame" && n.component == nil && n.rect.cgRect.contains(p) {
-                return go(n.children) ?? n
-            }
-            return nil
-        }
-        guard let frame = go(model.reply?.screen.children ?? [])?.id, model.sources[frame]?["layout"] != nil,
+        guard let frame = model.reply?.screen.frame(at: p, moving: id)?.id, model.hasLayout(frame),
               model.canMove(id, into: frame) else { return nil }
         return frame
     }
@@ -696,14 +704,14 @@ final class CanvasNSView: NSView {
     /// The place at `p` in an auto layout frame's flow, for the layer `id`.
     private func insertSlot(for id: String, in frame: String, at p: CGPoint) -> (frame: String, index: Int, line: CGRect)? {
         guard let model, let node = model.reply?.screen.node(frame) else { return nil }
-        let others = node.children.filter { $0.id != id }
+        let others = node.listedChildren.filter { $0.id != id }
         if let slot = model.flowSlot(among: others, in: frame, at: p) {
             return (frame, slot.index, slot.line)
         }
         // A frame with nothing in its flow takes the layer first.
         guard frame != model.parents[id] else { return nil }
-        let r = node.rect.cgRect.insetBy(dx: 4, dy: 4)
-        let row = model.sources[frame]?["layout"]?["direction"]?.string == "row"
+        let r = node.dropArea.insetBy(dx: 4, dy: 4)
+        let row = model.isRow(frame)
         let start = model.reply?.screen.rightToLeft == true ? r.maxX : r.minX
         let line = row ? CGRect(x: start, y: r.minY, width: 0, height: r.height)
             : CGRect(x: r.minX, y: r.minY, width: r.width, height: 0)
@@ -711,17 +719,11 @@ final class CanvasNSView: NSView {
     }
 
     /// The topmost, innermost auto layout frame under `p` that the layer `id`
-    /// can go into: not the layer itself, nor inside it or an instance.
+    /// can go into: not the layer itself, nor inside it, and in an
+    /// instance only a slot.
     private func dropFrame(for id: String, at p: CGPoint) -> String? {
-        guard let model, let screen = model.reply?.screen else { return nil }
-        func go(_ nodes: [DocNode]) -> String? {
-            for n in nodes.reversed() where n.id != id && n.component == nil && n.rect.cgRect.contains(p) {
-                if let inner = go(n.children) { return inner }
-                if model.sources[n.id]?["layout"] != nil, model.canMove(id, into: n.id) { return n.id }
-            }
-            return nil
-        }
-        return go(screen.children)
+        guard let model else { return nil }
+        return model.reply?.screen.frame(at: p, moving: id) { model.hasLayout($0.id) && model.canMove(id, into: $0.id) }?.id
     }
 
     /// Draws where a dragged layer would land, and outlines the frame it
@@ -1247,7 +1249,25 @@ final class CanvasNSView: NSView {
             el.setAccessibilityIdentifier(entry.node)
             return el
         }
-        a11yElements += spacingAccessibility(in: window) + pathAccessibility(in: window)
+        a11yElements += slotsAccessibility(in: window) + spacingAccessibility(in: window) + pathAccessibility(in: window)
+    }
+
+    /// The empty slots that are outlined. They aren't part of the design, so
+    /// they come after it, and only while their instance is selected.
+    private func slotsAccessibility(in window: NSWindow) -> [NSAccessibilityElement] {
+        (model?.slotMarks() ?? []).filter(\.isEmpty).map { mark in
+            let el = LayerElement()
+            el.press = { [weak model] in model?.selection = mark.id }
+            el.showMenu = { [weak self] in self?.showMenu(for: mark.id) }
+            el.setAccessibilityParent(self)
+            el.setAccessibilityEnabled(true)
+            el.setAccessibilityRole(.button)
+            el.setAccessibilityLabel("Empty \(mark.name) slot, in \(mark.instance)")
+            el.setAccessibilityHelp("Select it, then paste or place a layer to fill it")
+            el.setAccessibilityFrame(window.convertToScreen(convert(viewRect(mark.area), to: nil)))
+            el.setAccessibilityIdentifier(mark.id)
+            return el
+        }
     }
 
     /// The selected frame's gap and padding as sliders, after its layers.

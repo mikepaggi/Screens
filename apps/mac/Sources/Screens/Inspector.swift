@@ -30,6 +30,8 @@ struct Inspector: View {
             ComponentSection(component: component)
         } else if let node = model.selectedNode, let source = model.sources[node.id] {
             DesignSections(model: model, node: node, source: source).id(node.id)
+        } else if let id = model.selection, let slot = model.slots[id] {
+            SlotSection(model: model, id: id, slot: slot)
         } else if let screen = model.reply?.screen {
             Section(screen.name) {
                 LabeledContent("Size", value: "\(formatted(screen.width)) × \(formatted(screen.height))")
@@ -533,6 +535,18 @@ private struct ComponentSection: View {
             if props.isEmpty { Text("None").foregroundStyle(.secondary) }
             ForEach(props, id: \.key) { name, prop in
                 LabeledContent(name, value: prop.options.map { $0.joined(separator: " | ") } ?? prop.type)
+            }
+        }
+        if let slots = component.slots, !slots.isEmpty {
+            Section("Slots") {
+                ForEach(slots.sorted { $0.key < $1.key }, id: \.key) { name, slot in
+                    LabeledContent {
+                        Text(slot.takes)
+                    } label: {
+                        Text(name)
+                        if let about = slot.description { Text(about) }
+                    }
+                }
             }
         }
         Section("Code") {

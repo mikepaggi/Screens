@@ -166,6 +166,36 @@ JSON
     commit "$mine" "Add a card"
 }
 
+# A screen with a panel that has a slot for anything, which is empty, and one
+# for buttons, which shows the component's own.
+make_slots() {
+    make_project "$1"
+    mine=$work/$1/mine
+    cat >"$mine/components/panel.json" <<'JSON'
+{"format": "screens/0", "id": "panel", "name": "Panel",
+ "slots": {"body": {"node": "body", "description": "What the panel is about"},
+  "actions": {"node": "actions", "allow": ["button"], "max": 2}},
+ "root": {"id": "panel", "type": "frame", "width": "fill", "fill": "{color.surface.subtle}", "radius": "{radius.md}",
+  "layout": {"direction": "column", "padding": "{space.md}", "gap": "{space.md}"},
+  "children": [
+   {"id": "title", "type": "text", "text": "Panel", "style": {"typography": "{typography.body}", "color": "{color.text.primary}"}},
+   {"id": "body", "type": "frame", "width": "fill", "layout": {"direction": "column", "gap": "{space.sm}"}},
+   {"id": "actions", "type": "frame", "width": "fill", "layout": {"direction": "column", "gap": "{space.sm}"},
+    "children": [{"id": "ok", "type": "instance", "component": "button", "width": "fill", "props": {"label": "Close"}}]}]}}
+JSON
+    cat >"$mine/screens/panels.json" <<'JSON'
+{"format": "screens/0", "id": "panels", "name": "Panels", "width": 390, "height": 500, "fill": "{color.surface.default}",
+ "children": [{"id": "stack", "type": "frame", "x": 16, "y": 16, "width": 358,
+  "layout": {"direction": "column", "gap": "{space.md}"}, "children": [
+   {"id": "heading", "type": "text", "text": "Panels", "a11y": {"role": "heading", "level": 1},
+    "style": {"typography": "{typography.body}", "color": "{color.text.primary}"}},
+   {"id": "panel", "type": "instance", "name": "Offer", "component": "panel", "width": "fill"},
+   {"id": "note", "type": "text", "text": "A note", "style": {"typography": "{typography.body}", "color": "{color.text.primary}"}},
+   {"id": "save", "type": "instance", "name": "Save", "component": "button", "width": "fill", "props": {"label": "Save"}}]}]}
+JSON
+    commit "$mine" "Add a panel"
+}
+
 # The multi-brand example, where the logo is an image token.
 make_images() {
     mkdir -p "$work/$1"

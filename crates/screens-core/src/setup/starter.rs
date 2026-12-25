@@ -27,6 +27,10 @@ const FILES: &[(&str, &str)] = &[
         include_str!("../../../../examples/starter.screens/components/button.json"),
     ),
     (
+        "components/list-group.json",
+        include_str!("../../../../examples/starter.screens/components/list-group.json"),
+    ),
+    (
         "components/list-row.json",
         include_str!("../../../../examples/starter.screens/components/list-row.json"),
     ),

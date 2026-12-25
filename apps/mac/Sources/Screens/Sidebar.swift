@@ -201,7 +201,7 @@ struct Sidebar: View {
     /// layer moves in their order, which is also its auto layout and reading
     /// order; at a breakpoint, that order changes from there up. Dropped
     /// anywhere else, it moves into the frame of the row it lands above, in
-    /// every layout. From the keyboard, Bring Forward and Send Backward
+    /// every layout. Right under an empty slot is in that slot. From the keyboard, Bring Forward and Send Backward
     /// (Cmd-] and Cmd-[) reorder, and Move Into Frame Above and Move Out of
     /// Frame (Option-Cmd-Right and Left Arrow) nest.
     private func move(_ from: IndexSet, _ to: Int, in visible: [Row]) {
@@ -209,6 +209,14 @@ struct Sidebar: View {
         let id = visible[i].node.id
         let depths = visible.map(\.depth), parents = visible.map { model.parents[$0.node.id] }
         let name = visible[i].node.displayName
+        // Where it already is.
+        guard to != i, to != i + 1 else { return }
+        if let slot = Sidebar.slotTarget(to: to, depths: depths, parents: parents,
+                                         slots: visible.map { $0.node.isSlotFrame ? $0.node.id : nil }) {
+            guard model.canMove(id, into: slot.frame) else { return }
+            model.moveInto(id, frame: slot.frame, place: slot.place, "Moved \(name) into \(model.layerName(slot.frame))")
+            return
+        }
         if let index = Sidebar.siblingIndex(moving: i, to: to, depths: depths, parents: parents) {
             guard model.shownPosition(of: id)?.index != index else { return }
             model.reorder(id, to: index, "Moved \(name)")
@@ -218,6 +226,17 @@ struct Sidebar: View {
         guard model.canMove(id, into: target.frame) else { return }
         let into = target.frame.flatMap { f in visible.first { $0.node.id == f }?.node.displayName } ?? "the screen"
         model.moveInto(id, frame: target.frame, place: target.place, "Moved \(name) into \(into)")
+    }
+
+    /// The slot a row dropped before flat row `to` goes in, when that is right
+    /// under a slot that lists no layers, or right above a slot, where only
+    /// slots can be: the slot before that one, or else that one. `place` is
+    /// nil for the end. `slots` has the id of each row that is a slot.
+    static func slotTarget(to: Int, depths: [Int], parents: [String?], slots: [String?]) -> (frame: String, place: Int?)? {
+        if to > 0, let slot = slots[to - 1], to == depths.count || depths[to] <= depths[to - 1] { return (slot, nil) }
+        guard to < slots.count, let next = slots[to] else { return nil }
+        if let before = (0..<to).last(where: { slots[$0] != nil && parents[$0] == parents[to] }) { return (slots[before]!, nil) }
+        return (next, 0)
     }
 
     /// The frame (nil: the top level) of the row a row dropped before flat
@@ -288,6 +307,8 @@ struct Sidebar: View {
                              changed: outside.state(ofLayer: row.node.id), collapsed: $collapsed)
                         .tag(SidebarItem.layer(row.node.id))
                         .contextMenu { LayerActionItems(model: model, id: row.node.id) }
+                        // Its component says where a slot is.
+                        .moveDisabled(row.node.isSlotFrame)
                 }
                 .onMove { from, to in move(from, to, in: visible) }
             } header: {
@@ -516,14 +537,14 @@ private struct LayerRow: View {
             .foregroundStyle(around.contains(node.id) ? .primary : .secondary)
             .opacity(isGroup ? 1 : 0)
             .disabled(!isGroup)
-            NeutralLabel(title: node.displayName, symbol: node.symbol, isComponent: node.component != nil, isStrong: around.contains(node.id))
+            NeutralLabel(title: node.displayName, symbol: node.symbol, caption: node.unfilled, isComponent: node.component != nil || node.isSlotFrame, isStrong: around.contains(node.id))
                 .lineLimit(TextSize.scale >= 1.3 ? 2 : 1)
             OutsideBadge(state: changed)
         }
         .padding(.leading, CGFloat(path.count) * IndentGuides.step)
         // Reaches past the row's own margins, so the lines of rows join up.
         .background(alignment: .leading) { IndentGuides(path: path, selected: around).padding(.vertical, -6) }
-        .spokenRow(node.displayName, "level \(path.count + 1)", isGroup ? (isOpen ? "expanded" : "collapsed") : nil, OutsideBadge.spoken(changed))
+        .spokenRow(node.displayName, "level \(path.count + 1)", isGroup ? (isOpen ? "expanded" : "collapsed") : nil, node.unfilled?.lowercased(), OutsideBadge.spoken(changed))
         // A hint, so it comes last and people can turn it off.
         .accessibilityHint(inside.map { "In \($0)" } ?? "")
         .accessibilityActions {
@@ -537,10 +558,8 @@ private struct LayerRow: View {
 }
 
 extension DocNode {
-    /// Layers inside an instance belong to its component, so they are not listed.
-    var listedChildren: [DocNode] { component == nil ? children : [] }
-
     var symbol: String {
+        if isSlotFrame { return "square.dashed" }
         if component != nil { return "square.on.square" }
         switch kind {
         case "frame": return "rectangle.dashed"

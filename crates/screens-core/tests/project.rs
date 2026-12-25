@@ -363,6 +363,7 @@ fn code_sources_are_checked_against_code_root() {
         missing,
         [
             "components/button.json",
+            "components/list-group.json",
             "components/list-row.json",
             "components/nav-bar.json",
             "screens/settings.json",

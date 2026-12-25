@@ -221,6 +221,7 @@ extension DocumentModel {
     /// The ids of a frame's layers, or the top-level ones for nil, in the
     /// order they have at the breakpoint shown, hidden ones included.
     private func children(of parent: String?) -> [String] {
+        if let parent, let slot = slots[parent] { return layers(in: slot) }
         let container: JSONValue? = if let parent { sources[parent] } else { reply?.document }
         return (container?["children"]?.array ?? []).compactMap { $0["id"]?.string }
     }
@@ -286,10 +287,10 @@ extension DocumentModel {
         return valid ? nodes : nil
     }
 
-    /// Pastes into the selected frame, or beside the selected layer.
+    /// Pastes into the selected frame or slot, or beside the selected layer.
     func paste(near id: String?) {
         guard let nodes = pastedLayers() else { NSSound.beep(); return }
-        if let id, isFrame(id) {
+        if let id, takesLayers(id) {
             insert(nodes, parent: id, index: nil, done: "Pasted")
         } else if let id, let at = position(of: id) {
             insert(nodes, parent: at.parent, index: at.index + 1, done: "Pasted")
@@ -308,7 +309,7 @@ extension DocumentModel {
     /// does not hide the original; in auto layout the layout places them.
     private func insert(_ nodes: [JSONValue], parent: String?, index: Int?, done: String) {
         guard let core else { return }
-        let inLayout = parent.map { sources[$0]?["layout"] != nil } ?? false
+        let inLayout = parent.map(hasLayout) ?? false
         var taken = Set(sources.keys)
         var added: [String] = []
         do {
@@ -324,8 +325,10 @@ extension DocumentModel {
                         node[key] = ((node[key] as? Double) ?? 0) + 16
                     }
                 }
-                var fields: [String: Any] = ["node": node]
-                if let parent { fields["parent"] = parent }
+                // Where it goes says the slot, not where it was copied from.
+                if parent.map(takesLayers) ?? true { node["slot"] = nil }
+                var fields = container(parent)
+                fields["node"] = node
                 if let index { fields["index"] = index + offset }
                 guard let request = command("add_node", fields) else { return }
                 try core.call(request)
@@ -413,18 +416,23 @@ extension DocumentModel {
     }
 
     /// The frame shown just before a layer among its siblings, which Move Into
-    /// Frame Above puts it in.
+    /// Frame Above puts it in. For an instance that is its last slot, and for
+    /// the first layer in a slot it is the slot before.
     func frameAbove(_ id: String) -> String? {
         let shown = children(of: parents[id]).filter(isShown)
-        guard let i = shown.firstIndex(of: id), i > 0, isFrame(shown[i - 1]) else { return nil }
-        return shown[i - 1]
+        guard let i = shown.firstIndex(of: id) else { return nil }
+        if i > 0 { return takesLayers(shown[i - 1]) ? shown[i - 1] : slotFrames(of: shown[i - 1]).last }
+        guard let slot = parents[id], let instance = slots[slot]?.instance else { return nil }
+        let frames = slotFrames(of: instance)
+        guard let at = frames.firstIndex(of: slot), at > 0 else { return nil }
+        return frames[at - 1]
     }
 
-    /// Whether a layer can go into `frame` (nil: the top level): a frame that
+    /// Whether a layer can go into `frame` (nil: the top level): a frame or slot that
     /// is not the layer itself or inside it.
     func canMove(_ id: String, into frame: String?) -> Bool {
         guard let frame else { return true }
-        guard isFrame(frame) else { return false }
+        guard takesLayers(frame) else { return false }
         return frame != id && !ancestors(of: frame).contains(id)
     }
 
@@ -434,9 +442,10 @@ extension DocumentModel {
         moveInto(id, frame: frame, place: nil, "Moved \(layerName(id)) into \(layerName(frame))")
     }
 
-    /// Puts a layer just after the frame it is in, among that frame's siblings.
+    /// Puts a layer just after the frame it is in, among that frame's
+    /// siblings. A layer in a slot goes after the instance.
     func moveOutOfFrame(_ id: String) {
-        guard let frame = parents[id], let place = shownPosition(of: frame)?.index else { NSSound.beep(); return }
+        guard let frame = parents[id].map({ slots[$0]?.instance ?? $0 }), let place = shownPosition(of: frame)?.index else { NSSound.beep(); return }
         let outer = parents[frame].map(layerName) ?? "the screen"
         moveInto(id, frame: parents[frame], place: place + 1, "Moved \(layerName(id)) out to \(outer)")
     }
@@ -449,7 +458,7 @@ extension DocumentModel {
         guard frame != parents[id] || place == nil || shownPosition(of: id)?.index != place else { return }
         guard canMove(id, into: frame) else { NSSound.beep(); return }
         let index: Any = place.map { storedIndex(in: frame, place: $0, moving: id) } ?? NSNull()
-        guard let core, let request = command("move_into", ["node": id, "parent": frame ?? NSNull(), "index": index])
+        guard let core, let request = command("move_into", container(frame).merging(["node": id, "index": index]) { $1 })
         else { return }
         do {
             try core.call(request)

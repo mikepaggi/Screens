@@ -95,6 +95,7 @@ pub fn tools() -> Vec<Json> {
     let modes = json!({ "type": "object", "additionalProperties": { "type": "string" }, "description": "Preview token modes, by collection from screens_project, e.g. {\"color-mode\": \"dark\"}. Replaces the modes the screen uses, for this reply only, and changes no file; frames that set their own mode keep it. Omit to see the modes the screen is set to." });
     let locale = json!({ "type": "string", "description": "Show the screen in this language, e.g. `de`, one of the `locales` in screens_project. Text with no translation stays in the source language. `en-XA` is a test language made from the source text, longer and accented, that shows what translation would break; `ar-XB` is the source text laid out right to left, as Arabic and Hebrew are. Changes no file. Omit for the source language." });
     let root = json!({ "type": "string", "description": "The app's folder, to look in for platforms and design tokens. Nothing outside it is read. Default: the folder this server was started with." });
+    let slot = json!({ "type": ["string", "null"], "description": "When `parent` is an instance: the slot of its component to put it in, from screens_project. Can be left out when there is only one. `index` is then among the layers in that slot." });
     let answers = json!({
         "root": root,
         "name": { "type": "string", "description": "The project's name. Default: the app's." },
@@ -127,7 +128,7 @@ pub fn tools() -> Vec<Json> {
         ),
         tool(
             "screens_project",
-            "Overview of the project: the design system's breakpoints and token collections with their modes, the languages it has string files for (`locales`), screens and the breakpoints each one uses, `explorations` (ideas, each with the production screen it `explores`), `sections` (named groups of screens in the order shown, with their notes; each screen in one has its id as `section`), components with their typed props and code bindings (React, SwiftUI...). `repository` is the git repository the project uses, to review and commit in with your own `git`: its `root`, and `local`, true when Screens made it for this project alone. With `surrounding`, the project also sits inside that other repository but doesn't use it: only the person switches, in the Screens app. With `synced`, that service (such as iCloud Drive) copies the repository between computers and can damage it: tell the person before you rely on its history. Start here, and read and edit screens with these tools, not by editing the project's files: every edit is checked.",
+            "Overview of the project: the design system's breakpoints and token collections with their modes, the languages it has string files for (`locales`), screens and the breakpoints each one uses, `explorations` (ideas, each with the production screen it `explores`), `sections` (named groups of screens in the order shown, with their notes; each screen in one has its id as `section`), components with their typed props, `slots` (places for an instance's own layers) and code bindings (React, SwiftUI...). `repository` is the git repository the project uses, to review and commit in with your own `git`: its `root`, and `local`, true when Screens made it for this project alone. With `surrounding`, the project also sits inside that other repository but doesn't use it: only the person switches, in the Screens app. With `synced`, that service (such as iCloud Drive) copies the repository between computers and can damage it: tell the person before you rely on its history. Start here, and read and edit screens with these tools, not by editing the project's files: every edit is checked.",
             json!({}),
             &[],
             true,
@@ -155,7 +156,7 @@ pub fn tools() -> Vec<Json> {
         ),
         tool(
             "screens_get_component",
-            "The full document of a component: props, variants, code bindings and node tree.",
+            "The full document of a component: props, slots, variants, code bindings and node tree.",
             json!({ "component": { "type": "string" } }),
             &["component"],
             true,
@@ -249,11 +250,12 @@ pub fn tools() -> Vec<Json> {
         ),
         tool(
             "screens_add_node",
-            "Insert a node (with any children) into a frame, or at the top level of the screen. See spec/format-v0.md for node fields. Use design tokens such as `{color.text.primary}` and `{space.md}`, not raw values; prefer auto layout (`layout`) to absolute positions; and reuse components (`instance`) from screens_project. Draw vectors as `path` nodes, with SVG path data in `d`, bounds at `x`, `y`, and a `fill` or `stroke`; bring in SVG files with screens_import_svg.",
+            "Insert a node (with any children) into a frame, or at the top level of the screen. See spec/format-v0.md for node fields. Use design tokens such as `{color.text.primary}` and `{space.md}`, not raw values; prefer auto layout (`layout`) to absolute positions; and reuse components (`instance`) from screens_project. When a component there has `slots`, put layers in an instance of it by giving the instance as `parent` with `slot`, or in the instance's own `children`, each with its `slot`. Draw vectors as `path` nodes, with SVG path data in `d`, bounds at `x`, `y`, and a `fill` or `stroke`; bring in SVG files with screens_import_svg.",
             json!({
                 "screen": screen,
                 "node": { "type": "object", "description": "Node JSON, e.g. {\"id\":\"cta\",\"type\":\"instance\",\"component\":\"button\",\"width\":\"fill\",\"props\":{\"label\":\"Continue\"}}" },
-                "parent": { "type": "string", "description": "Frame id to insert into; omit for the screen's top level" },
+                "parent": { "type": "string", "description": "Id of the frame to insert into, or of an instance whose component has slots; omit for the screen's top level" },
+                "slot": slot,
                 "index": { "type": "integer", "minimum": 0, "description": "Position among siblings; omit to append" },
                 "breakpoint": { "type": "string", "description": "Show the node only from this breakpoint up (it is added hidden to the base design). Omit to add it everywhere." },
                 "force": force
@@ -270,7 +272,7 @@ pub fn tools() -> Vec<Json> {
         ),
         tool(
             "screens_reorder_node",
-            "Move a node to a new position among its siblings. Index 0 is the back: later siblings draw on top and come later in auto layout and reading order. With `breakpoint`, the order changes only from that breakpoint up; without it, the base order changes, which breakpoints without an order of their own have too.",
+            "Move a node to a new position among its siblings. Index 0 is the back: later siblings draw on top and come later in auto layout and reading order. In an instance, the siblings are the layers in the same slot. With `breakpoint`, the order changes only from that breakpoint up; without it, the base order changes, which breakpoints without an order of their own have too.",
             json!({ "screen": screen, "node": node, "index": { "type": ["integer", "null"], "minimum": 0, "description": "New position among its siblings, hidden ones included, as ordered at the breakpoint. With `breakpoint`, null puts all of them back in the narrower layout's order" }, "breakpoint": bp_edit, "force": force }),
             &["screen", "node", "index"],
             false,
@@ -284,8 +286,8 @@ pub fn tools() -> Vec<Json> {
         ),
         tool(
             "screens_move_into",
-            "Move a node into another frame, or out to the top level of the screen (`parent: null`), at a position among the layers there. In an auto layout frame the layout places it; anywhere else it keeps where it is drawn, and a `fill` size becomes the size it has. The layer tree is shared by every breakpoint, so this moves it in all of them. Inside the frame it is already in, this is screens_reorder_node.",
-            json!({ "screen": screen, "node": node, "parent": { "type": ["string", "null"], "description": "Id of the frame to move into; null for the top level" }, "index": { "type": ["integer", "null"], "minimum": 0, "description": "Position among the layers there, hidden ones included, in the order shown at `breakpoint`; null or left out for the end (the front)" }, "breakpoint": { "type": "string", "description": "Read `index` in this breakpoint's order, which it keeps from there up. The move itself is made in every layout" }, "force": force }),
+            "Move a node into another frame, into a slot of an instance, or out to the top level of the screen (`parent: null`), at a position among the layers there. In an auto layout frame the layout places it; anywhere else it keeps where it is drawn, and a `fill` size becomes the size it has. The layer tree is shared by every breakpoint, so this moves it in all of them. Inside the frame it is already in, this is screens_reorder_node.",
+            json!({ "screen": screen, "node": node, "parent": { "type": ["string", "null"], "description": "Id of the frame to move into, or of an instance whose component has slots; null for the top level" }, "slot": slot, "index": { "type": ["integer", "null"], "minimum": 0, "description": "Position among the layers there, hidden ones included, in the order shown at `breakpoint`; null or left out for the end (the front)" }, "breakpoint": { "type": "string", "description": "Read `index` in this breakpoint's order, which it keeps from there up. The move itself is made in every layout" }, "force": force }),
             &["screen", "node", "parent"],
             false,
         ),
@@ -327,7 +329,8 @@ pub fn tools() -> Vec<Json> {
                 "name": { "type": "string" },
                 "label": { "type": "string", "description": "What a screen reader says for it. Leave out when it is decorative or its button or link already has a name" },
                 "ink": { "type": "string", "description": "Color for `currentColor` and black, usually a token such as `{color.text.primary}`" },
-                "parent": { "type": "string", "description": "Frame id to insert into; omit for the screen's top level" },
+                "parent": { "type": "string", "description": "Id of the frame to insert into, or of an instance whose component has slots; omit for the screen's top level" },
+                "slot": slot,
                 "index": { "type": "integer", "minimum": 0, "description": "Position among siblings; omit to append" },
                 "x": { "type": "number", "description": "Place in the parent; leave out in auto layout" },
                 "y": { "type": "number" },

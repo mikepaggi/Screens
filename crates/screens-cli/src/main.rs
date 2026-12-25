@@ -248,6 +248,36 @@ enum Command {
         #[arg(long)]
         force: bool,
     },
+    /// Add a layer, with any layers in it, to a frame, to a slot of an
+    /// instance, or to the top level of the screen.
+    AddNode {
+        screen: String,
+        /// The layer as JSON, such as `{"id":"ok","type":"instance",
+        /// "component":"button"}`, or `-` to read it from standard input.
+        node: String,
+        #[command(flatten)]
+        place: PlaceArgs,
+        /// Show it only from this breakpoint up.
+        #[arg(short, long)]
+        breakpoint: Option<String>,
+        /// Keep the change even if it adds errors.
+        #[arg(long)]
+        force: bool,
+    },
+    /// Move a layer into another frame or a slot of an instance, or out to the
+    /// top level of the screen, in every layout.
+    MoveInto {
+        screen: String,
+        node: String,
+        #[command(flatten)]
+        place: PlaceArgs,
+        /// Read the index in this breakpoint's order.
+        #[arg(short, long)]
+        breakpoint: Option<String>,
+        /// Keep the change even if it adds errors.
+        #[arg(long)]
+        force: bool,
+    },
     /// Move a layer to a position (0 is first) among its siblings, which is
     /// their auto layout, drawing and reading order.
     ReorderNode {
@@ -337,6 +367,21 @@ enum Command {
     Mcp,
 }
 
+/// Where a layer goes.
+#[derive(clap::Args)]
+struct PlaceArgs {
+    /// The frame it goes in, or an instance whose component has slots. The top
+    /// level of the screen if left out.
+    #[arg(long)]
+    parent: Option<String>,
+    /// The slot of the instance. Can be left out when it has only one.
+    #[arg(long, requires = "parent")]
+    slot: Option<String>,
+    /// Its position among the layers there (0 is first). The end if left out.
+    #[arg(long)]
+    index: Option<usize>,
+}
+
 #[derive(Clone, Copy, ValueEnum)]
 enum Combining {
     /// Everything any of them covers.
@@ -371,9 +416,13 @@ enum SvgCommand {
         /// Id for the new frame. Defaults to the file's name.
         #[arg(long)]
         id: Option<String>,
-        /// The frame to put it in; the screen's top level if left out.
+        /// The frame to put it in, or an instance whose component has slots;
+        /// the screen's top level if left out.
         #[arg(long)]
         parent: Option<String>,
+        /// The slot of the instance. Can be left out when it has only one.
+        #[arg(long, requires = "parent")]
+        slot: Option<String>,
         /// What a screen reader says for it. Leave it out for decoration.
         #[arg(long)]
         label: Option<String>,
@@ -891,6 +940,7 @@ fn svg(cli: &Cli, command: &SvgCommand) -> Result<ExitCode> {
             file,
             id,
             parent,
+            slot,
             label,
             ink,
             force,
@@ -906,7 +956,7 @@ fn svg(cli: &Cli, command: &SvgCommand) -> Result<ExitCode> {
                 screens_ffi::Session::open(&cli.project).map_err(anyhow::Error::msg)?;
             let reply = session.handle(&serde_json::json!({
                 "cmd": "import_svg", "screen": screen, "svg": text, "id": id, "name": stem,
-                "parent": parent, "label": label, "ink": ink, "force": force
+                "parent": parent, "slot": slot, "label": label, "ink": ink, "force": force
             }));
             if reply["ok"] != true {
                 bail!("{}", reply["error"].as_str().unwrap_or("failed"));
@@ -1477,6 +1527,34 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 ExitCode::FAILURE
             })
         }
+        Command::AddNode {
+            screen,
+            node,
+            place,
+            breakpoint,
+            force,
+        } => {
+            let text = match node.as_str() {
+                "-" => std::io::read_to_string(std::io::stdin()).context("reading the layer")?,
+                json => json.to_owned(),
+            };
+            let node: serde_json::Value =
+                serde_json::from_str(&text).context("the layer must be JSON")?;
+            edit(
+                cli,
+                serde_json::json!({ "cmd": "add_node", "screen": screen, "node": node, "parent": place.parent, "slot": place.slot, "index": place.index, "breakpoint": breakpoint, "force": force }),
+            )
+        }
+        Command::MoveInto {
+            screen,
+            node,
+            place,
+            breakpoint,
+            force,
+        } => edit(
+            cli,
+            serde_json::json!({ "cmd": "move_into", "screen": screen, "node": node, "parent": place.parent, "slot": place.slot, "index": place.index, "breakpoint": breakpoint, "force": force }),
+        ),
         Command::ReorderNode {
             screen,
             node,
@@ -1553,7 +1631,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             let components: Vec<_> = project
                 .components
                 .values()
-                .map(|c| serde_json::json!({ "id": c.doc.id, "name": c.doc.name, "file": c.path, "props": c.doc.props, "code": c.doc.code }))
+                .map(|c| serde_json::json!({ "id": c.doc.id, "name": c.doc.name, "file": c.path, "props": c.doc.props, "slots": c.doc.slots, "code": c.doc.code }))
                 .collect();
             if cli.json {
                 print_json(
@@ -1592,7 +1670,13 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                     } else {
                         format!("  [{}]", code.join(", "))
                     };
-                    println!("  {:<20} {}{code}", c.doc.id, c.doc.name);
+                    let slots: Vec<&str> = c.doc.slots.keys().map(String::as_str).collect();
+                    let slots = match slots.len() {
+                        0 => String::new(),
+                        1 => format!("  slot: {}", slots[0]),
+                        _ => format!("  slots: {}", slots.join(", ")),
+                    };
+                    println!("  {:<20} {}{code}{slots}", c.doc.id, c.doc.name);
                 }
             }
             Ok(ExitCode::SUCCESS)

@@ -14,6 +14,7 @@ use crate::resolve::{
     EstimateMeasurer, Rect, ResolvedNode, ResolvedScreen, ResolvedText, TextMeasurer,
     resolve_screen_in, resolve_screen_locale,
 };
+use crate::slots;
 use std::collections::{BTreeSet, HashSet};
 
 /// Validates with estimated text metrics. Pass a renderer's measurer to
@@ -209,7 +210,7 @@ pub fn validate_screen_in_source(
     }
     let mut ids = HashSet::new();
     for n in &screen.children {
-        check_node(project, n, false, file, &mut ids, &mut diags);
+        check_top(project, n, false, file, &mut ids, &mut diags);
     }
     for modes in screen.modes.iter().map(|(c, m)| (c, Some(m), None)).chain(
         screen.breakpoints.iter().flat_map(|(name, bp)| {
@@ -257,7 +258,7 @@ pub fn validate_screen_in_source(
         if let Ok((at, _)) = breakpoints::screen_at(project, screen_id, Some(name)) {
             let mut ids = HashSet::new();
             for n in &at.screen.children {
-                check_node(project, n, false, file, &mut ids, &mut found);
+                check_top(project, n, false, file, &mut ids, &mut found);
             }
         }
         found.extend(checked);
@@ -856,7 +857,9 @@ pub fn validate_component(project: &Project, id: &str) -> Vec<Diagnostic> {
     let comp = &loaded.doc;
     let mut diags = Vec::new();
     let mut ids = HashSet::new();
-    check_node(project, &comp.root, true, file, &mut ids, &mut diags);
+    check_top(project, &comp.root, true, file, &mut ids, &mut diags);
+    let slots = slots::check_component(project, comp).into_iter();
+    diags.extend(slots.map(|d| d.in_file(file)));
 
     for (name, def) in &comp.props {
         if def.kind == PropType::Enum && def.options.is_empty() {
@@ -923,6 +926,17 @@ pub fn validate_component(project: &Project, id: &str) -> Vec<Diagnostic> {
                 );
             }
         }
+        for slot in binding.slots.keys() {
+            if !comp.slots.contains_key(slot) {
+                diags.push(
+                    Diagnostic::error(
+                        "code-binding",
+                        format!("`code.{framework}.slots` maps unknown slot `{slot}`"),
+                    )
+                    .in_file(file),
+                );
+            }
+        }
         if let Some(src) = &binding.source {
             check_code_source(project, src, file, Some(framework), &mut diags);
         }
@@ -952,6 +966,22 @@ fn check_code_source(
             .in_file(file),
         );
     }
+}
+
+/// Checks a layer at the top level of a screen, or the root of a component, and
+/// what is inside it.
+fn check_top<'a>(
+    project: &Project,
+    node: &'a Node,
+    in_layout: bool,
+    file: &str,
+    ids: &mut HashSet<&'a str>,
+    diags: &mut Vec<Diagnostic>,
+) {
+    if node.slot.is_some() {
+        diags.push(slot_outside_instance(node).in_file(file));
+    }
+    check_node(project, node, in_layout, file, ids, diags);
 }
 
 /// `in_layout`: the parent is an auto layout frame (component roots count, since
@@ -1049,8 +1079,17 @@ fn check_node<'a>(
     if node.kind == NodeType::Image && node.src.is_none() {
         diags.push(err("missing-field", "image needs `src`".into()));
     }
-    if !node.children.is_empty() && node.kind != NodeType::Frame {
-        diags.push(err("children", "only frames can have children".into()));
+    match node.kind {
+        NodeType::Frame => {}
+        NodeType::Instance => {
+            let found = slots::check_content(project, node).into_iter();
+            diags.extend(found.map(|d| d.in_file(file)));
+        }
+        _ if !node.children.is_empty() => diags.push(err(
+            "children",
+            "only frames, and instances with slots, can have children".into(),
+        )),
+        _ => {}
     }
     if let Some(o) = node.opacity
         && !(0.0..=1.0).contains(&o)
@@ -1088,8 +1127,17 @@ fn check_node<'a>(
         }
     }
     for c in &node.children {
-        check_node(project, c, node.layout.is_some(), file, ids, diags);
+        if c.slot.is_some() && node.kind != NodeType::Instance {
+            diags.push(slot_outside_instance(c).in_file(file));
+        }
+        let in_layout = slots::lays_out(project, node, c.slot.as_deref());
+        check_node(project, c, in_layout, file, ids, diags);
     }
+}
+
+fn slot_outside_instance(node: &Node) -> Diagnostic {
+    let message = "`slot` only applies to layers directly in an instance";
+    Diagnostic::error("bad-field", message).at_node(&node.id)
 }
 
 fn dedupe(diags: Vec<Diagnostic>) -> Vec<Diagnostic> {
