@@ -327,7 +327,9 @@ mode. Diagnostics that only show up in some modes carry them as `modes`. See
 the `lang` it is really in. `en-XA` is a test language made from the source
 text, to see what translation would break before there is any, and `ar-XB` is
 the source text laid out right to left. A screen that is right to left has
-`rightToLeft`, and `padding.left` is then on its right. See
+`rightToLeft`, and `padding.left` is then on its right. Icons that point
+somewhere, such as a back arrow, need `mirror: true` to turn around there; a
+layer that does has `mirrored`, its own or from a layer around it. See
 [Strings](../spec/format-v0.md#strings-stringslanguagearb) and
 [Right to left](../spec/format-v0.md#right-to-left).
 

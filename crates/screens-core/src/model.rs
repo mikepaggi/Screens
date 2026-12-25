@@ -554,6 +554,13 @@ pub struct Node {
     /// by assistive technology (CSS `display: none`). Usually set per breakpoint.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub visible: Option<bool>,
+    /// In right-to-left languages, turn this drawing around, with every path
+    /// and image in it: for icons that point along the line, such as a back
+    /// arrow. `false` leaves out a layer inside one that is turned around.
+    /// Paths, images, frames and instances only. Default: as the layer around
+    /// it, and `false` outside any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mirror: Option<bool>,
     /// Token modes for this frame or instance and everything in it, by
     /// collection. Collections left out follow the parent.
     #[serde(
@@ -610,6 +617,7 @@ impl Node {
             stroke_join: None,
             opacity: None,
             visible: None,
+            mirror: None,
             modes: Modes::new(),
             clip: None,
             layout: None,

@@ -400,8 +400,9 @@ impl Writer<'_> {
                 radius,
                 src,
                 opacity,
+                flipped,
                 ..
-            } => self.image(*rect, *radius, src, *opacity),
+            } => self.image(*rect, *radius, src, *opacity, *flipped),
             DrawOp::PushClip { rect, radius } => {
                 let id = self.clip(*rect, *radius);
                 self.line(&format!("<g clip-path=\"url(#{id})\">"));
@@ -485,7 +486,7 @@ impl Writer<'_> {
         self.line(&(s + "</text>"));
     }
 
-    fn image(&mut self, rect: Rect, radius: f64, src: &str, opacity: f32) {
+    fn image(&mut self, rect: Rect, radius: f64, src: &str, opacity: f32, flipped: bool) {
         // `validate` warns about a missing image; the file just leaves it out.
         let Ok(bytes) = std::fs::read(self.assets_root.join(src)) else {
             return;
@@ -505,6 +506,11 @@ impl Writer<'_> {
         }
         if opacity < 1.0 {
             let _ = write!(s, " opacity=\"{}\"", round2(f64::from(opacity)));
+        }
+        if flipped {
+            // Around its middle, where it is in the file.
+            let around = round2(2.0 * (rect.x - self.page.x) + rect.w);
+            let _ = write!(s, " transform=\"matrix(-1 0 0 1 {around} 0)\"");
         }
         self.line(&format!("{s} href=\"data:image/{kind};base64,{data}\"/>"));
     }

@@ -1115,6 +1115,17 @@ fn check_node<'a>(
             }
         }
     }
+    if node.mirror.is_some()
+        && matches!(
+            node.kind,
+            NodeType::Rect | NodeType::Ellipse | NodeType::Text
+        )
+    {
+        diags.push(err(
+            "bad-field",
+            "`mirror` only applies to paths, images, frames and instances".into(),
+        ));
+    }
     if node.props.is_some() && node.kind != NodeType::Instance {
         diags.push(err("bad-field", "`props` only applies to instances".into()));
     }

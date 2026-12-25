@@ -459,6 +459,7 @@ leave the translations behind. Use [`strings set`](#strings-set-id-text--l-langu
 ```sh
 screens set home chips layout.wrap true           # wrap onto new lines
 screens set home chips layout.wrap false -b lg    # one line from lg up
+screens set home back mirror true                 # a back arrow turns around right to left
 screens set home hero childOrder '["photo","copy"]' -b md
 ```
 

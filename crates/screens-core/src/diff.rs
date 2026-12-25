@@ -368,6 +368,9 @@ fn look(b: &ResolvedNode, a: &ResolvedNode, out: &mut Fields, image: &dyn Fn(&st
     if b.kind == a.kind && b.clip != a.clip {
         out.text("clip", &yes_no(b.clip), &yes_no(a.clip));
     }
+    // Seen only in right-to-left languages, so nothing else here shows it.
+    let mirror = |n: &ResolvedNode| n.mirror.map(yes_no);
+    out.option("mirror", mirror(b), mirror(a));
     if b.layout_wrap != a.layout_wrap {
         let (b, a) = (yes_no(b.layout_wrap), yes_no(a.layout_wrap));
         out.text("layout.wrap", &b, &a);

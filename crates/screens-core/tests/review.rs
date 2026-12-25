@@ -191,6 +191,18 @@ fn fading_a_group_is_one_change() {
 }
 
 #[test]
+fn mirroring_is_a_change_on_the_layer_that_says_it() {
+    let icon = |mirror: Value| {
+        let mut c = column("c", json!([column("inside", json!([]))]));
+        c["mirror"] = mirror;
+        json!([c])
+    };
+    let d = diff(icon(json!(null)), icon(json!(true)));
+    assert_eq!(ids(&d.layers), [("c", LayerState::Changed)]);
+    assert_eq!(fields(&d.layers[0]), [("mirror", "", "yes")]);
+}
+
+#[test]
 fn accessibility_changes_count() {
     let mut named = rect("a", 0.0);
     named["a11y"] = json!({ "role": "button", "label": "Close" });

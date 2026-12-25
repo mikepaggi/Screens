@@ -6,7 +6,9 @@ use screens_core::display::{DrawOp, display_list};
 use screens_core::edit;
 use screens_core::model::{FillRule, Node, NodeType};
 use screens_core::path::{Anchor, Handle, PathData, PathEdit, Point};
-use screens_core::resolve::{EstimateMeasurer, Rect, ResolvedScreen, resolve_screen};
+use screens_core::resolve::{
+    EstimateMeasurer, Rect, ResolvedScreen, resolve_screen, resolve_screen_locale,
+};
 use screens_core::svg;
 use screens_core::validate::validate_screen;
 use serde_json::{Value, json};
@@ -656,4 +658,190 @@ fn right_to_left_text_is_exported_from_its_right_edge() {
         "{svg}"
     );
     assert!(svg.contains(r#"<tspan x="210""#), "{svg}");
+}
+
+/// The screen laid out right to left.
+fn turned(p: &Project) -> ResolvedScreen {
+    let modes = screens_core::model::Modes::new();
+    resolve_screen_locale(p, "s", None, &modes, Some("ar-XB"), &EstimateMeasurer)
+        .unwrap()
+        .0
+}
+
+/// A layer's box, and its path as drawn.
+fn drawn(screen: &ResolvedScreen, id: &str) -> (Rect, String) {
+    let all = screen.walk();
+    let (n, _) = all.iter().find(|(n, _)| n.id == id).expect(id);
+    let d = n.path.as_ref().map(|p| p.data.to_d()).unwrap_or_default();
+    (n.rect, d)
+}
+
+/// An icon of two paths that are not in its middle, and a logo and text in it.
+fn icon(mirror: Value) -> Value {
+    json!([{
+        "id": "icon", "type": "frame", "mirror": mirror, "x": 100, "y": 0, "width": 40, "height": 20,
+        "children": [
+            { "id": "head", "type": "path", "x": 4, "y": 5, "d": "M10 0 L0 5 L10 8", "stroke": "#000000" },
+            { "id": "line", "type": "path", "x": 4, "y": 10, "d": "M0 0 L30 0", "stroke": "#000000" },
+            { "id": "logo", "type": "path", "mirror": false, "x": 0, "y": 0, "d": "M0 0 L6 0 L0 3 Z", "fill": "#000000" },
+            { "id": "word", "type": "text", "text": "Hi", "x": 2, "y": 14 }
+        ]
+    }])
+}
+
+#[test]
+fn a_mirrored_icon_turns_around_right_to_left() {
+    let (_t, p) = project_with(icon(json!(true)), json!({}));
+    assert!(!codes(&p).contains(&"bad-field".to_string()));
+    let (ltr, rtl) = (resolved(&p), turned(&p));
+    assert_eq!(drawn(&ltr, "head").1, "M114 5 L104 10 L114 13");
+
+    // The icon stays where it is, and its parts turn around its middle.
+    assert_eq!(drawn(&rtl, "icon").0, drawn(&ltr, "icon").0);
+    assert_eq!(drawn(&rtl, "head").1, "M126 5 L136 10 L126 13");
+    assert_eq!(drawn(&rtl, "line").1, "M136 10 L106 10");
+    // `false` keeps a drawing as it is, on the other side with the rest.
+    assert_eq!(drawn(&rtl, "logo").1, "M134 0 L140 0 L134 3 Z");
+    let word = drawn(&rtl, "word").0;
+    assert_eq!(word.x + word.w, 138.0);
+
+    // Clicks find it where it is drawn.
+    assert_eq!(
+        edit::hit_test(&rtl, 131.0, 7.5, 0.5).as_deref(),
+        Some("head")
+    );
+
+    // Without it, drawings stay as they are.
+    for off in [json!(null), json!(false)] {
+        let (_t, p) = project_with(icon(off), json!({}));
+        assert_eq!(drawn(&turned(&p), "head"), drawn(&resolved(&p), "head"));
+    }
+}
+
+#[test]
+fn auto_layout_is_not_turned_around_twice() {
+    let button = |mirror: bool| {
+        json!([{
+            "id": "b", "type": "frame", "mirror": mirror, "width": 100, "height": 20, "layout": { "direction": "row" },
+            "children": [
+                { "id": "arrow", "type": "path", "d": "M10 0 L0 5 L10 8", "stroke": "#000000" },
+                { "id": "box", "type": "rect", "width": 30, "height": 20 }
+            ]
+        }])
+    };
+    let (_a, plain) = project_with(button(false), json!({}));
+    let (_b, mirrored) = project_with(button(true), json!({}));
+    let (plain, mirrored) = (turned(&plain), turned(&mirrored));
+    assert_eq!(drawn(&plain, "arrow").0, drawn(&mirrored, "arrow").0);
+    assert_eq!(drawn(&plain, "box").0, drawn(&mirrored, "box").0);
+    assert_eq!(drawn(&plain, "arrow").1, "M100 0 L90 5 L100 8");
+    assert_eq!(drawn(&mirrored, "arrow").1, "M90 0 L100 5 L90 8");
+}
+
+#[test]
+fn mirror_is_for_drawings() {
+    let layer = |kind: &str| json!({ "id": kind, "type": kind, "mirror": true, "text": "a", "width": 9, "height": 9 });
+    for kind in ["text", "rect", "ellipse"] {
+        let mut node = layer(kind);
+        if kind != "text" {
+            node.as_object_mut().unwrap().remove("text");
+        }
+        let (_t, p) = project_with(json!([node]), json!({}));
+        assert!(codes(&p).contains(&"bad-field".to_string()), "{kind}");
+    }
+}
+
+#[test]
+fn editing_a_mirrored_icon_where_it_is_drawn() {
+    let (_t, mut p) = project_with(icon(json!(true)), json!({}));
+    // The tip is at the right. Dragging it further right keeps the rest.
+    let screen = turned(&p);
+    let drag = [PathEdit::Move {
+        points: vec![(0, 1)],
+        dx: 3.0,
+        dy: 0.0,
+    }];
+    edit::edit_path_at(&mut p, "s", &screen, "head", &drag, None).unwrap();
+    assert_eq!(drawn(&turned(&p), "head").1, "M126 5 L139 10 L126 13");
+    let head = stored(&p, "head");
+    assert_eq!(
+        (&head["x"], &head["d"]),
+        (&json!(1.0), &json!("M13 0 L0 5 L13 8"))
+    );
+
+    // So does moving a part, and drawing another.
+    let dx = edit::stored_dx(&turned(&p), "head", -2.0);
+    edit::move_node(&mut p, "s", "head", dx, 0.0).unwrap();
+    assert_eq!(drawn(&turned(&p), "head").0.x, 124.0);
+    assert_eq!(edit::stored_dx(&turned(&p), "icon", -2.0), -2.0);
+    let pen: Node =
+        serde_json::from_value(json!({ "id": "pen", "type": "path", "stroke": "#000000" }))
+            .unwrap();
+    let line = PathData::parse("M110 2 L120 8").unwrap();
+    let screen = turned(&p);
+    edit::add_path(&mut p, "s", &screen, Some("icon"), None, pen, &line, None).unwrap();
+    assert_eq!(drawn(&turned(&p), "pen").1, "M110 2 L120 8");
+}
+
+#[test]
+fn grouping_keeps_places_in_a_mirrored_frame() {
+    // In a design written right to left, which is turned around in its source.
+    let (t, _) = project_with(icon(json!(true)), json!({}));
+    let manifest = json!({ "format": "screens/0", "name": "T", "sourceLocale": "ar" });
+    std::fs::write(t.path().join("screens.json"), manifest.to_string()).unwrap();
+    let mut p = Project::open(t.path()).unwrap();
+    let before = resolved(&p);
+    assert!(before.right_to_left);
+    let ids = ["head".to_string(), "line".to_string()];
+    edit::group_nodes(&mut p, "s", &before, &ids, "g", None).unwrap();
+    let grouped = resolved(&p);
+    for id in &ids {
+        assert_eq!(drawn(&grouped, id), drawn(&before, id));
+    }
+    edit::ungroup_node(&mut p, "s", &grouped, "g").unwrap();
+    let after = resolved(&p);
+    for id in &ids {
+        assert_eq!(drawn(&after, id), drawn(&before, id));
+    }
+    // Out of the icon, a part keeps its place.
+    edit::move_into(&mut p, "s", &after, "head", None, None, None, None).unwrap();
+    assert_eq!(drawn(&resolved(&p), "head").0, drawn(&before, "head").0);
+}
+
+#[test]
+fn a_mirrored_image_is_exported_turned_around() {
+    let image = json!([{ "id": "i", "type": "image", "mirror": true, "src": "a.png", "x": 10, "y": 0,
+                         "width": 40, "height": 20, "a11y": { "label": "Back" } }]);
+    let (t, p) = project_with(image, json!({}));
+    std::fs::write(t.path().join("a.png"), "not read").unwrap();
+    let svg = |s: &ResolvedScreen| svg::export_screen(s, &EstimateMeasurer, t.path());
+    assert!(svg(&turned(&p)).contains("transform=\"matrix(-1 0 0 1 60 0)\""));
+    assert!(!svg(&resolved(&p)).contains("transform"));
+}
+
+#[test]
+fn an_instance_decides_for_its_component() {
+    let (t, _) = project_with(json!([]), json!({}));
+    let write = |path: &str, v: Value| {
+        let path = t.path().join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, v.to_string()).unwrap();
+    };
+    let mut root = icon(json!(true))[0].clone();
+    root["id"] = json!("root");
+    write(
+        "components/back.json",
+        json!({ "format": "screens/0", "id": "back", "name": "Back", "root": root }),
+    );
+    write(
+        "screens/s.json",
+        json!({ "format": "screens/0", "id": "s", "name": "S", "width": 400, "height": 800, "children": [
+            { "id": "a", "type": "instance", "component": "back", "x": 100, "y": 0 },
+            { "id": "b", "type": "instance", "component": "back", "x": 100, "y": 0, "mirror": false }
+        ] }),
+    );
+    let p = Project::open(t.path()).unwrap();
+    let screen = turned(&p);
+    assert_eq!(drawn(&screen, "a/head").1, "M126 5 L136 10 L126 13");
+    assert_eq!(drawn(&screen, "b/head").1, "M114 5 L104 10 L114 13");
 }

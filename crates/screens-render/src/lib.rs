@@ -389,6 +389,7 @@ impl SkiaRasterRenderer {
                     radius,
                     src,
                     opacity,
+                    flipped,
                     ..
                 } => {
                     let r = sk_rect(rect);
@@ -403,6 +404,10 @@ impl SkiaRasterRenderer {
                                 ClipOp::Intersect,
                                 true,
                             );
+                            if *flipped {
+                                canvas.translate((r.left + r.right, 0.0));
+                                canvas.scale((-1.0, 1.0));
+                            }
                             let mut p = Paint::default();
                             p.set_anti_alias(true);
                             p.set_alpha_f(*opacity);

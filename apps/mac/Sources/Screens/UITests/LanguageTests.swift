@@ -67,6 +67,7 @@ extension UITests {
         await wait("the right-to-left test") { picker?.state == "Right-to-Left Test" }
         check("its text is the source's", layers.first ?? "", is: "Welcome back [en]")
         rightToLeftEditing()
+        await mirroring()
 
         group("Language: kept, and nothing written")
         model.setViewLocale("de")
@@ -280,6 +281,33 @@ extension UITests {
         front?.first("Button", "Use Plain Text Here")?.press()
         await wait("plain text") { model.sources["subtitle"]?["text"]?.string == "Sign in to pick up where you left off." }
         await wait("the popover closing") { front?.role != "Popover" }
+        model.selection = nil
+    }
+
+    /// The inspector's switch for icons that point somewhere.
+    private func mirroring() async {
+        group("Language: an icon that turns around")
+        let arrow: [String: Any] = ["id": "arrow", "type": "path", "d": "M16 0 L0 12 L16 24 M0 12 L36 12", "stroke": "{color.text.primary}",
+                                    "strokeWidth": 3, "a11y": ["hidden": true]]
+        guard let request = model.command("add_node", ["node": arrow, "parent": "intro", "index": 0]),
+              (try? model.core?.call(request)) != nil else { return check("an arrow can be added", false) }
+        model.reload()
+        let home = read("languages/mine/screens/home.json")
+        func mirrored() -> Bool { model.reply?.screen.node("arrow")?.mirrored ?? false }
+        func toggle() -> Element? { window?.first("CheckBox", "Mirror drawing") ?? window?.first("Switch", "Mirror drawing") }
+        model.inspectorTab = .design
+        model.selection = "arrow"
+        await wait("the switch") { toggle() != nil }
+        check("it is off", !mirrored())
+        toggle()?.press()
+        await wait("the layer turning around") { mirrored() }
+        check("the file says so", read("languages/mine/screens/home.json").contains("\"mirror\": true"))
+        await screenshots("language-mirror")
+        toggle()?.press()
+        await wait("the layer turning back") { !mirrored() }
+        check("off leaves nothing in the file", read("languages/mine/screens/home.json"), is: home)
+        for _ in 0..<3 { model.undo() }
+        check("undo takes the arrow away", model.reply?.screen.node("arrow") == nil)
         model.selection = nil
     }
 

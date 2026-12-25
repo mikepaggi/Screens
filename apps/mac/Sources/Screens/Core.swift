@@ -520,6 +520,8 @@ struct DocNode: Decodable {
     let slot: SlotInfo?
     let text: TextInfo?
     let a11y: A11yInfo
+    /// Turned around in right-to-left languages, by its own `mirror` or that of a layer around it.
+    let mirrored: Bool?
     let children: [DocNode]
 
     var displayName: String {

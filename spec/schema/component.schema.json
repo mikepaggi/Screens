@@ -341,6 +341,13 @@
             "null"
           ]
         },
+        "mirror": {
+          "description": "In right-to-left languages, turn this drawing around, with every path\nand image in it: for icons that point along the line, such as a back\narrow. `false` leaves out a layer inside one that is turned around.\nPaths, images, frames and instances only. Default: as the layer around\nit, and `false` outside any.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "modes": {
           "description": "Token modes for this frame or instance and everything in it, by\ncollection. Collections left out follow the parent.",
           "type": "object",

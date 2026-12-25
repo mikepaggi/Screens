@@ -160,6 +160,18 @@ pub struct ResolvedNode {
     /// Opacity including all ancestors.
     pub opacity: f32,
     pub clip: bool,
+    /// The layer's own `mirror`, to compare; `mirrored` has what comes of it.
+    #[serde(skip)]
+    pub mirror: Option<bool>,
+    /// Turned around in right-to-left languages, by its own `mirror` or that
+    /// of a layer around it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub mirrored: bool,
+    /// It is turned around here: `mirrored`, in a right-to-left language. Its
+    /// drawing is flipped, and what auto layout doesn't place in it has `x`
+    /// from the right edge.
+    #[serde(skip)]
+    pub flipped: bool,
     /// An auto layout frame whose children flow onto new lines.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub layout_wrap: bool,
@@ -216,7 +228,59 @@ pub struct ResolvedScreen {
     pub children: Vec<ResolvedNode>,
 }
 
+/// The frame a layer is placed in, and what the layer takes from it.
+#[derive(Clone, Copy)]
+struct Around {
+    rect: Rect,
+    opacity: f32,
+    mirrored: bool,
+    flipped: bool,
+}
+
+impl Around {
+    /// Around the top level layers of a screen.
+    const SCREEN: Around = Around {
+        rect: Rect {
+            x: 0.0,
+            y: 0.0,
+            w: 0.0,
+            h: 0.0,
+        },
+        opacity: 1.0,
+        mirrored: false,
+        flipped: false,
+    };
+}
+
+/// Where a box goes in a frame that is at `frame`, from its own `x` and `y`:
+/// in a flipped one, `x` is the distance between their right edges.
+fn place_in(frame: Rect, flipped: bool, x: f64, y: f64, w: f64, h: f64) -> Rect {
+    let x = if flipped { frame.w - x - w } else { x };
+    Rect {
+        x: frame.x + x,
+        y: frame.y + y,
+        w,
+        h,
+    }
+}
+
+/// The other way round: the `x` and `y` of a box that is at `rect`.
+pub(crate) fn place_from(frame: Rect, flipped: bool, rect: Rect) -> (f64, f64) {
+    let x = if flipped {
+        frame.x + frame.w - rect.x - rect.w
+    } else {
+        rect.x - frame.x
+    };
+    (x, rect.y - frame.y)
+}
+
 impl ResolvedNode {
+    /// The `x` and `y` that put a layer drawn at `rect` where it is, when it
+    /// is in this frame and no auto layout places it.
+    pub fn place_of(&self, rect: Rect) -> (f64, f64) {
+        place_from(self.rect, self.flipped, rect)
+    }
+
     /// Whether the layer paints at a point: anywhere in its box, or for a path
     /// inside its fill or on its stroke.
     pub fn paints_at(&self, x: f64, y: f64) -> bool {
@@ -646,7 +710,7 @@ pub fn resolve_screen_locale(
         .collect();
     let children = expanded
         .iter()
-        .map(|n| resolve_node(&mut ctx, n, 0.0, 0.0, 1.0, None))
+        .map(|n| resolve_node(&mut ctx, n, Around::SCREEN, None))
         .collect();
     let resolved = ResolvedScreen {
         id: screen.id.clone(),
@@ -1144,18 +1208,11 @@ fn place_children(
     (out, spacing)
 }
 
-fn resolve_node(
-    ctx: &mut Ctx,
-    node: &Node,
-    ox: f64,
-    oy: f64,
-    parent_opacity: f32,
-    placed: Option<Rect>,
-) -> ResolvedNode {
+fn resolve_node(ctx: &mut Ctx, node: &Node, around: Around, placed: Option<Rect>) -> ResolvedNode {
     let id = node.id.clone();
     if node.kind == NodeType::Instance {
         // Only instances whose component could not be expanded reach here.
-        return placeholder(ctx, node, id, ox, oy);
+        return placeholder(ctx, node, id, around);
     }
 
     // Resolve size values once outside measuring so their problems are reported.
@@ -1164,14 +1221,16 @@ fn resolve_node(
     let rect = match placed {
         Some(r) => r,
         None => {
-            let x = ox + ctx.opt_num(&node.x, &id, "x", false).unwrap_or(0.0);
-            let y = oy + ctx.opt_num(&node.y, &id, "y", false).unwrap_or(0.0);
+            let x = ctx.opt_num(&node.x, &id, "x", false).unwrap_or(0.0);
+            let y = ctx.opt_num(&node.y, &id, "y", false).unwrap_or(0.0);
             let (w, h) = intrinsic(ctx, node, None, None);
-            Rect { x, y, w, h }
+            place_in(around.rect, around.flipped, x, y, w, h)
         }
     };
+    let mirrored = node.mirror.unwrap_or(around.mirrored);
+    let flipped = mirrored && ctx.rtl;
 
-    let opacity = parent_opacity * node.opacity.unwrap_or(1.0).clamp(0.0, 1.0) as f32;
+    let opacity = around.opacity * node.opacity.unwrap_or(1.0).clamp(0.0, 1.0) as f32;
     // Icons are often the color of the text beside them, so a path's paint
     // takes tokens for text too.
     ctx.in_path = node.kind == NodeType::Path;
@@ -1200,7 +1259,11 @@ fn resolve_node(
         .then(|| path_data(node))
         .flatten()
         .map(|p| ResolvedPath {
-            data: p.fitted(rect),
+            data: if flipped {
+                p.fitted(rect).mirrored()
+            } else {
+                p.fitted(rect)
+            },
             d: node.d.clone().unwrap_or_default(),
             fill_rule: node.fill_rule.unwrap_or_default(),
             stroke_cap: node.stroke_cap.unwrap_or_default(),
@@ -1242,11 +1305,17 @@ fn resolve_node(
         }
         _ => (vec![None; node.children.len()], None),
     };
+    let inside = Around {
+        rect,
+        opacity,
+        mirrored,
+        flipped,
+    };
     let children = node
         .children
         .iter()
         .zip(placements)
-        .map(|(c, p)| resolve_node(ctx, c, rect.x, rect.y, opacity, p))
+        .map(|(c, p)| resolve_node(ctx, c, inside, p))
         .collect();
 
     ResolvedNode {
@@ -1259,6 +1328,9 @@ fn resolve_node(
         stroke,
         opacity,
         clip: node.kind == NodeType::Frame && node.clip.unwrap_or(true),
+        mirror: node.mirror,
+        mirrored,
+        flipped,
         layout_wrap: node.layout.as_ref().is_some_and(wraps),
         spacing,
         text,
@@ -1354,9 +1426,9 @@ fn resolve_text(ctx: &mut Ctx, node: &Node, id: &str) -> ResolvedText {
     }
 }
 
-fn placeholder(ctx: &mut Ctx, node: &Node, id: String, ox: f64, oy: f64) -> ResolvedNode {
-    let x = ox + ctx.opt_num(&node.x, &id, "x", false).unwrap_or(0.0);
-    let y = oy + ctx.opt_num(&node.y, &id, "y", false).unwrap_or(0.0);
+fn placeholder(ctx: &mut Ctx, node: &Node, id: String, around: Around) -> ResolvedNode {
+    let x = ctx.opt_num(&node.x, &id, "x", false).unwrap_or(0.0);
+    let y = ctx.opt_num(&node.y, &id, "y", false).unwrap_or(0.0);
     let w = ctx
         .opt_num(&node.width, &id, "width", false)
         .unwrap_or(48.0);
@@ -1367,12 +1439,15 @@ fn placeholder(ctx: &mut Ctx, node: &Node, id: String, ox: f64, oy: f64) -> Reso
         id,
         kind: NodeType::Rect,
         name: node.name.clone(),
-        rect: Rect { x, y, w, h },
+        rect: place_in(around.rect, around.flipped, x, y, w, h),
         radius: 0.0,
         fill: None,
         stroke: Some((Color::MISSING, 2.0)),
         opacity: 1.0,
         clip: false,
+        mirror: node.mirror,
+        mirrored: false,
+        flipped: false,
         layout_wrap: false,
         spacing: None,
         text: None,
@@ -1503,6 +1578,9 @@ fn expand_instance(ctx: &mut Ctx, inst: &Node, id: &str, depth: usize) -> Option
     }
     if inst.visible.is_some() {
         node.visible = inst.visible;
+    }
+    if inst.mirror.is_some() {
+        node.mirror = inst.mirror;
     }
     if let Some(a) = &inst.a11y {
         node.a11y = Some(a.clone());

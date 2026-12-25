@@ -941,7 +941,12 @@ final class DocumentModel: ObservableObject {
         if !inLayout {
             // Positions are relative to the frame the layer lands in.
             let origin = parent?.rect.cgRect.origin ?? .zero
-            node["x"] = max(0, (rect == nil ? 24 : anchor.x - origin.x).rounded())
+            var x = anchor.x - origin.x
+            if parent?.mirrored == true, reply.screen.rightToLeft == true, let parent, let rect {
+                // In a frame that is turned around, from its right edge.
+                x = parent.rect.cgRect.maxX - rect.maxX
+            }
+            node["x"] = max(0, (rect == nil ? 24 : x).rounded())
             node["y"] = max(0, (rect == nil ? 24 : anchor.y - origin.y).rounded())
         }
         let drawn = rect.map { $0.width >= 4 && $0.height >= 4 } ?? false
