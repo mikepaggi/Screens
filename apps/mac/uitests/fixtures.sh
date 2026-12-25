@@ -167,6 +167,18 @@ JSON
     commit "$mine" "Add a card"
 }
 
+# The starter without its tokens and components, which are in a folder beside it
+# that it doesn't use yet, and one token of its own that the folder has too.
+make_shared() {
+    make_project "$1"
+    mine=$work/$1/mine
+    mkdir "$work/$1/system"
+    mv "$mine/tokens" "$mine/components" "$work/$1/system"
+    mkdir "$mine/tokens"
+    echo '{"space": {"$type": "dimension", "md": {"$value": {"value": 18, "unit": "px"}}}}' >"$mine/tokens/own.tokens.json"
+    commit "$mine" "Share the design system"
+}
+
 # A screen with a panel that has a slot for anything, which is empty, and one
 # for buttons, which shows the component's own.
 make_slots() {

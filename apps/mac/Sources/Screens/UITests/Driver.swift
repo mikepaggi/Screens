@@ -69,6 +69,7 @@ final class UITests {
         if ["", "component"].contains(only) {
             await componentView()
             await designSystem()
+            await sharedLibrary()
         }
         if ["", "slots"].contains(only) { await slots() }
         if ["", "images"].contains(only) { await images() }

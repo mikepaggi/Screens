@@ -15,7 +15,7 @@
 # its own, scratch projects with a local remote, and stand-ins for `gh` and `git`.
 set -eu
 cd "$(dirname "$0")"
-scripts="sections languages conflicts pulls setup history synced component slow typing"
+scripts="sections languages conflicts pulls setup history synced component shared slow typing"
 if [ "${1:-}" = session ]; then
     shift
     # shellcheck disable=SC2086 # one word for each
@@ -75,6 +75,7 @@ make_changes main
 make_conflict conflict
 make_pulls pulls
 make_component component
+make_shared shared
 make_slots slots
 make_images images
 make_moved moved
@@ -100,6 +101,7 @@ if [ -n "$listen" ]; then
     conflicts) project=$work/conflict/mine ;;
     history) project=$work/moved/code/design ;;
     synced) project=$work/synced/design ;;
+    shared) printf 'The folder to choose in the script:\n\n%s\n\n' "$work/shared/system" ;;
     # None, so it welcomes the person.
     setup) project=; printf 'The folder to choose in the script:\n\n%s\n\n' "$work/app" ;;
     slow)

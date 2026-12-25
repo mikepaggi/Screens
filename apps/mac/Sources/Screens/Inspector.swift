@@ -81,6 +81,18 @@ struct Inspector: View {
     }
 
     @ViewBuilder private var checks: some View {
+        // It explains most of what is listed below.
+        if let library = model.project?.designSystem.library, library.isMissing {
+            Section("Design System") {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Can’t find \(library.path)")
+                    Text("Tokens and components that come from it are errors until it is there.")
+                        .font(.ui(.caption1)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+                .accessibilityElement(children: .combine)
+                Button("Locate…") { model.chooseLibrary() }.sizedButtons()
+            }
+        }
         // Text can fit in one language and not in another.
         if let locale = model.viewLocale, !model.languageProblems.isEmpty {
             Section("In \(languageName(locale))") { ForEach(model.languageProblems) { problem($0) } }

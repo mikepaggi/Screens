@@ -208,6 +208,7 @@ Rust library as a static library through a system-library target
 | `DocumentModel.swift` | App state: the open screen, selection, breakpoint, tools. Opens projects in the background. Polls `reload_if_changed` every half second to show outside edits, and has changed files read in the background |
 | `NewProject.swift` | The welcome screen, and the New Project sheet: what the core found in a folder, the setup it suggests, and what the person changed |
 | `AddPlatform.swift` | The Add Platform sheet: what another platform would change in the project, and which of it to leave out |
+| `AttachLibrary.swift` | Attaching, replacing or detaching the design system in another folder: the sheet with what would change, and its part of the design system's page |
 | `CanvasView.swift` | The canvas: a `CAMetalLayer` drawn by `screens_render_metal`, plus pointer, keyboard and VoiceOver handling |
 | `SpacingHandles.swift` | Changing the selected auto layout frame's gap and padding on the canvas: handles that snap to tokens (and rest between them when raw values are allowed), the Layer menu's Spacing items, and sliders for VoiceOver |
 | `PathEditing.swift` | Vector paths in the app: which path and points are being edited, the pen's draft, combining shapes, SVG files, and the Layer menu's Points items |

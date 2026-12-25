@@ -279,6 +279,8 @@ final class DocumentModel: ObservableObject {
     @Published var welcoming = false
     /// The platform being added in the Add Platform sheet.
     @Published var addingPlatform: AddPlatform?
+    /// The design system being attached or detached in its sheet.
+    @Published var attachingLibrary: AttachLibrary?
     /// Shows the New Screen sheet.
     @Published var creatingScreen = false
     /// The layer the Create Component sheet is for.

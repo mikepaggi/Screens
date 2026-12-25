@@ -40,6 +40,8 @@ struct ScreensApp: App {
                     .disabled(model.core == nil)
                 Button("Add Platform…") { model.addingPlatform = AddPlatform(model) }
                     .disabled(model.core == nil)
+                Button("Attach Design System…") { model.chooseLibrary() }
+                    .disabled(model.core == nil)
                 Divider()
                 Button("New Project…") { model.newProject = NewProject() }
                     .keyboardShortcut("n", modifiers: [.command, .shift])

@@ -1302,6 +1302,29 @@ mod tests {
     }
 
     #[test]
+    fn a_token_says_when_its_value_is_from_the_library() {
+        use serde_json::json;
+        let (_dir, app) = starter_with_library();
+        std::fs::create_dir(app.join("tokens")).unwrap();
+        let own = json!({ "space": { "md": { "$type": "dimension", "$value": { "value": 18, "unit": "px" } } } });
+        std::fs::write(app.join("tokens/own.tokens.json"), own.to_string()).unwrap();
+        let mut s = Session::open(&app).unwrap();
+        let rows = s.handle(&json!({ "cmd": "tokens" }));
+        let shared = |path: &str| {
+            let row = rows["tokens"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|r| r["path"] == path)
+                .unwrap();
+            row.get("library").cloned()
+        };
+        assert_eq!(shared("space.lg"), Some(json!(true)));
+        // The project's own value wins, so the token counts as its own.
+        assert_eq!(shared("space.md"), None);
+    }
+
+    #[test]
     fn a_new_token_goes_in_the_project_not_its_library() {
         use serde_json::json;
         let (dir, app) = starter_with_library();
