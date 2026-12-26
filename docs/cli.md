@@ -673,7 +673,8 @@ collection, the modes that change the token.
 Imports a design system's tokens into `tokens/<name>.tokens.json`:
 
 - DTCG `.tokens.json` files, as exported from Figma variables, Tokens Studio
-  or Style Dictionary, are copied in canonical form.
+  or Style Dictionary, are copied in canonical form. The last two can also
+  export an older format, with `value` instead of `$value`, which is refused.
 - `.css` files with custom properties are
   converted to DTCG: `--color-brand-primary: #0055ff;` becomes the token
   `color.brand.primary`. Properties that can't be converted are listed as
@@ -681,6 +682,9 @@ Imports a design system's tokens into `tokens/<name>.tokens.json`:
 - Scopes the source already states become [Screens scopes](../spec/format-v0.md#scopes):
   Figma variable scopes, and Tailwind `@theme` namespaces such as
   `--radius-*` and `--spacing-*`.
+
+A file with the same name in `tokens/` is replaced. For a design system that has
+neither format, see [Bringing in a design system's tokens](importing-tokens.md).
 
 In a project with [collections](../spec/format-v0.md#collections-and-modes),
 the file is also added to the resolver file, in the last set before the first

@@ -16,6 +16,8 @@
   project, with [JSON Schemas](../spec/schema/).
 - [Several brands in one project](brands.md): an example, how to add a brand, and
   what brands can't change yet.
+- [Bringing in a design system's tokens](importing-tokens.md): what to do when it
+  has no token JSON.
 - [CLI reference](cli.md): every `screens` command.
 - [MCP reference](mcp.md): connecting agents and each tool.
 - [Decision: canvas areas](decisions/canvas-areas.md): how sections and exploration
@@ -24,6 +26,8 @@
   JSON, with token counts for the alternatives.
 - [Decision: translations](decisions/translations.md): how strings, locales and
   right-to-left preview work, and what is still to build.
+- [Decision: design systems without token JSON](decisions/token-sources.md): what
+  design systems publish, how well it imports, and the plan.
 - [Images for the docs](images/README.md): where the README's pictures come from and how to regenerate them.
 - [Design references](design/): screenshots of the Mac app kept next to the code.
 
