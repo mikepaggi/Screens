@@ -1,7 +1,7 @@
 //! Turns a screen into absolute geometry with every token, prop and component
 //! resolved. Validation, accessibility checks and renderers all work from this.
 
-use crate::breakpoints::{BreakpointError, screen_at};
+use crate::breakpoints::{BreakpointError, screen_in_state};
 use crate::color::Color;
 use crate::diagnostic::Diagnostic;
 use crate::model::*;
@@ -210,6 +210,9 @@ pub struct ResolvedScreen {
     /// The breakpoint shown, or `None` for the base design.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub breakpoint: Option<String>,
+    /// The state shown, or `None` for the normal design.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub state: Option<String>,
     /// The language shown, when one was asked for.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub locale: Option<String>,
@@ -706,11 +709,8 @@ pub fn resolve_screen_locale(
     )
 }
 
-/// Like [`resolve_screen_locale`], with all text `scale` times its size, as for
-/// someone who set their device to larger text. Check it with [`text_scale`]
-/// first. Only font sizes change, and line heights with them, as those are
-/// multiples of the font size. Layers that hug or fill make room, and
-/// everything with a size of its own keeps it, the screen included.
+/// Like [`resolve_screen_locale`], with all text `scale` times its size: see
+/// [`View::text_scale`].
 pub fn resolve_screen_scaled(
     project: &Project,
     screen_id: &str,
@@ -720,11 +720,67 @@ pub fn resolve_screen_scaled(
     scale: f64,
     measurer: &dyn TextMeasurer,
 ) -> Result<(ResolvedScreen, Vec<Diagnostic>), BreakpointError> {
-    let (at, bp_diags) = screen_at(project, screen_id, breakpoint)?;
+    let view = View {
+        breakpoint,
+        modes: preview.clone(),
+        locale,
+        text_scale: scale,
+        ..View::default()
+    };
+    resolve_view(project, screen_id, &view, measurer)
+}
+
+/// How to show a screen. The default is its normal design in its own modes.
+#[derive(Clone, Debug)]
+pub struct View<'a> {
+    /// One of the screen's breakpoints, or its base design.
+    pub breakpoint: Option<&'a str>,
+    /// One of the screen's designed states, or its normal design. It goes on
+    /// top of the breakpoint.
+    pub state: Option<&'a str>,
+    /// Token modes to preview: see [`resolve_screen_in`].
+    pub modes: Modes,
+    /// A language, or the source language: see [`resolve_screen_locale`].
+    pub locale: Option<&'a str>,
+    /// How many times its size all text is, as for someone who set their
+    /// device to larger text. Check it with [`text_scale`] first. Only font
+    /// sizes change, and line heights with them, as those are multiples of the
+    /// font size. Layers that hug or fill make room, and everything with a
+    /// size of its own keeps it, the screen included.
+    pub text_scale: f64,
+}
+
+impl Default for View<'_> {
+    fn default() -> Self {
+        View {
+            breakpoint: None,
+            state: None,
+            modes: Modes::new(),
+            locale: None,
+            text_scale: 1.0,
+        }
+    }
+}
+
+/// Resolves a screen as `view` says.
+pub fn resolve_view(
+    project: &Project,
+    screen_id: &str,
+    view: &View,
+    measurer: &dyn TextMeasurer,
+) -> Result<(ResolvedScreen, Vec<Diagnostic>), BreakpointError> {
+    let View {
+        breakpoint,
+        state,
+        locale,
+        text_scale: scale,
+        ..
+    } = *view;
+    let (at, bp_diags) = screen_in_state(project, screen_id, breakpoint, state)?;
     let loaded = &project.screens[screen_id];
     let screen = &at.screen;
     let mut screen_modes = modes::screen_modes(project, screen, at.breakpoint.as_ref());
-    modes::apply(&project.modes, &mut screen_modes, preview);
+    modes::apply(&project.modes, &mut screen_modes, &view.modes);
     let mut ctx = Ctx {
         tokens: project.tokens_in(&screen_modes),
         other_tokens: HashMap::new(),
@@ -758,6 +814,7 @@ pub fn resolve_screen_scaled(
         name: screen.name.clone(),
         file: loaded.path.clone(),
         breakpoint: breakpoint.map(str::to_owned),
+        state: at.state.clone(),
         locale: locale.map(str::to_owned),
         right_to_left: ctx.rtl,
         modes: screen_modes,
@@ -774,6 +831,9 @@ pub fn resolve_screen_scaled(
         for d in &mut diags {
             d.breakpoint.get_or_insert_with(|| name.to_owned());
         }
+    }
+    if at.state.is_some() {
+        diags.iter_mut().for_each(|d| d.state.clone_from(&at.state));
     }
     Ok((resolved, diags))
 }

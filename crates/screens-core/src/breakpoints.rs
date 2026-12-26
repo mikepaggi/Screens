@@ -9,8 +9,9 @@
 //! or below the frame width, narrowest first: CSS `min-width` media queries.
 
 use crate::diagnostic::Diagnostic;
-use crate::model::{CHILD_ORDER, Node, Screen};
+use crate::model::{CHILD_ORDER, Node, NodeOverrides, Screen};
 use crate::project::Project;
+use crate::states::DEFAULT_STATE;
 use crate::tokens::ROOT;
 use serde::Serialize;
 use serde_json::{Map, Value as Json};
@@ -116,17 +117,52 @@ pub struct ScreenAt {
     pub breakpoint: Option<Breakpoint>,
     /// Breakpoints whose overrides were applied, narrowest first.
     pub applied: Vec<String>,
-    /// Frames whose children have an order set at one of those breakpoints.
+    /// Frames whose children have an order set at one of those breakpoints, or
+    /// in the state.
     pub reordered: Vec<Reordered>,
+    /// The state whose overrides were applied, on top of the breakpoints'.
+    pub state: Option<String>,
 }
 
-/// A frame whose children a breakpoint puts in an order of its own.
+/// What sets an override: a breakpoint or a state, by name.
+#[derive(Clone, Debug, PartialEq)]
+pub enum By {
+    Breakpoint(String),
+    State(String),
+}
+
+impl By {
+    pub fn name(&self) -> &str {
+        match self {
+            By::Breakpoint(name) | By::State(name) => name,
+        }
+    }
+
+    /// Says on a problem where it is.
+    pub(crate) fn mark(&self, d: Diagnostic) -> Diagnostic {
+        match self {
+            By::Breakpoint(name) => d.at_breakpoint(name),
+            By::State(name) => d.in_state(name),
+        }
+    }
+}
+
+impl std::fmt::Display for By {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            By::Breakpoint(name) => write!(f, "breakpoint `{name}`"),
+            By::State(name) => write!(f, "state `{name}`"),
+        }
+    }
+}
+
+/// A frame whose children a breakpoint or state puts in an order of its own.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Reordered {
     /// `None` for the screen's top-level layers.
     pub parent: Option<String>,
-    /// The widest breakpoint applied that sets the order.
-    pub breakpoint: String,
+    /// The last thing applied that sets the order.
+    pub by: By,
 }
 
 #[derive(Debug, thiserror::Error, PartialEq)]
@@ -139,6 +175,12 @@ pub enum BreakpointError {
         "the design system has no breakpoint `{0}`; add a `breakpoint.{0}` dimension token or pick one of the system's"
     )]
     NotInSystem(String),
+    #[error("screen `{screen}` has no state `{state}`")]
+    NoState { screen: String, state: String },
+    #[error("the state `{state}` shows another screen, `{shown}`")]
+    OtherScreen { state: String, shown: String },
+    #[error("the state `{0}` has no design yet, only a description")]
+    NotDesigned(String),
 }
 
 /// Applies a screen's breakpoint overrides. Problems (an override for a node
@@ -160,6 +202,7 @@ pub fn screen_at(
                 breakpoint: None,
                 applied: Vec::new(),
                 reordered: Vec::new(),
+                state: None,
             },
             Vec::new(),
         ));
@@ -190,86 +233,19 @@ pub fn screen_at(
 
     let mut diags = Vec::new();
     let mut reordered: Vec<Reordered> = Vec::new();
-    let mut tree = Json::Array(
-        base.children
-            .iter()
-            .map(|n| serde_json::to_value(n).expect("nodes serialize"))
-            .collect(),
-    );
+    let mut tree = layers_json(&base.children);
     for b in &applied {
-        let mut reorder = |list: &mut Vec<Json>, parent: Option<&str>, order: &[String]| {
-            let ids: Vec<String> = list.iter().map(json_id).collect();
-            if let Some(problem) = order_problem(&ids, order) {
-                let mut d = Diagnostic::warning("breakpoint-order", problem).at_breakpoint(&b.name);
-                d.node = parent.map(str::to_owned);
-                diags.push(d);
-            }
-            apply_order(list, order, json_id);
-            reordered.retain(|r| r.parent.as_deref() != parent);
-            reordered.push(Reordered {
-                parent: parent.map(str::to_owned),
-                breakpoint: b.name.clone(),
-            });
-        };
+        let by = By::Breakpoint(b.name.clone());
         let entry = &base.breakpoints[&b.name];
-        if !entry.child_order.is_empty() {
-            let top = tree.as_array_mut().expect("the tree is a list");
-            reorder(top, None, &entry.child_order);
-        }
-        // Orders that can't be read are reported with the other fields.
-        for (node_id, fields) in &entry.overrides {
-            if let Some(order) = fields.get(CHILD_ORDER).and_then(id_list)
-                && let Some(node) = find_json(&mut tree, node_id)
-            {
-                match node.get_mut("children").and_then(Json::as_array_mut) {
-                    Some(list) => reorder(list, Some(node_id), &order),
-                    None => reorder(&mut Vec::new(), Some(node_id), &order),
-                }
-            }
-        }
-        for (node_id, fields) in &entry.overrides {
-            let mut fields = fields.clone();
-            if let Some(order) = fields.remove(CHILD_ORDER)
-                && !order.is_null()
-                && id_list(&order).is_none()
-            {
-                diags.push(
-                    Diagnostic::error(
-                        "breakpoint-order",
-                        format!("`{CHILD_ORDER}` must be a list of layer ids"),
-                    )
-                    .at_node(node_id)
-                    .at_breakpoint(&b.name),
-                );
-            }
-            for fixed in FIXED_FIELDS {
-                if fields.remove(fixed).is_some() {
-                    let hint = if fixed == "children" {
-                        format!("; use `{CHILD_ORDER}` to reorder them, or `visible` on a child")
-                    } else {
-                        String::new()
-                    };
-                    diags.push(
-                        Diagnostic::error(
-                            "breakpoint-field",
-                            format!("`{fixed}` cannot change at a breakpoint{hint}"),
-                        )
-                        .at_node(node_id)
-                        .at_breakpoint(&b.name),
-                    );
-                }
-            }
-            if !patch(&mut tree, node_id, &fields) {
-                diags.push(
-                    Diagnostic::error(
-                        "breakpoint-node",
-                        format!("breakpoint `{}` overrides unknown node `{node_id}`", b.name),
-                    )
-                    .at_node(node_id)
-                    .at_breakpoint(&b.name),
-                );
-            }
-        }
+        let order = &entry.child_order;
+        apply_overrides(
+            &mut tree,
+            &by,
+            order,
+            &entry.overrides,
+            &mut reordered,
+            &mut diags,
+        );
     }
     let mut modes = base.modes.clone();
     for b in &applied {
@@ -280,27 +256,8 @@ pub fn screen_at(
             };
         }
     }
-    let Json::Array(items) = tree else {
-        unreachable!()
-    };
-    let mut children = Vec::with_capacity(items.len());
-    for item in items {
-        let id = json_id(&item);
-        match serde_json::from_value::<Node>(item) {
-            Ok(n) => children.push(n),
-            Err(e) => {
-                diags.push(
-                    Diagnostic::error(
-                        "bad-field",
-                        format!("breakpoint `{name}` makes a node invalid: {e}"),
-                    )
-                    .at_node(&id)
-                    .at_breakpoint(name),
-                );
-                children.extend(base.children.iter().find(|n| n.id == id).cloned());
-            }
-        }
-    }
+    let by = By::Breakpoint(name.to_owned());
+    let children = read_layers(tree, &by, &base.children, &mut diags);
     let mut screen = base.clone();
     screen.width = width;
     screen.height = height;
@@ -313,9 +270,160 @@ pub fn screen_at(
             applied: applied.iter().map(|b| b.name.clone()).collect(),
             reordered,
             breakpoint: Some(bp),
+            state: None,
         },
         diags,
     ))
+}
+
+/// [`screen_at`] in one of the screen's states, whose overrides go on top of
+/// every breakpoint's. `None` and [`DEFAULT_STATE`] are the normal design. A
+/// state with no overrides has no look of its own to give, which is an error.
+pub fn screen_in_state(
+    project: &Project,
+    screen_id: &str,
+    breakpoint: Option<&str>,
+    state: Option<&str>,
+) -> Result<(ScreenAt, Vec<Diagnostic>), BreakpointError> {
+    let (mut at, mut diags) = screen_at(project, screen_id, breakpoint)?;
+    let Some(name) = state.filter(|s| *s != DEFAULT_STATE) else {
+        return Ok((at, diags));
+    };
+    let entry = at.screen.states.get(name);
+    let entry = entry.ok_or_else(|| BreakpointError::NoState {
+        screen: screen_id.to_owned(),
+        state: name.to_owned(),
+    })?;
+    if let Some(shown) = &entry.screen {
+        return Err(BreakpointError::OtherScreen {
+            state: name.to_owned(),
+            shown: shown.clone(),
+        });
+    }
+    if !entry.is_designed() {
+        return Err(BreakpointError::NotDesigned(name.to_owned()));
+    }
+    let by = By::State(name.to_owned());
+    let mut found = Vec::new();
+    let mut tree = layers_json(&at.screen.children);
+    apply_overrides(
+        &mut tree,
+        &by,
+        &[],
+        &entry.overrides,
+        &mut at.reordered,
+        &mut found,
+    );
+    at.screen.children = read_layers(tree, &by, &at.screen.children, &mut found);
+    at.state = Some(name.to_owned());
+    let file = &project.screens[screen_id].path;
+    diags.extend(found.into_iter().map(|d| d.in_file(file)));
+    Ok((at, diags))
+}
+
+fn layers_json(nodes: &[Node]) -> Json {
+    let layers = nodes.iter().map(serde_json::to_value);
+    Json::Array(layers.map(|n| n.expect("nodes serialize")).collect())
+}
+
+/// The layers with overrides applied. One they make invalid is reported, and
+/// stays as it is in `before`.
+fn read_layers(tree: Json, by: &By, before: &[Node], diags: &mut Vec<Diagnostic>) -> Vec<Node> {
+    let Json::Array(items) = tree else {
+        unreachable!("the tree is a list")
+    };
+    let mut children = Vec::with_capacity(items.len());
+    for item in items {
+        let id = json_id(&item);
+        match serde_json::from_value::<Node>(item) {
+            Ok(n) => children.push(n),
+            Err(e) => {
+                let message = format!("{by} makes a node invalid: {e}");
+                diags.push(by.mark(Diagnostic::error("bad-field", message).at_node(&id)));
+                children.extend(before.iter().find(|n| n.id == id).cloned());
+            }
+        }
+    }
+    children
+}
+
+/// Applies the overrides of one breakpoint or state to the layers in `tree`.
+/// `child_order` is the order of the top-level layers, if it sets one.
+fn apply_overrides(
+    tree: &mut Json,
+    by: &By,
+    child_order: &[String],
+    overrides: &NodeOverrides,
+    reordered: &mut Vec<Reordered>,
+    diags: &mut Vec<Diagnostic>,
+) {
+    let (order_code, field_code, node_code, place) = match by {
+        By::Breakpoint(_) => (
+            "breakpoint-order",
+            "breakpoint-field",
+            "breakpoint-node",
+            "at a breakpoint",
+        ),
+        By::State(_) => ("state-order", "state-field", "state-node", "in a state"),
+    };
+    let mut reorder = |list: &mut Vec<Json>, parent: Option<&str>, order: &[String]| {
+        let ids: Vec<String> = list.iter().map(json_id).collect();
+        if let Some(problem) = order_problem(&ids, order) {
+            let mut d = by.mark(Diagnostic::warning(order_code, problem));
+            d.node = parent.map(str::to_owned);
+            diags.push(d);
+        }
+        apply_order(list, order, json_id);
+        reordered.retain(|r| r.parent.as_deref() != parent);
+        reordered.push(Reordered {
+            parent: parent.map(str::to_owned),
+            by: by.clone(),
+        });
+    };
+    if !child_order.is_empty() {
+        let top = tree.as_array_mut().expect("the tree is a list");
+        reorder(top, None, child_order);
+    }
+    // Orders that can't be read are reported with the other fields.
+    for (node_id, fields) in overrides {
+        if let Some(order) = fields.get(CHILD_ORDER).and_then(id_list)
+            && let Some(node) = find_json(tree, node_id)
+        {
+            match node.get_mut("children").and_then(Json::as_array_mut) {
+                Some(list) => reorder(list, Some(node_id), &order),
+                None => reorder(&mut Vec::new(), Some(node_id), &order),
+            }
+        }
+    }
+    for (node_id, fields) in overrides {
+        let mut fields = fields.clone();
+        let mut error = |code: &str, message: String| {
+            diags.push(by.mark(Diagnostic::error(code, message).at_node(node_id)));
+        };
+        if let Some(order) = fields.remove(CHILD_ORDER)
+            && !order.is_null()
+            && id_list(&order).is_none()
+        {
+            let message = format!("`{CHILD_ORDER}` must be a list of layer ids");
+            error(order_code, message);
+        }
+        for fixed in FIXED_FIELDS {
+            if fields.remove(fixed).is_some() {
+                let hint = if fixed == "children" {
+                    format!("; use `{CHILD_ORDER}` to reorder them, or `visible` on a child")
+                } else {
+                    String::new()
+                };
+                error(field_code, format!("`{fixed}` cannot change {place}{hint}"));
+            }
+        }
+        if !patch(tree, node_id, &fields) {
+            error(
+                node_code,
+                format!("{by} overrides unknown node `{node_id}`"),
+            );
+        }
+    }
 }
 
 /// Puts `items` in the order a breakpoint lists. The list can be out of date,

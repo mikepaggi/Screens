@@ -221,8 +221,11 @@ fn canonical<T: DeserializeOwned + Serialize>(value: Value) -> Option<String> {
         .map(|doc| to_canonical_json(&doc))
 }
 
-/// Holds a layer's overrides, by breakpoint, among its own fields.
-const AT: &str = "@";
+/// Where a layer's overrides are held among its own fields, by the name of the
+/// breakpoint or state, for each part of a screen that has them.
+const AT: [(&str, &str); 2] = [("@", "breakpoints"), ("@states", "states")];
+/// Holds what a layer and the layers inside it do, by their id in `behavior`.
+const DOES: &str = "@behavior";
 
 struct Ctx<'a> {
     choices: &'a Choices,
@@ -339,7 +342,9 @@ impl Ctx<'_> {
             theirs: Did::Changed,
             fields: Vec::new(),
         };
-        self.breakpoints(&document, &mut b, &mut m, &mut t);
+        for (_, group) in AT {
+            self.wholes(group, &document, &mut b, &mut m, &mut t);
+        }
         let b = Tree::new(b, rooted)?;
         let m = Tree::new(m, rooted)?;
         let t = Tree::new(t, rooted)?;
@@ -417,28 +422,52 @@ impl Ctx<'_> {
         Some(doc)
     }
 
-    /// One side can drop a breakpoint while the other changes it. Its size and
-    /// every layer's overrides there go or stay together.
-    fn breakpoints(&mut self, document: &Clash, b: &mut Value, m: &mut Value, t: &mut Value) {
-        let Some(names) = b["breakpoints"].as_object() else {
-            return;
-        };
-        let names: Vec<String> = names.keys().cloned().collect();
+    /// One side can drop a breakpoint or a state while the other changes it. Its
+    /// other fields and every layer's overrides there go or stay together. So do
+    /// those of a state that each side now describes in a way of its own, such as
+    /// one with a design and one with `notNeeded`.
+    fn wholes(
+        &mut self,
+        group: &str,
+        document: &Clash,
+        b: &mut Value,
+        m: &mut Value,
+        t: &mut Value,
+    ) {
+        let mut names: Vec<String> = Vec::new();
+        for doc in [&*b, &*m, &*t] {
+            let here = doc.get(group).and_then(Value::as_object);
+            for name in here.into_iter().flat_map(Map::keys) {
+                if !names.contains(name) {
+                    names.push(name.clone());
+                }
+            }
+        }
         for name in names {
-            let at = |doc: &Value| doc.get("breakpoints")?.get(&name).cloned();
+            let at = |doc: &Value| doc.get(group)?.get(&name).cloned();
             let (base, mine, theirs) = (at(b), at(m), at(t));
-            if mine.is_some() == theirs.is_some() || mine == base || theirs == base {
-                if mine.is_none() || theirs.is_none() {
+            let way = |v: &Option<Value>| {
+                let has = |key| v.as_ref().is_some_and(|v| v.get(key).is_some());
+                (has("notNeeded"), has("screen"))
+            };
+            let apart = mine.is_some() && theirs.is_some() && way(&mine) != way(&theirs);
+            let added = base.is_none() && mine.is_some() != theirs.is_some();
+            if added
+                || !apart && mine.is_some() == theirs.is_some()
+                || mine == base
+                || theirs == base
+            {
+                if !added && (mine.is_none() || theirs.is_none()) {
                     // Only dropped: nothing in it counts as changed.
                     for doc in [&mut *b, &mut *m, &mut *t] {
-                        remove_breakpoint(doc, &name);
+                        remove_from(doc, group, &name);
                     }
                 }
                 continue;
             }
             let text = |v: &Option<Value>| v.as_ref().map(|_| "changed".to_owned());
             let field = ClashField {
-                field: format!("breakpoints.{name}"),
+                field: format!("{group}.{name}"),
                 breakpoint: None,
                 mine: text(&mine),
                 theirs: text(&theirs),
@@ -450,12 +479,12 @@ impl Ctx<'_> {
             };
             for doc in [&mut *b, &mut *m, &mut *t] {
                 match &kept {
-                    None => remove_breakpoint(doc, &name),
+                    None => remove_from(doc, group, &name),
                     Some(value) => {
-                        if doc.get("breakpoints").is_none() {
-                            doc["breakpoints"] = Value::Object(Map::new());
+                        if doc.get(group).is_none() {
+                            doc[group] = Value::Object(Map::new());
                         }
-                        doc["breakpoints"][&name] = value.clone();
+                        doc[group][&name] = value.clone();
                     }
                 }
             }
@@ -702,14 +731,15 @@ struct Plan {
 #[derive(Clone, PartialEq)]
 struct Layer {
     parent: Option<String>,
-    /// Its fields, without `children`, and its overrides under [`AT`].
+    /// Its fields, without `children`, its overrides under [`AT`], and what it
+    /// does under [`DOES`].
     fields: Fields,
 }
 
 /// A document with its layers taken apart, so a layer is found wherever it
 /// has been moved to.
 struct Tree {
-    /// Without the layers, their overrides, and the comments.
+    /// Without the layers, their overrides and behavior, and the comments.
     doc: Value,
     layers: HashMap<String, Layer>,
     /// Layer ids in document order.
@@ -737,8 +767,11 @@ impl Tree {
             comments,
         };
         tree.add(top, None)?;
-        if let Some(Value::Object(breakpoints)) = fields.get_mut("breakpoints") {
-            for (name, entry) in breakpoints {
+        for (key, group) in AT {
+            let Some(Value::Object(entries)) = fields.get_mut(group) else {
+                continue;
+            };
+            for (name, entry) in entries {
                 // Any left over are for layers that don't exist.
                 let overrides = entry.as_object_mut()?.shift_remove("overrides");
                 let Some(Value::Object(mut overrides)) = overrides else {
@@ -746,9 +779,18 @@ impl Tree {
                 };
                 for (id, layer) in &mut tree.layers {
                     if let Some(over) = overrides.shift_remove(id) {
-                        let at = layer.fields.entry(AT).or_insert_with(|| Map::new().into());
+                        let at = layer.fields.entry(key).or_insert_with(|| Map::new().into());
                         at[name] = over;
                     }
+                }
+            }
+        }
+        let does = fields.get_mut("behavior").and_then(|b| b.get_mut("layers"));
+        if let Some(Value::Object(does)) = does {
+            for (id, does) in std::mem::take(does) {
+                if let Some(layer) = tree.layers.get_mut(owner(&id)) {
+                    let all = layer.fields.entry(DOES);
+                    all.or_insert_with(|| Map::new().into())[id] = does;
                 }
             }
         }
@@ -813,8 +855,13 @@ impl Tree {
     }
 }
 
-/// Puts the layers back into the document, and their overrides into its
-/// breakpoints.
+/// The layer in the document that has `id`: the instance, for `row/label`.
+fn owner(id: &str) -> &str {
+    id.split_once('/').map_or(id, |(instance, _)| instance)
+}
+
+/// Puts the layers back into the document, their overrides into its breakpoints
+/// and states, and what they do into its behavior.
 fn rebuild(
     doc: &mut Value,
     layers: &mut HashMap<&str, Fields>,
@@ -825,21 +872,31 @@ fn rebuild(
         id: &str,
         layers: &mut HashMap<&str, Fields>,
         children: &HashMap<Option<&str>, Vec<String>>,
-        overrides: &mut Vec<(String, String, Value)>,
+        apart: &mut Vec<([String; 4], Value)>,
     ) -> Option<Value> {
         let mut fields = layers.remove(id)?;
-        if let Some(Value::Object(at)) = fields.shift_remove(AT) {
-            for (breakpoint, mut over) in at {
+        if let Some(Value::Object(all)) = fields.shift_remove(DOES) {
+            for (id, does) in all {
+                let path = ["behavior".into(), "layers".into(), id, String::new()];
+                apart.push((path, does));
+            }
+        }
+        for (key, group) in AT {
+            let Some(Value::Object(at)) = fields.shift_remove(key) else {
+                continue;
+            };
+            for (name, mut over) in at {
                 let here = children.get(&Some(id)).map_or(&[][..], Vec::as_slice);
                 keep_children(&mut over, here);
                 if over.as_object().is_some_and(|o| !o.is_empty()) {
-                    overrides.push((breakpoint, id.to_owned(), over));
+                    let path = [group.into(), name, "overrides".into(), id.to_owned()];
+                    apart.push((path, over));
                 }
             }
         }
         let mut inside = Vec::new();
         for child in children.get(&Some(id)).into_iter().flatten() {
-            inside.push(build(child, layers, children, overrides)?);
+            inside.push(build(child, layers, children, apart)?);
         }
         if !inside.is_empty() {
             fields.insert("children".into(), Value::Array(inside));
@@ -847,11 +904,12 @@ fn rebuild(
         Some(Value::Object(fields))
     }
 
-    let mut overrides = Vec::new();
+    let alive: HashSet<String> = layers.keys().map(|id| (*id).to_owned()).collect();
+    let mut apart = Vec::new();
     let top = children.get(&None).map_or(&[][..], Vec::as_slice);
     let mut nodes = Vec::new();
     for id in top {
-        nodes.push(build(id, layers, children, &mut overrides)?);
+        nodes.push(build(id, layers, children, &mut apart)?);
     }
     if rooted {
         doc["root"] = nodes.pop()?;
@@ -863,13 +921,22 @@ fn rebuild(
             keep_children(entry, top);
         }
     }
-    for (breakpoint, id, over) in overrides {
+    if let Some(Value::Object(states)) = doc.get_mut("states") {
+        // Focus can't go to a layer that one side deleted.
+        for state in states.values_mut().filter_map(Value::as_object_mut) {
+            let focus = state.get("focus").and_then(Value::as_str);
+            if focus.is_some_and(|id| !alive.contains(owner(id))) {
+                state.shift_remove("focus");
+            }
+        }
+    }
+    for (path, value) in apart {
         let mut at = &mut *doc;
-        for key in ["breakpoints", &breakpoint, "overrides"] {
+        for key in path.iter().filter(|key| !key.is_empty()) {
             let fields = at.as_object_mut()?;
             at = fields.entry(key).or_insert_with(|| Map::new().into());
         }
-        at[id] = over;
+        *at = value;
     }
     Some(())
 }
@@ -887,8 +954,8 @@ fn keep_children(fields: &mut Value, children: &[String]) {
     }
 }
 
-fn remove_breakpoint(doc: &mut Value, name: &str) {
-    if let Some(Value::Object(all)) = doc.get_mut("breakpoints") {
+fn remove_from(doc: &mut Value, group: &str, name: &str) {
+    if let Some(Value::Object(all)) = doc.get_mut(group) {
         all.shift_remove(name);
     }
 }
@@ -1104,9 +1171,12 @@ fn plain_clash(
 }
 
 fn clash_field(path: &[String], m: Option<&Value>, t: Option<&Value>) -> ClashField {
-    let (breakpoint, path) = match path {
-        [at, breakpoint, rest @ ..] if at == AT => (Some(breakpoint.clone()), rest),
-        _ => (None, path),
+    let [(at_breakpoint, _), (in_state, _)] = AT;
+    let (breakpoint, field) = match path {
+        [at, name, rest @ ..] if at == at_breakpoint => (Some(name.clone()), rest.join(".")),
+        [at, rest @ ..] if at == in_state => (None, format!("states.{}", rest.join("."))),
+        [at, rest @ ..] if at == DOES => (None, format!("behavior.{}", rest.join("."))),
+        _ => (None, path.join(".")),
     };
     let text = |v: &Value| match v {
         Value::String(s) => short(s),
@@ -1117,7 +1187,7 @@ fn clash_field(path: &[String], m: Option<&Value>, t: Option<&Value>) -> ClashFi
         },
     };
     ClashField {
-        field: path.join("."),
+        field,
         breakpoint,
         mine: m.map(text),
         theirs: t.map(text),

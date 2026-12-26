@@ -82,6 +82,17 @@
         "$ref": "#/$defs/ScreenBreakpoint"
       }
     },
+    "states": {
+      "description": "What the screen shows when it is not in its normal state, such as\n`loading`, `empty` or `error`, by name. The design above is the state\n`default`, a name no entry can have. One state is shown at a time, on\ntop of the breakpoints for the width.",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/ScreenState"
+      }
+    },
+    "behavior": {
+      "description": "What the screen's controls do, in words, for people and agents who\nbuild it. Screens never runs it.",
+      "$ref": "#/$defs/Behavior"
+    },
     "comments": {
       "description": "Review notes pinned to the screen or one of its layers, for people\nand agents to act on. They never change how the screen looks.",
       "type": "array",
@@ -794,6 +805,119 @@
             "type": "object",
             "additionalProperties": true
           }
+        }
+      },
+      "additionalProperties": false
+    },
+    "ScreenState": {
+      "description": "One state of a screen: designed (`overrides` or `screen`), only described\n(`when`), or not needed (`notNeeded`).",
+      "type": "object",
+      "properties": {
+        "when": {
+          "description": "What causes the state, in a sentence. Needed when the name is not one\nof the suggested ones.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "notNeeded": {
+          "description": "Instead of everything else: why this screen never has the state.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "screen": {
+          "description": "Instead of `overrides`: the id of the screen shown in this state, when\nit looks completely different.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "announce": {
+          "description": "What a screen reader announces when the state appears, without moving\nfocus. Can refer to strings, such as `{strings.no_rooms}`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "focus": {
+          "description": "The layer that gets focus when the state appears. It can be inside an\ninstance, such as `retry/label`. Left out, focus stays where it is.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "overrides": {
+          "description": "Node fields that change in this state, with the rules a breakpoint's\n`overrides` have. They win over every breakpoint.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "Behavior": {
+      "description": "What a screen does, in words.",
+      "type": "object",
+      "properties": {
+        "notes": {
+          "description": "About the whole screen, such as what scrolls and what sticks.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "layers": {
+          "description": "By layer id, which can be inside an instance, such as `garden/choose`.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/LayerBehavior"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "LayerBehavior": {
+      "description": "What one layer does. It has one result, with no conditions.",
+      "type": "object",
+      "properties": {
+        "action": {
+          "description": "What happens when the control is used.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "goesTo": {
+          "description": "The id of the screen that opens.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "shows": {
+          "description": "The state this screen changes to. `default` is its normal design.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "rules": {
+          "description": "What input is accepted, one rule in each entry.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "notes": {
+          "description": "Anything else, such as what animates.",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "additionalProperties": false

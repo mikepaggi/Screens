@@ -306,6 +306,9 @@ fn in_screen(screen: &Screen, path: &str) -> Vec<TokenUse> {
     for (name, at) in &screen.breakpoints {
         found.overrides(&at.overrides, name);
     }
+    for (name, state) in &screen.states {
+        found.overrides(&state.overrides, &format!("state={name}"));
+    }
     found.done()
 }
 

@@ -4,8 +4,8 @@
 
 use crate::breakpoints::{self, BreakpointError, FIXED_FIELDS, system_breakpoints};
 use crate::model::{
-    Area, CHILD_ORDER, Component, Direction, FILL, HUG, Layout, Modes, Node, NodeType, NumValue,
-    Padding, Screen, ScreenBreakpoint, Severity, token_ref,
+    Area, CHILD_ORDER, Component, Direction, FILL, HUG, Layout, Modes, Node, NodeOverrides,
+    NodeType, NumValue, Padding, Screen, ScreenBreakpoint, Severity, token_ref,
 };
 use crate::project::{Project, ProjectError};
 use crate::resolve::{Rect, ResolvedNode, ResolvedScreen, place_from};
@@ -300,6 +300,17 @@ pub fn create_component(
         });
     }
 
+    if let Some(state) = screen.states.iter().find_map(|(name, state)| {
+        let changed = inner.iter().any(|id| state.overrides.contains_key(id));
+        let order = state.overrides.get(node_id);
+        (changed || order.is_some_and(|f| f.contains_key(CHILD_ORDER))).then_some(name)
+    }) {
+        return Err(EditError::Invalid {
+            field: "node".into(),
+            reason: format!("layers inside it change in the `{state}` state; reset those first"),
+        });
+    }
+
     refuse_raw_values(project, screen_id, node_id, &inner)?;
 
     let mut root = serde_json::to_value(node).expect("nodes serialize");
@@ -382,6 +393,20 @@ pub fn create_component(
         let n = find(&mut screen.children, node_id)
             .ok_or_else(|| EditError::NoNode(node_id.to_owned()))?;
         *n = instance;
+        // What is said about the layers inside goes on being about them.
+        let moved = |id: &str| {
+            let inside = inner.iter().any(|i| i == editable_id(id));
+            inside.then(|| format!("{node_id}/{id}"))
+        };
+        for state in screen.states.values_mut() {
+            if let Some(id) = state.focus.as_deref().and_then(moved) {
+                state.focus = Some(id);
+            }
+        }
+        let layers = std::mem::take(&mut screen.behavior.layers).into_iter();
+        screen.behavior.layers = layers
+            .map(|(id, does)| (moved(&id).unwrap_or(id), does))
+            .collect();
         Ok(())
     })
 }
@@ -733,8 +758,8 @@ fn choose_slot(
     slot.map_err(|reason| invalid("slot", reason))
 }
 
-/// Removes a node and everything inside it, with what breakpoints change on
-/// them and their place in any order a breakpoint sets.
+/// Removes a node and everything inside it, with what breakpoints and states
+/// change on them, their place in any order those set, and their behavior.
 pub fn remove_node(project: &mut Project, screen_id: &str, node_id: &str) -> Result<(), EditError> {
     check_editable(node_id)?;
     let system = system_names(project);
@@ -745,8 +770,17 @@ pub fn remove_node(project: &mut Project, screen_id: &str, node_id: &str) -> Res
         let node = siblings_mut(screen, parent).remove(at);
         let mut gone = vec![node.id];
         collect_ids(&node.children, &mut gone);
+        for overrides in all_overrides(screen) {
+            overrides.retain(|id, _| !gone.contains(id));
+        }
+        // Focus and behavior can also be about a layer inside an instance.
+        let gone = |id: &str| gone.iter().any(|g| g == editable_id(id));
+        for state in screen.states.values_mut() {
+            state.focus.take_if(|id| gone(id));
+        }
+        screen.behavior.layers.retain(|id, _| !gone(id));
+        leave_state_orders(screen, parent, node_id);
         for entry in screen.breakpoints.values_mut() {
-            entry.overrides.retain(|id, _| !gone.contains(id));
             if let Some(mut order) = stored_order(entry, parent) {
                 order.retain(|id| id != node_id);
                 store_order(entry, parent, Some(order));
@@ -1119,7 +1153,7 @@ pub fn set_field_at(
         let entry = screen.breakpoints.entry(bp.to_owned()).or_default();
         let fields = entry.overrides.entry(node_id.to_owned()).or_default();
         set_path(fields, field, value)?;
-        prune(entry, node_id);
+        prune(&mut entry.overrides, node_id);
         // The node must still be valid with the override applied.
         let mut json = serde_json::to_value(&base).expect("nodes serialize");
         if let (Some(obj), Some(fields)) = (json.as_object_mut(), entry.overrides.get(node_id)) {
@@ -1212,7 +1246,7 @@ pub fn set_mode(
             Some(m) => modes.insert(collection, Json::String(m)),
             None => modes.remove(&collection),
         };
-        prune(entry, id);
+        prune(&mut entry.overrides, id);
         Ok(())
     })
 }
@@ -1247,7 +1281,7 @@ fn set_path(
 }
 
 /// Drops empty objects left behind by removed overrides.
-fn prune(entry: &mut ScreenBreakpoint, node_id: &str) {
+fn prune(overrides: &mut NodeOverrides, node_id: &str) {
     fn empty_out(obj: &mut serde_json::Map<String, Json>) {
         obj.retain(|_, v| {
             if let Json::Object(inner) = v {
@@ -1258,10 +1292,33 @@ fn prune(entry: &mut ScreenBreakpoint, node_id: &str) {
             }
         });
     }
-    if let Some(fields) = entry.overrides.get_mut(node_id) {
+    if let Some(fields) = overrides.get_mut(node_id) {
         empty_out(fields);
         if fields.is_empty() {
-            entry.overrides.remove(node_id);
+            overrides.remove(node_id);
+        }
+    }
+}
+
+/// What every breakpoint and state of a screen changes.
+fn all_overrides(screen: &mut Screen) -> impl Iterator<Item = &mut NodeOverrides> {
+    let wider = screen.breakpoints.values_mut().map(|b| &mut b.overrides);
+    wider.chain(screen.states.values_mut().map(|s| &mut s.overrides))
+}
+
+/// Takes a layer out of the orders that states give the layers of `parent`.
+fn leave_state_orders(screen: &mut Screen, parent: Option<&str>, node_id: &str) {
+    let Some(parent) = parent else { return };
+    for state in screen.states.values_mut() {
+        let fields = state.overrides.get_mut(parent);
+        let Some(order) = fields.and_then(|f| f.get_mut(CHILD_ORDER)?.as_array_mut()) else {
+            continue;
+        };
+        order.retain(|id| id != node_id);
+        if order.is_empty() {
+            let fields = state.overrides.get_mut(parent).expect("just found");
+            fields.remove(CHILD_ORDER);
+            prune(&mut state.overrides, parent);
         }
     }
 }
@@ -1466,7 +1523,7 @@ fn store_order(entry: &mut ScreenBreakpoint, parent: Option<&str>, order: Option
                 Some(order) => fields.insert(CHILD_ORDER.into(), Json::from(order)),
                 None => fields.remove(CHILD_ORDER),
             };
-            prune(entry, p);
+            prune(&mut entry.overrides, p);
         }
     }
 }
@@ -1961,9 +2018,10 @@ pub fn ungroup_node(
         for (i, c) in children.into_iter().enumerate() {
             siblings.insert(at + i, c);
         }
-        for entry in screen.breakpoints.values_mut() {
-            if entry.overrides.contains_key(node_id) {
-                store_order(entry, Some(node_id), None);
+        for overrides in all_overrides(screen) {
+            if let Some(fields) = overrides.get_mut(node_id) {
+                fields.remove(CHILD_ORDER);
+                prune(overrides, node_id);
             }
         }
         for (bp, outer) in orders {
@@ -2067,10 +2125,13 @@ pub fn move_into(
                 order.retain(|id| id != node_id);
                 store_order(entry, old, Some(order));
             }
-            if let Some(fields) = entry.overrides.get_mut(node_id) {
+        }
+        leave_state_orders(screen, old, node_id);
+        for overrides in all_overrides(screen) {
+            if let Some(fields) = overrides.get_mut(node_id) {
                 fields.remove("x");
                 fields.remove("y");
-                prune(entry, node_id);
+                prune(overrides, node_id);
             }
         }
         for bp in &system {

@@ -143,6 +143,10 @@ pub struct Rules {
     pub min_touch_target: f64,
     /// Smallest text size allowed without a warning, in points.
     pub min_font_size: f64,
+    /// States every production screen has to design, or say it does not need,
+    /// such as `["loading", "empty", "error"]`. Others get a warning.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub required_states: Vec<String>,
 }
 
 impl Default for Rules {
@@ -153,6 +157,7 @@ impl Default for Rules {
             a11y_severity: Severity::Error,
             min_touch_target: 44.0,
             min_font_size: 12.0,
+            required_states: Vec::new(),
         }
     }
 }
@@ -240,6 +245,16 @@ pub struct Screen {
     /// `min-width` media queries.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub breakpoints: BTreeMap<String, ScreenBreakpoint>,
+    /// What the screen shows when it is not in its normal state, such as
+    /// `loading`, `empty` or `error`, by name. The design above is the state
+    /// `default`, a name no entry can have. One state is shown at a time, on
+    /// top of the breakpoints for the width.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub states: BTreeMap<String, ScreenState>,
+    /// What the screen's controls do, in words, for people and agents who
+    /// build it. Screens never runs it.
+    #[serde(default, skip_serializing_if = "Behavior::is_empty")]
+    pub behavior: Behavior,
     /// Review notes pinned to the screen or one of its layers, for people
     /// and agents to act on. They never change how the screen looks.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -356,6 +371,82 @@ pub struct ScreenBreakpoint {
     /// have from this breakpoint up.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub overrides: NodeOverrides,
+}
+
+/// One state of a screen: designed (`overrides` or `screen`), only described
+/// (`when`), or not needed (`notNeeded`).
+#[derive(Serialize, Deserialize, JsonSchema, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ScreenState {
+    /// What causes the state, in a sentence. Needed when the name is not one
+    /// of the suggested ones.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub when: Option<String>,
+    /// Instead of everything else: why this screen never has the state.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub not_needed: Option<String>,
+    /// Instead of `overrides`: the id of the screen shown in this state, when
+    /// it looks completely different.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub screen: Option<String>,
+    /// What a screen reader announces when the state appears, without moving
+    /// focus. Can refer to strings, such as `{strings.no_rooms}`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub announce: Option<String>,
+    /// The layer that gets focus when the state appears. It can be inside an
+    /// instance, such as `retry/label`. Left out, focus stays where it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub focus: Option<String>,
+    /// Node fields that change in this state, with the rules a breakpoint's
+    /// `overrides` have. They win over every breakpoint.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub overrides: NodeOverrides,
+}
+
+impl ScreenState {
+    /// Whether it has a look, here or on another screen.
+    pub fn is_designed(&self) -> bool {
+        self.screen.is_some() || !self.overrides.is_empty()
+    }
+}
+
+/// What a screen does, in words.
+#[derive(Serialize, Deserialize, JsonSchema, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Behavior {
+    /// About the whole screen, such as what scrolls and what sticks.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<String>,
+    /// By layer id, which can be inside an instance, such as `garden/choose`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub layers: BTreeMap<String, LayerBehavior>,
+}
+
+impl Behavior {
+    pub fn is_empty(&self) -> bool {
+        *self == Behavior::default()
+    }
+}
+
+/// What one layer does. It has one result, with no conditions.
+#[derive(Serialize, Deserialize, JsonSchema, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct LayerBehavior {
+    /// What happens when the control is used.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub action: Option<String>,
+    /// The id of the screen that opens.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub goes_to: Option<String>,
+    /// The state this screen changes to. `default` is its normal design.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shows: Option<String>,
+    /// What input is accepted, one rule in each entry.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rules: Vec<String>,
+    /// Anything else, such as what animates.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notes: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema, Clone, Debug, Default, PartialEq)]

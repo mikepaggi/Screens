@@ -73,6 +73,7 @@ export names the family and does not embed the font.
 | `rules.a11ySeverity` | `"error"` \| `"warning"` | Severity of accessibility failures (default `"error"`) |
 | `rules.minTouchTarget` | number | Recommended target size in points (default 44, Apple HIG) |
 | `rules.minFontSize` | number | Smallest text size without a warning (default 12) |
+| `rules.requiredStates` | string[] | [States](#screen-states) every production screen has to design or say it does not need, such as `["loading", "empty", "error"]`. Others get the warning `state-missing` (default none) |
 
 ### Libraries
 
@@ -517,7 +518,9 @@ is not found. Set them on a screen or frame to have them checked.
 ```
 
 `code` links the screen to the route and file that implement it. `modes` sets
-the token modes it uses; see [Setting modes](#setting-modes).
+the token modes it uses; see [Setting modes](#setting-modes). `states` is what it
+shows while loading or when something fails, and `behavior` what its controls do;
+see [Screen states](#screen-states) and [Behavior](#behavior).
 
 ## Explorations: `explorations/<id>.json`
 
@@ -848,6 +851,89 @@ repeated. Moving one layer shows in git as one line removed and one added.
 - `childOrder` is not a node field: the base design and component variants
   reorder `children` instead.
 
+## Screen states
+
+A screen's own design is its normal state. `states` says what it shows in others,
+such as while its content loads, by name:
+
+```json
+"states": {
+  "empty": {
+    "when": "The search worked, and no room is free on the dates.",
+    "announce": "{strings.no_rooms}",
+    "overrides": { "rooms": { "visible": false }, "none": { "visible": true } }
+  },
+  "error": {
+    "focus": "problem-title",
+    "overrides": { "rooms": { "visible": false }, "problem": { "visible": true } }
+  },
+  "offline": { "when": "The device has no connection." },
+  "signed-out": { "notNeeded": "Signing in is only asked for when booking." }
+}
+```
+
+The suggested names are `loading`, `empty`, `error`, `partial` (some of the content
+is there), `offline`, `no-permission` (signed in, but may not see this) and
+`signed-out`. Any other name works too, and needs a `when`. `default` is the normal
+design, so no entry can have that name.
+
+| Field | Meaning |
+| --- | --- |
+| `when` | What causes the state, in a sentence. Needed unless the name is a suggested one with a design |
+| `overrides` | Node id to the fields that change, with the rules a [breakpoint's](#breakpoints) `overrides` have, `childOrder` included |
+| `screen` | Instead of `overrides`: the id of the screen shown in this state, when it looks completely different |
+| `notNeeded` | Instead of everything else: why this screen never has the state |
+| `announce` | What a screen reader announces when the state appears, without moving focus. Can refer to [strings](#strings-stringslanguagearb) |
+| `focus` | The layer that gets focus when the state appears, which can be inside an instance (`retry/label`). Left out, focus stays where it is |
+
+So a state is designed (`overrides` or `screen`), described (only `when`), not needed,
+or not mentioned.
+
+- **One state is shown at a time.** If two can happen together and look different, that
+  is a state of its own.
+- **The state goes on top:** the base design, then the breakpoints up to the width, then
+  the state. A layer the state hides stays hidden at every width. What the state doesn't
+  change still follows the breakpoints.
+- **Layers only a state shows** are in the screen's `children` with `visible: false`.
+- **Modes and languages** are separate. A state is shown in any of them, and can't set a
+  mode for the screen.
+- **Every designed state is checked** at the base design and at every breakpoint, as the
+  normal design is. Problems found only in a state carry its name (`"state": "error"`,
+  `(state: error)` in text output).
+- **Editing tools keep states in step.** Deleting a node also removes its overrides, its id
+  from every `childOrder`, its [behavior](#behavior), and `focus` on it.
+
+`when` and `notNeeded` are notes for the team, so they can't refer to strings.
+
+## Behavior
+
+`behavior` says what a screen's controls do, in words, for the people and agents who
+build it. Screens never runs it.
+
+```json
+"behavior": {
+  "notes": ["The whole page scrolls. Nothing sticks."],
+  "layers": {
+    "garden/choose": { "action": "Starts a booking for this room.", "goesTo": "booking" },
+    "retry": { "action": "Fetches the rooms again.", "shows": "loading" }
+  }
+}
+```
+
+`notes` are about the whole screen. `layers` is keyed by node id, which can be inside an
+instance (`garden/choose`):
+
+| Field | Meaning |
+| --- | --- |
+| `action` | What happens when the control is used |
+| `goesTo` | The id of the screen that opens |
+| `shows` | The [state](#screen-states) this screen changes to, or `default` for its normal design |
+| `rules` | What input is accepted, one rule in each entry |
+| `notes` | Anything else, such as what animates |
+
+A control has one result. There are no conditions, variables or timers: what needs them
+belongs in the team's own spec, linked from a note.
+
 ## Comments
 
 A screen's `comments` are review notes for people and agents. They never
@@ -882,7 +968,7 @@ settings…) in the repo. Templates are not screens: they are not validated or
 shown. Every project also has a built-in `blank` template, one auto layout
 column the size of the screen; a `templates/blank.json` replaces it.
 
-A new screen takes the template's layers, fill and breakpoints, with the new
+A new screen takes the template's layers, fill, breakpoints, states and behavior, with the new
 id, name and size. Top-level layers sized to the template's full width or
 height are resized to the new screen's, and breakpoint frame sizes reset to
 the design system's defaults. `code` and `description` are not copied.
@@ -1119,7 +1205,8 @@ the same checks as any other layer.
 | `a11y-target-size` | Error under 24×24pt; warning under `minTouchTarget` | WCAG 2.5.8, Apple HIG |
 | `a11y-font-size` | Text smaller than `minFontSize` | Readability |
 | `a11y-no-heading`, `a11y-heading-order`, `a11y-heading-level` | Heading structure | WCAG 1.3.1, 2.4.6 |
-| `a11y-reading-order` | Warning: layers reordered at a breakpoint are read in another order than shown, because of an `order` set for a narrower layout | WCAG 1.3.2, 2.4.3 |
+| `a11y-reading-order` | Warning: layers reordered at a breakpoint or in a state are read in another order than shown, because of an `order` set for a narrower layout or the normal design | WCAG 1.3.2, 2.4.3 |
+| `a11y-state-silent` | Warning: a designed [state](#screen-states) has neither `announce` nor `focus`, so someone using a screen reader may not learn that the screen changed | WCAG 4.1.3 |
 
 ### Reading order at breakpoints
 
@@ -1147,6 +1234,15 @@ that is not a dimension), `breakpoint-order` (a `childOrder` that is not a list
 of ids; a warning when it lists an id that is not a child, or lists one twice), and the warnings `breakpoint-width` (frame
 narrower than where the breakpoint starts) and `breakpoint-base` (base design as
 wide as a breakpoint it uses).
+State codes: `state-name` (a state called `default`), `state-when` (no `when` where one
+is needed), `state-fields` (`notNeeded` with other fields or no reason, or both
+`overrides` and `screen`), `state-screen` (`screen` names no other screen),
+`state-node`, `state-field` and `state-order` (as for breakpoints), `state-focus` (`focus`
+on a layer that does not exist; a warning when the state hides it), and the warning
+`state-missing` (a state in `rules.requiredStates` with no design and no `notNeeded`).
+Behavior codes: `behavior-node` (a layer that does not exist), `behavior-screen`
+(`goesTo` an unknown screen) and `behavior-state` (`shows` a state the screen does not
+have, or says it does not need).
 Mode codes: `resolver` (the resolver file cannot be read as written;
 a warning when it has a modifier that is not in `resolutionOrder`),
 `unknown-collection`, `unknown-mode`, `mode-type`, `mode-breakpoint`, and the
@@ -1223,8 +1319,6 @@ warnings `section-screen` and `section-note` (see
 - Min/max sizes and anchoring to the parent's edges.
 - An editor for collections, and for token scopes.
 - Shadows, gradients, borders and blur as DTCG composite tokens.
-- Screen states (loading, empty, error) and notes on behavior, as proposed in
-  [the decision](../docs/decisions/screen-states.md).
 - Component states (hover, pressed, disabled, focus) with a required visible
-  focus indicator.
+  focus indicator, as in [the decision](../docs/decisions/screen-states.md#component-states).
 - Reduced-motion and Dynamic Type previews.
