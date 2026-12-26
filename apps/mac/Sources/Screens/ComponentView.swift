@@ -240,10 +240,12 @@ struct ComponentView: View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(previewTitle).font(.ui(.headline))
-                    if !previewCaption.isEmpty { Text(previewCaption).font(.ui(.caption1)).foregroundStyle(.secondary) }
+                    Text(previewTitle).font(.ui(.headline)).lineLimit(1)
+                    if !previewCaption.isEmpty {
+                        Text(previewCaption).font(.ui(.caption1)).foregroundStyle(.secondary)
+                            .lineLimit(3).fixedSize(horizontal: false, vertical: true)
+                    }
                 }
-                .lineLimit(1)
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
