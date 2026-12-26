@@ -15,11 +15,13 @@ use crate::strings::is_string_ref;
 use crate::tokens::ROOT;
 use serde_json::Value as Json;
 
+mod component_states;
 mod promote;
 mod sections;
 mod states;
 mod strings;
 mod vector;
+pub use component_states::{remove_component_state, set_component_state};
 pub use promote::{explored_changed, next_exploration, promote};
 pub use sections::{
     NoteChange, SectionChange, new_section, place_screen, remove_section, reorder_section,

@@ -67,7 +67,7 @@ fn tool(
         "name": name,
         "description": description,
         "inputSchema": { "type": "object", "properties": properties, "required": required, "additionalProperties": false },
-        "annotations": { "readOnlyHint": read_only, "destructiveHint": !read_only && matches!(name, "screens_remove_node" | "screens_remove_breakpoint" | "screens_remove_state" | "screens_promote" | "screens_remove_section" | "screens_detach_library"), "idempotentHint": read_only },
+        "annotations": { "readOnlyHint": read_only, "destructiveHint": !read_only && matches!(name, "screens_remove_node" | "screens_remove_breakpoint" | "screens_remove_state" | "screens_remove_component_state" | "screens_promote" | "screens_remove_section" | "screens_detach_library"), "idempotentHint": read_only },
     })
 }
 
@@ -366,7 +366,7 @@ pub fn tools() -> Vec<Json> {
         ),
         tool(
             "screens_create_component",
-            "Turn a layer into a new component (components/<id>.json) and put an instance of it in its place. Position and size stay on the instance; each text inside becomes a string prop defaulting to its current text.",
+            "Turn a layer into a new component (components/<id>.json) and put an instance of it in its place. Position and size stay on the instance; each text inside becomes a string prop defaulting to its current text. Include layers that only some states show, such as an error message, with `visible: false`: layers can't be added later. Then give it its looks, such as hover and disabled, with screens_set_component_state.",
             json!({
                 "screen": screen,
                 "node": { "type": "string", "description": "The layer to turn into a component" },
@@ -375,6 +375,28 @@ pub fn tools() -> Vec<Json> {
                 "force": force
             }),
             &["screen", "node", "id", "name"],
+            false,
+        ),
+        tool(
+            "screens_set_component_state",
+            "Design how a component looks in a state, everywhere it is used: `hover`, `pressed`, `selected`, `invalid`, `disabled`, `focus`, or another with a `when`. The state is added if needed. Give only what differs from the normal look. States on at once apply in that order, later ones winning; for a look of their own, name them together in that order, such as `invalid+focus`. Every control needs a visible `focus`, such as an `outline`. To show states on a screen, set `states` on an instance with screens_set, such as `[\"invalid\"]`; do that and render it to check the look.",
+            json!({
+                "component": { "type": "string" },
+                "name": { "type": "string", "description": "The state, such as `disabled` or `invalid+focus`" },
+                "overrides": { "type": "object", "additionalProperties": { "type": ["object", "null"] }, "description": "The fields that change, by layer id from screens_get_component, nested as in the document: {\"box\": {\"stroke\": \"{color.border.invalid}\", \"outline\": {\"color\": \"{color.border.focus}\", \"width\": 2, \"offset\": 2}}, \"error\": {\"visible\": true}}. A field that is null is removed in this state. A layer given here replaces all this state changed on it, null puts it back to normal, and layers left out stay" },
+                "variants": { "type": "object", "description": "What a variant needs instead, on top of `overrides`, by enum prop, value and layer id: {\"variant\": {\"secondary\": {\"box\": {…}}}}" },
+                "announce": { "type": ["string", "null"], "description": "What a screen reader announces when the state appears, such as `{props.error}`. null removes it" },
+                "when": { "type": ["string", "null"], "description": "What causes it, in a sentence. Needed for a name that is not listed above" },
+                "force": force
+            }),
+            &["component", "name"],
+            false,
+        ),
+        tool(
+            "screens_remove_component_state",
+            "Remove a state's look from a component.",
+            json!({ "component": { "type": "string" }, "name": { "type": "string" }, "force": force }),
+            &["component", "name"],
             false,
         ),
         tool(
@@ -938,6 +960,8 @@ impl Server {
             "screens_remove_breakpoint" => "remove_breakpoint",
             "screens_set_state" => "set_state",
             "screens_remove_state" => "remove_state",
+            "screens_set_component_state" => "set_component_state",
+            "screens_remove_component_state" => "remove_component_state",
             "screens_set_behavior" => "set_behavior",
             "screens_suggest_platform" => "plan_platform",
             "screens_add_platform" => "add_platform",

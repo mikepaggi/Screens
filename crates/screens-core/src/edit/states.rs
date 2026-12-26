@@ -14,7 +14,7 @@ const STATE_FIELDS: [&str; 5] = ["when", "notNeeded", "screen", "announce", "foc
 const LAYER_FIELDS: [&str; 5] = ["action", "goesTo", "shows", "rules", "notes"];
 
 /// `old` with the fields in `change`, where null removes one.
-fn changed<T: serde::Serialize + DeserializeOwned>(
+pub(super) fn changed<T: serde::Serialize + DeserializeOwned>(
     old: &T,
     change: &Map<String, Json>,
     allowed: &[&str],

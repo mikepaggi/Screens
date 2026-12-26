@@ -321,6 +321,17 @@ whose text had 4.4996:1 contrast.
 
 ![Two buttons and a text field in each state, and in two and three states at once. Focus is a line around the button that stays visible in every combination.](../images/component-states.png)
 
+## Tried with agents
+
+Claude Sonnet 5.6 and Claude Haiku 5.5 each designed states for two screens, and a text field
+with six looks, once per task. They got no help with the format.
+
+- **Screens:** all four designs passed `validate` with no errors or warnings.
+- **The text field, with only the MCP tools:** neither could give it any look, as no tool
+  changed a component. With `screens_set_component_state`, both designed all six.
+- **Still hard for them:** the name a screen reader says for a component can't be changed
+  after it is made, so it has to be tied to a prop first.
+
 ## Not checked
 
 - Components with several parts, such as a menu, read from code.
