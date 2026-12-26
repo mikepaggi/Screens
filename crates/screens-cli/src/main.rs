@@ -646,8 +646,17 @@ enum McpCommand {
 
 #[derive(Subcommand)]
 enum TokensCommand {
-    /// Import a DTCG .tokens.json file (Figma, Tokens Studio, Style Dictionary) or CSS custom properties.
-    Import { file: PathBuf },
+    /// Import DTCG or older Style Dictionary JSON (Figma, Tokens Studio, Style
+    /// Dictionary), or CSS custom properties.
+    Import {
+        /// One file, or all the JSON files of a design system together.
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
+        /// Save them as `tokens/NAME.tokens.json`. Several files need it; one
+        /// keeps its own name.
+        #[arg(long)]
+        name: Option<String>,
+    },
     /// List every token with its type and resolved value.
     List {
         /// Token mode to resolve them in, such as `color-mode=dark`; repeat for more
@@ -1855,7 +1864,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         Command::Tokens {
-            command: TokensCommand::Import { file },
+            command: TokensCommand::Import { files, name },
         } => {
             if !cli.project.join(MANIFEST_FILE).is_file() {
                 bail!(
@@ -1863,7 +1872,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                     cli.project.display()
                 );
             }
-            let r = import::import_tokens(file, &cli.project)?;
+            let r = import::import_tokens(files, name.as_deref(), &cli.project)?;
             if cli.json {
                 print_json(
                     &serde_json::json!({ "written": r.written, "tokens": r.tokens, "skipped": r.skipped, "listedIn": r.listed_in, "dark": r.dark.as_ref().map(|d| serde_json::json!({

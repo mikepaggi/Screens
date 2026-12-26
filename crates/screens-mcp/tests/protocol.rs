@@ -806,6 +806,42 @@ fn tokens_are_imported_from_a_file_or_a_document() {
 }
 
 #[test]
+fn a_design_system_in_several_older_files_is_imported_together() {
+    let (tmp, dir) = starter();
+    let mut s = Server::open(&dir).unwrap();
+    let write = |name: &str, doc: Json| {
+        std::fs::write(tmp.path().join(name), doc.to_string()).unwrap();
+        format!("../{name}")
+    };
+    let semantic = write(
+        "a-semantic.json",
+        json!({ "acme": { "text": { "value": "{acme.gray}" } } }),
+    );
+    let colors = write(
+        "colors.json",
+        json!({ "acme": { "gray": { "value": "#111111" } } }),
+    );
+    // On its own it refers to nothing.
+    let r = call(&mut s, "screens_import_tokens", json!({ "file": semantic }));
+    assert_eq!(r["isError"], true, "{r}");
+    let both = json!({ "files": [semantic, colors] });
+    let r = call(&mut s, "screens_import_tokens", both.clone());
+    assert!(
+        r["isError"] == true && r.to_string().contains("name"),
+        "{r}"
+    );
+    let mut named = both;
+    named["name"] = json!("acme");
+    let r = call(&mut s, "screens_import_tokens", named);
+    let got = &r["structuredContent"];
+    assert_eq!(
+        (&got["file"], &got["tokens"]),
+        (&json!("tokens/acme.tokens.json"), &json!(2)),
+        "{r}"
+    );
+}
+
+#[test]
 fn an_import_that_adds_errors_is_put_back() {
     let (_tmp, dir) = starter();
     let mut s = Server::open(&dir).unwrap();

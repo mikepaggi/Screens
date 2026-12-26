@@ -63,7 +63,7 @@ Outside the crates:
 | `modes` | Token collections and modes, read from a DTCG resolver file: merges the token layers of one combination of modes, and checks them. |
 | `design_system` | What the design system is made of (its name and token files), and one token's value in each mode, the layers that use it and the tokens that refer to it. |
 | `strings` | Strings layers refer to, read from one ARB file per language: references, placeholders, the `en-XA` and `ar-XB` test languages, which languages are right to left, checks between languages, canonical form. |
-| `import` | Imports DTCG files (Figma variables, Tokens Studio, Style Dictionary) and CSS custom properties, with their dark values as a mode (`import/css.rs` reads the CSS). |
+| `import` | Imports DTCG files (Figma variables, Tokens Studio, Style Dictionary) and CSS custom properties, with their dark values as a mode (`import/css.rs`), and Style Dictionary's older JSON (`import/older.rs`). |
 | `breakpoints` | Reads breakpoints from the design system's tokens and cascades a screen's per-breakpoint overrides and layer order onto its base design. |
 | `resolve` | Turns a screen into absolute geometry: runs auto layout, resolves tokens and props, expands component instances. Takes a `TextMeasurer` so text is measured with real fonts. |
 | `slots` | Component slots: puts an instance's layers in its component's frames, which slot a layer placed in an instance goes in, and their checks. |

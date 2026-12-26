@@ -2010,43 +2010,42 @@ impl Session {
                 reply["reference"] = json!(format!("{{{token}}}"));
                 Ok(reply)
             }
-            // Imports a token `file`, or a DTCG `document` under a `name`, as
-            // one undo step. It replaces the file of an earlier import.
+            // Imports a token `file`, the JSON `files` of one design system, or
+            // a DTCG `document`, as one undo step. The last two need a `name`.
+            // It replaces the file of an earlier import.
             "import_tokens" => {
                 let given = |key: &str| req.get(key).filter(|v| !v.is_null());
-                let (name, text) = match (given("file"), given("document")) {
-                    (Some(_), None) if given("name").is_some() => {
-                        return Err("`name` is only for a `document`; a file keeps its own".into());
+                // A full path stays as it is.
+                let at = |file: &Json| {
+                    let file = file.as_str().ok_or("each file must be a path");
+                    file.map(|f| self.project.root.join(f))
+                };
+                let name = given("name").map(|_| s("name")).transpose()?;
+                let sources = match (given("file"), given("files"), given("document")) {
+                    (Some(file), None, None) => import::read_sources(&[at(file)?]),
+                    (None, Some(files), None) => {
+                        let files = files.as_array().ok_or("`files` must be a list")?;
+                        let files: Result<Vec<PathBuf>, _> = files.iter().map(at).collect();
+                        import::read_sources(&files?)
                     }
-                    (Some(_), None) => {
-                        // A full path stays as it is.
-                        let file = self.project.root.join(s("file")?);
-                        let text = std::fs::read_to_string(&file)
-                            .map_err(|e| format!("{}: {e}", file.display()))?;
-                        let name = file.file_name().and_then(|n| n.to_str());
-                        (name.ok_or("`file` must be a file")?.to_owned(), text)
-                    }
-                    (None, Some(document)) => {
-                        let name = s("name")?.trim_end_matches(".json");
-                        let name = name.trim_end_matches(".tokens");
-                        let plain = |c: char| c.is_ascii_alphanumeric() || "-_".contains(c);
-                        if name.is_empty() || !name.chars().all(plain) {
-                            return Err("`name` can have letters, digits, `-` and `_`".into());
-                        }
+                    (None, None, Some(document)) => {
+                        let name = name.ok_or("a `document` needs a `name`")?;
                         if !document.is_object() {
                             return Err("`document` must be a DTCG object".into());
                         }
-                        (format!("{name}.tokens.json"), document.to_string())
+                        Ok(vec![(format!("{name}.tokens.json"), document.to_string())])
                     }
-                    _ => return Err("pass either `file` or `document`".into()),
+                    _ => return Err("pass one of `file`, `files` and `document`".into()),
                 };
+                let sources = sources.map_err(|e| e.to_string())?;
+                let name = import::saved_name(&sources, name).map_err(|e| e.to_string())?;
                 let root = self.project.root.clone();
                 let written = import::imported_file(&name, &root);
                 let replaced = written.exists();
                 let paths = import::imported_files(&self.project, &name);
                 let mut report = None;
                 let added = self.guarded_paths(Reach::Project, paths, force, |p| {
-                    let done = import::import_text(&name, &text, &root);
+                    let done = import::import_sources(&name, &sources, &root);
                     report = Some(done.map_err(|e| e.to_string())?);
                     *p = Project::open(&root).map_err(|e| e.to_string())?;
                     Ok(())

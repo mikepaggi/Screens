@@ -670,15 +670,23 @@ JSON: an array of `{"path", "type", "value", "description", "scopes"?, "modes"?}
 `scopes` is what the token file gives, when it gives any. `modes` lists, by
 collection, the modes that change the token.
 
-### `tokens import <file>`
+### `tokens import <file>... [--name <name>]`
 
 Imports a design system's tokens into `tokens/<name>.tokens.json`:
 
 - DTCG `.tokens.json` files, as exported from Figma variables, Tokens Studio
-  or Style Dictionary, are copied in canonical form. The last two can also
-  export an older format, with `value` instead of `$value`, which is refused.
+  or Style Dictionary, are copied in canonical form.
   Tokens with a value that can't be read, or that has one for each mode, are
   listed as skipped. Types Screens doesn't use, such as shadows, are kept.
+- JSON in Style Dictionary's older format, with `value` and `type` where DTCG has
+  `$value` and `$type`, is converted to DTCG. Tokens Studio can write it too.
+  - Sizes without a unit, and those in `pt`, `dp` or `sp`, are px. Line heights up
+    to 4 without a unit are multiples of the font size. An opacity over 1 is a
+    percentage.
+  - A token with no type gets one only when its value makes it certain: a color such
+    as `#fff` or `rgb(…)`, or a size in px or rem.
+  - Skipped, with the reason: values that calculate (`{space.1} * 2`), types DTCG
+    doesn't have, and colors changed by an `opacity`.
 - `.css` files with custom properties are
   converted to DTCG: `--color-brand-primary: #0055ff;` becomes the token
   `color.brand.primary`. Minified files work too. `var(--name)` becomes an alias
@@ -698,6 +706,11 @@ Imports a design system's tokens into `tokens/<name>.tokens.json`:
 - Scopes the source already states become [Screens scopes](../spec/format-v0.md#scopes):
   Figma variable scopes, and Tailwind `@theme` namespaces such as
   `--radius-*` and `--spacing-*`.
+
+Several JSON files are saved together, as `tokens/<name>.tokens.json`, so that
+they can refer to each other: `tokens import tokens/**/*.json --name acme`. Of two
+values for a token the first file's is used, so leave out files for another theme.
+CSS files are imported one at a time.
 
 A file with the same name in `tokens/` is replaced. For a design system that has
 neither format, see [Bringing in a design system's tokens](importing-tokens.md).
