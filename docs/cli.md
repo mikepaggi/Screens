@@ -534,6 +534,53 @@ JSON: `{"running", "screen": {"id", "name", "file"}, "breakpoint", "state",
 "parent", "node"}], "windows", "missing"?, "otherWindows"?}`, or
 `{"running": false, "message"}`.
 
+### `look show <component> <state> [--variant <prop>=<value>]`
+
+Shows how a component looks in one of its [states](../spec/format-v0.md#component-states):
+what causes it, what is announced, and each layer with the fields the state changes.
+`invalid+focus` is the look for both at once. With `--variant`, shows what the state
+changes for that variant alone.
+
+```sh
+screens look show button focus
+# button in the state focus
+# button (frame)
+#   outline.color: {color.border.focus}
+#   outline.width: {border.width.focus}
+#   outline.offset: {border.width.focus}
+#   label (text)
+```
+
+JSON: `{"name", "exists", "when", "announce", "layers": [{"id", "name"?, "kind", "depth", "shown", "changed"}]}`.
+`shown` has every field of the layer in that state, and `changed` names those the state sets.
+
+### `look set <component> <state> <node> <field> <value> [--variant <prop>=<value>] [--force]`
+
+Sets one field of a layer in a state, everywhere the component is used, and adds the
+state if the component doesn't have it. The value is read as for `set`, except
+that `null` takes the field away in that state. `--reset`, in place of a value,
+drops the change, so the field is as it is without the state. Refused like `set` when it
+would add errors anywhere in the project.
+
+```sh
+screens look set button hover button fill '{color.accent.pressed}'
+screens look set button hover button fill '{color.surface.subtle}' --variant variant=secondary
+screens look set button hover button fill --reset
+```
+
+To show a state on a screen, set `states` on an instance:
+`screens set home sign-in states '["disabled"]'`.
+
+### `look describe <component> <state> [--when <text>] [--announce <text>] [--force]`
+
+Says what causes a state and what a screen reader announces as it appears. Empty text
+removes either. A state that isn't a suggested one needs a `--when`, so describe it
+before changing how it looks.
+
+### `look remove <component> <state> [--force]`
+
+Removes a state and everything it changes.
+
 ### `set <screen> <node> <field> <value> [-b <breakpoint> | --state <state>] [--force]`
 
 Sets one field of a layer, in the base design, from a breakpoint up, or in one
@@ -728,6 +775,21 @@ first; a field that takes no scoped tokens is an error. A value that was
 JSON: an array of `{"path", "type", "value", "description", "scopes"?, "inferred"?, "modes"?}`.
 `scopes` is what the token file gives, when it gives any. `modes` lists, by
 collection, the modes that change the token.
+
+### `tokens set-mode <token> <collection>=<mode> <value> [--force]`
+
+Gives a token a value of its own in one mode, such as a lighter red in dark mode, in that
+mode's token file. The value is a CSS color, a number of points, another token, or JSON;
+`null` goes back to the ordinary value. The mode has to have a token file already.
+Refused like `set` when it would add errors, and for the tokens of an attached library.
+
+```sh
+screens tokens set-mode color.border.invalid color-mode=dark '#ff9a9a'
+screens tokens set-mode radius.md density=compact 6
+screens tokens set-mode radius.md density=compact null
+```
+
+JSON: `{"ok", "errors", "warnings", "diagnostics"}`.
 
 ### `tokens import <file>... [--dark <file>]... [--name <name>] [--check | --overwrite]`
 

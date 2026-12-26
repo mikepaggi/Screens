@@ -2020,3 +2020,127 @@ fn states_are_shown_edited_and_exported() {
     let (ok, _, err) = run(&["render", "home", "--state", "error"]);
     assert!(!ok && err.contains("has no state `error`"), "{err}");
 }
+
+#[test]
+fn looks_of_components_and_values_in_a_mode_are_set() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("demo.screens");
+    let p = project.to_str().unwrap();
+    let run = |line: &str| {
+        let args = line.split(' ').map(|a| a.replace('_', " "));
+        let out = screens().args(["-C", p]).args(args).output().unwrap();
+        let text = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
+        (out.status.code(), text(&out.stdout), text(&out.stderr))
+    };
+    let file = |path: &str| -> serde_json::Value {
+        serde_json::from_str(&std::fs::read_to_string(project.join(path)).unwrap()).unwrap()
+    };
+    let hover = || file("components/button.json")["states"]["hover"].clone();
+    assert!(screens().args(["init", p]).status().unwrap().success());
+
+    let (code, out, _) = run("look show button focus");
+    assert_eq!(code, Some(0));
+    assert!(out.starts_with("button in the state focus\n"), "{out}");
+    assert!(
+        out.contains("  outline.color: {color.border.focus}\n"),
+        "{out}"
+    );
+    assert!(out.contains("  label (text)\n"), "{out}");
+    let (_, out, _) = run("look show button selected");
+    assert!(
+        out.starts_with("button has no look for selected yet"),
+        "{out}"
+    );
+
+    // One field, for every variant or for one, and back again.
+    let before = hover();
+    let (code, out, err) = run("look set button hover button opacity 0.95");
+    assert_eq!(
+        (code, out.as_str()),
+        (Some(0), "0 error(s), 0 warning(s)\n"),
+        "{err}"
+    );
+    assert_eq!(hover()["overrides"]["button"]["opacity"], 0.95);
+    let one = "--variant variant=secondary";
+    assert_eq!(
+        run(&format!("look set button hover button opacity 0.98 {one}")).0,
+        Some(0)
+    );
+    let (_, out, _) = run(&format!("look show button hover {one} --json"));
+    let shown: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(shown["layers"][0]["shown"]["opacity"], 0.98);
+    run(&format!(
+        "look set button hover button opacity --reset {one}"
+    ));
+    run("look set button hover button opacity --reset");
+    assert_eq!(hover(), before);
+
+    // What can't be read is refused, and nothing is written.
+    let (code, _, err) = run("look set button hover label style.color {color.accent.default}");
+    assert_eq!(code, Some(2));
+    assert!(err.contains("a11y-contrast"), "{err}");
+    assert_eq!(hover(), before);
+    for wrong in [
+        "look set button hover button opacity",
+        "look set button hover button opacity 1 --reset",
+        "look set button hover button opacity 1 --variant secondary",
+        "look describe button dragging",
+        "tokens set-mode radius.md compact 6",
+    ] {
+        assert_eq!(run(wrong).0, Some(2), "{wrong}");
+    }
+
+    // A state of its own needs to say when it happens.
+    assert_eq!(
+        run("look set button dragging button opacity 0.95").0,
+        Some(2)
+    );
+    assert_eq!(
+        run("look describe button dragging --when It_is_moved").0,
+        Some(0)
+    );
+    assert_eq!(
+        run("look describe button dragging --announce Moving").0,
+        Some(0)
+    );
+    let (_, out, _) = run("look show button dragging");
+    assert!(
+        out.contains("When: It is moved\nAnnounces: Moving\n"),
+        "{out}"
+    );
+    let args = [
+        "-C",
+        p,
+        "look",
+        "describe",
+        "button",
+        "dragging",
+        "--announce",
+        "",
+    ];
+    assert!(screens().args(args).status().unwrap().success());
+    let dragging = file("components/button.json")["states"]["dragging"].clone();
+    assert_eq!(dragging, serde_json::json!({ "when": "It is moved" }));
+    assert_eq!(run("look remove button dragging").0, Some(0));
+    assert!(
+        file("components/button.json")["states"]
+            .get("dragging")
+            .is_none()
+    );
+
+    // A value in one mode, in that mode's file.
+    let compact = "tokens/density/compact.tokens.json";
+    let before = file(compact);
+    let (code, out, err) = run("tokens set-mode radius.md density=compact 6");
+    assert_eq!(code, Some(0), "{err}");
+    assert!(out.starts_with(&format!("Changed {compact}.\n")), "{out}");
+    assert_eq!(file(compact)["radius"]["md"]["$value"]["value"], 6);
+    assert_eq!(
+        run("tokens set-mode radius.md density=compact null").0,
+        Some(0)
+    );
+    assert_eq!(file(compact), before);
+    let (code, _, err) = run("tokens set-mode color.accent.default color-mode=dark #101010");
+    assert_eq!(code, Some(2));
+    assert!(err.contains("a11y-contrast"), "{err}");
+}
