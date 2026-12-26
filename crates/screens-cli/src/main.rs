@@ -650,7 +650,7 @@ enum TokensCommand {
     /// Import DTCG or older Style Dictionary JSON (Figma, Tokens Studio, Style
     /// Dictionary), or CSS custom properties.
     Import {
-        /// One file, or all the JSON files of a design system together.
+        /// One file, or all the JSON or all the CSS files of a design system together.
         #[arg(required = true)]
         files: Vec<PathBuf>,
         /// Save them as `tokens/NAME.tokens.json`. Several files need it; one

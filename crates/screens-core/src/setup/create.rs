@@ -169,7 +169,18 @@ fn write(setup: &Setup, root: &Path) -> Result<Vec<String>, SetupError> {
             rules = open(root)?.manifest.rules;
         }
         TokenSource::Import { files } => {
-            for file in files {
+            let mut read: Vec<Read> = files
+                .iter()
+                .map(|f| read_file(f))
+                .collect::<Result<_, _>>()?;
+            // One stylesheet can refer to the variables of another.
+            let every: BTreeSet<String> = read.iter().flat_map(|(_, c)| import::paths(c)).collect();
+            for (source, found) in &mut read {
+                if import::is_css(&source.name) {
+                    import::drop_missing(found, &every);
+                }
+            }
+            for file in read {
                 skipped.extend(import_file(file, setup, &root.join("tokens"), &mut dark)?);
             }
         }
@@ -288,33 +299,40 @@ fn fit(screen: &mut Screen, setup: &Setup, drawn: &[Breakpoint]) {
         .retain(|name, _| drawn.iter().any(|b| b.name == *name && kept(b)));
 }
 
-/// Copies one token file into the project, next to any with the same name.
-/// Imports a file's tokens. The name and dark values of one that has any go to
-/// `dark`, with where they are from.
-fn import_file(
-    file: &Path,
-    setup: &Setup,
-    dir: &Path,
-    dark: &mut Vec<(String, Json, Vec<String>)>,
-) -> Result<Vec<String>, SetupError> {
+/// A token file, and what is in it.
+type Read = (import::Source, import::Converted);
+
+fn read_file(file: &Path) -> Result<Read, SetupError> {
     let name = file
         .file_name()
         .and_then(|n| n.to_str())
         .unwrap_or("imported");
     let text = read_text(file, Limits::default().file_bytes)
         .map_err(|reason| SetupError::invalid("tokens", format!("{}: {reason}", file.display())))?;
-    let mut found =
+    let found =
         import::convert(name, &text).map_err(|e| SetupError::invalid("tokens", e.to_string()))?;
     let source = import::Source {
         name: name.to_owned(),
         text,
         path: Some(file.to_owned()),
     };
+    Ok((source, found))
+}
+
+/// Writes one file's tokens into the project, next to any with the same name.
+/// The name and dark values of one that has any go to `dark`, with where they
+/// are from.
+fn import_file(
+    (source, mut found): Read,
+    setup: &Setup,
+    dir: &Path,
+    dark: &mut Vec<(String, Json, Vec<String>)>,
+) -> Result<Vec<String>, SetupError> {
     // From where the project will be, not from where it is made.
-    let source = [source];
     for doc in std::iter::once(&mut found.doc).chain(&mut found.dark) {
-        import::record(doc, &source, &setup.folder);
+        import::record(doc, std::slice::from_ref(&source), &setup.folder);
     }
+    let name = &source.name;
     let stem = import::stem(name);
     let free = std::iter::once(stem.to_owned())
         .chain((2..).map(|n| format!("{stem}-{n}")))
