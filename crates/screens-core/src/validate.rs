@@ -7,6 +7,7 @@ use crate::breakpoints;
 use crate::component_states;
 use crate::diagnostic::Diagnostic;
 use crate::edit::{self, EditError};
+use crate::measured::Measured;
 use crate::model::*;
 use crate::modes;
 use crate::path::PathData;
@@ -26,8 +27,9 @@ pub fn validate_project(project: &Project) -> Vec<Diagnostic> {
 }
 
 pub fn validate_project_with(project: &Project, measurer: &dyn TextMeasurer) -> Vec<Diagnostic> {
+    let measurer = &Measured::new(measurer);
     check_project(project, measurer, |id| {
-        validate_screen_with(project, id, measurer)
+        check_screen_and_languages(project, id, measurer)
     })
 }
 
@@ -37,15 +39,14 @@ pub fn validate_project_in_source(
     project: &Project,
     measurer: &dyn TextMeasurer,
 ) -> Vec<Diagnostic> {
-    check_project(project, measurer, |id| {
-        validate_screen_in_source(project, id, measurer)
-    })
+    let measurer = &Measured::new(measurer);
+    check_project(project, measurer, |id| check_screen(project, id, measurer))
 }
 
 fn check_project(
     project: &Project,
     measurer: &dyn TextMeasurer,
-    check_screen: impl Fn(&str) -> Vec<Diagnostic>,
+    check: impl Fn(&str) -> Vec<Diagnostic>,
 ) -> Vec<Diagnostic> {
     let mut diags = project.load_diagnostics.clone();
     diags.extend(validate_manifest(project));
@@ -62,7 +63,7 @@ fn check_project(
     }
     diags.extend(component_states::check_looks(project, measurer));
     for id in project.screens.keys() {
-        diags.extend(check_screen(id));
+        diags.extend(check(id));
     }
     diags
 }
@@ -177,7 +178,15 @@ pub fn validate_screen_with(
     screen_id: &str,
     measurer: &dyn TextMeasurer,
 ) -> Vec<Diagnostic> {
-    let mut diags = validate_screen_in_source(project, screen_id, measurer);
+    check_screen_and_languages(project, screen_id, &Measured::new(measurer))
+}
+
+fn check_screen_and_languages(
+    project: &Project,
+    screen_id: &str,
+    measurer: &Measured,
+) -> Vec<Diagnostic> {
+    let mut diags = check_screen(project, screen_id, measurer);
     let translated = check_languages(project, screen_id, &diags, measurer);
     diags.extend(translated);
     diags
@@ -190,6 +199,11 @@ pub fn validate_screen_in_source(
     screen_id: &str,
     measurer: &dyn TextMeasurer,
 ) -> Vec<Diagnostic> {
+    check_screen(project, screen_id, &Measured::new(measurer))
+}
+
+/// One screen in the source language, in every layout.
+fn check_screen(project: &Project, screen_id: &str, measurer: &Measured) -> Vec<Diagnostic> {
     let Some(loaded) = project.screen(screen_id) else {
         return vec![Diagnostic::error(
             "unknown-screen",

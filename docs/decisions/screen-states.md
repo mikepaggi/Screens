@@ -288,7 +288,9 @@ from states, or read harder components.
 **Speed.** Each designed state costs what the normal design does, at every width, mode
 and language. In the benchmark (21 screens, 20 of them with 200 layers), `validate` takes
 about 300 ms with no states, and 1,200 ms with three on each of the 20: about 15 ms for
-each state. The budget of 500 ms covers the benchmark, which has no states.
+each state. The budget of 500 ms covers the benchmark, which has no states. Since then,
+`validate` remembers what text measured, which more than halved the benchmark's time and
+about halved that of a project like the second one.
 
 **Older versions of Screens** can't open a screen with these fields: `unknown field
 states`. So they are written only when used.
