@@ -804,6 +804,16 @@ fn tokens_are_imported_from_a_file_or_a_document() {
     let r = call(&mut s, "screens_tokens", json!({}));
     assert!(r.to_string().contains("acme.ink"));
 
+    // Without a dark theme, the project's own dark values stay, and are named.
+    let line =
+        json!({ "color": { "border": { "default": { "$type": "color", "$value": "#e0e0e0" } } } });
+    for check in [true, false] {
+        let args = json!({ "document": line, "name": "line", "check": check });
+        let r = call(&mut s, "screens_import_tokens", args);
+        let kept = &r["structuredContent"]["keepsDark"];
+        assert_eq!(*kept, json!(["color.border.default"]), "{r}");
+    }
+
     // A check writes nothing, and says what would change.
     let before = std::fs::read(&imported).unwrap();
     let inferred =

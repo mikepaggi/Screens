@@ -2075,6 +2075,7 @@ impl Session {
                         "skipped": report.skipped,
                         "replaced": replaced,
                         "changes": report.changes,
+                        "keepsDark": report.keeps_dark,
                     }));
                 }
                 let replace = match flag("overwrite") {
@@ -2118,6 +2119,7 @@ impl Session {
                     "replaced": replaced,
                     "changes": report.changes,
                     "dark": dark,
+                    "keepsDark": report.keeps_dark,
                     "listedIn": report.listed_in.map(|f| rel(&root, &f)),
                     // `screens.json` can name the only token files to read.
                     "used": listed.is_empty() || listed.contains(&file) || self.project.modes.file.is_some(),

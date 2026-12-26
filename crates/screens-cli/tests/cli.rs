@@ -154,6 +154,24 @@ fn imports_css_tokens() {
 }
 
 #[test]
+fn an_import_without_a_dark_theme_lists_the_dark_values_that_stay() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("demo.screens");
+    let p = project.to_str().unwrap();
+    assert!(screens().args(["init", p]).status().unwrap().success());
+    let css = dir.path().join("brand.css");
+    std::fs::write(&css, ":root { --color-text-primary: #123456 }").unwrap();
+    let import = ["-C", p, "tokens", "import", css.to_str().unwrap()];
+    let out = screens().args(import).output().unwrap();
+    let text = String::from_utf8(out.stdout).unwrap();
+    let line = "kept the project's dark value of color.text.primary; the files give none to use";
+    assert!(text.contains(line), "{text}");
+    let out = screens().arg("--json").args(import).output().unwrap();
+    let reply: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(reply["keepsDark"][0], "color.text.primary");
+}
+
+#[test]
 fn importing_again_shows_what_changes() {
     let dir = tempfile::tempdir().unwrap();
     let project = dir.path().join("demo.screens");

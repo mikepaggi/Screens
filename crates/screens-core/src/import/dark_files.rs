@@ -5,11 +5,12 @@ use super::{
 };
 use crate::tokens::TokenSet;
 use serde_json::{Map, Value as Json};
+use std::collections::BTreeSet;
 use std::path::Path;
 
 /// The tokens of several files, with those of the `dark` ones as the values
 /// they have in a dark theme. What is the same in both themes is only in the
-/// light one.
+/// light one, and listed.
 pub(super) fn convert_themes(light: &[Source], dark: &[Source]) -> Result<Converted, ImportError> {
     if let Some(css) = light.iter().chain(dark).find(|s| super::is_css(&s.name)) {
         return Err(ImportError::Invalid(format!(
@@ -18,9 +19,11 @@ pub(super) fn convert_themes(light: &[Source], dark: &[Source]) -> Result<Conver
         )));
     }
     let mut all = convert_together(light)?;
-    let found = dark_values(&[&all], dark)?;
+    let found = compare(&[&all], dark)?;
     all.skipped.extend(found.skipped);
-    (all.dark, all.dark_from) = (found.doc, found.from);
+    all.dark = found.doc;
+    all.dark_from = dark.iter().map(label).collect();
+    all.same = found.same.into_iter().map(|path| (path, None)).collect();
     Ok(all)
 }
 
@@ -31,7 +34,12 @@ pub(crate) struct DarkValues {
     /// The files, as people know them.
     pub from: Vec<String>,
     pub skipped: Vec<String>,
+    /// The tokens that keep the value of the light files: they give the same one,
+    /// or none.
+    same: BTreeSet<String>,
 }
+
+pub(super) const NO_CHANGE: &str = "the dark files: change none of the tokens";
 
 /// The values that `dark` files give the tokens of the `light` ones, without
 /// those that are the same.
@@ -39,6 +47,14 @@ pub(crate) fn dark_values(
     light: &[&Converted],
     dark: &[Source],
 ) -> Result<DarkValues, ImportError> {
+    let mut found = compare(light, dark)?;
+    if found.doc.is_none() {
+        found.skipped.push(NO_CHANGE.into());
+    }
+    Ok(found)
+}
+
+fn compare(light: &[&Converted], dark: &[Source]) -> Result<DarkValues, ImportError> {
     let (mut doc, mut gone, twice) = merged(dark)?;
     let mut base = TokenSet::default();
     for light in light {
@@ -75,6 +91,9 @@ pub(crate) fn dark_values(
         }
     }
     let found = finish(doc, gone, "the dark files", " (dark)")?;
+    // One that was skipped has another value, which isn't known.
+    let known = base.tokens.keys().filter(|p| !found.gone.contains(*p));
+    let mut same: BTreeSet<String> = known.cloned().collect();
     let mut all = DarkValues {
         skipped: found.skipped,
         ..DarkValues::default()
@@ -87,15 +106,15 @@ pub(crate) fn dark_values(
             .is_some_and(|t| t.value == token.value)
         {
             take_out(&mut doc, &token.path);
+        } else {
+            same.remove(&token.path);
         }
     }
+    all.same = same;
     prune(&mut doc);
     if doc != Json::Object(Map::new()) {
         all.doc = Some(doc);
         all.from = dark.iter().map(label).collect();
-    } else {
-        all.skipped
-            .push("the dark files: change none of the tokens".into());
     }
     Ok(all)
 }

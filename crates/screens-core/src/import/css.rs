@@ -16,6 +16,10 @@ pub struct Converted {
     pub dark: Option<Json>,
     /// Where the dark values are from, such as `[data-theme=dark]`.
     pub dark_from: Vec<String>,
+    /// The tokens that have the same value in the dark theme as in the light one,
+    /// by path, with where that is from when `dark_from` doesn't have it. None
+    /// when there is no dark theme.
+    pub(super) same: BTreeMap<String, Option<String>>,
     /// What could not be converted, with the reason.
     pub skipped: Vec<String>,
     /// The paths that CSS variables would have had, if they weren't skipped.
@@ -38,6 +42,7 @@ struct Given<'a> {
     light: &'a str,
     dark: &'a str,
     from: String,
+    /// Written as `light-dark()`.
     split: bool,
 }
 
@@ -48,6 +53,20 @@ struct Property<'a> {
     light: Option<Given<'a>>,
     dark: Option<Given<'a>>,
     part: Option<Given<'a>>,
+}
+
+/// A property that can be a token: its name, the parts of its path, and its light
+/// and dark tokens.
+type Kept<'a> = (&'a str, Vec<&'a str>, Option<Json>, Option<Json>);
+
+impl Property<'_> {
+    /// Whether it says something about a dark theme. Beside a value for the light
+    /// theme, the page's own is the dark one.
+    fn has_dark(&self) -> bool {
+        let mut given = [&self.page, &self.light, &self.part].into_iter().flatten();
+        let beside_light = self.page.is_some() && self.light.is_some();
+        self.dark.is_some() || beside_light || given.any(|g| g.split)
+    }
 }
 
 /// `--color-brand-primary: #0055ff;` becomes `color.brand.primary`.
@@ -87,7 +106,8 @@ pub(super) fn css_files_to_dtcg(files: &[&str]) -> Converted {
             Scope::Dark => &mut property.dark,
             Scope::Part => &mut property.part,
         };
-        let (light, dark) = light_dark(value).unwrap_or((value, value));
+        let themes = light_dark(value);
+        let (light, dark) = themes.unwrap_or((value, value));
         match slot {
             Some(first) if (first.light, first.dark) == (light, dark) => {}
             Some(_) if scope == Scope::Part => {
@@ -102,7 +122,7 @@ pub(super) fn css_files_to_dtcg(files: &[&str]) -> Converted {
                     light,
                     dark,
                     from: source(&blocks),
-                    split: light != dark,
+                    split: themes.is_some(),
                 });
             }
         }
@@ -123,7 +143,9 @@ fn read(
     let mut dark_from: Vec<String> = Vec::new();
     // Every name, to see which of them are groups as well.
     let mut names = Map::new();
-    let mut kept: Vec<(Vec<&str>, Option<Json>, Option<Json>)> = Vec::new();
+    let mut kept: Vec<Kept> = Vec::new();
+    let mut stated: BTreeMap<&str, String> = BTreeMap::new();
+    let has_dark = !only_dark && found.values().any(Property::has_dark);
     for name in order {
         let p = &found[name];
         let general = p.page.as_ref();
@@ -171,6 +193,10 @@ fn read(
             ));
             dark_token = None;
         }
+        let same = match (light, dark) {
+            (Some((l, _)), Some((d, _))) => l == d || dark_token == light_token,
+            _ => false,
+        };
         if dark_token == light_token {
             dark_token = None;
         }
@@ -182,34 +208,43 @@ fn read(
             skipped.push(format!("--{name}: {conflict}"));
             continue;
         }
-        if let (Some(_), Some((_, given))) = (&dark_token, dark) {
+        if let Some((_, given)) = dark {
             let from = match given.split {
                 true => "light-dark()",
                 false => &given.from,
             };
-            if !dark_from.iter().any(|f| f == from) {
+            if dark_token.is_some() && !dark_from.iter().any(|f| f == from) {
                 dark_from.push(from.to_owned());
             }
+            if same && has_dark {
+                stated.insert(name, from.to_owned());
+            }
         }
-        kept.push((path, light_token, dark_token));
+        kept.push((name, path, light_token, dark_token));
     }
     let mut gone: BTreeSet<String> = found.keys().map(|name| path_of(name)).collect();
-    for (path, ..) in &kept {
+    for (_, path, ..) in &kept {
         gone.remove(&path.join("."));
     }
     let names = Json::Object(names);
     let (mut light, mut dark) = (Map::new(), Map::new());
-    for (path, light_token, dark_token) in kept {
-        for (doc, token) in [(&mut light, light_token), (&mut dark, dark_token)] {
-            if let Some(token) = token {
-                put(doc, &path, token, &names);
+    let mut same = BTreeMap::new();
+    for (name, path, light_token, dark_token) in kept {
+        if let Some(token) = light_token {
+            let path = put(&mut light, &path, token, &names);
+            if let Some(from) = stated.remove(name) {
+                same.insert(path, Some(from));
             }
+        }
+        if let Some(token) = dark_token {
+            put(&mut dark, &path, token, &names);
         }
     }
     Converted {
         doc: Json::Object(light),
         dark: (!dark.is_empty()).then_some(Json::Object(dark)),
         dark_from,
+        same,
         skipped,
         gone,
     }
@@ -548,8 +583,8 @@ fn is_group(names: &Json, path: &[&str]) -> bool {
 }
 
 /// Adds a token where it is among all the names, which one theme may have only
-/// some of, and points its alias at where that one is.
-fn put(doc: &mut Map<String, Json>, path: &[&str], mut token: Json, names: &Json) {
+/// some of, and points its alias at where that one is. Returns its whole path.
+fn put(doc: &mut Map<String, Json>, path: &[&str], mut token: Json, names: &Json) -> String {
     if let Some(alias) = token["$value"].as_str() {
         let to = alias.trim_matches(['{', '}']);
         if is_group(names, &to.split('.').collect::<Vec<_>>()) {
@@ -570,6 +605,7 @@ fn put(doc: &mut Map<String, Json>, path: &[&str], mut token: Json, names: &Json
             .expect("names has no token there");
     }
     cur.insert(last.to_string(), token);
+    path.join(".")
 }
 
 pub(crate) fn strip_css_comments(s: &str) -> String {
