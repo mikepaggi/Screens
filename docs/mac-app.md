@@ -19,7 +19,7 @@ follows Reduce Transparency, Increase Contrast and Reduce Motion.
   in, looks there for web, Apple, Android, React Native and Flutter apps and for
   design tokens, in CSS and in JSON files such as `tokens/colors.json`, and shows what it found with the
   file each came from. It suggests a name, platforms, tokens and first screens,
-  all of which you can change. It says when a token file is the dark theme of another,
+  all of which you can change. The token files it suggests come first in the list. It says when a token file is the dark theme of another,
   which then becomes the dark mode. If the app's colors look like they are in files
   Screens can't import, such as Xcode color sets, it names them and links to
   [what to do](importing-tokens.md). The project goes to the top of the git repository

@@ -295,6 +295,17 @@ final class NewProject: ObservableObject, Identifiable {
         chosenFiles = on ? files.union([file.file]) : files.subtracting([file.file])
     }
 
+    /// The token files found, the suggested ones first. A design system can have
+    /// dozens. They don't move when one is turned on or off.
+    var tokenFiles: [SetupReply.Tokens] {
+        let found = reply?.found.tokens ?? []
+        let suggested = (reply?.suggestion.setup.tokens.files ?? []).compactMap { file in
+            found.first { path($0.file) == file }
+        }
+        let names = Set(suggested.map(\.file))
+        return suggested + found.filter { !names.contains($0.file) }
+    }
+
     /// The token files to import, relative to the folder looked at.
     private var files: Set<String> {
         if let chosenFiles { return chosenFiles }
@@ -687,7 +698,7 @@ struct NewProjectSheet: View {
     }
 
     @ViewBuilder private var designSystem: some View {
-        let files = setup.reply?.found.tokens ?? []
+        let files = setup.tokenFiles
         Picker("Tokens", selection: $setup.tokens) {
             if !files.isEmpty { Text("Import the app’s tokens").tag(ProjectSetup.Tokens.Kind.import) }
             Text("Use the starter tokens").tag(ProjectSetup.Tokens.Kind.starter)
