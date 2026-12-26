@@ -329,7 +329,7 @@ with six looks, once per task. They got no help with the format.
 - **Screens:** all four designs passed `validate` with no errors or warnings.
 - **The text field, with only the MCP tools:** neither could give it any look, as no tool
   changed a component. With `screens_set_component_state`, both designed all six.
-- **The name a screen reader says** stayed the same whatever the label was, in most of those
+- **The name a screen reader says** stayed the same whatever the label was, in several of those
   fields. A new component's name now follows the text it repeats, and
   `screens_set_component_field` can change it. In a third run, all four fields had it right.
 - **Still hard for them:** giving a new color a value for dark mode. Without files to edit,
