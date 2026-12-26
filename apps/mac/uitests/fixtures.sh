@@ -24,6 +24,14 @@ make_project() {
     git -C "$work/$1/mine" push --quiet -u origin main
 }
 
+# The starter to make states in, and the multi-brand example, which has some.
+make_states() {
+    make_project "$1"
+    cp -R "$starter/../multi-brand.screens" "$work/$1/rooms"
+    git init --quiet --initial-branch=main "$work/$1/rooms"
+    commit "$work/$1/rooms" "Start"
+}
+
 # A repository with a web app, an iPhone and iPad app, and tokens, but no project.
 make_app() {
     mkdir -p "$work/$1/web/src" "$work/$1/ios/Shop.xcodeproj"

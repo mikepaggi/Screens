@@ -14,6 +14,30 @@ extension UITests {
         await stateSheet()
         await layerBehavior()
         await reviewingStates()
+        await designedStates()
+    }
+
+    /// The multi-brand example, whose Rooms screen has three states designed.
+    private func designedStates() async {
+        group("States: ones that are designed")
+        await open(work.appendingPathComponent("states/rooms"))
+        await wait("the project") { model.project?.screen("rooms") != nil }
+        model.showAllScreens = false
+        model.screenID = "rooms"
+        await wait("the screen") { model.reply?.screen.id == "rooms" }
+        for state in ["empty", "error", "loading"] {
+            await checkSaid("\(state) has no problems", ["\(stateTitle(state)) state. No problems"]) { model.showState(state) }
+            await pause(300)
+            await screenshot("state-rooms-\(state)")
+        }
+        model.breakpoint = "md"
+        await pause(300)
+        check("a wider one still shows the state", [model.state, model.breakpoint], is: ["loading", "md"])
+        model.showAll = true
+        await pause(500)
+        await screenshot("state-rooms-all")
+        model.showAll = false
+        model.showState(nil)
     }
 
     private var home: String { read("states/mine/screens/home.json") }
@@ -46,7 +70,7 @@ extension UITests {
         await checkSoon("the canvas has no title", model.reply?.screen.node("title") == nil)
         model.breakpoint = nil
         await checkSoon("nor at another width", model.reply?.screen.node("title") == nil)
-        await screenshot("state-error")
+        await screenshots("state-error")
         if let window { checkBasics(window, in: "a state") }
         model.showState(nil)
         await checkSoon("the normal design still does", model.reply?.screen.node("title") != nil)

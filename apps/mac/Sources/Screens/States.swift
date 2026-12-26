@@ -330,7 +330,7 @@ struct StateSection: View {
     var body: some View {
         Section("\(stateTitle(state)) state") {
             if progress == .notNeeded {
-                CommitField(title: "Not needed", value: says?["notNeeded"]?.string ?? "") {
+                CommitField(title: "Not needed", value: says?["notNeeded"]?.string ?? "", wraps: true) {
                     $0.isEmpty ? false : model.describeState(state, ["notNeeded": $0])
                 }
                 Button("Design It After All") { model.removeState(state) }
@@ -354,7 +354,7 @@ struct StateSection: View {
     }
 
     private func field(_ title: String, _ key: String, prompt: String) -> some View {
-        CommitField(title: title, value: says?[key]?.string ?? "", prompt: prompt) {
+        CommitField(title: title, value: says?[key]?.string ?? "", prompt: prompt, wraps: true) {
             model.describeState(state, [key: $0.isEmpty ? NSNull() : $0 as Any])
         }
     }
@@ -428,7 +428,7 @@ struct BehaviorSection: View {
     }
 
     private func text(_ title: String, _ field: String, _ does: [String: JSONValue], prompt: String) -> some View {
-        CommitField(title: title, value: does[field]?.string ?? "", prompt: prompt) {
+        CommitField(title: title, value: does[field]?.string ?? "", prompt: prompt, wraps: true) {
             model.setBehavior(field, $0.isEmpty ? nil : $0, of: node)
         }
     }
@@ -489,7 +489,7 @@ struct TextList: View {
 
     var body: some View {
         ForEach(Array(items.enumerated()), id: \.offset) { i, item in
-            CommitField(title: "\(title) \(i + 1)", value: item) { text in
+            CommitField(title: "\(title) \(i + 1)", value: item, wraps: true) { text in
                 var new = items
                 guard new.indices.contains(i) else { return false }
                 if text.isEmpty { new.remove(at: i) } else { new[i] = text }
@@ -497,7 +497,7 @@ struct TextList: View {
             }
         }
         // A new one starts empty again after each is added.
-        CommitField(title: "New \(title.lowercased())", value: "", prompt: prompt) { text in
+        CommitField(title: "New \(title.lowercased())", value: "", prompt: prompt, wraps: true) { text in
             text.isEmpty ? true : commit(items + [text])
         }
         .id(items.count)

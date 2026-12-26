@@ -204,6 +204,8 @@ struct CommitField: View {
     let value: String
     var prompt: String?
     var preview: ((String?) -> Void)?
+    /// For sentences: the text goes on over more lines instead of being cut off.
+    var wraps = false
     /// Saves the text; false when it was not saved.
     let commit: (String) -> Bool
 
@@ -213,7 +215,7 @@ struct CommitField: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        TextField(title, text: $draft, prompt: prompt.map { Text($0) })
+        TextField(title, text: $draft, prompt: prompt.map { Text($0) }, axis: wraps ? .vertical : .horizontal)
             .focused($focused)
             .onAppear { draft = value; saved = value }
             .onChange(of: value) { _, new in
