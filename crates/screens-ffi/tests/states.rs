@@ -158,3 +158,41 @@ fn a_state_with_no_look_yet_can_be_shown_and_edited() {
         false
     );
 }
+
+/// The looks of a component, such as focused, on one of its instances.
+#[test]
+fn an_instance_shows_the_states_of_its_component() {
+    let (_d, mut s) = rooms();
+    let component = run(&mut s, json!({ "cmd": "component", "component": "button" }));
+    let order = json!(["hover", "pressed", "disabled", "focus"]);
+    assert_eq!(component["stateOrder"], order);
+    let project = run(&mut s, json!({ "cmd": "project" }));
+    let all = project["components"].as_array().unwrap();
+    let button = all.iter().find(|c| c["id"] == "button").unwrap();
+    assert_eq!(button["states"], order);
+
+    let preview = run(
+        &mut s,
+        json!({ "cmd": "component_preview", "component": "button" }),
+    );
+    let marks = preview["marks"].as_array().unwrap();
+    assert!(marks.iter().any(|m| m["label"] == "state:focus"));
+
+    run(
+        &mut s,
+        json!({ "cmd": "add_node", "screen": "rooms", "node": { "id": "go", "type": "instance", "component": "button", "props": { "label": "Go" } } }),
+    );
+    let set = json!({ "node": "go", "field": "states", "value": ["disabled"] });
+    run(&mut s, at("set", "loading", None, set));
+    let shown = |s: &mut Session, state: Option<&str>| {
+        let tree = run(
+            s,
+            json!({ "cmd": "a11y", "screen": "rooms", "state": state }),
+        );
+        let order = tree["readingOrder"].as_array().unwrap().clone();
+        let go = order.into_iter().find(|e| e["name"] == "Go").unwrap();
+        go["states"].clone()
+    };
+    assert_eq!(shown(&mut s, Some("loading")), json!(["disabled"]));
+    assert_eq!(shown(&mut s, None), Value::Null);
+}

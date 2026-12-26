@@ -235,6 +235,17 @@
             }
           ]
         },
+        "outline": {
+          "description": "A line around the layer, outside it. It takes no space, and the frames\naround the layer don't cut it off (CSS `outline`).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Outline"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "radius": {
           "anyOf": [
             {
@@ -367,6 +378,13 @@
           ],
           "additionalProperties": true
         },
+        "states": {
+          "description": "Instances only: the states of the component to show, such as\n`[\"invalid\", \"focus\"]`, in any order.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "a11y": {
           "anyOf": [
             {
@@ -413,6 +431,41 @@
         {
           "type": "string"
         }
+      ]
+    },
+    "Outline": {
+      "description": "A line drawn around a layer, outside it.",
+      "type": "object",
+      "properties": {
+        "color": {
+          "$ref": "#/$defs/ColorValue"
+        },
+        "width": {
+          "description": "Default 2.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NumValue"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "offset": {
+          "description": "The space between the layer and the line. Default 0.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NumValue"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "color"
       ]
     },
     "FillRule": {

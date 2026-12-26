@@ -12,6 +12,12 @@
     "border": {
       "default": {
         "$value": "{color.neutral.700}"
+      },
+      "control": {
+        "$value": "{color.neutral.400}"
+      },
+      "focus": {
+        "$value": "{color.neutral.50}"
       }
     },
     "text": {
@@ -23,6 +29,9 @@
       },
       "onAccent": {
         "$value": "{color.neutral.900}"
+      },
+      "disabled": {
+        "$value": "{color.neutral.600}"
       }
     },
     "accent": {

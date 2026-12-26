@@ -45,6 +45,13 @@
         }
       }
     },
+    "states": {
+      "description": "How it looks in a state, by name: `hover`, `pressed`, `selected`,\n`invalid`, `disabled`, `focus` or another. They apply in that order,\nlater ones winning, then combinations such as `invalid+focus`.",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/ComponentState"
+      }
+    },
     "code": {
       "description": "Implementations keyed by framework: \"react\", \"swiftui\", \"vue\", \"compose\", \"web\".",
       "type": "object",
@@ -134,6 +141,49 @@
         "node"
       ]
     },
+    "ComponentState": {
+      "description": "How a component looks in one state, such as `hover` or `disabled`, or in\nseveral at once, such as `invalid+focus`.",
+      "type": "object",
+      "properties": {
+        "when": {
+          "description": "What causes the state, in a sentence. Needed when the name is not one\nof the suggested ones.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "announce": {
+          "description": "What a screen reader announces when the state appears. Can refer to\nprops and strings, such as `{props.error}`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "overrides": {
+          "description": "Node fields that change in this state, whatever the variant. Nested\nobjects such as `style` merge; `null` removes a field.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        },
+        "variants": {
+          "description": "What a variant needs instead, on top of `overrides`.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        }
+      },
+      "additionalProperties": false
+    },
     "CodeBinding": {
       "description": "Links a component to its implementation in one framework, so agents can\ngenerate or check code against the design.",
       "type": "object",
@@ -165,6 +215,13 @@
         },
         "slots": {
           "description": "Screens slot name to the prop or slot that takes its content in code,\nwhere they differ, such as `\"content\": \"children\"`.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "states": {
+          "description": "The prop that sets a state the app decides on, such as\n`\"invalid\": \"isInvalid\"`. The platform sets `hover`, `pressed` and\n`focus`, so they have none.",
           "type": "object",
           "additionalProperties": {
             "type": "string"
@@ -271,6 +328,17 @@
           "anyOf": [
             {
               "$ref": "#/$defs/NumValue"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "outline": {
+          "description": "A line around the layer, outside it. It takes no space, and the frames\naround the layer don't cut it off (CSS `outline`).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Outline"
             },
             {
               "type": "null"
@@ -409,6 +477,13 @@
           ],
           "additionalProperties": true
         },
+        "states": {
+          "description": "Instances only: the states of the component to show, such as\n`[\"invalid\", \"focus\"]`, in any order.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "a11y": {
           "anyOf": [
             {
@@ -460,6 +535,41 @@
     "ColorValue": {
       "description": "A color: either a `{token.path}` reference or a literal CSS color, such as\n`#3a7bd5`, `oklch(0.62 0.19 260)` or `color(display-p3 1 0.2 0.1)`.",
       "type": "string"
+    },
+    "Outline": {
+      "description": "A line drawn around a layer, outside it.",
+      "type": "object",
+      "properties": {
+        "color": {
+          "$ref": "#/$defs/ColorValue"
+        },
+        "width": {
+          "description": "Default 2.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NumValue"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "offset": {
+          "description": "The space between the layer and the line. Default 0.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NumValue"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "color"
+      ]
     },
     "FillRule": {
       "description": "Which parts of a path that crosses itself, or has several outlines, are\ninside it (SVG `fill-rule`).",

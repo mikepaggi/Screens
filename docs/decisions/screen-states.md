@@ -310,11 +310,19 @@ states`. So they are written only when used.
    needs it.
 2. **CLI and MCP server:** show, draw, export and edit a state.
 3. **Mac app:** a state picker beside the breakpoints. The first three are built.
-4. **Component states:** their own format change with `outline`, after 1.
+4. **Component states:** their own format change with `outline`, after 1. Built, so all four are.
+
+## Tried while building component states
+
+A copy of the multi-brand example showed the button and the text field with `selected`, with
+three states at once, and with `disabled` beside two others. All looked as the order says, with
+no errors in either color mode. The checks found a pressed button in the starter example
+whose text had 4.4996:1 contrast.
+
+![Two buttons and a text field in each state, and in two and three states at once. Focus is a line around the button that stays visible in every combination.](../images/component-states.png)
 
 ## Not checked
 
-- `selected`, and three or more component states at once.
 - Components with several parts, such as a menu, read from code.
 - Screens with many states, where hidden layers could make the file hard to read.
 - A layer that needs a different value in a state at each width. For now, use a layer

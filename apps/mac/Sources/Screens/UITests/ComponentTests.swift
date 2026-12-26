@@ -61,7 +61,7 @@ extension UITests {
             "Heading What's new", "StaticText open-library, in What's new",
             "Heading Card component", "StaticText Action, in Card component, Hidden at kind: plain",
             "Heading Form template", "StaticText primary, in Form template", "StaticText secondary, in Form template",
-            "Heading Button, Default and 1 variant", "Image Picture of Button = Default, variant: secondary",
+            "Heading Button, Default, 1 variant, and 4 states", "Image Picture of Button = Default, variant: secondary, Hover, Pressed, Disabled, Focus",
         ])
         check("the canvas behind it can’t be reached", window?.all.contains { $0.name.hasPrefix("Canvas") } == false)
         await screenshots("component")

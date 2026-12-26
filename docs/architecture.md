@@ -69,6 +69,7 @@ Outside the crates:
 | `slots` | Component slots: puts an instance's layers in its component's frames, which slot a layer placed in an instance goes in, and their checks. |
 | `part` | Cuts a screen or document, as JSON, down to one layer or a few levels, for agents reading large screens. |
 | `states` | Checks a screen's `states` and `behavior`. `breakpoints::screen_in_state` applies a state, on top of the breakpoints. `edit` functions take an `edit::At`: the base design, a breakpoint or a state. |
+| `component_states` | The order a component's states apply in, their checks, and the drawing of each look to check its contrast. `resolve::fill_component` applies them. |
 | `usages` | Finds every place that uses a component: screens, other components and templates, directly or through another component, in each breakpoint, state and variant. |
 | `display` | Flattens a resolved screen into a `DisplayList` of draw operations. Every renderer draws from this. |
 | `path` | Vector shapes as anchors and handles: reads and writes SVG path data, bounds, hit testing, point edits (`PathEdit`) and fitting curves to freehand strokes. Boolean operations go through its `PathOps` trait, which the renderer implements. |

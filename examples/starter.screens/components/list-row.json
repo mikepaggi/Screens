@@ -15,6 +15,26 @@
       "description": "Current value, read after the label"
     }
   },
+  "states": {
+    "focus": {
+      "overrides": {
+        "list-row": {
+          "outline": {
+            "color": "{color.border.focus}",
+            "width": "{border.width.focus}",
+            "offset": -2
+          }
+        }
+      }
+    },
+    "pressed": {
+      "overrides": {
+        "list-row": {
+          "fill": "{color.surface.subtle}"
+        }
+      }
+    }
+  },
   "code": {
     "react": {
       "name": "ListRow",

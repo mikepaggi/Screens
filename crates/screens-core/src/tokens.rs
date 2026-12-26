@@ -71,7 +71,7 @@ pub const SCOPES: &[Scope] = &[
     Scope {
         name: "stroke",
         kind: "color",
-        fields: &["stroke"],
+        fields: &["stroke", "outline.color"],
         figma: &["STROKE_COLOR"],
     },
     Scope {
@@ -89,7 +89,7 @@ pub const SCOPES: &[Scope] = &[
     Scope {
         name: "strokeWidth",
         kind: "dimension",
-        fields: &["strokeWidth"],
+        fields: &["strokeWidth", "outline.width"],
         figma: &["STROKE_FLOAT"],
     },
     Scope {

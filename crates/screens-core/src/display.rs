@@ -4,7 +4,7 @@
 use crate::color::Color;
 use crate::model::{FillRule, NodeType, StrokeCap, StrokeJoin};
 use crate::path::PathData;
-use crate::resolve::{Rect, ResolvedNode, ResolvedScreen, ResolvedText};
+use crate::resolve::{Rect, ResolvedNode, ResolvedOutline, ResolvedScreen, ResolvedText};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum DrawOp {
@@ -85,7 +85,7 @@ impl DisplayList {
 pub fn display_list(screen: &ResolvedScreen) -> DisplayList {
     let mut ops = Vec::new();
     for n in &screen.children {
-        emit(n, &mut ops);
+        emit(n, &mut ops, &mut Vec::new());
     }
     DisplayList {
         width: screen.width,
@@ -100,7 +100,7 @@ pub fn display_list(screen: &ResolvedScreen) -> DisplayList {
 /// `node.rect`'s corner.
 pub fn layer_display_list(node: &ResolvedNode) -> DisplayList {
     let mut ops = Vec::new();
-    emit(node, &mut ops);
+    emit(node, &mut ops, &mut Vec::new());
     DisplayList {
         width: node.rect.w,
         height: node.rect.h,
@@ -109,7 +109,8 @@ pub fn layer_display_list(node: &ResolvedNode) -> DisplayList {
     }
 }
 
-fn emit(n: &ResolvedNode, ops: &mut Vec<DrawOp>) {
+/// `clips` are the frames around the layer that cut off what is outside them.
+fn emit(n: &ResolvedNode, ops: &mut Vec<DrawOp>, clips: &mut Vec<(Rect, f64)>) {
     if n.opacity <= 0.0 {
         return;
     }
@@ -180,19 +181,70 @@ fn emit(n: &ResolvedNode, ops: &mut Vec<DrawOp>) {
         }
         NodeType::Instance => {}
     }
-    if n.children.is_empty() {
-        return;
+    if !n.children.is_empty() {
+        emit_children(n, ops, clips);
     }
+    if let Some(outline) = &n.outline {
+        emit_outline(n, outline, ops, clips);
+    }
+}
+
+/// The line around a layer, over what is in it. The frames around a layer
+/// usually fit it closely and would cut the line off, so those that the whole
+/// layer is in are left for it and entered again. A layer that sticks out of a
+/// frame has its line cut off with it.
+fn emit_outline(
+    n: &ResolvedNode,
+    outline: &ResolvedOutline,
+    ops: &mut Vec<DrawOp>,
+    clips: &[(Rect, f64)],
+) {
+    let inside = |r: &Rect| {
+        const SLACK: f64 = 0.01;
+        n.rect.x >= r.x - SLACK
+            && n.rect.y >= r.y - SLACK
+            && n.rect.x + n.rect.w <= r.x + r.w + SLACK
+            && n.rect.y + n.rect.h <= r.y + r.h + SLACK
+    };
+    let left = clips.iter().rev().take_while(|(r, _)| inside(r)).count();
+    let out = outline.offset + outline.width;
+    ops.extend((0..left).map(|_| DrawOp::PopClip));
+    ops.push(DrawOp::Shape {
+        node: n.id.clone(),
+        rect: Rect {
+            x: n.rect.x - out,
+            y: n.rect.y - out,
+            w: (n.rect.w + 2.0 * out).max(0.0),
+            h: (n.rect.h + 2.0 * out).max(0.0),
+        },
+        // It follows round corners at the same distance; square ones stay square.
+        radius: if n.radius > 0.0 {
+            (n.radius + out).max(0.0)
+        } else {
+            0.0
+        },
+        ellipse: n.kind == NodeType::Ellipse,
+        fill: None,
+        stroke: Some((outline.color.with_alpha_mul(n.opacity), outline.width)),
+    });
+    for &(rect, radius) in &clips[clips.len() - left..] {
+        ops.push(DrawOp::PushClip { rect, radius });
+    }
+}
+
+fn emit_children(n: &ResolvedNode, ops: &mut Vec<DrawOp>, clips: &mut Vec<(Rect, f64)>) {
     if n.clip {
+        clips.push((n.rect, n.radius));
         ops.push(DrawOp::PushClip {
             rect: n.rect,
             radius: n.radius,
         });
     }
     for c in &n.children {
-        emit(c, ops);
+        emit(c, ops, clips);
     }
     if n.clip {
+        clips.pop();
         ops.push(DrawOp::PopClip);
     }
 }

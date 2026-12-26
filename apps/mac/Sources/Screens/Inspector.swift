@@ -311,6 +311,7 @@ private struct DesignSections: View {
         }
         if let refusal = model.inspectorRefusal, refusal.node == node.id { RefusalSection(refusal: refusal) }
         if let component { props(component) }
+        if let component { states(component) }
         Section("Position and size") {
             if model.isPlacedByLayout(node.id) {
                 LabeledContent("Position", value: "Set by auto layout")
@@ -338,6 +339,11 @@ private struct DesignSections: View {
                 token("Stroke", "stroke", type: "color")
                 if source["stroke"] != nil {
                     token("Stroke width", "strokeWidth", type: "dimension")
+                }
+                token("Outline", "outline.color", type: "color")
+                if source["outline.color"] != nil {
+                    token("Outline width", "outline.width", type: "dimension")
+                    number("Outline offset", "outline.offset", shown: 0)
                 }
                 if !["ellipse", "path"].contains(node.kind) { token("Corner radius", "radius", type: "dimension") }
             }
@@ -438,7 +444,8 @@ private struct DesignSections: View {
                     promote: { [model, id = node.id] in model.promoteToToken(field, on: id, token: $0) },
                     refusal: model.refusal.flatMap { $0.node == node.id && $0.field == field ? $0 : nil },
                     picking: { [model] in model.picker(field, open: $0) }) {
-            model.set(field, $0, on: node.id)
+            // An outline can't do without its color.
+            model.set(field == "outline.color" && $0 == nil ? "outline" : field, $0, on: node.id)
         }
     }
 
@@ -503,6 +510,27 @@ private struct DesignSections: View {
                 }
                 .labelsHidden()
                 .fixedSize()
+            }
+        }
+    }
+
+    /// Which of its component's states the instance shows. Several can be on.
+    /// One it lists that the component doesn't have can only be turned off.
+    @ViewBuilder
+    private func states(_ component: ProjectInfo.ComponentInfo) -> some View {
+        let on = (source["states"]?.array ?? []).compactMap(\.string)
+        let all = component.ownStates + on.filter { !component.ownStates.contains($0) }
+        if !all.isEmpty {
+            Section("States") {
+                ForEach(all, id: \.self) { name in
+                    Toggle(stateTitle(name), isOn: Binding(
+                        get: { on.contains(name) },
+                        set: { shown in
+                            let states = all.filter { $0 == name ? shown : on.contains($0) }
+                            // In a state of the screen, none is a choice too.
+                            model.set("states", states.isEmpty && !model.overriding ? nil : states, on: node.id)
+                        }))
+                }
             }
         }
     }
@@ -583,6 +611,11 @@ private struct ComponentSection: View {
             if props.isEmpty { Text("None").foregroundStyle(.secondary) }
             ForEach(props, id: \.key) { name, prop in
                 LabeledContent(name, value: prop.options.map { $0.joined(separator: " | ") } ?? prop.type)
+            }
+        }
+        if let states = component.states, !states.isEmpty {
+            Section("States") {
+                ForEach(states, id: \.self) { Text(componentStateTitle($0)) }
             }
         }
         if let slots = component.slots, !slots.isEmpty {

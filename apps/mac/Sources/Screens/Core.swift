@@ -269,6 +269,10 @@ struct ProjectInfo: Decodable {
         let props: [String: Prop]?
         let slots: [String: Slot]?
         let code: [String: Binding]?
+        /// The looks it has, such as `focus`, in the order they apply.
+        let states: [String]?
+        /// The states an instance can show, without combinations of them.
+        var ownStates: [String] { (states ?? []).filter { !$0.contains("+") } }
         /// It is in the shared folder, so read-only.
         let library: Bool?
         var isShared: Bool { library == true }

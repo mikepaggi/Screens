@@ -266,10 +266,10 @@ token's **scopes** say which fields it is meant for. They are a Screens
 | Scope | Type | Fields | Figma scopes (on import) |
 | --- | --- | --- | --- |
 | `fill` | `color` | `fill` | `FRAME_FILL`, `SHAPE_FILL`, `ALL_FILLS` |
-| `stroke` | `color` | `stroke` | `STROKE_COLOR` |
+| `stroke` | `color` | `stroke`, `outline.color` | `STROKE_COLOR` |
 | `text` | `color` | text `style.color`; also a path's `fill` and `stroke`, as icons share the color of text | `TEXT_FILL`, `ALL_FILLS` |
 | `radius` | `dimension` | `radius` | `CORNER_RADIUS` |
-| `strokeWidth` | `dimension` | `strokeWidth` | `STROKE_FLOAT` |
+| `strokeWidth` | `dimension` | `strokeWidth`, `outline.width` | `STROKE_FLOAT` |
 | `gap` | `dimension` | `layout.gap` | `GAP` |
 | `padding` | `dimension` | `layout.padding` and its sides | `GAP` |
 | `size` | `dimension` | `width`, `height` | `WIDTH_HEIGHT` |
@@ -620,6 +620,7 @@ Every node is one flat object. `type` decides which fields apply.
 | `absolute` | all | Inside auto layout, leave the flow and use `x`/`y` (CSS `position: absolute`) |
 | `width`, `height` | all; required for rect, ellipse, image | Points, a token, `"hug"` or `"fill"` (see Auto layout). Text, frames and paths default to `"hug"` |
 | `fill`, `stroke`, `strokeWidth` | frame, rect, ellipse, path, image | Paint. Strokes are drawn inside the bounds, except a path's, which is centered on its outline |
+| `outline` | all | A line around the layer, outside its bounds, such as a focus ring: `color`, and optionally `width` (default 2) and `offset`, the space between them (default 0). It takes no space, and frames that hold the whole layer don't clip it (CSS `outline`). On text and paths it goes around the box |
 | `radius` | frame, rect, image | Corner radius |
 | `d`, `fillRule`, `strokeCap`, `strokeJoin` | path | The shape and how it is painted. See [Paths](#paths) |
 | `opacity` | all | 0 to 1, multiplied down the tree |
@@ -1013,6 +1014,50 @@ Inside a screen, nodes of an instance get ids of the form `instanceId/nodeId`.
 The instance's `x`, `y`, `width`, `height`, `opacity`, `name`, `mirror`, `modes`
 and `a11y` override the component root.
 
+### Component states
+
+`states` says how the component looks when it is hovered, focused, disabled and
+so on:
+
+```json
+"states": {
+  "hover":   { "overrides": { "box": { "stroke": "{color.text.primary}" } } },
+  "invalid": {
+    "announce": "{props.error}",
+    "overrides": { "box": { "stroke": "{color.border.invalid}" }, "error": { "visible": true } }
+  },
+  "focus": {
+    "overrides": { "box": { "outline": { "color": "{color.border.focus}", "offset": 2 } } },
+    "variants": { "size": { "small": { "box": { "outline": { "offset": 1 } } } } }
+  },
+  "invalid+focus": { "overrides": { "box": { "outline": { "color": "{color.border.invalid}" } } } }
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `when` | What causes the state. Needed when its name isn't a suggested one |
+| `announce` | What a screen reader announces when the state appears. Can refer to props and strings |
+| `overrides` | Layers and the fields that change, whatever the variant, as in **Variants** above |
+| `variants` | What a variant needs instead, keyed like the component's `variants`. Applied after `overrides` |
+
+- **Names:** the suggested ones are `hover`, `pressed`, `selected`, `invalid`,
+  `disabled` and `focus`. Others are allowed.
+- **Order:** states apply after the component's variants, in the order above, and
+  later ones win. Focus is last so that nothing hides it. Other states apply after
+  `selected`, by name.
+- **Several at once:** a name such as `invalid+focus`, with the states in that order,
+  is a look for when both are on. Combinations apply after every single state, those
+  with fewer states first.
+- **Disabled** controls ignore `hover`, `pressed` and `invalid`. A combination that names
+  `disabled`, such as `invalid+disabled`, still applies.
+- **On an instance,** `"states": ["invalid", "focus"]` shows them, in any order. A
+  [screen state](#screen-states) or breakpoint can override the list, such as a button
+  that is `disabled` while the screen is `loading`.
+- **In code,** a binding names the prop for a state the app sets: `"states": {
+  "invalid": "isInvalid" }`. The platform sets `hover`, `pressed` and `focus`, so they have
+  none.
+
 ### Slots
 
 A slot is a place in a component for layers of the instance's own, like a named
@@ -1200,6 +1245,9 @@ the same checks as any other layer.
 | --- | --- | --- |
 | `a11y-contrast` | Text contrast against everything painted behind it | WCAG 1.4.3 (AA 4.5:1, large 3:1) / 1.4.6 (AAA 7:1, 4.5:1) |
 | `a11y-contrast-unknown` | Text over an image, which needs a manual check | WCAG 1.4.3 |
+| `a11y-focus-visible` | Warning: a component with an interactive role looks the same with `focus` as without | WCAG 2.4.7 |
+| `a11y-focus-contrast` | Warning: an `outline` shown for `focus` has less than 3:1 contrast with what is around it | WCAG 1.4.11 |
+| `a11y-color-only` | Warning: a component's `selected` or `invalid` changes nothing but colors and opacity | WCAG 1.4.1 |
 | `a11y-image-label` | Images need a label, their own or their [token's](#images), or `hidden: true` | WCAG 1.1.1 |
 | `a11y-name` | Interactive roles need an accessible name | WCAG 4.1.2 |
 | `a11y-target-size` | Error under 24×24pt; warning under `minTouchTarget` | WCAG 2.5.8, Apple HIG |
@@ -1207,6 +1255,15 @@ the same checks as any other layer.
 | `a11y-no-heading`, `a11y-heading-order`, `a11y-heading-level` | Heading structure | WCAG 1.3.1, 2.4.6 |
 | `a11y-reading-order` | Warning: layers reordered at a breakpoint or in a state are read in another order than shown, because of an `order` set for a narrower layout or the normal design | WCAG 1.3.2, 2.4.3 |
 | `a11y-state-silent` | Warning: a designed [state](#screen-states) has neither `announce` nor `focus`, so someone using a screen reader may not learn that the screen changed | WCAG 4.1.3 |
+
+Each look in a component's [`states`](#component-states) gets these checks too, in every
+variant and mode, on the background of the first screen. A problem names the `state`, and is
+reported in the component's file unless the normal design has it as well. The contrast of
+text in a `disabled` component isn't checked, as WCAG exempts it. A library's components are
+checked in the library.
+
+A screen reader says that a control is `disabled`, `selected` or `invalid`, so `screens a11y`
+lists the `states` of each control, apart from `hover`, `pressed` and `focus`.
 
 ### Reading order at breakpoints
 
@@ -1243,6 +1300,10 @@ on a layer that does not exist; a warning when the state hides it), and the warn
 Behavior codes: `behavior-node` (a layer that does not exist), `behavior-screen`
 (`goesTo` an unknown screen) and `behavior-state` (`shows` a state the screen does not
 have, or says it does not need).
+Component state codes: `state-name` (also a combination whose states are unknown or out of
+order), `state-when` (also a state that says nothing), `state-node` and `state-field` as above, and
+`unknown-state` (an instance shows a state its component does not have; a warning when it is a
+suggested one).
 Mode codes: `resolver` (the resolver file cannot be read as written;
 a warning when it has a modifier that is not in `resolutionOrder`),
 `unknown-collection`, `unknown-mode`, `mode-type`, `mode-breakpoint`, and the
@@ -1319,6 +1380,4 @@ warnings `section-screen` and `section-note` (see
 - Min/max sizes and anchoring to the parent's edges.
 - An editor for collections, and for token scopes.
 - Shadows, gradients, borders and blur as DTCG composite tokens.
-- Component states (hover, pressed, disabled, focus) with a required visible
-  focus indicator, as in [the decision](../docs/decisions/screen-states.md#component-states).
 - Reduced-motion and Dynamic Type previews.

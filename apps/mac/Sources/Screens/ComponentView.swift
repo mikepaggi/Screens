@@ -221,7 +221,7 @@ struct ComponentView: View {
 
     /// "size=small" as people read it: "size: small". Breakpoints stay as they are.
     private func propTitle(_ layout: String) -> String {
-        layout.replacingOccurrences(of: "=", with: ": ")
+        layout.hasPrefix("state=") ? layout.replacingOccurrences(of: "=", with: ": ") : lookTitle(layout)
     }
 
     private func find(_ item: Item) -> (ComponentPlace, ComponentPlace.Use)? {
@@ -279,8 +279,10 @@ struct ComponentView: View {
 
     private var previewCaption: String {
         guard let picked, let (place, use) = find(picked) else {
-            let variants = max((preview?.marks.count ?? 1) - 1, 0)
-            return shown != .component || variants == 0 ? "" : "Default and \(variants) variant\(variants == 1 ? "" : "s")"
+            guard shown == .component, let marks = preview?.marks.dropFirst(), !marks.isEmpty else { return "" }
+            let states = marks.filter { $0.label?.hasPrefix("state:") == true }.count
+            let counts = [(marks.count - states, "variant"), (states, "state")].filter { $0.0 > 0 }
+            return (["Default"] + counts.map { "\($0.0) \($0.1)\($0.0 == 1 ? "" : "s")" }).formatted(.list(type: .and))
         }
         guard shown == picked, let preview else { return use.title }
         if preview.marks.isEmpty { return "\(use.title) is hidden here" }
@@ -342,7 +344,7 @@ struct ComponentView: View {
 
     private func spokenMarks(_ preview: ComponentPreview) -> String {
         guard shown != .component else {
-            return preview.marks.map { $0.label.map(propTitle) ?? "Default" }.joined(separator: ", ")
+            return preview.marks.map { lookTitle($0.label) }.joined(separator: ", ")
         }
         return preview.marks.isEmpty ? "The use is hidden" : "\(picked.flatMap(find)?.1.title ?? "The use") is outlined"
     }
@@ -444,7 +446,7 @@ private struct Marks: View {
                     context.stroke(path, with: .color(.white), style: StrokeStyle(lineWidth: width + 2))
                     context.stroke(path, with: .color(Self.ink), style: StrokeStyle(lineWidth: width))
                 } else if marks.count > 1 {
-                    let name = mark.label?.replacingOccurrences(of: "=", with: ": ") ?? "Default"
+                    let name = lookTitle(mark.label)
                     let text = context.resolve(Text(name).font(.ui(.caption1, upTo: 1.5).weight(.medium)).foregroundStyle(.white))
                     let fits = text.measure(in: CGSize(width: size.width - 12, height: 40))
                     // Kept inside the picture, as right to left a component is at its edge.

@@ -6,6 +6,18 @@ enum StateProgress: String, Decodable { case designed, described, notNeeded, not
 /// "no-permission" as people read it: "No permission".
 func stateTitle(_ name: String) -> String { name.replacingOccurrences(of: "-", with: " ").capitalizedFirst }
 
+/// "Invalid and focus" for `invalid+focus`, a look for both at once.
+func componentStateTitle(_ name: String) -> String {
+    stateTitle(name.replacingOccurrences(of: "+", with: " and "))
+}
+
+/// How the core labels the look of a component in one variant or state.
+func lookTitle(_ label: String?) -> String {
+    guard let label else { return "Default" }
+    if label.hasPrefix("state:") { return componentStateTitle(String(label.dropFirst(6))) }
+    return label.replacingOccurrences(of: "=", with: ": ")
+}
+
 /// What the sheet about a state does.
 enum StateSheet: Identifiable, Equatable {
     case new

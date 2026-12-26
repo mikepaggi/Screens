@@ -480,10 +480,37 @@ pub struct CodeBinding {
     /// where they differ, such as `"content": "children"`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub slots: BTreeMap<String, String>,
+    /// The prop that sets a state the app decides on, such as
+    /// `"invalid": "isInvalid"`. The platform sets `hover`, `pressed` and
+    /// `focus`, so they have none.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub states: BTreeMap<String, String>,
 }
 
 /// `variants[prop][value][nodeId]` = fields to override on that node.
 pub type Variants = BTreeMap<String, BTreeMap<String, BTreeMap<String, Map<String, Json>>>>;
+
+/// How a component looks in one state, such as `hover` or `disabled`, or in
+/// several at once, such as `invalid+focus`.
+#[derive(Serialize, Deserialize, JsonSchema, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ComponentState {
+    /// What causes the state, in a sentence. Needed when the name is not one
+    /// of the suggested ones.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub when: Option<String>,
+    /// What a screen reader announces when the state appears. Can refer to
+    /// props and strings, such as `{props.error}`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub announce: Option<String>,
+    /// Node fields that change in this state, whatever the variant. Nested
+    /// objects such as `style` merge; `null` removes a field.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub overrides: NodeOverrides,
+    /// What a variant needs instead, on top of `overrides`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub variants: Variants,
+}
 
 /// One file in `components/`.
 #[derive(Serialize, Deserialize, JsonSchema, Clone, Debug, PartialEq)]
@@ -501,6 +528,11 @@ pub struct Component {
     pub slots: BTreeMap<String, SlotDef>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub variants: Variants,
+    /// How it looks in a state, by name: `hover`, `pressed`, `selected`,
+    /// `invalid`, `disabled`, `focus` or another. They apply in that order,
+    /// later ones winning, then combinations such as `invalid+focus`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub states: BTreeMap<String, ComponentState>,
     /// Implementations keyed by framework: "react", "swiftui", "vue", "compose", "web".
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub code: BTreeMap<String, CodeBinding>,
@@ -624,6 +656,10 @@ pub struct Node {
     pub stroke: Option<ColorValue>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stroke_width: Option<NumValue>,
+    /// A line around the layer, outside it. It takes no space, and the frames
+    /// around the layer don't cut it off (CSS `outline`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outline: Option<Outline>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub radius: Option<NumValue>,
     /// A path's shape as SVG path data. Its bounds are placed at `x`, `y`, and
@@ -678,6 +714,10 @@ pub struct Node {
     pub component: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub props: Option<Map<String, Json>>,
+    /// Instances only: the states of the component to show, such as
+    /// `["invalid", "focus"]`, in any order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub states: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub a11y: Option<A11y>,
     /// The layers in a frame, or the ones an instance puts in the slots of its
@@ -701,6 +741,7 @@ impl Node {
             fill: None,
             stroke: None,
             stroke_width: None,
+            outline: None,
             radius: None,
             d: None,
             fill_rule: None,
@@ -717,10 +758,24 @@ impl Node {
             src: None,
             component: None,
             props: None,
+            states: Vec::new(),
             a11y: None,
             children: Vec::new(),
         }
     }
+}
+
+/// A line drawn around a layer, outside it.
+#[derive(Serialize, Deserialize, JsonSchema, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Outline {
+    pub color: ColorValue,
+    /// Default 2.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width: Option<NumValue>,
+    /// The space between the layer and the line. Default 0.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub offset: Option<NumValue>,
 }
 
 /// Width/height keyword: size to content.

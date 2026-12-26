@@ -3,6 +3,7 @@
 
 use crate::breakpoints::{BreakpointError, screen_in_state};
 use crate::color::Color;
+use crate::component_states;
 use crate::diagnostic::Diagnostic;
 use crate::model::*;
 use crate::modes;
@@ -133,6 +134,14 @@ pub struct ResolvedPath {
     pub stroke_join: StrokeJoin,
 }
 
+/// A line around a layer, outside it.
+#[derive(Serialize, Clone, Copy, Debug, PartialEq)]
+pub struct ResolvedOutline {
+    pub color: Color,
+    pub width: f64,
+    pub offset: f64,
+}
+
 /// A frame that an instance on the screen can put layers in.
 #[derive(Serialize, Clone, Debug, PartialEq)]
 pub struct ResolvedSlot {
@@ -157,6 +166,8 @@ pub struct ResolvedNode {
     pub radius: f64,
     pub fill: Option<Color>,
     pub stroke: Option<(Color, f64)>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub outline: Option<ResolvedOutline>,
     /// Opacity including all ancestors.
     pub opacity: f32,
     pub clip: bool,
@@ -190,6 +201,12 @@ pub struct ResolvedNode {
     pub lang: Option<String>,
     /// Component id when this node is the root of an instance.
     pub component: Option<String>,
+    /// The states this instance shows, in the order they apply.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub states: Vec<String>,
+    /// What a screen reader announces as those states appear.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub announce: Option<String>,
     /// The slot this frame is, when an instance on the screen can fill it. The
     /// instance is the first part of `id`. Layers in it whose ids are in the
     /// instance too are the component's default content.
@@ -431,6 +448,8 @@ struct Ctx<'a> {
     other_tokens: HashMap<String, Arc<TokenSet>>,
     /// The frames that are slots of the screen's own instances, by id.
     slots: HashMap<String, String>,
+    /// The states of each instance that shows some, and what they announce.
+    states: HashMap<String, (Vec<String>, Option<String>)>,
     /// Above zero while measuring, so repeated passes do not repeat diagnostics.
     quiet: u32,
     /// The paint being resolved is a path's.
@@ -785,6 +804,7 @@ pub fn resolve_view(
         tokens: project.tokens_in(&screen_modes),
         other_tokens: HashMap::new(),
         slots: HashMap::new(),
+        states: HashMap::new(),
         project,
         measurer,
         locale,
@@ -1347,6 +1367,15 @@ fn resolve_node(ctx: &mut Ctx, node: &Node, around: Around, placed: Option<Rect>
             .unwrap_or(1.0);
         (c, w)
     });
+    let outline = node.outline.as_ref().map(|o| ResolvedOutline {
+        color: ctx.color(&o.color, &id, "outline.color"),
+        width: ctx
+            .opt_num(&o.width, &id, "outline.width", true)
+            .unwrap_or(2.0),
+        offset: ctx
+            .opt_num(&o.offset, &id, "outline.offset", false)
+            .unwrap_or(0.0),
+    });
     let radius = ctx
         .opt_num(&node.radius, &id, "radius", true)
         .unwrap_or(0.0);
@@ -1420,6 +1449,8 @@ fn resolve_node(ctx: &mut Ctx, node: &Node, around: Around, placed: Option<Rect>
         .map(|(c, p)| resolve_node(ctx, c, inside, p))
         .collect();
 
+    let (states, announce) = ctx.states.get(&id).cloned().unwrap_or_default();
+
     ResolvedNode {
         id,
         kind: node.kind,
@@ -1428,6 +1459,7 @@ fn resolve_node(ctx: &mut Ctx, node: &Node, around: Around, placed: Option<Rect>
         radius,
         fill,
         stroke,
+        outline,
         opacity,
         clip: node.kind == NodeType::Frame && node.clip.unwrap_or(true),
         mirror: node.mirror,
@@ -1441,6 +1473,8 @@ fn resolve_node(ctx: &mut Ctx, node: &Node, around: Around, placed: Option<Rect>
         a11y,
         lang,
         component: node.component.clone(),
+        states,
+        announce,
         slot: ctx.slots.get(&node.id).map(|name| ResolvedSlot {
             name: name.clone(),
             direction: node.layout.as_ref().map(|l| l.direction),
@@ -1545,6 +1579,7 @@ fn placeholder(ctx: &mut Ctx, node: &Node, id: String, around: Around) -> Resolv
         radius: 0.0,
         fill: None,
         stroke: Some((Color::MISSING, 2.0)),
+        outline: None,
         opacity: 1.0,
         clip: false,
         mirror: node.mirror,
@@ -1561,6 +1596,8 @@ fn placeholder(ctx: &mut Ctx, node: &Node, id: String, around: Around) -> Resolv
         },
         lang: None,
         component: node.component.clone(),
+        states: Vec::new(),
+        announce: None,
         slot: None,
         modes: node.modes.clone(),
         children: Vec::new(),
@@ -1644,7 +1681,26 @@ fn expand_instance(ctx: &mut Ctx, inst: &Node, id: &str, depth: usize) -> Option
         }
     }
 
-    let filled = fill_component(&comp, &props, |prop, value, node_id| {
+    for d in component_states::check_instance(&comp, &inst.states) {
+        ctx.push(d, id);
+    }
+    if !inst.states.is_empty() {
+        let on = component_states::on(inst.states.iter().map(String::as_str));
+        // The last one that says something, as for how it looks.
+        let mut said = component_states::applied(&comp, &inst.states).into_iter();
+        let said = said.rfind(|(_, s)| s.announce.is_some());
+        let announce = said.and_then(|(_, s)| s.announce.clone()).map(|text| {
+            let mut text = Json::String(text);
+            substitute_props(&mut text, &props);
+            let text = text.as_str().unwrap_or_default().to_owned();
+            ctx.string(&text, id, "announce")
+        });
+        // A component that is another one inside keeps what that one shows.
+        let shown = ctx.states.entry(inst.id.clone()).or_default();
+        shown.0.extend(on.into_iter().map(str::to_owned));
+        shown.1 = shown.1.take().or(announce);
+    }
+    let filled = fill_component(&comp, &props, &inst.states, |prop, value, node_id| {
         ctx.push(
             Diagnostic::error(
                 "variant",
@@ -1724,12 +1780,13 @@ pub(crate) fn given_props(comp: &Component, own: Option<&Map<String, Json>>) -> 
     props
 }
 
-/// A component's layers with these props: variant overrides, then
-/// `{props.name}` substitution. Calls `unknown` with the prop, its value and
+/// A component's layers with these props and states: variant overrides, then
+/// those of the states, then `{props.name}` substitution. Calls `unknown` with the prop, its value and
 /// the node id for each override of a node that is not there.
 pub(crate) fn fill_component(
     comp: &Component,
     props: &Map<String, Json>,
+    states: &[String],
     mut unknown: impl FnMut(&str, &str, &str),
 ) -> serde_json::Result<Node> {
     let mut root = serde_json::to_value(&comp.root)?;
@@ -1742,6 +1799,17 @@ pub(crate) fn fill_component(
                 if !patch_node(&mut root, node_id, fields) {
                     unknown(prop, value, node_id);
                 }
+            }
+        }
+    }
+    for (_, state) in component_states::applied(comp, states) {
+        for (node_id, fields) in &state.overrides {
+            patch_node(&mut root, node_id, fields);
+        }
+        for (prop, by_value) in &state.variants {
+            let value = props.get(prop).and_then(Json::as_str);
+            for (node_id, fields) in value.and_then(|v| by_value.get(v)).into_iter().flatten() {
+                patch_node(&mut root, node_id, fields);
             }
         }
     }

@@ -28,6 +28,18 @@
       }
     }
   },
+  "states": {
+    "focus": {
+      "overrides": {
+        "back": {
+          "outline": {
+            "color": "{color.border.focus}",
+            "width": "{border.width.focus}"
+          }
+        }
+      }
+    }
+  },
   "code": {
     "react": {
       "name": "NavBar",

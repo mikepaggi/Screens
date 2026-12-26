@@ -7,6 +7,7 @@ use crate::model::{Component, Modes, Node, Screen, token_ref};
 use crate::modes::tidy;
 use crate::project::{Project, rel};
 use crate::tokens::{Token, TokenError, TokenSet};
+use crate::usages::COMPONENT_STATE;
 use crate::usages::PlaceKind;
 use serde::Serialize;
 use serde_json::{Map, Value as Json};
@@ -318,6 +319,15 @@ fn in_component(component: &Component, path: &str) -> Vec<TokenUse> {
     for (prop, values) in &component.variants {
         for (value, overrides) in values {
             found.overrides(overrides, &format!("{prop}={value}"));
+        }
+    }
+    for (name, state) in &component.states {
+        let label = format!("{COMPONENT_STATE}{name}");
+        found.overrides(&state.overrides, &label);
+        for (prop, values) in &state.variants {
+            for (value, overrides) in values {
+                found.overrides(overrides, &format!("{label}, {prop}={value}"));
+            }
         }
     }
     found.done()

@@ -117,6 +117,12 @@
       },
       "default": {
         "$value": "{color.neutral.200}"
+      },
+      "control": {
+        "$value": "{color.neutral.600}"
+      },
+      "focus": {
+        "$value": "{color.neutral.900}"
       }
     },
     "divider": {
@@ -142,6 +148,9 @@
       },
       "onAccent": {
         "$value": "{color.neutral.0}"
+      },
+      "disabled": {
+        "$value": "{color.neutral.400}"
       }
     },
     "accent": {
@@ -223,6 +232,12 @@
       "default": {
         "$value": {
           "value": 1,
+          "unit": "px"
+        }
+      },
+      "focus": {
+        "$value": {
+          "value": 2,
           "unit": "px"
         }
       }

@@ -355,6 +355,14 @@ fn look(b: &ResolvedNode, a: &ResolvedNode, out: &mut Fields, image: &dyn Fn(&st
     out.color("fill", b.fill, a.fill);
     out.color("stroke", b.stroke.map(|s| s.0), a.stroke.map(|s| s.0));
     out.number("strokeWidth", b.stroke.map(|s| s.1), a.stroke.map(|s| s.1));
+    let color = |n: &ResolvedNode| n.outline.map(|o| o.color);
+    out.color("outline.color", color(b), color(a));
+    let width = |n: &ResolvedNode| n.outline.map(|o| o.width);
+    out.number("outline.width", width(b), width(a));
+    let offset = |n: &ResolvedNode| n.outline.map(|o| o.offset);
+    out.number("outline.offset", offset(b), offset(a));
+    let states = |n: &ResolvedNode| (!n.states.is_empty()).then(|| n.states.join(", "));
+    out.option("states", states(b), states(a));
     out.number("radius", Some(b.radius), Some(a.radius));
     if let (Some(b), Some(a)) = (&b.path, &a.path) {
         // Path data says little to people, so only that it changed.

@@ -198,8 +198,12 @@ impl Library {
             }
             let mut instances = BTreeMap::new();
             find_instances(&doc.root, &mut instances);
-            let values = doc.variants.values_mut().flat_map(BTreeMap::values_mut);
-            for (node, fields) in values.flatten() {
+            let states = doc.states.values_mut();
+            let (looks, variants): (Vec<_>, Vec<_>) =
+                states.map(|s| (&mut s.overrides, &mut s.variants)).unzip();
+            let variants = variants.into_iter().chain([&mut doc.variants]);
+            let values = variants.flat_map(|v| v.values_mut().flat_map(BTreeMap::values_mut));
+            for (node, fields) in values.chain(looks).flatten() {
                 self.adopt_json(fields.get_mut("src"));
                 let names = instances.get(node).and_then(|c| props.get(c));
                 if let Some(Json::Object(given)) = fields.get_mut("props") {

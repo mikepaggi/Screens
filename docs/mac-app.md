@@ -154,7 +154,10 @@ follows Reduce Transparency, Increase Contrast and Reduce Motion.
   that uses it. Pick a use to see it outlined where it is; Return, a double-click
   or Open goes to its screen with the layer selected, at a breakpoint that
   shows it. A template's uses can be seen but not opened. Escape, Back or the Layers tab
-  returns to the screen you were on. VoiceOver says how many places use the
+  returns to the screen you were on. Its [states](../spec/format-v0.md#component-states), such as
+  Hover and Focus, are shown beside the variants. To show some on an instance, turn them on
+  under States in the inspector; in a state of the screen, that only changes that state.
+  VoiceOver says how many places use the
   component, and reads each use with its screen. Pictures follow the modes and
   language in view.
 - Slots: a component can have [slots](../spec/format-v0.md#slots), places for
