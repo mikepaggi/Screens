@@ -6,21 +6,24 @@
 
 use crate::color::Color;
 use crate::colorspace::{ColorSpace, SpaceColor};
-use crate::modes::{RESOLVER_SUFFIX, aliases};
+use crate::modes::{RESOLVER_SUFFIX, aliases, tidy};
 use crate::project::{Project, rel, to_canonical_json};
 use crate::tokens::{ROOT, SCOPES, SCOPES_KEY, TokenSet};
 use serde_json::{Map, Value as Json, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 mod changes;
 mod css;
+mod missing;
 mod older;
 mod source;
 use changes::Replaced;
 pub use changes::{Changes, TokenChange};
+use css::css_files_to_dtcg;
 pub(crate) use css::strip_css_comments;
 pub use css::{Converted, css_to_dtcg};
+pub(crate) use missing::{drop_missing, paths};
 pub(crate) use source::record;
 
 #[derive(Debug)]
@@ -155,15 +158,20 @@ pub fn import_sources(
     project_root: &Path,
     replace: Replace,
 ) -> Result<ImportReport, ImportError> {
+    let mut converted = match sources {
+        [one] => convert(&one.name, &one.text)?,
+        several => convert_together(several)?,
+    };
+    if is_css(&sources[0].name) {
+        drop_missing(&mut converted, &kept_paths(project_root, name)?);
+    }
     let Converted {
         mut doc,
         mut dark,
         dark_from,
         mut skipped,
-    } = match sources {
-        [one] => convert(&one.name, &one.text)?,
-        several => convert_together(several)?,
-    };
+        ..
+    } = converted;
     let mut set = TokenSet::default();
     let count = set
         .add_document(&doc, Path::new(name))
@@ -215,6 +223,24 @@ pub fn import_sources(
         dark,
         changes,
     })
+}
+
+pub(crate) fn is_css(name: &str) -> bool {
+    name.ends_with(".css")
+}
+
+/// The tokens the project still has when an import called `name` replaces its
+/// own files.
+fn kept_paths(root: &Path, name: &str) -> Result<BTreeSet<String>, ImportError> {
+    let project = Project::open(root).map_err(|e| ImportError::Invalid(e.to_string()))?;
+    let replaced: Vec<PathBuf> = imported_files(&project, name)
+        .iter()
+        .map(|f| tidy(f))
+        .collect();
+    let kept = project
+        .every_token()
+        .filter(|t| !replaced.contains(&tidy(&t.file)));
+    Ok(kept.map(|t| t.path.clone()).collect())
 }
 
 /// What saving `doc`, and `dark` as a mode, changes in the files there are.
@@ -455,15 +481,19 @@ pub(crate) fn stem(name: &str) -> &str {
 /// The tokens in a file's text as a DTCG document, and what in it could not be
 /// converted or used, with the reason. `name` tells CSS from DTCG JSON.
 pub(crate) fn convert(name: &str, text: &str) -> Result<Converted, ImportError> {
-    if name.ends_with(".css") {
-        let mut css = css_to_dtcg(text);
-        if text.contains("@theme") {
-            tailwind_scopes(&mut css.doc);
-        }
-        return Ok(css);
+    if is_css(name) {
+        return Ok(convert_css(&[text]));
     }
     let (doc, gone) = read_json(name, text)?;
     finish(doc, gone, name)
+}
+
+fn convert_css(files: &[&str]) -> Converted {
+    let mut css = css_files_to_dtcg(files);
+    if files.iter().any(|text| text.contains("@theme")) {
+        tailwind_scopes(&mut css.doc);
+    }
+    css
 }
 
 /// A JSON file's tokens as DTCG, and those that could not be converted, with
@@ -500,12 +530,16 @@ fn finish(
 /// Like [`convert`], for the files of one design system. Where two have the
 /// same token, the first one counts.
 fn convert_together(sources: &[Source]) -> Result<Converted, ImportError> {
+    if sources.iter().all(|s| is_css(&s.name)) {
+        let files: Vec<&str> = sources.iter().map(|s| s.text.as_str()).collect();
+        return Ok(convert_css(&files));
+    }
     let mut all = Map::new();
     let (mut gone, mut twice) = (Vec::new(), Vec::new());
     for Source { name, text, .. } in sources {
-        if name.ends_with(".css") {
+        if is_css(name) {
             return Err(ImportError::Invalid(format!(
-                "{name}: import CSS files one at a time"
+                "{name}: CSS and JSON files can't be imported together"
             )));
         }
         let (mut doc, not_converted) = read_json(name, text)?;
@@ -632,16 +666,21 @@ fn drop_unusable(
         )));
     }
     for path in why.keys() {
-        let (group, last) = path.rsplit_once('.').unwrap_or(("", path));
-        let group = group
-            .split('.')
-            .filter(|g| !g.is_empty())
-            .try_fold(&mut *doc, |v, name| v.get_mut(name));
-        if let Some(Json::Object(group)) = group {
-            group.shift_remove(last);
-        }
+        take_out(doc, path);
     }
     Ok(skipped)
+}
+
+/// Removes a token from a document.
+fn take_out(doc: &mut Json, path: &str) {
+    let (group, last) = path.rsplit_once('.').unwrap_or(("", path));
+    let group = group
+        .split('.')
+        .filter(|g| !g.is_empty())
+        .try_fold(doc, |v, name| v.get_mut(name));
+    if let Some(Json::Object(group)) = group {
+        group.shift_remove(last);
+    }
 }
 
 /// With token collections, only files the resolver names load. Adds `file` to

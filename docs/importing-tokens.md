@@ -32,6 +32,9 @@ An agent connected to [the MCP server](mcp.md) can do the same with
 The command lists what it skipped, with the reason. For CSS, expect to lose:
 
 - **Shadows, easing and `calc()`,** and values that combine several variables.
+- **Variables that refer to a missing one.** If the reason is that a variable "is not
+  in the file", find the file that has it, often called `base`, `core` or
+  `primitives`, and import them together, as below.
 
 Dark values become [a mode](../spec/format-v0.md#collections-and-modes). The
 command says which selectors it took them from. `.dark` and `[data-theme=dark]`
@@ -47,8 +50,8 @@ common are a `$value` with one value for each mode, such as
 [a file of its own](../spec/format-v0.md#collections-and-modes).
 
 JSON can be DTCG, with `$value` and `$type`, or Style Dictionary's older format,
-with `value` and `type`. If the design system has several files, import them
-together, without the ones for another theme:
+with `value` and `type`. If the design system has several JSON files, or several CSS
+files, import them together, without the ones for another theme:
 
 ```sh
 screens -C my-app.screens tokens import colors.json semantic.json --name acme

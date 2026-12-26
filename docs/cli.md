@@ -699,7 +699,8 @@ Imports a design system's tokens into `tokens/<name>.tokens.json`:
   `color.brand.primary`. Minified files work too. `var(--name)` becomes an alias
   when it is the whole value. Properties that can't be converted, such as a value
   that combines several variables or a `var()` with a fallback, are listed as
-  skipped. A name that others start with, such as `--color-text` beside
+  skipped, and so are the variables that refer to one of them, or to one that is in
+  neither the file nor the project. A name that others start with, such as `--color-text` beside
   `--color-text-muted`, becomes [`color.text.$root`](../spec/format-v0.md#a-group-with-a-value-of-its-own).
 - Values a CSS file has for a dark theme become the dark mode of a
   [collection](../spec/format-v0.md#collections-and-modes), in
@@ -714,10 +715,9 @@ Imports a design system's tokens into `tokens/<name>.tokens.json`:
   Figma variable scopes, and Tailwind `@theme` namespaces such as
   `--radius-*` and `--spacing-*`.
 
-Several JSON files are saved together, as `tokens/<name>.tokens.json`, so that
+Several JSON files, or several CSS files, are saved together, as `tokens/<name>.tokens.json`, so that
 they can refer to each other: `tokens import tokens/**/*.json --name acme`. Of two
 values for a token the first file's is used, so leave out files for another theme.
-CSS files are imported one at a time.
 
 A file with the same name in `tokens/` is replaced as a whole. The command lists the
 tokens that were added, changed and removed, with what still uses a removed one.

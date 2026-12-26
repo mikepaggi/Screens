@@ -861,6 +861,34 @@ fn a_design_system_in_several_older_files_is_imported_together() {
 }
 
 #[test]
+fn css_that_refers_to_another_file_is_imported() {
+    let (tmp, dir) = starter();
+    let mut s = Server::open(&dir).unwrap();
+    let write = |name: &str, css: &str| {
+        std::fs::write(tmp.path().join(name), css).unwrap();
+        format!("../{name}")
+    };
+    let theme = write(
+        "theme.css",
+        ":root { --acme-link: var(--acme-blue); --acme-ink: #111111 }",
+    );
+    let base = write("base.css", ":root { --acme-blue: #2457f5 }");
+    let r = call(&mut s, "screens_import_tokens", json!({ "file": theme }));
+    assert_eq!(r["isError"], false, "{r}");
+    let got = &r["structuredContent"];
+    assert_eq!(got["tokens"], 1);
+    assert!(got["skipped"].to_string().contains("`acme.blue`"), "{r}");
+    let both = json!({ "files": [theme, base], "name": "acme" });
+    let r = call(&mut s, "screens_import_tokens", both);
+    let got = &r["structuredContent"];
+    assert_eq!(
+        (&got["tokens"], &got["skipped"]),
+        (&json!(3), &json!([])),
+        "{r}"
+    );
+}
+
+#[test]
 fn an_import_that_adds_errors_is_put_back() {
     let (_tmp, dir) = starter();
     let mut s = Server::open(&dir).unwrap();

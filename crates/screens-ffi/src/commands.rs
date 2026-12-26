@@ -2010,7 +2010,7 @@ impl Session {
                 reply["reference"] = json!(format!("{{{token}}}"));
                 Ok(reply)
             }
-            // Imports a token `file`, the JSON `files` of one design system, or
+            // Imports a token `file`, the JSON or CSS `files` of one design system, or
             // a DTCG `document`, as one undo step. The last two need a `name`.
             // It replaces the file of an earlier import, but not one with other
             // changes unless it is to `overwrite`. With `check` it writes

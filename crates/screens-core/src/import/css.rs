@@ -5,7 +5,7 @@ use super::dtcg_space_color;
 use crate::colorspace::SpaceColor;
 use crate::tokens::ROOT;
 use serde_json::{Map, Value as Json, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// What a file has, as tokens.
 #[derive(Debug, Default)]
@@ -18,6 +18,8 @@ pub struct Converted {
     pub dark_from: Vec<String>,
     /// What could not be converted, with the reason.
     pub skipped: Vec<String>,
+    /// The paths that CSS variables would have had, if they weren't skipped.
+    pub(super) gone: BTreeSet<String>,
 }
 
 /// What the blocks around a declaration say about when it applies.
@@ -50,11 +52,17 @@ struct Property<'a> {
 
 /// `--color-brand-primary: #0055ff;` becomes `color.brand.primary`.
 pub fn css_to_dtcg(css: &str) -> Converted {
-    let without_comments = strip_css_comments(css);
+    css_files_to_dtcg(&[css])
+}
+
+/// Like [`css_to_dtcg`], for the files of one design system. Where two have the
+/// same variable, the first one counts.
+pub(super) fn css_files_to_dtcg(files: &[&str]) -> Converted {
+    let files: Vec<String> = files.iter().map(|css| strip_css_comments(css)).collect();
     let mut skipped = Vec::new();
     let mut order: Vec<&str> = Vec::new();
     let mut found: BTreeMap<&str, Property> = BTreeMap::new();
-    for (blocks, decl) in declarations(&without_comments) {
+    for (blocks, decl) in files.iter().flat_map(|css| declarations(css)) {
         let Some((name, value)) = decl.strip_prefix("--").and_then(|d| d.split_once(':')) else {
             continue;
         };
@@ -185,6 +193,10 @@ fn read(
         }
         kept.push((path, light_token, dark_token));
     }
+    let mut gone: BTreeSet<String> = found.keys().map(|name| path_of(name)).collect();
+    for (path, ..) in &kept {
+        gone.remove(&path.join("."));
+    }
     let names = Json::Object(names);
     let (mut light, mut dark) = (Map::new(), Map::new());
     for (path, light_token, dark_token) in kept {
@@ -199,15 +211,21 @@ fn read(
         dark: (!dark.is_empty()).then_some(Json::Object(dark)),
         dark_from,
         skipped,
+        gone,
     }
+}
+
+/// The path of a variable's token: `color.ink` for `color-ink`.
+fn path_of(name: &str) -> String {
+    let parts: Vec<&str> = name.split('-').filter(|s| !s.is_empty()).collect();
+    parts.join(".")
 }
 
 /// A value as a token, or none when it can't be one.
 fn token(value: &str) -> Option<Json> {
     let number = |unit: &str| value.strip_suffix(unit)?.trim().parse::<f64>().ok();
     Some(if let Some(alias) = whole_reference(value) {
-        let path: Vec<&str> = alias.split('-').filter(|s| !s.is_empty()).collect();
-        json!({ "$value": format!("{{{}}}", path.join(".")) })
+        json!({ "$value": format!("{{{}}}", path_of(alias)) })
     } else if let Some(c) = SpaceColor::parse_css(value) {
         json!({ "$type": "color", "$value": dtcg_space_color(&c) })
     } else if let Some(px) = number("px") {

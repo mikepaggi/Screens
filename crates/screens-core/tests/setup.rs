@@ -1379,3 +1379,28 @@ fn files_that_look_like_tokens_are_named_when_none_can_be_imported() {
     assert_eq!(found.looks_like_tokens.len(), 3);
     assert!(suggested(&found).token_help.is_none());
 }
+
+#[test]
+fn css_files_of_a_new_project_can_refer_to_each_other() {
+    let (_dir, root) = repo(&[
+        ("package.json", NEXT),
+        (
+            "a.css",
+            ":root { --link: var(--blue); --card: var(--none) }",
+        ),
+        ("b.css", ":root { --blue: #2457f5 }"),
+    ]);
+    let mut setup = plain(&root.join("p.screens"));
+    setup.content = Content::Blank;
+    setup.tokens = TokenSource::Import {
+        files: vec![root.join("a.css"), root.join("b.css")],
+    };
+    let made = create(&setup).unwrap();
+    assert_eq!(
+        made.skipped,
+        ["a.css: card: refers to `none`, which is not in the file or the project"]
+    );
+    assert_eq!(made.diagnostics, []);
+    let tokens = Project::open(&made.folder).unwrap().tokens;
+    assert_eq!(tokens.color("link").unwrap().to_hex(), "#2457f5");
+}
