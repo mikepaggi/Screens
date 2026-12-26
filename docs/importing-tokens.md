@@ -34,6 +34,11 @@ The command lists what it skipped, with the reason. For CSS, expect to lose:
 When there is both a `--color-text` and a `--color-text-muted`, the first becomes
 [`color.text.$root`](../spec/format-v0.md#a-group-with-a-value-of-its-own).
 
+Tokens that can't be used are skipped too, with those that refer to them. The most
+common are a `$value` with one value for each mode, such as
+`{"light": …, "dark": …}`: put each mode's values in
+[a file of its own](../spec/format-v0.md#collections-and-modes).
+
 JSON has to be DTCG, with `$value` and `$type`. If yours has `value` and `type`,
 it is in Style Dictionary's older format, which Style Dictionary can
 [convert](https://styledictionary.com/info/dtcg/).

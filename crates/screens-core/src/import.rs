@@ -7,16 +7,19 @@
 use crate::color::Color;
 use crate::colorspace::{ColorSpace, SpaceColor};
 use crate::model::token_ref;
+use crate::modes::aliases;
 use crate::project::{Project, rel, to_canonical_json};
 use crate::tokens::{ROOT, SCOPES, SCOPES_KEY, TokenSet};
 use serde_json::{Map, Value as Json, json};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 #[derive(Debug)]
 pub struct ImportReport {
     pub written: PathBuf,
     pub tokens: usize,
-    /// Declarations that could not be converted, with the reason.
+    /// Declarations that could not be converted and tokens that could not be
+    /// used, with the reason.
     pub skipped: Vec<String>,
     /// The resolver file the tokens were added to, when the project has token
     /// collections and did not use the file yet.
@@ -62,8 +65,8 @@ pub(crate) fn stem(name: &str) -> &str {
         .trim_end_matches(".css")
 }
 
-/// The tokens in a file's text as a DTCG document, and the declarations that
-/// could not be converted. `name` tells CSS from DTCG JSON.
+/// The tokens in a file's text as a DTCG document, and what in it could not be
+/// converted or used, with the reason. `name` tells CSS from DTCG JSON.
 pub(crate) fn convert(name: &str, text: &str) -> Result<(Json, Vec<String>), ImportError> {
     if name.ends_with(".css") {
         let (mut doc, skipped) = css_to_dtcg(text);
@@ -74,8 +77,85 @@ pub(crate) fn convert(name: &str, text: &str) -> Result<(Json, Vec<String>), Imp
     }
     let mut doc: Json =
         serde_json::from_str(text).map_err(|e| ImportError::Invalid(format!("{name}: {e}")))?;
+    if !has_key(&doc, "$value") {
+        let older = has_key(&doc, "value");
+        return Err(ImportError::Invalid(format!(
+            "{name}: {}. See {GUIDE}",
+            match older {
+                true =>
+                    "this looks like Style Dictionary's older format, with `value` where DTCG has `$value`; convert it to DTCG first",
+                false => "this is not DTCG token JSON: nothing in it has a `$value`",
+            }
+        )));
+    }
     figma_scopes(&mut doc);
-    Ok((doc, Vec::new()))
+    let skipped = drop_unusable(&mut doc, name)?;
+    Ok((doc, skipped))
+}
+
+/// What to do about a design system that has no file Screens can import.
+const GUIDE: &str = "https://github.com/mikepaggi/Screens/blob/main/docs/importing-tokens.md";
+
+/// Whether an object in a document, outside of lists, has a key.
+fn has_key(doc: &Json, key: &str) -> bool {
+    doc.as_object()
+        .is_some_and(|o| o.contains_key(key) || o.values().any(|v| has_key(v, key)))
+}
+
+/// Takes out the tokens whose value Screens can't read, and those that refer to
+/// one, and says why. Fails when none are left.
+fn drop_unusable(doc: &mut Json, name: &str) -> Result<Vec<String>, ImportError> {
+    let mut set = TokenSet::default();
+    set.add_document(doc, Path::new(name))
+        .map_err(|e| ImportError::Invalid(e.to_string()))?;
+    let mut why: BTreeMap<String, String> = set
+        .tokens
+        .keys()
+        .filter_map(|path| Some((path.clone(), set.unusable(path)?)))
+        .collect();
+    // Until no token refers to one that is gone.
+    loop {
+        let more: Vec<_> = set
+            .tokens
+            .values()
+            .filter(|t| !why.contains_key(&t.path))
+            .filter_map(|t| {
+                let gone = aliases(&t.value)
+                    .into_iter()
+                    .find(|a| why.contains_key(*a))?;
+                Some((
+                    t.path.clone(),
+                    format!("refers to `{gone}`, which was skipped"),
+                ))
+            })
+            .collect();
+        if more.is_empty() {
+            break;
+        }
+        why.extend(more);
+    }
+    let skipped: Vec<String> = why
+        .iter()
+        .map(|(p, reason)| format!("{p}: {reason}"))
+        .collect();
+    if let Some(first) = skipped.first()
+        && skipped.len() == set.tokens.len()
+    {
+        return Err(ImportError::Invalid(format!(
+            "{name}: none of its tokens can be used. The first is {first}. See {GUIDE}"
+        )));
+    }
+    for path in why.keys() {
+        let (group, last) = path.rsplit_once('.').unwrap_or(("", path));
+        let group = group
+            .split('.')
+            .filter(|g| !g.is_empty())
+            .try_fold(&mut *doc, |v, name| v.get_mut(name));
+        if let Some(Json::Object(group)) = group {
+            group.shift_remove(last);
+        }
+    }
+    Ok(skipped)
 }
 
 /// With token collections, only files the resolver names load. Adds `file` to
@@ -552,6 +632,82 @@ mod tests {
                 "--icon: url(data:image/png;base64,AA==) (unsupported value)",
                 "--quote: \"};{\" (unsupported value)",
             ]
+        );
+    }
+
+    fn import(doc: Json) -> Result<(Json, Vec<String>), String> {
+        convert("ds.json", &doc.to_string()).map_err(|e| e.to_string())
+    }
+
+    #[test]
+    fn json_that_is_not_dtcg_says_what_to_do() {
+        let older = import(json!({ "color": { "ink": { "value": "#111", "type": "color" } } }));
+        let older = older.unwrap_err();
+        assert!(
+            older.contains("older format") && older.contains("importing-tokens.md"),
+            "{older}"
+        );
+        for other in [
+            json!({ "color-ink": "#111" }),
+            json!({ "Button": { "global": ["colorText"] } }),
+            json!({ "props": [{ "name": "blue", "value": "#00f" }] }),
+            json!([]),
+        ] {
+            let e = import(other).unwrap_err();
+            assert!(
+                e.contains("not DTCG") && e.contains("importing-tokens.md"),
+                "{e}"
+            );
+        }
+    }
+
+    #[test]
+    fn tokens_that_cannot_be_used_are_skipped_with_a_reason() {
+        let (doc, skipped) = import(json!({
+            "color": {
+                "ink": { "$value": { "light": "#111", "dark": "#eee" } },
+                "text": { "$type": "color", "$value": "{color.ink}" },
+                "link": { "$value": "{color.text}" },
+                "bad": { "$type": "color", "$value": "blurple" },
+                "page": { "$type": "color", "$value": "#fff" }
+            },
+            "shadow": {
+                "$type": "shadow",
+                "md": { "$value": { "color": "#000", "offsetX": "0px", "offsetY": "1px", "blur": "2px", "spread": "0px" } },
+                "modes": { "$value": { "light": "none", "dark": "none" } }
+            },
+            "ease": { "$type": "cubicBezier", "$value": [0, 0, 1, 1] },
+            "own": { "$type": "acme-thing", "$value": { "a": 1 } },
+            "font": { "$value": "Inter, sans-serif" },
+            "body": { "$type": "typography", "$value": { "fontSize": "{size.elsewhere}" } }
+        }))
+        .unwrap();
+        let modes = "has a value for each of light, dark, and a token has one; put each mode's in a file of its own";
+        assert_eq!(
+            skipped,
+            [
+                "color.bad: `blurple` is not a CSS color".to_owned(),
+                format!("color.ink: {modes}"),
+                "color.link: refers to `color.text`, which was skipped".into(),
+                "color.text: refers to `color.ink`, which was skipped".into(),
+                format!("shadow.modes: {modes}"),
+            ]
+        );
+        let mut set = TokenSet::default();
+        set.add_document(&doc, Path::new("x")).unwrap();
+        assert_eq!(
+            set.tokens.keys().collect::<Vec<_>>(),
+            ["body", "color.page", "ease", "font", "own", "shadow.md"]
+        );
+    }
+
+    #[test]
+    fn a_file_with_no_token_to_use_is_refused() {
+        let e =
+            import(json!({ "a": { "$value": { "light": "#111", "dark": "#eee" } } })).unwrap_err();
+        assert!(
+            e.contains("none of its tokens") && e.contains("light, dark"),
+            "{e}"
         );
     }
 

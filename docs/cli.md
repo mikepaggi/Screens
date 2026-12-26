@@ -677,6 +677,8 @@ Imports a design system's tokens into `tokens/<name>.tokens.json`:
 - DTCG `.tokens.json` files, as exported from Figma variables, Tokens Studio
   or Style Dictionary, are copied in canonical form. The last two can also
   export an older format, with `value` instead of `$value`, which is refused.
+  Tokens with a value that can't be read, or that has one for each mode, are
+  listed as skipped. Types Screens doesn't use, such as shadows, are kept.
 - `.css` files with custom properties are
   converted to DTCG: `--color-brand-primary: #0055ff;` becomes the token
   `color.brand.primary`. Minified files work too. `var(--name)` becomes an alias

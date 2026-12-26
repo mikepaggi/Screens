@@ -762,6 +762,7 @@ pub fn check(project: &Project) -> Vec<Diagnostic> {
     let mut in_base: BTreeMap<&String, Diagnostic> =
         base.iter().map(|(path, p)| (path, as_diag(p))).collect();
     let mut in_others = Vec::new();
+    let mut every = vec![project.tokens_in(&defaults)];
     for c in &system.collections {
         let others: Vec<_> = c
             .modes
@@ -770,7 +771,10 @@ pub fn check(project: &Project) -> Vec<Diagnostic> {
             .map(|m| {
                 let mut modes = defaults.clone();
                 modes.insert(c.name.clone(), m.clone());
-                (m, broken_aliases(&project.tokens_in(&modes)))
+                let tokens = project.tokens_in(&modes);
+                let broken = broken_aliases(&tokens);
+                every.push(tokens);
+                (m, broken)
             })
             .collect();
         for (path, d) in &mut in_base {
@@ -785,6 +789,19 @@ pub fn check(project: &Project) -> Vec<Diagnostic> {
     }
     diags.extend(in_base.into_values());
     diags.extend(in_others);
+    for (file, (count, first)) in values_by_mode(every.iter().map(|t| &**t)) {
+        let tokens = match count {
+            1 => format!("the token {first} has"),
+            n => format!("{n} tokens, such as {first}, have"),
+        };
+        diags.push(
+            Diagnostic::warning(
+                "token-value",
+                format!("{tokens} a value for each mode, which can't be used; put each mode's values in a file of its own, as a collection"),
+            )
+            .in_file(rel(&file)),
+        );
+    }
     diags
 }
 
@@ -796,20 +813,46 @@ fn changed<'a>(modes: &[TokenSet], names: &'a [String], path: &str) -> Vec<&'a s
         .collect()
 }
 
-/// Tokens whose aliases lead nowhere or in a circle, by path.
-fn broken_aliases(tokens: &TokenSet) -> BTreeMap<String, (PathBuf, TokenError)> {
-    fn aliases<'a>(v: &'a Json, out: &mut Vec<&'a str>) {
-        match v {
-            Json::String(s) => out.extend(token_ref(s)),
-            Json::Array(items) => items.iter().for_each(|v| aliases(v, out)),
-            Json::Object(o) => o.values().for_each(|v| aliases(v, out)),
-            _ => {}
+/// The tokens a value refers to: itself, or its parts when it is a composite.
+pub(crate) fn aliases(v: &Json) -> Vec<&str> {
+    match v {
+        Json::String(s) => token_ref(s).into_iter().collect(),
+        Json::Array(items) => items.iter().flat_map(aliases).collect(),
+        Json::Object(o) => o.values().flat_map(aliases).collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// Tokens with a value for each mode in one `$value`, by file: how many, and the
+/// first one. One warning for a file, as such a file does it everywhere.
+fn values_by_mode<'a>(
+    sets: impl Iterator<Item = &'a TokenSet>,
+) -> BTreeMap<PathBuf, (usize, String)> {
+    let mut found: BTreeMap<&PathBuf, BTreeMap<&str, Vec<&str>>> = BTreeMap::new();
+    let sets: Vec<&TokenSet> = sets.collect();
+    for token in sets.iter().flat_map(|s| s.tokens.values()) {
+        if let Some(modes) = token.modes_in_value() {
+            found
+                .entry(&token.file)
+                .or_default()
+                .insert(&token.path, modes);
         }
     }
+    found
+        .into_iter()
+        .map(|(file, tokens)| {
+            let (path, modes) = tokens.first_key_value().expect("only files with one");
+            let first = format!("`{path}` ({})", modes.join(", "));
+            (file.clone(), (tokens.len(), first))
+        })
+        .collect()
+}
+
+/// Tokens whose aliases lead nowhere or in a circle, by path.
+fn broken_aliases(tokens: &TokenSet) -> BTreeMap<String, (PathBuf, TokenError)> {
     let mut out = BTreeMap::new();
     for (path, token) in &tokens.tokens {
-        let mut refs = Vec::new();
-        aliases(&token.value, &mut refs);
+        let refs = aliases(&token.value);
         // A composite's parts are aliases of their own.
         let whole = token.value.is_string();
         let problem = refs.into_iter().find_map(|r| {
