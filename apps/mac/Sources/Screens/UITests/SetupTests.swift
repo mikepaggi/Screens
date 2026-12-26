@@ -148,6 +148,8 @@ extension UITests {
         let dark = "The dark theme of tokens/light.tokens.json"
         await checkSoon("the sheet says which file is the dark theme", says(dark))
         if let sheet { checkBasics(sheet, in: "a dark theme") }
+        check("the suggested files come first, the light one before the dark",
+              model.newProject?.tokenFiles.map(\.file) ?? [], are: ["tokens/light.tokens.json", "tokens/dark.tokens.json"])
         let isDark = { (name: String?) in name?.contains("tokens/dark.tokens.json") == true }
         for _ in 0..<24 where !isDark(focused?.name) {
             await press(.tab)

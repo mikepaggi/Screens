@@ -1480,3 +1480,264 @@ fn a_dark_theme_is_suggested_with_its_light_one() {
     assert_eq!(said[0].message, "2 tokens can be imported");
     assert_eq!(said[1].files, ["dark/colors.tokens.json"]);
 }
+
+// MARK: Token JSON with other names
+
+/// The older format of Style Dictionary, one entry for each path and value.
+fn older(tokens: &[(&str, &str)]) -> String {
+    let mut doc = json!({});
+    for (path, value) in tokens {
+        let mut at = &mut doc;
+        for name in path.split('.') {
+            at = &mut at[name];
+        }
+        *at = json!({ "value": value });
+    }
+    doc.to_string()
+}
+
+fn imported(s: &Suggestion, root: &Path) -> Vec<String> {
+    let TokenSource::Import { files } = &s.setup.tokens else {
+        panic!("{:?}", s.setup.tokens)
+    };
+    files
+        .iter()
+        .map(|f| f.strip_prefix(root).unwrap().to_string_lossy())
+        .map(|f| f.replace('\\', "/"))
+        .collect()
+}
+
+#[test]
+fn token_json_in_folders_for_each_brand_and_theme_is_imported_as_one() {
+    let colors = |ink: &str| older(&[("color.ink", ink), ("color.brand", "#2457f5")]);
+    let semantic = older(&[
+        ("text.default", "{color.ink}"),
+        ("text.link", "{color.brand}"),
+        ("text.more", "{color.ink}"),
+    ]);
+    let parts = older(&[("badge.text", "{text.default}")]);
+    let mut files = vec![("package.json".to_owned(), NEXT.to_owned())];
+    for brand in ["acme", "zeta"] {
+        for (theme, ink) in [("dark", "#eeeeee"), ("light", "#111111")] {
+            let folder = format!("tokens/{brand}-{theme}");
+            files.push((format!("{folder}/colors.json"), colors(ink)));
+            files.push((format!("{folder}/semantic.json"), semantic.clone()));
+            files.push((format!("{folder}/components.json"), parts.clone()));
+        }
+    }
+    let files: Vec<_> = files.iter().map(|(f, t)| (f.as_str(), &**t)).collect();
+    let (_dir, root) = repo(&files);
+    let found = scan(&root).unwrap();
+    assert_eq!(found.tokens.len(), 12);
+    assert!(found.tokens.iter().all(|t| t.kind == TokenKind::Json));
+    let mut s = suggested(&found);
+    let mut files = imported(&s, &root);
+    files.sort();
+    let wanted = ["dark", "light"].iter().flat_map(|theme| {
+        ["colors", "components", "semantic"].map(|f| format!("tokens/acme-{theme}/{f}.json"))
+    });
+    assert_eq!(files, wanted.collect::<Vec<_>>());
+
+    s.setup.folder = root.join("p.screens");
+    let project = created(&s.setup);
+    let mut modes = project.modes.defaults();
+    let color = |modes: &_, path| project.tokens_in(modes).color(path).unwrap().to_hex();
+    assert_eq!(color(&modes, "badge.text"), "#111111");
+    modes.insert("color-mode".into(), "dark".into());
+    assert_eq!(color(&modes, "badge.text"), "#eeeeee");
+    assert_eq!(color(&modes, "text.link"), "#2457f5");
+    let saved = std::fs::read_to_string(project.root.join("tokens/tokens.tokens.json")).unwrap();
+    assert!(saved.contains("{color.ink}"), "{saved}");
+    assert!(saved.contains("semantic.json"), "{saved}");
+}
+
+#[test]
+fn token_json_in_one_folder_leaves_out_other_themes_and_platforms() {
+    let theme = |ink: &str| older(&[("color.ink", ink), ("color.page", "#808080")]);
+    let platform = |size: &str| older(&[("font.size", size)]);
+    let semantic = older(&[("text.default", "{color.ink}")]);
+    let more = older(&[("link.default", "{color.ink}")]);
+    let (_dir, root) = repo(&[
+        ("tokens/$themes.json", r#"[{ "value": "x" }]"#),
+        ("tokens/platform-android.json", &platform("16px")),
+        ("tokens/platform-ios.json", &platform("17px")),
+        ("tokens/platform-web.json", &platform("18px")),
+        ("tokens/theme-dark-hc.json", &theme("#ffffff")),
+        ("tokens/theme-dark.json", &theme("#eeeeee")),
+        ("tokens/theme-light-hc.json", &theme("#000000")),
+        ("tokens/theme-light.json", &theme("#111111")),
+        ("tokens/theme-semantics-light-hc.json", &more),
+        ("tokens/theme-semantics-light.json", &more),
+        ("tokens/theme-semantics.json", &semantic),
+    ]);
+    let found = scan(&root).unwrap();
+    let files = |platforms: &[Platform]| {
+        let choices = Choices {
+            platforms: platforms.to_vec(),
+            ..Choices::default()
+        };
+        let mut s = suggest(&found, &root.join("p.screens"), &choices).unwrap();
+        s.setup.folder = root.join(format!("p{}.screens", platforms.len()));
+        created(&s.setup);
+        let mut files = imported(&s, &root);
+        files.sort();
+        files
+    };
+    let wanted = |platform: &str| {
+        let names = [
+            platform,
+            "theme-dark",
+            "theme-light",
+            "theme-semantics",
+            "theme-semantics-light",
+        ];
+        let mut files: Vec<_> = names.iter().map(|n| format!("tokens/{n}.json")).collect();
+        files.sort();
+        files
+    };
+    assert_eq!(files(&[]), wanted("platform-web"));
+    assert_eq!(files(&[Platform::Ios]), wanted("platform-ios"));
+}
+
+#[test]
+fn token_json_comes_with_the_files_it_refers_to() {
+    let theme = older(&[
+        ("text.default", "{gray.900}"),
+        ("text.gone", "{nowhere.at.all}"),
+        ("page", "#ffffff"),
+    ]);
+    let (_dir, root) = repo(&[
+        ("src/semantic/theme.json", &theme),
+        // The nearest of two that have it, though a copy has the same tokens.
+        (
+            "src/primitives/colors.json",
+            &older(&[("gray.900", "#111111")]),
+        ),
+        ("old/colors.json", &older(&[("gray.900", "#222222")])),
+        ("old/theme.json", &older(&[("page", "#000000")])),
+    ]);
+    let mut s = suggested(&scan(&root).unwrap());
+    let wanted = ["src/semantic/theme.json", "src/primitives/colors.json"];
+    assert_eq!(imported(&s, &root), wanted);
+    s.setup.folder = root.join("p.screens");
+    let made = create(&s.setup).unwrap();
+    assert_eq!(
+        made.skipped,
+        ["text.gone: refers to `nowhere.at.all`, which is not in the file or the project"]
+    );
+    let tokens = Project::open(&made.folder).unwrap().tokens;
+    assert_eq!(tokens.color("text.default").unwrap().to_hex(), "#111111");
+}
+
+#[test]
+fn json_that_is_not_tokens_is_never_found() {
+    let tokens = older(&[("ink", "#111111")]);
+    let settings = json!({
+        "theme": { "type": "string", "value": "dark" },
+        "accent": { "type": "color", "value": "#ff0000" },
+        "size": { "type": "number", "value": 12 },
+        "title": { "type": "text", "value": "Hello" },
+    });
+    let (_dir, root) = repo(&[
+        ("package.json", NEXT),
+        // By name.
+        ("data/figma.json", &tokens),
+        ("tests/tokens/colors.json", &tokens),
+        ("web/__fixtures__/theme.json", &tokens),
+        // By what is in them.
+        ("tokens/tsconfig.json", r#"{ "compilerOptions": {} }"#),
+        ("tokens/broken.json", r##"{ "ink": { "value": "#111" "##),
+        ("tokens/list.json", r##"[{ "value": "#111111" }]"##),
+        (
+            "editor/theme.json",
+            r##"{ "colors": { "editor.background": "#111111" } }"##,
+        ),
+        (
+            "l10n/colors.json",
+            r#"{ "red": { "value": "Red" }, "blue": { "value": "Blue" } }"#,
+        ),
+        ("form/theme.json", &settings.to_string()),
+        (
+            "chart/spacing.json",
+            r#"{ "bar": { "type": "number", "value": 12 } }"#,
+        ),
+        (
+            "api/token.json",
+            r#"{ "token": { "type": "string", "value": "abc" } }"#,
+        ),
+    ]);
+    let found = scan(&root).unwrap();
+    let files: Vec<_> = found.tokens.iter().map(|t| &t.file).collect();
+    assert!(files.is_empty(), "{files:?}");
+    assert_eq!(found.skipped, []);
+    assert!(!found.truncated);
+    assert_eq!(suggested(&found).setup.tokens, TokenSource::Starter);
+}
+
+#[test]
+fn the_folder_scanned_can_be_the_one_with_the_tokens() {
+    let tokens = older(&[("ink", "#111111")]);
+    let (_dir, root) = repo(&[
+        ("tokens/light/base.json", &tokens),
+        ("app/base.json", &tokens),
+    ]);
+    let count = |folder: &str| scan(&root.join(folder)).unwrap().tokens.len();
+    assert_eq!((count("tokens"), count("tokens/light")), (1, 1));
+    assert_eq!(count("app"), 0);
+}
+
+#[test]
+fn guessing_has_a_limit_of_its_own() {
+    let (_dir, root) = repo(&[
+        ("app.css", ":root { --brand: #00f }"),
+        ("a/colors.json", "{}"),
+        ("b/colors.json", &older(&[("ink", "#111111")])),
+    ]);
+    let limits = Limits {
+        guess_bytes: 1,
+        ..Limits::default()
+    };
+    let found = scan_with(&root, &limits).unwrap();
+    let files: Vec<_> = found.tokens.iter().map(|t| t.file.as_str()).collect();
+    assert_eq!((files, found.truncated), (vec!["app.css"], true));
+}
+
+#[test]
+fn a_token_file_can_be_named_whatever_it_is_called() {
+    let brand = r##"{ "ink": { "value": "#123456" }, "breakpoint": { "wide": { "value": "900px", "type": "dimension" } } }"##;
+    let (dir, root) = repo(&[
+        ("package.json", NEXT),
+        ("web/theme.js", ""),
+        ("design/brand.json", brand),
+        ("design/data.json", r#"{ "a": 1 }"#),
+    ]);
+    let found = scan(&root).unwrap();
+    assert!(found.tokens.is_empty() && suggested(&found).token_help.is_some());
+    put(dir.path(), &[("outside.json", brand)]);
+    let answers = |file: &str| Answers {
+        token_files: vec![file.into()],
+        ..Answers::default()
+    };
+    for file in ["design/brand.json", "./design/brand.json"] {
+        let s = plan(&found, &answers(file)).unwrap();
+        assert_eq!(imported(&s, &root), ["design/brand.json"]);
+        assert_eq!(s.setup.breakpoints, [bp("wide", 900.0)]);
+        assert!(s.token_help.is_none());
+    }
+    let project = created(&plan(&found, &answers("design/brand.json")).unwrap().setup);
+    assert_eq!(project.tokens.color("ink").unwrap().to_hex(), "#123456");
+    for (file, why) in [
+        ("design/data.json", "not token JSON"),
+        ("design/none.json", "design/none.json"),
+        ("web/theme.js", "only JSON and CSS"),
+        ("../outside.json", "not in the folder"),
+    ] {
+        match plan(&found, &answers(file)).unwrap_err() {
+            SetupError::Invalid { field, reason } => {
+                assert_eq!(field, "tokenFiles");
+                assert!(reason.contains(why), "{reason}");
+            }
+            e => panic!("{e}"),
+        }
+    }
+}

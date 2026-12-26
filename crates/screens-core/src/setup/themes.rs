@@ -1,6 +1,7 @@
 //! Which token files are the dark theme of another one, by their names and by
 //! what is in them.
 
+use super::detect::{file_name, parent};
 use std::collections::BTreeSet;
 
 const DARK: &str = "dark";
@@ -23,9 +24,9 @@ pub(super) fn light_files(files: &[(String, &BTreeSet<String>)]) -> Vec<Option<u
         let others =
             || (0..files.len()).filter(|j| *j != i && is_json(&names[*j]) && shared(i, *j) > 0);
         let wanted = light_names(path, &words);
-        let by_name = wanted
-            .iter()
-            .find_map(|w| others().find(|j| names[*j] == *w));
+        let by_name = wanted.iter().find_map(|w| {
+            (0..files.len()).find(|j| names[*j] == *w && *j != i && shared(i, *j) > 0)
+        });
         by_name.or_else(|| {
             let (folder, name) = path.rsplit_once('/').unwrap_or(("", path));
             let beside = |j: &usize| {
@@ -39,6 +40,39 @@ pub(super) fn light_files(files: &[(String, &BTreeSet<String>)]) -> Vec<Option<u
         })
     };
     (0..files.len()).map(light).collect()
+}
+
+/// Whether a file has another version of the tokens in the file `of` beside it,
+/// by its name: `theme-light-hc` of `theme-light`.
+pub(super) fn is_variant(path: &str, of: &str) -> bool {
+    let (words, plain) = (name_words(path), name_words(of));
+    parent(path) == parent(of) && plain.len() < words.len() && plain.is_subset(&words)
+}
+
+/// The words in a file's name, in lowercase and without its extension.
+pub(super) fn name_words(path: &str) -> BTreeSet<String> {
+    let name = file_name(path);
+    words(name.rsplit_once('.').map_or(name, |(stem, _)| stem))
+}
+
+/// The words in a name, in lowercase: `brandColors` and `brand-colors` have the
+/// same.
+pub(super) fn words(name: &str) -> BTreeSet<String> {
+    let mut spaced = String::new();
+    let mut before = ' ';
+    for c in name.chars() {
+        if c.is_uppercase() && before.is_lowercase() {
+            spaced.push(' ');
+        }
+        spaced.push(c);
+        before = c;
+    }
+    spaced
+        .to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .map(str::to_owned)
+        .collect()
 }
 
 /// Where the word "dark" starts in a path. `darken` and `darkroom` aren't it.
@@ -102,6 +136,20 @@ mod tests {
             ("t/dark.tokens.json", "t/colors.tokens.json"),
         ] {
             assert_eq!(pairs(&[dark, light]), [Some(1), None], "{dark}");
+        }
+    }
+
+    #[test]
+    fn a_variant_has_the_name_of_another_file_and_more() {
+        assert!(is_variant("t/theme-light-hc.json", "t/theme-light.json"));
+        assert!(is_variant("t/lightContrast.json", "t/light.json"));
+        for (path, of) in [
+            ("t/theme-light.json", "t/theme-light.json"),
+            ("t/theme-light.json", "t/theme-light-hc.json"),
+            ("t/theme-light.json", "t/theme-dark.json"),
+            ("t/theme-light.json", "u/theme.json"),
+        ] {
+            assert!(!is_variant(path, of), "{path}");
         }
     }
 

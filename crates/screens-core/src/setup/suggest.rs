@@ -2,11 +2,13 @@
 
 use super::detect::parent;
 use super::lookalikes::{self, TokenHelp};
+use super::themes::{is_variant, name_words};
 use super::{
-    BreakpointWidth, Content, Found, FoundApp, FoundTokens, Platform, Setup, SetupError,
+    BreakpointWidth, Content, Found, FoundApp, FoundTokens, Platform, Setup, SetupError, TokenKind,
     TokenSource, in_the_way,
 };
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 use std::path::{Component, Path, PathBuf};
 
 /// What a person already decided, which the rest of a suggestion follows. The
@@ -157,17 +159,17 @@ pub fn suggest(found: &Found, folder: &Path, choices: &Choices) -> Result<Sugges
         );
     }
 
-    let (imported, dark) = tokens_for(found, &apps);
+    let used = match platforms.is_empty() {
+        true => vec![first],
+        false => platforms.clone(),
+    };
+    let (imported, dark) = tokens_for(found, &apps, &used);
     let files = |tokens: &[&FoundTokens]| tokens.iter().map(|t| t.file.clone()).collect();
     let mut breakpoints: Vec<BreakpointWidth> = imported
         .iter()
         .flat_map(|t| t.breakpoints.clone())
         .collect();
     if breakpoints.is_empty() {
-        let used = match platforms.is_empty() {
-            true => vec![first],
-            false => platforms.clone(),
-        };
         for (name, min_width) in used.iter().flat_map(|p| p.profile().breakpoints) {
             if *min_width > screen.width && !breakpoints.iter().any(|b| b.name == *name) {
                 breakpoints.push(BreakpointWidth {
@@ -261,11 +263,13 @@ pub fn suggest(found: &Found, folder: &Path, choices: &Choices) -> Result<Sugges
 
 /// The token files to import: the best one, and those beside it that add to it.
 /// A file that defines the same tokens again is another theme or a copy, which
-/// would replace the first one's values. The files for the dark theme of those
-/// come apart, and never in place of the light ones.
+/// would replace the first one's values. Then the files with the tokens that these
+/// refer to, wherever they are. The files for the dark theme of those come apart,
+/// and never in place of the light ones.
 fn tokens_for<'a>(
     found: &'a Found,
     apps: &[&FoundApp],
+    platforms: &[Platform],
 ) -> (Vec<&'a FoundTokens>, Vec<&'a FoundTokens>) {
     let inside = |folder: &str, file: &str| {
         folder.is_empty()
@@ -293,16 +297,23 @@ fn tokens_for<'a>(
             })
         })
         .collect();
-    usable.sort_by_key(|t| {
+    let all = usable.clone();
+    usable.sort_by_cached_key(|t| {
         let own = owner(&t.file).is_some_and(selected);
-        (t.kind, !own, std::cmp::Reverse(t.count))
+        // Such as a high contrast theme.
+        let variant = all.iter().any(|of| {
+            is_variant(&t.file, &of.file)
+                && t.paths.intersection(&of.paths).count() * 2 >= t.paths.len()
+        });
+        let other = is_for_another(&t.file, platforms);
+        (t.kind, !own, variant, other, std::cmp::Reverse(t.count))
     });
     let (dark, usable): (Vec<_>, Vec<_>) = usable.into_iter().partition(|t| t.dark_for.is_some());
     let Some(best) = usable.first().copied() else {
         return Default::default();
     };
     let mut chosen = vec![best];
-    for t in usable {
+    for t in &usable {
         if t.kind == best.kind
             && parent(&t.file) == parent(&best.file)
             && chosen.iter().all(|c| c.paths.is_disjoint(&t.paths))
@@ -310,11 +321,67 @@ fn tokens_for<'a>(
             chosen.push(t);
         }
     }
-    let is_chosen = |file: &String| chosen.iter().any(|c| c.file == *file);
-    let dark = dark.into_iter();
-    let dark = dark.filter(|t| t.dark_for.as_ref().is_some_and(is_chosen));
-    let dark = dark.collect();
-    (chosen, dark)
+    let is_json = |t: &FoundTokens| matches!(t.kind, TokenKind::Dtcg | TokenKind::Json);
+    loop {
+        let is_chosen = |file: &String| chosen.iter().any(|c| c.file == *file);
+        let dark: Vec<&FoundTokens> = dark
+            .iter()
+            .filter(|t| t.dark_for.as_ref().is_some_and(is_chosen))
+            .copied()
+            .collect();
+        let every = || chosen.iter().chain(&dark);
+        let missing: BTreeSet<&String> = every()
+            .flat_map(|t| &t.missing)
+            .filter(|to| !every().any(|t| t.paths.contains(*to)))
+            .collect();
+        let more = usable
+            .iter()
+            .filter(|t| !missing.is_empty() && is_json(best) && is_json(t) && !is_chosen(&t.file))
+            .filter(|t| {
+                // With most of the same tokens, it is another theme or a copy.
+                let known = |path: &&String| chosen.iter().any(|c| c.paths.contains(*path));
+                t.paths.iter().filter(known).count() * 2 < t.paths.len()
+            })
+            .map(|t| {
+                let has = missing.iter().filter(|to| t.paths.contains(**to)).count();
+                let folders = |file| parent(file).split('/');
+                let near = folders(&t.file)
+                    .zip(folders(&best.file))
+                    .take_while(|(a, b)| a == b)
+                    .count();
+                (has, near, *t)
+            })
+            .filter(|(has, ..)| *has > 0)
+            // The first of those that are as good.
+            .reduce(|a, b| if (b.0, b.1) > (a.0, a.1) { b } else { a });
+        match more {
+            Some((.., t)) => chosen.push(t),
+            None => return (chosen, dark),
+        }
+    }
+}
+
+/// Whether a file's name says that it is for platforms other than these.
+fn is_for_another(file: &str, platforms: &[Platform]) -> bool {
+    let words = name_words(file);
+    let named = |p: Platform| {
+        let names: &[&str] = match p {
+            Platform::Ios => &["ios", "iphone"],
+            Platform::Ipados => &["ipados", "ipad", "ios"],
+            Platform::Android => &["android"],
+            Platform::Macos => &["macos", "mac"],
+            Platform::Web => &["web"],
+        };
+        names.iter().any(|n| words.contains(*n))
+    };
+    let all = [
+        Platform::Ios,
+        Platform::Ipados,
+        Platform::Android,
+        Platform::Macos,
+        Platform::Web,
+    ];
+    all.into_iter().any(named) && !platforms.first().copied().is_some_and(named)
 }
 
 /// [`suggest`], with the project where it goes by default: see

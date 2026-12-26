@@ -1,7 +1,7 @@
 //! References to CSS variables that are nowhere to be found.
 
 use super::{Converted, take_out};
-use crate::model::token_ref;
+use crate::modes::aliases;
 use crate::tokens::{ROOT, TokenSet};
 use serde_json::Value as Json;
 use std::collections::{BTreeMap, BTreeSet};
@@ -26,16 +26,14 @@ pub(crate) fn drop_missing(converted: &mut Converted, known: &BTreeSet<String>) 
         let mut changed = false;
         for (set, theme) in [(&light, ""), (&dark, " (dark)")] {
             for token in set.tokens.values() {
-                let Some(to) = token.value.as_str().and_then(token_ref) else {
-                    continue;
-                };
                 let has = |path: &str| {
                     let in_dark = !theme.is_empty() && dark.get(path).is_some();
                     light.get(path).is_some() || in_dark || known.contains(path)
                 };
-                if has(to) {
+                // A value with several parts can refer to a token in each.
+                let Some(to) = aliases(&token.value).into_iter().find(|to| !has(to)) else {
                     continue;
-                }
+                };
                 changed = true;
                 let doc = match theme {
                     "" => &mut converted.doc,
@@ -43,7 +41,7 @@ pub(crate) fn drop_missing(converted: &mut Converted, known: &BTreeSet<String>) 
                 };
                 // Another file can make a group of a name that is a token here.
                 let own = format!("{to}.{ROOT}");
-                if has(&own) {
+                if token.value.is_string() && has(&own) {
                     let at = format!("/{}/$value", token.path.replace('.', "/"));
                     *doc.pointer_mut(&at).expect("it has this token") = format!("{{{own}}}").into();
                     continue;

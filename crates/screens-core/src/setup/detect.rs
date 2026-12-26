@@ -1,9 +1,11 @@
 //! What tells setup about an app or its tokens. Each detector gets the text of
 //! one file and says what it means; finding and reading files is `scan`'s job.
 
+use super::themes::{name_words, words};
 use super::{BreakpointWidth, Platform};
 use crate::breakpoints::DEFAULT_GROUP;
 use crate::import;
+use crate::modes::aliases;
 use crate::tokens::{ROOT, TokenSet};
 use serde::Serialize;
 use serde_json::Value as Json;
@@ -48,6 +50,9 @@ pub struct FoundTokens {
     pub breakpoints: Vec<BreakpointWidth>,
     #[serde(skip)]
     pub(super) paths: BTreeSet<String>,
+    /// The tokens they refer to that must come from another file.
+    #[serde(skip)]
+    pub(super) missing: BTreeSet<String>,
 }
 
 /// In order of preference: what says most about its tokens comes first.
@@ -56,6 +61,9 @@ pub struct FoundTokens {
 pub enum TokenKind {
     /// A `*.tokens.json` file.
     Dtcg,
+    /// Another JSON file with tokens in it, in DTCG or the older format of Style
+    /// Dictionary.
+    Json,
     /// CSS with a Tailwind `@theme`.
     Tailwind,
     /// CSS custom properties on `:root`.
@@ -482,9 +490,76 @@ pub(super) fn wants_tokens(path: &str) -> bool {
     path.ends_with(".tokens.json") || (path.ends_with(".css") && !path.ends_with(".min.css"))
 }
 
+/// Words in the name of a JSON file that can have tokens.
+const TOKEN_NAMES: &[&str] = &[
+    "token",
+    "tokens",
+    "color",
+    "colors",
+    "colour",
+    "colours",
+    "palette",
+    "palettes",
+    "theme",
+    "themes",
+    "typography",
+    "spacing",
+    "primitive",
+    "primitives",
+    "semantic",
+    "semantics",
+];
+
+/// Folders whose files are only for tests.
+const TEST_FOLDERS: &[&str] = &[
+    "test",
+    "tests",
+    "__tests__",
+    "__mocks__",
+    "fixtures",
+    "__fixtures__",
+];
+
+pub(super) fn is_token_folder(name: &str) -> bool {
+    let words = words(name);
+    ["token", "tokens"].iter().any(|w| words.contains(*w))
+}
+
+/// Whether a JSON file could have tokens, by its name and folders. An app has
+/// many that don't, so only these are read, and [`guess_tokens`] looks at what is
+/// in them. `in_tokens` says that the scanned folder is one for tokens itself.
+pub(super) fn may_have_tokens(path: &str, in_tokens: bool) -> bool {
+    let name = file_name(path);
+    // Tokens Studio's `$themes.json` and `$metadata.json` have none.
+    if !name.ends_with(".json") || wants_tokens(path) || name.starts_with(['$', '.']) {
+        return false;
+    }
+    let folders = || parent(path).split('/');
+    if folders().any(|f| TEST_FOLDERS.contains(&f)) || name == "package.json" {
+        return false;
+    }
+    let words = name_words(path);
+    in_tokens || TOKEN_NAMES.iter().any(|w| words.contains(*w)) || folders().any(is_token_folder)
+}
+
+/// The tokens in such a file, if that is what it has.
+pub(super) fn guess_tokens(path: &str, text: &str) -> Option<FoundTokens> {
+    // Most files need no more than this.
+    if !["\"value\"", "\"$value\""].iter().any(|k| text.contains(k)) {
+        return None;
+    }
+    let doc = serde_json::from_str(text).ok()?;
+    if !import::looks_like_tokens(&doc) {
+        return None;
+    }
+    read_tokens(path, text).ok()?
+}
+
 pub(super) fn read_tokens(path: &str, text: &str) -> Result<Option<FoundTokens>, String> {
-    let kind = if !path.ends_with(".css") {
+    let kind = if path.ends_with(".tokens.json") {
         TokenKind::Dtcg
+    } else if path.ends_with(".json") {
+        TokenKind::Json
     } else if text.contains("@theme") {
         TokenKind::Tailwind
     } else if text.contains(":root") {
@@ -513,6 +588,11 @@ pub(super) fn read_tokens(path: &str, text: &str) -> Result<Option<FoundTokens>,
         })
         .collect();
     breakpoints.sort_by(|a, b| a.min_width.total_cmp(&b.min_width));
+    let refers = set.tokens.values().flat_map(|t| aliases(&t.value));
+    let missing = refers
+        .filter(|to| !set.tokens.contains_key(*to))
+        .map(str::to_owned)
+        .collect();
     Ok(Some(FoundTokens {
         file: path.to_owned(),
         kind,
@@ -521,6 +601,7 @@ pub(super) fn read_tokens(path: &str, text: &str) -> Result<Option<FoundTokens>,
         dark_from: found.dark_from,
         dark_for: None,
         breakpoints,
+        missing,
         paths: set.tokens.into_keys().collect(),
     }))
 }

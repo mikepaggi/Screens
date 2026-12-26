@@ -1623,6 +1623,23 @@ fn an_agent_can_set_up_a_project_where_there_is_none() {
     assert_eq!(setup["platforms"], json!(["android"]));
     assert_eq!(setup["minTouchTarget"], 48.0);
 
+    // Token JSON is found by its name, or named by whoever asks.
+    let colors = r##"{ "ink": { "value": "#123456" } }"##;
+    std::fs::create_dir(root.join("tokens")).unwrap();
+    std::fs::write(root.join("tokens/colors.json"), colors).unwrap();
+    std::fs::write(root.join("brand.json"), colors).unwrap();
+    for (answers, file) in [
+        (json!({}), "tokens/colors.json"),
+        (json!({ "tokenFiles": ["brand.json"] }), "brand.json"),
+    ] {
+        let r = call(&mut s, "screens_suggest_setup", answers);
+        let r = &r["structuredContent"];
+        assert_eq!(r["found"]["tokens"][0]["file"], "tokens/colors.json");
+        let files = &r["suggestion"]["setup"]["tokens"]["files"];
+        assert!(files[0].as_str().unwrap().ends_with(file), "{files}");
+    }
+    std::fs::remove_dir_all(root.join("tokens")).unwrap();
+
     let r = call(&mut s, "screens_suggest_setup", json!({ "colour": "red" }));
     assert_eq!(r["isError"], true, "an unknown answer is not ignored");
 

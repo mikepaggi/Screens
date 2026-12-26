@@ -1294,6 +1294,45 @@ fn init_suggests_a_project_for_an_app_and_creates_it() {
 }
 
 #[test]
+fn init_finds_token_json_with_other_names() {
+    let dir = tempfile::tempdir().unwrap();
+    let package = r#"{ "name": "shop", "dependencies": { "next": "16" } }"#;
+    let colors = r##"{ "color": { "ink": { "value": "#123456", "type": "color" } } }"##;
+    for (file, text) in [
+        ("package.json", package),
+        ("tokens/colors.json", colors),
+        ("design/brand.json", colors),
+    ] {
+        let path = dir.path().join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    let init = |args: &[&str]| {
+        let mut command = screens();
+        let command = command
+            .current_dir(dir.path())
+            .args(["init", "--from", "."]);
+        let out = command.args(args).output().unwrap();
+        let error = String::from_utf8_lossy(&out.stderr).into_owned();
+        assert_eq!(out.status.code(), Some(0), "{error}");
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let said = init(&["--suggest"]);
+    assert!(
+        said.contains("Found tokens: tokens/colors.json (1)"),
+        "{said}"
+    );
+    assert!(!said.contains("brand.json"), "{said}");
+    // One that isn't found by its name can be given.
+    init(&["a.screens", "--token-file", "tokens/colors.json"]);
+    init(&["b.screens", "--token-file", "design/brand.json"]);
+    for file in ["a.screens/tokens/colors", "b.screens/tokens/brand"] {
+        let file = dir.path().join(format!("{file}.tokens.json"));
+        assert!(file.is_file(), "{}", file.display());
+    }
+}
+
+#[test]
 fn a_platform_is_checked_and_then_added() {
     let dir = tempfile::tempdir().unwrap();
     let project = dir.path().join("demo.screens");

@@ -28,6 +28,7 @@ pub use css::{Converted, css_to_dtcg};
 use dark_files::NO_CHANGE;
 pub(crate) use dark_files::{DarkValues, dark_values};
 pub(crate) use missing::{drop_missing, paths};
+pub(crate) use older::looks_like_tokens;
 use project_dark::{keep_same, project_dark};
 pub(crate) use source::record;
 
@@ -577,7 +578,7 @@ fn finish(
 
 /// Like [`convert`], for the files of one design system. Where two have the
 /// same token, the first one counts.
-fn convert_together(sources: &[Source]) -> Result<Converted, ImportError> {
+pub(crate) fn convert_together(sources: &[Source]) -> Result<Converted, ImportError> {
     if sources.iter().all(|s| is_css(&s.name)) {
         let files: Vec<&str> = sources.iter().map(|s| s.text.as_str()).collect();
         return Ok(convert_css(&files));
