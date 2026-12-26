@@ -80,6 +80,7 @@ pub(super) fn css_files_to_dtcg(files: &[&str]) -> Converted {
     let files: Vec<String> = files.iter().map(|css| strip_css_comments(css)).collect();
     let mut skipped = Vec::new();
     let mut order: Vec<&str> = Vec::new();
+    let mut to_itself: Vec<&str> = Vec::new();
     let mut found: BTreeMap<&str, Property> = BTreeMap::new();
     for (blocks, decl) in files.iter().flat_map(|css| declarations(css)) {
         let Some((name, value)) = decl.strip_prefix("--").and_then(|d| d.split_once(':')) else {
@@ -93,6 +94,13 @@ pub(super) fn css_files_to_dtcg(files: &[&str]) -> Converted {
         // refuse the whole file.
         if name.contains(['{', '}', '.', '\\']) {
             skipped.push(format!("--{name}: {value} (unsupported name)"));
+            continue;
+        }
+        // Tailwind's `@theme inline` often has these, with the real value in
+        // another block, or set at run time. It must not hide a real value.
+        if whole_reference(value) == Some(name) {
+            skipped.push(format!("--{name}: {value} (refers to itself)"));
+            to_itself.push(name);
             continue;
         }
         let scope = scope_of(&blocks);
@@ -131,7 +139,10 @@ pub(super) fn css_files_to_dtcg(files: &[&str]) -> Converted {
     let only_dark = found
         .values()
         .all(|p| p.page.is_none() && p.light.is_none());
-    read(&order, &found, only_dark, skipped)
+    let mut converted = read(&order, &found, only_dark, skipped);
+    let nowhere = to_itself.iter().filter(|name| !found.contains_key(*name));
+    converted.gone.extend(nowhere.map(|name| path_of(name)));
+    converted
 }
 
 fn read(

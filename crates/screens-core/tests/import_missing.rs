@@ -97,3 +97,31 @@ fn css_files_are_imported_together() {
     let e = import_tokens(&mixed, Some("acme"), root, Replace::default()).unwrap_err();
     assert!(e.to_string().contains("CSS"), "{e}");
 }
+
+#[test]
+fn a_reference_that_goes_in_a_circle_is_skipped() {
+    let dir = project();
+    let root = dir.path();
+    let text = "@theme inline { --font: var(--font); --body: var(--font); --ink: var(--ink) }
+:root { --ink: #111111; --a: var(--b); --b: var(--a); --c: var(--a);
+  --page: #ffffff; --card: var(--page) }
+.dark { --page: var(--card); --ink: var(--ink) }";
+    let r = import_text("theme.css", text, root).unwrap();
+    assert_eq!(
+        r.skipped,
+        [
+            "--font: var(--font) (refers to itself)",
+            "--ink: var(--ink) (refers to itself)",
+            "--ink: var(--ink) (refers to itself)",
+            "a: refers to itself through `b`",
+            "b: refers to itself through `a`",
+            "body: refers to `font`, which was skipped",
+            "c: refers to `a`, which was skipped",
+            "page (dark): refers to itself through `card`",
+        ]
+    );
+    assert_eq!((r.tokens, r.dark.is_none()), (3, true));
+    assert_eq!(errors(root), [""; 0]);
+    let tokens = Project::open(root).unwrap().tokens;
+    assert_eq!(tokens.color("ink").unwrap().to_hex(), "#111111");
+}

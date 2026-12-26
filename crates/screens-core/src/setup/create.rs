@@ -383,18 +383,16 @@ fn to_import(read: Vec<Read>) -> Result<Vec<Import>, SetupError> {
             false => import::dark_values(&base, &i.dark_sources).map_err(invalid),
         })
         .collect::<Result<_, _>>()?;
-    // One file can refer to the tokens of another. A token that refers to one that
-    // is nowhere is left out: the project would have an error.
-    let every: BTreeSet<String> = all.iter().flat_map(|i| import::paths(&i.found)).collect();
     for (import, theme) in all.iter_mut().zip(themes) {
         if theme.doc.is_some() {
             (import.found.dark, import.found.dark_from) = (theme.doc, theme.from);
         }
         import.found.skipped.extend(theme.skipped);
     }
-    for import in &mut all {
-        import::drop_missing(&mut import.found, &every);
-    }
+    // One file can refer to the tokens of another. A token that refers to one that
+    // is nowhere is left out: the project would have an error.
+    let mut found: Vec<&mut import::Converted> = all.iter_mut().map(|i| &mut i.found).collect();
+    import::drop_missing(&mut found, &BTreeSet::new());
     Ok(all)
 }
 

@@ -92,8 +92,8 @@ suggested. Folders for tests are left out. Name any other file with `--token-fil
 The files that belong together are imported together: the best one, those beside it
 with other tokens, and any with the tokens these refer to. Unless they are all
 `*.tokens.json` files, which stay apart, they are saved as one,
-`tokens/tokens.tokens.json`. A token that refers to one that isn't in any of them is
-left out, with the reason.
+`tokens/tokens.tokens.json`. A token that refers to one that isn't in any of them, or
+to itself, is left out, with the reason.
 
 Of files with the same tokens, such as those of several brands, one is imported. To
 use another, name its files. Of files for a platform, such as `platform-ios`, the one
@@ -721,8 +721,9 @@ Imports a design system's tokens into `tokens/<name>.tokens.json`:
   `color.brand.primary`. Minified files work too. `var(--name)` becomes an alias
   when it is the whole value. Properties that can't be converted, such as a value
   that combines several variables or a `var()` with a fallback, are listed as
-  skipped, and so are the variables that refer to one of them, or to one that is in
-  neither the file nor the project. A name that others start with, such as
+  skipped. So are the variables that refer to themselves, directly or through others,
+  as `--font-sans: var(--font-sans)` does, to one that is in neither the file nor the
+  project, or to a skipped one. A name that others start with, such as
   `--color-text` beside `--color-text-muted`, becomes
   [`color.text.$root`](../spec/format-v0.md#a-group-with-a-value-of-its-own).
 - Values a CSS file has for a dark theme become the dark mode of a
