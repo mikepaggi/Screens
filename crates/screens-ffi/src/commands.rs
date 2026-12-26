@@ -2043,8 +2043,7 @@ impl Session {
                 let root = self.project.root.clone();
                 let written = import::imported_file(&name, &root);
                 let replaced = written.exists();
-                let mut paths = vec![written.clone()];
-                paths.extend(self.project.modes.file.as_ref().map(|f| root.join(f)));
+                let paths = import::imported_files(&self.project, &name);
                 let mut report = None;
                 let added = self.guarded_paths(Reach::Project, paths, force, |p| {
                     let done = import::import_text(&name, &text, &root);
@@ -2055,8 +2054,22 @@ impl Session {
                 let report = report.expect("the edit ran");
                 let file = rel(&root, &written);
                 let mut diagnostics = added;
+                let dark = report.dark.map(|d| {
+                    json!({
+                        "file": rel(&root, &d.written),
+                        "tokens": d.tokens,
+                        "collection": d.collection,
+                        "mode": d.mode,
+                        "from": d.from,
+                    })
+                });
+                let files = [
+                    Some(file.as_str()),
+                    dark.as_ref().and_then(|d| d["file"].as_str()),
+                ];
                 let about = |d: &Diagnostic| {
-                    d.severity != Severity::Error && d.file.as_ref() == Some(&file)
+                    d.severity != Severity::Error
+                        && d.file.as_deref().is_some_and(|f| files.contains(&Some(f)))
                 };
                 let found = validate_project_in_source(&self.project, &self.fonts);
                 diagnostics.extend(found.into_iter().filter(about));
@@ -2066,6 +2079,7 @@ impl Session {
                     "tokens": report.tokens,
                     "skipped": report.skipped,
                     "replaced": replaced,
+                    "dark": dark,
                     "listedIn": report.listed_in.map(|f| rel(&root, &f)),
                     // `screens.json` can name the only token files to read.
                     "used": listed.is_empty() || listed.contains(&file) || self.project.modes.file.is_some(),

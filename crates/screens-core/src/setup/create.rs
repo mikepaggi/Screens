@@ -157,6 +157,7 @@ fn check(setup: &Setup) -> Result<(), SetupError> {
 /// Writes the whole project to an empty folder. Returns what an import skipped.
 fn write(setup: &Setup, root: &Path) -> Result<Vec<String>, SetupError> {
     let mut skipped = Vec::new();
+    let mut dark = Vec::new();
     let mut rules = Rules::default();
     match &setup.tokens {
         TokenSource::Starter => {
@@ -169,7 +170,7 @@ fn write(setup: &Setup, root: &Path) -> Result<Vec<String>, SetupError> {
         }
         TokenSource::Import { files } => {
             for file in files {
-                skipped.extend(import_file(file, &root.join("tokens"))?);
+                skipped.extend(import_file(file, &root.join("tokens"), &mut dark)?);
             }
         }
         TokenSource::None => {}
@@ -230,6 +231,12 @@ fn write(setup: &Setup, root: &Path) -> Result<Vec<String>, SetupError> {
         edit::write_screen(&mut project, screen).map_err(editing)?;
     }
     set_breakpoints(setup, root)?;
+    // Last, as the resolver file this makes lists every token file there is.
+    for (stem, doc, from) in dark {
+        let added = import::add_dark(root, &stem, &doc, from)
+            .map_err(|e| SetupError::invalid("tokens", e.to_string()))?;
+        skipped.extend(added.err().map(|reason| format!("{stem}: {reason}")));
+    }
     Ok(skipped)
 }
 
@@ -282,23 +289,33 @@ fn fit(screen: &mut Screen, setup: &Setup, drawn: &[Breakpoint]) {
 }
 
 /// Copies one token file into the project, next to any with the same name.
-fn import_file(file: &Path, dir: &Path) -> Result<Vec<String>, SetupError> {
+/// Imports a file's tokens. The name and dark values of one that has any go to
+/// `dark`, with where they are from.
+fn import_file(
+    file: &Path,
+    dir: &Path,
+    dark: &mut Vec<(String, Json, Vec<String>)>,
+) -> Result<Vec<String>, SetupError> {
     let name = file
         .file_name()
         .and_then(|n| n.to_str())
         .unwrap_or("imported");
     let text = read_text(file, Limits::default().file_bytes)
         .map_err(|reason| SetupError::invalid("tokens", format!("{}: {reason}", file.display())))?;
-    let (doc, skipped) =
+    let found =
         import::convert(name, &text).map_err(|e| SetupError::invalid("tokens", e.to_string()))?;
     let stem = import::stem(name);
     let free = std::iter::once(stem.to_owned())
         .chain((2..).map(|n| format!("{stem}-{n}")))
-        .map(|stem| dir.join(format!("{stem}.tokens.json")))
-        .find(|path| !path.exists())
+        .find(|stem| !dir.join(format!("{stem}.tokens.json")).exists())
         .expect("some number is free");
-    write_file(&free, &to_canonical_json(&doc))?;
-    Ok(skipped
+    let path = dir.join(format!("{free}.tokens.json"));
+    write_file(&path, &to_canonical_json(&found.doc))?;
+    if let Some(doc) = found.dark {
+        dark.push((free, doc, found.dark_from));
+    }
+    Ok(found
+        .skipped
         .into_iter()
         .map(|reason| format!("{name}: {reason}"))
         .collect())

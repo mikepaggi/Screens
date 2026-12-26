@@ -38,6 +38,9 @@ pub struct FoundTokens {
     pub count: usize,
     /// Declarations that can't be, with the reason.
     pub skipped: Vec<String>,
+    /// The selectors and the like whose values become the dark mode.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub dark_from: Vec<String>,
     /// The breakpoints among them, narrowest first.
     pub breakpoints: Vec<BreakpointWidth>,
     #[serde(skip)]
@@ -487,9 +490,9 @@ pub(super) fn read_tokens(path: &str, text: &str) -> Result<Option<FoundTokens>,
         // Properties set elsewhere belong to one component.
         return Ok(None);
     };
-    let (doc, skipped) = import::convert(file_name(path), text).map_err(|e| e.to_string())?;
+    let found = import::convert(file_name(path), text).map_err(|e| e.to_string())?;
     let mut set = TokenSet::default();
-    set.add_document(&doc, Path::new(path))
+    set.add_document(&found.doc, Path::new(path))
         .map_err(|e| e.to_string())?;
     if set.tokens.is_empty() {
         return Ok(None);
@@ -511,7 +514,8 @@ pub(super) fn read_tokens(path: &str, text: &str) -> Result<Option<FoundTokens>,
         file: path.to_owned(),
         kind,
         count: set.tokens.len(),
-        skipped,
+        skipped: found.skipped,
+        dark_from: found.dark_from,
         breakpoints,
         paths: set.tokens.into_keys().collect(),
     }))

@@ -6,13 +6,16 @@
 
 use crate::color::Color;
 use crate::colorspace::{ColorSpace, SpaceColor};
-use crate::model::token_ref;
-use crate::modes::aliases;
+use crate::modes::{RESOLVER_SUFFIX, aliases};
 use crate::project::{Project, rel, to_canonical_json};
 use crate::tokens::{ROOT, SCOPES, SCOPES_KEY, TokenSet};
 use serde_json::{Map, Value as Json, json};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+
+mod css;
+pub(crate) use css::strip_css_comments;
+pub use css::{Converted, css_to_dtcg};
 
 #[derive(Debug)]
 pub struct ImportReport {
@@ -24,6 +27,8 @@ pub struct ImportReport {
     /// The resolver file the tokens were added to, when the project has token
     /// collections and did not use the file yet.
     pub listed_in: Option<PathBuf>,
+    /// The values for a dark theme, when the file has them.
+    pub dark: Option<DarkMode>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -43,20 +48,37 @@ pub fn import_tokens(src: &Path, project_root: &Path) -> Result<ImportReport, Im
     import_text(name, &text, project_root)
 }
 
-/// The file that importing one called `name` writes, replacing what is there.
+/// The files that importing one called `name` can write.
+pub fn imported_files(project: &Project, name: &str) -> Vec<PathBuf> {
+    let base = imported_file(name, &project.root);
+    let dark = DarkPlace::find(project, stem(name));
+    let resolver = project.modes.file.as_ref().map(|f| project.root.join(f));
+    let mut files = vec![base];
+    files.extend(resolver.or(dark.as_ref().ok().map(|d| d.resolver.clone())));
+    files.extend(dark.ok().map(|d| d.file));
+    files
+}
+
+/// The file with the tokens of one called `name`, replacing what is there.
 pub fn imported_file(name: &str, project_root: &Path) -> PathBuf {
     let file = format!("{}.tokens.json", stem(name));
     project_root.join("tokens").join(file)
 }
 
 /// Like [`import_tokens`], for the text of a file called `name`. Also writes
-/// the project's resolver file, when that has to list the new one.
+/// the project's resolver file, when that has to list the new one or gets the
+/// dark values.
 pub fn import_text(
     name: &str,
     text: &str,
     project_root: &Path,
 ) -> Result<ImportReport, ImportError> {
-    let (doc, skipped) = convert(name, text)?;
+    let Converted {
+        doc,
+        dark,
+        dark_from,
+        mut skipped,
+    } = convert(name, text)?;
     let mut set = TokenSet::default();
     let count = set
         .add_document(&doc, Path::new(name))
@@ -64,13 +86,228 @@ pub fn import_text(
     let written = imported_file(name, project_root);
     std::fs::create_dir_all(project_root.join("tokens"))?;
     std::fs::write(&written, to_canonical_json(&doc))?;
-    let listed_in = list_in_resolver(project_root, &written)?;
+    let mut listed_in = list_in_resolver(project_root, &written)?;
+    let dark = match dark {
+        Some(doc) => match add_dark(project_root, stem(name), &doc, dark_from)? {
+            Ok(mode) => {
+                listed_in = listed_in.or(mode.changed_resolver.then(|| mode.resolver.clone()));
+                Some(mode)
+            }
+            Err(reason) => {
+                skipped.push(reason);
+                None
+            }
+        },
+        None => {
+            clear_dark(project_root, stem(name))?;
+            None
+        }
+    };
     Ok(ImportReport {
         written,
         tokens: count,
         skipped,
         listed_in,
+        dark,
     })
+}
+
+/// The dark values of an import, as a mode.
+#[derive(Debug)]
+pub struct DarkMode {
+    pub written: PathBuf,
+    pub tokens: usize,
+    pub collection: String,
+    pub mode: String,
+    /// Which selectors and the like they are from.
+    pub from: Vec<String>,
+    pub resolver: PathBuf,
+    changed_resolver: bool,
+}
+
+/// Where a project keeps the dark values of an import.
+struct DarkPlace {
+    file: PathBuf,
+    /// Not there yet when the project has none.
+    resolver: PathBuf,
+    collection: String,
+    mode: String,
+    /// The project has no collection for light and dark yet.
+    new: bool,
+}
+
+impl DarkPlace {
+    /// The project's collection with a light and a dark mode, or a new one. The
+    /// error says why there can't be one.
+    fn find(project: &Project, stem: &str) -> Result<DarkPlace, &'static str> {
+        let dir = project.root.join("tokens");
+        let resolver = match &project.modes.file {
+            Some(file) => project.root.join(file),
+            None if project.library.is_some() => {
+                return Err("a project with a library gets its modes from there");
+            }
+            None if !project.manifest.tokens.is_empty() => {
+                return Err("`screens.json` lists the token files, and no resolver file");
+            }
+            None if has_resolver(&dir) => return Err("the resolver file has errors"),
+            None => dir.join("tokens.resolver.json"),
+        };
+        if !project.is_own(&resolver) {
+            return Err("the resolver file is the library's, which is read-only");
+        }
+        let named = |modes: &[String], name: &str| {
+            let mut modes = modes.iter();
+            modes.find(|m| m.eq_ignore_ascii_case(name)).cloned()
+        };
+        let collections = &project.modes.collections;
+        let there = collections.iter().filter(|c| !c.by_width).find_map(|c| {
+            named(&c.modes, "light")?;
+            Some((c.name.clone(), named(&c.modes, "dark")?))
+        });
+        let new = there.is_none();
+        let (collection, mode) = match there {
+            Some(found) => found,
+            None => {
+                let free = |name: &&str| collections.iter().all(|c| c.name != **name);
+                let name = ["color-mode", "light-dark"].into_iter().find(free);
+                let name = name.ok_or("its collections have no light and dark modes")?;
+                (name.to_owned(), "dark".to_owned())
+            }
+        };
+        let plain = |c: char| c.is_ascii_alphanumeric() || "-_".contains(c);
+        let folder = match !collection.is_empty() && collection.chars().all(plain) {
+            true => &collection,
+            false => "color-mode",
+        };
+        Ok(DarkPlace {
+            file: dir.join(folder).join(format!("{stem}-dark.tokens.json")),
+            resolver,
+            collection,
+            mode,
+            new,
+        })
+    }
+}
+
+fn has_resolver(dir: &Path) -> bool {
+    let files = std::fs::read_dir(dir).into_iter().flatten().flatten();
+    let mut names = files.map(|f| f.file_name().to_string_lossy().into_owned());
+    names.any(|n| n.ends_with(RESOLVER_SUFFIX))
+}
+
+/// Saves the dark values of the import called `stem` as a mode, in the
+/// project's collection for light and dark. It gets one, and a resolver file,
+/// when it has none. The inner error says why they were left out.
+pub(crate) fn add_dark(
+    root: &Path,
+    stem: &str,
+    dark: &Json,
+    from: Vec<String>,
+) -> Result<Result<DarkMode, String>, ImportError> {
+    let invalid = |e: String| ImportError::Invalid(e);
+    let mut set = TokenSet::default();
+    let tokens = set
+        .add_document(dark, Path::new(stem))
+        .map_err(|e| invalid(e.to_string()))?;
+    let left_out = |why: &str| format!("dark values of {tokens} tokens: {why}");
+    let project = Project::open(root).map_err(|e| invalid(e.to_string()))?;
+    let place = match DarkPlace::find(&project, stem) {
+        Ok(place) => place,
+        Err(why) => return Ok(Err(left_out(why))),
+    };
+    let resolver = rel(root, &place.resolver);
+    let mut doc: Json = match std::fs::read_to_string(&place.resolver) {
+        Ok(text) => serde_json::from_str(&text).map_err(|e| invalid(format!("{resolver}: {e}")))?,
+        Err(_) => {
+            let sources = project.modes.sources.iter();
+            let sources: Vec<Json> = sources
+                .map(|s| json!({ "$ref": reference(&resolver, s) }))
+                .collect();
+            json!({
+                "version": "2025.10",
+                "sets": { "base": { "sources": sources } },
+                "modifiers": {},
+                "resolutionOrder": [{ "$ref": "#/sets/base" }]
+            })
+        }
+    };
+    let before = doc.clone();
+    let source = json!({ "$ref": reference(&resolver, &rel(root, &place.file)) });
+    if place.new {
+        let Some(order) = doc["resolutionOrder"].as_array_mut() else {
+            return Ok(Err(left_out("the resolver file has no `resolutionOrder`")));
+        };
+        // Before the others, so that what they change stays as it is.
+        let first = order.iter().position(|e| {
+            let to = e["$ref"].as_str().unwrap_or_default();
+            to.starts_with("#/modifiers/") || e["type"] == "modifier"
+        });
+        let entry = json!({ "$ref": format!("#/modifiers/{}", place.collection) });
+        order.insert(first.unwrap_or(order.len()), entry);
+        if doc.get("modifiers").is_none() {
+            doc["modifiers"] = json!({});
+        }
+        doc["modifiers"][&place.collection] = json!({
+            "description": "Light or dark appearance",
+            "contexts": { "light": [], "dark": [source] },
+            "default": "light"
+        });
+    } else {
+        let sources = doc
+            .get_mut("modifiers")
+            .and_then(|m| m.get_mut(&place.collection))
+            .and_then(|c| c.get_mut("contexts"))
+            .and_then(|c| c.get_mut(&place.mode))
+            .and_then(Json::as_array_mut);
+        let Some(sources) = sources else {
+            return Ok(Err(left_out(
+                "the collection is written inside `resolutionOrder`; add them there by hand",
+            )));
+        };
+        if !sources.contains(&source) {
+            sources.push(source);
+        }
+    }
+    if let Some(folder) = place.file.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    std::fs::write(&place.file, to_canonical_json(dark))?;
+    let changed_resolver = doc != before || !place.resolver.exists();
+    if changed_resolver {
+        std::fs::write(&place.resolver, to_canonical_json(&doc))?;
+    }
+    Ok(Ok(DarkMode {
+        written: place.file,
+        tokens,
+        collection: place.collection,
+        mode: place.mode,
+        from,
+        resolver: place.resolver,
+        changed_resolver,
+    }))
+}
+
+/// Empties the dark values of an earlier import, when this one has none.
+fn clear_dark(root: &Path, stem: &str) -> Result<(), ImportError> {
+    let project = Project::open(root).map_err(|e| ImportError::Invalid(e.to_string()))?;
+    if let Ok(place) = DarkPlace::find(&project, stem)
+        && place.file.is_file()
+    {
+        std::fs::write(&place.file, to_canonical_json(&json!({})))?;
+    }
+    Ok(())
+}
+
+/// How the resolver file at `resolver` names a file. Both are paths in the
+/// project; the resolver's folder may be any of its own.
+fn reference(resolver: &str, file: &str) -> String {
+    let up = "../".repeat(resolver.matches('/').count());
+    match resolver.rsplit_once('/') {
+        Some((dir, _)) => file
+            .strip_prefix(&format!("{dir}/"))
+            .map_or(format!("{up}{file}"), str::to_owned),
+        None => file.to_owned(),
+    }
 }
 
 /// The name an imported file's tokens are saved under, without its extension.
@@ -82,13 +319,13 @@ pub(crate) fn stem(name: &str) -> &str {
 
 /// The tokens in a file's text as a DTCG document, and what in it could not be
 /// converted or used, with the reason. `name` tells CSS from DTCG JSON.
-pub(crate) fn convert(name: &str, text: &str) -> Result<(Json, Vec<String>), ImportError> {
+pub(crate) fn convert(name: &str, text: &str) -> Result<Converted, ImportError> {
     if name.ends_with(".css") {
-        let (mut doc, skipped) = css_to_dtcg(text);
+        let mut css = css_to_dtcg(text);
         if text.contains("@theme") {
-            tailwind_scopes(&mut doc);
+            tailwind_scopes(&mut css.doc);
         }
-        return Ok((doc, skipped));
+        return Ok(css);
     }
     let mut doc: Json =
         serde_json::from_str(text).map_err(|e| ImportError::Invalid(format!("{name}: {e}")))?;
@@ -105,7 +342,11 @@ pub(crate) fn convert(name: &str, text: &str) -> Result<(Json, Vec<String>), Imp
     }
     figma_scopes(&mut doc);
     let skipped = drop_unusable(&mut doc, name)?;
-    Ok((doc, skipped))
+    Ok(Converted {
+        doc,
+        skipped,
+        ..Converted::default()
+    })
 }
 
 /// What to do about a design system that has no file Screens can import.
@@ -204,21 +445,13 @@ fn list_in_resolver(root: &Path, file: &Path) -> Result<Option<PathBuf>, ImportE
         .map_while(|entry| entry["$ref"].as_str()?.strip_prefix("#/sets/"))
         .last()
         .map(|name| format!("/sets/{name}/sources"));
-    // Both are in the project; the resolver's folder may be any of its own.
-    let up = "../".repeat(resolver.matches('/').count());
-    let reference = match resolver.rsplit_once('/') {
-        Some((dir, _)) => file
-            .strip_prefix(&format!("{dir}/"))
-            .map_or(format!("{up}{file}"), str::to_owned),
-        None => file,
-    };
     let Some(sources) = set
         .and_then(|s| doc.pointer_mut(&s))
         .and_then(Json::as_array_mut)
     else {
         return Ok(None);
     };
-    sources.push(json!({ "$ref": reference }));
+    sources.push(json!({ "$ref": reference(resolver, &file) }));
     std::fs::write(&path, to_canonical_json(&doc))?;
     Ok(Some(path))
 }
@@ -333,99 +566,6 @@ pub fn tailwind_scopes(doc: &mut Json) {
     }
 }
 
-/// `--color-brand-primary: #0055ff;` becomes `color.brand.primary`.
-pub fn css_to_dtcg(css: &str) -> (Json, Vec<String>) {
-    let mut root = Map::new();
-    let mut skipped = Vec::new();
-    let without_comments = strip_css_comments(css);
-    for decl in declarations(&without_comments) {
-        let Some((name, value)) = decl.strip_prefix("--").and_then(|d| d.split_once(':')) else {
-            continue;
-        };
-        let name = name.trim();
-        let value = value.trim();
-        let path: Vec<&str> = name.split('-').filter(|s| !s.is_empty()).collect();
-        if path.is_empty() {
-            continue;
-        }
-        // An escaped name such as `--space-0\.5`. Refusing it later would
-        // refuse the whole file.
-        if name.contains(['{', '}', '.', '\\']) {
-            skipped.push(format!("--{name}: {value} (unsupported name)"));
-            continue;
-        }
-        let token = if let Some(alias) = whole_reference(value) {
-            json!({ "$value": format!("{{{}}}", alias.split('-').filter(|s| !s.is_empty()).collect::<Vec<_>>().join(".")) })
-        } else if let Some(c) = SpaceColor::parse_css(value) {
-            json!({ "$type": "color", "$value": dtcg_space_color(&c) })
-        } else if let Some(px) = value
-            .strip_suffix("px")
-            .and_then(|v| v.trim().parse::<f64>().ok())
-        {
-            json!({ "$type": "dimension", "$value": { "value": px, "unit": "px" } })
-        } else if let Some(rem) = value
-            .strip_suffix("rem")
-            .and_then(|v| v.trim().parse::<f64>().ok())
-        {
-            json!({ "$type": "dimension", "$value": { "value": rem, "unit": "rem" } })
-        } else if let Ok(n) = value.parse::<f64>() {
-            json!({ "$type": "number", "$value": n })
-        } else {
-            skipped.push(format!("--{name}: {value} (unsupported value)"));
-            continue;
-        };
-        if let Err(conflict) = insert_path(&mut root, &path, token) {
-            skipped.push(format!("--{name}: {conflict}"));
-        }
-    }
-    point_aliases_at_roots(&mut root);
-    (Json::Object(root), skipped)
-}
-
-/// The declarations in every block of a stylesheet, trimmed. A block's last one
-/// may leave out its `;`, as minified CSS does. Selectors and at-rules are left
-/// out. Strings and parentheses, as in `url(data:image/png;base64,…)`, don't end
-/// a declaration.
-fn declarations(css: &str) -> Vec<&str> {
-    let bytes = css.as_bytes();
-    let mut out = Vec::new();
-    let (mut start, mut i, mut parens) = (0, 0, 0usize);
-    let mut quote = None;
-    while i < bytes.len() {
-        let b = bytes[i];
-        match (b, quote) {
-            (b'\\', _) => i += 1,
-            // CSS ends a string that isn't closed at the end of its line.
-            (_, Some(q)) if b == q || b == b'\n' => quote = None,
-            (_, Some(_)) => {}
-            (b'"' | b'\'', None) => quote = Some(b),
-            (b'(', None) => parens += 1,
-            (b')', None) => parens = parens.saturating_sub(1),
-            (b'{' | b'}' | b';', None) if parens == 0 => {
-                // What comes before a `{` is a selector or an at-rule.
-                if b != b'{' {
-                    out.push(css[start..i].trim());
-                }
-                start = i + 1;
-            }
-            _ => {}
-        }
-        i += 1;
-    }
-    out.push(css[start..].trim());
-    out
-}
-
-/// The name in `var(--name)`, when that is the whole value and has no fallback.
-fn whole_reference(value: &str) -> Option<&str> {
-    let name = value
-        .strip_prefix("var(")?
-        .strip_suffix(')')?
-        .trim()
-        .strip_prefix("--")?;
-    (!name.contains(|c: char| c.is_whitespace() || r"(),.{}\".contains(c))).then_some(name)
-}
-
 /// A DTCG color value in the space it was written in, with the sRGB `hex`
 /// fallback the spec allows (gamut-mapped when the color is wider than sRGB).
 pub fn dtcg_space_color(c: &SpaceColor) -> Json {
@@ -455,78 +595,18 @@ pub fn dtcg_color(c: Color) -> Json {
     obj
 }
 
-/// Adds a token at `path`. A name that is also the start of others, such as
-/// `--color-text` beside `--color-text-muted`, is its group's own token, in
-/// whichever order they come.
-fn insert_path(root: &mut Map<String, Json>, path: &[&str], token: Json) -> Result<(), String> {
-    let (last, groups) = path.split_last().unwrap();
-    let mut cur = root;
-    for g in groups {
-        let entry = cur
-            .entry(g.to_string())
-            .or_insert_with(|| Json::Object(Map::new()));
-        if entry.get("$value").is_some() {
-            *entry = json!({ ROOT: entry.take() });
-        }
-        cur = entry.as_object_mut().expect("only objects are added");
-    }
-    let (group, name) = match cur.get(*last) {
-        Some(there) if there.get("$value").is_none() => {
-            let group = cur.get_mut(*last).and_then(Json::as_object_mut);
-            (group.expect("only objects are added"), ROOT)
-        }
-        _ => (cur, *last),
-    };
-    if group.contains_key(name) {
-        return Err(format!("`{last}` is defined twice"));
-    }
-    group.insert(name.to_owned(), token);
-    Ok(())
-}
-
-/// Points every alias to a name that turned out to be a group at the group's
-/// own token. Run once all of them are in.
-fn point_aliases_at_roots(doc: &mut Map<String, Json>) {
-    fn walk(v: &mut Json, names: &Json) {
-        let Json::Object(obj) = v else { return };
-        for (key, child) in obj.iter_mut() {
-            match child {
-                Json::String(alias) if key == "$value" => {
-                    let Some(path) = token_ref(alias) else {
-                        continue;
-                    };
-                    let there = path.split('.').try_fold(names, |v, name| v.get(name));
-                    if there.is_some_and(|t| t.get(ROOT).is_some()) {
-                        *alias = format!("{{{path}.{ROOT}}}");
-                    }
-                }
-                _ => walk(child, names),
-            }
-        }
-    }
-    let names = Json::Object(doc.clone());
-    for child in doc.values_mut() {
-        walk(child, &names);
-    }
-}
-
-pub(crate) fn strip_css_comments(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    let mut rest = s;
-    while let Some(start) = rest.find("/*") {
-        out.push_str(&rest[..start]);
-        match rest[start..].find("*/") {
-            Some(end) => rest = &rest[start + end + 2..],
-            None => return out,
-        }
-    }
-    out.push_str(rest);
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn css_to_dtcg(css: &str) -> (Json, Vec<String>) {
+        let css = super::css_to_dtcg(css);
+        (css.doc, css.skipped)
+    }
+
+    fn convert(name: &str, text: &str) -> Result<(Json, Vec<String>), ImportError> {
+        super::convert(name, text).map(|c| (c.doc, c.skipped))
+    }
 
     #[test]
     fn converts_css_custom_properties() {
@@ -585,7 +665,7 @@ mod tests {
         let (doc, skipped) = css_to_dtcg(
             ":root { --link: var(--color-text); --color-text: #111; --color-text-muted: #444; --color-bg-deep-er: #222; --color-bg: #fff; --page: var(--color-bg); --color-bg: #000; }",
         );
-        assert_eq!(skipped, ["--color-bg: `bg` is defined twice"]);
+        assert_eq!(skipped, ["--color-bg: #000 (defined twice)"]);
         let mut set = TokenSet::default();
         set.add_document(&doc, Path::new("x.css")).unwrap();
         for (path, hex) in [

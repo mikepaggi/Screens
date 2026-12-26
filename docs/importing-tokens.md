@@ -29,10 +29,12 @@ An agent connected to [the MCP server](mcp.md) can do the same with
 
 The command lists what it skipped, with the reason. For CSS, expect to lose:
 
-- **Dark values.** When a name is set twice, only the first value is kept. Import
-  a file with only the light values if there is one, and add the
-  [dark ones as a mode](../spec/format-v0.md#collections-and-modes).
 - **Shadows, easing and `calc()`,** and values that combine several variables.
+
+Dark values become [a mode](../spec/format-v0.md#collections-and-modes). The
+command says which selectors it took them from. `.dark` and `[data-theme=dark]`
+are only names, so check that they are the theme you want. Other themes are
+skipped.
 
 When there is both a `--color-text` and a `--color-text-muted`, the first becomes
 [`color.text.$root`](../spec/format-v0.md#a-group-with-a-value-of-its-own).
