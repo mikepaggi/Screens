@@ -1,10 +1,10 @@
 # Decision: design systems without token JSON
 
 Status: accepted, 2026-12-25. For
-[issue 157](https://github.com/mikepaggi/Screens/issues/157). Built: the
-guide, [Bringing in a design system's tokens](../importing-tokens.md), and the
-first three [follow-ups](#follow-up-issues). "What happens today" is from before
-them.
+[issue 157](https://github.com/mikepaggi/Screens/issues/157). The guide,
+[Bringing in a design system's tokens](../importing-tokens.md), says what works
+now. The [follow-ups](#follow-up-issues) are built when their issue is closed.
+"What happens today" is from before them.
 
 ## Decision
 
