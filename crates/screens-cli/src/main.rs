@@ -11,13 +11,14 @@ use screens_core::import::{self, Replace};
 use screens_core::model::{Modes, Severity};
 use screens_core::part::Part;
 use screens_core::project::{Loaded, MANIFEST_FILE, to_canonical_json};
-use screens_core::resolve::{resolve_screen_locale, resolve_screen_scaled, text_scale};
+use screens_core::resolve::{View, resolve_view, text_scale};
 use screens_core::sections::SectionInfo;
+use screens_core::states;
 use screens_core::strings::canonical;
 use screens_core::usages::component_usages;
 use screens_core::validate::{check_scaled_text, validate_project_with, validate_screen_with};
 use screens_core::{ColorSpace, Project, SchemaKind, json_schema};
-use screens_render::export::{ExportOptions, export, scale_label};
+use screens_render::export::{ExportOptions, export, safe, scale_label};
 use screens_render::{RenderOptions, Renderer, SkiaRasterRenderer};
 use std::io::IsTerminal;
 use std::path::PathBuf;
@@ -53,6 +54,9 @@ enum Command {
         /// Breakpoint to check instead of the base design.
         #[arg(short, long)]
         breakpoint: Option<String>,
+        /// State to show instead of the normal design, such as `error`.
+        #[arg(long)]
+        state: Option<String>,
         /// Token mode to show it in, such as `color-mode=dark`; repeat for more
         /// collections. This changes no file.
         #[arg(short, long = "mode", value_name = "COLLECTION=MODE")]
@@ -69,6 +73,9 @@ enum Command {
         /// Breakpoint to render instead of the base design.
         #[arg(short, long)]
         breakpoint: Option<String>,
+        /// State to show instead of the normal design, such as `error`.
+        #[arg(long)]
+        state: Option<String>,
         /// Token mode to show it in, such as `color-mode=dark`; repeat for more
         /// collections. This changes no file.
         #[arg(short, long = "mode", value_name = "COLLECTION=MODE")]
@@ -101,6 +108,13 @@ enum Command {
         /// Export only each screen's base design, not its breakpoints.
         #[arg(long)]
         base_only: bool,
+        /// State to show every image in, such as `error`. Without screens
+        /// named, exports only those that have a design for it.
+        #[arg(long)]
+        state: Option<String>,
+        /// Also export each layout in every state the screen has a design for.
+        #[arg(long, conflicts_with = "state")]
+        all_states: bool,
         /// Token mode to show every image in, such as `color-mode=dark`;
         /// repeat for more collections. This changes no file.
         #[arg(short, long = "mode", value_name = "COLLECTION=MODE")]
@@ -138,6 +152,9 @@ enum Command {
         /// Breakpoint to resolve instead of the base design.
         #[arg(short, long)]
         breakpoint: Option<String>,
+        /// State to show instead of the normal design, such as `error`.
+        #[arg(long)]
+        state: Option<String>,
         /// Token mode to show it in, such as `color-mode=dark`; repeat for more
         /// collections. This changes no file.
         #[arg(short, long = "mode", value_name = "COLLECTION=MODE")]
@@ -195,6 +212,9 @@ enum Command {
         /// Change it from this breakpoint up, and leave narrower layouts alone.
         #[arg(short, long)]
         breakpoint: Option<String>,
+        /// Set it only in this state, on a `--node`, at every width.
+        #[arg(long, conflicts_with = "breakpoint")]
+        state: Option<String>,
         /// Remove the setting, so the mode is inherited again.
         #[arg(long, conflicts_with = "mode")]
         inherit: bool,
@@ -265,6 +285,9 @@ enum Command {
         /// Change it from this breakpoint up, and leave narrower layouts alone.
         #[arg(short, long)]
         breakpoint: Option<String>,
+        /// Change it only in this state, at every width.
+        #[arg(long, conflicts_with = "breakpoint")]
+        state: Option<String>,
         /// Keep the change even if it adds errors.
         #[arg(long)]
         force: bool,
@@ -281,6 +304,9 @@ enum Command {
         /// Show it only from this breakpoint up.
         #[arg(short, long)]
         breakpoint: Option<String>,
+        /// Show it only in this state, at every width.
+        #[arg(long, conflicts_with = "breakpoint")]
+        state: Option<String>,
         /// Keep the change even if it adds errors.
         #[arg(long)]
         force: bool,
@@ -310,9 +336,12 @@ enum Command {
         /// layouts alone.
         #[arg(short, long)]
         breakpoint: Option<String>,
-        /// Put the layer and its siblings back in the order narrower layouts
-        /// have.
-        #[arg(long, requires = "breakpoint", conflicts_with = "index")]
+        /// Change the order only in this state, at every width.
+        #[arg(long, conflicts_with = "breakpoint")]
+        state: Option<String>,
+        /// Put the layer and its siblings back in the order they have without
+        /// the breakpoint's or state's own.
+        #[arg(long, conflicts_with = "index")]
         reset: bool,
         /// Keep the change even if it adds errors.
         #[arg(long)]
@@ -427,6 +456,9 @@ enum SvgCommand {
         /// Breakpoint to export instead of the base design.
         #[arg(short, long)]
         breakpoint: Option<String>,
+        /// State to show instead of the normal design, such as `error`.
+        #[arg(long)]
+        state: Option<String>,
         /// Defaults to the layer's or screen's id with `.svg`.
         #[arg(short, long)]
         out: Option<PathBuf>,
@@ -1082,6 +1114,7 @@ fn svg(cli: &Cli, command: &SvgCommand) -> Result<ExitCode> {
             screen,
             node,
             breakpoint,
+            state,
             out,
         } => {
             let mut session =
@@ -1090,7 +1123,7 @@ fn svg(cli: &Cli, command: &SvgCommand) -> Result<ExitCode> {
             let out = out
                 .clone()
                 .unwrap_or_else(|| PathBuf::from(format!("{name}.svg")));
-            let reply = session.handle(&serde_json::json!({ "cmd": "export_svg", "screen": screen, "node": node, "breakpoint": breakpoint }));
+            let reply = session.handle(&serde_json::json!({ "cmd": "export_svg", "screen": screen, "node": node, "breakpoint": breakpoint, "state": state }));
             let Some(text) = reply["svg"].as_str() else {
                 bail!("{}", reply["error"].as_str().unwrap_or("failed"));
             };
@@ -1246,27 +1279,40 @@ fn run(cli: &Cli) -> Result<ExitCode> {
         Command::A11y {
             screen,
             breakpoint,
+            state,
             modes,
             locale,
         } => {
             let project = open(cli)?;
-            let (resolved, _) = resolve_screen_locale(
+            let (resolved, _) = resolve_view(
                 &project,
                 screen,
-                breakpoint.as_deref(),
-                &modes_in(&project, modes)?,
-                locale_in(&project, locale)?.as_deref(),
+                &View {
+                    breakpoint: breakpoint.as_deref(),
+                    state: state.as_deref(),
+                    modes: modes_in(&project, modes)?,
+                    locale: locale_in(&project, locale)?.as_deref(),
+                    ..View::default()
+                },
                 &SkiaRasterRenderer::for_project(&project.root),
             )?;
             let tree = accessibility_tree(&resolved);
             let diags = check_screen_in(&project, &resolved);
+            let arrival = states::arrival(&project, &resolved);
             if cli.json {
-                print_json(&serde_json::json!({ "readingOrder": tree, "diagnostics": diags }));
+                let mut reply = serde_json::json!({ "readingOrder": tree, "diagnostics": diags });
+                if let Some(arrival) = &arrival {
+                    reply["arrival"] = serde_json::json!(arrival);
+                }
+                print_json(&reply);
                 return Ok(if has_errors(&diags) {
                     ExitCode::FAILURE
                 } else {
                     ExitCode::SUCCESS
                 });
+            }
+            if let Some(arrival) = &arrival {
+                println!("When `{}` appears: {arrival}\n", arrival.state);
             }
             println!("Reading order for {}:", resolved.name);
             for (i, e) in tree.iter().enumerate() {
@@ -1294,6 +1340,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
         Command::Render {
             screen,
             breakpoint,
+            state,
             modes,
             locale,
             text_scale: larger,
@@ -1305,13 +1352,16 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             let locale = locale_in(&project, locale)?;
             let larger = text_scale(larger.unwrap_or(1.0)).map_err(anyhow::Error::msg)?;
             let mut renderer = SkiaRasterRenderer::for_project(&project.root);
-            let (resolved, mut diags) = resolve_screen_scaled(
+            let (resolved, mut diags) = resolve_view(
                 &project,
                 screen,
-                breakpoint.as_deref(),
-                &modes,
-                locale.as_deref(),
-                larger,
+                &View {
+                    breakpoint: breakpoint.as_deref(),
+                    state: state.as_deref(),
+                    modes: modes.clone(),
+                    locale: locale.as_deref(),
+                    text_scale: larger,
+                },
                 &renderer,
             )?;
             diags.extend(check_scaled_text(&resolved, &renderer));
@@ -1328,6 +1378,9 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 let mut name = screen.clone();
                 if let Some(bp) = breakpoint {
                     name.push_str(&format!("@{bp}"));
+                }
+                if let Some(state) = &resolved.state {
+                    name.push_str(&format!("+{}", safe(state)));
                 }
                 if let Some(locale) = &locale {
                     name.push_str(&format!(".{locale}"));
@@ -1353,6 +1406,8 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             out,
             scale,
             base_only,
+            state,
+            all_states,
             modes,
             all_modes,
             locale,
@@ -1367,6 +1422,8 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 screens: screens.clone(),
                 scale: *scale,
                 breakpoints: !base_only,
+                state: state.clone(),
+                all_states: *all_states,
                 modes: modes_in(&project, modes)?,
                 all_modes: *all_modes,
                 locale: locale.clone(),
@@ -1412,21 +1469,28 @@ fn run(cli: &Cli) -> Result<ExitCode> {
         Command::Inspect {
             screen,
             breakpoint,
+            state,
             modes,
             locale,
             node,
             depth,
         } => {
             let project = open(cli)?;
-            let (resolved, diags) = resolve_screen_locale(
+            let (resolved, diags) = resolve_view(
                 &project,
                 screen,
-                breakpoint.as_deref(),
-                &modes_in(&project, modes)?,
-                locale_in(&project, locale)?.as_deref(),
+                &View {
+                    breakpoint: breakpoint.as_deref(),
+                    state: state.as_deref(),
+                    modes: modes_in(&project, modes)?,
+                    locale: locale_in(&project, locale)?.as_deref(),
+                    ..View::default()
+                },
                 &SkiaRasterRenderer::for_project(&project.root),
             )?;
-            let mut reply = serde_json::json!({ "screen": resolved, "diagnostics": diags });
+            let progress = states::progress(&project.screens[screen].doc);
+            let mut reply =
+                serde_json::json!({ "screen": resolved, "diagnostics": diags, "states": progress });
             let part = Part {
                 node: node.clone(),
                 depth: *depth,
@@ -1549,11 +1613,12 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             mode,
             node,
             breakpoint,
+            state,
             inherit: _,
             force,
         } => edit(
             cli,
-            serde_json::json!({ "cmd": "set_mode", "screen": screen, "node": node, "collection": collection, "mode": mode, "breakpoint": breakpoint, "force": force }),
+            serde_json::json!({ "cmd": "set_mode", "screen": screen, "node": node, "collection": collection, "mode": mode, "breakpoint": breakpoint, "state": state, "force": force }),
         ),
         Command::Svg { command } => svg(cli, command),
         Command::Strings { command } => strings(cli, command),
@@ -1656,13 +1721,14 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             field,
             value,
             breakpoint,
+            state,
             force,
         } => {
             let value = serde_json::from_str(value)
                 .unwrap_or_else(|_| serde_json::Value::String(value.clone()));
             edit(
                 cli,
-                serde_json::json!({ "cmd": "set", "screen": screen, "node": node, "field": field, "value": value, "breakpoint": breakpoint, "force": force, "keepStrings": true }),
+                serde_json::json!({ "cmd": "set", "screen": screen, "node": node, "field": field, "value": value, "breakpoint": breakpoint, "state": state, "force": force, "keepStrings": true }),
             )
         }
         Command::Explore { screen, id, name } => edit(
@@ -1717,6 +1783,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             node,
             place,
             breakpoint,
+            state,
             force,
         } => {
             let text = match node.as_str() {
@@ -1727,7 +1794,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 serde_json::from_str(&text).context("the layer must be JSON")?;
             edit(
                 cli,
-                serde_json::json!({ "cmd": "add_node", "screen": screen, "node": node, "parent": place.parent, "slot": place.slot, "index": place.index, "breakpoint": breakpoint, "force": force }),
+                serde_json::json!({ "cmd": "add_node", "screen": screen, "node": node, "parent": place.parent, "slot": place.slot, "index": place.index, "breakpoint": breakpoint, "state": state, "force": force }),
             )
         }
         Command::MoveInto {
@@ -1745,11 +1812,12 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             node,
             index,
             breakpoint,
+            state,
             force,
             reset: _,
         } => edit(
             cli,
-            serde_json::json!({ "cmd": "reorder_node", "screen": screen, "node": node, "index": index, "breakpoint": breakpoint, "force": force }),
+            serde_json::json!({ "cmd": "reorder_node", "screen": screen, "node": node, "index": index, "breakpoint": breakpoint, "state": state, "force": force }),
         ),
         Command::ReorderScreen { screen, index } => {
             let mut project = open(cli)?;

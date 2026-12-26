@@ -369,3 +369,62 @@ fn text_that_no_longer_fits_is_reported() {
     let notes = std::fs::read_to_string(p.root.join("out/home.text-200.a11y.md")).unwrap();
     assert!(notes.contains("- warning[text-clipped]"), "{notes}");
 }
+
+#[test]
+fn states_are_exported_with_every_layout() {
+    let dir = tempfile::tempdir().unwrap();
+    let theme = json!({ "theme": { "contexts": { "light": [], "dark": [] }, "default": "light" } });
+    let p = project(dir.path(), theme, json!({}));
+    let path = p.root.join("screens/home.json");
+    let mut doc: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    let look = json!({ "title": { "text": "Oops" } });
+    doc["breakpoints"] = json!({ "md": {} });
+    doc["states"] = json!({
+        "a/b": { "when": "x", "announce": "Hi", "overrides": look },
+        "A-B": { "when": "x", "focus": "title", "overrides": look },
+        "offline": { "when": "No connection." }
+    });
+    std::fs::write(&path, doc.to_string()).unwrap();
+    let p = Project::open(&p.root).unwrap();
+
+    let report = run(
+        &p,
+        ExportOptions {
+            all_states: true,
+            a11y: true,
+            ..Default::default()
+        },
+    );
+    let names = [
+        "home",
+        "home+A-B",
+        "home+a-b-2",
+        "home@md",
+        "home@md+A-B",
+        "home@md+a-b-2",
+    ];
+    assert_eq!(files(&report), names.map(|n| format!("{n}.png")));
+    assert_eq!(report.images[0].state, None);
+    assert_eq!(report.images[2].state.as_deref(), Some("a/b"));
+    let notes = std::fs::read_to_string(p.root.join("out/home+a-b-2.a11y.md")).unwrap();
+    assert!(notes.contains("Announces \"Hi\". Focus stays"), "{notes}");
+    let notes = std::fs::read_to_string(p.root.join("out/home.a11y.md")).unwrap();
+    assert!(!notes.contains("When the state appears"));
+
+    let one = |state: &str, screens: &[&str]| {
+        let opts = ExportOptions {
+            dir: p.root.join("one"),
+            state: Some(state.into()),
+            screens: screens.iter().map(|s| s.to_string()).collect(),
+            breakpoints: false,
+            ..Default::default()
+        };
+        export(&p, &mut SkiaRasterRenderer::for_project(&p.root), &opts)
+    };
+    assert_eq!(files(&one("a/b", &[]).unwrap()), ["home+a-b.png"]);
+    assert_eq!(files(&one("default", &[]).unwrap()), ["home.png"]);
+    let none = one("offline", &[]).unwrap_err().to_string();
+    assert!(none.contains("no screen has a design"), "{none}");
+    let named = one("offline", &["home"]).unwrap_err().to_string();
+    assert!(named.contains("no design yet"), "{named}");
+}

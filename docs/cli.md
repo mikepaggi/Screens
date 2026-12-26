@@ -136,29 +136,37 @@ longer, as every screen is laid out again in each.
 
 JSON: `{"ok", "errors", "warnings", "diagnostics": [...]}`.
 
-### `a11y <screen> [-b <breakpoint>] [-m <collection>=<mode>] [-l <language>]`
+### `a11y <screen> [-b <breakpoint>] [--state <state>] [-m <collection>=<mode>] [-l <language>]`
 
 Prints what a screen reader announces on the screen, in order, with each
 element's role and name, then the screen's accessibility problems. Exits `1` on
 any error.
 
+With `--state`, it first says what is announced and where focus goes when that
+[state](../spec/format-v0.md#screen-states) appears.
+
 In another language (`-l`), a name with no translation is followed by the
 language it is in, such as `(en)`.
 
 JSON: `{"readingOrder": [...], "diagnostics": [...]}`. With `-l`, each element
-has the `lang` of its name.
+has the `lang` of its name. With `--state`, `arrival` has the `state`, `announce`? and
+`focus`? (`node`, and the `role` and `name` read there).
 
-### `render <screen> [-b <breakpoint>] [-m <collection>=<mode>] [-l <language>] [--text-scale <n>] [-o <file>] [--scale <n>]`
+### `render <screen> [-b <breakpoint>] [--state <state>] [-m <collection>=<mode>] [-l <language>] [--text-scale <n>] [-o <file>] [--scale <n>]`
 
 Renders the screen to PNG with the CPU renderer. The default file is
-`<screen>.png`, or `<screen>@<breakpoint>.png` at a breakpoint, with the
+`<screen>.png`, or `<screen>@<breakpoint>.png` at a breakpoint, with `+<state>`, the
 language, any modes and the text scale before the extension
 (`home@md.de.dark.text-200.png`). `--scale`, the pixels per point, defaults to `2`.
+
+`--state` shows one of the screen's [states](../spec/format-v0.md#screen-states), such
+as `error`, on top of the breakpoint. It works the same on `inspect`, `a11y` and
+`svg export`. A state that shows another screen, or has no design yet, is an error.
 
 `-m` (`--mode`) shows the screen in a token mode, such as `-m color-mode=dark`,
 in place of the one it is set to. Repeat it for more collections. It changes no
 file, and works the same on `export`, `inspect`, `a11y` and `tokens list`. Frames that
-set a mode themselves keep it. To save a mode, use [`set-mode`](#set-mode-screen-collection-mode---node-id--b-breakpoint---force).
+set a mode themselves keep it. To save a mode, use [`set-mode`](#set-mode-screen-collection-mode---node-id--b-breakpoint----state-state---force).
 
 `-l` (`--locale`) shows the screen in another of the project's
 [languages](../spec/format-v0.md#strings-stringslanguagearb), such as `-l de`.
@@ -196,7 +204,7 @@ the same on `export`. The screen is laid out again with the larger text:
 
 JSON: `{"written": "<file>", "diagnostics": [...]}`.
 
-### `export [<screen>...] [-o <dir>] [--scale <n>] [--base-only] [-m <collection>=<mode>] [--all-modes] [-l <language> | --all-locales] [--text-scale <n>] [--add-text-scale <n>] [--a11y]`
+### `export [<screen>...] [-o <dir>] [--scale <n>] [--base-only] [--state <state> | --all-states] [-m <collection>=<mode>] [--all-modes] [-l <language> | --all-locales] [--text-scale <n>] [--add-text-scale <n>] [--a11y]`
 
 Exports screenshots for review and handoff: every production screen (or the ones
 named, in that order, which can be explorations) at its base design and at each breakpoint it defines, narrowest
@@ -204,6 +212,15 @@ first. Files are `<screen>.png` and `<screen>@<breakpoint>.png` in `<dir>`
 (default `screenshots`), plus `index.json`, which lists each image with its
 screen, breakpoint and size in points. `--scale` defaults to `2`;
 `--base-only` skips breakpoints.
+
+For [states](../spec/format-v0.md#screen-states):
+
+- `--all-states` adds an image of each layout for every state the screen has a design
+  for: `home.png`, `home+error.png`, `home@md.png`, `home@md+error.png`. Each is a layout
+  of its own, so the options below add their images to it too. A state that shows
+  another screen is left to that screen's images.
+- `--state error` shows that state in place of the normal design. Without screens
+  named, it exports only those that have a design for it.
 
 Images show the modes each screen is set to. Two options change that, and can
 be used together:
@@ -238,7 +255,7 @@ For languages:
   multiply with `--all-modes`, and leaves out `en-XA` and `ar-XB`.
 
 For large text, with sizes and layout as on
-[`render`](#render-screen--b-breakpoint--m-collectionmode--l-language---text-scale-n--o-file---scale-n):
+[`render`](#render-screen--b-breakpoint---state-state--m-collectionmode--l-language---text-scale-n--o-file---scale-n):
 
 - `--add-text-scale 2` adds an image of each layout with its text at 200%, in
   the modes and language shown: `home.png`, `home.text-200.png`. Repeat it for
@@ -259,20 +276,23 @@ the designed size, `validate` reports it.
 - `<name>.a11y.md`: the annotated image, a table of what is announced at each
   number (role, name, hint, layer), and the screen's accessibility issues, such
   as contrast, in the modes shown. For large text it also lists the text that
-  does not fit. Contrast and the smallest text size are judged by the size in
+  does not fit, and in a state what is announced and where focus goes when it
+  appears. Contrast and the smallest text size are judged by the size in
   the design, so larger text hides no issue.
 
 JSON: the contents of `index.json`, `{"dir": ..., "scale": ..., "images": [...]}`.
-Each image has `screen`, `name`, `breakpoint`?, `modes`? (the mode of every
+Each image has `screen`, `name`, `breakpoint`?, `state`?, `modes`? (the mode of every
 collection, with `-m` or `--all-modes`), `locale`? (with `-l` or `--all-locales`),
 `textScale`? (with `--text-scale` or `--add-text-scale`), `width`, `height`, `image`,
-`diagnostics`?, and with `--a11y`, `a11y: {image, notes, readingOrder, issues}`.
+`diagnostics`?, and with `--a11y`, `a11y: {image, notes, arrival?, readingOrder, issues}`.
 
-### `inspect <screen> [-b <breakpoint>] [-m <collection>=<mode>] [-l <language>] [--node <id>] [--depth <n>]`
+### `inspect <screen> [-b <breakpoint>] [--state <state>] [-m <collection>=<mode>] [-l <language>] [--node <id>] [--depth <n>]`
 
 Prints the screen fully resolved: absolute positions and sizes after auto
 layout, token values and expanded component instances. Always JSON:
-`{"screen": {...}, "diagnostics": [...]}`. Useful for agents and for generating
+`{"screen": {...}, "states": {...}, "diagnostics": [...]}`. `states` says how far
+each [state](../spec/format-v0.md#screen-states) has got: `designed`, `described` (only
+when it happens), `notNeeded` or `notMentioned`. Useful for agents and for generating
 code.
 
 With `-l`, the screen has its `locale`, and a layer whose text has no
@@ -509,11 +529,13 @@ JSON: `{"running", "screen": {"id", "name", "file"}, "breakpoint",
 "parent", "node"}], "windows", "missing"?, "otherWindows"?}`, or
 `{"running": false, "message"}`.
 
-### `set <screen> <node> <field> <value> [-b <breakpoint>] [--force]`
+### `set <screen> <node> <field> <value> [-b <breakpoint> | --state <state>] [--force]`
 
-Sets one field of a layer, in the base design or from a breakpoint up. The
+Sets one field of a layer, in the base design, from a breakpoint up, or in one
+[state](../spec/format-v0.md#screen-states) at every width. A state the screen doesn't
+have is added; one that isn't a suggested one needs a `when` in the file first. The
 value is JSON; anything that is not JSON is taken as text. `null` removes the
-field, or the breakpoint's override. An edit that would add errors is refused
+field, or the breakpoint's or state's override. An edit that would add errors is refused
 and nothing is written, unless `--force` is given.
 
 Plain text over a string such as `{strings.title}` is refused too, as it would
@@ -524,12 +546,14 @@ screens set home chips layout.wrap true           # wrap onto new lines
 screens set home chips layout.wrap false -b lg    # one line from lg up
 screens set home back mirror true                 # a back arrow turns around right to left
 screens set home hero childOrder '["photo","copy"]' -b md
+screens set home hero visible false --state error # hidden in that state
 ```
 
-### `set-mode <screen> <collection> <mode> [--node <id>] [-b <breakpoint>] [--force]`
+### `set-mode <screen> <collection> <mode> [--node <id>] [-b <breakpoint> | --state <state>] [--force]`
 
 Saves the mode a whole screen uses, or a frame or instance and everything in
-it. With `-b`, it applies from that breakpoint up. `--inherit`, in place of a
+it. With `-b`, it applies from that breakpoint up, and with `--state`,
+which needs `--node`, in that state. `--inherit`, in place of a
 mode, removes the setting. Refused like `set` when it would add errors, such as
 contrast that fails in the new mode.
 
@@ -539,14 +563,14 @@ screens set-mode home color-mode light --node card
 screens set-mode home color-mode --inherit --node card
 ```
 
-### `add-node <screen> <json> [--parent <frame>] [--slot <slot>] [--index <index>] [-b <breakpoint>] [--force]`
+### `add-node <screen> <json> [--parent <frame>] [--slot <slot>] [--index <index>] [-b <breakpoint> | --state <state>] [--force]`
 
 Adds a layer, with everything in it, from its JSON (`-` reads it from standard
 input). It goes last at the top level, or in the frame or instance `--parent`, or
 at `--index` (0 is first). In an instance it goes in a
 [slot](../spec/format-v0.md#slots), which needs `--slot` when the component has
 more than one, and the index counts the layers in that slot. With `-b`, it shows
-only from that breakpoint up.
+only from that breakpoint up, and with `--state`, only in that state.
 
 ```sh
 screens add-node settings '{"id": "email", "type": "instance", "component": "list-row", "width": "fill"}' \
@@ -563,14 +587,15 @@ Moves a layer into another frame or a slot of an instance, chosen as in
 screens move-into settings text-size --parent account-section --slot rows --index 0
 ```
 
-### `reorder-node <screen> <node> <index> [-b <breakpoint>] [--force]`
+### `reorder-node <screen> <node> <index> [-b <breakpoint> | --state <state>] [--force]`
 
 Moves a layer to `index` (0 is first) among its siblings: their auto layout,
 drawing and reading order. With `-b`, the order changes from that breakpoint up
 and narrower layouts keep theirs; see
 [Layer order](../spec/format-v0.md#layer-order).
-`--reset -b <breakpoint>`, without an index, puts the layer and its siblings
-back in the order narrower layouts have.
+With `--state`, it changes only in that state, for layers in a frame.
+`--reset` with `-b` or `--state`, without an index, puts the layer and its siblings
+back in the order they have without it.
 
 ```sh
 screens reorder-node home photo 0 -b md
@@ -587,7 +612,7 @@ one becomes the result and keeps its id and colors; the others are removed.
 screens combine home subtract badge notch
 ```
 
-### `svg export <screen> [<node>] [-b <breakpoint>] [-o <file>]`
+### `svg export <screen> [<node>] [-b <breakpoint>] [--state <state>] [-o <file>]`
 
 Writes a screen, or one layer with everything in it, as an SVG file. The default
 file is the layer's or screen's id with `.svg`, in the current folder.

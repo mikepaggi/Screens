@@ -2,11 +2,12 @@
 //! and merged.
 
 use screens_core::breakpoints::{BreakpointError, screen_in_state};
+use screens_core::edit::At;
 use screens_core::merge::{Choices, DOCUMENT, Side, Versions, merge};
 use screens_core::model::{NodeType, Severity};
 use screens_core::resolve::{EstimateMeasurer, ResolvedScreen, View, resolve_screen, resolve_view};
 use screens_core::validate::{validate_project, validate_screen};
-use screens_core::{Diagnostic, Project, design_system, edit, strings, usages};
+use screens_core::{Diagnostic, Project, design_system, edit, states, strings, usages};
 use serde_json::{Value, json};
 
 fn project_with(rules: Value, screen: Value) -> (tempfile::TempDir, Project) {
@@ -597,4 +598,175 @@ fn a_whole_project_with_states_is_valid() {
     let (_d, p) = project(empty(), json!({}));
     let errors = validate_project(&p);
     assert!(!errors.iter().any(|d| d.state.is_some()), "{errors:?}");
+}
+
+fn object(value: Value) -> serde_json::Map<String, Value> {
+    value.as_object().unwrap().clone()
+}
+
+#[test]
+fn a_state_is_designed_with_the_edits_a_breakpoint_has() {
+    let (_dir, mut p) = project(json!({}), json!({}));
+    let at = At::state("empty");
+    edit::set_field_at(&mut p, "s", "list", "visible", json!(false), at).unwrap();
+    edit::set_field_at(
+        &mut p,
+        "s",
+        "title",
+        "style.color",
+        json!("{color.faint}"),
+        at,
+    )
+    .unwrap();
+    edit::move_node_at(&mut p, "s", "title", 4.0, 10.0, at).unwrap();
+    let hint = serde_json::from_value(
+        json!({ "id": "hint", "type": "text", "text": "Try other dates", "x": 16, "y": 340 }),
+    );
+    edit::insert_node_at(&mut p, "s", None, Some(1), hint.unwrap(), at).unwrap();
+    edit::remove_node_at(&mut p, "s", "go", at).unwrap();
+    let doc = stored(&p);
+    assert_eq!(doc["children"][1]["id"], "hint");
+    assert_eq!(doc["children"][1]["visible"], false);
+    assert_eq!(
+        doc["states"]["empty"]["overrides"],
+        json!({
+            "go": { "visible": false },
+            "hint": { "visible": true },
+            "list": { "visible": false },
+            "title": { "x": 20.0, "y": 610.0, "style": { "color": "{color.faint}" } }
+        })
+    );
+    assert_eq!(
+        doc["breakpoints"]["md"]["overrides"]
+            .as_object()
+            .unwrap()
+            .len(),
+        1
+    );
+
+    // Undoing the only thing a state says removes it.
+    edit::set_field_at(
+        &mut p,
+        "s",
+        "list",
+        "visible",
+        json!(false),
+        At::State("error"),
+    )
+    .unwrap();
+    edit::set_field_at(
+        &mut p,
+        "s",
+        "list",
+        "visible",
+        json!(null),
+        At::State("error"),
+    )
+    .unwrap();
+    assert!(stored(&p)["states"].get("error").is_none());
+    // `default` is the design itself.
+    edit::set_field_at(&mut p, "s", "list", "x", json!(5), At::state("default")).unwrap();
+    assert_eq!(stored(&p)["children"][0]["x"], 5.0);
+    let fixed = edit::set_field_at(&mut p, "s", "list", "id", json!("x"), at).unwrap_err();
+    assert!(fixed.to_string().contains("in a state"), "{fixed}");
+}
+
+#[test]
+fn a_state_orders_layers_in_frames() {
+    let (_dir, mut p) = project(json!({}), json!({}));
+    let at = At::State("empty");
+    let order =
+        |p: &Project| stored(p)["states"]["empty"]["overrides"]["list"]["childOrder"].clone();
+    edit::reorder_node_at(&mut p, "s", "b", Some(0), at).unwrap();
+    assert_eq!(order(&p), json!(["b", "a"]));
+    // A layer only the state shows goes where it is asked to in that order.
+    let new = serde_json::from_value(json!({ "id": "c", "type": "rect", "width": 1, "height": 1 }));
+    edit::insert_node_at(&mut p, "s", Some("list"), Some(1), new.unwrap(), at).unwrap();
+    assert_eq!(order(&p), json!(["b", "c", "a"]));
+    edit::reorder_node_at(&mut p, "s", "b", None, at).unwrap();
+    assert_eq!(order(&p), json!(null));
+
+    // The base order, where a breakpoint has another one, is worth saying.
+    edit::reorder_node_at(&mut p, "s", "b", Some(0), Some("md")).unwrap();
+    let base: Vec<Value> = stored(&p)["children"][0]["children"]
+        .as_array()
+        .unwrap()
+        .clone();
+    let base: Vec<Value> = base.iter().map(|n| n["id"].clone()).collect();
+    edit::set_field_at(&mut p, "s", "list", "childOrder", json!(base), at).unwrap();
+    assert_eq!(order(&p), json!(base));
+
+    let top = edit::reorder_node_at(&mut p, "s", "title", Some(0), at).unwrap_err();
+    assert!(top.to_string().contains("in a frame"), "{top}");
+}
+
+#[test]
+fn edits_leave_a_state_that_shows_another_screen_alone() {
+    let (_dir, mut p) = project(json!({ "error": { "screen": "next" } }), json!({}));
+    let before = stored(&p);
+    let at = At::State("error");
+    let e = edit::set_field_at(&mut p, "s", "list", "x", json!(1), at).unwrap_err();
+    assert!(
+        e.to_string().contains("shows another screen, `next`"),
+        "{e}"
+    );
+    assert!(edit::set_mode(&mut p, "s", None, "theme", None, at).is_err());
+    assert_eq!(stored(&p), before);
+}
+
+#[test]
+fn what_a_state_says_and_what_a_layer_does_change_field_by_field() {
+    let (_dir, mut p) = project(empty(), json!({ "notes": ["Scrolls."] }));
+    let change =
+        object(json!({ "when": "No room is free.", "announce": null, "focus": "message" }));
+    edit::set_state(&mut p, "s", "empty", &change).unwrap();
+    let state = &stored(&p)["states"]["empty"];
+    assert_eq!(state["when"], "No room is free.");
+    assert_eq!(state["focus"], "message");
+    assert!(state.get("announce").is_none());
+    assert_eq!(state["overrides"], empty()["empty"]["overrides"]);
+    let wrong = edit::set_state(&mut p, "s", "empty", &object(json!({ "focus": 3 }))).unwrap_err();
+    assert!(wrong.to_string().contains("`focus`"), "{wrong}");
+
+    let does = object(json!({ "action": "Looks again.", "shows": "empty", "rules": ["One tap"] }));
+    edit::set_layer_behavior(&mut p, "s", "go", &does).unwrap();
+    edit::set_layer_behavior(&mut p, "s", "go", &object(json!({ "rules": null }))).unwrap();
+    let behavior = &stored(&p)["behavior"];
+    assert_eq!(behavior["notes"], json!(["Scrolls."]));
+    assert_eq!(
+        behavior["layers"]["go"],
+        json!({ "action": "Looks again.", "shows": "empty" })
+    );
+    let nothing = object(json!({ "action": null, "shows": null }));
+    edit::set_layer_behavior(&mut p, "s", "go", &nothing).unwrap();
+    edit::set_behavior_notes(&mut p, "s", Vec::new()).unwrap();
+    edit::remove_state(&mut p, "s", "empty").unwrap();
+    assert!(stored(&p).get("behavior").is_none() && stored(&p).get("states").is_none());
+    assert!(edit::remove_state(&mut p, "s", "empty").is_err());
+}
+
+#[test]
+fn a_state_says_how_far_it_is_and_what_a_screen_reader_learns() {
+    let mut all = empty();
+    all["empty"]["focus"] = json!("go");
+    all["error"] = json!({ "screen": "next", "focus": "done" });
+    all["offline"] = json!({ "when": "No connection." });
+    all["signed-out"] = json!({ "notNeeded": "Always signed in." });
+    all["full"] = json!({ "when": "All are taken." });
+    let (_dir, p) = project(all, json!({}));
+    let progress = json!(states::progress(&p.screens["s"].doc));
+    assert_eq!(
+        progress,
+        json!({
+            "empty": "designed", "error": "designed", "full": "described", "loading": "notMentioned",
+            "no-permission": "notMentioned", "offline": "described", "partial": "notMentioned",
+            "signed-out": "notNeeded"
+        })
+    );
+    assert_eq!(states::arrival(&p, &shown(&p, None, None)), None);
+    let arrival = states::arrival(&p, &shown(&p, Some("md"), Some("empty"))).unwrap();
+    assert_eq!(
+        json!(arrival),
+        json!({ "state": "empty", "announce": "No rooms", "focus": { "node": "go", "role": "button", "name": "Go" } })
+    );
 }

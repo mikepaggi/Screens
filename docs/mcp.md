@@ -306,30 +306,30 @@ Gemini CLI:
 | `screens_create_project` | the same | Create that project. Refused when one is already in its folder. `serving` says whether the other tools now work on it; a server that already had a project keeps that one. |
 | `screens_project` | none | Breakpoints, the `designSystem` with its token files and the read-only `library` it comes from, token collections and their modes, languages (`locales`), screens (and the breakpoints each uses), `explorations`, `sections` with their screens and notes, components (typed props, slots, code bindings), and the git `repository` the project uses. Start here. |
 | `screens_selection` | none | What is open in the Screens app: the screen, the breakpoint and the selected layers, each with its frame after auto layout (in the design's default modes, whatever modes the app shows), its parent and its stored JSON at that breakpoint. `running: false` when the app has no window on the project. See [The app's selection](#the-apps-selection). |
-| `screens_get_screen` | `screen`, `node`?, `depth`? | The stored JSON of a screen, or [part of it](#reading-part-of-a-screen), plus its current diagnostics, and the source text of the `strings` it refers to. |
-| `screens_inspect_screen` | `screen`, `node`?, `depth`?, `breakpoint`?, `modes`?, `locale`? | The screen, or [part of it](#reading-part-of-a-screen), resolved: absolute frames after auto layout, token values, expanded instances. See [Inspect replies](#inspect-replies). |
+| `screens_get_screen` | `screen`, `node`?, `depth`? | The stored JSON of a screen, with its [states and behavior](#states-and-behavior), or [part of it](#reading-part-of-a-screen), plus its current diagnostics, and the source text of the `strings` it refers to. |
+| `screens_inspect_screen` | `screen`, `node`?, `depth`?, `breakpoint`?, `state`?, `modes`?, `locale`? | The screen, or [part of it](#reading-part-of-a-screen), resolved: absolute frames after auto layout, token values, expanded instances. See [Inspect replies](#inspect-replies). |
 | `screens_get_component` | `component` | A component's full document. |
 | `screens_component_usages` | `component` | Every screen, component and template that uses a component, and the layers that place it. The same reply as [`screens usages --json`](cli.md#usages-component), which describes it. |
 | `screens_tokens` | `modes`?, `field`?, `details`? | Every token with its resolved value, the `fields` it is meant for (empty when it is not for direct use), and the modes that change it. With `field`, only the tokens meant for that field. Colors are hex, with `inSrgb: false` when that is only the nearest color. A `file` token (an image) has its path, and its accessible name as `label`. With `details`, also each color in OKLCH, Display P3 and HSL, and the token's `scopes`. |
 | `screens_strings` | `locale`?, `todo`? | Every [string](../spec/format-v0.md#strings-stringslanguagearb) by id, with its source text, description and how many places use it (`uses`). With `locale`, its translation and what is left to do: `untranslated`, or `stale` when the source text changed since. With `todo`, only those. |
 | `screens_validate` | none | Whole-project check: format, tokens, components, code links, accessibility, and text that does not fit, in every language. A problem only in a translation has its `locale`. |
-| `screens_a11y` | `screen`, `breakpoint`?, `modes`?, `locale`? | What VoiceOver announces, in order, and accessibility problems. |
-| `screens_render` | `screen`, `breakpoint`?, `modes`?, `locale`?, `textScale`? (0.5 to 4, default 1), `scale`? (0.25 to 3, default 1) | The screen as a PNG image. `textScale` 2 shows all text at 200%, as [`screens render`](cli.md#render-screen--b-breakpoint--m-collectionmode--l-language---text-scale-n--o-file---scale-n) describes, and adds `textProblems` as text: what doesn't fit then. |
-| `screens_export` | `screens`?, `dir`?, `scale`? (default 2), `breakpoints`? (default true), `modes`?, `allModes`? (default false), `locale`?, `allLocales`? (default false), `textScale`?, `addTextScales`?, `a11y`? | Write PNGs of each screen and its breakpoints, plus `index.json`, into `dir` (default `screenshots` in the project). `modes` shows every image in those modes; `allModes` adds an image for each other mode, one collection at a time. `locale` and `allLocales` do the same for languages. `textScale` shows larger text in every image, and `addTextScales`, such as `[2]`, adds an image at each scale. With `a11y`, also reading-order annotated images and Markdown notes. Same as [`screens export`](cli.md#export-screen--o-dir---scale-n---base-only--m-collectionmode---all-modes--l-language----all-locales---text-scale-n---add-text-scale-n---a11y), which has the file names. |
-| `screens_set` | `screen`, `node`, `field`, `value`, `breakpoint`?, `force`? | Set one node field (`text`, `fill`, `layout.gap`, `layout.wrap`, `a11y.label`...). `null` removes it. With `breakpoint`, `childOrder` takes a frame's child ids in the order to use there. Refuses plain text over a string such as `{strings.title}`, unless forced. |
-| `screens_set_mode` | `screen`, `collection`, `mode`, `node`?, `breakpoint`?, `force`? | Save the mode a screen uses, or a frame or instance (`node`) and everything in it. `mode: null` inherits again. |
-| `screens_move` | `screen`, `node`, `dx`, `dy`, `breakpoint`?, `force`? | Move a node by dx/dy (not for nodes placed by auto layout). |
-| `screens_add_node` | `screen`, `node`, `parent`?, `slot`?, `index`?, `breakpoint`?, `force`? | Insert a node tree into a frame, the screen, or a [slot](../spec/format-v0.md#slots) of an instance (`parent` is the instance; `slot` can be left out when there is one). In a slot, `index` counts the layers in it. |
-| `screens_remove_node` | `screen`, `node`, `breakpoint`?, `force`? | Delete a node and its children. |
-| `screens_reorder_node` | `screen`, `node`, `index`, `breakpoint`?, `force`? | Move a node among its siblings (draw order, auto layout order, reading order). With `breakpoint`, only from there up; `index: null` then goes back to the narrower layouts' order. |
+| `screens_a11y` | `screen`, `breakpoint`?, `state`?, `modes`?, `locale`? | What VoiceOver announces, in order, and accessibility problems. In a `state`, `arrival` is what is announced and where focus goes when it appears. |
+| `screens_render` | `screen`, `breakpoint`?, `state`?, `modes`?, `locale`?, `textScale`? (0.5 to 4, default 1), `scale`? (0.25 to 3, default 1) | The screen as a PNG image. `textScale` 2 shows all text at 200%, as [`screens render`](cli.md#render-screen--b-breakpoint---state-state--m-collectionmode--l-language---text-scale-n--o-file---scale-n) describes, and adds `textProblems` as text: what doesn't fit then. |
+| `screens_export` | `screens`?, `dir`?, `scale`? (default 2), `breakpoints`? (default true), `state`?, `allStates`? (default false), `modes`?, `allModes`? (default false), `locale`?, `allLocales`? (default false), `textScale`?, `addTextScales`?, `a11y`? | Write PNGs of each screen and its breakpoints, plus `index.json`, into `dir` (default `screenshots` in the project). `allStates` adds each state a screen has a design for. `modes` shows every image in those modes; `allModes` adds an image for each other mode, one collection at a time. `locale` and `allLocales` do the same for languages. `textScale` shows larger text in every image, and `addTextScales`, such as `[2]`, adds an image at each scale. With `a11y`, also reading-order annotated images and Markdown notes. Same as [`screens export`](cli.md#export-screen--o-dir---scale-n---base-only---state-state----all-states--m-collectionmode---all-modes--l-language----all-locales---text-scale-n---add-text-scale-n---a11y), which has the file names. |
+| `screens_set` | `screen`, `node`, `field`, `value`, `breakpoint`?, `state`?, `force`? | Set one node field (`text`, `fill`, `layout.gap`, `layout.wrap`, `a11y.label`...). `null` removes it. With `breakpoint`, `childOrder` takes a frame's child ids in the order to use there. Refuses plain text over a string such as `{strings.title}`, unless forced. |
+| `screens_set_mode` | `screen`, `collection`, `mode`, `node`?, `breakpoint`?, `state`?, `force`? | Save the mode a screen uses, or a frame or instance (`node`) and everything in it. `mode: null` inherits again. |
+| `screens_move` | `screen`, `node`, `dx`, `dy`, `breakpoint`?, `state`?, `force`? | Move a node by dx/dy (not for nodes placed by auto layout). |
+| `screens_add_node` | `screen`, `node`, `parent`?, `slot`?, `index`?, `breakpoint`?, `state`?, `force`? | Insert a node tree into a frame, the screen, or a [slot](../spec/format-v0.md#slots) of an instance (`parent` is the instance; `slot` can be left out when there is one). In a slot, `index` counts the layers in it. |
+| `screens_remove_node` | `screen`, `node`, `breakpoint`?, `state`?, `force`? | Delete a node and its children. With `breakpoint` or `state`, hide it there instead. |
+| `screens_reorder_node` | `screen`, `node`, `index`, `breakpoint`?, `state`?, `force`? | Move a node among its siblings (draw order, auto layout order, reading order). With `breakpoint`, only from there up; `index: null` then goes back to the narrower layouts' order. |
 | `screens_group` | `screen`, `nodes`, `id`, `direction`?, `force`? | Wrap sibling nodes in a new frame that hugs them; with `direction`, an auto layout stack that places them. |
 | `screens_move_into` | `screen`, `node`, `parent`, `slot`?, `index`?, `breakpoint`?, `force`? | Move a node into another frame, into a slot of an instance as `screens_add_node` does, or to the top level (`parent: null`). Auto layout places it there; anywhere else it keeps where it is drawn. Moves it in every layout; `breakpoint` only says which order `index` is in. |
-| `screens_add_auto_layout` | `screen`, `node`, `direction`?, `breakpoint`?, `force`? | Make a frame an auto layout stack that hugs its layers. |
-| `screens_edit_path` | `screen`, `node`, `edits`, `breakpoint`?, `force`? | Move, add, delete, smooth or sharpen a path's points and handles. |
+| `screens_add_auto_layout` | `screen`, `node`, `direction`?, `breakpoint`?, `state`?, `force`? | Make a frame an auto layout stack that hugs its layers. |
+| `screens_edit_path` | `screen`, `node`, `edits`, `breakpoint`?, `state`?, `force`? | Move, add, delete, smooth or sharpen a path's points and handles. |
 | `screens_combine` | `screen`, `nodes`, `op`, `force`? | Combine sibling shapes into one path: `union`, `subtract`, `intersect` or `exclude`. |
 | `screens_convert_to_path` | `screen`, `node`, `force`? | Turn a rect or an ellipse into a path. |
-| `screens_import_svg` | `screen`, `svg`, `id`, `name`?, `label`?, `ink`?, `parent`?, `slot`?, `index`?, `x`?, `y`?, `breakpoint`?, `force`? | Add an SVG as a frame of path layers, with colors that match a token as references to it. |
-| `screens_export_svg` | `screen`, `node`?, `breakpoint`?, `modes`?, `locale`? | A screen or one layer as SVG text. |
+| `screens_import_svg` | `screen`, `svg`, `id`, `name`?, `label`?, `ink`?, `parent`?, `slot`?, `index`?, `x`?, `y`?, `breakpoint`?, `state`?, `force`? | Add an SVG as a frame of path layers, with colors that match a token as references to it. |
+| `screens_export_svg` | `screen`, `node`?, `breakpoint`?, `state`?, `modes`?, `locale`? | A screen or one layer as SVG text. |
 | `screens_ungroup` | `screen`, `node`, `force`? | Replace a frame with its children, keeping where they are drawn. |
 | `screens_templates` | | The templates a new screen can start from: Blank plus the project's `templates/*.json`. |
 | `screens_new_screen` | `id`, `name`, `area`?, `from`?, `template`?, `width`?, `height`?, `force`? | Create a screen from a template, or as a copy of the screen `from`. With `area` `exploration` it is an idea to try, and production stays as it is. See [Which screen is final](#which-screen-is-final). |
@@ -340,10 +340,10 @@ Gemini CLI:
 | `screens_resolve_comment` | `screen`, `comment`, `resolved`? | Mark a comment done (or reopen it). |
 | `screens_create_component` | `screen`, `node`, `id`, `name`, `force`? | Turn a layer into a new component and put an instance in its place; texts become props. |
 | `screens_write_screen` | `document`, `force`? | Create or replace a whole screen from its document. |
-| `screens_promote_to_token` | `screen`, `node`, `field`, `token`, `breakpoint`?, `force`? | Turn a raw color or size into a new design token and use it in the field. The token joins the file and group of its nearest neighbors, in the project's own files: a library is read-only. |
+| `screens_promote_to_token` | `screen`, `node`, `field`, `token`, `breakpoint`?, `state`?, `force`? | Turn a raw color or size into a new design token and use it in the field. The token joins the file and group of its nearest neighbors, in the project's own files: a library is read-only. |
 | `screens_import_tokens` | `file`, `files` and `name`, or `document` and `name`; `dark`?, `check`?, `overwrite`?, `force`? | Import a token JSON file (DTCG, or Style Dictionary's older format) or a CSS file, several JSON or several CSS files of one design system together, or a DTCG document the agent wrote, as `tokens/<name>.tokens.json`, with the JSON files of the `dark` theme as a mode, replacing one with that name. Replies with the `file`, how many `tokens`, what was `skipped` and why (the first 50, then `skippedMore`), whether it was `replaced` and the `changes` that made (up to 50 tokens `added`, `changed` and `removed` each), the `dark` values it made a mode of and which selectors or files they are `from`, the tokens whose dark value is still the project's own (`keepsDark`, up to 50), the resolver file it was `listedIn`, whether it is `used`, and `diagnostics`. Does what [`tokens import`](cli.md#tokens-import-file---dark-file---name-name---check----overwrite) does, and is put back if it adds errors. `check` writes nothing. Without `overwrite`, it is refused when the file has changes that are not from an import. See [Bringing in a design system's tokens](importing-tokens.md). |
 | `screens_set_strings` | `strings`, `locale`?, `descriptions`?, `force`? | Set the text of strings by id, in the source language or as translations in `locale`, which gets a file if it has none. `null` removes one. |
-| `screens_extract_strings` | `screen` or `component`, `strings`, `breakpoint`?, `force`? | Turn plain text in layers (`node`, `field`?, `id` each) into strings of the source language. With `component`, it is the component's own text, on every screen that uses it, and an entry can have `prop` in place of `node` for the default of a text prop. Text that only a variant sets is not turned. |
+| `screens_extract_strings` | `screen` or `component`, `strings`, `breakpoint`?, `state`?, `force`? | Turn plain text in layers (`node`, `field`?, `id` each) into strings of the source language. With `component`, it is the component's own text, on every screen that uses it, and an entry can have `prop` in place of `node` for the default of a text prop. Text that only a variant sets is not turned. |
 | `screens_reorder_screen` | `screen`, `index` | Move a screen in the project's screen order (`screens` in screens.json). |
 | `screens_new_section` | `name`, `id`?, `screens`?, `columns`?, `notes`? | Group screens in a new section, with notes. See [Sections](#sections). |
 | `screens_set_section` | `section`, `name`?, `add`?, `remove`?, `columns`?, `notes`?, `addNote`? | Change a section's name, screens, screens in a row or notes. Only what is given changes. `addNote` (`text`, `after`?) adds a note and picks its id. |
@@ -352,6 +352,9 @@ Gemini CLI:
 | `screens_remove_section` | `section` | Delete a section and its notes. Its screens stay. |
 | `screens_add_breakpoint` | `screen`, `name`, `width`?, `height`?, `force`? | Add one of the design system's breakpoints to a screen, or change its frame size. |
 | `screens_remove_breakpoint` | `screen`, `name`, `force`? | Remove a breakpoint and its overrides from a screen. |
+| `screens_set_state` | `screen`, `name`, `when`?, `announce`?, `focus`?, `shown`?, `notNeeded`?, `force`? | Say when a [state](#states-and-behavior) happens and what a screen reader user learns then, that another screen is `shown`, or why it is not needed. Adds the state if needed; `null` removes a field. |
+| `screens_remove_state` | `screen`, `name`, `force`? | Remove a state and its overrides. Layers only it shows stay, hidden. |
+| `screens_set_behavior` | `screen`, `node`?, `action`?, `goesTo`?, `shows`?, `rules`?, `notes`?, `screenNotes`?, `force`? | Say what a control does, or with `screenNotes` how the whole screen behaves. `null` removes a field. |
 | `screens_suggest_platform` | `platform`, `changes`? | What the design system needs for another platform: `changes` (breakpoints to add, a larger smallest touch target), `notes` on what stays, and the new `problems` by screen. Writes nothing. See [`add-platform`](cli.md#add-platform-platform---check---only-change). |
 | `screens_add_platform` | the same | Make those changes, or only the `changes` named by `id`. Changes no screen. |
 | `screens_check_library` | `path`? | What using the design system in the folder `path` would do, or, without it, what detaching the one in use would: `tokens`, `components`, `overrides` and new `problems`. Writes nothing. See [`library attach`](cli.md#library-attach-folder---check----force). |
@@ -360,7 +363,7 @@ Gemini CLI:
 
 Parameters marked `?` are optional. The read tools (`screens_suggest_setup`,
 `screens_suggest_platform`, `screens_check_library`, those from `screens_project` to `screens_render`, and `screens_export_svg`) are
-marked `readOnlyHint`; `screens_remove_node`, `screens_remove_breakpoint`,
+marked `readOnlyHint`; `screens_remove_node`, `screens_remove_breakpoint`, `screens_remove_state`,
 `screens_remove_section`, `screens_detach_library` and `screens_promote` are marked `destructiveHint`. The full input schemas come from `tools/list`, or
 from `tools()` in [`crates/screens-mcp/src/lib.rs`](../crates/screens-mcp/src/lib.rs).
 
@@ -401,11 +404,12 @@ replies are the longest:
   or `children` means there is none.
 - The reading order. Call `screens_a11y`.
 - The document, at the base design. Call `screens_get_screen`. At a breakpoint,
-  `document` stays: it is the document with that breakpoint's overrides applied,
+  or in a `state`, `document` stays: it is the document with those overrides applied,
   which no other tool returns.
 
-`breakpoint` and `overrides` are there only at a breakpoint, and `overrides`
-only when it has some. `diagnostics` is always there. `textProblems` lists
+`breakpoint`, `state` and `overrides` are there only at a breakpoint or in a state,
+and `overrides` only when it has some. `states` is always there, and says
+[how far each state has got](#states-and-behavior). `diagnostics` is always there. `textProblems` lists
 [text that does not fit](../spec/format-v0.md#text-that-does-not-fit) in the
 layout, language and modes asked for, when there is any; `diagnostics` checks
 every layout, but only in the source language. `screens_validate`, and the
@@ -427,6 +431,25 @@ A screen or document with something left out is marked `"partial": true`. Its
 breakpoints have only the overrides of the layers it shows. It can't be written
 back: `screens_write_screen` refuses it, also with `force`, because that would
 delete the other layers. Change single layers instead.
+
+## States and behavior
+
+A screen's [`states`](../spec/format-v0.md#screen-states) are what it shows while
+loading, empty or failing, and its [`behavior`](../spec/format-v0.md#behavior) is what
+its controls do. The server's instructions and `screens_get_screen` tell agents to read
+both before they build a screen in code.
+
+- **What is missing:** `states` in `screens_inspect_screen` lists the suggested states
+  and the screen's own, each `designed`, `described` (only when it happens), `notNeeded`
+  or `notMentioned`. `screens_project` lists those each screen mentions.
+- **Reading one:** pass `state`, alone or with `breakpoint`. One that shows another
+  screen, or has no design yet, is an error that says so.
+- **Designing one:** pass `state` to the tools that take a `breakpoint` to edit, and not
+  both. The change applies in that state at every width. A suggested state is added when
+  it is first edited; any other needs its `when` from `screens_set_state` first.
+- **Everything else** about a state is in `screens_set_state`.
+
+Tools that work on every layout at once, such as `screens_group`, take no `state`.
 
 ## The app's selection
 

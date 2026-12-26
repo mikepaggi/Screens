@@ -3,8 +3,9 @@
 Status: accepted, 2026-12-26. For
 [issue 158](https://github.com/mikepaggi/Screens/issues/158).
 The file format has screen states and behavior, with their checks: see
-[the spec](../../spec/format-v0.md#screen-states). Showing and editing them in the app,
-CLI and MCP server, and component states, are not built yet.
+[the spec](../../spec/format-v0.md#screen-states). The
+[CLI](../cli.md) and [MCP server](../mcp.md#states-and-behavior) show and edit them.
+The app doesn't yet, and component states are not built.
 
 ## Decision
 

@@ -114,6 +114,8 @@ fn the_main_rules_are_in_tool_descriptions() {
         tool["description"].as_str().unwrap().to_owned()
     };
     assert!(description("screens_project").contains("not by editing the project's files"));
+    let read = description("screens_get_screen");
+    assert!(read.contains("Before writing code") && read.contains("`behavior`"));
     let add = description("screens_add_node");
     for rule in ["design tokens", "auto layout", "reuse components"] {
         assert!(
@@ -193,7 +195,7 @@ fn inspect_leaves_out_repeats_and_defaults() {
     );
     let base = &r["structuredContent"];
     let keys: Vec<&String> = base.as_object().unwrap().keys().collect();
-    assert_eq!(keys, ["screen", "diagnostics", "area"]);
+    assert_eq!(keys, ["screen", "states", "diagnostics", "area"]);
     // Both forms of the reply are trimmed.
     let text: Json = serde_json::from_str(r["content"][0]["text"].as_str().unwrap()).unwrap();
     assert_eq!(&text, base);
@@ -1833,4 +1835,167 @@ fn text_is_shown_larger_in_renders_and_exports() {
     assert_eq!(call(&mut s, "screens_render", bad)["isError"], true);
     let after = std::fs::read(dir.join("screens/settings.json")).unwrap();
     assert_eq!(before, after);
+}
+
+#[test]
+fn agents_read_and_design_states_and_behavior() {
+    let (_tmp, dir) = starter();
+    let mut s = Server::open(&dir).unwrap();
+    let ok = |s: &mut Server, name: &str, args: Json| {
+        let r = call(s, name, args);
+        assert_eq!(r["isError"], false, "{name}: {r}");
+        r["structuredContent"].clone()
+    };
+    let refused = |s: &mut Server, name: &str, args: Json| {
+        let r = call(s, name, args);
+        assert_eq!(r["isError"], true, "{name}: {r}");
+        r["content"][0]["text"].as_str().unwrap().to_owned()
+    };
+    // The look first, which adds the state.
+    let set = |state: &str, value: Json| json!({ "screen": "home", "node": "title", "field": "text", "value": value, "state": state });
+    ok(
+        &mut s,
+        "screens_set",
+        set("error", json!("Something went wrong")),
+    );
+    let e = refused(&mut s, "screens_set", set("my-own", json!("Hm")));
+    assert!(e.contains("needs a `when`"), "{e}");
+    let e = refused(
+        &mut s,
+        "screens_set",
+        json!({ "screen": "home", "node": "title", "field": "style.color", "value": "{color.surface.subtle}", "state": "error" }),
+    );
+    assert!(e.contains("contrast") && e.contains("error"), "{e}");
+    let mut both = set("error", json!("x"));
+    both["breakpoint"] = json!("md");
+    let e = refused(&mut s, "screens_set", both);
+    assert!(e.contains("leave out"), "{e}");
+    ok(
+        &mut s,
+        "screens_add_node",
+        json!({ "screen": "home", "state": "error", "parent": "content", "node": { "id": "why", "type": "text", "text": "Check your connection", "style": { "color": "{color.text.primary}", "typography": "{typography.body}" } } }),
+    );
+    ok(
+        &mut s,
+        "screens_set_state",
+        json!({ "screen": "home", "name": "error", "when": "Loading failed.", "announce": "Something went wrong", "focus": "title" }),
+    );
+    ok(
+        &mut s,
+        "screens_set_state",
+        json!({ "screen": "home", "name": "offline", "when": "No connection." }),
+    );
+    ok(
+        &mut s,
+        "screens_set_behavior",
+        json!({ "screen": "home", "node": "title", "action": "Tries again.", "shows": "error", "screenNotes": ["The page scrolls."] }),
+    );
+    let e = refused(
+        &mut s,
+        "screens_set_behavior",
+        json!({ "screen": "home", "node": "title", "shows": "gone" }),
+    );
+    assert!(e.contains("no state `gone`"), "{e}");
+    let e = refused(
+        &mut s,
+        "screens_remove_state",
+        json!({ "screen": "home", "name": "error" }),
+    );
+    assert!(e.contains("no state `error`"), "{e}");
+
+    let doc = ok(&mut s, "screens_get_screen", json!({ "screen": "home" }));
+    assert_eq!(
+        doc["document"]["behavior"]["layers"]["title"]["shows"],
+        "error"
+    );
+    let project = ok(&mut s, "screens_project", json!({}));
+    let home = project["screens"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["id"] == "home")
+        .unwrap();
+    assert_eq!(
+        home["states"],
+        json!({ "error": "designed", "offline": "described" })
+    );
+
+    let base = ok(
+        &mut s,
+        "screens_inspect_screen",
+        json!({ "screen": "home" }),
+    );
+    assert!(base.get("state").is_none() && base.get("document").is_none());
+    assert_eq!(base["states"]["loading"], "notMentioned");
+    let shown = ok(
+        &mut s,
+        "screens_inspect_screen",
+        json!({ "screen": "home", "state": "error", "breakpoint": "md" }),
+    );
+    assert_eq!(shown["state"], "error");
+    assert!(
+        shown["overrides"]["why"]["visible"] == true,
+        "{}",
+        shown["overrides"]
+    );
+    assert!(
+        shown["document"]
+            .to_string()
+            .contains("Something went wrong")
+    );
+    let e = refused(
+        &mut s,
+        "screens_inspect_screen",
+        json!({ "screen": "home", "state": "offline" }),
+    );
+    assert!(e.contains("no design yet"), "{e}");
+
+    let heard = ok(
+        &mut s,
+        "screens_a11y",
+        json!({ "screen": "home", "state": "error" }),
+    );
+    assert_eq!(heard["arrival"]["announce"], "Something went wrong");
+    assert_eq!(heard["arrival"]["focus"]["node"], "title");
+    let r = |state: Json| json!({ "screen": "home", "state": state });
+    let (plain, error) = (
+        call(&mut s, "screens_render", r(json!(null))),
+        call(&mut s, "screens_render", r(json!("error"))),
+    );
+    assert_ne!(plain["content"][0]["data"], error["content"][0]["data"]);
+    let out = ok(
+        &mut s,
+        "screens_export",
+        json!({ "screens": ["home"], "allStates": true, "breakpoints": false }),
+    );
+    assert_eq!(out["images"].as_array().unwrap().len(), 2);
+    assert_eq!(out["images"][1]["image"], "home+error.png");
+
+    ok(
+        &mut s,
+        "screens_set_behavior",
+        json!({ "screen": "home", "node": "title", "shows": null }),
+    );
+    ok(
+        &mut s,
+        "screens_remove_state",
+        json!({ "screen": "home", "name": "error" }),
+    );
+}
+
+/// An edit that works on every state at once must not look as if it was made in one.
+#[test]
+fn commands_that_know_no_states_refuse_one() {
+    let (_tmp, dir) = starter();
+    let mut session = screens_ffi::Session::open(&dir).unwrap();
+    for cmd in ["group", "ungroup", "write_screen", "move_into"] {
+        let reply = session.handle(&json!({ "cmd": cmd, "screen": "home", "state": "error" }));
+        assert!(
+            reply["error"]
+                .as_str()
+                .unwrap()
+                .contains("leave out `state`"),
+            "{reply}"
+        );
+    }
 }

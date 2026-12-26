@@ -2,10 +2,14 @@
 //! controls do. [`crate::breakpoints::screen_in_state`] applies a state; this
 //! checks what a file says about states and behavior.
 
+use crate::a11y::{A11yEntry, accessibility_tree};
 use crate::diagnostic::Diagnostic;
 use crate::model::{Area, Node, NodeType, Screen, ScreenState};
 use crate::project::{Loaded, Project};
+use crate::resolve::ResolvedScreen;
 use crate::validate::STATE_FOCUS;
+use serde::Serialize;
+use std::collections::BTreeMap;
 
 /// The screen's own design. No entry in `states` can have this name.
 pub const DEFAULT_STATE: &str = "default";
@@ -21,6 +25,103 @@ pub const SUGGESTED_STATES: [&str; 7] = [
     "no-permission",
     "signed-out",
 ];
+
+/// How far a screen has got with one state.
+#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum Progress {
+    /// It has a look, on this screen or another.
+    Designed,
+    /// The screen only says when it happens.
+    Described,
+    /// The screen says why it never has it.
+    NotNeeded,
+    /// A suggested state that the screen says nothing about.
+    NotMentioned,
+}
+
+/// Every suggested state and every other one the screen has, by name.
+pub fn progress(screen: &Screen) -> BTreeMap<&str, Progress> {
+    let missing = SUGGESTED_STATES.map(|name| (name, Progress::NotMentioned));
+    let mut all = BTreeMap::from(missing);
+    all.extend(screen.states.iter().map(|(name, state)| {
+        let progress = match state {
+            s if s.not_needed.is_some() => Progress::NotNeeded,
+            s if s.is_designed() => Progress::Designed,
+            _ => Progress::Described,
+        };
+        (name.as_str(), progress)
+    }));
+    all
+}
+
+/// What someone using a screen reader learns when a state appears.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Arrival {
+    pub state: String,
+    /// What is announced, in the language shown.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub announce: Option<String>,
+    /// The layer that gets focus. `None` leaves focus where it is.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub focus: Option<Focus>,
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct Focus {
+    pub node: String,
+    /// What is read there, if a screen reader reads that layer.
+    #[serde(flatten, skip_serializing_if = "Option::is_none")]
+    pub reads: Option<Reads>,
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct Reads {
+    pub role: crate::model::Role,
+    pub name: String,
+}
+
+impl std::fmt::Display for Arrival {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match &self.announce {
+            Some(text) => write!(f, "Announces \"{text}\". ")?,
+            None => write!(f, "Announces nothing. ")?,
+        }
+        match &self.focus {
+            None => write!(f, "Focus stays where it is."),
+            Some(Focus { node, reads: None }) => write!(f, "Focus moves to `{node}`."),
+            Some(Focus {
+                node,
+                reads: Some(r),
+            }) => write!(f, "Focus moves to `{node}`, \"{}\".", r.name),
+        }
+    }
+}
+
+/// What happens for a screen reader as the state that `resolved` shows
+/// appears. `None` for a screen in its normal design.
+pub fn arrival(project: &Project, resolved: &ResolvedScreen) -> Option<Arrival> {
+    let name = resolved.state.as_ref()?;
+    let state = project.screen(&resolved.id)?.doc.states.get(name)?;
+    let locale = resolved.locale.as_deref();
+    let announce = state.announce.as_ref();
+    let announce = announce.map(|text| project.strings.fill(text, locale).text.into_owned());
+    let focus = state.focus.as_ref().map(|node| {
+        let order = accessibility_tree(resolved);
+        let entry = order.into_iter().find(|e| e.node == *node);
+        let reads = entry.map(|A11yEntry { role, name, .. }| Reads { role, name });
+        Focus {
+            node: node.clone(),
+            reads,
+        }
+    });
+    Some(Arrival {
+        state: name.clone(),
+        announce,
+        focus,
+    })
+}
 
 /// Whether something was written in a field.
 fn said(text: &Option<String>) -> bool {

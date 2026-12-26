@@ -1961,3 +1961,62 @@ fn mcp_setup_asks_in_a_terminal() {
     assert_eq!(code, Some(0), "{shown}");
     assert!(home.path(COPILOT).is_file());
 }
+
+#[test]
+fn states_are_shown_edited_and_exported() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("demo.screens");
+    let p = project.to_str().unwrap();
+    let run = |args: &[&str]| {
+        let out = screens()
+            .args(["-C", p])
+            .args(args)
+            .current_dir(dir.path())
+            .output()
+            .unwrap();
+        let text = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
+        (out.status.success(), text(&out.stdout), text(&out.stderr))
+    };
+    assert!(screens().args(["init", p]).status().unwrap().success());
+    let (ok, _, err) = run(&[
+        "set",
+        "home",
+        "title",
+        "text",
+        "Nothing here",
+        "--state",
+        "empty",
+    ]);
+    assert!(ok, "{err}");
+    assert!(
+        !run(&[
+            "set", "home", "title", "text", "x", "--state", "empty", "-b", "md"
+        ])
+        .0
+    );
+
+    let (_, out, _) = run(&["inspect", "home", "--state", "empty", "--json"]);
+    let shown: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(shown["screen"]["state"], "empty");
+    assert_eq!(shown["states"]["empty"], "designed");
+    let (_, out, _) = run(&["a11y", "home", "--state", "empty"]);
+    assert!(
+        out.contains("When `empty` appears: Announces nothing"),
+        "{out}"
+    );
+    let (ok, _, err) = run(&["render", "home", "--state", "empty", "--scale", "1"]);
+    assert!(ok && dir.path().join("home+empty.png").exists(), "{err}");
+    let (ok, out, err) = run(&[
+        "export",
+        "home",
+        "--all-states",
+        "--base-only",
+        "--scale",
+        "1",
+        "-o",
+        "shots",
+    ]);
+    assert!(ok && out.contains("Wrote home+empty.png"), "{out}{err}");
+    let (ok, _, err) = run(&["render", "home", "--state", "error"]);
+    assert!(!ok && err.contains("has no state `error`"), "{err}");
+}

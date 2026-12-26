@@ -59,6 +59,8 @@ commands are in
 | `templates` | | Templates for new screens |
 | `new_screen` | yes | A new screen from a `template`, or a copy of the screen `from`, at a size. `area` is `production` (the default) or `exploration`. An exploration made `from` a screen needs no `id` or `name`: it gets the next free ones, such as `home-b` and "Home B". The reply has both |
 | `add_breakpoint`, `remove_breakpoint` | yes | Breakpoints on a screen |
+| `set_state`, `remove_state` | yes | What the [state](../spec/format-v0.md#screen-states) `name` says besides its look: `when`, `announce`, `focus`, `shown` (another screen) and `notNeeded`. Fields left out stay, and null removes one |
+| `set_behavior` | yes | What a layer (`node`) [does](../spec/format-v0.md#behavior): `action`, `goesTo`, `shows`, `rules` and `notes`, changed as in `set_state`. `screenNotes` replaces the notes on the whole screen |
 | `comments` | | Open (or all) comments across the project |
 | `add_comment`, `reply_comment`, `resolve_comment`, `remove_comment` | yes | Review comments and their threads on a screen |
 | `create_component` | yes | Turn a layer into a component and an instance, as one undo step over both files |
@@ -114,6 +116,14 @@ commands are in
 
 Screen commands take an optional `breakpoint`. Edits at a breakpoint are stored
 as overrides that apply from that breakpoint up.
+
+Commands that show or edit one design of a screen also take an optional `state`. Reads
+show it on top of the `breakpoint`; edits store overrides in the state, and refuse a
+`breakpoint` with it. A state the screen doesn't have yet is added. `default` is the
+normal design. Commands that change every design at once, such as `group`, refuse
+`state`. `screen` replies with the `state` shown and, in `states`, how far each one
+has got (`designed`, `described`, `notNeeded` or `notMentioned`); `project` has the same
+for the states each screen mentions, and `a11y` in a state has its `arrival`.
 
 Commands that show a screen or tokens (`screen`, `preview`, `a11y`, `hit`,
 `board`, `tokens`, `token`, `path`, `component_preview`, `render`, `export_png`, `export_svg`, `git_compare`, `git_render`) take

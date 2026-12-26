@@ -28,14 +28,15 @@ const PROTOCOL_VERSION_KEY: &str = "io.modelcontextprotocol/protocolVersion";
 const INSTRUCTIONS: &str = "\
 Screens is a design tool whose files are plain JSON in a git repo. Read and edit screens with these tools, not by editing the files.
 Start with screens_project, then screens_get_screen for a screen's editable document.
-When a request doesn't name its target (\"make this bigger\", \"this screen\"), call screens_selection first for what is open and selected in the app, and edit at that breakpoint. If it finds nothing, ask.
-A screen with `area` `exploration` is an idea: `explores` names its final, production screen. Generate code from the production screen unless the user names the exploration; if `explores` is null, ask. Edit the screen the user means, exploration or not.
+When a request doesn't name its target (\"make this bigger\"), call screens_selection first for what is open and selected in the app, and edit at that breakpoint. If it finds nothing, ask.
+A screen with `area` `exploration` is an idea: `explores` names its final, production screen. Generate code from the production screen unless the user names the exploration; if `explores` is null, ask.
 `sections` group screens, such as a flow: a request about one is about its screens, and its `notes` say what the designers want.
 Use design tokens (`{color.text.primary}`, `{space.md}`), never raw values. Prefer auto layout frames (`layout`) with `width: \"fill\"` children over absolute positions, and reuse components (`type: \"instance\"`).
 Every edit is validated. One that adds errors, including accessibility failures such as low contrast or a missing label, is rolled back: fix them and retry. Check your work with screens_render and screens_a11y.
 The base design is the narrowest layout. Pass `breakpoint` to read or edit a wider one: edits there are overrides from that width up, so change only what differs.
-`modes` (such as dark or compact) on a read tool only previews. Save a mode with screens_set_mode; never imitate one with raw values. A problem found only in some modes or one language carries its `modes` or `locale`.
-Text such as `{strings.title}` is translated: change its words with screens_set_strings, never by writing over the reference. In a project with `locales`, make new text a string with screens_extract_strings, and call screens_validate after translating.";
+Before building a screen in code, read its `states` (what it shows while loading, empty or failing) and `behavior` (what its controls do), and build them too. Pass `state` to read or edit one. Ask about what they leave out; don't guess.
+`modes` (such as dark or compact) on a read tool only previews. Save a mode with screens_set_mode; never imitate one with raw values.
+Text such as `{strings.title}` is translated: change its words with screens_set_strings, never by writing over the reference. In a project with `locales`, make new text a string with screens_extract_strings.";
 
 /// The same, while there is no project yet.
 const SETUP_INSTRUCTIONS: &str = "\
@@ -66,7 +67,7 @@ fn tool(
         "name": name,
         "description": description,
         "inputSchema": { "type": "object", "properties": properties, "required": required, "additionalProperties": false },
-        "annotations": { "readOnlyHint": read_only, "destructiveHint": !read_only && matches!(name, "screens_remove_node" | "screens_remove_breakpoint" | "screens_promote" | "screens_remove_section" | "screens_detach_library"), "idempotentHint": read_only },
+        "annotations": { "readOnlyHint": read_only, "destructiveHint": !read_only && matches!(name, "screens_remove_node" | "screens_remove_breakpoint" | "screens_remove_state" | "screens_promote" | "screens_remove_section" | "screens_detach_library"), "idempotentHint": read_only },
     })
 }
 
@@ -92,6 +93,8 @@ pub fn tools() -> Vec<Json> {
     let depth = json!({ "type": "integer", "minimum": 0, "description": "How many levels of layers to return below the screen, or below `node`. A layer whose children are left out has `childCount` instead. Omit for all levels." });
     let bp = json!({ "type": "string", "description": "Breakpoint name from screens_project (e.g. `md`). Omit for the base design." });
     let bp_edit = json!({ "type": "string", "description": "Breakpoint name from screens_project. The change applies from this breakpoint up and leaves narrower layouts alone; the breakpoint is added to the screen if needed. Omit to edit the base design, which every breakpoint inherits." });
+    let state = json!({ "type": "string", "description": "One of the screen's `states`, such as `error`, shown on top of the breakpoint. Omit for its normal design." });
+    let state_edit = json!({ "type": "string", "description": "Change the design only in this state, such as `loading` or `empty`, at every width. The state is added to the screen if needed; one with a name of your own needs its `when` from screens_set_state first. Not together with `breakpoint`. Omit for the normal design, which every state builds on." });
     let modes = json!({ "type": "object", "additionalProperties": { "type": "string" }, "description": "Preview token modes, by collection from screens_project, e.g. {\"color-mode\": \"dark\"}. Replaces the modes the screen uses, for this reply only, and changes no file; frames that set their own mode keep it. Omit to see the modes the screen is set to." });
     let locale = json!({ "type": "string", "description": "Show the screen in this language, e.g. `de`, one of the `locales` in screens_project. Text with no translation stays in the source language. `en-XA` is a test language made from the source text, longer and accented, that shows what translation would break; `ar-XB` is the source text laid out right to left, as Arabic and Hebrew are. Changes no file. Omit for the source language." });
     let root = json!({ "type": "string", "description": "The app's folder, to look in for platforms and design tokens. Nothing outside it is read. Default: the folder this server was started with." });
@@ -143,15 +146,15 @@ pub fn tools() -> Vec<Json> {
         ),
         tool(
             "screens_get_screen",
-            "The editable JSON document of a screen, exactly as stored (base design plus `breakpoints` overrides), plus its current diagnostics, its `area` and, for text that is a reference such as `{strings.title}`, the source text of those `strings` by id. With `area` `exploration`, `explores` is the final screen, the one to generate code from unless the user names the exploration; a `production` screen is final and lists its `explorations`. Edit with the other tools, or send a full revised document to screens_write_screen. On a large screen, read part of it: `depth` 2 first for an overview, then `node` for the layer you need. A partial document is marked `partial`, has only the overrides of the layers it shows, and cannot be written back.",
+            "The editable JSON document of a screen, exactly as stored (base design plus `breakpoints` overrides, `states` and `behavior`), plus its current diagnostics, its `area` and, for text that is a reference such as `{strings.title}`, the source text of those `strings` by id. With `area` `exploration`, `explores` is the final screen, the one to generate code from unless the user names the exploration; a `production` screen is final and lists its `explorations`. Before writing code for a screen, read both: `states` says what it shows while loading, empty or failing, and when, and `behavior` what its controls do. Edit with the other tools, or send a full revised document to screens_write_screen. On a large screen, read part of it: `depth` 2 first for an overview, then `node` for the layer you need. A partial document is marked `partial`, has only the overrides of the layers it shows, and cannot be written back.",
             json!({ "screen": screen, "node": part, "depth": depth }),
             &["screen"],
             true,
         ),
         tool(
             "screens_inspect_screen",
-            "A screen fully resolved, at its base design or a breakpoint: absolute positions and sizes after auto layout, token values and expanded component instances. Fields a layer leaves out are empty or at their default: `opacity` 1, `radius` 0, `clip` false. At a breakpoint, `document` is the screen's document with that breakpoint's overrides applied; for the base design's document call screens_get_screen, and for the reading order screens_a11y. On a large screen, read part of it: `depth` 2 first for an overview, then `node` for the layer you need. Use it to check layout or to generate code.",
-            json!({ "screen": screen, "node": part, "depth": depth, "breakpoint": bp, "modes": modes, "locale": locale }),
+            "A screen fully resolved, at its base design or a breakpoint, and in its normal design or a `state`: absolute positions and sizes after auto layout, token values and expanded component instances. Fields a layer leaves out are empty or at their default: `opacity` 1, `radius` 0, `clip` false. `states` says how far each state has got: `designed`, `described` (only when it happens), `notNeeded` or `notMentioned`, which the suggested ones are until the screen says something. At a breakpoint or in a state, `document` is the screen's document with those overrides applied; for the base design's document call screens_get_screen, and for the reading order screens_a11y. On a large screen, read part of it: `depth` 2 first for an overview, then `node` for the layer you need. Use it to check layout or to generate code.",
+            json!({ "screen": screen, "node": part, "depth": depth, "breakpoint": bp, "state": state, "modes": modes, "locale": locale }),
             &["screen"],
             true,
         ),
@@ -192,26 +195,28 @@ pub fn tools() -> Vec<Json> {
         ),
         tool(
             "screens_a11y",
-            "What a screen reader announces on a screen, in reading order, plus accessibility problems (contrast, labels, target sizes, headings).",
-            json!({ "screen": screen, "breakpoint": bp, "modes": modes, "locale": locale }),
+            "What a screen reader announces on a screen, in reading order, plus accessibility problems (contrast, labels, target sizes, headings). With `state`, `arrival` is what is announced and which layer gets focus when that state appears.",
+            json!({ "screen": screen, "breakpoint": bp, "state": state, "modes": modes, "locale": locale }),
             &["screen"],
             true,
         ),
         tool(
             "screens_render",
             "Render a screen to a PNG image so you can see it. With `textScale`, also lists the text that doesn't fit at that size.",
-            json!({ "screen": screen, "breakpoint": bp, "modes": modes, "locale": locale, "textScale": { "type": "number", "description": "Show all text this many times larger, as for someone who set their device to larger text: 2 is 200%. The layout makes room for it. Changes no file. Default 1", "minimum": 0.5, "maximum": 4 }, "scale": { "type": "number", "description": "Pixel density, default 1", "minimum": 0.25, "maximum": 3 } }),
+            json!({ "screen": screen, "breakpoint": bp, "state": state, "modes": modes, "locale": locale, "textScale": { "type": "number", "description": "Show all text this many times larger, as for someone who set their device to larger text: 2 is 200%. The layout makes room for it. Changes no file. Default 1", "minimum": 0.5, "maximum": 4 }, "scale": { "type": "number", "description": "Pixel density, default 1", "minimum": 0.25, "maximum": 3 } }),
             &["screen"],
             true,
         ),
         tool(
             "screens_export",
-            "Export screenshots for review and handoff: each screen's base design and every breakpoint it defines as PNGs, plus index.json listing them. Images show the modes each screen is set to; pass `modes` to choose others, or `allModes` for light, dark and every other mode. `locale` shows another language, and `allLocales` adds every one. `textScale` shows larger text, and `addTextScales` adds images of it; the text that doesn't fit then is in each image's `diagnostics`. With `a11y`, also an annotated copy of each image (elements a screen reader announces, outlined and numbered in reading order) and a Markdown note of the reading order and accessibility issues. Returns what was written.",
+            "Export screenshots for review and handoff: each screen's base design and every breakpoint it defines as PNGs, plus index.json listing them. `allStates` adds every state a screen has a design for, and `state` shows one instead of the normal design. Images show the modes each screen is set to; pass `modes` to choose others, or `allModes` for light, dark and every other mode. `locale` shows another language, and `allLocales` adds every one. `textScale` shows larger text, and `addTextScales` adds images of it; the text that doesn't fit then is in each image's `diagnostics`. With `a11y`, also an annotated copy of each image (elements a screen reader announces, outlined and numbered in reading order) and a Markdown note of the reading order and accessibility issues. Returns what was written.",
             json!({
                 "screens": { "type": "array", "items": { "type": "string" }, "description": "Screen ids to export; default every screen, in screen order" },
                 "dir": { "type": "string", "description": "Folder to write into, relative to the project folder unless absolute. Default `screenshots`" },
                 "scale": { "type": "number", "description": "Pixel density, default 2", "minimum": 0.25, "maximum": 4 },
                 "breakpoints": { "type": "boolean", "description": "Include each breakpoint, not just the base design. Default true" },
+                "state": { "type": "string", "description": "State to show every image in, such as `error`. Without `screens`, exports only those that have a design for it" },
+                "allStates": { "type": "boolean", "description": "Also export each layout in every state the screen has a design for. Not together with `state`. Default false" },
                 "modes": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Token modes to show every image in, by collection from screens_project, e.g. {\"color-mode\": \"dark\"}. Replaces the modes the screens use, in the images only; frames that set their own mode keep it" },
                 "allModes": { "type": "boolean", "description": "Also export each layout in every other mode, one collection at a time (not every combination). Collections in `modes` stay in that mode. Default false" },
                 "locale": { "type": "string", "description": "Language to show every image in, e.g. `de`, or a test language made from the source text: `en-XA` (longer, accented) or `ar-XB` (right to left)" },
@@ -225,20 +230,20 @@ pub fn tools() -> Vec<Json> {
         ),
         tool(
             "screens_set",
-            "Set one field of a node, e.g. `fill`, `text`, `width` (number, `hug` or `fill`), `layout.gap`, `layout.wrap` (true lets children flow onto new lines), `style.color`, `a11y.label`. Dotted paths set nested fields; null removes the field (at a breakpoint, null removes the override so the field is inherited again). With `breakpoint`, `childOrder` on a frame sets the order of its children from there up, as a list of their ids. Text that is a string, such as `{strings.title}`, is not replaced with plain text: change its words with screens_set_strings.",
-            json!({ "screen": screen, "node": node, "field": { "type": "string" }, "value": { "description": "Any JSON value, or null to remove" }, "breakpoint": bp_edit, "force": force }),
+            "Set one field of a node, e.g. `fill`, `text`, `width` (number, `hug` or `fill`), `layout.gap`, `layout.wrap` (true lets children flow onto new lines), `style.color`, `a11y.label`. Dotted paths set nested fields; null removes the field (at a breakpoint, null removes the override so the field is inherited again). The same goes for `state`. With `breakpoint` or `state`, `childOrder` on a frame sets the order of its children from there up or in that state, as a list of their ids. Text that is a string, such as `{strings.title}`, is not replaced with plain text: change its words with screens_set_strings.",
+            json!({ "screen": screen, "node": node, "field": { "type": "string" }, "value": { "description": "Any JSON value, or null to remove" }, "state": state_edit, "breakpoint": bp_edit, "force": force }),
             &["screen", "node", "field", "value"],
             false,
         ),
         tool(
             "screens_set_mode",
-            "Save which mode of a token collection a design uses, e.g. `color-mode` as `dark`, on a whole screen, or on a frame or instance and everything in it. The nearest setting wins; without one, the collection's default applies. To only look at a mode, pass `modes` to screens_render or screens_inspect_screen instead.",
+            "Save which mode of a token collection a design uses, e.g. `color-mode` as `dark`, on a whole screen, or on a frame or instance and everything in it. A `state` can set one only on a frame or instance. The nearest setting wins; without one, the collection's default applies. To only look at a mode, pass `modes` to screens_render or screens_inspect_screen instead.",
             json!({
                 "screen": screen,
                 "node": { "type": "string", "description": "Frame or instance to set it on; omit for the whole screen" },
                 "collection": { "type": "string", "description": "Collection name from screens_project" },
                 "mode": { "type": ["string", "null"], "description": "One of the collection's modes, or null to remove the setting and inherit again" },
-                "breakpoint": bp_edit,
+                "state": state_edit, "breakpoint": bp_edit,
                 "force": force
             }),
             &["screen", "collection", "mode"],
@@ -247,7 +252,7 @@ pub fn tools() -> Vec<Json> {
         tool(
             "screens_move",
             "Move a node by a number of points. Fails for nodes placed by auto layout; reorder those or set `absolute: true`.",
-            json!({ "screen": screen, "node": node, "dx": { "type": "number" }, "dy": { "type": "number" }, "breakpoint": bp_edit, "force": force }),
+            json!({ "screen": screen, "node": node, "dx": { "type": "number" }, "dy": { "type": "number" }, "state": state_edit, "breakpoint": bp_edit, "force": force }),
             &["screen", "node", "dx", "dy"],
             false,
         ),
@@ -261,6 +266,7 @@ pub fn tools() -> Vec<Json> {
                 "slot": slot,
                 "index": { "type": "integer", "minimum": 0, "description": "Position among siblings; omit to append" },
                 "breakpoint": { "type": "string", "description": "Show the node only from this breakpoint up (it is added hidden to the base design). Omit to add it everywhere." },
+                "state": { "type": "string", "description": "Show the node only in this state, such as `error` (it is added hidden to the base design). Not together with `breakpoint`" },
                 "force": force
             }),
             &["screen", "node"],
@@ -268,15 +274,15 @@ pub fn tools() -> Vec<Json> {
         ),
         tool(
             "screens_remove_node",
-            "Delete a node and everything inside it. With `breakpoint`, hide it from that breakpoint up instead (`visible: false`).",
-            json!({ "screen": screen, "node": node, "breakpoint": { "type": "string", "description": "Hide instead of delete, from this breakpoint up" }, "force": force }),
+            "Delete a node and everything inside it. With `breakpoint`, hide it from that breakpoint up instead (`visible: false`), and with `state`, only in that state.",
+            json!({ "screen": screen, "node": node, "breakpoint": { "type": "string", "description": "Hide instead of delete, from this breakpoint up" }, "state": { "type": "string", "description": "Hide instead of delete, in this state" }, "force": force }),
             &["screen", "node"],
             false,
         ),
         tool(
             "screens_reorder_node",
-            "Move a node to a new position among its siblings. Index 0 is the back: later siblings draw on top and come later in auto layout and reading order. In an instance, the siblings are the layers in the same slot. With `breakpoint`, the order changes only from that breakpoint up; without it, the base order changes, which breakpoints without an order of their own have too.",
-            json!({ "screen": screen, "node": node, "index": { "type": ["integer", "null"], "minimum": 0, "description": "New position among its siblings, hidden ones included, as ordered at the breakpoint. With `breakpoint`, null puts all of them back in the narrower layout's order" }, "breakpoint": bp_edit, "force": force }),
+            "Move a node to a new position among its siblings. Index 0 is the back: later siblings draw on top and come later in auto layout and reading order. In an instance, the siblings are the layers in the same slot. With `breakpoint`, the order changes only from that breakpoint up, and with `state` only in that state, for layers in a frame; without either, the base order changes, which breakpoints and states without an order of their own have too.",
+            json!({ "screen": screen, "node": node, "index": { "type": ["integer", "null"], "minimum": 0, "description": "New position among its siblings, hidden ones included, as ordered at the breakpoint. With `breakpoint` or `state`, null puts all of them back in the order they have without it" }, "state": state_edit, "breakpoint": bp_edit, "force": force }),
             &["screen", "node", "index"],
             false,
         ),
@@ -297,14 +303,14 @@ pub fn tools() -> Vec<Json> {
         tool(
             "screens_add_auto_layout",
             "Make a frame an auto layout stack. A frame that holds layers switches fixed widths and heights to `hug`, so it grows and shrinks with its content; `fill` sizes stay, and an empty frame keeps its size. Tune it afterwards with screens_set (`layout.gap`, `layout.padding`, `layout.align`, `layout.justify`, `layout.wrap`).",
-            json!({ "screen": screen, "node": node, "direction": { "type": "string", "enum": ["row", "column"], "description": "Default `column`" }, "breakpoint": bp_edit, "force": force }),
+            json!({ "screen": screen, "node": node, "direction": { "type": "string", "enum": ["row", "column"], "description": "Default `column`" }, "state": state_edit, "breakpoint": bp_edit, "force": force }),
             &["screen", "node"],
             false,
         ),
         tool(
             "screens_edit_path",
             "Change the points of a path layer, in order, with positions in screen points. Points are `[subpath, index]`, counted as in its `d`. Call screens_inspect_screen for where the layer is (`rect`). To redraw the whole shape, set its `d` with screens_set instead. Ops: `move` {points, dx, dy}; `handle` {point, handle: `in`|`out`, x, y, split?} puts a bezier handle there, and turns the other one with it when the point is smooth unless `split`; `removeHandle` {point, handle}; `insert` {x, y} adds a point to the nearest segment; `delete` {points}; `smooth` {points}; `corner` {points}; `close` {subpath, closed?}.",
-            json!({ "screen": screen, "node": node, "edits": { "type": "array", "minItems": 1, "items": { "type": "object", "properties": { "op": { "type": "string", "enum": ["move", "handle", "removeHandle", "insert", "delete", "smooth", "corner", "close"] } }, "required": ["op"] }, "description": "e.g. [{\"op\":\"move\",\"points\":[[0,1]],\"dx\":4,\"dy\":0}]" }, "breakpoint": bp_edit, "force": force }),
+            json!({ "screen": screen, "node": node, "edits": { "type": "array", "minItems": 1, "items": { "type": "object", "properties": { "op": { "type": "string", "enum": ["move", "handle", "removeHandle", "insert", "delete", "smooth", "corner", "close"] } }, "required": ["op"] }, "description": "e.g. [{\"op\":\"move\",\"points\":[[0,1]],\"dx\":4,\"dy\":0}]" }, "state": state_edit, "breakpoint": bp_edit, "force": force }),
             &["screen", "node", "edits"],
             false,
         ),
@@ -338,6 +344,7 @@ pub fn tools() -> Vec<Json> {
                 "x": { "type": "number", "description": "Place in the parent; leave out in auto layout" },
                 "y": { "type": "number" },
                 "breakpoint": { "type": "string", "description": "Show it only from this breakpoint up" },
+                "state": { "type": "string", "description": "Show it only in this state. Not together with `breakpoint`" },
                 "force": force
             }),
             &["screen", "svg", "id"],
@@ -346,7 +353,7 @@ pub fn tools() -> Vec<Json> {
         tool(
             "screens_export_svg",
             "A screen, or one layer with everything in it, as SVG text.",
-            json!({ "screen": screen, "node": { "type": "string", "description": "Layer to export; omit for the whole screen" }, "breakpoint": bp, "modes": modes, "locale": locale }),
+            json!({ "screen": screen, "node": { "type": "string", "description": "Layer to export; omit for the whole screen" }, "breakpoint": bp, "state": state, "modes": modes, "locale": locale }),
             &["screen"],
             true,
         ),
@@ -378,7 +385,7 @@ pub fn tools() -> Vec<Json> {
                 "node": node,
                 "field": { "type": "string", "description": "A field holding a raw value, e.g. `fill`, `radius`, `layout.gap`" },
                 "token": { "type": "string", "description": "New token path, e.g. `color.brand.primary`; must not exist yet" },
-                "breakpoint": bp_edit,
+                "state": state_edit, "breakpoint": bp_edit,
                 "force": force
             }),
             &["screen", "node", "field", "token"],
@@ -425,6 +432,7 @@ pub fn tools() -> Vec<Json> {
                     "id": { "type": "string", "description": "Id for the string, after what it means, e.g. `settings_title`" }
                 }, "required": ["id"], "additionalProperties": false } },
                 "breakpoint": { "type": "string", "description": "With `screen` only: breakpoint name from screens_project, for text that differs there" },
+                "state": { "type": "string", "description": "With `screen` only: state, for text that differs there. Not together with `breakpoint`" },
                 "force": force
             }),
             &["strings"],
@@ -595,6 +603,46 @@ pub fn tools() -> Vec<Json> {
             "Remove a breakpoint and all of its overrides from a screen.",
             json!({ "screen": screen, "name": { "type": "string" }, "force": force }),
             &["screen", "name"],
+            false,
+        ),
+        tool(
+            "screens_set_state",
+            "Say when a screen shows one of its states and what a screen reader user learns then, or why it never has it. Suggested names are `loading`, `empty`, `error`, `partial` (some content is there), `offline`, `no-permission` and `signed-out`; any other needs a `when`. Fields left out stay as they are, and null removes one. To design how the state looks, pass `state` to screens_set, screens_add_node and screens_remove_node: change only what differs from the normal design. Give every designed state an `announce` or a `focus`.",
+            json!({
+                "screen": screen,
+                "name": { "type": "string", "description": "The state, such as `empty`. Not `default`, which is the normal design" },
+                "when": { "type": ["string", "null"], "description": "What causes it, in a sentence, such as `The search worked, and no room is free.`" },
+                "announce": { "type": ["string", "null"], "description": "What a screen reader announces when it appears, without moving focus. Use a string such as `{strings.no_rooms}` in a project with `locales`" },
+                "focus": { "type": ["string", "null"], "description": "Id of the layer that gets focus when it appears, which can be inside an instance (`retry/label`). Leave it out when focus stays where it is" },
+                "shown": { "type": ["string", "null"], "description": "Id of the screen shown instead, when it looks completely different. Not together with a design of its own" },
+                "notNeeded": { "type": ["string", "null"], "description": "Why this screen never has the state. Not together with anything else" },
+                "force": force
+            }),
+            &["screen", "name"],
+            false,
+        ),
+        tool(
+            "screens_remove_state",
+            "Remove a state from a screen, with how it looks. Layers that only it shows stay, hidden: delete them with screens_remove_node. Refused while `behavior` still leads to it.",
+            json!({ "screen": screen, "name": { "type": "string" }, "force": force }),
+            &["screen", "name"],
+            false,
+        ),
+        tool(
+            "screens_set_behavior",
+            "Say what a control on a screen does, for whoever builds it; Screens never runs it. A control has one result, with no conditions. Fields left out stay as they are, and null removes one. `screenNotes` are about the whole screen, such as what scrolls, and need no `node`.",
+            json!({
+                "screen": screen,
+                "node": { "type": "string", "description": "Layer id, which can be inside an instance (`garden/choose`)" },
+                "action": { "type": ["string", "null"], "description": "What happens when it is used, in a sentence" },
+                "goesTo": { "type": ["string", "null"], "description": "Id of the screen that opens" },
+                "shows": { "type": ["string", "null"], "description": "The state this screen changes to, or `default` for its normal design" },
+                "rules": { "type": ["array", "null"], "items": { "type": "string" }, "description": "What input is accepted, one rule in each entry. Replaces the list" },
+                "notes": { "type": ["string", "null"], "description": "Anything else about this layer, such as what animates" },
+                "screenNotes": { "type": ["array", "null"], "items": { "type": "string" }, "description": "Notes about the whole screen. Replaces the list" },
+                "force": force
+            }),
+            &["screen"],
             false,
         ),
         tool(
@@ -888,6 +936,9 @@ impl Server {
             "screens_write_screen" => "write_screen",
             "screens_add_breakpoint" => "add_breakpoint",
             "screens_remove_breakpoint" => "remove_breakpoint",
+            "screens_set_state" => "set_state",
+            "screens_remove_state" => "remove_state",
+            "screens_set_behavior" => "set_behavior",
             "screens_suggest_platform" => "plan_platform",
             "screens_add_platform" => "add_platform",
             "screens_check_library" => "plan_library",
@@ -1064,15 +1115,15 @@ fn strings_in(doc: &Json, source: &StringFile, out: &mut serde_json::Map<String,
 /// Shortens the `screen` command's reply for agents, who pay for every field.
 /// The Mac app needs the full one, so this is done here.
 fn trim_inspect(reply: &mut Json) {
-    let base = reply["breakpoint"].is_null();
+    let base = reply["breakpoint"].is_null() && reply["state"].is_null();
     if let Some(o) = reply.as_object_mut() {
         o.retain(|key, value| match key.as_str() {
             // The same as screens_a11y.
             "readingOrder" => false,
             // At the base design, the same as screens_get_screen. At a
-            // breakpoint it has the overrides applied, which no other tool shows.
+            // breakpoint or in a state it has the overrides applied, which no other tool shows.
             "document" => !base,
-            "breakpoint" | "overrides" | "textProblems" => !is_empty(value),
+            "breakpoint" | "state" | "overrides" | "textProblems" => !is_empty(value),
             _ => true,
         });
     }
