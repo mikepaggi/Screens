@@ -394,7 +394,8 @@ fn an_instance_can_only_show_states_there_are() {
 #[test]
 fn a_preview_and_usages_have_the_states() {
     let (_d, p) = project(field(looks()), json!([]));
-    let preview = usages::preview_component(&p, "field", &Modes::new(), None, &EstimateMeasurer);
+    let preview =
+        usages::preview_component(&p, "field", None, &Modes::new(), None, &EstimateMeasurer);
     let marks = preview.unwrap().marks;
     let labels: Vec<_> = marks
         .iter()
@@ -483,6 +484,143 @@ fn lines_are_checked_in_every_look() {
         [
             "a11y-border-contrast in invalid",
             "a11y-focus-contrast in focus"
+        ]
+    );
+}
+
+fn set_look(
+    p: &mut Project,
+    name: &str,
+    variant: Option<(&str, &str)>,
+    (node, field): (&str, &str),
+    value: Option<Value>,
+) -> Result<(), String> {
+    let look = edit::Look {
+        component: "field",
+        name,
+        variant,
+    };
+    edit::set_look_field(p, look, node, field, value).map_err(|e| e.to_string())
+}
+
+#[test]
+fn one_field_of_a_look_changes_and_goes_back() {
+    let (dir, mut p) = project(field(looks()), json!({}));
+    let saved = || {
+        let text = std::fs::read_to_string(dir.path().join("components/field.json")).unwrap();
+        serde_json::from_str::<Value>(&text).unwrap()["states"].clone()
+    };
+    let before = saved();
+    // Beside what the look already changes on the layer.
+    let offset = ("box", "outline.offset");
+    set_look(&mut p, "focus", None, offset, Some(json!(4))).unwrap();
+    let outline = &saved()["focus"]["overrides"]["box"]["outline"];
+    assert_eq!(
+        *outline,
+        json!({ "color": "{color.ink}", "width": 3, "offset": 4 })
+    );
+    set_look(&mut p, "focus", None, offset, Some(json!(1))).unwrap();
+    assert_eq!(saved()["focus"], before["focus"]);
+
+    // For one variant only, and the state's name in any order.
+    let small = Some(("size", "s"));
+    let stroke = ("box", "stroke");
+    set_look(&mut p, "focus+invalid", small, stroke, Some(Value::Null)).unwrap();
+    let both = &saved()["invalid+focus"];
+    assert_eq!(
+        both["variants"]["size"]["s"],
+        json!({ "box": { "stroke": null } })
+    );
+    assert_eq!(both["overrides"], before["invalid+focus"]["overrides"]);
+    set_look(&mut p, "invalid+focus", small, stroke, None).unwrap();
+    assert_eq!(saved(), before);
+
+    // A state it had no look for, which goes again with its only change.
+    let color = ("value", "style.color");
+    set_look(&mut p, "pressed", None, color, Some(json!("{color.red}"))).unwrap();
+    assert_eq!(
+        saved()["pressed"],
+        json!({ "overrides": { "value": { "style": { "color": "{color.red}" } } } })
+    );
+    set_look(&mut p, "pressed", None, color, None).unwrap();
+    assert_eq!(saved(), before);
+    // Dropping what isn't changed does nothing.
+    set_look(&mut p, "pressed", small, color, None).unwrap();
+    assert_eq!(saved(), before);
+
+    let e = set_look(&mut p, "focus", None, ("nope", "fill"), None).unwrap_err();
+    assert!(e.contains("no layer `nope`"), "{e}");
+    let e = set_look(&mut p, "focus", None, ("box", "fill"), Some(json!("{oops"))).unwrap_err();
+    assert!(e.contains("not a {token}"), "{e}");
+    assert_eq!(saved(), before);
+}
+
+#[test]
+fn a_look_says_what_each_layer_shows_and_what_it_changes() {
+    let mut states = looks();
+    states["hover"]["variants"] =
+        json!({ "size": { "m": { "box": { "stroke": "{color.red}" } } } });
+    states["invalid"]["overrides"]["box"]["radius"] = Value::Null;
+    let mut doc = field(states);
+    doc["root"]["children"][0]["radius"] = json!(8);
+    let (_dir, p) = project(doc, json!({}));
+    let comp = &p.components["field"].doc;
+    let look = |name: &str, variant| component_states::look(comp, name, variant);
+
+    let hover = look("hover", None);
+    let layers: Vec<_> = hover.iter().map(|l| (l.id.as_str(), l.depth)).collect();
+    assert_eq!(
+        layers,
+        [("field", 0), ("box", 1), ("value", 2), ("error", 1)]
+    );
+    // Not the one its default variant shows, which every variant doesn't have.
+    assert_eq!(hover[1].shown["stroke"], "{color.faint}");
+    assert_eq!(hover[1].changed, ["stroke"]);
+    let medium = look("hover", Some(("size", "m")));
+    assert_eq!(medium[1].shown["stroke"], "{color.red}");
+    assert_eq!(medium[1].changed, ["stroke"]);
+    let small = look("hover", Some(("size", "s")));
+    assert_eq!(small[1].shown["height"], 44.0);
+    assert_eq!(small[1].shown["stroke"], "{color.faint}");
+    assert!(small[1].changed.is_empty());
+
+    // With both states on, but only the changes of the combination itself.
+    let both = look("invalid+focus", None);
+    assert_eq!(both[1].shown["outline"]["color"], "{color.red}");
+    assert_eq!(both[1].shown["outline"]["width"], 3.0);
+    assert_eq!(both[1].shown["stroke"], "{color.red}");
+    assert_eq!(both[1].changed, ["outline.color"]);
+    // One taken away is changed and not shown.
+    let invalid = look("invalid", None);
+    assert_eq!(invalid[1].changed, ["stroke", "radius"]);
+    assert_eq!(invalid[1].shown.get("radius"), None);
+    // One there is no look for is as it normally is.
+    let pressed = look("pressed", None);
+    assert_eq!(pressed[1].shown["stroke"], "{color.ink}");
+    assert!(pressed.iter().all(|l| l.changed.is_empty()));
+}
+
+#[test]
+fn a_state_is_pictured_in_every_variant() {
+    let (_dir, p) = project(field(looks()), json!({}));
+    let modes = Modes::new();
+    let shown =
+        usages::preview_component(&p, "field", Some("focus"), &modes, None, &EstimateMeasurer);
+    let marks: Vec<_> = shown
+        .unwrap()
+        .marks
+        .into_iter()
+        .map(|m| (m.label, m.state))
+        .collect();
+    let small = Some("size=s".to_owned());
+    let focus = Some("focus".to_owned());
+    assert_eq!(
+        marks,
+        [
+            (None, None),
+            (None, focus.clone()),
+            (small.clone(), None),
+            (small, focus)
         ]
     );
 }

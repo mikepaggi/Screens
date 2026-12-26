@@ -9,6 +9,7 @@ use crate::model::*;
 use crate::project::{Loaded, Project};
 use crate::resolve::{TextMeasurer, View, fill_component, given_props, resolve_view};
 use crate::validate::same_problem;
+use serde::Serialize;
 use serde_json::{Map, Value as Json, json};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
@@ -93,6 +94,93 @@ pub fn in_order(comp: &Component) -> Vec<&str> {
     let mut names: Vec<&str> = comp.states.keys().map(String::as_str).collect();
     names.sort_by_key(|n| order_key(n));
     names
+}
+
+/// `name` with the states of a combination in order: `invalid+focus` for
+/// `focus+invalid`.
+pub fn canonical(name: &str) -> String {
+    let mut parts: Vec<&str> = name.split(AND).collect();
+    parts.sort_by_key(|n| place(n));
+    parts.dedup();
+    parts.join("+")
+}
+
+/// A layer of a component as one of its looks shows it.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct LookLayer {
+    pub id: String,
+    pub name: Option<String>,
+    pub kind: NodeType,
+    /// How many layers it is in.
+    pub depth: usize,
+    /// Its fields as they are in the look, without `children`.
+    pub shown: Json,
+    /// The fields the look itself changes, such as `style.color`. One it takes
+    /// away is not in `shown`.
+    pub changed: Vec<String>,
+}
+
+/// The layers of a component in the state `name`, which it may have no look
+/// for yet: for one `variant`, a prop and its value, or whatever the variant,
+/// which is shown with the default props.
+pub fn look(comp: &Component, name: &str, variant: Option<(&str, &str)>) -> Vec<LookLayer> {
+    let mut comp = comp.clone();
+    let mut props = given_props(&comp, None);
+    let mut own = NodeOverrides::new();
+    if let Some(state) = comp.states.get_mut(name) {
+        own = match variant {
+            Some((prop, value)) => {
+                let by_value = state.variants.get(prop);
+                let own = by_value.and_then(|v| v.get(value)).cloned();
+                own.unwrap_or_default()
+            }
+            None => {
+                // They would hide what is changed for every variant.
+                state.variants.clear();
+                state.overrides.clone()
+            }
+        };
+    }
+    if let Some((prop, value)) = variant {
+        props.insert(prop.to_owned(), json!(value));
+    }
+    let names: Vec<String> = name.split(AND).map(str::to_owned).collect();
+    let root = fill_component(&comp, &props, &names, |_, _, _| {});
+    // What can't be read is reported as a problem with the component.
+    let root = root.unwrap_or(comp.root);
+
+    fn leaves(fields: &Map<String, Json>, within: &str, out: &mut Vec<String>) {
+        for (key, value) in fields {
+            match value {
+                Json::Object(inner) => leaves(inner, &format!("{within}{key}."), out),
+                _ => out.push(format!("{within}{key}")),
+            }
+        }
+    }
+    fn go(node: &Node, depth: usize, own: &NodeOverrides, out: &mut Vec<LookLayer>) {
+        let mut shown = json!(node);
+        if let Some(fields) = shown.as_object_mut() {
+            fields.remove("children");
+        }
+        let mut changed = Vec::new();
+        if let Some(fields) = own.get(&node.id) {
+            leaves(fields, "", &mut changed);
+        }
+        out.push(LookLayer {
+            id: node.id.clone(),
+            name: node.name.clone(),
+            kind: node.kind,
+            depth,
+            shown,
+            changed,
+        });
+        for child in &node.children {
+            go(child, depth + 1, own, out);
+        }
+    }
+    let mut out = Vec::new();
+    go(&root, 0, &own, &mut out);
+    out
 }
 
 /// The states an instance's `states` can list: those of its component, without

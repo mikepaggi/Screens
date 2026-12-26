@@ -23,11 +23,14 @@ enum StateSheet: Identifiable, Equatable {
     case new
     case rename(String)
     case notNeeded(String)
+    /// A state of the component picked in the library.
+    case component
     var id: String {
         switch self {
         case .new: "new"
         case .rename(let name): "rename \(name)"
         case .notNeeded(let name): "not needed \(name)"
+        case .component: "component"
         }
     }
 }
@@ -130,6 +133,7 @@ extension DocumentModel {
 
     /// Does what the sheet was filled in for. Returns why it failed, or nil.
     func finish(_ sheet: StateSheet, name: String, text: String) -> String? {
+        if sheet == .component { return createComponentState(name, when: text) }
         guard let core, let screenID else { return "No screen is open" }
         do {
             switch sheet {
@@ -140,6 +144,7 @@ extension DocumentModel {
             case .notNeeded(let name):
                 try core.call(["cmd": "set_state", "screen": screenID, "name": name, "notNeeded": text,
                                "when": NSNull(), "announce": NSNull(), "focus": NSNull()])
+            case .component: break
             }
         } catch {
             return error.localizedDescription
@@ -151,6 +156,7 @@ extension DocumentModel {
             state = name
             announce("Renamed to \(stateTitle(name))", afterSheet: true)
         case .notNeeded(let name): announce("\(stateTitle(name)) is marked as not needed", afterSheet: true)
+        case .component: break
         }
         return nil
     }
@@ -258,13 +264,14 @@ struct StateSheetView: View {
         case .new: model.screenStates[slug] != nil || slug == "default"
         case .rename(let old): slug != old && (model.screenStates[slug] != nil || slug == "default")
         case .notNeeded: false
+        case .component: model.selectedComponent?.states?.contains(slug) == true || slug == "default"
         }
     }
 
     private var ready: Bool {
         let said = !text.trimmingCharacters(in: .whitespaces).isEmpty
         return switch sheet {
-        case .new: !slug.isEmpty && !taken && said
+        case .new, .component: !slug.isEmpty && !taken && said
         case .rename(let old): !slug.isEmpty && !taken && slug != old
         case .notNeeded: said
         }
@@ -275,6 +282,7 @@ struct StateSheetView: View {
         case .new: "New State"
         case .rename(let old): "Rename \(stateTitle(old))"
         case .notNeeded(let name): "\(stateTitle(name)) Isn’t Needed"
+        case .component: "New State of \(model.selectedComponent?.name ?? "the Component")"
         }
     }
 
@@ -283,6 +291,7 @@ struct StateSheetView: View {
         case .new: "The state starts out like the normal design. What you change while it is shown belongs to it alone."
         case .rename: "What opens this state from the screen’s controls follows the new name."
         case .notNeeded: "The people and agents who build the screen read this instead of wondering whether the state was forgotten."
+        case .component: "The state starts out like the normal look. What you change in it shows wherever an instance is in that state."
         }
     }
 
@@ -293,12 +302,15 @@ struct StateSheetView: View {
                 case .new:
                     TextField("Name", text: $name, prompt: Text("Save failed")).focused($focused)
                     TextField("When", text: $text, prompt: Text("Saving didn’t work"))
+                case .component:
+                    TextField("Name", text: $name, prompt: Text("Dragging")).focused($focused)
+                    TextField("When", text: $text, prompt: Text("Someone is moving it"))
                 case .rename:
                     TextField("Name", text: $name).focused($focused)
                 case .notNeeded:
                     TextField("Why", text: $text, prompt: Text("There is always something to show")).focused($focused)
                 }
-                if taken { Text("This screen already has a state with this name.").font(.ui(.caption1)).foregroundStyle(.red) }
+                if taken { Text("There is already a state with this name.").font(.ui(.caption1)).foregroundStyle(.red) }
                 if let failure { Text(failure).font(.ui(.caption1)).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
             } header: {
                 Text(title)
@@ -313,7 +325,7 @@ struct StateSheetView: View {
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.sizedButtons() }
             ToolbarItem(placement: .confirmationAction) {
-                Button(sheet == .new ? "Create" : "Save", action: finish).sizedButtons(prominent: true).disabled(!ready)
+                Button([.new, .component].contains(sheet) ? "Create" : "Save", action: finish).sizedButtons(prominent: true).disabled(!ready)
             }
         }
         .onAppear {

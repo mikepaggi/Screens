@@ -198,12 +198,18 @@ final class DocumentModel: ObservableObject {
     /// inspector. Anything done to the screen brings the screen back.
     @Published var libraryItem: LibraryItem? {
         didSet {
+            if libraryItem != oldValue {
+                componentLook = nil
+                refusal = nil
+            }
             if libraryItem != nil {
                 sectionRow = nil
                 if tool != .select { tool = .select }
             }
         }
     }
+    /// The look of that component the inspector is editing.
+    @Published var componentLook: ComponentLook?
     /// The component picked in the library. Nil also puts away anything else
     /// from the library.
     var componentID: String? {

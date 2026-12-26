@@ -107,6 +107,23 @@ struct SearchField: View {
     }
 }
 
+extension DocumentModel {
+    /// The project's tokens, for a field of a kind of layer. Those for text
+    /// suit a path's paint too, as icons are often the color of the text beside
+    /// them, and an outline can be any size away.
+    func tokens(for field: String, on kind: String) -> [TokenInfo] {
+        let paint = kind == "path" && ["fill", "stroke"].contains(field)
+        guard paint || field == "outline.offset" else { return tokens }
+        return tokens.map { token in
+            let suits = paint ? token.fields.contains("style.color") : token.type == "dimension"
+            guard suits, !token.fields.contains(field) else { return token }
+            var token = token
+            token.fields.append(field)
+            return token
+        }
+    }
+}
+
 /// Picks a design token for a field, or a raw value. With a design system,
 /// tokens come first and raw values sit below them (and the checks flag them
 /// under strict tokens); without one, the raw value editor leads.

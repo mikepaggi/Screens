@@ -496,6 +496,17 @@ fn given_fields(req: &Json, fields: &[&str]) -> serde_json::Map<String, Json> {
     given.collect()
 }
 
+/// The variant a request is about, as a `prop` and its value, `option`.
+fn variant_in(req: &Json) -> Result<Option<(&str, &str)>, String> {
+    let text = |key: &str| req.get(key).and_then(Json::as_str);
+    match (text("prop"), text("option")) {
+        (Some(prop), Some(option)) => Ok(Some((prop, option))),
+        (None, None) => Ok(None),
+        // Not taken as every variant, which would change more than was meant.
+        _ => Err("a variant needs both `prop` and `option`".into()),
+    }
+}
+
 /// What a request says to change in a section.
 fn section_change(req: &Json) -> Result<edit::SectionChange, String> {
     serde_json::from_value(req.clone()).map_err(|e| format!("invalid section: {e}"))
@@ -2710,6 +2721,26 @@ impl Session {
                 })?;
                 Ok(json!({ "diagnostics": validate_component(&self.project, id) }))
             }
+            // One `field` of a layer (`node`) in a look that `component_look`
+            // gives. A null `value` takes the field away there; without one,
+            // the look no longer changes it.
+            "set_component_look" => {
+                let (id, name) = (s("component")?, s("name")?);
+                let (node, field) = (s("node")?, s("field")?);
+                let look = edit::Look {
+                    component: id,
+                    name,
+                    variant: variant_in(req)?,
+                };
+                let loaded = self.project.components.get(id);
+                let loaded = loaded.ok_or_else(|| format!("component `{id}` does not exist"))?;
+                let file = self.project.root.join(&loaded.path);
+                let value = req.get("value").cloned();
+                self.guarded_paths(Reach::Project, vec![file], force, |p| {
+                    edit::set_look_field(p, look, node, field, value).map_err(|e| e.to_string())
+                })?;
+                Ok(json!({ "diagnostics": validate_component(&self.project, id) }))
+            }
             // What a control (`node`) does, changed like `set_state`, and
             // `screenNotes`, a list about the whole screen that replaces the
             // one there is.
@@ -2967,15 +2998,42 @@ impl Session {
                 let uses = component_usages(&self.project, s("component")?);
                 Ok(json!({ "uses": uses.map_err(|e| e.to_string())? }))
             }
-            // A picture of a component and its variants or, with `in`, `id`,
+            // The layers of a `component` in the state `name`, whether it has
+            // a look for it yet or not, for a `prop` with the value `option` or
+            // for every variant. `name` in the reply has combined states in
+            // order.
+            "component_look" => {
+                let id = s("component")?;
+                let loaded = self.project.components.get(id);
+                let comp = &loaded
+                    .ok_or_else(|| format!("component `{id}` does not exist"))?
+                    .doc;
+                let name = component_states::canonical(s("name")?);
+                let layers = component_states::look(comp, &name, variant_in(req)?);
+                let state = comp.states.get(&name);
+                Ok(json!({
+                    "name": name,
+                    "exists": state.is_some(),
+                    "when": state.and_then(|s| s.when.as_ref()),
+                    "announce": state.and_then(|s| s.announce.as_ref()),
+                    "layers": layers,
+                }))
+            }
+            // A picture of a component and its variants, with a `look` that
+            // state of each beside its normal one, or, with `in`, `id`,
             // `layer` and `through` from `component_usages`, of one use.
             "component_preview" => {
                 let (component, modes, locale) = (s("component")?, modes?, locale?);
                 let shown = self.shown();
                 let preview = match req.get("in").filter(|v| !v.is_null()) {
-                    None => {
-                        preview_component(shown, component, &modes, locale.as_deref(), &self.fonts)?
-                    }
+                    None => preview_component(
+                        shown,
+                        component,
+                        req.get("look").and_then(Json::as_str),
+                        &modes,
+                        locale.as_deref(),
+                        &self.fonts,
+                    )?,
                     Some(kind) => {
                         let at = UsedAt {
                             kind: serde_json::from_value(kind.clone())

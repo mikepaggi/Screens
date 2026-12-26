@@ -155,7 +155,12 @@ follows Reduce Transparency, Increase Contrast and Reduce Motion.
   or Open goes to its screen with the layer selected, at a breakpoint that
   shows it. A template's uses can be seen but not opened. Escape, Back or the Layers tab
   returns to the screen you were on. Its [states](../spec/format-v0.md#component-states), such as
-  Hover and Focus, are shown beside the variants. To show some on an instance, turn them on
+  Hover and Focus, are shown beside the variants. Pick one under States in the inspector to
+  change how the component looks in it: the picture then shows it beside the normal look of
+  each variant. Choose every variant or one, then a layer, and its colors, outline, sizes
+  and opacity; Reset takes one change back. Together With gives two states a look of their
+  own, such as invalid and focus, and New State adds one that isn't suggested. A shared
+  library's components can only be looked at. To show some on an instance, turn them on
   under States in the inspector; in a state of the screen, that only changes that state.
   VoiceOver says how many places use the
   component, and reads each use with its screen. Pictures follow the modes and

@@ -283,7 +283,7 @@ fn components_that_use_each_other() {
 fn preview(p: &Project, component: &str, at: Option<At>) -> Result<Preview, String> {
     let modes = Default::default();
     match at {
-        None => preview_component(p, component, &modes, None, &EstimateMeasurer),
+        None => preview_component(p, component, None, &modes, None, &EstimateMeasurer),
         Some(at) => preview_use(p, component, &at, &modes, None, &EstimateMeasurer),
     }
 }
