@@ -115,7 +115,7 @@ pub fn tools() -> Vec<Json> {
     vec![
         tool(
             "screens_suggest_setup",
-            "Look for the user's app and suggest a new Screens project for it. Use it when there is no project yet, or the user wants another. Writes nothing. `found` has the apps, token files and existing `projects` in the folder, each with the file it came from, and `suggestion` the `setup` that screens_create_project would make, the `reasons` for its values, and what is `inTheWay` in its folder. Pass the user's answers to see what changes.",
+            "Look for the user's app and suggest a new Screens project for it. Use it when there is no project yet, or the user wants another. Writes nothing. `found` has the apps, token files and existing `projects` in the folder, each with the file it came from, and `suggestion` the `setup` that screens_create_project would make, the `reasons` for its values, and what is `inTheWay` in its folder. With `tokenHelp`, the app's colors look like they are in files that can't be imported: tell the user, and offer to convert them as the page at its `link` says. Pass the user's answers to see what changes.",
             answers.clone(),
             &[],
             true,

@@ -130,6 +130,7 @@ fn guided(options: &Init, from: &Path, json: bool) -> Result<ExitCode> {
             for t in &found.tokens {
                 println!("Found tokens: {} ({})", t.file, t.count);
             }
+            explain_tokens(&suggestion);
             for p in &found.projects {
                 println!("Found a Screens project: {}", found.root.join(p).display());
             }
@@ -157,6 +158,10 @@ fn guided(options: &Init, from: &Path, json: bool) -> Result<ExitCode> {
     } = setup::create_with(&suggestion.setup, &SkiaRasterRenderer::new()).map_err(explain)?;
     if !json {
         show(&suggestion);
+        // Someone who chose no tokens knows.
+        if options.tokens.is_none() {
+            explain_tokens(&suggestion);
+        }
         for s in &skipped {
             println!("Not imported: {s}");
         }
@@ -194,6 +199,13 @@ fn explain(e: SetupError) -> anyhow::Error {
     match e {
         SetupError::Invalid { reason, .. } => anyhow::anyhow!("{option}: {reason}"),
         e => e.into(),
+    }
+}
+
+/// Says what to do about files that look like tokens but can't be imported.
+fn explain_tokens(s: &Suggestion) {
+    if let Some(help) = &s.token_help {
+        println!("{}\nSee {}", help.text, help.link);
     }
 }
 

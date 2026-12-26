@@ -35,6 +35,16 @@ make_app() {
     commit "$work/$1" "Start"
 }
 
+# An iPhone app whose colors are only in an asset catalog.
+make_native_app() {
+    make_app "$1"
+    rm -r "$work/$1/web"
+    for name in Ink Page; do
+        mkdir -p "$work/$1/ios/Assets.xcassets/$name.colorset"
+        echo '{}' >"$work/$1/ios/Assets.xcassets/$name.colorset/Contents.json"
+    done
+}
+
 # A project with changes that aren't committed, and one comment.
 make_changes() {
     make_project "$1"

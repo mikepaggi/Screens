@@ -10,6 +10,8 @@ these that fits:
 
 Then [check the result](#check-the-result).
 
+Setting up a project names the files that look like tokens but can't be imported.
+
 ## 1. Find a file you can import
 
 Look here before converting anything:

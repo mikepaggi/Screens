@@ -115,5 +115,26 @@ extension UITests {
         await largeText("new-project")
         await press(.escape)
         await wait("the sheet closing") { model.newProject == nil }
+
+        group("New project: colors that can't be imported")
+        await wait("New Project… in the menu") { fillFileMenu(); return fileItem("New Project…")?.isEnabled == true }
+        await press(.text("n"), [.command, .shift])
+        await wait("the sheet") { sheet?.first("Button", "Choose Folder…") != nil }
+        await checkSaid("that they can't be", ["Looking in native", "Found Shop, Xcode project, iOS, iPadOS. Some files look like design tokens, but can’t be imported"]) {
+            model.newProject?.look(in: work.appendingPathComponent("native"))
+            await wait("what was found") { model.newProject?.ready == true }
+        }
+        await checkSoon("the sheet names the asset catalog", says("ios/Assets.xcassets has 2 color sets."))
+        check("the starter tokens are used", model.newProject?.tokens, is: .starter)
+        let link = "Bring In a Design System’s Tokens"
+        for _ in 0..<24 where focused?.name != link {
+            await press(.tab)
+            await pause(80)
+        }
+        check("the keyboard gets to the link", focused?.name ?? "", is: link)
+        if let sheet { checkBasics(sheet, in: "no tokens to import") }
+        await screenshots("new-project-no-tokens")
+        await press(.escape)
+        await wait("the sheet closing") { model.newProject == nil }
     }
 }

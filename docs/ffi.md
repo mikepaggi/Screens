@@ -138,9 +138,10 @@ These make a project, so there is none to open yet. They go through
 `screens_remote_call`, whose `path` is the folder to look for an app in.
 
 - `setup_suggest` scans that folder and replies with what was `found` (`apps`,
-  `tokens`, `projects`, `skipped`, `truncated`) and a `suggestion`: the `setup`,
-  the `reasons` for its values, what is `inTheWay` in its folder, and the
-  `codeRoot` it could have. `choices` narrows it to some `apps`, by their `file`,
+  `tokens`, `looksLikeTokens`, `projects`, `skipped`, `truncated`) and a
+  `suggestion`: the `setup`, the `reasons` for its values, what is `inTheWay` in
+  its folder, the `codeRoot` it could have, and, with nothing to import but files
+  that look like tokens, `tokenHelp`: the `text` to show and a `link`. `choices` narrows it to some `apps`, by their `file`,
   or to `platforms`, the one to design first in front. `answers`, in its place,
   has everything a person decided (`Answers` in `core::setup`), and the `setup` is
   then ready to create. It scans again each time.
