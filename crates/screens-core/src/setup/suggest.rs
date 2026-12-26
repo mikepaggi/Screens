@@ -1,6 +1,7 @@
 //! Turns what a scan found into a setup to confirm.
 
 use super::detect::parent;
+use super::lookalikes::{self, TokenHelp};
 use super::{
     BreakpointWidth, Content, Found, FoundApp, FoundTokens, Platform, Setup, SetupError,
     TokenSource, in_the_way,
@@ -36,6 +37,9 @@ pub struct Suggestion {
     /// to the project. The setup leaves it out.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub code_root: Option<String>,
+    /// When there are no tokens to import, but files that look like some.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub token_help: Option<TokenHelp>,
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -186,6 +190,10 @@ pub fn suggest(found: &Found, folder: &Path, choices: &Choices) -> Result<Sugges
     }
     breakpoints.sort_by(|a, b| a.min_width.total_cmp(&b.min_width));
 
+    let token_help = match imported.is_empty() {
+        true => lookalikes::help(&found.looks_like_tokens),
+        false => None,
+    };
     let (tokens, content) = if imported.is_empty() {
         because(
             "tokens",
@@ -228,6 +236,7 @@ pub fn suggest(found: &Found, folder: &Path, choices: &Choices) -> Result<Sugges
         reasons,
         in_the_way: in_the_way(&folder),
         code_root: code_root(&found.root, &folder),
+        token_help,
         setup: Setup {
             name,
             folder,

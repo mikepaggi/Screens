@@ -85,6 +85,7 @@ make_explorations explorations
 make_sections sections
 make_slow slow
 make_app app
+make_native_app native
 make_project files
 make_project platform
 

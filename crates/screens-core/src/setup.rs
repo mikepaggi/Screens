@@ -14,6 +14,7 @@
 
 mod create;
 mod detect;
+mod lookalikes;
 mod plan;
 mod platform;
 mod scan;
@@ -22,6 +23,7 @@ mod suggest;
 
 pub use create::{Created, create, create_with, in_the_way};
 pub use detect::{FoundApp, FoundTokens, TokenKind};
+pub use lookalikes::{Kind as LooksLikeKind, LooksLikeTokens, TokenHelp};
 pub use plan::{Answers, Start, TokenChoice, plan};
 pub use platform::{
     FileProblems, PlatformChange, PlatformPlan, TOUCH_TARGET, add_platform, plan_platform,
