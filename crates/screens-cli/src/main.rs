@@ -27,6 +27,7 @@ use std::process::ExitCode;
 
 mod bench;
 mod init;
+mod look;
 mod mcp_setup;
 mod usages;
 
@@ -267,6 +268,12 @@ enum Command {
     /// List every place that uses a component: screens, other components and
     /// templates, with the layers that place it.
     Usages { component: String },
+    /// Show and change how a component looks in a state, such as `hover`,
+    /// `disabled` or `focus`, everywhere it is used.
+    Look {
+        #[command(subcommand)]
+        command: look::LookCommand,
+    },
     /// Show what is open in the Screens app on this project: the screen, the
     /// breakpoint and the selected layers. Exits 0 with nothing to show when
     /// the app isn't running.
@@ -702,6 +709,22 @@ enum TokensCommand {
         #[arg(long, conflicts_with = "check")]
         overwrite: bool,
     },
+    /// Give a token a value of its own in one mode, such as a lighter red in
+    /// dark mode. Refused when it would add errors, such as failing contrast.
+    SetMode {
+        /// The token's path, such as `color.border.invalid`.
+        token: String,
+        /// The mode, such as `color-mode=dark`.
+        #[arg(value_name = "COLLECTION=MODE")]
+        mode: String,
+        /// A CSS color, a number of points, another token such as
+        /// `{color.red.300}`, or JSON. `null` goes back to the ordinary value.
+        #[arg(allow_hyphen_values = true)]
+        value: String,
+        /// Keep the change even if it adds errors.
+        #[arg(long)]
+        force: bool,
+    },
     /// List every token with its type and resolved value.
     List {
         /// Token mode to resolve them in, such as `color-mode=dark`; repeat for more
@@ -768,6 +791,29 @@ fn modes_in(project: &Project, options: &[String]) -> Result<Modes> {
 fn locale_in(project: &Project, option: &Option<String>) -> Result<Option<String>> {
     let locale = option.as_deref().map(|l| project.strings.locale(l));
     locale.transpose().map_err(anyhow::Error::msg)
+}
+
+/// A value given as an argument: JSON, or else the text it is.
+fn json_or_text(value: &str) -> serde_json::Value {
+    serde_json::from_str(value).unwrap_or_else(|_| value.into())
+}
+
+/// Runs an edit that isn't of one screen through the same guarded commands as
+/// the app and MCP, and reports what the reply says is left to fix, with the
+/// `file` it changed if it says that.
+fn change(cli: &Cli, request: serde_json::Value) -> Result<ExitCode> {
+    let mut session = screens_ffi::Session::open(&cli.project).map_err(anyhow::Error::msg)?;
+    let reply = session.handle(&request);
+    if reply["ok"] != true {
+        bail!("{}", reply["error"].as_str().unwrap_or("failed"));
+    }
+    if let Some(file) = reply["file"].as_str().filter(|_| !cli.json) {
+        println!("Changed {file}.");
+    }
+    let diags: Vec<Diagnostic> = serde_json::from_value(reply["diagnostics"].clone())?;
+    // The edit is saved, whatever is left to fix.
+    let _ = report(cli, &diags);
+    Ok(ExitCode::SUCCESS)
 }
 
 /// Runs an edit through the same guarded commands as the app and MCP, and
@@ -1730,8 +1776,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             state,
             force,
         } => {
-            let value = serde_json::from_str(value)
-                .unwrap_or_else(|_| serde_json::Value::String(value.clone()));
+            let value = json_or_text(value);
             edit(
                 cli,
                 serde_json::json!({ "cmd": "set", "screen": screen, "node": node, "field": field, "value": value, "breakpoint": breakpoint, "state": state, "force": force, "keepStrings": true }),
@@ -1941,6 +1986,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         Command::Sections { command } => sections(cli, command),
+        Command::Look { command } => look::run(cli, command),
         Command::Usages { component } => {
             let uses = component_usages(&open(cli)?, component)?;
             if cli.json {
@@ -2018,6 +2064,23 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 }
             }
             Ok(ExitCode::SUCCESS)
+        }
+        Command::Tokens {
+            command:
+                TokensCommand::SetMode {
+                    token,
+                    mode,
+                    value,
+                    force,
+                },
+        } => {
+            let Some((collection, name)) = mode.split_once('=') else {
+                bail!("`{mode}` should be `collection=mode`, such as `color-mode=dark`");
+            };
+            change(
+                cli,
+                serde_json::json!({ "cmd": "set_token_mode", "token": token, "collection": collection.trim(), "mode": name.trim(), "value": json_or_text(value), "force": force }),
+            )
         }
         Command::Tokens {
             command: TokensCommand::List { modes, field },
