@@ -5,6 +5,7 @@ use super::{
 };
 use crate::tokens::TokenSet;
 use serde_json::{Map, Value as Json};
+use std::collections::BTreeSet;
 use std::path::Path;
 
 /// The tokens of several files, with those of the `dark` ones as the values
@@ -33,8 +34,9 @@ pub(crate) struct DarkValues {
     /// The files, as people know them.
     pub from: Vec<String>,
     pub skipped: Vec<String>,
-    /// The tokens they give the value that the light files do.
-    same: Vec<String>,
+    /// The tokens that keep the value of the light files: they give the same one,
+    /// or none.
+    same: BTreeSet<String>,
 }
 
 pub(super) const NO_CHANGE: &str = "the dark files: change none of the tokens";
@@ -89,6 +91,9 @@ fn compare(light: &[&Converted], dark: &[Source]) -> Result<DarkValues, ImportEr
         }
     }
     let found = finish(doc, gone, "the dark files", " (dark)")?;
+    // One that was skipped has another value, which isn't known.
+    let known = base.tokens.keys().filter(|p| !found.gone.contains(*p));
+    let mut same: BTreeSet<String> = known.cloned().collect();
     let mut all = DarkValues {
         skipped: found.skipped,
         ..DarkValues::default()
@@ -101,9 +106,11 @@ fn compare(light: &[&Converted], dark: &[Source]) -> Result<DarkValues, ImportEr
             .is_some_and(|t| t.value == token.value)
         {
             take_out(&mut doc, &token.path);
-            all.same.push(token.path.clone());
+        } else {
+            same.remove(&token.path);
         }
     }
+    all.same = same;
     prune(&mut doc);
     if doc != Json::Object(Map::new()) {
         all.doc = Some(doc);

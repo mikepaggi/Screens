@@ -16,8 +16,9 @@ pub struct Converted {
     pub dark: Option<Json>,
     /// Where the dark values are from, such as `[data-theme=dark]`.
     pub dark_from: Vec<String>,
-    /// The tokens a dark theme gives the value they have in the light one, by
-    /// path, with where that is from when `dark_from` doesn't have it.
+    /// The tokens that have the same value in the dark theme as in the light one,
+    /// by path, with where that is from when `dark_from` doesn't have it. None
+    /// when there is no dark theme.
     pub(super) same: BTreeMap<String, Option<String>>,
     /// What could not be converted, with the reason.
     pub skipped: Vec<String>,
@@ -52,6 +53,20 @@ struct Property<'a> {
     light: Option<Given<'a>>,
     dark: Option<Given<'a>>,
     part: Option<Given<'a>>,
+}
+
+/// A property that can be a token: its name, the parts of its path, and its light
+/// and dark tokens.
+type Kept<'a> = (&'a str, Vec<&'a str>, Option<Json>, Option<Json>);
+
+impl Property<'_> {
+    /// Whether it says something about a dark theme. Beside a value for the light
+    /// theme, the page's own is the dark one.
+    fn has_dark(&self) -> bool {
+        let mut given = [&self.page, &self.light, &self.part].into_iter().flatten();
+        let beside_light = self.page.is_some() && self.light.is_some();
+        self.dark.is_some() || beside_light || given.any(|g| g.split)
+    }
 }
 
 /// `--color-brand-primary: #0055ff;` becomes `color.brand.primary`.
@@ -128,8 +143,9 @@ fn read(
     let mut dark_from: Vec<String> = Vec::new();
     // Every name, to see which of them are groups as well.
     let mut names = Map::new();
-    let mut kept: Vec<(&str, Vec<&str>, Option<Json>, Option<Json>)> = Vec::new();
+    let mut kept: Vec<Kept> = Vec::new();
     let mut stated: BTreeMap<&str, String> = BTreeMap::new();
+    let has_dark = !only_dark && found.values().any(Property::has_dark);
     for name in order {
         let p = &found[name];
         let general = p.page.as_ref();
@@ -200,9 +216,7 @@ fn read(
             if dark_token.is_some() && !dark_from.iter().any(|f| f == from) {
                 dark_from.push(from.to_owned());
             }
-            // Beside a value for the light theme, the page's own is the dark one.
-            if same && (given.split || p.dark.is_some() || (p.light.is_some() && general.is_some()))
-            {
+            if same && has_dark {
                 stated.insert(name, from.to_owned());
             }
         }

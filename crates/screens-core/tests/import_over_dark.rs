@@ -141,3 +141,73 @@ fn a_dark_theme_that_changes_nothing_still_replaces_dark_values() {
         assert_eq!(color(dir.path(), "dark", "ink"), "#123456", "{css}");
     }
 }
+
+#[test]
+fn a_token_the_dark_theme_leaves_out_is_as_in_the_light_one() {
+    let css = ":root { --ink: #123456; --page: #fafafa } .dark { --page: #0a0a0a }";
+    let color_of = |c: &str| json!({ "$type": "color", "$value": c });
+    let light = json!({ "ink": color_of("#123456"), "page": color_of("#fafafa") });
+    let dark = json!({ "page": color_of("#0a0a0a") });
+    for json in [false, true] {
+        let dir = project();
+        let root = dir.path();
+        let r = match json {
+            false => import(root, &[put(root, "src/a.css", css)], &[]),
+            true => {
+                let light = put(root, "src/light.json", &light.to_string());
+                let dark = put(root, "src/dark.json", &dark.to_string());
+                import(root, &[light], &[dark])
+            }
+        };
+        assert_eq!(r.keeps_dark, [""; 0]);
+        assert_eq!(color(root, "dark", "ink"), "#123456");
+        assert_eq!(color(root, "dark", "page"), "#0a0a0a");
+    }
+}
+
+#[test]
+fn without_a_dark_theme_the_projects_dark_values_stay_and_are_listed() {
+    let css = ":root { --ink: #123456; --page: #fafafa; --soft: #808080 }";
+    let color_of = |c: &str| json!({ "$type": "color", "$value": c });
+    let doc = json!({ "ink": color_of("#123456"), "page": color_of("#fafafa"), "soft": color_of("#808080") });
+    for (name, text) in [("a.css", css.to_owned()), ("a.json", doc.to_string())] {
+        let dir = project();
+        let root = dir.path();
+        let file = [put(root, &format!("src/{name}"), &text)];
+        let sources = read_sources(&file, &[]).unwrap();
+        let r = import_sources("acme", &sources, root, Replace::Check).unwrap();
+        assert_eq!(r.keeps_dark, ["ink", "page"], "{name}");
+        // Each time, as it stays true.
+        for _ in 0..2 {
+            let r = import(root, &file, &[]);
+            assert!(r.dark.is_none());
+            assert_eq!(r.keeps_dark, ["ink", "page"], "{name}");
+        }
+        assert_eq!(color(root, "light", "ink"), "#123456");
+        assert_eq!(color(root, "dark", "ink"), "#eeeeee");
+    }
+}
+
+#[test]
+fn a_dark_value_that_was_skipped_keeps_the_projects() {
+    let dir = project();
+    let root = dir.path();
+    let css = ":root { --ink: #123456; --page: #fafafa } .dark { --ink: red blue }";
+    let r = import(root, &[put(root, "src/a.css", css)], &[]);
+    assert_eq!(r.skipped, ["--ink (dark): red blue (unsupported value)"]);
+    assert_eq!(r.keeps_dark, ["ink"]);
+    assert_eq!(color(root, "dark", "page"), "#fafafa");
+
+    let dir = project();
+    let root = dir.path();
+    let theme = |ink: &str| {
+        json!({ "ink": { "value": ink, "type": "color" }, "page": { "value": "#fafafa", "type": "color" } })
+            .to_string()
+    };
+    let light = put(root, "src/light.json", &theme("#123456"));
+    let dark = put(root, "src/dark.json", &theme("{page} * 2"));
+    let r = import(root, &[light], &[dark]);
+    assert_eq!(r.skipped.len(), 1, "{:?}", r.skipped);
+    assert_eq!(r.keeps_dark, ["ink"]);
+    assert_eq!(color(root, "dark", "page"), "#fafafa");
+}

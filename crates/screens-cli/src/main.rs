@@ -1910,7 +1910,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 print_json(
                     &serde_json::json!({ "written": r.written, "tokens": r.tokens, "skipped": r.skipped, "listedIn": r.listed_in, "changes": r.changes, "dark": r.dark.as_ref().map(|d| serde_json::json!({
                         "written": d.written, "tokens": d.tokens, "collection": d.collection, "mode": d.mode, "from": d.from
-                    })) }),
+                    })), "keepsDark": r.keeps_dark }),
                 );
             } else {
                 let done = if *check { "Would import" } else { "Imported" };
@@ -1923,6 +1923,11 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                         d.mode,
                         d.collection,
                         d.from.join("; ")
+                    );
+                }
+                for path in &r.keeps_dark {
+                    println!(
+                        "  kept the project's dark value of {path}; the files give none to use"
                     );
                 }
                 if let Some(changes) = &r.changes {

@@ -43,6 +43,9 @@ pub struct ImportReport {
     pub listed_in: Option<PathBuf>,
     /// The values for a dark theme, when the file has them.
     pub dark: Option<DarkMode>,
+    /// The tokens whose value in dark mode stays the project's own, as the files
+    /// don't say what it is in a dark theme.
+    pub keeps_dark: Vec<String>,
     /// What it does to the tokens that were there, when it replaces a file.
     pub changes: Option<Changes>,
 }
@@ -200,6 +203,10 @@ pub fn import_sources(
     let count = set
         .add_document(&doc, Path::new(name))
         .map_err(|e| ImportError::Invalid(e.to_string()))?;
+    let dark_paths: BTreeSet<String> = match &dark {
+        Some(dark) => token_set(dark, name)?.tokens.into_keys().collect(),
+        None => BTreeSet::new(),
+    };
     let written = imported_file(name, project_root);
     let changes = match written.is_file() {
         true => Some(changes_to(project_root, name, &written, &doc, &dark)?),
@@ -244,12 +251,18 @@ pub fn import_sources(
             None
         }
     };
+    let replaced = |path: &String| dark.is_some() && dark_paths.contains(path);
+    let keeps_dark = has_dark
+        .into_iter()
+        .filter(|path| set.get(path).is_some() && !replaced(path))
+        .collect();
     Ok(ImportReport {
         written,
         tokens: count,
         skipped,
         listed_in,
         dark,
+        keeps_dark,
         changes,
     })
 }
