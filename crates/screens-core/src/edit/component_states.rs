@@ -1,8 +1,8 @@
-//! Edits to how a component looks in a state, such as `hover` or
-//! `invalid+focus`.
+//! Edits to a component of the project: its layers, and how they look in a
+//! state, such as `hover` or `invalid+focus`.
 
-use super::EditError;
 use super::states::changed;
+use super::{EditError, find, find_ref, set_node_field};
 use crate::model::{Component, ComponentState, NodeOverrides, Variants};
 use crate::project::{Project, to_canonical_json};
 use serde_json::{Map, Value as Json};
@@ -38,6 +38,48 @@ fn with_component(
     let loaded = project.components.get_mut(id);
     loaded.expect("it was read above").doc = doc;
     Ok(())
+}
+
+fn no_layer(component_id: &str, node_id: &str) -> EditError {
+    invalid(
+        "node",
+        format!("component `{component_id}` has no layer `{node_id}`"),
+    )
+}
+
+/// Sets one field of a component's layer, as [`super::set_field`] does on a
+/// screen, everywhere the component is used.
+pub fn set_component_field(
+    project: &mut Project,
+    component_id: &str,
+    node_id: &str,
+    field: &str,
+    value: Json,
+) -> Result<(), EditError> {
+    with_component(project, component_id, |component| {
+        let node = find(std::slice::from_mut(&mut component.root), node_id)
+            .ok_or_else(|| no_layer(component_id, node_id))?;
+        set_node_field(node, field, value)
+    })
+}
+
+/// The prop or string that a component's layer shows in a field and `value`
+/// would write plain text over, which would then be the same on every instance
+/// or in every language.
+pub fn replaced_reference(
+    project: &Project,
+    component_id: &str,
+    node_id: &str,
+    field: &str,
+    value: &Json,
+) -> Option<String> {
+    let text = value.as_str()?;
+    let root = &project.components.get(component_id)?.doc.root;
+    let node = serde_json::to_value(find_ref(std::slice::from_ref(root), node_id)?).ok()?;
+    let old = field.split('.').try_fold(&node, |v, part| v.get(part))?;
+    let shows = |t: &str| t.contains("{props.") || t.contains("{strings.");
+    let old = old.as_str().filter(|old| shows(old) && !shows(text))?;
+    Some(old.to_owned())
 }
 
 /// Puts the layers in `change` in place of the same ones in `looks`. A layer

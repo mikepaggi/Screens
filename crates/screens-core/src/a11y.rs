@@ -12,13 +12,13 @@ use crate::model::{ContrastLevel, Node, NodeType, Role, Rules, Screen};
 use crate::project::Project;
 use crate::resolve::{ResolvedNode, ResolvedOutline, ResolvedScreen};
 use serde::Serialize;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// WCAG's absolute minimum target size (SC 2.5.8, level AA), in points.
 pub const WCAG_MIN_TARGET: f64 = 24.0;
 
 /// What a focus outline needs against what is next to it (WCAG 1.4.11).
-const FOCUS_CONTRAST: f64 = 3.0;
+pub(crate) const FOCUS_CONTRAST: f64 = 3.0;
 
 /// One element as assistive technology announces it, in reading order.
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -503,6 +503,44 @@ fn outline_contrast(
         Background::Image(_) => None,
     })
     .min_by(|a, b| a.0.total_cmp(&b.0))
+}
+
+/// The contrast of a layer's border with what is outside it or with what is
+/// inside it, whichever is better, and that color, by layer id. A color that
+/// can't be told, such as an image's, leaves the layer out.
+pub(crate) fn border_contrasts(screen: &ResolvedScreen) -> BTreeMap<String, (f64, Color, Color)> {
+    let mut painted: Vec<&ResolvedNode> = Vec::new();
+    let mut out = BTreeMap::new();
+    for (n, _) in screen.walk() {
+        if let Some((color, width)) = n.stroke
+            && width > 0.0
+            && n.path.is_none()
+        {
+            let line = ResolvedOutline {
+                color,
+                width: 0.0,
+                offset: 0.0,
+            };
+            let outside = outline_contrast(screen, &painted, n, &line);
+            let (cx, cy) = n.rect.center();
+            let inside = match background_at(screen, &painted, (cx, cy)) {
+                Background::Image(_) => None,
+                Background::Solid(bg) => {
+                    let fill = n.fill.map(|f| f.with_alpha_mul(n.opacity).over(bg));
+                    let bg = fill.unwrap_or(bg);
+                    Some((contrast_ratio(color.with_alpha_mul(n.opacity), bg), bg))
+                }
+            };
+            if let (Some(a), Some(b)) = (outside, inside) {
+                let (ratio, bg) = if a.0 > b.0 { a } else { b };
+                out.insert(n.id.clone(), (ratio, color, bg));
+            }
+        }
+        if n.kind != NodeType::Text {
+            painted.push(n);
+        }
+    }
+    out
 }
 
 /// Composites every shape painted under a point, bottom to top.

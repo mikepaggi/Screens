@@ -2647,6 +2647,26 @@ impl Session {
                     edit::remove_state(p, screen, name).map_err(|e| e.to_string())
                 })
             }
+            // Sets a `field` of a `component`'s layer, everywhere it is used.
+            "set_component_field" => {
+                let value = req.get("value").cloned().unwrap_or(Json::Null);
+                let (id, node, field) = (s("component")?, s("node")?, s("field")?);
+                let loaded = self.project.components.get(id);
+                let loaded = loaded.ok_or_else(|| format!("component `{id}` does not exist"))?;
+                let file = self.project.root.join(&loaded.path);
+                if !force
+                    && let Some(old) =
+                        edit::replaced_reference(&self.project, id, node, field, &value)
+                {
+                    return Err(format!(
+                        "`{field}` of `{node}` shows `{old}`, which plain text would replace everywhere the component is used. To change it in one place, set the instance's prop; to replace it, force it."
+                    ));
+                }
+                self.guarded_paths(Reach::Project, vec![file], force, |p| {
+                    edit::set_component_field(p, id, node, field, value).map_err(|e| e.to_string())
+                })?;
+                Ok(json!({ "diagnostics": validate_component(&self.project, id) }))
+            }
             // How a `component` looks in the state `name`: `when`, `announce`,
             // `overrides` by layer and `variants`. Fields and layers left out
             // stay, and a layer given replaces what the state changed on it.

@@ -56,6 +56,23 @@ pub struct Server {
     state_dir: Option<Option<PathBuf>>,
 }
 
+/// Reads a `value` that is JSON inside a string, as some clients send it. A
+/// field that shows text keeps what looks like JSON, as that can be the text,
+/// but not `null`: that would be read out as a word.
+fn unquote(args: &mut serde_json::Map<String, Json>) {
+    let field = args.get("field").and_then(Json::as_str).unwrap_or_default();
+    let is_text = matches!(field, "text" | "name" | "a11y.label" | "a11y.hint")
+        || field.starts_with("props.");
+    let Some(Json::String(text)) = args.get("value") else {
+        return;
+    };
+    if let Ok(value) = serde_json::from_str::<Json>(text)
+        && (!is_text || value.is_null())
+    {
+        args.insert("value".into(), value);
+    }
+}
+
 fn tool(
     name: &str,
     description: &str,
@@ -95,6 +112,7 @@ pub fn tools() -> Vec<Json> {
     let bp_edit = json!({ "type": "string", "description": "Breakpoint name from screens_project. The change applies from this breakpoint up and leaves narrower layouts alone; the breakpoint is added to the screen if needed. Omit to edit the base design, which every breakpoint inherits." });
     let state = json!({ "type": "string", "description": "One of the screen's `states`, such as `error`, shown on top of the breakpoint. Omit for its normal design." });
     let state_edit = json!({ "type": "string", "description": "Change the design only in this state, such as `loading` or `empty`, at every width. The state is added to the screen if needed; one with a name of your own needs its `when` from screens_set_state first. Not together with `breakpoint`. Omit for the normal design, which every state builds on." });
+    let value = json!({ "type": ["string", "number", "boolean", "array", "object", "null"], "description": "The value as JSON, not JSON inside a string: `[\"disabled\"]`, `16`, `\"fill\"`, or null to remove the field" });
     let modes = json!({ "type": "object", "additionalProperties": { "type": "string" }, "description": "Preview token modes, by collection from screens_project, e.g. {\"color-mode\": \"dark\"}. Replaces the modes the screen uses, for this reply only, and changes no file; frames that set their own mode keep it. Omit to see the modes the screen is set to." });
     let locale = json!({ "type": "string", "description": "Show the screen in this language, e.g. `de`, one of the `locales` in screens_project. Text with no translation stays in the source language. `en-XA` is a test language made from the source text, longer and accented, that shows what translation would break; `ar-XB` is the source text laid out right to left, as Arabic and Hebrew are. Changes no file. Omit for the source language." });
     let root = json!({ "type": "string", "description": "The app's folder, to look in for platforms and design tokens. Nothing outside it is read. Default: the folder this server was started with." });
@@ -160,7 +178,7 @@ pub fn tools() -> Vec<Json> {
         ),
         tool(
             "screens_get_component",
-            "The full document of a component: props, slots, variants, states, code bindings and node tree. `states` is how it looks when hovered, focused, disabled and so on; `stateOrder` lists them in the order they apply, later ones winning, so build them in that order. A disabled control ignores `hover`, `pressed` and `invalid`. To see the final look of several at once, set `states` on an instance, such as `[\"invalid\", \"focus\"]`, and inspect or render it.",
+            "The full document of a component: props, slots, variants, states, code bindings and node tree. `states` is how it looks when hovered, focused, disabled and so on; `stateOrder`, which is not in the file, lists them in the order they apply, later ones winning, so build them in that order. A disabled control ignores `hover`, `pressed` and `invalid`. To see the final look of several at once, set `states` on an instance, such as `[\"invalid\", \"focus\"]`, and inspect or render it.",
             json!({ "component": { "type": "string" } }),
             &["component"],
             true,
@@ -231,7 +249,7 @@ pub fn tools() -> Vec<Json> {
         tool(
             "screens_set",
             "Set one field of a node, e.g. `fill`, `text`, `width` (number, `hug` or `fill`), `layout.gap`, `layout.wrap` (true lets children flow onto new lines), `style.color`, `a11y.label`. Dotted paths set nested fields; null removes the field (at a breakpoint, null removes the override so the field is inherited again). The same goes for `state`. With `breakpoint` or `state`, `childOrder` on a frame sets the order of its children from there up or in that state, as a list of their ids. Text that is a string, such as `{strings.title}`, is not replaced with plain text: change its words with screens_set_strings.",
-            json!({ "screen": screen, "node": node, "field": { "type": "string" }, "value": { "description": "Any JSON value, or null to remove" }, "state": state_edit, "breakpoint": bp_edit, "force": force }),
+            json!({ "screen": screen, "node": node, "field": { "type": "string" }, "value": value, "state": state_edit, "breakpoint": bp_edit, "force": force }),
             &["screen", "node", "field", "value"],
             false,
         ),
@@ -258,7 +276,7 @@ pub fn tools() -> Vec<Json> {
         ),
         tool(
             "screens_add_node",
-            "Insert a node (with any children) into a frame, or at the top level of the screen. See spec/format-v0.md for node fields. Use design tokens such as `{color.text.primary}` and `{space.md}`, not raw values; prefer auto layout (`layout`) to absolute positions; and reuse components (`instance`) from screens_project. When a component there has `slots`, put layers in an instance of it by giving the instance as `parent` with `slot`, or in the instance's own `children`, each with its `slot`. Draw vectors as `path` nodes, with SVG path data in `d`, bounds at `x`, `y`, and a `fill` or `stroke`; bring in SVG files with screens_import_svg. Give icons that point along the line, such as a back arrow, `mirror: true`, so they turn around in right-to-left languages.",
+            "Insert a node (with any children) into a frame, or at the top level of the screen. See spec/format-v0.md for node fields. Use design tokens such as `{color.text.primary}` and `{space.md}`, not raw values; prefer auto layout (`layout`) to absolute positions; give `a11y.role` one of `button`, `link`, `heading`, `image`, `text`, `textfield`, `checkbox`, `switch`, `radio`, `slider`, `tab`, `list`, `listitem`, `navigation`, `header`, `main`, `footer`, `group` or `none`; and reuse components (`instance`) from screens_project. When a component there has `slots`, put layers in an instance of it by giving the instance as `parent` with `slot`, or in the instance's own `children`, each with its `slot`. Draw vectors as `path` nodes, with SVG path data in `d`, bounds at `x`, `y`, and a `fill` or `stroke`; bring in SVG files with screens_import_svg. Give icons that point along the line, such as a back arrow, `mirror: true`, so they turn around in right-to-left languages.",
             json!({
                 "screen": screen,
                 "node": { "type": "object", "description": "Node JSON, e.g. {\"id\":\"cta\",\"type\":\"instance\",\"component\":\"button\",\"width\":\"fill\",\"props\":{\"label\":\"Continue\"}}. An instance can show states of its component: `\"states\":[\"disabled\"]`" },
@@ -375,6 +393,19 @@ pub fn tools() -> Vec<Json> {
                 "force": force
             }),
             &["screen", "node", "id", "name"],
+            false,
+        ),
+        tool(
+            "screens_set_component_field",
+            "Set one field of a layer inside a component, everywhere the component is used, as screens_set does on a screen. Let instances differ by using a prop, such as `a11y.label` as `{props.label}` so a field is read out by its own label. To change one instance, set its `props` with screens_set instead; for a look such as hover, use screens_set_component_state.",
+            json!({
+                "component": { "type": "string" },
+                "node": { "type": "string", "description": "Layer id from screens_get_component" },
+                "field": { "type": "string" },
+                "value": value,
+                "force": force
+            }),
+            &["component", "node", "field", "value"],
             false,
         ),
         tool(
@@ -635,7 +666,7 @@ pub fn tools() -> Vec<Json> {
                 "name": { "type": "string", "description": "The state, such as `empty`. Not `default`, which is the normal design" },
                 "when": { "type": ["string", "null"], "description": "What causes it, in a sentence, such as `The search worked, and no room is free.`" },
                 "announce": { "type": ["string", "null"], "description": "What a screen reader announces when it appears, without moving focus. Use a string such as `{strings.no_rooms}` in a project with `locales`" },
-                "focus": { "type": ["string", "null"], "description": "Id of the layer that gets focus when it appears, which can be inside an instance (`retry/label`). Leave it out when focus stays where it is" },
+                "focus": { "type": ["string", "null"], "description": "Id of the layer that gets focus when it appears, which can be inside an instance (`retry/label`). It must be there already, so add the state's layers first and set this after. Leave it out when focus stays where it is" },
                 "shown": { "type": ["string", "null"], "description": "Id of the screen shown instead, when it looks completely different. Not together with a design of its own" },
                 "notNeeded": { "type": ["string", "null"], "description": "Why this screen never has the state. Not together with anything else" },
                 "force": force
@@ -960,6 +991,7 @@ impl Server {
             "screens_remove_breakpoint" => "remove_breakpoint",
             "screens_set_state" => "set_state",
             "screens_remove_state" => "remove_state",
+            "screens_set_component_field" => "set_component_field",
             "screens_set_component_state" => "set_component_state",
             "screens_remove_component_state" => "remove_component_state",
             "screens_set_behavior" => "set_behavior",
@@ -973,6 +1005,9 @@ impl Server {
         let Some(obj) = args.as_object_mut() else {
             return error_result("arguments must be an object".into());
         };
+        if matches!(cmd, "set" | "set_component_field") && obj.get("force") != Some(&json!(true)) {
+            unquote(obj);
+        }
         obj.insert("cmd".into(), json!(cmd));
         obj.insert("keepStrings".into(), json!(true));
         obj.insert("repository".into(), json!(true));
