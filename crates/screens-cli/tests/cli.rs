@@ -154,6 +154,54 @@ fn imports_css_tokens() {
 }
 
 #[test]
+fn importing_again_shows_what_changes() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("demo.screens");
+    let p = project.to_str().unwrap();
+    assert!(screens().args(["init", p]).status().unwrap().success());
+    let css = dir.path().join("brand.css");
+    std::fs::write(&css, ":root { --brand-ink: #101010; --brand-old: #202020 }").unwrap();
+    let css = css.to_str().unwrap();
+    let run = |args: &[&str]| {
+        let out = screens().args(["-C", p]).args(args).output().unwrap();
+        let text = [out.stdout, out.stderr].map(|t| String::from_utf8(t).unwrap());
+        (out.status.success(), text.concat())
+    };
+    assert!(run(&["tokens", "import", css]).0);
+    let file = project.join("tokens/brand.tokens.json");
+    let imported = std::fs::read_to_string(&file).unwrap();
+    assert!(imported.contains("screens.source") && !imported.contains(css));
+    assert!(run(&["fmt"]).0);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), imported);
+
+    std::fs::write(css, ":root { --brand-ink: #303030; --brand-new: #404040 }").unwrap();
+    let (ok, text) = run(&["tokens", "import", css, "--check"]);
+    assert!(ok, "{text}");
+    for line in [
+        "1 added, 1 changed, 1 removed",
+        "added    brand.new  #404040",
+        "changed  brand.ink  #101010 → #303030",
+        "removed  brand.old  #202020",
+        "Nothing was written.",
+    ] {
+        assert!(text.contains(line), "{line} in {text}");
+    }
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), imported);
+
+    let mine = imported.replacen(
+        "\"brand\": {",
+        "\"brand\": { \"mine\": { \"$type\": \"number\", \"$value\": 1 },",
+        1,
+    );
+    std::fs::write(&file, &mine).unwrap();
+    let (ok, text) = run(&["tokens", "import", css]);
+    assert!(!ok && text.contains("--overwrite"), "{text}");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), mine);
+    assert!(run(&["tokens", "import", css, "--overwrite"]).0);
+    assert!(!std::fs::read_to_string(&file).unwrap().contains("mine"));
+}
+
+#[test]
 fn lists_tokens_for_a_field() {
     let dir = tempfile::tempdir().unwrap();
     let project = dir.path().join("demo.screens");

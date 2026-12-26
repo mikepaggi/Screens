@@ -340,6 +340,10 @@ struct TokenView: View {
         List(selection: $picked) {
             Section {
                 value(reply.token, title: "Value").tag(Item.current)
+                if let how = reply.token.info.inferred {
+                    Text("This value was inferred, not read from the design system: \(how). Check it, as contrast checks can only be as right as the colors.")
+                        .font(.ui()).fixedSize(horizontal: false, vertical: true).selectionDisabled()
+                }
                 if let about = reply.token.description { Text(about).font(.ui()).selectionDisabled() }
                 if isOverridden {
                     Text("The project’s own value, used in place of the shared design system’s.").font(.ui()).selectionDisabled()

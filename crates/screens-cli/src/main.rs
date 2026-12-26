@@ -7,6 +7,7 @@ use screens_core::a11y::{accessibility_tree, check_screen_in};
 use screens_core::breakpoints::system_breakpoints;
 use screens_core::diagnostic::{Diagnostic, has_errors};
 use screens_core::display::display_list;
+use screens_core::import::{self, Replace};
 use screens_core::model::{Modes, Severity};
 use screens_core::part::Part;
 use screens_core::project::{Loaded, MANIFEST_FILE, to_canonical_json};
@@ -15,7 +16,7 @@ use screens_core::sections::SectionInfo;
 use screens_core::strings::canonical;
 use screens_core::usages::component_usages;
 use screens_core::validate::{check_scaled_text, validate_project_with, validate_screen_with};
-use screens_core::{ColorSpace, Project, SchemaKind, import, json_schema};
+use screens_core::{ColorSpace, Project, SchemaKind, json_schema};
 use screens_render::export::{ExportOptions, export, scale_label};
 use screens_render::{RenderOptions, Renderer, SkiaRasterRenderer};
 use std::io::IsTerminal;
@@ -656,6 +657,13 @@ enum TokensCommand {
         /// keeps its own name.
         #[arg(long)]
         name: Option<String>,
+        /// Only show what would change. Writes nothing.
+        #[arg(long)]
+        check: bool,
+        /// Replace the file even if that loses changes made since it was
+        /// imported, or tokens it doesn't say were imported.
+        #[arg(long, conflicts_with = "check")]
+        overwrite: bool,
     },
     /// List every token with its type and resolved value.
     List {
@@ -1864,7 +1872,13 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         Command::Tokens {
-            command: TokensCommand::Import { files, name },
+            command:
+                TokensCommand::Import {
+                    files,
+                    name,
+                    check,
+                    overwrite,
+                },
         } => {
             if !cli.project.join(MANIFEST_FILE).is_file() {
                 bail!(
@@ -1872,15 +1886,27 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                     cli.project.display()
                 );
             }
-            let r = import::import_tokens(files, name.as_deref(), &cli.project)?;
+            let replace = match (check, overwrite) {
+                (true, _) => Replace::Check,
+                (_, true) => Replace::Always,
+                _ => Replace::Safely,
+            };
+            let r = import::import_tokens(files, name.as_deref(), &cli.project, replace);
+            let r = match r {
+                Err(e @ import::ImportError::LosesEdits(_)) => {
+                    bail!("{e}. See them with --check, or go ahead with --overwrite")
+                }
+                r => r?,
+            };
             if cli.json {
                 print_json(
-                    &serde_json::json!({ "written": r.written, "tokens": r.tokens, "skipped": r.skipped, "listedIn": r.listed_in, "dark": r.dark.as_ref().map(|d| serde_json::json!({
+                    &serde_json::json!({ "written": r.written, "tokens": r.tokens, "skipped": r.skipped, "listedIn": r.listed_in, "changes": r.changes, "dark": r.dark.as_ref().map(|d| serde_json::json!({
                         "written": d.written, "tokens": d.tokens, "collection": d.collection, "mode": d.mode, "from": d.from
                     })) }),
                 );
             } else {
-                println!("Imported {} tokens into {}", r.tokens, r.written.display());
+                let done = if *check { "Would import" } else { "Imported" };
+                println!("{done} {} tokens into {}", r.tokens, r.written.display());
                 if let Some(d) = &r.dark {
                     println!(
                         "  {} dark values into {}, as `{}` in `{}`, from {}",
@@ -1891,11 +1917,17 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                         d.from.join("; ")
                     );
                 }
+                if let Some(changes) = &r.changes {
+                    print_changes(changes, *check);
+                }
                 for s in &r.skipped {
                     println!("  skipped {s}");
                 }
                 if let Some(resolver) = &r.listed_in {
                     println!("  added to {}", resolver.display());
+                }
+                if *check {
+                    println!("Nothing was written.");
                 }
             }
             Ok(ExitCode::SUCCESS)
@@ -1924,6 +1956,9 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 let mut row = serde_json::json!({ "path": path, "description": token.description });
                 if let Some(scopes) = &token.scopes {
                     row["scopes"] = serde_json::json!(scopes);
+                }
+                if let Some(how) = tokens.inferred(path) {
+                    row["inferred"] = how.into();
                 }
                 let kind = tokens
                     .kind_of(path)
@@ -1988,8 +2023,12 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                         }
                         None => String::new(),
                     };
+                    let inferred = match r["inferred"].as_str() {
+                        Some(how) => format!("  (inferred: {how})"),
+                        None => String::new(),
+                    };
                     println!(
-                        "{:<36} {:<12} {}{varies}",
+                        "{:<36} {:<12} {}{varies}{inferred}",
                         r["path"].as_str().unwrap(),
                         r["type"].as_str().unwrap(),
                         shown.as_ref().unwrap_or(&r["value"]).as_str().unwrap()
@@ -2050,5 +2089,45 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 ExitCode::SUCCESS
             })
         }
+    }
+}
+
+/// What an import did to the tokens in the files it replaced, `all` of them or
+/// the first few.
+fn print_changes(changes: &import::Changes, all: bool) {
+    println!("  {}", changes.summary());
+    let most = if all { usize::MAX } else { 10 };
+    let kinds = [
+        ("added", &changes.added),
+        ("changed", &changes.changed),
+        ("removed", &changes.removed),
+    ];
+    for (kind, list) in kinds {
+        for c in list.iter().take(most) {
+            let mode = c.mode.as_ref().map(|m| format!(" in {m}"));
+            let value = match (&c.from, &c.to) {
+                (Some(from), Some(to)) if from == to => format!("{to}, {}", c.also.join(" and ")),
+                (Some(from), Some(to)) => format!("{from} → {to}"),
+                (from, to) => from.as_ref().or(to.as_ref()).cloned().unwrap_or_default(),
+            };
+            let used = match c.used_by.is_empty() {
+                true => String::new(),
+                false => format!("  (used by {})", c.used_by.join(", ")),
+            };
+            println!(
+                "    {kind:<8} {}{}  {value}{used}",
+                c.path,
+                mode.unwrap_or_default()
+            );
+        }
+        if list.len() > most {
+            println!("    and {} more {kind}", list.len() - most);
+        }
+    }
+    for file in &changes.edited {
+        println!("  {file} was changed since it was imported");
+    }
+    for file in &changes.unknown {
+        println!("  {file} doesn't say it was imported, so its tokens may be someone's own");
     }
 }

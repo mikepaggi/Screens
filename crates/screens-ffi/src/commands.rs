@@ -15,7 +15,7 @@ use screens_core::git::local::{self, History};
 use screens_core::git::{
     Change as FileDiff, GitError, MergeMethod, NewPull, Pulls, Repo, Resolution, Verdict,
 };
-use screens_core::import;
+use screens_core::import::{self, Replace};
 use screens_core::library::{self, library_files, library_folder};
 use screens_core::model::{Area, Modes, Node, Screen, Severity};
 use screens_core::part;
@@ -2012,7 +2012,9 @@ impl Session {
             }
             // Imports a token `file`, the JSON `files` of one design system, or
             // a DTCG `document`, as one undo step. The last two need a `name`.
-            // It replaces the file of an earlier import.
+            // It replaces the file of an earlier import, but not one with other
+            // changes unless it is to `overwrite`. With `check` it writes
+            // nothing, and only replies with what would change.
             "import_tokens" => {
                 let given = |key: &str| req.get(key).filter(|v| !v.is_null());
                 // A full path stays as it is.
@@ -2033,7 +2035,11 @@ impl Session {
                         if !document.is_object() {
                             return Err("`document` must be a DTCG object".into());
                         }
-                        Ok(vec![(format!("{name}.tokens.json"), document.to_string())])
+                        Ok(vec![import::Source {
+                            name: format!("{name}.tokens.json"),
+                            text: document.to_string(),
+                            path: None,
+                        }])
                     }
                     _ => return Err("pass one of `file`, `files` and `document`".into()),
                 };
@@ -2043,10 +2049,32 @@ impl Session {
                 let written = import::imported_file(&name, &root);
                 let replaced = written.exists();
                 let paths = import::imported_files(&self.project, &name);
+                let flag = |key: &str| req.get(key) == Some(&json!(true));
+                let lost = |e: import::ImportError| match e {
+                    import::ImportError::LosesEdits(_) => format!(
+                        "{e}. See them with `check`, and replace them with `overwrite` if the user agrees"
+                    ),
+                    e => e.to_string(),
+                };
+                if flag("check") {
+                    let report = import::import_sources(&name, &sources, &root, Replace::Check);
+                    let report = report.map_err(lost)?;
+                    return Ok(json!({
+                        "file": rel(&root, &written),
+                        "tokens": report.tokens,
+                        "skipped": report.skipped,
+                        "replaced": replaced,
+                        "changes": report.changes,
+                    }));
+                }
+                let replace = match flag("overwrite") {
+                    true => Replace::Always,
+                    false => Replace::Safely,
+                };
                 let mut report = None;
                 let added = self.guarded_paths(Reach::Project, paths, force, |p| {
-                    let done = import::import_sources(&name, &sources, &root);
-                    report = Some(done.map_err(|e| e.to_string())?);
+                    let done = import::import_sources(&name, &sources, &root, replace);
+                    report = Some(done.map_err(lost)?);
                     *p = Project::open(&root).map_err(|e| e.to_string())?;
                     Ok(())
                 })?;
@@ -2078,6 +2106,7 @@ impl Session {
                     "tokens": report.tokens,
                     "skipped": report.skipped,
                     "replaced": replaced,
+                    "changes": report.changes,
                     "dark": dark,
                     "listedIn": report.listed_in.map(|f| rel(&root, &f)),
                     // `screens.json` can name the only token files to read.
@@ -3377,6 +3406,9 @@ fn token_row(project: &Project, t: &TokenSet, path: &str) -> Json {
     }
     if let Some(scopes) = t.get(path).and_then(|t| t.scopes.as_ref()) {
         row["scopes"] = json!(scopes);
+    }
+    if let Some(how) = t.inferred(path) {
+        row["inferred"] = json!(how);
     }
     if t.get(path).is_some_and(|t| project.is_in_library(&t.file)) {
         row["library"] = json!(true);

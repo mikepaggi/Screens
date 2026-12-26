@@ -286,6 +286,45 @@ none), and in a Tailwind `@theme` the namespaces `--spacing-*` (`gap`,
 `padding`, `size`), `--radius-*`, `--container-*` (`size`), `--text-*`
 (`fontSize`, and `lineHeight` for `--text-*--line-height`), `--leading-*` (`lineHeight`) and `--breakpoint-*` (`[]`).
 
+### Where tokens are from
+
+An imported file says what it was imported from, and a token can say that its
+value was worked out. Both are a Screens `$extensions` key:
+
+```json
+{
+  "$extensions": {
+    "io.github.mikepaggi.screens.source": {
+      "files": ["../node_modules/@acme/tokens/dist/tokens.css"],
+      "package": "@acme/tokens",
+      "version": "3.2.0",
+      "fingerprint": "7bd1997105cc8fe0"
+    }
+  },
+  "color": {
+    "$type": "color",
+    "ink": {
+      "$value": "#1a1a1a",
+      "$extensions": {
+        "io.github.mikepaggi.screens.source": { "inferred": "measured in a screenshot" }
+      }
+    }
+  }
+}
+```
+
+- On the **top group**, importing writes it once for the file. Every part is
+  optional, and a file without it is valid.
+  - `files` are paths from the project for files in the same git repository, and
+    only names for others, so that no one's folders end up in the project.
+  - `package` and `version` are those of the published package the file is in.
+  - `fingerprint` is of the tokens as they were imported, in any order and layout.
+    It tells whether the file was changed since. Don't write it by hand.
+- On a **token**, `inferred` says how its value was worked out, when it was not
+  read from the design system. It must be text. A `$description` that starts with
+  "Inferred from" counts too. A token that refers to an inferred one is listed as
+  inferred. Contrast checks can only be as right as the colors.
+
 ## Collections and modes
 
 A **collection** is one thing a design system varies, such as color mode,

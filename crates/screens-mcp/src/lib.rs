@@ -171,7 +171,7 @@ pub fn tools() -> Vec<Json> {
         ),
         tool(
             "screens_tokens",
-            "Every design token with its type and resolved value. Use token references like `{color.text.primary}` in documents. Values are those of each collection's default mode unless `modes` says otherwise; a token that modes change lists them in its own `modes`. Pass `field` (such as `radius`, `fill`, `layout.gap`) to get only the tokens meant for that field, most specific first: pick from those. Each token's `fields` lists where it is meant to go; using it elsewhere is the warning `token-scope`. Colors are given as hex; `inSrgb: false` marks one that hex can only come close to. Pass `details` for the exact color in other notations.",
+            "Every design token with its type and resolved value. Use token references like `{color.text.primary}` in documents. Values are those of each collection's default mode unless `modes` says otherwise; a token that modes change lists them in its own `modes`. Pass `field` (such as `radius`, `fill`, `layout.gap`) to get only the tokens meant for that field, most specific first: pick from those. Each token's `fields` lists where it is meant to go; using it elsewhere is the warning `token-scope`. Colors are given as hex; `inSrgb: false` marks one that hex can only come close to. `inferred` says how a value was worked out that was not read from the design system: tell the user when you rely on one. Pass `details` for the exact color in other notations.",
             json!({ "modes": modes, "field": { "type": "string", "description": "A field such as `fill`, `stroke`, `style.color`, `radius`, `strokeWidth`, `layout.gap`, `layout.padding`, `width`, `style.fontSize`" }, "details": { "type": "boolean", "description": "Add each color in OKLCH, Display P3 and HSL, and each token's own `scopes`. Default false: these make the reply about four times longer." } }),
             &[],
             true,
@@ -386,12 +386,14 @@ pub fn tools() -> Vec<Json> {
         ),
         tool(
             "screens_import_tokens",
-            "Import a design system's tokens into the project: a token JSON file (DTCG, or the older format of Style Dictionary and Tokens Studio), a CSS file, or a DTCG document you wrote, such as one converted from Swift, Kotlin or a JavaScript theme. Pass `file`; or `files` with `name` for a design system in several JSON files, since they refer to each other; or `document` with `name`. Leave out files for other themes, such as dark: of two values for a token, the first file's is used. It is saved as `tokens/<name>.tokens.json`, and replaces the whole file if there is one (`replaced`), with changes made in it by hand. When you convert, copy values and names exactly, keep aliases, and start `$description` with \"Inferred from\" for a value you worked out; leave out what you can't tell. Tell the user what was `skipped` and why. Dark values in CSS become a mode: `dark` says which, and which selectors they are `from`, for the user to confirm. Refused when it adds errors, such as an alias to a token that does not exist or text whose contrast becomes too low. `diagnostics` has the warnings about the file and, with `force`, the errors it added. `used` is false when `screens.json` lists other token files, so these tokens do not exist until it lists this one.",
+            "Import a design system's tokens into the project: a token JSON file (DTCG, or the older format of Style Dictionary and Tokens Studio), a CSS file, or a DTCG document you wrote, such as one converted from Swift, Kotlin or a JavaScript theme. Pass `file`; or `files` with `name` for a design system in several JSON files, since they refer to each other; or `document` with `name`. Leave out files for other themes, such as dark: of two values for a token, the first file's is used. It is saved as `tokens/<name>.tokens.json`, and replaces the whole file if there is one (`replaced`); `changes` lists the tokens that were added, changed and removed, and what still uses a removed one (`usedBy`). Call it with `check` first when the file exists. It is refused when the file was changed since it was imported, or doesn't say it was imported: show the user what would be lost, and pass `overwrite` only if they agree. When you convert, copy values and names exactly and keep aliases. For a value you worked out, add `\"$extensions\": {\"io.github.mikepaggi.screens.source\": {\"inferred\": \"measured in a screenshot\"}}` to the token, saying how; leave out what you can't tell. Give the files you converted on the document's top group, as `\"$extensions\": {\"io.github.mikepaggi.screens.source\": {\"files\": [\"Sources/Theme.swift\"]}}`, never with a full path. Tell the user what was `skipped` and why. Dark values in CSS become a mode: `dark` says which, and which selectors they are `from`, for the user to confirm. Refused when it adds errors, such as an alias to a token that does not exist or text whose contrast becomes too low. `diagnostics` has the warnings about the file and, with `force`, the errors it added. `used` is false when `screens.json` lists other token files, so these tokens do not exist until it lists this one.",
             json!({
                 "file": { "type": "string", "description": "A `.css` or `.json` file: a full path, or one relative to the project folder" },
                 "files": { "type": "array", "items": { "type": "string" }, "description": "Several `.json` files to save together" },
                 "document": { "type": "object", "description": "DTCG tokens, e.g. {\"color\": {\"ink\": {\"$type\": \"color\", \"$value\": \"#111111\"}}}" },
                 "name": { "type": "string", "description": "With `files` or `document`: the file's name without an extension, e.g. `acme`. Letters, digits, `-` and `_`" },
+                "check": { "type": "boolean", "description": "Write nothing, and only return what would change. Default false" },
+                "overwrite": { "type": "boolean", "description": "Replace the file even if that loses changes that are not from an import. Default false" },
                 "force": force
             }),
             &[],
@@ -979,23 +981,37 @@ impl Server {
             trim_tokens(&mut reply);
         }
         if cmd == "import_tokens" {
-            trim_skipped(&mut reply);
+            trim_import(&mut reply);
         }
         success(reply)
     }
 }
 
 /// A large file can have thousands of declarations that can't be imported, most
-/// for the same few reasons.
-fn trim_skipped(reply: &mut Json) {
+/// for the same few reasons, and as many tokens that change.
+fn trim_import(reply: &mut Json) {
+    trim_list(reply, "skipped");
+    if let Some(changes) = reply.get_mut("changes").filter(|c| c.is_object()) {
+        // Those in use matter most.
+        if let Some(removed) = changes["removed"].as_array_mut() {
+            removed.sort_by_key(|r| r.get("usedBy").is_none());
+        }
+        for list in ["added", "changed", "removed"] {
+            trim_list(changes, list);
+        }
+    }
+}
+
+/// Keeps the first of a list, and says how many `more` there are.
+fn trim_list(reply: &mut Json, key: &str) {
     const MOST: usize = 50;
-    let Some(skipped) = reply["skipped"].as_array_mut() else {
+    let Some(list) = reply.get_mut(key).and_then(Json::as_array_mut) else {
         return;
     };
-    let more = skipped.len().saturating_sub(MOST);
-    skipped.truncate(MOST);
+    let more = list.len().saturating_sub(MOST);
+    list.truncate(MOST);
     if more > 0 {
-        reply["skippedMore"] = json!(more);
+        reply[format!("{key}More")] = json!(more);
     }
 }
 

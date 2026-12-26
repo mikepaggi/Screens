@@ -82,6 +82,7 @@ struct TokenLabel: View {
             Text(token.name.split(separator: ".").last.map(String.init) ?? token.name)
             Spacer(minLength: 8)
             if token.isWideGamut { GamutWarning() }
+            if token.inferred != nil { Text("Inferred").font(.ui(.caption1)).foregroundStyle(.secondary) }
             if let detail {
                 Text(detail).font(.ui(.caption1)).monospacedDigit().foregroundStyle(.secondary)
                     .lineLimit(1).truncationMode(.middle)
@@ -89,7 +90,7 @@ struct TokenLabel: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(
-            [token.name, detail, token.isWideGamut ? "outside sRGB" : nil].compactMap { $0 }.joined(separator: ", "))
+            [token.name, detail, token.isWideGamut ? "outside sRGB" : nil, token.inferred == nil ? nil : "inferred"].compactMap { $0 }.joined(separator: ", "))
     }
 }
 

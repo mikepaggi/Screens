@@ -170,7 +170,7 @@ fn write(setup: &Setup, root: &Path) -> Result<Vec<String>, SetupError> {
         }
         TokenSource::Import { files } => {
             for file in files {
-                skipped.extend(import_file(file, &root.join("tokens"), &mut dark)?);
+                skipped.extend(import_file(file, setup, &root.join("tokens"), &mut dark)?);
             }
         }
         TokenSource::None => {}
@@ -233,7 +233,7 @@ fn write(setup: &Setup, root: &Path) -> Result<Vec<String>, SetupError> {
     set_breakpoints(setup, root)?;
     // Last, as the resolver file this makes lists every token file there is.
     for (stem, doc, from) in dark {
-        let added = import::add_dark(root, &stem, &doc, from)
+        let added = import::add_dark(root, &stem, &doc, from, true)
             .map_err(|e| SetupError::invalid("tokens", e.to_string()))?;
         skipped.extend(added.err().map(|reason| format!("{stem}: {reason}")));
     }
@@ -293,6 +293,7 @@ fn fit(screen: &mut Screen, setup: &Setup, drawn: &[Breakpoint]) {
 /// `dark`, with where they are from.
 fn import_file(
     file: &Path,
+    setup: &Setup,
     dir: &Path,
     dark: &mut Vec<(String, Json, Vec<String>)>,
 ) -> Result<Vec<String>, SetupError> {
@@ -302,8 +303,18 @@ fn import_file(
         .unwrap_or("imported");
     let text = read_text(file, Limits::default().file_bytes)
         .map_err(|reason| SetupError::invalid("tokens", format!("{}: {reason}", file.display())))?;
-    let found =
+    let mut found =
         import::convert(name, &text).map_err(|e| SetupError::invalid("tokens", e.to_string()))?;
+    let source = import::Source {
+        name: name.to_owned(),
+        text,
+        path: Some(file.to_owned()),
+    };
+    // From where the project will be, not from where it is made.
+    let source = [source];
+    for doc in std::iter::once(&mut found.doc).chain(&mut found.dark) {
+        import::record(doc, &source, &setup.folder);
+    }
     let stem = import::stem(name);
     let free = std::iter::once(stem.to_owned())
         .chain((2..).map(|n| format!("{stem}-{n}")))
