@@ -7,6 +7,7 @@ use screens_core::Diagnostic;
 use screens_core::a11y::{accessibility_tree, check_screen_in};
 use screens_core::agents::{Harness, agent_setup};
 use screens_core::breakpoints::{BreakpointError, screen_at, screen_in_state, system_breakpoints};
+use screens_core::component_states;
 use screens_core::design_system;
 use screens_core::diff::LayerState;
 use screens_core::display::display_list;
@@ -1863,6 +1864,9 @@ impl Session {
                     .values()
                     .map(|c| {
                         let mut row = json!({ "id": c.doc.id, "name": c.doc.name, "file": c.path, "props": c.doc.props, "slots": c.doc.slots, "code": c.doc.code });
+                        if !c.doc.states.is_empty() {
+                            row["states"] = json!(component_states::in_order(&c.doc));
+                        }
                         if p.in_library(&c.path) {
                             row["library"] = json!(true);
                         }
@@ -2889,7 +2893,12 @@ impl Session {
                     .components
                     .get(id)
                     .ok_or_else(|| format!("component `{id}` does not exist"))?;
-                Ok(json!({ "file": loaded.path, "document": loaded.doc }))
+                let mut reply = json!({ "file": loaded.path, "document": loaded.doc });
+                // The file has them by name, which doesn't say which one wins.
+                if !loaded.doc.states.is_empty() {
+                    reply["stateOrder"] = json!(component_states::in_order(&loaded.doc));
+                }
+                Ok(reply)
             }
             "component_usages" => {
                 let uses = component_usages(&self.project, s("component")?);

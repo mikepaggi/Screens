@@ -34,6 +34,69 @@
       }
     }
   },
+  "states": {
+    "disabled": {
+      "when": "The action can't be used yet. Say why nearby.",
+      "overrides": {
+        "button": {
+          "fill": "{color.surface.subtle}",
+          "stroke": null,
+          "strokeWidth": null
+        },
+        "label": {
+          "style": {
+            "color": "{color.text.disabled}"
+          }
+        }
+      }
+    },
+    "focus": {
+      "overrides": {
+        "button": {
+          "outline": {
+            "color": "{color.border.focus}",
+            "width": "{border.width.focus}",
+            "offset": "{border.width.focus}"
+          }
+        }
+      }
+    },
+    "hover": {
+      "overrides": {
+        "button": {
+          "fill": "{color.accent.pressed}"
+        }
+      },
+      "variants": {
+        "variant": {
+          "secondary": {
+            "button": {
+              "fill": "{color.surface.subtle}"
+            }
+          }
+        }
+      }
+    },
+    "pressed": {
+      "overrides": {
+        "button": {
+          "fill": "{color.accent.pressed}",
+          "opacity": 0.9
+        }
+      },
+      "variants": {
+        "variant": {
+          "secondary": {
+            "button": {
+              "fill": "{color.surface.subtle}",
+              "stroke": "{color.border.control}",
+              "opacity": null
+            }
+          }
+        }
+      }
+    }
+  },
   "code": {
     "react": {
       "name": "Button",
@@ -41,6 +104,9 @@
       "source": "packages/ui/src/Button.tsx",
       "props": {
         "label": "children"
+      },
+      "states": {
+        "disabled": "disabled"
       }
     },
     "swiftui": {

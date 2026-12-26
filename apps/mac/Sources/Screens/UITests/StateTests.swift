@@ -13,6 +13,7 @@ extension UITests {
         await editingStates()
         await stateSheet()
         await layerBehavior()
+        await instanceStates()
         await reviewingStates()
         await designedStates()
     }
@@ -125,6 +126,41 @@ extension UITests {
         await pause(300)
         await screenshot("state-not-needed")
         model.showState(nil)
+    }
+
+    /// The states of a component, such as focus, on one of its instances.
+    private func instanceStates() async {
+        group("States: of a component")
+        let saved = { (id: String) in
+            let source = self.model.sources[id]
+            return (source?["states"]?.array ?? []).compactMap(\.string)
+        }
+        guard var button = model.reply?.screen.flattened().first(where: { $0.0.component == "button" })?.0.id else {
+            return check("home has a button", false)
+        }
+        model.selection = button
+        await wait("the toggles") { window?.first("Switch", "Focus") != nil || window?.first("CheckBox", "Focus") != nil }
+        check("they are in the inspector", ["Hover", "Pressed", "Disabled", "Focus"].allSatisfy { name in
+            window?.all.contains { $0.name == name } == true
+        })
+        check("Tab reaches one", await tab(to: "Focus"))
+        // On the canvas, Tab went on to the next layer, the other button.
+        button = model.selection ?? button
+        check("of a button", model.reply?.screen.node(button)?.component, is: "button")
+        await press(.space)
+        await checkSoon("Space turns it on", saved(button), is: ["focus"])
+        await screenshots("state-component")
+        if let window { checkBasics(window, in: "component states") }
+        await press(.space)
+        await checkSoon("and off, which leaves nothing in the file", saved(button).isEmpty && model.sources[button]?["states"] == nil)
+
+        model.showState("error")
+        check("it can be disabled in a state of the screen", model.set("states", ["disabled"], on: button))
+        await checkSoon("which the canvas shows", saved(button), is: ["disabled"])
+        model.showState(nil)
+        await checkSoon("and the normal design doesn’t", saved(button), is: [])
+        model.undo()
+        model.selection = nil
     }
 
     private func layerBehavior() async {

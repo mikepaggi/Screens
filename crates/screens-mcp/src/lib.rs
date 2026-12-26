@@ -160,14 +160,14 @@ pub fn tools() -> Vec<Json> {
         ),
         tool(
             "screens_get_component",
-            "The full document of a component: props, slots, variants, code bindings and node tree.",
+            "The full document of a component: props, slots, variants, states, code bindings and node tree. `states` is how it looks when hovered, focused, disabled and so on; `stateOrder` lists them in the order they apply, later ones winning, so build them in that order. A disabled control ignores `hover`, `pressed` and `invalid`. To see the final look of several at once, set `states` on an instance, such as `[\"invalid\", \"focus\"]`, and inspect or render it.",
             json!({ "component": { "type": "string" } }),
             &["component"],
             true,
         ),
         tool(
             "screens_component_usages",
-            "Every place that uses a component: screens, other components and templates (`in`), each with the layers that place it. Call it before changing or replacing a component, to see what the change reaches. A layer without `through` is an instance of the component; with it, the layer is an instance of the component `through` names, which has this one inside. `at` lists the only layouts that use it, and `hiddenAt` those that use it but do not show it: breakpoints, or in a component prop values such as `size=small`, with null for the base design or the default props. `uses` is empty when nothing uses it.",
+            "Every place that uses a component: screens, other components and templates (`in`), each with the layers that place it. Call it before changing or replacing a component, to see what the change reaches. A layer without `through` is an instance of the component; with it, the layer is an instance of the component `through` names, which has this one inside. `at` lists the only layouts that use it, and `hiddenAt` those that use it but do not show it: breakpoints, or in a component prop values such as `size=small` and states such as `state:focus`, with null for the base design or the default props. `uses` is empty when nothing uses it.",
             json!({ "component": { "type": "string", "description": "Component id, from screens_project" } }),
             &["component"],
             true,
@@ -261,7 +261,7 @@ pub fn tools() -> Vec<Json> {
             "Insert a node (with any children) into a frame, or at the top level of the screen. See spec/format-v0.md for node fields. Use design tokens such as `{color.text.primary}` and `{space.md}`, not raw values; prefer auto layout (`layout`) to absolute positions; and reuse components (`instance`) from screens_project. When a component there has `slots`, put layers in an instance of it by giving the instance as `parent` with `slot`, or in the instance's own `children`, each with its `slot`. Draw vectors as `path` nodes, with SVG path data in `d`, bounds at `x`, `y`, and a `fill` or `stroke`; bring in SVG files with screens_import_svg. Give icons that point along the line, such as a back arrow, `mirror: true`, so they turn around in right-to-left languages.",
             json!({
                 "screen": screen,
-                "node": { "type": "object", "description": "Node JSON, e.g. {\"id\":\"cta\",\"type\":\"instance\",\"component\":\"button\",\"width\":\"fill\",\"props\":{\"label\":\"Continue\"}}" },
+                "node": { "type": "object", "description": "Node JSON, e.g. {\"id\":\"cta\",\"type\":\"instance\",\"component\":\"button\",\"width\":\"fill\",\"props\":{\"label\":\"Continue\"}}. An instance can show states of its component: `\"states\":[\"disabled\"]`" },
                 "parent": { "type": "string", "description": "Id of the frame to insert into, or of an instance whose component has slots; omit for the screen's top level" },
                 "slot": slot,
                 "index": { "type": "integer", "minimum": 0, "description": "Position among siblings; omit to append" },

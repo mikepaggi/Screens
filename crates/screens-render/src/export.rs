@@ -521,6 +521,8 @@ pub fn a11y_notes(
                 Some(level) => format!("{role} (level {level})"),
                 None => role,
             };
+            let states: String = e.states.iter().map(|s| format!(", {s}")).collect();
+            let role = format!("{role}{states}");
             let name = if e.name.is_empty() {
                 "(no name)".to_owned()
             } else {

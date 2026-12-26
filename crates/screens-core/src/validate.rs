@@ -4,6 +4,7 @@
 
 use crate::a11y;
 use crate::breakpoints;
+use crate::component_states;
 use crate::diagnostic::Diagnostic;
 use crate::edit::{self, EditError};
 use crate::model::*;
@@ -25,7 +26,9 @@ pub fn validate_project(project: &Project) -> Vec<Diagnostic> {
 }
 
 pub fn validate_project_with(project: &Project, measurer: &dyn TextMeasurer) -> Vec<Diagnostic> {
-    check_project(project, |id| validate_screen_with(project, id, measurer))
+    check_project(project, measurer, |id| {
+        validate_screen_with(project, id, measurer)
+    })
 }
 
 /// [`validate_project_with`] without the languages the project is translated
@@ -34,13 +37,14 @@ pub fn validate_project_in_source(
     project: &Project,
     measurer: &dyn TextMeasurer,
 ) -> Vec<Diagnostic> {
-    check_project(project, |id| {
+    check_project(project, measurer, |id| {
         validate_screen_in_source(project, id, measurer)
     })
 }
 
 fn check_project(
     project: &Project,
+    measurer: &dyn TextMeasurer,
     check_screen: impl Fn(&str) -> Vec<Diagnostic>,
 ) -> Vec<Diagnostic> {
     let mut diags = project.load_diagnostics.clone();
@@ -56,6 +60,7 @@ fn check_project(
     for id in project.components.keys() {
         diags.extend(validate_component(project, id));
     }
+    diags.extend(component_states::check_looks(project, measurer));
     for id in project.screens.keys() {
         diags.extend(check_screen(id));
     }
@@ -940,7 +945,7 @@ fn name_own_modes(project: &Project, screen: &ResolvedScreen, d: &mut Diagnostic
 }
 
 /// The same problem, whatever breakpoint or mode it was found in.
-fn same_problem(a: &Diagnostic, b: &Diagnostic) -> bool {
+pub(crate) fn same_problem(a: &Diagnostic, b: &Diagnostic) -> bool {
     // It is about the whole screen; the layer is only the first one past it.
     if a.code == SCREEN_OVERFLOW {
         return b.code == a.code && a.file == b.file;
@@ -975,45 +980,23 @@ pub fn validate_component(project: &Project, id: &str) -> Vec<Diagnostic> {
             );
         }
     }
+    let mut found = component_states::check_variants(comp, &comp.variants);
     for (prop, by_value) in &comp.variants {
-        match comp.props.get(prop) {
-            Some(def) if def.kind == PropType::Enum => {
-                for value in by_value.keys() {
-                    if !def.options.contains(value) {
-                        diags.push(
-                            Diagnostic::error(
-                                "variant",
-                                format!(
-                                    "variant `{prop}={value}` is not one of the prop's options"
-                                ),
-                            )
-                            .in_file(file),
-                        );
-                    }
-                    for node_id in by_value[value].keys() {
-                        if !ids.contains(node_id.as_str()) {
-                            diags.push(
-                                Diagnostic::error(
-                                    "variant",
-                                    format!(
-                                        "variant `{prop}={value}` patches unknown node `{node_id}`"
-                                    ),
-                                )
-                                .in_file(file),
-                            );
-                        }
-                    }
-                }
-            }
-            _ => diags.push(
-                Diagnostic::error(
+        for (value, overrides) in by_value {
+            for node_id in overrides.keys().filter(|id| !ids.contains(id.as_str())) {
+                found.push(Diagnostic::error(
                     "variant",
-                    format!("variants must be keyed by an enum prop; `{prop}` is not one"),
-                )
-                .in_file(file),
-            ),
+                    format!("variant `{prop}={value}` patches unknown node `{node_id}`"),
+                ));
+            }
         }
     }
+    found.extend(component_states::check(project, comp, &ids));
+    // A library's are for the library to fix.
+    if !project.in_library(file) {
+        found.extend(component_states::check_visible(comp));
+    }
+    diags.extend(found.into_iter().map(|d| d.in_file(file)));
     for (framework, binding) in &comp.code {
         if binding.name.trim().is_empty() {
             diags.push(
@@ -1230,6 +1213,12 @@ fn check_node<'a>(
     }
     if node.props.is_some() && node.kind != NodeType::Instance {
         diags.push(err("bad-field", "`props` only applies to instances".into()));
+    }
+    if !node.states.is_empty() && node.kind != NodeType::Instance {
+        diags.push(err(
+            "bad-field",
+            "`states` only applies to instances".into(),
+        ));
     }
     if !node.modes.is_empty() && !matches!(node.kind, NodeType::Frame | NodeType::Instance) {
         diags.push(err(

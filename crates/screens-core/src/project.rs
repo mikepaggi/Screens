@@ -111,6 +111,25 @@ impl Project {
         Project::read(root, manifest)
     }
 
+    /// The same design system with one screen and nothing else on it.
+    pub(crate) fn with_only_screen(&self, screen: Loaded<Screen>) -> Project {
+        Project {
+            root: self.root.clone(),
+            manifest: self.manifest.clone(),
+            tokens: self.tokens.clone(),
+            modes: self.modes.clone(),
+            library: self.library.clone(),
+            library_missing: self.library_missing,
+            components: self.components.clone(),
+            screens: BTreeMap::from([(screen.doc.id.clone(), screen)]),
+            sections: BTreeMap::new(),
+            templates: BTreeMap::new(),
+            strings: self.strings.clone(),
+            load_diagnostics: Vec::new(),
+            detached: true,
+        }
+    }
+
     /// The project in `root` as it is with another `screens.json`.
     pub(crate) fn read(root: PathBuf, manifest: Manifest) -> Result<Project, ProjectError> {
         let mut diags = Vec::new();

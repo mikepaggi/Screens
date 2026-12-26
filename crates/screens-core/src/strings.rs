@@ -585,7 +585,11 @@ pub fn uses(project: &Project) -> BTreeMap<String, usize> {
         serde_json::to_value(doc)
     });
     let components = project.components.values();
-    let components = components.map(|c| serde_json::to_value(&c.doc));
+    let components = components.map(|c| {
+        let mut doc = c.doc.clone();
+        doc.states.values_mut().for_each(|s| s.when = None);
+        serde_json::to_value(doc)
+    });
     let mut out = BTreeMap::new();
     for doc in screens.chain(components) {
         count(&doc.expect("documents always serialize"), &mut out);

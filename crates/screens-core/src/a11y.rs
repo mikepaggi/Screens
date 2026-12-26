@@ -6,15 +6,19 @@
 
 use crate::breakpoints::{By, screen_in_state};
 use crate::color::{Color, contrast_ratio};
+use crate::component_states;
 use crate::diagnostic::Diagnostic;
 use crate::model::{ContrastLevel, Node, NodeType, Role, Rules, Screen};
 use crate::project::Project;
-use crate::resolve::{ResolvedNode, ResolvedScreen};
+use crate::resolve::{ResolvedNode, ResolvedOutline, ResolvedScreen};
 use serde::Serialize;
 use std::collections::{BTreeSet, HashMap};
 
 /// WCAG's absolute minimum target size (SC 2.5.8, level AA), in points.
 pub const WCAG_MIN_TARGET: f64 = 24.0;
+
+/// What a focus outline needs against what is next to it (WCAG 1.4.11).
+const FOCUS_CONTRAST: f64 = 3.0;
 
 /// One element as assistive technology announces it, in reading order.
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -27,6 +31,13 @@ pub struct A11yEntry {
     pub level: Option<u8>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hint: Option<String>,
+    /// The states of a control that a screen reader reads out, such as
+    /// `disabled`, `selected` or `invalid`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub states: Vec<String>,
+    /// What is announced as it gets into those states.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub announce: Option<String>,
     /// The language of `name`, on a screen shown in a chosen language.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lang: Option<String>,
@@ -84,9 +95,18 @@ fn name_parts(n: &ResolvedNode) -> Vec<(String, Option<&str>)> {
 /// and images are leaves: their children are folded into their name.
 pub fn accessibility_tree(screen: &ResolvedScreen) -> Vec<A11yEntry> {
     let mut items: Vec<(i32, usize, A11yEntry)> = Vec::new();
-    fn go(n: &ResolvedNode, locale: Option<&str>, items: &mut Vec<(i32, usize, A11yEntry)>) {
+    // `shown` is the instance around the layer, whose states its controls have.
+    fn go<'a>(
+        n: &'a ResolvedNode,
+        mut shown: Option<&'a ResolvedNode>,
+        locale: Option<&str>,
+        items: &mut Vec<(i32, usize, A11yEntry)>,
+    ) {
         if is_hidden(n) {
             return;
+        }
+        if n.component.is_some() {
+            shown = Some(n);
         }
         let role = n.a11y.role.or(match n.kind {
             NodeType::Text => Some(Role::Text),
@@ -95,12 +115,20 @@ pub fn accessibility_tree(screen: &ResolvedScreen) -> Vec<A11yEntry> {
         });
         if let Some(role) = role {
             if role != Role::Group || n.a11y.label.is_some() {
+                let has = shown.filter(|i| role.is_interactive() || i.id == n.id);
+                let states = has.into_iter().flat_map(|i| &i.states);
                 let entry = A11yEntry {
                     node: n.id.clone(),
                     role,
                     name: accessible_name(n),
                     level: n.a11y.level,
                     hint: n.a11y.hint.clone(),
+                    // The pointer and focus are where people put them.
+                    states: states
+                        .filter(|s| !component_states::BY_PLATFORM.contains(&s.as_str()))
+                        .cloned()
+                        .collect(),
+                    announce: has.and_then(|i| i.announce.clone()),
                     lang: locale.and_then(|l| name_lang(n, l)),
                 };
                 let idx = items.len();
@@ -110,13 +138,13 @@ pub fn accessibility_tree(screen: &ResolvedScreen) -> Vec<A11yEntry> {
                 return;
             }
         }
-        n.children.iter().for_each(|c| go(c, locale, items));
+        n.children.iter().for_each(|c| go(c, shown, locale, items));
     }
     let locale = screen.locale.as_deref();
     screen
         .children
         .iter()
-        .for_each(|n| go(n, locale, &mut items));
+        .for_each(|n| go(n, None, locale, &mut items));
     // Explicit `order` wins; everything else keeps layer order.
     items.sort_by_key(|(order, idx, _)| (*order, *idx));
     items.into_iter().map(|(_, _, e)| e).collect()
@@ -240,6 +268,9 @@ pub fn check_screen(screen: &ResolvedScreen, rules: &Rules) -> Vec<Diagnostic> {
     // Shapes painted so far, for working out what is behind each text node.
     let mut painted: Vec<&ResolvedNode> = Vec::new();
     let mut hidden_depth: Option<usize> = None;
+    // How deep the instance is that is disabled, or shows its focus.
+    let mut disabled: Option<usize> = None;
+    let mut focused: Option<usize> = None;
 
     for (n, depth) in screen.walk() {
         if let Some(d) = hidden_depth {
@@ -254,6 +285,34 @@ pub fn check_screen(screen: &ResolvedScreen, rules: &Rules) -> Vec<Diagnostic> {
                 painted.push(n);
             }
             continue;
+        }
+
+        for (within, state) in [
+            (&mut disabled, component_states::DISABLED),
+            (&mut focused, component_states::FOCUS),
+        ] {
+            if within.is_some_and(|d| depth <= d) {
+                *within = None;
+            }
+            if within.is_none() && n.states.iter().any(|s| s == state) {
+                *within = Some(depth);
+            }
+        }
+        if focused.is_some()
+            && let Some(outline) = &n.outline
+            && let Some((ratio, bg)) = outline_contrast(screen, &painted, n, outline)
+            && ratio + 1e-9 < FOCUS_CONTRAST
+        {
+            push(
+                Diagnostic::warning(
+                    "a11y-focus-contrast",
+                    format!(
+                        "focus outline contrast is {ratio:.2}:1 ({} on {bg}); WCAG needs {FOCUS_CONTRAST}:1",
+                        outline.color
+                    ),
+                ),
+                &n.id,
+            );
         }
 
         if let Some(t) = &n.text {
@@ -273,7 +332,9 @@ pub fn check_screen(screen: &ResolvedScreen, rules: &Rules) -> Vec<Diagnostic> {
                     &n.id,
                 );
             }
-            match background_at(screen, &painted, n) {
+            match background_at(screen, &painted, n.rect.center()) {
+                // WCAG exempts controls that can't be used.
+                _ if disabled.is_some() => {}
                 Background::Solid(bg) => {
                     let large = size >= 24.0 || (size >= 18.66 && t.font_weight >= 700.0);
                     let need = match (rules.contrast_level, large) {
@@ -417,13 +478,39 @@ enum Background {
     Image(String),
 }
 
-/// Composites every shape painted under the text's center, bottom to top.
+/// The lowest contrast a focus outline has with what is around it, and that
+/// color, looking just outside the middle of each side. `None` when it can't
+/// be told, such as over an image.
+fn outline_contrast(
+    screen: &ResolvedScreen,
+    painted: &[&ResolvedNode],
+    n: &ResolvedNode,
+    outline: &ResolvedOutline,
+) -> Option<(f64, Color)> {
+    let out = outline.offset + outline.width + 0.5;
+    let (r, (cx, cy)) = (n.rect, n.rect.center());
+    let color = outline.color.with_alpha_mul(n.opacity);
+    [
+        (cx, r.y - out),
+        (cx, r.y + r.h + out),
+        (r.x - out, cy),
+        (r.x + r.w + out, cy),
+    ]
+    .into_iter()
+    .filter(|(x, y)| (0.0..=screen.width).contains(x) && (0.0..=screen.height).contains(y))
+    .filter_map(|at| match background_at(screen, painted, at) {
+        Background::Solid(bg) => Some((contrast_ratio(color, bg), bg)),
+        Background::Image(_) => None,
+    })
+    .min_by(|a, b| a.0.total_cmp(&b.0))
+}
+
+/// Composites every shape painted under a point, bottom to top.
 fn background_at(
     screen: &ResolvedScreen,
     painted: &[&ResolvedNode],
-    text: &ResolvedNode,
+    (cx, cy): (f64, f64),
 ) -> Background {
-    let (cx, cy) = text.rect.center();
     let mut bg = screen.background.over(Color::WHITE);
     for shape in painted {
         if !shape.paints_at(cx, cy) {

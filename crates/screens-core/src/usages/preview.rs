@@ -4,7 +4,8 @@
 //! purpose, and a template is read as a screen. Nothing is written.
 
 use super::{
-    Finder, Layout, PlaceKind, STATE, UnknownComponent, component_layouts, screen_layouts,
+    COMPONENT_STATE, Finder, Layout, PlaceKind, STATE, UnknownComponent, component_layouts,
+    screen_layouts,
 };
 use crate::model::{FORMAT_VERSION, Modes, Node, Screen};
 use crate::project::{Loaded, Project};
@@ -47,7 +48,7 @@ pub struct Preview {
     pub marks: Vec<Mark>,
 }
 
-/// The component with its default props, then once for each variant.
+/// The component with its default props, then once for each variant and state.
 pub fn preview_component(
     project: &Project,
     component: &str,
@@ -191,10 +192,12 @@ fn on_a_screen(
         .iter()
         .enumerate()
         .map(|(i, layout)| {
+            let state = layout.as_ref().and_then(|l| l.strip_prefix(COMPONENT_STATE));
+            let states: Vec<&str> = state.into_iter().flat_map(|s| s.split('+')).collect();
             let props = layout.as_ref().and_then(|l| l.split_once('='));
             let props: BTreeMap<&str, &str> = props.into_iter().collect();
             // Shown even if the component hides itself until it is needed.
-            json!({ "id": instance_id(i), "type": "instance", "component": component, "props": props, "visible": true })
+            json!({ "id": instance_id(i), "type": "instance", "component": component, "props": props, "states": states, "visible": true })
         })
         .collect();
     let stack: Node = serde_json::from_value(json!({

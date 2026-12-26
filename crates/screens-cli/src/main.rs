@@ -5,6 +5,7 @@ use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand, ValueEnum};
 use screens_core::a11y::{accessibility_tree, check_screen_in};
 use screens_core::breakpoints::system_breakpoints;
+use screens_core::component_states;
 use screens_core::diagnostic::{Diagnostic, has_errors};
 use screens_core::display::display_list;
 use screens_core::import::{self, Replace};
@@ -1328,8 +1329,9 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                     .as_ref()
                     .filter(|l| Some(*l) != resolved.locale.as_ref());
                 let lang = lang.map(|l| format!(" ({l})")).unwrap_or_default();
+                let states: String = e.states.iter().map(|s| format!(", {s}")).collect();
                 println!(
-                    "{:>3}. [{role}{level}] {}{lang}",
+                    "{:>3}. [{role}{level}{states}] {}{lang}",
                     i + 1,
                     if e.name.is_empty() {
                         "(no name)"
@@ -1888,7 +1890,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             let components: Vec<_> = project
                 .components
                 .values()
-                .map(|c| serde_json::json!({ "id": c.doc.id, "name": c.doc.name, "file": c.path, "props": c.doc.props, "slots": c.doc.slots, "code": c.doc.code }))
+                .map(|c| serde_json::json!({ "id": c.doc.id, "name": c.doc.name, "file": c.path, "props": c.doc.props, "slots": c.doc.slots, "states": component_states::in_order(&c.doc), "code": c.doc.code }))
                 .collect();
             if cli.json {
                 print_json(

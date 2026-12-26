@@ -145,11 +145,15 @@ any error.
 With `--state`, it first says what is announced and where focus goes when that
 [state](../spec/format-v0.md#screen-states) appears.
 
+A control that is disabled, selected or invalid says so after its role, such as
+`[button, disabled]`.
+
 In another language (`-l`), a name with no translation is followed by the
 language it is in, such as `(en)`.
 
 JSON: `{"readingOrder": [...], "diagnostics": [...]}`. With `-l`, each element
-has the `lang` of its name. With `--state`, `arrival` has the `state`, `announce`? and
+has the `lang` of its name. A control in a [component
+state](../spec/format-v0.md#component-states) has its `states` and what they `announce`. With `--state`, `arrival` has the `state`, `announce`? and
 `focus`? (`node`, and the `role` and `name` read there).
 
 ### `render <screen> [-b <breakpoint>] [--state <state>] [-m <collection>=<mode>] [-l <language>] [--text-scale <n>] [-o <file>] [--scale <n>]`

@@ -71,6 +71,7 @@ fn fields_follow_type_and_scope() {
         [
             "radius",
             "strokeWidth",
+            "outline.width",
             "layout.gap",
             "layout.padding",
             "width",
@@ -78,7 +79,10 @@ fn fields_follow_type_and_scope() {
             "style.fontSize"
         ]
     );
-    assert_eq!(s.fields_for("color.ink"), ["fill", "stroke", "style.color"]);
+    assert_eq!(
+        s.fields_for("color.ink"),
+        ["fill", "stroke", "outline.color", "style.color"]
+    );
     // Padding sides are padding.
     assert!(s.get("space.md").unwrap().fits("layout.padding.top"));
     // Fields with no scope take any token.

@@ -12,6 +12,7 @@ mod preview;
 pub use preview::{At, Mark, Preview, preview_component, preview_use};
 
 use crate::breakpoints::{screen_at, screen_in_state};
+use crate::component_states;
 use crate::model::{Component, Node, NodeType, PropType};
 use crate::project::Project;
 use crate::resolve::{MAX_COMPONENT_DEPTH, fill_component, given_props};
@@ -129,6 +130,10 @@ struct Layout {
 /// How the label of a screen's state starts, before its name.
 const STATE: &str = "state=";
 
+/// The same for a component's. Its other labels are `prop=value`, and a prop
+/// can be called `state`.
+pub(crate) const COMPONENT_STATE: &str = "state:";
+
 /// The base design, then each breakpoint, narrowest first, then each state that
 /// has a design on this screen, at the narrowest width. Breakpoints the
 /// design system does not have are never shown, so they are left out.
@@ -167,10 +172,10 @@ fn screen_layouts(project: &Project, screen: &str) -> Vec<Layout> {
 }
 
 /// The component with its default props, then with each other value a prop can
-/// have, one prop at a time.
+/// have, one prop at a time, then in each of its states.
 fn component_layouts(component: &Component) -> Vec<Layout> {
     let defaults = given_props(component, None);
-    let root = fill_component(component, &defaults, |_, _, _| {});
+    let root = fill_component(component, &defaults, &[], |_, _, _| {});
     let mut layouts = vec![Layout {
         label: None,
         nodes: vec![root.unwrap_or_else(|_| component.root.clone())],
@@ -192,12 +197,21 @@ fn component_layouts(component: &Component) -> Vec<Layout> {
             }
             let mut props = defaults.clone();
             props.insert(prop.clone(), Json::String(value.clone()));
-            if let Ok(root) = fill_component(component, &props, |_, _, _| {}) {
+            if let Ok(root) = fill_component(component, &props, &[], |_, _, _| {}) {
                 layouts.push(Layout {
                     label: Some(format!("{prop}={value}")),
                     nodes: vec![root],
                 });
             }
+        }
+    }
+    for name in component_states::in_order(component) {
+        let states: Vec<String> = name.split('+').map(str::to_owned).collect();
+        if let Ok(root) = fill_component(component, &defaults, &states, |_, _, _| {}) {
+            layouts.push(Layout {
+                label: Some(format!("{COMPONENT_STATE}{name}")),
+                nodes: vec![root],
+            });
         }
     }
     layouts
@@ -294,7 +308,7 @@ impl Finder<'_> {
                     continue;
                 };
                 let props = given_props(component, node.props.as_ref());
-                let root = fill_component(component, &props, |_, _, _| {});
+                let root = fill_component(component, &props, &node.states, |_, _, _| {});
                 let mut root = root.unwrap_or_else(|_| component.root.clone());
                 slots::drop_defaults(&mut root, component, &node);
                 let hidden = hidden || node.visible.or(root.visible) == Some(false);
@@ -329,7 +343,14 @@ fn key(instance: &Node) -> String {
     let props = instance.props.as_ref().unwrap_or(&none);
     let content = instance.children.iter();
     let filled: BTreeSet<_> = content.filter_map(|c| c.slot.as_deref()).collect();
-    serde_json::json!([instance.component, instance.visible, props, filled]).to_string()
+    serde_json::json!([
+        instance.component,
+        instance.visible,
+        props,
+        instance.states,
+        filled
+    ])
+    .to_string()
 }
 
 /// The instances in a tree in layer order, and whether each is hidden by
