@@ -808,11 +808,17 @@ fn checks_grow_with_the_number_of_modes_not_their_combinations() {
     use screens_core::resolve::{ResolvedText, TextMeasurer};
     use screens_core::validate::validate_screen_with;
     use std::cell::Cell;
+    /// Counts layouts: each asks once whether there is a font. What text
+    /// measures is remembered between them, so that can't be counted.
     struct Counting(Cell<usize>);
     impl TextMeasurer for Counting {
         fn measure(&self, t: &ResolvedText, w: Option<f64>) -> (f64, f64) {
-            self.0.set(self.0.get() + 1);
             EstimateMeasurer.measure(t, w)
+        }
+
+        fn has_font(&self, _: &str) -> bool {
+            self.0.set(self.0.get() + 1);
+            true
         }
     }
     let count = |p: &Project| {
@@ -823,6 +829,7 @@ fn checks_grow_with_the_number_of_modes_not_their_combinations() {
     let f = Fixture::new(json!([text("t")]));
     f.resolver(|r| r["resolutionOrder"] = json!([{ "$ref": "#/sets/base" }]));
     let once = count(&f.open());
+    assert_eq!(once, 1);
     f.resolver(|r| {
         let contexts = json!({ "1": [], "2": [], "3": [], "4": [] });
         for name in ["a", "b", "c"] {

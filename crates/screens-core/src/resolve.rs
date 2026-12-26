@@ -454,7 +454,14 @@ struct Ctx<'a> {
     quiet: u32,
     /// The paint being resolved is a path's.
     in_path: bool,
+    /// What [`intrinsic`] said, as a layer is asked for its size again for each
+    /// frame around it. By the layer's address, which stays the same while the
+    /// screen is laid out, and the widths as bits.
+    sizes: HashMap<Asked, (f64, f64)>,
 }
+
+/// A layer, and the `avail_w` and `force_w` that [`intrinsic`] was given.
+type Asked = (*const Node, Option<u64>, Option<u64>);
 
 impl Ctx<'_> {
     /// The tokens in the modes of a layer.
@@ -814,6 +821,7 @@ pub fn resolve_view(
         diags: Vec::new(),
         quiet: 0,
         in_path: false,
+        sizes: HashMap::new(),
     };
     let background = screen
         .fill
@@ -913,9 +921,18 @@ fn expand_tree(
 /// The size a node wants. `avail_w` limits hugging text and fill widths;
 /// `force_w` fixes the width (a parent layout decided it).
 fn intrinsic(ctx: &mut Ctx, n: &Node, avail_w: Option<f64>, force_w: Option<f64>) -> (f64, f64) {
+    let asked: Asked = (
+        std::ptr::from_ref(n),
+        avail_w.map(f64::to_bits),
+        force_w.map(f64::to_bits),
+    );
+    if let Some(size) = ctx.sizes.get(&asked) {
+        return *size;
+    }
     ctx.quiet += 1;
     let size = intrinsic_inner(ctx, n, avail_w, force_w);
     ctx.quiet -= 1;
+    ctx.sizes.insert(asked, size);
     size
 }
 

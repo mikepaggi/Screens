@@ -18,6 +18,7 @@ pub mod edit;
 pub mod git;
 pub mod import;
 pub mod library;
+mod measured;
 pub mod merge;
 pub mod model;
 pub mod modes;
