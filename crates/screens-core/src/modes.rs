@@ -392,9 +392,44 @@ pub(crate) struct Loaded {
 /// On an error nothing is returned, as half a design system would draw
 /// something nobody chose.
 pub(crate) fn load(path: &Path, group: &str) -> Result<Loaded, Vec<String>> {
+    load_with(path, group, HashMap::new())
+}
+
+/// The tokens that a mode gives a value, not counting what `file` has.
+pub(crate) fn changed_without(
+    project: &Project,
+    collection: &str,
+    mode: &str,
+    file: &Path,
+) -> BTreeSet<String> {
+    let resolver = project.modes.file.as_ref();
+    let empty = HashMap::from([(tidy(file), Json::Object(Map::new()))]);
+    let loaded = resolver.and_then(|r| {
+        let path = project.root.join(r);
+        load_with(&path, breakpoints::group(project), empty).ok()
+    });
+    let Some(system) = loaded.map(|l| l.system) else {
+        return BTreeSet::new();
+    };
+    let of_mode = system.layers.iter().find_map(|layer| {
+        let Layer::Collection(i, modes) = layer else {
+            return None;
+        };
+        let c = Some(&system.collections[*i]).filter(|c| c.name == collection)?;
+        modes.get(c.modes.iter().position(|m| m == mode)?)
+    });
+    of_mode.map_or_else(BTreeSet::new, |set| set.tokens.keys().cloned().collect())
+}
+
+/// Like [`load`], with the content of some files given.
+fn load_with(
+    path: &Path,
+    group: &str,
+    docs: HashMap<PathBuf, Json>,
+) -> Result<Loaded, Vec<String>> {
     let path = tidy(path);
     let mut reader = Reader {
-        docs: HashMap::new(),
+        docs,
         following: Vec::new(),
         files: BTreeSet::new(),
     };

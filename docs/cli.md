@@ -745,9 +745,14 @@ file's is used, so leave out files for another theme.
 
 `--dark` takes a JSON file that has the same tokens for the dark theme. Repeat it for
 more: `tokens import light.json base.json --dark dark.json --name acme`. Its values go
-to the dark mode, as those in CSS do, except the ones that are the same as in the
-light theme. A dark value is skipped when the light one was, or when it has another
-type. CSS files don't need it.
+to the dark mode, as those in CSS do. A dark value is skipped when the light one was,
+or when it has another type. CSS files don't need it.
+
+A token that is the same in both themes, or that the dark theme doesn't mention, is
+left out of the dark mode, unless another file of the project gives it a dark value.
+Then the imported value replaces that one. When the source has no dark theme, or its
+dark value was skipped, the project's own dark value stays, and the command lists the
+token: the new light value and the old dark one may not go together.
 
 A file with the same name in `tokens/` is replaced as a whole. The command lists the
 tokens that were added, changed and removed, with what still uses a removed one.
@@ -765,13 +770,14 @@ In a project with [collections](../spec/format-v0.md#collections-and-modes),
 the file is also added to the resolver file, in the last set before the first
 collection, so its tokens can be used and modes still apply on top.
 
-JSON: `{"written", "tokens", "skipped", "listedIn", "changes", "dark"}`. `changes` is
+JSON: `{"written", "tokens", "skipped", "listedIn", "changes", "dark", "keepsDark"}`. `changes` is
 null for a new file, or `{"added", "changed", "removed", "edited", "unknown"}`: the
 first three list tokens as `{"path", "mode"?, "from"?, "to"?, "also"?, "usedBy"?}`,
 and the last two the files that were changed since they were imported, and those
 that don't say they were. `dark` is null or
 `{"written", "tokens", "collection", "mode", "from"}`, where `from` lists the
-selectors and the like, or the `--dark` files.
+selectors and the like, or the `--dark` files. `keepsDark` lists the tokens whose dark
+value is still the project's own.
 
 ### `schema <manifest|screen|component|section>`
 

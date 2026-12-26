@@ -41,6 +41,10 @@ command says which selectors it took them from. `.dark` and `[data-theme=dark]`
 are only names, so check that they are the theme you want. Other themes are
 skipped.
 
+If the project already has dark values for some of the tokens, a source with a dark
+theme replaces them. One without a dark theme leaves them as they are, and the
+command lists those tokens. Check that they still go with the new light values.
+
 When there is both a `--color-text` and a `--color-text-muted`, the first becomes
 [`color.text.$root`](../spec/format-v0.md#a-group-with-a-value-of-its-own).
 
