@@ -11,7 +11,7 @@ mod preview;
 
 pub use preview::{At, Mark, Preview, preview_component, preview_use};
 
-use crate::breakpoints::screen_at;
+use crate::breakpoints::{screen_at, screen_in_state};
 use crate::model::{Component, Node, NodeType, PropType};
 use crate::project::Project;
 use crate::resolve::{MAX_COMPONENT_DEPTH, fill_component, given_props};
@@ -126,7 +126,11 @@ struct Layout {
     nodes: Vec<Node>,
 }
 
-/// The base design, then each breakpoint, narrowest first. Breakpoints the
+/// How the label of a screen's state starts, before its name.
+const STATE: &str = "state=";
+
+/// The base design, then each breakpoint, narrowest first, then each state that
+/// has a design on this screen, at the narrowest width. Breakpoints the
 /// design system does not have are never shown, so they are left out.
 fn screen_layouts(project: &Project, screen: &str) -> Vec<Layout> {
     let Some(loaded) = project.screen(screen) else {
@@ -149,8 +153,16 @@ fn screen_layouts(project: &Project, screen: &str) -> Vec<Layout> {
         label: None,
         nodes: loaded.doc.children.clone(),
     };
+    let states = loaded.doc.states.keys().filter_map(|name| {
+        let (at, _) = screen_in_state(project, screen, None, Some(name)).ok()?;
+        Some(Layout {
+            label: Some(format!("{STATE}{name}")),
+            nodes: at.screen.children,
+        })
+    });
     std::iter::once(base)
         .chain(wider.into_iter().map(|(_, layout)| layout))
+        .chain(states)
         .collect()
 }
 

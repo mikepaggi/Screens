@@ -1,9 +1,10 @@
 # Decision: screen states and behavior
 
-Status: proposed, 2026-12-26. For
+Status: accepted, 2026-12-26. For
 [issue 158](https://github.com/mikepaggi/Screens/issues/158).
-Not built: the format, app, CLI and MCP server are unchanged. Merging this
-accepts the approach.
+The file format has screen states and behavior, with their checks: see
+[the spec](../../spec/format-v0.md#screen-states). Showing and editing them in the app,
+CLI and MCP server, and component states, are not built yet.
 
 ## Decision
 
@@ -283,6 +284,11 @@ This shows that the names explain themselves on one small screen and two compone
 that agents can write states for one real button. It doesn't show how well they build
 from states, or read harder components.
 
+**Speed.** Each designed state costs what the normal design does, at every width, mode
+and language. In the benchmark (21 screens, 20 of them with 200 layers), `validate` takes
+about 300 ms with no states, and 1,200 ms with three on each of the 20: about 15 ms for
+each state. The budget of 500 ms covers the benchmark, which has no states.
+
 **Older versions of Screens** can't open a screen with these fields: `unknown field
 states`. So they are written only when used.
 
@@ -312,6 +318,4 @@ states`. So they are written only when used.
 - Screens with many states, where hidden layers could make the file hard to read.
 - A layer that needs a different value in a state at each width. For now, use a layer
   that only the state shows.
-- How two people's changes to one state merge.
-- Whether `validate` stays fast. Each state adds a layout pass for each breakpoint.
 - Agents that aren't Claude.

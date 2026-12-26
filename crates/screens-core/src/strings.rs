@@ -556,7 +556,7 @@ pub fn string_ids(text: &str) -> impl Iterator<Item = &str> {
 }
 
 /// How many places in the design refer to each string: a text, label or prop,
-/// at the base design or a breakpoint, in screens, components and templates.
+/// at the base design, a breakpoint or a state, in screens, components and templates.
 pub fn uses(project: &Project) -> BTreeMap<String, usize> {
     fn count(value: &Value, out: &mut BTreeMap<String, usize>) {
         match value {
@@ -575,7 +575,15 @@ pub fn uses(project: &Project) -> BTreeMap<String, usize> {
         }
     }
     let screens = project.screens.values().chain(project.templates.values());
-    let screens = screens.map(|s| serde_json::to_value(&s.doc));
+    let screens = screens.map(|s| {
+        let mut doc = s.doc.clone();
+        // Notes for the team, which show braces as they are.
+        doc.behavior = Default::default();
+        for state in doc.states.values_mut() {
+            (state.when, state.not_needed) = (None, None);
+        }
+        serde_json::to_value(doc)
+    });
     let components = project.components.values();
     let components = components.map(|c| serde_json::to_value(&c.doc));
     let mut out = BTreeMap::new();

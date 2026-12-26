@@ -3,10 +3,14 @@
 //! Only screens can be drawn, so a component is put on a screen made for the
 //! purpose, and a template is read as a screen. Nothing is written.
 
-use super::{Finder, Layout, PlaceKind, UnknownComponent, component_layouts, screen_layouts};
+use super::{
+    Finder, Layout, PlaceKind, STATE, UnknownComponent, component_layouts, screen_layouts,
+};
 use crate::model::{FORMAT_VERSION, Modes, Node, Screen};
 use crate::project::{Loaded, Project};
-use crate::resolve::{Rect, ResolvedNode, ResolvedScreen, TextMeasurer, resolve_screen_locale};
+use crate::resolve::{
+    Rect, ResolvedNode, ResolvedScreen, TextMeasurer, View, resolve_screen_locale, resolve_view,
+};
 use serde::Serialize;
 use serde_json::json;
 use std::collections::{BTreeMap, HashMap};
@@ -141,9 +145,15 @@ pub fn preview_use(
         };
         (screen, node)
     } else {
-        let (screen, _) =
-            resolve_screen_locale(drawn, at.id, layout.as_deref(), modes, locale, measurer)
-                .map_err(|e| e.to_string())?;
+        let state = layout.as_deref().and_then(|l| l.strip_prefix(STATE));
+        let view = View {
+            breakpoint: layout.as_deref().filter(|_| state.is_none()),
+            state,
+            modes: modes.clone(),
+            locale,
+            ..View::default()
+        };
+        let (screen, _) = resolve_view(drawn, at.id, &view, measurer).map_err(|e| e.to_string())?;
         (screen, at.layer.to_owned())
     };
     let marks = find(&screen, &node).map(|n| Mark {
@@ -213,6 +223,8 @@ fn on_a_screen(
         code: None,
         children: vec![stack],
         breakpoints: BTreeMap::new(),
+        states: BTreeMap::new(),
+        behavior: Default::default(),
         comments: Vec::new(),
     };
     let mut resolve = |doc: &Screen| {

@@ -81,6 +81,15 @@ impl Part {
                     keep_overrides(breakpoint.get_mut("overrides"), &layers);
                 }
             }
+            if let Some(states) = doc.get_mut("states").and_then(Json::as_object_mut) {
+                for state in states.values_mut() {
+                    keep_overrides(state.get_mut("overrides"), &layers);
+                }
+            }
+            let behavior = doc.get_mut("behavior").and_then(|b| b.get_mut("layers"));
+            if let Some(about) = behavior.and_then(Json::as_object_mut) {
+                about.retain(|id, _| layers.shown.contains(instance_of(id)));
+            }
             if node.is_some() {
                 keep_about(doc.get_mut("comments"), &layers);
             }

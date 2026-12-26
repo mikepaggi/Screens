@@ -11,10 +11,11 @@ use crate::modes;
 use crate::path::PathData;
 use crate::project::Project;
 use crate::resolve::{
-    EstimateMeasurer, Rect, ResolvedNode, ResolvedScreen, ResolvedText, TextMeasurer,
-    resolve_screen_in, resolve_screen_locale,
+    EstimateMeasurer, Rect, ResolvedNode, ResolvedScreen, ResolvedText, TextMeasurer, View,
+    resolve_view,
 };
 use crate::slots;
+use crate::states;
 use std::collections::{BTreeSet, HashSet};
 
 /// Validates with estimated text metrics. Pass a renderer's measurer to
@@ -246,7 +247,7 @@ pub fn validate_screen_in_source(
             );
         }
     }
-    diags.extend(check_layout(project, screen_id, None, measurer).unwrap_or_default());
+    diags.extend(check_layout(project, screen_id, None, None, measurer).unwrap_or_default());
     diags.extend(breakpoints::check_screen(project, screen, file));
 
     // Each breakpoint is a layout of its own: check it the same way, and
@@ -255,7 +256,7 @@ pub fn validate_screen_in_source(
     let base: Vec<Diagnostic> = diags.clone();
     let widths = breakpoints::system_breakpoints(project).0;
     for name in breakpoint_names(screen, &widths) {
-        let Some(checked) = check_layout(project, screen_id, Some(name), measurer) else {
+        let Some(checked) = check_layout(project, screen_id, Some(name), None, measurer) else {
             continue; // not in the design system; reported above
         };
         let mut found = Vec::new();
@@ -279,7 +280,58 @@ pub fn validate_screen_in_source(
             diags.push(d);
         }
     }
+    check_states(project, screen_id, &widths, &mut diags, measurer);
     dedupe(diags)
+}
+
+/// Checks each designed state at the base design and every breakpoint, like
+/// the layouts they are, and adds what the normal design does not already show
+/// there.
+fn check_states(
+    project: &Project,
+    screen_id: &str,
+    widths: &[breakpoints::Breakpoint],
+    diags: &mut Vec<Diagnostic>,
+    measurer: &dyn TextMeasurer,
+) {
+    let loaded = &project.screens[screen_id];
+    let normal = diags.clone();
+    diags.extend(states::check_screen(project, loaded));
+    let wider = breakpoint_names(&loaded.doc, widths).into_iter();
+    let layouts: Vec<Option<&String>> = std::iter::once(None).chain(wider.map(Some)).collect();
+    for name in loaded.doc.states.keys() {
+        let mut here: Vec<Diagnostic> = Vec::new();
+        for &at in &layouts {
+            let bp = at.map(String::as_str);
+            let Some(mut found) = check_layout(project, screen_id, bp, Some(name), measurer) else {
+                continue; // not designed on this screen, or an unknown breakpoint
+            };
+            if let Ok((drawn, _)) = breakpoints::screen_in_state(project, screen_id, bp, Some(name))
+            {
+                let mut ids = HashSet::new();
+                for n in &drawn.screen.children {
+                    check_top(project, n, false, &loaded.path, &mut ids, &mut found);
+                }
+            }
+            for mut d in found {
+                d.state = Some(name.clone());
+                let once = d.code == SCREEN_OVERFLOW;
+                let covers = |b: &&Diagnostic| {
+                    (once || b.breakpoint.is_none() || b.breakpoint.as_ref() == at)
+                        && same_problem(b, &d)
+                        && (b.modes.is_empty() || b.modes == d.modes)
+                };
+                let no_layer = d.code == STATE_FOCUS
+                    && diags.iter().any(|b| b.code == d.code && b.state == d.state);
+                if no_layer || normal.iter().chain(&here).any(|b| covers(&b)) {
+                    continue;
+                }
+                d.breakpoint = d.breakpoint.or_else(|| at.cloned());
+                here.push(d);
+            }
+        }
+        diags.extend(here);
+    }
 }
 
 /// What is wrong with an exploration as the production screen that
@@ -332,20 +384,35 @@ fn check_languages(
     }
     let widths = breakpoints::system_breakpoints(project).0;
     let names = breakpoint_names(&loaded.doc, &widths);
-    let layouts: Vec<Option<&str>> = std::iter::once(None)
-        .chain(names.into_iter().map(|n| Some(n.as_str())))
+    // The normal design at each width, then each state it has a design for.
+    let states = loaded.doc.states.iter();
+    let states = states.filter(|(_, s)| s.screen.is_none() && s.is_designed());
+    let layouts: Vec<(Option<&str>, Option<&str>)> = std::iter::once(None)
+        .chain(states.map(|(name, _)| Some(name.as_str())))
+        .flat_map(|state| {
+            let wider = names.iter().map(|n| Some(n.as_str()));
+            std::iter::once(None)
+                .chain(wider)
+                .map(move |breakpoint| (breakpoint, state))
+        })
         .collect();
     let fit = |locale: Option<&str>| -> Vec<Diagnostic> {
         let mut out = Vec::new();
-        for layout in &layouts {
-            let resolved =
-                resolve_screen_locale(project, screen_id, *layout, &Modes::new(), locale, measurer);
+        for &(breakpoint, state) in &layouts {
+            let view = View {
+                breakpoint,
+                state,
+                locale,
+                ..View::default()
+            };
+            let resolved = resolve_view(project, screen_id, &view, measurer);
             // A breakpoint the design system lacks is reported for the source.
             let Ok((resolved, _)) = resolved else {
                 continue;
             };
             for mut d in check_text_fit(&resolved, measurer) {
-                d.breakpoint = layout.map(str::to_owned);
+                d.breakpoint = breakpoint.map(str::to_owned);
+                d.state = state.map(str::to_owned);
                 out.push(d);
             }
         }
@@ -353,11 +420,15 @@ fn check_languages(
     };
     // Whether `d` is no news after `seen`, problems in the order of `layouts`.
     let known = |seen: &[Diagnostic], d: &Diagnostic| {
-        let place = |d: &Diagnostic| layouts.iter().position(|l| *l == d.breakpoint.as_deref());
+        let place = |d: &Diagnostic| {
+            let at = (d.breakpoint.as_deref(), None);
+            layouts.iter().position(|l| *l == at)
+        };
         seen.iter().any(|s| {
             let covers = s.breakpoint.is_none()
                 || s.breakpoint == d.breakpoint
                 || d.code == SCREEN_OVERFLOW && place(s) < place(d);
+            let covers = covers && (s.state.is_none() || s.state == d.state);
             covers && same_problem(s, d)
         })
     };
@@ -398,16 +469,23 @@ fn check_languages(
 /// Checks one layout as it is drawn: in the modes it is set to, and then once
 /// in every other mode of each collection, one collection at a time. Every
 /// combination would be a product of all the modes; this is their sum.
-/// `None` when the design system does not have the breakpoint.
+/// `None` when the design system does not have the breakpoint, or the state has
+/// no design on this screen.
 fn check_layout(
     project: &Project,
     screen_id: &str,
     breakpoint: Option<&str>,
+    state: Option<&str>,
     measurer: &dyn TextMeasurer,
 ) -> Option<Vec<Diagnostic>> {
     let check = |preview: &Modes| {
-        let (resolved, mut found) =
-            resolve_screen_in(project, screen_id, breakpoint, preview, measurer).ok()?;
+        let view = View {
+            breakpoint,
+            state,
+            modes: preview.clone(),
+            ..View::default()
+        };
+        let (resolved, mut found) = resolve_view(project, screen_id, &view, measurer).ok()?;
         found.extend(a11y::check_screen_in(project, &resolved));
         found.extend(check_fonts(project, &resolved, measurer));
         found.extend(check_images(project, &resolved));
@@ -415,6 +493,14 @@ fn check_layout(
         Some((resolved, found))
     };
     let (screen, mut found) = check(&Modes::new())?;
+    // Focus can't go to a layer that nobody sees.
+    let state = state.and_then(|s| project.screen(screen_id)?.doc.states.get(s));
+    if let Some(focus) = state.and_then(|s| s.focus.as_ref())
+        && !screen.walk().iter().any(|(n, _)| n.id == *focus)
+    {
+        let message = format!("`focus` goes to `{focus}`, which is hidden in this state");
+        found.push(Diagnostic::warning(STATE_FOCUS, message).in_file(&screen.file));
+    }
     if project.modes.collections.is_empty() {
         return Some(found);
     }
@@ -534,6 +620,9 @@ const TEXT_FIT: [&str; 3] = ["text-clipped", "text-overflow", "text-broken-word"
 /// Text past the bottom of the screen, reported once for the whole screen: a
 /// long page drawn in full is one thing to fix, however much text it has.
 const SCREEN_OVERFLOW: &str = "screen-overflow";
+
+/// Focus that a state moves to a layer that is not there or not shown.
+pub(crate) const STATE_FOCUS: &str = "state-focus";
 
 /// How far text may stick out before it counts, in points. Sizes are rounded
 /// to whole points in places, and edges of letters are soft.

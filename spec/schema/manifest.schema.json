@@ -138,6 +138,13 @@
           "type": "number",
           "format": "double",
           "default": 12.0
+        },
+        "requiredStates": {
+          "description": "States every production screen has to design, or say it does not need,\nsuch as `[\"loading\", \"empty\", \"error\"]`. Others get a warning.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       },
       "additionalProperties": false

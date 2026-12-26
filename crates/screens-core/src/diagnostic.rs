@@ -17,6 +17,9 @@ pub struct Diagnostic {
     /// The screen breakpoint the problem shows up at, when it is not the base design.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub breakpoint: Option<String>,
+    /// The screen state the problem shows up in, when it is not the normal one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<String>,
     /// The modes the problem shows up in, by collection, when it is not there
     /// in all of them.
     #[serde(default, skip_serializing_if = "Modes::is_empty")]
@@ -35,6 +38,7 @@ impl Diagnostic {
             file: None,
             node: None,
             breakpoint: None,
+            state: None,
             modes: Modes::new(),
             locale: None,
         }
@@ -69,6 +73,11 @@ impl Diagnostic {
         self
     }
 
+    pub fn in_state(mut self, state: impl Into<String>) -> Self {
+        self.state = Some(state.into());
+        self
+    }
+
     pub fn in_mode(mut self, collection: &str, mode: &str) -> Self {
         self.modes.insert(collection.into(), mode.into());
         self
@@ -95,6 +104,9 @@ impl fmt::Display for Diagnostic {
         }
         if let Some(bp) = &self.breakpoint {
             write!(f, " @{bp}")?;
+        }
+        if let Some(state) = &self.state {
+            write!(f, " (state: {state})")?;
         }
         if !self.modes.is_empty() {
             let modes: Vec<String> = self

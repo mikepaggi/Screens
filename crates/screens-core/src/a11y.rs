@@ -4,7 +4,7 @@
 //! name, role, value (4.1.2), target size (2.5.8, plus Apple's 44pt guidance),
 //! and heading structure (1.3.1 / 2.4.6).
 
-use crate::breakpoints::screen_at;
+use crate::breakpoints::{By, screen_in_state};
 use crate::color::{Color, contrast_ratio};
 use crate::diagnostic::Diagnostic;
 use crate::model::{ContrastLevel, Node, NodeType, Role, Rules, Screen};
@@ -137,7 +137,8 @@ pub fn check_screen_in(project: &Project, screen: &ResolvedScreen) -> Vec<Diagno
 /// 2.4.3). Setting `a11y.order` at the breakpoint says it is meant.
 fn check_reading_order(project: &Project, screen: &ResolvedScreen) -> Vec<Diagnostic> {
     let name = screen.breakpoint.as_deref();
-    let Ok((at, _)) = screen_at(project, &screen.id, name) else {
+    let state = screen.state.as_deref();
+    let Ok((at, _)) = screen_in_state(project, &screen.id, name, state) else {
         return Vec::new();
     };
     let entries = accessibility_tree(screen);
@@ -150,10 +151,15 @@ fn check_reading_order(project: &Project, screen: &ResolvedScreen) -> Vec<Diagno
                 None => continue,
             },
         };
-        // Breakpoints from the one that sets the order up.
-        let since = at.applied.iter().position(|b| *b == r.breakpoint);
-        let since = &at.applied[since.unwrap_or(0)..];
-        if !inherits_order(stored, &at.screen, since) {
+        // Breakpoints from the one that sets the order up, and the state.
+        let since = match &r.by {
+            By::Breakpoint(name) => {
+                let since = at.applied.iter().position(|b| b == name);
+                &at.applied[since.unwrap_or(0)..]
+            }
+            By::State(_) => &[],
+        };
+        if !inherits_order(stored, &at.screen, since, state) {
             continue;
         }
         let mut place = HashMap::new();
@@ -178,24 +184,23 @@ fn check_reading_order(project: &Project, screen: &ResolvedScreen) -> Vec<Diagno
         if in_order {
             continue;
         }
+        let by = r.by.name();
         let mut d = Diagnostic::warning(
             "a11y-reading-order",
             format!(
-                "`{}` reorders these layers, but `a11y.order` still has them read in another order; remove it or set it at `{}` too",
-                r.breakpoint, r.breakpoint
+                "`{by}` reorders these layers, but `a11y.order` still has them read in another order; remove it or set it at `{by}` too"
             ),
         )
         .in_file(&screen.file);
         d.node.clone_from(&r.parent);
-        d.breakpoint = Some(r.breakpoint.clone());
-        diags.push(d);
+        diags.push(r.by.mark(d));
     }
     diags
 }
 
 /// Whether a layer in `nodes` has an `a11y.order`, and none has it from one
-/// of the breakpoints in `since`.
-fn inherits_order(nodes: &[Node], screen: &Screen, since: &[String]) -> bool {
+/// of the breakpoints in `since`, or from `state`.
+fn inherits_order(nodes: &[Node], screen: &Screen, since: &[String], state: Option<&str>) -> bool {
     fn go(nodes: &[Node], here: &dyn Fn(&str) -> bool, any: &mut bool) -> bool {
         nodes.iter().all(|n| {
             *any |= n.a11y.as_ref().is_some_and(|a| a.order.is_some());
@@ -203,9 +208,14 @@ fn inherits_order(nodes: &[Node], screen: &Screen, since: &[String]) -> bool {
         })
     }
     let here = |id: &str| {
-        since.iter().any(|b| {
-            let fields = screen.breakpoints.get(b).and_then(|b| b.overrides.get(id));
-            fields.and_then(|f| f.get("a11y")?.get("order")).is_some()
+        let wider = since.iter().filter_map(|b| screen.breakpoints.get(b));
+        let state = state.and_then(|s| screen.states.get(s));
+        let mut sets = wider
+            .map(|b| &b.overrides)
+            .chain(state.map(|s| &s.overrides));
+        sets.any(|all| {
+            let fields = all.get(id).and_then(|f| f.get("a11y"));
+            fields.and_then(|a| a.get("order")).is_some()
         })
     };
     let mut any = false;

@@ -213,10 +213,10 @@ pub fn convert_to_path(
                 *size = None;
             }
         }
-        for entry in screen.breakpoints.values_mut() {
-            if let Some(fields) = entry.overrides.get_mut(node_id) {
+        for overrides in all_overrides(screen) {
+            if let Some(fields) = overrides.get_mut(node_id) {
                 fields.remove("radius");
-                prune(entry, node_id);
+                prune(overrides, node_id);
             }
         }
         Ok(())
@@ -297,10 +297,10 @@ pub fn combine_nodes(
             node.x = Some(NumValue::Num(x));
             node.y = Some(NumValue::Num(y));
         }
-        for entry in screen.breakpoints.values_mut() {
-            if let Some(fields) = entry.overrides.get_mut(&keep) {
+        for overrides in all_overrides(screen) {
+            if let Some(fields) = overrides.get_mut(&keep) {
                 fields.retain(|field, _| !SHAPE_FIELDS.contains(&field.as_str()));
-                prune(entry, &keep);
+                prune(overrides, &keep);
             }
         }
         Ok(())

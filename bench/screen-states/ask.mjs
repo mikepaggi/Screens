@@ -5,9 +5,10 @@
 //   node bench/screen-states/ask.mjs --components OUT_DIR [runs] [model...]
 //
 // `proposed` is rooms.json with states and behavior; `today` is the same screen
-// as the multi-brand example has it. Neither comes with an explanation of the
+// as the multi-brand example had it before them. Neither comes with an explanation of the
 // format. `--components` asks about the button and the text field instead. Replies are saved in OUT_DIR, so the grading can be read and repeated.
 
+import { execFileSync } from "node:child_process";
 import { mkdirSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -55,8 +56,14 @@ const COMPONENTS = {
 const system = "You are about to build part of an app from its design files. Answer the questions about it only from the file. Where the file doesn't say, answer exactly NOT SPECIFIED. Never guess. Keep each answer to one sentence.";
 const files = {
   proposed: [join(here, "rooms.json")],
-  today: [join(here, "../../examples/multi-brand.screens/screens/rooms.json")],
+  today: [],
 };
+
+// The example has the states now, so `today` is from the commit before them.
+const before = "1956240:examples/multi-brand.screens/screens/rooms.json";
+const text = (input, paths) => input === "today"
+  ? execFileSync("git", ["show", before], { cwd: here, encoding: "utf8" })
+  : paths.map((p) => readFileSync(p, "utf8")).join("\n\n");
 
 const args = process.argv.slice(2);
 const components = args[0] === "--components" && Boolean(args.shift());
@@ -85,7 +92,7 @@ for (const model of models) {
         model, system,
         // The run number only keeps each run's saved reply apart.
         output_config: { effort: "low", format: { schema } }, run,
-        messages: [{ role: "user", content: `${paths.map((p) => readFileSync(p, "utf8")).join("\n\n")}\n\nQuestions:\n${questions}` }],
+        messages: [{ role: "user", content: `${text(input, paths)}\n\nQuestions:\n${questions}` }],
       },
     }));
     const replies = await client.send(`${model}-${input}`, requests);

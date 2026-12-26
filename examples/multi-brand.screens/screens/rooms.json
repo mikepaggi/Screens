@@ -112,6 +112,148 @@
                   }
                 }
               ]
+            },
+            {
+              "id": "finding",
+              "type": "frame",
+              "width": "fill",
+              "visible": false,
+              "layout": {
+                "direction": "column",
+                "gap": "{space.md}"
+              },
+              "children": [
+                {
+                  "id": "finding-text",
+                  "type": "text",
+                  "width": "fill",
+                  "text": "Finding rooms…",
+                  "style": {
+                    "typography": "{typography.body}",
+                    "color": "{color.text.secondary}"
+                  }
+                },
+                {
+                  "id": "placeholders",
+                  "type": "frame",
+                  "width": "fill",
+                  "layout": {
+                    "direction": "column",
+                    "gap": "{space.md}"
+                  },
+                  "a11y": {
+                    "hidden": true
+                  },
+                  "children": [
+                    {
+                      "id": "placeholder-1",
+                      "type": "rect",
+                      "width": "fill",
+                      "height": 212.0,
+                      "fill": "{color.surface.subtle}",
+                      "radius": "{radius.card}"
+                    },
+                    {
+                      "id": "placeholder-2",
+                      "type": "rect",
+                      "width": "fill",
+                      "height": 212.0,
+                      "fill": "{color.surface.subtle}",
+                      "radius": "{radius.card}"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "none",
+              "type": "frame",
+              "width": "fill",
+              "visible": false,
+              "layout": {
+                "direction": "column",
+                "gap": "{space.md}"
+              },
+              "children": [
+                {
+                  "id": "none-title",
+                  "type": "text",
+                  "width": "fill",
+                  "text": "No rooms free on these dates",
+                  "style": {
+                    "typography": "{typography.label}",
+                    "color": "{color.text.primary}"
+                  },
+                  "a11y": {
+                    "role": "heading",
+                    "level": 2
+                  }
+                },
+                {
+                  "id": "none-text",
+                  "type": "text",
+                  "width": "fill",
+                  "text": "Try other dates, or fewer guests.",
+                  "style": {
+                    "typography": "{typography.body}",
+                    "color": "{color.text.secondary}"
+                  }
+                },
+                {
+                  "id": "change-dates",
+                  "type": "instance",
+                  "width": "fill",
+                  "component": "button",
+                  "props": {
+                    "label": "Change dates"
+                  }
+                }
+              ]
+            },
+            {
+              "id": "problem",
+              "type": "frame",
+              "width": "fill",
+              "visible": false,
+              "layout": {
+                "direction": "column",
+                "gap": "{space.md}"
+              },
+              "children": [
+                {
+                  "id": "problem-title",
+                  "type": "text",
+                  "width": "fill",
+                  "text": "We couldn't load the rooms",
+                  "style": {
+                    "typography": "{typography.label}",
+                    "color": "{color.text.primary}"
+                  },
+                  "a11y": {
+                    "role": "heading",
+                    "level": 2
+                  }
+                },
+                {
+                  "id": "problem-text",
+                  "type": "text",
+                  "width": "fill",
+                  "text": "Check your connection, then try again.",
+                  "style": {
+                    "typography": "{typography.body}",
+                    "color": "{color.text.secondary}"
+                  }
+                },
+                {
+                  "id": "retry",
+                  "type": "instance",
+                  "width": "fill",
+                  "component": "button",
+                  "props": {
+                    "label": "Try again"
+                  }
+                }
+              ]
             }
           ]
         }
@@ -158,6 +300,11 @@
             }
           }
         },
+        "placeholders": {
+          "layout": {
+            "direction": "row"
+          }
+        },
         "rooms": {
           "layout": {
             "direction": "row"
@@ -166,6 +313,76 @@
         "top": {
           "width": 640
         }
+      }
+    }
+  },
+  "states": {
+    "empty": {
+      "when": "The search worked, and no room is free on the dates.",
+      "announce": "No rooms free on these dates",
+      "overrides": {
+        "none": {
+          "visible": true
+        },
+        "rooms": {
+          "visible": false
+        }
+      }
+    },
+    "error": {
+      "when": "The rooms could not be fetched, or took longer than 10 seconds.",
+      "focus": "problem-title",
+      "overrides": {
+        "problem": {
+          "visible": true
+        },
+        "rooms": {
+          "visible": false
+        }
+      }
+    },
+    "loading": {
+      "when": "The rooms for the dates are being fetched.",
+      "announce": "Finding rooms",
+      "overrides": {
+        "finding": {
+          "visible": true
+        },
+        "rooms": {
+          "visible": false
+        }
+      }
+    },
+    "no-permission": {
+      "notNeeded": "Anyone can look at rooms."
+    },
+    "partial": {
+      "notNeeded": "Rooms and their prices arrive together."
+    },
+    "signed-out": {
+      "notNeeded": "Signing in is only asked for when booking."
+    }
+  },
+  "behavior": {
+    "notes": [
+      "The whole page scrolls when the rooms don't fit. Nothing sticks.",
+      "When the rooms arrive, \"2 rooms free\" is announced, with the real number, and focus stays where it is."
+    ],
+    "layers": {
+      "change-dates": {
+        "action": "Opens the date picker, with the current dates chosen."
+      },
+      "corner/choose": {
+        "action": "Starts a booking for this room.",
+        "goesTo": "booking"
+      },
+      "garden/choose": {
+        "action": "Starts a booking for this room.",
+        "goesTo": "booking"
+      },
+      "retry": {
+        "action": "Fetches the rooms again.",
+        "shows": "loading"
       }
     }
   }
