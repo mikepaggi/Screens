@@ -46,7 +46,11 @@ private struct ComponentUsagesReply: Decodable { let uses: [ComponentPlace] }
 private struct ComponentPreview: Decodable {
     struct Mark: Decodable {
         let label: String?
+        /// The state it is in, when the picture is of one.
+        let state: String?
         let rect: DocRect
+        /// "Default", or "variant: small, Focus".
+        var title: String { [lookTitle(label), state.map(componentStateTitle)].compactMap(\.self).joined(separator: ", ") }
     }
     let png: String
     let width: Double
@@ -142,6 +146,8 @@ struct ComponentView: View {
             model.announce("Showing \(component.name) component, \(ComponentPlace.summary(places).lowercasedFirst)")
         }
         .onChange(of: model.revision) { load() }
+        // A use has no picture of the look being edited.
+        .onChange(of: look) { if look != nil { picked = .component } }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(component.name) component")
     }
@@ -233,8 +239,11 @@ struct ComponentView: View {
 
     /// What the picture depends on.
     private struct RenderKey: Equatable {
-        let item: Item?, modes: [String: String], locale: String?, scale: CGFloat, revision: Int
+        let item: Item?, look: String?, modes: [String: String], locale: String?, scale: CGFloat, revision: Int
     }
+
+    /// The state the inspector is editing, which the picture is then of.
+    private var look: String? { model.componentLook?.name }
 
     private var previewPane: some View {
         VStack(spacing: 0) {
@@ -264,7 +273,7 @@ struct ComponentView: View {
                 // Always there, as a task on an empty view never runs.
                 Color.clear
                     .overlay { pane(scale: scale, area: geo.size) }
-                    .task(id: RenderKey(item: picked, modes: model.viewModes, locale: model.viewLocale, scale: scale * displayScale, revision: model.revision)) {
+                    .task(id: RenderKey(item: picked, look: look, modes: model.viewModes, locale: model.viewLocale, scale: scale * displayScale, revision: model.revision)) {
                         // Waits out a resize or a run of arrow keys.
                         if preview != nil { try? await Task.sleep(for: .milliseconds(60)) }
                         if !Task.isCancelled { draw(scale: scale * displayScale) }
@@ -282,6 +291,7 @@ struct ComponentView: View {
     private var previewCaption: String {
         guard let picked, let (place, use) = find(picked) else {
             guard shown == .component, let marks = preview?.marks.dropFirst(), !marks.isEmpty else { return "" }
+            if let look = marks.compactMap(\.state).first { return "\(componentStateTitle(look)), beside the normal look" }
             let states = marks.filter { $0.label?.hasPrefix("state:") == true }.count
             let counts = [(marks.count - states, "variant"), (states, "state")].filter { $0.0 > 0 }
             return (["Default"] + counts.map { "\($0.0) \($0.1)\($0.0 == 1 ? "" : "s")" }).formatted(.list(type: .and))
@@ -346,7 +356,7 @@ struct ComponentView: View {
 
     private func spokenMarks(_ preview: ComponentPreview) -> String {
         guard shown != .component else {
-            return preview.marks.map { lookTitle($0.label) }.joined(separator: ", ")
+            return preview.marks.map(\.title).joined(separator: ", ")
         }
         return preview.marks.isEmpty ? "The use is hidden" : "\(picked.flatMap(find)?.1.title ?? "The use") is outlined"
     }
@@ -367,6 +377,7 @@ struct ComponentView: View {
     private func request(_ item: Item, scale: CGFloat) -> [String: Any] {
         var request: [String: Any] = ["cmd": "component_preview", "component": component.id, "scale": scale, "modes": model.viewModes]
         if let locale = model.viewLocale { request["locale"] = locale }
+        if item == .component, let look { request["look"] = look }
         if let (place, use) = find(item) {
             request["in"] = place.kind.rawValue
             request["id"] = place.placeID
@@ -448,7 +459,8 @@ private struct Marks: View {
                     context.stroke(path, with: .color(.white), style: StrokeStyle(lineWidth: width + 2))
                     context.stroke(path, with: .color(Self.ink), style: StrokeStyle(lineWidth: width))
                 } else if marks.count > 1 {
-                    let name = lookTitle(mark.label)
+                    // Under the normal look of its variant, so the state is enough.
+                    let name = mark.state.map(componentStateTitle) ?? lookTitle(mark.label)
                     let text = context.resolve(Text(name).font(.ui(.caption1, upTo: 1.5).weight(.medium)).foregroundStyle(.white))
                     let fits = text.measure(in: CGSize(width: size.width - 12, height: 40))
                     // Kept inside the picture, as right to left a component is at its edge.

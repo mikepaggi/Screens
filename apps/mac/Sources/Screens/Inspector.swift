@@ -34,7 +34,7 @@ struct Inspector: View {
             }
         }
         if let component = model.selectedComponent {
-            ComponentSection(component: component)
+            ComponentSection(model: model, component: component)
         } else if let token = model.selectedToken {
             TokenSection(token: token)
         } else if model.libraryItem == .designSystem, let project = model.project {
@@ -266,7 +266,7 @@ struct CommitField: View {
 
 /// Why a change to the selection was refused, or would be if saved, with
 /// the design system or accessibility rule it breaks.
-private struct RefusalSection: View {
+struct RefusalSection: View {
     let refusal: Refusal
 
     var body: some View {
@@ -343,7 +343,7 @@ private struct DesignSections: View {
                 token("Outline", "outline.color", type: "color")
                 if source["outline.color"] != nil {
                     token("Outline width", "outline.width", type: "dimension")
-                    number("Outline offset", "outline.offset", shown: 0)
+                    token("Outline offset", "outline.offset", type: "dimension")
                 }
                 if !["ellipse", "path"].contains(node.kind) { token("Corner radius", "radius", type: "dimension") }
             }
@@ -432,32 +432,21 @@ private struct DesignSections: View {
     }
 
     private func token(_ title: String, _ field: String, type: String) -> some View {
-        TokenPicker(title: title, field: field, type: type, current: source[field], tokens: offered(for: field),
+        TokenPicker(title: title, field: field, type: type, current: source[field], tokens: model.tokens(for: field, on: node.kind),
                     chooseRaw: { [model, id = node.id] value in _ = model.set(field, value, on: id) },
                     previewRaw: { [model, id = node.id] value in
                         if let value { model.preview(field, value, on: id) } else { model.endPreview() }
                     },
                     cssColor: { [model] in model.cssHex($0).flatMap(Color.init(hex:)) },
-                    // A path's line is part of its drawing, so its width can be raw.
-                    strict: model.strictTokens && !(node.kind == "path" && field == "strokeWidth"),
+                    // A path's line is part of its drawing, so its width can be
+                    // raw. So can how far an outline is from its layer.
+                    strict: model.strictTokens && field != "outline.offset" && !(node.kind == "path" && field == "strokeWidth"),
                     allowRaw: { [model] in model.setStrictTokens(false) },
                     promote: { [model, id = node.id] in model.promoteToToken(field, on: id, token: $0) },
                     refusal: model.refusal.flatMap { $0.node == node.id && $0.field == field ? $0 : nil },
                     picking: { [model] in model.picker(field, open: $0) }) {
             // An outline can't do without its color.
             model.set(field == "outline.color" && $0 == nil ? "outline" : field, $0, on: node.id)
-        }
-    }
-
-    /// The project's tokens. Those for text suit a path's paint too, as icons
-    /// are often the color of the text beside them.
-    private func offered(for field: String) -> [TokenInfo] {
-        guard node.kind == "path", ["fill", "stroke"].contains(field) else { return model.tokens }
-        return model.tokens.map { token in
-            guard token.fields.contains("style.color"), !token.fields.contains(field) else { return token }
-            var token = token
-            token.fields.append(field)
-            return token
         }
     }
 
@@ -598,14 +587,18 @@ private struct AccessibilitySection: View {
 
 /// A component's contract: its props and where it lives in code.
 private struct ComponentSection: View {
+    @ObservedObject var model: DocumentModel
     let component: ProjectInfo.ComponentInfo
 
     var body: some View {
         Section(component.name) {
             LabeledContent("File", value: component.file)
-            Text("To place it on a screen, choose it in Layer > Component Tool.")
-                .font(.ui(.caption1)).foregroundStyle(.secondary)
+            if model.componentLook == nil {
+                Text("To place it on a screen, choose it in Layer > Component Tool.")
+                    .font(.ui(.caption1)).foregroundStyle(.secondary)
+            }
         }
+        if !component.isShared { LookEditor(model: model, component: component).id(component.id) }
         Section("Props") {
             let props = (component.props ?? [:]).sorted { $0.key < $1.key }
             if props.isEmpty { Text("None").foregroundStyle(.secondary) }
@@ -613,7 +606,7 @@ private struct ComponentSection: View {
                 LabeledContent(name, value: prop.options.map { $0.joined(separator: " | ") } ?? prop.type)
             }
         }
-        if let states = component.states, !states.isEmpty {
+        if component.isShared, let states = component.states, !states.isEmpty {
             Section("States") {
                 ForEach(states, id: \.self) { Text(componentStateTitle($0)) }
             }

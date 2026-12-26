@@ -3,7 +3,8 @@
 
 use super::states::changed;
 use super::{EditError, find, find_ref, set_node_field};
-use crate::model::{Component, ComponentState, NodeOverrides, Variants};
+use crate::component_states::canonical;
+use crate::model::{Component, ComponentState, NodeOverrides, Variants, token_ref};
 use crate::project::{Project, to_canonical_json};
 use serde_json::{Map, Value as Json};
 
@@ -180,4 +181,92 @@ pub fn remove_component_state(
             )
         })
     })
+}
+
+/// The look of a component in the state `name`: for one `variant`, a prop and
+/// its value, or whatever the variant.
+#[derive(Clone, Copy, Debug)]
+pub struct Look<'a> {
+    pub component: &'a str,
+    pub name: &'a str,
+    pub variant: Option<(&'a str, &'a str)>,
+}
+
+/// Sets one field of a layer in a look, such as `outline.color`, and adds the
+/// state if the component does not have it. Null takes the field away in that
+/// look. `None` drops the change, so that the field is as it is without the
+/// look; a state that then says nothing is removed.
+pub fn set_look_field(
+    project: &mut Project,
+    look: Look,
+    node_id: &str,
+    field: &str,
+    value: Option<Json>,
+) -> Result<(), EditError> {
+    if let Some(Json::String(s)) = &value
+        && s.starts_with('{')
+        && token_ref(s).is_none()
+    {
+        return Err(invalid(
+            field,
+            format!("`{s}` is not a {{token}} reference"),
+        ));
+    }
+    with_component(project, look.component, |component| {
+        if find_ref(std::slice::from_ref(&component.root), node_id).is_none() {
+            return Err(no_layer(look.component, node_id));
+        }
+        let name = canonical(look.name);
+        let state = component.states.entry(name.clone()).or_default();
+        let looks = match look.variant {
+            None => &mut state.overrides,
+            Some((prop, value)) => {
+                let by_value = state.variants.entry(prop.to_owned()).or_default();
+                by_value.entry(value.to_owned()).or_default()
+            }
+        };
+        let fields = looks.entry(node_id.to_owned()).or_default();
+        let parts: Vec<&str> = field.split('.').collect();
+        match value {
+            Some(value) => put(fields, &parts, value),
+            None => drop_field(fields, &parts),
+        }
+        // Nothing is left behind that says nothing.
+        looks.retain(|_, fields| !fields.is_empty());
+        for by_value in state.variants.values_mut() {
+            by_value.retain(|_, looks| !looks.is_empty());
+        }
+        state.variants.retain(|_, by_value| !by_value.is_empty());
+        if *state == ComponentState::default() {
+            component.states.remove(&name);
+        }
+        Ok(())
+    })
+}
+
+fn put(fields: &mut Map<String, Json>, path: &[&str], value: Json) {
+    let [key, rest @ ..] = path else { return };
+    if rest.is_empty() {
+        fields.insert((*key).to_owned(), value);
+        return;
+    }
+    let inner = fields.entry(*key).or_insert(Json::Null);
+    if !inner.is_object() {
+        *inner = Json::Object(Map::new());
+    }
+    if let Json::Object(inner) = inner {
+        put(inner, rest, value);
+    }
+}
+
+fn drop_field(fields: &mut Map<String, Json>, path: &[&str]) {
+    let [key, rest @ ..] = path else { return };
+    if rest.is_empty() {
+        fields.remove(*key);
+    } else if let Some(Json::Object(inner)) = fields.get_mut(*key) {
+        drop_field(inner, rest);
+        if inner.is_empty() {
+            fields.remove(*key);
+        }
+    }
 }

@@ -225,6 +225,7 @@ Rust library as a static library through a system-library target
 | `FlowSlot.swift` | Where a layer dragged over an auto layout frame drops, including between the lines of a wrapping one |
 | `Announcements.swift` | The one place that has VoiceOver say something that isn't on the screen; the UI tests listen there. Also `spokenRow`, how a list row reads |
 | `States.swift` | Screen states: the menu beside the breakpoints and in the menu bar, the sheet that names one, its inspector section, and what a layer does |
+| `Looks.swift` | How a component looks in each of its states, edited in the inspector on its page |
 | `AllScreens.swift` | Every screen and section note on the canvas: names and outlines, picking and opening one, its keys and VoiceOver elements |
 | `SectionCanvas.swift` | Dragging screens, sections and notes on that canvas, and the handle on a section's edge for its screens per row |
 | `NoteText.swift` | A section note's Markdown, as styled text and as words for VoiceOver, and the card it is drawn on |

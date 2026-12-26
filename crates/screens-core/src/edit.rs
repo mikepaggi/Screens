@@ -23,7 +23,8 @@ mod strings;
 mod token_modes;
 mod vector;
 pub use component_states::{
-    remove_component_state, replaced_reference, set_component_field, set_component_state,
+    Look, remove_component_state, replaced_reference, set_component_field, set_component_state,
+    set_look_field,
 };
 pub use promote::{explored_changed, next_exploration, promote};
 pub use sections::{

@@ -35,6 +35,9 @@ pub struct Mark {
     /// The variant shown, as `prop=value`. `None` is the default props, or the
     /// use that was asked for.
     pub label: Option<String>,
+    /// The state it is in, when one was asked for.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub state: Option<String>,
     pub rect: Rect,
 }
 
@@ -49,9 +52,11 @@ pub struct Preview {
 }
 
 /// The component with its default props, then once for each variant and state.
+/// With a `state`, that one alone, after the normal look of each variant.
 pub fn preview_component(
     project: &Project,
     component: &str,
+    state: Option<&str>,
     modes: &Modes,
     locale: Option<&str>,
     measurer: &dyn TextMeasurer,
@@ -73,10 +78,19 @@ pub fn preview_component(
             None => true,
         })
         .collect();
-    let screen = on_a_screen(project, component, &labels, modes, locale, measurer)?;
-    let marks = labels.into_iter().enumerate().filter_map(|(i, label)| {
+    let looks: Vec<Shown> = match state {
+        None => labels.into_iter().map(|label| (label, None)).collect(),
+        Some(name) => labels
+            .into_iter()
+            .filter(|l| !l.as_ref().is_some_and(|l| l.starts_with(COMPONENT_STATE)))
+            .flat_map(|label| [(label.clone(), None), (label, Some(name.to_owned()))])
+            .collect(),
+    };
+    let screen = on_a_screen(project, component, &looks, modes, locale, measurer)?;
+    let marks = looks.into_iter().enumerate().filter_map(|(i, look)| {
         let rect = find(&screen, &instance_id(i))?.rect;
-        Some(Mark { label, rect })
+        let (label, state) = look;
+        Some(Mark { label, state, rect })
     });
     Ok(Preview {
         marks: marks.collect(),
@@ -134,7 +148,7 @@ pub fn preview_use(
         .flatten();
 
     let (screen, node) = if at.kind == PlaceKind::Component {
-        let labels = [layout.clone()];
+        let labels = [(layout.clone(), None)];
         let screen = on_a_screen(project, at.id, &labels, modes, locale, measurer)?;
         // The component's own root becomes the instance.
         let root = project.components[at.id].doc.root.id == at.layer;
@@ -159,6 +173,7 @@ pub fn preview_use(
     };
     let marks = find(&screen, &node).map(|n| Mark {
         label: None,
+        state: None,
         rect: n.rect,
     });
     Ok(Preview {
@@ -177,13 +192,16 @@ fn find<'a>(screen: &'a ResolvedScreen, id: &str) -> Option<&'a ResolvedNode> {
     nodes.find(|n| n.id == id)
 }
 
+/// A layout of a component, and a state to show it in.
+type Shown = (Option<String>, Option<String>);
+
 /// A screen with the component under itself once for each layout, no larger
 /// than they need. It has the first screen's background, which the component's
 /// colors are likely made for.
 fn on_a_screen(
     project: &Project,
     component: &str,
-    layouts: &[Option<String>],
+    layouts: &[Shown],
     modes: &Modes,
     locale: Option<&str>,
     measurer: &dyn TextMeasurer,
@@ -191,8 +209,9 @@ fn on_a_screen(
     let instances: Vec<_> = layouts
         .iter()
         .enumerate()
-        .map(|(i, layout)| {
-            let state = layout.as_ref().and_then(|l| l.strip_prefix(COMPONENT_STATE));
+        .map(|(i, (layout, state))| {
+            let labeled = layout.as_ref().and_then(|l| l.strip_prefix(COMPONENT_STATE));
+            let state = state.as_deref().or(labeled);
             let states: Vec<&str> = state.into_iter().flat_map(|s| s.split('+')).collect();
             let props = layout.as_ref().and_then(|l| l.split_once('='));
             let props: BTreeMap<&str, &str> = props.into_iter().collect();

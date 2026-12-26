@@ -196,3 +196,50 @@ fn an_instance_shows_the_states_of_its_component() {
     assert_eq!(shown(&mut s, Some("loading")), json!(["disabled"]));
     assert_eq!(shown(&mut s, None), Value::Null);
 }
+
+/// How the Mac app edits a component's looks: read, change one field, undo.
+#[test]
+fn a_look_of_a_component_is_edited_a_field_at_a_time() {
+    let (_d, mut s) = rooms();
+    let look = json!({ "cmd": "component_look", "component": "button", "name": "focus", "prop": "variant", "option": "secondary" });
+    let edit = |value: Option<Value>| {
+        let mut req = json!({ "cmd": "set_component_look", "component": "button", "name": "focus", "prop": "variant", "option": "secondary", "node": "button", "field": "opacity" });
+        if let Some(value) = value {
+            req["value"] = value;
+        }
+        req
+    };
+    let before = run(&mut s, look.clone());
+    assert_eq!(before["exists"], true);
+    run(&mut s, edit(Some(json!(0.95))));
+    let after = run(&mut s, look.clone());
+    assert_eq!(after["layers"][0]["shown"]["opacity"], 0.95);
+    assert_eq!(after["layers"][0]["changed"], json!(["opacity"]));
+    run(&mut s, edit(None));
+    assert_eq!(run(&mut s, look.clone()), before);
+    run(&mut s, json!({ "cmd": "undo" }));
+    assert_eq!(run(&mut s, look.clone()), after);
+    run(&mut s, json!({ "cmd": "undo" }));
+    assert_eq!(run(&mut s, look.clone()), before);
+
+    // One that can't be read is refused, and the file stays as it was.
+    let mut faint = edit(Some(json!("{color.surface.default}")));
+    faint["node"] = json!("label");
+    faint["field"] = json!("style.color");
+    let r = s.handle(&faint);
+    assert_eq!(r["ok"], false, "{r}");
+    assert!(r.to_string().contains("a11y-contrast"), "{r}");
+    assert_eq!(run(&mut s, look), before);
+    // Half a variant is not every variant.
+    let mut half = edit(Some(json!(0.5)));
+    half.as_object_mut().unwrap().remove("option");
+    assert_eq!(s.handle(&half)["ok"], false);
+
+    let of_state = json!({ "cmd": "component_preview", "component": "button", "look": "focus" });
+    let marks = run(&mut s, of_state)["marks"].as_array().unwrap().clone();
+    assert!(
+        marks
+            .iter()
+            .any(|m| m["label"] == "variant=secondary" && m["state"] == "focus")
+    );
+}
