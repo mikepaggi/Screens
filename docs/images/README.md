@@ -26,6 +26,19 @@ for brand in harbor ember; do
 done
 ```
 
+The `states-*.png` images in [the decision on screen states](../decisions/screen-states.md)
+come from its examples:
+
+```sh
+node bench/screen-states/apply.mjs /tmp/states.screens
+cargo run --release -p screens-cli -- -C /tmp/states.screens render rooms --scale 1 -o docs/images/states-ready.png
+for state in loading empty error; do
+  cargo run --release -p screens-cli -- -C /tmp/states.screens render rooms-$state --scale 1 -o docs/images/states-$state.png
+done
+node bench/screen-states/components.mjs /tmp/components.screens
+cargo run --release -p screens-cli -- -C /tmp/components.screens render component-states --scale 1 -o docs/images/states-components.png
+```
+
 ## The app
 
 [`capture.sh`](capture.sh) builds the app and captures its window, 1280 × 800

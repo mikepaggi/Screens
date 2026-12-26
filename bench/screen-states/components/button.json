@@ -1,0 +1,141 @@
+{
+  "format": "screens/0",
+  "id": "button",
+  "name": "Button",
+  "description": "Call to action. The brand sets its color, font and corners.",
+  "props": {
+    "label": {
+      "type": "string",
+      "default": "Button",
+      "description": "Visible text, also the accessible name"
+    },
+    "variant": {
+      "type": "enum",
+      "default": "primary",
+      "options": [
+        "primary",
+        "secondary"
+      ]
+    }
+  },
+  "variants": {
+    "variant": {
+      "secondary": {
+        "button": {
+          "fill": "{color.surface.default}",
+          "stroke": "{color.border.default}",
+          "strokeWidth": "{border.width.default}"
+        },
+        "label": {
+          "style": {
+            "color": "{color.accent.default}"
+          }
+        }
+      }
+    }
+  },
+  "states": {
+    "hover": {
+      "overrides": {
+        "button": {
+          "fill": "{color.accent.pressed}"
+        }
+      },
+      "variants": {
+        "variant": {
+          "secondary": {
+            "button": {
+              "fill": "{color.surface.subtle}"
+            }
+          }
+        }
+      }
+    },
+    "pressed": {
+      "overrides": {
+        "button": {
+          "fill": "{color.accent.pressed}",
+          "opacity": 0.85
+        }
+      },
+      "variants": {
+        "variant": {
+          "secondary": {
+            "button": {
+              "fill": "{color.surface.subtle}",
+              "stroke": "{color.border.control}",
+              "opacity": null
+            }
+          }
+        }
+      }
+    },
+    "focus": {
+      "overrides": {
+        "button": {
+          "stroke": "{color.border.focus}",
+          "strokeWidth": "{border.width.focus}"
+        }
+      }
+    },
+    "disabled": {
+      "when": "The action can't be used yet. Say why nearby.",
+      "overrides": {
+        "button": {
+          "fill": "{color.surface.subtle}",
+          "stroke": null,
+          "strokeWidth": null
+        },
+        "label": {
+          "style": {
+            "color": "{color.text.disabled}"
+          }
+        }
+      }
+    }
+  },
+  "code": {
+    "react": {
+      "name": "Button",
+      "import": "@acme/ui",
+      "props": {
+        "label": "children"
+      },
+      "states": {
+        "disabled": "disabled"
+      }
+    }
+  },
+  "root": {
+    "id": "button",
+    "type": "frame",
+    "width": "hug",
+    "height": 48.0,
+    "fill": "{color.accent.default}",
+    "radius": "{radius.control}",
+    "layout": {
+      "direction": "row",
+      "padding": {
+        "right": "{space.lg}",
+        "left": "{space.lg}"
+      },
+      "align": "center",
+      "justify": "center"
+    },
+    "a11y": {
+      "role": "button"
+    },
+    "children": [
+      {
+        "id": "label",
+        "type": "text",
+        "text": "{props.label}",
+        "style": {
+          "typography": "{typography.label}",
+          "color": "{color.text.onAccent}",
+          "align": "center"
+        }
+      }
+    ]
+  }
+}
