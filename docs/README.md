@@ -28,6 +28,8 @@
   right-to-left preview work, and what is still to build.
 - [Decision: design systems without token JSON](decisions/token-sources.md): what
   design systems publish, how well it imports, and the plan.
+- [Decision: screen states and behavior](decisions/screen-states.md): how a screen's
+  loading, empty and error states, and what its controls do, will be stored. Proposed.
 - [Images for the docs](images/README.md): where the README's pictures come from and how to regenerate them.
 - [Design references](design/): screenshots of the Mac app kept next to the code.
 

@@ -1223,6 +1223,8 @@ warnings `section-screen` and `section-note` (see
 - Min/max sizes and anchoring to the parent's edges.
 - An editor for collections, and for token scopes.
 - Shadows, gradients, borders and blur as DTCG composite tokens.
+- Screen states (loading, empty, error) and notes on behavior, as proposed in
+  [the decision](../docs/decisions/screen-states.md).
 - Component states (hover, pressed, disabled, focus) with a required visible
   focus indicator.
 - Reduced-motion and Dynamic Type previews.
