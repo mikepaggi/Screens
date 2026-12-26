@@ -164,6 +164,8 @@ JSON
    {"id": "wide", "type": "instance", "name": "Wide", "component": "button", "visible": false}]}],
  "breakpoints": {"md": {"overrides": {"wide": {"visible": true}}}}}
 JSON
+    # A group with a value of its own, which the app shows by the group's name.
+    edit "$mine/tokens/base.tokens.json" '"primary": {' '"$root": {"$value": "{color.neutral.900}"}, "soft": {"$value": "{color.text.$root}"}, "primary": {'
     commit "$mine" "Add a card"
 }
 

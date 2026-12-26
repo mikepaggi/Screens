@@ -1,5 +1,11 @@
 import SwiftUI
 
+/// A token's path as people read it. DTCG names a group's own token `$root`, so
+/// `color.text.$root` is "color.text", which no other token can be.
+func tokenName(_ path: String) -> String {
+    path.hasSuffix(".$root") ? String(path.dropLast(6)) : path
+}
+
 /// Tokens that share a path prefix, such as `color.surface`.
 struct TokenGroup: Identifiable {
     let name: String
@@ -73,7 +79,7 @@ struct TokenLabel: View {
     var body: some View {
         HStack(spacing: 8) {
             if token.hex != nil { Swatch(token: token) }
-            Text(token.path.split(separator: ".").last.map(String.init) ?? token.path)
+            Text(token.name.split(separator: ".").last.map(String.init) ?? token.name)
             Spacer(minLength: 8)
             if token.isWideGamut { GamutWarning() }
             if let detail {
@@ -83,7 +89,7 @@ struct TokenLabel: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(
-            [token.path, detail, token.isWideGamut ? "outside sRGB" : nil].compactMap { $0 }.joined(separator: ", "))
+            [token.name, detail, token.isWideGamut ? "outside sRGB" : nil].compactMap { $0 }.joined(separator: ", "))
     }
 }
 
@@ -149,7 +155,7 @@ struct TokenPicker: View {
     }
 
     private var valueText: String {
-        if let selected { return selected.path }
+        if let selected { return selected.name }
         if let s = current?.string { return s }
         if let n = current?.number { return formatted(n) }
         return current == nil ? "None" : "Mixed"
@@ -200,7 +206,7 @@ struct TokenPicker: View {
     }
 
     private var list: some View {
-        let found = { (t: TokenInfo) in query.isEmpty || t.path.localizedCaseInsensitiveContains(query) }
+        let found = { (t: TokenInfo) in query.isEmpty || t.name.localizedCaseInsensitiveContains(query) }
         let matching = tokens.filter { $0.fields.contains(field) && found($0) } + (showOther ? other.filter(found) : [])
         let hiddenMatches = showOther ? 0 : other.filter(found).count
         return VStack(spacing: 0) {

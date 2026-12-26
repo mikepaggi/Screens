@@ -12,6 +12,7 @@ use crate::project::{
     ASSETS_DIR, DESIGN_DIRS, MANIFEST_FILE, Project, ProjectError, to_canonical_json,
 };
 use crate::resolve::{EstimateMeasurer, TextMeasurer};
+use crate::tokens::ROOT;
 use crate::validate::validate_project_with;
 use crate::{Screen, import};
 use serde::Serialize;
@@ -366,7 +367,7 @@ fn set_breakpoints(setup: &Setup, root: &Path) -> Result<(), SetupError> {
                 token.insert("$value".into(), dimension(b.min_width));
                 group.insert(b.name.clone(), token.into());
             }
-            if group.keys().all(|k| k.starts_with('$'))
+            if group.keys().all(|k| k.starts_with('$') && k != ROOT)
                 && let Json::Object(doc) = &mut doc
             {
                 doc.shift_remove(DEFAULT_GROUP);

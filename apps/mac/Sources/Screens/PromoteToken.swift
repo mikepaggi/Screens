@@ -12,7 +12,7 @@ extension DocumentModel {
             try core.call(request)
             loadTokens()
             reload()
-            announce("Created token \(token)")
+            announce("Created token \(tokenName(token))")
             return nil
         } catch {
             reload()

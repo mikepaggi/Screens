@@ -413,7 +413,7 @@ struct Sidebar: View {
         }
         // The project's own first, then what it shares with others.
         let components = (model.project?.components ?? []).filter { matches($0.name) }
-        let tokens = model.tokens.filter { matches($0.path) }
+        let tokens = model.tokens.filter { matches($0.name) }
         rows(components.filter { !$0.isShared }, tokens.filter { !$0.isShared }, suffix: "")
         rows(components.filter(\.isShared), tokens.filter(\.isShared), suffix: " (shared)")
     }

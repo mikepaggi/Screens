@@ -200,7 +200,7 @@ extension DocumentModel {
 /// "space.md, 16 points", for VoiceOver.
 func spacingDescription(_ token: String?, _ value: Double) -> String {
     let points = "\(formatted(value)) point\(value == 1 ? "" : "s")"
-    return token.map { "\($0), \(points)" } ?? (value == 0 ? "none" : points)
+    return token.map { "\(tokenName($0)), \(points)" } ?? (value == 0 ? "none" : points)
 }
 
 /// Layer > Spacing. Everything the handles do, from the keyboard.

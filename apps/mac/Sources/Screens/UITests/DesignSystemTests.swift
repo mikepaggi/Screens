@@ -45,6 +45,23 @@ extension UITests {
         check("the canvas behind it can’t be reached", window?.all.contains { $0.name.hasPrefix("Canvas") } == false)
         await screenshots("token")
 
+        group("Token: a group’s own value")
+        model.libraryItem = .token("color.text.$root")
+        await wait("the group’s own token") { view("color.text token") != nil }
+        await pause(400)
+        check("the library calls it by its group", window?.all.contains { $0.name.hasPrefix("color.text, ") } == true)
+        let rooted = window?.all.map(\.line).filter { $0.contains("$root") } ?? []
+        check("only its reference says $root", !rooted.isEmpty && rooted.allSatisfy { $0.contains("{color.text.$root}") }, rooted.joined(separator: "\n"))
+        check("the window says its group", mainWindow?.subtitle ?? "", is: "color.text")
+        await screenshots("token-root")
+        model.libraryItem = .token("color.text.soft")
+        await wait("a token that refers to it") { view("color.text.soft token") != nil }
+        await pause(400)
+        check("one that refers to it says its group", view("color.text.soft token")?.reading.contains { $0.line.contains("From color.text, in ") } == true)
+        model.libraryItem = .token(path)
+        await wait("the first token") { view(name) != nil }
+        await pause(400)
+
         group("Token: keyboard")
         await tab(to: "Values and uses of \(path)")
         await press(.down)
