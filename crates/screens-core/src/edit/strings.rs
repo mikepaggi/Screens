@@ -1,8 +1,7 @@
 //! Writing string files: setting strings and their translations, and turning
 //! the text of a layer or a component's prop into a string.
 
-use super::{EditError, check_editable, find, set_field_at, set_path, stored_value};
-use crate::breakpoints::screen_at;
+use super::{At, EditError, check_editable, find, layers_at, set_field_at, set_path, stored_value};
 use crate::model::{Component, Node, PropType};
 use crate::project::{Project, to_canonical_json};
 use crate::strings::{StringFile, canonical, has_string_ref, is_id, string_ref};
@@ -152,17 +151,18 @@ fn attributes<'a>(
 /// `a11y.hint` or a text prop such as `props.label`. An id that has the same
 /// text already is used again. At a breakpoint, text the breakpoint overrides
 /// is what is turned; otherwise the base design's is, for every breakpoint.
-pub fn extract_string(
+pub fn extract_string<'a>(
     project: &mut Project,
     screen_id: &str,
     node_id: &str,
     field: &str,
     id: &str,
-    breakpoint: Option<&str>,
+    at: impl Into<At<'a>>,
 ) -> Result<(), EditError> {
     check_editable(node_id)?;
-    let (own, value) = stored_value(project, screen_id, node_id, field, breakpoint)?;
-    let at = breakpoint.filter(|_| own);
+    let at = at.into();
+    let (own, value) = stored_value(project, screen_id, node_id, field, at)?;
+    let at = if own { at } else { At::Base };
     let mut nodes = project.screens[screen_id].doc.children.clone();
     let node = find(&mut nodes, node_id).ok_or_else(|| EditError::NoNode(node_id.to_owned()))?;
     check_text_field(project, node, field)?;
@@ -301,13 +301,13 @@ fn to_string(
 
 /// The reference to a string that setting a field to `value` would replace
 /// with plain text, which would leave its translations behind.
-pub fn replaced_string(
+pub fn replaced_string<'a>(
     project: &Project,
     screen_id: &str,
     node_id: &str,
     field: &str,
     value: &Json,
-    breakpoint: Option<&str>,
+    at: impl Into<At<'a>>,
 ) -> Option<String> {
     fn lost(old: &Json, new: &Json) -> Option<String> {
         match (old, new) {
@@ -320,11 +320,7 @@ pub fn replaced_string(
             _ => None,
         }
     }
-    // A breakpoint the screen does not use yet shows the base design.
-    let at = screen_at(project, screen_id, breakpoint)
-        .or_else(|_| screen_at(project, screen_id, None))
-        .ok()?;
-    let mut nodes = at.0.screen.children;
+    let mut nodes = layers_at(project, screen_id, at.into()).ok()?;
     let node = serde_json::to_value(find(&mut nodes, node_id)?).ok()?;
     let old = field.split('.').try_fold(&node, |v, part| v.get(part))?;
     lost(old, value)

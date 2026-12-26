@@ -34,9 +34,9 @@ fn stored(
 
 /// Adds a path drawn at `data`, in screen points. `node` has everything but
 /// its place and shape. In auto layout, the layout places it. `resolved` is
-/// the screen at `breakpoint`; the rest is as for [`insert_node_at`].
+/// the screen as shown there; the rest is as for [`insert_node_at`].
 #[allow(clippy::too_many_arguments)] // The place, the layer and its shape.
-pub fn add_path(
+pub fn add_path<'a>(
     project: &mut Project,
     screen_id: &str,
     resolved: &ResolvedScreen,
@@ -44,7 +44,7 @@ pub fn add_path(
     index: Option<usize>,
     mut node: Node,
     data: &PathData,
-    breakpoint: Option<&str>,
+    at: impl Into<At<'a>>,
 ) -> Result<(), EditError> {
     node.slot = choose_slot(project, screen_id, parent, node.slot.as_deref())?;
     let frame = parent
@@ -60,7 +60,7 @@ pub fn add_path(
         node.x = Some(NumValue::Num(x));
         node.y = Some(NumValue::Num(y));
     }
-    insert_node_at(project, screen_id, parent, index, node, breakpoint)
+    insert_node_at(project, screen_id, parent, index, node, at)
 }
 
 /// The id on the resolved screen of the frame that layers in `parent`, or in
@@ -79,17 +79,17 @@ fn place_id(project: &Project, screen_id: &str, parent: &str, slot: Option<&str>
 ///
 /// The new data has the size the path is drawn at, so a `width` or `height`
 /// that stretched it goes; `fill` stays, as the layout decides that size.
-pub fn edit_path_at(
+pub fn edit_path_at<'a>(
     project: &mut Project,
     screen_id: &str,
     resolved: &ResolvedScreen,
     node_id: &str,
     edits: &[PathEdit],
-    breakpoint: Option<&str>,
+    at: impl Into<At<'a>>,
 ) -> Result<Vec<AnchorId>, EditError> {
     check_editable(node_id)?;
-    let (at, _) = breakpoints::screen_at(project, screen_id, breakpoint)?;
-    let children = at.screen.children;
+    let at = at.into();
+    let children = layers_at(project, screen_id, at)?;
     let node = find_ref(&children, node_id).ok_or_else(|| EditError::NoNode(node_id.into()))?;
     if node.kind != NodeType::Path {
         return Err(invalid(
@@ -132,12 +132,16 @@ pub fn edit_path_at(
         let keyword = matches!(size, Some(NumValue::Ref(s)) if s == FILL || s == HUG);
         if size.is_some() && !keyword {
             // At a breakpoint, leaving it out would mean the narrower one's.
-            let natural = breakpoint.map_or(Json::Null, |_| Json::from(HUG));
+            let natural = if at == At::Base {
+                Json::Null
+            } else {
+                Json::from(HUG)
+            };
             fields.push((field, natural));
         }
     }
     for (field, value) in fields {
-        set_field_at(project, screen_id, node_id, field, value, breakpoint)?;
+        set_field_at(project, screen_id, node_id, field, value, at)?;
     }
     Ok(selected)
 }

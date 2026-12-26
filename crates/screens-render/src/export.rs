@@ -1,5 +1,6 @@
 //! Screenshots of a whole project for review and handoff: every screen at its
-//! base design and each breakpoint it defines, optionally in chosen token modes
+//! base design and each breakpoint it defines, optionally in its other states,
+//! in chosen token modes
 //! or in every mode, in other languages, with larger text, and optionally with an
 //! accessibility-annotated copy and reading-order notes, plus an `index.json`
 //! that lists what was written. The CLI's `screens export` and the MCP
@@ -10,10 +11,11 @@ use screens_core::a11y::{A11yEntry, accessibility_tree, check_screen_in};
 use screens_core::breakpoints::system_breakpoints;
 use screens_core::diagnostic::Diagnostic;
 use screens_core::display::{a11y_annotations, display_list};
-use screens_core::model::Modes;
+use screens_core::model::{Modes, Screen};
 use screens_core::modes::ModeSystem;
 use screens_core::project::Project;
-use screens_core::resolve::{resolve_screen_scaled, text_scale};
+use screens_core::resolve::{View, resolve_view, text_scale};
+use screens_core::states::{self, Arrival, DEFAULT_STATE};
 use screens_core::validate::check_scaled_text;
 use serde::Serialize;
 use std::collections::{BTreeSet, HashMap};
@@ -33,6 +35,13 @@ pub struct ExportOptions {
     pub scale: f32,
     /// Also export each breakpoint a screen defines, not just its base design.
     pub breakpoints: bool,
+    /// State to show every image in, in place of the normal design. Without
+    /// `screens`, only the screens that have a look for it are exported.
+    pub state: Option<String>,
+    /// Also export each layout in every state the screen has a look for. A
+    /// state that shows another screen is left to that screen's images. Does
+    /// not go with `state`.
+    pub all_states: bool,
     /// Token modes to show every image in, by collection, in place of the
     /// ones the screens use.
     pub modes: Modes,
@@ -63,6 +72,8 @@ impl Default for ExportOptions {
             screens: Vec::new(),
             scale: 2.0,
             breakpoints: true,
+            state: None,
+            all_states: false,
             modes: Modes::new(),
             all_modes: false,
             locale: None,
@@ -84,6 +95,9 @@ pub enum ExportError {
     /// A language the project does not have or that can't be shown yet.
     #[error("{0}")]
     Locale(String),
+    /// A state no screen has a look for.
+    #[error("{0}")]
+    State(String),
     /// A text scale out of range.
     #[error("{0}")]
     TextScale(String),
@@ -107,6 +121,9 @@ pub struct ExportedImage {
     /// `None` for the base design.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub breakpoint: Option<String>,
+    /// `None` for the normal design.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub state: Option<String>,
     /// The mode of every collection, for layers that do not set one. Only in
     /// exports that ask for modes.
     #[serde(skip_serializing_if = "Modes::is_empty")]
@@ -135,6 +152,9 @@ pub struct ExportedImage {
 pub struct ExportedA11y {
     pub image: String,
     pub notes: String,
+    /// What is announced and where focus goes as the state shown appears.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub arrival: Option<Arrival>,
     pub reading_order: Vec<A11yEntry>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub issues: Vec<Diagnostic>,
@@ -156,8 +176,23 @@ pub fn export(
     renderer: &mut SkiaRasterRenderer,
     opts: &ExportOptions,
 ) -> Result<ExportReport, ExportError> {
+    let state = opts.state.as_deref().filter(|s| *s != DEFAULT_STATE);
+    if opts.all_states && opts.state.is_some() {
+        return Err(ExportError::State(
+            "choose one state or all of them, not both".into(),
+        ));
+    }
     let ids = if opts.screens.is_empty() {
-        project.screen_order()
+        let mut ids = project.screen_order();
+        if let Some(state) = state {
+            ids.retain(|id| own_states(&project.screens[id].doc).any(|s| s == state));
+            if ids.is_empty() {
+                return Err(ExportError::State(format!(
+                    "no screen has a design for the state `{state}`"
+                )));
+            }
+        }
+        ids
     } else {
         for id in &opts.screens {
             if !project.screens.contains_key(id) {
@@ -235,10 +270,24 @@ pub fn export(
                     .map(|b| Some(b.name.clone())),
             );
         }
-        for bp in layouts {
+        let mut shown_states = vec![state];
+        if opts.all_states {
+            shown_states.extend(own_states(screen).map(Some));
+        }
+        let state_labels = state_labels(shown_states.iter().flatten());
+        let layouts = layouts
+            .iter()
+            .flat_map(|bp| shown_states.iter().map(move |state| (bp, *state)));
+        for (bp, state) in layouts {
             let resolve = |modes: &Modes, locale: Option<&str>, scale: f64| {
-                let bp = bp.as_deref();
-                resolve_screen_scaled(project, id, bp, modes, locale, scale, &*renderer)
+                let view = View {
+                    breakpoint: bp.as_deref(),
+                    state,
+                    modes: modes.clone(),
+                    locale,
+                    text_scale: scale,
+                };
+                resolve_view(project, id, &view, &*renderer)
             };
             let first = resolve(&chosen, first_locale.as_deref(), first_scale)?;
             // With the modes and language that go in the file name.
@@ -269,9 +318,13 @@ pub fn export(
                 diagnostics.extend(unfit.iter().cloned());
                 let mut stem = id.clone();
                 let mut title = resolved.name.clone();
-                if let Some(bp) = &bp {
+                if let Some(bp) = bp {
                     stem.push_str(&format!("@{bp}"));
                     title.push_str(&format!(" at {bp}"));
+                }
+                if let Some(state) = state {
+                    stem.push_str(&format!("+{}", state_labels[state]));
+                    title.push_str(&format!(", {state}"));
                 }
                 if let Some(locale) = &locale {
                     stem.push_str(&format!(".{locale}"));
@@ -303,6 +356,11 @@ pub fn export(
                     let notes = format!("{stem}.a11y.md");
                     let path = opts.dir.join(&notes);
                     let mut md = a11y_notes(&title, &image, &a11y_image, &order, &issues);
+                    let arrival = states::arrival(project, &resolved);
+                    if let Some(arrival) = &arrival {
+                        let line = arrival.to_string().replace('\n', " ");
+                        md.push_str(&format!("\n## When the state appears\n\n{line}\n"));
+                    }
                     if larger.is_some() {
                         md.push_str(&text_fit_notes(resolved.text_scale, &unfit));
                     }
@@ -310,6 +368,7 @@ pub fn export(
                     Some(ExportedA11y {
                         image: a11y_image,
                         notes,
+                        arrival,
                         reading_order: order,
                         issues,
                     })
@@ -320,6 +379,7 @@ pub fn export(
                     screen: id.clone(),
                     name: resolved.name.clone(),
                     breakpoint: bp.clone(),
+                    state: resolved.state.clone(),
                     modes: if opts.all_modes || !chosen.is_empty() {
                         resolved.modes.clone()
                     } else {
@@ -347,6 +407,13 @@ pub fn export(
     Ok(report)
 }
 
+/// The states a screen has a look of its own for.
+fn own_states(screen: &Screen) -> impl Iterator<Item = &str> {
+    let states = screen.states.iter();
+    let states = states.filter(|(_, s)| s.screen.is_none() && s.is_designed());
+    states.map(|(name, _)| name.as_str())
+}
+
 /// `200%` for 2.
 fn percent(scale: f64) -> String {
     format!("{}%", (scale * 100.0).round())
@@ -358,14 +425,34 @@ pub fn scale_label(scale: f64) -> Option<String> {
     (scale != 1.0).then(|| format!("text-{}", (scale * 100.0).round()))
 }
 
+/// A name without the characters a file name can't have or gives a meaning.
+pub fn safe(name: &str) -> String {
+    name.replace(|c: char| c.is_control() || r#"./\:*?"<>|"#.contains(c), "-")
+}
+
+/// What each state is called in file names, after a `+`. No two are the same,
+/// even where file names ignore case.
+fn state_labels<'a>(names: impl Iterator<Item = &'a &'a str>) -> HashMap<&'a str, String> {
+    let mut taken = BTreeSet::new();
+    let mut labels = HashMap::new();
+    for name in names {
+        let mut label = safe(name);
+        let mut n = 2;
+        while !taken.insert(label.to_lowercase()) {
+            label = format!("{}-{n}", safe(name));
+            n += 1;
+        }
+        labels.insert(*name, label);
+    }
+    labels
+}
+
 /// What each mode, by collection, is called in file names: the mode's name, or
 /// `<collection>-<mode>` when that alone could be mistaken for a mode of
 /// another collection or for one of the names in `others` (languages and text
 /// scales), or for the accessibility copy. No two are the same, even where file
 /// names ignore case, and none holds a `.` or a character a file name can't have.
 fn mode_labels<'a>(system: &'a ModeSystem, others: &[&str]) -> HashMap<(&'a str, &'a str), String> {
-    let safe =
-        |name: &str| name.replace(|c: char| c.is_control() || r#"./\:*?"<>|"#.contains(c), "-");
     let all: Vec<(&str, &str)> = system
         .variations()
         .into_iter()

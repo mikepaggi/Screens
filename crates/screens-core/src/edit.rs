@@ -5,17 +5,19 @@
 use crate::breakpoints::{self, BreakpointError, FIXED_FIELDS, system_breakpoints};
 use crate::model::{
     Area, CHILD_ORDER, Component, Direction, FILL, HUG, Layout, Modes, Node, NodeOverrides,
-    NodeType, NumValue, Padding, Screen, ScreenBreakpoint, Severity, token_ref,
+    NodeType, NumValue, Padding, Screen, ScreenBreakpoint, ScreenState, Severity, token_ref,
 };
 use crate::project::{Project, ProjectError};
 use crate::resolve::{Rect, ResolvedNode, ResolvedScreen, place_from};
 use crate::slots::Slots;
+use crate::states::DEFAULT_STATE;
 use crate::strings::is_string_ref;
 use crate::tokens::ROOT;
 use serde_json::Value as Json;
 
 mod promote;
 mod sections;
+mod states;
 mod strings;
 mod vector;
 pub use promote::{explored_changed, next_exploration, promote};
@@ -23,6 +25,7 @@ pub use sections::{
     NoteChange, SectionChange, new_section, place_screen, remove_section, reorder_section,
     set_section,
 };
+pub use states::{remove_state, set_behavior_notes, set_layer_behavior, set_state};
 pub use strings::{
     ComponentText, extract_component_string, extract_string, replaced_string, set_strings,
     string_files,
@@ -55,6 +58,43 @@ pub enum EditError {
     Breakpoint(#[from] BreakpointError),
     #[error(transparent)]
     Save(#[from] ProjectError),
+}
+
+/// Which design of a screen an edit changes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum At<'a> {
+    /// The base design, which everything else builds on.
+    #[default]
+    Base,
+    /// From this breakpoint up. A screen that does not use it yet gets it.
+    Breakpoint(&'a str),
+    /// This state, at every width. A screen that does not have it yet gets it.
+    State(&'a str),
+}
+
+impl<'a> At<'a> {
+    /// A state by name, where `default` is the base design.
+    pub fn state(name: &'a str) -> Self {
+        match name {
+            DEFAULT_STATE => At::Base,
+            name => At::State(name),
+        }
+    }
+
+    /// The breakpoint must be one of the design system's.
+    fn check(self, project: &Project) -> Result<(), EditError> {
+        match self {
+            At::Breakpoint(bp) => require_in_system(project, bp),
+            At::Base | At::State(_) => Ok(()),
+        }
+    }
+}
+
+/// A breakpoint, or the base design for `None`.
+impl<'a> From<Option<&'a str>> for At<'a> {
+    fn from(breakpoint: Option<&'a str>) -> Self {
+        breakpoint.map_or(At::Base, At::Breakpoint)
+    }
 }
 
 /// How far from a path's outline, in points, a click still picks it.
@@ -790,8 +830,8 @@ pub fn remove_node(project: &mut Project, screen_id: &str, node_id: &str) -> Res
         for bp in &system {
             let entry = screen.breakpoints.get(bp);
             if entry.is_some_and(|e| stored_order(e, parent).is_some())
-                && order_at(screen, &system, bp, parent, true)
-                    == order_at(screen, &system, bp, parent, false)
+                && order_at(screen, &system, At::Breakpoint(bp), parent, true)
+                    == order_at(screen, &system, At::Breakpoint(bp), parent, false)
             {
                 let entry = screen.breakpoints.get_mut(bp).expect("just found");
                 store_order(entry, parent, None);
@@ -1091,28 +1131,32 @@ fn require_in_system(project: &Project, name: &str) -> Result<(), EditError> {
     }
 }
 
-/// Sets a field at a breakpoint (or on the base design for `None`). At a
-/// breakpoint the value is stored as an override that applies from that
-/// breakpoint up; `null` removes the override so the field is inherited again.
+/// Sets a field at a breakpoint or in a state, or on the base design. The first
+/// two store the value as an override, which applies from that breakpoint up or
+/// in that state at every width; `null` removes the override so the field is inherited again.
 /// Using a breakpoint the screen does not have yet adds it. Setting one side
 /// of a padding that is the same all around keeps the other sides.
-pub fn set_field_at(
+pub fn set_field_at<'a>(
     project: &mut Project,
     screen_id: &str,
     node_id: &str,
     field: &str,
     value: Json,
-    breakpoint: Option<&str>,
+    at: impl Into<At<'a>>,
 ) -> Result<(), EditError> {
-    let Some(bp) = breakpoint else {
+    let at = at.into();
+    if at == At::Base {
         return set_field(project, screen_id, node_id, field, value);
-    };
+    }
     check_editable(node_id)?;
     let root = field.split('.').next().unwrap_or(field);
     if FIXED_FIELDS.contains(&root) {
         return Err(EditError::Invalid {
             field: field.into(),
-            reason: "cannot change at a breakpoint".into(),
+            reason: match at {
+                At::State(_) => "cannot change in a state".into(),
+                _ => "cannot change at a breakpoint".into(),
+            },
         });
     }
     if let Json::String(s) = &value
@@ -1124,20 +1168,20 @@ pub fn set_field_at(
             reason: format!("`{s}` is not a {{token}} reference"),
         });
     }
-    require_in_system(project, bp)?;
+    at.check(project)?;
     if root == CHILD_ORDER {
-        return set_child_order(project, screen_id, node_id, field, &value, bp);
+        return set_child_order(project, screen_id, node_id, field, &value, at);
     }
     // One padding for all sides there, from this breakpoint or a narrower
     // layout: the override needs all four, as it replaces that value.
     if let Some(side) = field.strip_prefix(PADDING_SIDE)
         && !value.is_null()
-        && let Some(mut padding) = uniform_padding(project, screen_id, node_id, bp)?
+        && let Some(mut padding) = uniform_padding(project, screen_id, node_id, at)?
     {
         split_padding(&mut padding);
         padding[side] = value;
         let field = "layout.padding";
-        return set_field_at(project, screen_id, node_id, field, padding, breakpoint);
+        return set_field_at(project, screen_id, node_id, field, padding, at);
     }
     // Overrides are kept as given, so put the sides in the format's order.
     let value = match serde_json::from_value::<Padding>(value.clone()) {
@@ -1150,13 +1194,13 @@ pub fn set_field_at(
         let base = find(&mut screen.children, node_id)
             .ok_or_else(|| EditError::NoNode(node_id.to_owned()))?
             .clone();
-        let entry = screen.breakpoints.entry(bp.to_owned()).or_default();
-        let fields = entry.overrides.entry(node_id.to_owned()).or_default();
+        let overrides = overrides_at(screen, at)?;
+        let fields = overrides.entry(node_id.to_owned()).or_default();
         set_path(fields, field, value)?;
-        prune(&mut entry.overrides, node_id);
+        prune(overrides, node_id);
         // The node must still be valid with the override applied.
         let mut json = serde_json::to_value(&base).expect("nodes serialize");
-        if let (Some(obj), Some(fields)) = (json.as_object_mut(), entry.overrides.get(node_id)) {
+        if let (Some(obj), Some(fields)) = (json.as_object_mut(), overrides.get(node_id)) {
             breakpoints::merge(obj, fields);
             // An order is not a field of the node.
             obj.remove(CHILD_ORDER);
@@ -1165,21 +1209,24 @@ pub fn set_field_at(
             field: field.into(),
             reason: e.to_string(),
         })?;
+        drop_empty_state(screen, at);
         Ok(())
     })
 }
 
 /// Sets the mode a collection has on a screen (`node_id` is `None`), or on a
 /// frame or instance and everything in it. `None` as the mode goes back to
-/// inheriting. At a breakpoint it applies from there up.
-pub fn set_mode(
+/// inheriting. At a breakpoint it applies from there up. A state can only set
+/// one on a frame or instance.
+pub fn set_mode<'a>(
     project: &mut Project,
     screen_id: &str,
     node_id: Option<&str>,
     collection: &str,
     mode: Option<&str>,
-    breakpoint: Option<&str>,
+    at: impl Into<At<'a>>,
 ) -> Result<(), EditError> {
+    let at = at.into();
     let mut collection = collection.to_owned();
     let mut mode = mode.map(str::to_owned);
     let invalid = |reason: String| EditError::Invalid {
@@ -1199,8 +1246,11 @@ pub fn set_mode(
     if let Some(id) = node_id {
         check_editable(id)?;
     }
-    if let Some(bp) = breakpoint {
-        require_in_system(project, bp)?;
+    at.check(project)?;
+    if matches!(at, At::State(_)) && node_id.is_none() {
+        return Err(invalid(
+            "a state can't set a mode for the whole screen; set it on a frame".into(),
+        ));
     }
     with_screen(project, screen_id, |screen| {
         if let Some(id) = node_id {
@@ -1211,7 +1261,7 @@ pub fn set_mode(
                     "only screens, frames and instances have modes; put `{id}` in a frame"
                 )));
             }
-            if breakpoint.is_none() {
+            if at == At::Base {
                 match mode {
                     Some(m) => node.modes.insert(collection, m),
                     None => node.modes.remove(&collection),
@@ -1219,22 +1269,23 @@ pub fn set_mode(
                 return Ok(());
             }
         }
-        let Some(bp) = breakpoint else {
+        let Some(id) = node_id else {
+            if let At::Breakpoint(bp) = at {
+                let modes = &mut screen.breakpoints.entry(bp.to_owned()).or_default().modes;
+                match mode {
+                    Some(m) => modes.insert(collection, Some(m)),
+                    None => modes.remove(&collection),
+                };
+                return Ok(());
+            }
             match mode {
                 Some(m) => screen.modes.insert(collection, m),
                 None => screen.modes.remove(&collection),
             };
             return Ok(());
         };
-        let entry = screen.breakpoints.entry(bp.to_owned()).or_default();
-        let Some(id) = node_id else {
-            match mode {
-                Some(m) => entry.modes.insert(collection, Some(m)),
-                None => entry.modes.remove(&collection),
-            };
-            return Ok(());
-        };
-        let fields = entry.overrides.entry(id.to_owned()).or_default();
+        let overrides = overrides_at(screen, at)?;
+        let fields = overrides.entry(id.to_owned()).or_default();
         let modes = fields
             .entry("modes")
             .or_insert_with(|| Json::Object(Default::default()));
@@ -1246,7 +1297,8 @@ pub fn set_mode(
             Some(m) => modes.insert(collection, Json::String(m)),
             None => modes.remove(&collection),
         };
-        prune(&mut entry.overrides, id);
+        prune(overrides, id);
+        drop_empty_state(screen, at);
         Ok(())
     })
 }
@@ -1323,16 +1375,14 @@ fn leave_state_orders(screen: &mut Screen, parent: Option<&str>, node_id: &str) 
     }
 }
 
-/// A layer's padding at a breakpoint, when it is one value for all sides.
+/// A layer's padding there, when it is one value for all sides.
 fn uniform_padding(
     project: &Project,
     screen_id: &str,
     node_id: &str,
-    bp: &str,
+    at: At,
 ) -> Result<Option<Json>, EditError> {
-    let probe = with_breakpoint(project, screen_id, bp)?;
-    let (at, _) = breakpoints::screen_at(&probe, screen_id, Some(bp))?;
-    let mut children = at.screen.children;
+    let mut children = layers_at(project, screen_id, at)?;
     let layout = find(&mut children, node_id).and_then(|n| n.layout.as_ref());
     Ok(layout.and_then(|l| match &l.padding {
         Some(Padding::All(v)) => Some(serde_json::to_value(v).expect("sizes serialize")),
@@ -1340,38 +1390,84 @@ fn uniform_padding(
     }))
 }
 
-/// A copy of the project in which the screen uses a breakpoint, for seeing how
-/// a layer is there even if the screen does not use it yet.
-fn with_breakpoint(project: &Project, screen_id: &str, bp: &str) -> Result<Project, EditError> {
-    let mut probe = project.clone();
-    probe
+/// A screen's layers as an edit there finds them. A breakpoint or state the
+/// screen does not have yet changes nothing.
+fn layers_at(project: &Project, screen_id: &str, at: At) -> Result<Vec<Node>, EditError> {
+    let screen = &project
         .screens
-        .get_mut(screen_id)
+        .get(screen_id)
         .ok_or_else(|| EditError::NoScreen(screen_id.to_owned()))?
-        .doc
-        .breakpoints
-        .entry(bp.to_owned())
-        .or_default();
-    Ok(probe)
+        .doc;
+    let (shown, _) = match at {
+        At::Base => return Ok(screen.children.clone()),
+        At::Breakpoint(bp) if screen.breakpoints.contains_key(bp) => {
+            breakpoints::screen_at(project, screen_id, Some(bp))?
+        }
+        At::Breakpoint(bp) => {
+            let mut probe = project.clone();
+            let screen = &mut probe.screens.get_mut(screen_id).expect("just found").doc;
+            screen.breakpoints.entry(bp.to_owned()).or_default();
+            breakpoints::screen_at(&probe, screen_id, Some(bp))?
+        }
+        At::State(name) => {
+            match breakpoints::screen_in_state(project, screen_id, None, Some(name)) {
+                Err(BreakpointError::NoState { .. } | BreakpointError::NotDesigned(_)) => {
+                    return Ok(screen.children.clone());
+                }
+                found => found?,
+            }
+        }
+    };
+    Ok(shown.screen.children)
 }
 
-/// Moves a node at a breakpoint by storing its new position as an override.
-pub fn move_node_at(
+/// The overrides an edit there changes, added if the screen has none yet.
+fn overrides_at<'a>(screen: &'a mut Screen, at: At) -> Result<&'a mut NodeOverrides, EditError> {
+    match at {
+        At::Base => unreachable!("the base design has no overrides"),
+        At::Breakpoint(bp) => {
+            let entry = screen.breakpoints.entry(bp.to_owned()).or_default();
+            Ok(&mut entry.overrides)
+        }
+        At::State(name) => {
+            let entry = screen.states.entry(name.to_owned()).or_default();
+            if let Some(shown) = &entry.screen {
+                return Err(BreakpointError::OtherScreen {
+                    state: name.to_owned(),
+                    shown: shown.clone(),
+                }
+                .into());
+            }
+            Ok(&mut entry.overrides)
+        }
+    }
+}
+
+/// Removes a state that no longer says anything, once its last override goes.
+fn drop_empty_state(screen: &mut Screen, at: At) {
+    if let At::State(name) = at
+        && screen.states.get(name) == Some(&ScreenState::default())
+    {
+        screen.states.remove(name);
+    }
+}
+
+/// Moves a node at a breakpoint or in a state by storing its new position as an override.
+pub fn move_node_at<'a>(
     project: &mut Project,
     screen_id: &str,
     node_id: &str,
     dx: f64,
     dy: f64,
-    breakpoint: Option<&str>,
+    at: impl Into<At<'a>>,
 ) -> Result<(), EditError> {
-    let Some(bp) = breakpoint else {
+    let at = at.into();
+    if at == At::Base {
         return move_node(project, screen_id, node_id, dx, dy);
-    };
+    }
     check_editable(node_id)?;
-    require_in_system(project, bp)?;
-    let probe = with_breakpoint(project, screen_id, bp)?;
-    let (at, _) = breakpoints::screen_at(&probe, screen_id, Some(bp))?;
-    let mut children = at.screen.children;
+    at.check(project)?;
+    let mut children = layers_at(project, screen_id, at)?;
     match placed_by_layout(&Slots::of(project), &children, node_id) {
         None => return Err(EditError::NoNode(node_id.to_owned())),
         Some(true) => return Err(EditError::InLayout(node_id.to_owned())),
@@ -1394,7 +1490,7 @@ pub fn move_node_at(
             }
         };
         let value = Json::from((current + delta).round());
-        set_field_at(project, screen_id, node_id, field, value, Some(bp))?;
+        set_field_at(project, screen_id, node_id, field, value, at)?;
     }
     Ok(())
 }
@@ -1402,19 +1498,20 @@ pub fn move_node_at(
 /// Inserts a node. At a breakpoint, the node is added to the base design
 /// hidden, and shown from that breakpoint up. `index` is then its place among
 /// its siblings as they are ordered at that breakpoint; in the base design it
-/// follows the same sibling.
-pub fn insert_node_at(
+/// follows the same sibling. In a state, likewise, it shows only there.
+pub fn insert_node_at<'a>(
     project: &mut Project,
     screen_id: &str,
     parent: Option<&str>,
     index: Option<usize>,
     mut node: Node,
-    breakpoint: Option<&str>,
+    at: impl Into<At<'a>>,
 ) -> Result<(), EditError> {
-    let Some(bp) = breakpoint else {
+    let design = at.into();
+    if design == At::Base {
         return insert_node(project, screen_id, parent, index, node);
-    };
-    require_in_system(project, bp)?;
+    }
+    design.check(project)?;
     if let Some(p) = parent {
         check_editable(p)?;
     }
@@ -1427,7 +1524,7 @@ pub fn insert_node_at(
         .get(screen_id)
         .ok_or_else(|| EditError::NoScreen(screen_id.to_owned()))?
         .doc;
-    let mut order = order_at(screen, &system, bp, parent, true);
+    let mut order = order_at(screen, &system, design, parent, true);
     let slot = in_slot(&screen.children, parent, node.slot.as_deref());
     let at = full_index(&order, slot.as_deref(), index);
     // Counted among the layers of its own slot, as `insert_node` does.
@@ -1448,42 +1545,35 @@ pub fn insert_node_at(
     order.insert(at, id.clone());
     insert_node(project, screen_id, parent, base_index, node)?;
     with_screen(project, screen_id, |screen| {
-        if order_at(screen, &system, bp, parent, true) != order {
-            set_order(screen, &system, bp, parent, order);
+        if order_at(screen, &system, design, parent, true) != order {
+            set_order(screen, &system, design, parent, Some(order))?;
         }
         Ok(())
     })?;
-    set_field_at(
-        project,
-        screen_id,
-        &id,
-        "visible",
-        Json::Bool(true),
-        Some(bp),
-    )
+    set_field_at(project, screen_id, &id, "visible", Json::Bool(true), design)
 }
 
-/// Removes a node, or at a breakpoint hides it from that breakpoint up.
-pub fn remove_node_at(
+/// Removes a node, or hides it from a breakpoint up or in a state.
+pub fn remove_node_at<'a>(
     project: &mut Project,
     screen_id: &str,
     node_id: &str,
-    breakpoint: Option<&str>,
+    at: impl Into<At<'a>>,
 ) -> Result<(), EditError> {
-    match breakpoint {
-        None => remove_node(project, screen_id, node_id),
-        Some(bp) => set_field_at(
+    match at.into() {
+        At::Base => remove_node(project, screen_id, node_id),
+        at => set_field_at(
             project,
             screen_id,
             node_id,
             "visible",
             Json::Bool(false),
-            Some(bp),
+            at,
         ),
     }
 }
 
-// MARK: Child order at breakpoints
+// MARK: Child order at breakpoints and in states
 
 /// The design system's breakpoints, narrowest first, as their orders cascade.
 fn system_names(project: &Project) -> Vec<String> {
@@ -1528,16 +1618,34 @@ fn store_order(entry: &mut ScreenBreakpoint, parent: Option<&str>, order: Option
     }
 }
 
+/// The order a state gives the children of `parent`. It has none for the
+/// screen's top-level layers.
+fn state_order(state: &ScreenState, parent: Option<&str>) -> Option<Vec<String>> {
+    breakpoints::id_list(state.overrides.get(parent?)?.get(CHILD_ORDER)?)
+}
+
 /// The order of `parent`'s children at a breakpoint: the base order, then
 /// that of each breakpoint up to it, with or without its own.
 fn order_at(
     screen: &Screen,
     system: &[String],
-    breakpoint: &str,
+    at: At,
     parent: Option<&str>,
     own: bool,
 ) -> Vec<String> {
     let mut ids = child_ids(screen, parent);
+    let breakpoint = match at {
+        At::Base => return ids,
+        At::Breakpoint(name) => name,
+        // At any width, so on top of the base order.
+        At::State(name) => {
+            let entry = screen.states.get(name).filter(|_| own);
+            if let Some(order) = entry.and_then(|s| state_order(s, parent)) {
+                breakpoints::apply_order(&mut ids, &order, String::clone);
+            }
+            return ids;
+        }
+    };
     for name in system {
         if name == breakpoint && !own {
             break;
@@ -1553,18 +1661,48 @@ fn order_at(
     ids
 }
 
-/// Gives the children of `parent` an order from a breakpoint up, or none of
-/// its own when it is the order they have there anyway.
+/// Gives the children of `parent` an order from a breakpoint up or in a state.
+/// `None` goes back to the order they have there without it, and so does an
+/// order that is the same as that one.
 fn set_order(
     screen: &mut Screen,
     system: &[String],
-    breakpoint: &str,
+    at: At,
     parent: Option<&str>,
-    order: Vec<String>,
-) {
-    let inherited = order_at(screen, system, breakpoint, parent, false);
-    let entry = screen.breakpoints.entry(breakpoint.to_owned()).or_default();
-    store_order(entry, parent, (order != inherited).then_some(order));
+    order: Option<Vec<String>>,
+) -> Result<(), EditError> {
+    let inherited = order_at(screen, system, at, parent, false);
+    match at {
+        At::Base => unreachable!("the base order is the order of the layers"),
+        At::Breakpoint(bp) => {
+            let entry = screen.breakpoints.entry(bp.to_owned()).or_default();
+            store_order(entry, parent, order.filter(|o| *o != inherited));
+        }
+        At::State(_) => {
+            // Where a breakpoint has another order, a state can want this one.
+            let elsewhere = screen.breakpoints.values();
+            let elsewhere = elsewhere.filter_map(|b| stored_order(b, parent)).count() > 0;
+            let order = order.filter(|o| elsewhere || *o != inherited);
+            let Some(parent) = parent else {
+                return match order {
+                    None => Ok(()),
+                    Some(_) => Err(EditError::Invalid {
+                        field: "index".into(),
+                        reason: "a state can only reorder layers that are in a frame".into(),
+                    }),
+                };
+            };
+            let overrides = overrides_at(screen, at)?;
+            let fields = overrides.entry(parent.to_owned()).or_default();
+            match order {
+                Some(order) => fields.insert(CHILD_ORDER.into(), Json::from(order)),
+                None => fields.remove(CHILD_ORDER),
+            };
+            prune(overrides, parent);
+            drop_empty_state(screen, at);
+        }
+    }
+    Ok(())
 }
 
 /// `set` for a frame's `childOrder`. `null` goes back to the order narrower
@@ -1575,7 +1713,7 @@ fn set_child_order(
     node_id: &str,
     field: &str,
     value: &Json,
-    breakpoint: &str,
+    at: At,
 ) -> Result<(), EditError> {
     let invalid = |reason: String| EditError::Invalid {
         field: field.into(),
@@ -1588,23 +1726,23 @@ fn set_child_order(
         if !matches!(node.kind, NodeType::Frame | NodeType::Instance) {
             return Err(invalid(format!("`{node_id}` is not a frame")));
         }
-        let mut order = order_at(screen, &system, breakpoint, Some(node_id), false);
-        if !value.is_null() {
-            let wanted = breakpoints::id_list(value)
-                .filter(|_| field == CHILD_ORDER)
-                .ok_or_else(|| invalid("must be a list of the ids of the frame's layers".into()))?;
-            for (i, id) in wanted.iter().enumerate() {
-                if !order.contains(id) {
-                    return Err(invalid(format!("`{id}` is not directly in `{node_id}`")));
-                }
-                if wanted[..i].contains(id) {
-                    return Err(invalid(format!("`{id}` is listed twice")));
-                }
-            }
-            breakpoints::apply_order(&mut order, &wanted, String::clone);
+        let mut order = order_at(screen, &system, at, Some(node_id), false);
+        if value.is_null() {
+            return set_order(screen, &system, at, Some(node_id), None);
         }
-        set_order(screen, &system, breakpoint, Some(node_id), order);
-        Ok(())
+        let wanted = breakpoints::id_list(value)
+            .filter(|_| field == CHILD_ORDER)
+            .ok_or_else(|| invalid("must be a list of the ids of the frame's layers".into()))?;
+        for (i, id) in wanted.iter().enumerate() {
+            if !order.contains(id) {
+                return Err(invalid(format!("`{id}` is not directly in `{node_id}`")));
+            }
+            if wanted[..i].contains(id) {
+                return Err(invalid(format!("`{id}` is listed twice")));
+            }
+        }
+        breakpoints::apply_order(&mut order, &wanted, String::clone);
+        set_order(screen, &system, at, Some(node_id), Some(order))
     })
 }
 
@@ -1612,37 +1750,38 @@ fn set_child_order(
 /// breakpoint up. At a breakpoint, `index` is in the order shown there, and
 /// `None` puts all the siblings back in the order narrower layouts have. In an
 /// instance, the siblings are the layers in the same slot.
-pub fn reorder_node_at(
+pub fn reorder_node_at<'a>(
     project: &mut Project,
     screen_id: &str,
     node_id: &str,
     index: Option<usize>,
-    breakpoint: Option<&str>,
+    at: impl Into<At<'a>>,
 ) -> Result<(), EditError> {
-    let Some(bp) = breakpoint else {
+    let design = at.into();
+    if design == At::Base {
         let index = index.ok_or_else(|| EditError::Invalid {
             field: "index".into(),
-            reason: "only a breakpoint's order can be reset; give a position".into(),
+            reason: "only the order of a breakpoint or state can be reset; give a position".into(),
         })?;
         return reorder_node(project, screen_id, node_id, index);
-    };
+    }
     check_editable(node_id)?;
-    require_in_system(project, bp)?;
+    design.check(project)?;
     let system = system_names(project);
     with_screen(project, screen_id, |screen| {
         let (parent, _) = locate(&screen.children, node_id, None)
             .ok_or_else(|| EditError::NoNode(node_id.to_owned()))?;
         let parent = parent.as_deref();
-        let mut order = order_at(screen, &system, bp, parent, index.is_some());
-        if let Some(index) = index {
+        let order = index.map(|index| {
+            let mut order = order_at(screen, &system, design, parent, true);
             let node = find_ref(&screen.children, node_id).expect("just located");
             let slot = in_slot(&screen.children, parent, node.slot.as_deref());
             order.retain(|id| id != node_id);
             let at = full_index(&order, slot.as_deref(), Some(index));
             order.insert(at, node_id.to_owned());
-        }
-        set_order(screen, &system, bp, parent, order);
-        Ok(())
+            order
+        });
+        set_order(screen, &system, design, parent, order)
     })
 }
 
@@ -1751,16 +1890,16 @@ pub fn reorder_node(
 /// switches fixed widths and heights to hug, as design tools do, so it grows
 /// and shrinks with its content; `fill` sizes stay. An empty frame keeps its
 /// size so it does not collapse.
-pub fn add_auto_layout_at(
+pub fn add_auto_layout_at<'a>(
     project: &mut Project,
     screen_id: &str,
     node_id: &str,
     direction: Direction,
-    breakpoint: Option<&str>,
+    at: impl Into<At<'a>>,
 ) -> Result<(), EditError> {
     check_editable(node_id)?;
-    let (at, _) = breakpoints::screen_at(project, screen_id, breakpoint)?;
-    let mut nodes = at.screen.children;
+    let at = at.into();
+    let mut nodes = layers_at(project, screen_id, at)?;
     let node = find(&mut nodes, node_id).ok_or_else(|| EditError::NoNode(node_id.to_owned()))?;
     if node.kind != NodeType::Frame {
         return Err(EditError::Invalid {
@@ -1791,16 +1930,16 @@ pub fn add_auto_layout_at(
         justify: None,
     })
     .expect("layouts serialize");
-    set_field_at(project, screen_id, node_id, "layout", layout, breakpoint)?;
+    set_field_at(project, screen_id, node_id, "layout", layout, at)?;
     for field in to_hug {
         // Frames hug by default, so the base design drops the size; a
-        // breakpoint says so to override the narrower layout's size.
-        let value = if breakpoint.is_some() {
+        // breakpoint or state says so to override the size it starts from.
+        let value = if at != At::Base {
             Json::from(HUG)
         } else {
             Json::Null
         };
-        set_field_at(project, screen_id, node_id, field, value, breakpoint)?;
+        set_field_at(project, screen_id, node_id, field, value, at)?;
     }
     Ok(())
 }
@@ -1862,7 +2001,8 @@ pub fn group_nodes(
         for bp in &system {
             let entry = screen.breakpoints.get(bp);
             if entry.is_some_and(|e| stored_order(e, parent.as_deref()).is_some()) {
-                let mut outer = order_at(screen, &system, bp, parent.as_deref(), true);
+                let mut outer =
+                    order_at(screen, &system, At::Breakpoint(bp), parent.as_deref(), true);
                 let inner: Vec<String> = outer
                     .iter()
                     .filter(|id| node_ids.contains(id))
@@ -1946,8 +2086,20 @@ pub fn group_nodes(
         group.children = members;
         siblings.insert(indices[0], group);
         for (bp, outer, inner) in orders {
-            set_order(screen, &system, bp, parent.as_deref(), outer);
-            set_order(screen, &system, bp, Some(group_id), inner);
+            set_order(
+                screen,
+                &system,
+                At::Breakpoint(bp),
+                parent.as_deref(),
+                Some(outer),
+            )?;
+            set_order(
+                screen,
+                &system,
+                At::Breakpoint(bp),
+                Some(group_id),
+                Some(inner),
+            )?;
         }
         Ok(())
     })
@@ -1977,8 +2129,9 @@ pub fn ungroup_node(
                     || stored_order(e, Some(node_id)).is_some()
             });
             if ordered {
-                let mut outer = order_at(screen, &system, bp, parent.as_deref(), true);
-                let inner = order_at(screen, &system, bp, Some(node_id), true);
+                let mut outer =
+                    order_at(screen, &system, At::Breakpoint(bp), parent.as_deref(), true);
+                let inner = order_at(screen, &system, At::Breakpoint(bp), Some(node_id), true);
                 let i = outer.iter().position(|id| id == node_id);
                 let i = i.expect("the frame is among its siblings");
                 outer.splice(i..=i, inner);
@@ -2025,7 +2178,13 @@ pub fn ungroup_node(
             }
         }
         for (bp, outer) in orders {
-            set_order(screen, &system, bp, parent.as_deref(), outer);
+            set_order(
+                screen,
+                &system,
+                At::Breakpoint(bp),
+                parent.as_deref(),
+                Some(outer),
+            )?;
         }
         Ok(ids)
     })
@@ -2137,8 +2296,8 @@ pub fn move_into(
         for bp in &system {
             let entry = screen.breakpoints.get(bp);
             if entry.is_some_and(|e| stored_order(e, old).is_some())
-                && order_at(screen, &system, bp, old, true)
-                    == order_at(screen, &system, bp, old, false)
+                && order_at(screen, &system, At::Breakpoint(bp), old, true)
+                    == order_at(screen, &system, At::Breakpoint(bp), old, false)
             {
                 let entry = screen.breakpoints.get_mut(bp).expect("just found");
                 store_order(entry, old, None);
@@ -2150,7 +2309,7 @@ pub fn move_into(
         // an order with it in that place.
         let ids = child_ids(screen, parent);
         let shown = match breakpoint {
-            Some(bp) => order_at(screen, &system, bp, parent, true),
+            Some(bp) => order_at(screen, &system, At::Breakpoint(bp), parent, true),
             None => ids.clone(),
         };
         let same = in_slot(&screen.children, parent, slot.as_deref());
@@ -2165,7 +2324,7 @@ pub fn move_into(
         if let Some(bp) = breakpoint {
             let mut order = shown;
             order.insert(place, node_id.to_owned());
-            set_order(screen, &system, bp, parent, order);
+            set_order(screen, &system, At::Breakpoint(bp), parent, Some(order))?;
         }
         Ok(())
     })
@@ -2402,13 +2561,13 @@ pub fn add_token(
 }
 
 /// A layer's stored value for a field, null when it has none, and whether it
-/// is the breakpoint's own rather than the base design's.
+/// is the breakpoint's or state's own rather than the base design's.
 fn stored_value(
     project: &Project,
     screen_id: &str,
     node_id: &str,
     field: &str,
-    breakpoint: Option<&str>,
+    at: At,
 ) -> Result<(bool, Json), EditError> {
     let screen = &project
         .screens
@@ -2421,8 +2580,13 @@ fn stored_value(
         }
         Some(v.clone())
     };
-    let overridden = breakpoint.and_then(|bp| {
-        let fields = screen.breakpoints.get(bp)?.overrides.get(node_id)?;
+    let overrides = match at {
+        At::Base => None,
+        At::Breakpoint(bp) => screen.breakpoints.get(bp).map(|b| &b.overrides),
+        At::State(name) => screen.states.get(name).map(|s| &s.overrides),
+    };
+    let overridden = overrides.and_then(|o| {
+        let fields = o.get(node_id)?;
         lookup(&Json::Object(fields.clone()))
     });
     if let Some(value) = overridden {
@@ -2438,17 +2602,18 @@ fn stored_value(
 /// at it. At a breakpoint, a value the breakpoint overrides is promoted
 /// there; otherwise the base value is, so every breakpoint uses the token.
 /// Returns the token file written.
-pub fn promote_to_token(
+pub fn promote_to_token<'a>(
     project: &mut Project,
     screen_id: &str,
     node_id: &str,
     field: &str,
     token_path: &str,
-    breakpoint: Option<&str>,
+    at: impl Into<At<'a>>,
 ) -> Result<std::path::PathBuf, EditError> {
     check_editable(node_id)?;
-    let (own, value) = stored_value(project, screen_id, node_id, field, breakpoint)?;
-    let at = breakpoint.filter(|_| own);
+    let at = at.into();
+    let (own, value) = stored_value(project, screen_id, node_id, field, at)?;
+    let at = if own { at } else { At::Base };
     let (kind, token) = token_value_for(field, &value)?;
     let file = add_token(project, token_path, kind, token)?;
     set_field_at(

@@ -6,11 +6,11 @@ use crate::outside::Outside;
 use screens_core::Diagnostic;
 use screens_core::a11y::{accessibility_tree, check_screen_in};
 use screens_core::agents::{Harness, agent_setup};
-use screens_core::breakpoints::{screen_at, system_breakpoints};
+use screens_core::breakpoints::{BreakpointError, screen_at, screen_in_state, system_breakpoints};
 use screens_core::design_system;
 use screens_core::diff::LayerState;
 use screens_core::display::display_list;
-use screens_core::edit;
+use screens_core::edit::{self, At};
 use screens_core::git::local::{self, History};
 use screens_core::git::{
     Change as FileDiff, GitError, MergeMethod, NewPull, Pulls, Repo, Resolution, Verdict,
@@ -21,14 +21,13 @@ use screens_core::model::{Area, Modes, Node, Screen, Severity};
 use screens_core::part;
 use screens_core::path::{BooleanOp, PathData, PathEdit, Point, Subpath};
 use screens_core::project::{DESIGN_DIRS, Loaded, Project, rel};
-use screens_core::resolve::{
-    ResolvedNode, ResolvedScreen, resolve_screen_locale, resolve_screen_scaled, text_scale,
-};
+use screens_core::resolve::{ResolvedNode, ResolvedScreen, View, resolve_view, text_scale};
 use screens_core::review::{Committed, Review, Which};
 use screens_core::setup::{self, Choices, Platform, SetupError};
+use screens_core::states::{self, DEFAULT_STATE};
 use screens_core::svg;
 use screens_core::tokens::TokenSet;
-use screens_core::usages::{At, component_usages, preview_component, preview_use};
+use screens_core::usages::{At as UsedAt, component_usages, preview_component, preview_use};
 use screens_core::validate::{
     check_promotion, check_scaled_text, check_text_fit, validate_component,
     validate_project_in_source, validate_project_with, validate_screen_in_source,
@@ -135,6 +134,33 @@ const PREVIEW_KEEPS: &[&str] = &[
     "git_branches",
     "publish_state",
     "app_state",
+];
+
+/// Commands that show or change one state of a screen (`state`). The others
+/// refuse it, so an edit meant for one state never changes them all.
+const TAKES_STATE: &[&str] = &[
+    "screen",
+    "preview",
+    "a11y",
+    "hit",
+    "path",
+    "spacing",
+    "render",
+    "export",
+    "export_svg",
+    "export_png",
+    "move",
+    "set",
+    "set_mode",
+    "add_node",
+    "remove_node",
+    "reorder_node",
+    "add_auto_layout",
+    "promote_to_token",
+    "extract_strings",
+    "add_path",
+    "edit_path",
+    "import_svg",
 ];
 
 /// What a git command run apart from the session did to the project's files.
@@ -451,6 +477,14 @@ fn by_id<T: serde::de::DeserializeOwned + Default>(req: &Json, field: &str) -> R
     }
 }
 
+/// The fields of a request that are given, null included.
+fn given_fields(req: &Json, fields: &[&str]) -> serde_json::Map<String, Json> {
+    let given = fields
+        .iter()
+        .filter_map(|f| Some((f.to_string(), req.get(f)?.clone())));
+    given.collect()
+}
+
 /// What a request says to change in a section.
 fn section_change(req: &Json) -> Result<edit::SectionChange, String> {
     serde_json::from_value(req.clone()).map_err(|e| format!("invalid section: {e}"))
@@ -666,19 +700,48 @@ impl Session {
         self.preview.as_ref().unwrap_or(&self.project)
     }
 
-    /// A screen resolved at a breakpoint, or its base design for `None`, as
-    /// shown. `modes` previews other token modes than the screen's; see
+    /// A screen resolved at a breakpoint, or its base design for `None`, and in
+    /// a state, or its normal one, as shown. `modes` previews other token modes than the screen's; see
     /// [`Session::preview_modes`]. `locale` is a language to show it in, from
     /// [`Session::preview_locale`].
     pub fn resolve(
         &self,
         screen: &str,
         breakpoint: Option<&str>,
+        state: Option<&str>,
         modes: &Modes,
         locale: Option<&str>,
     ) -> Result<(ResolvedScreen, Vec<screens_core::Diagnostic>), String> {
-        resolve_screen_locale(self.shown(), screen, breakpoint, modes, locale, &self.fonts)
-            .map_err(|e| e.to_string())
+        let view = View {
+            breakpoint,
+            state,
+            modes: modes.clone(),
+            locale,
+            ..View::default()
+        };
+        resolve_view(self.shown(), screen, &view, &self.fonts).map_err(|e| e.to_string())
+    }
+
+    /// The screen an edit starts from. A state it gives its first look to
+    /// still looks like the normal design.
+    fn resolve_for_edit(
+        &self,
+        screen: &str,
+        at: At,
+        locale: Option<&str>,
+    ) -> Result<ResolvedScreen, String> {
+        let (breakpoint, state) = match at {
+            At::Base => (None, None),
+            At::Breakpoint(name) => (Some(name), None),
+            At::State(name) => match screen_in_state(self.shown(), screen, None, Some(name)) {
+                Err(BreakpointError::NoState { .. } | BreakpointError::NotDesigned(_)) => {
+                    (None, None)
+                }
+                _ => (None, Some(name)),
+            },
+        };
+        let (resolved, _) = self.resolve(screen, breakpoint, state, &Modes::new(), locale)?;
+        Ok(resolved)
     }
 
     /// Reads a request's `locale`, such as `de`: a language to show a screen
@@ -702,17 +765,19 @@ impl Session {
         &self,
         id: &str,
         bp: Option<&str>,
+        state: Option<&str>,
         modes: &Modes,
         locale: Option<&str>,
     ) -> Result<Json, String> {
-        let (resolved, _) = self.resolve(id, bp, modes, locale)?;
-        // At a breakpoint, the document shows every field as it is
+        let (resolved, _) = self.resolve(id, bp, state, modes, locale)?;
+        // At a breakpoint or in a state, the document shows every field as it is
         // there, so inspectors show the values a person sees.
-        let (at, _) = screen_at(self.shown(), id, bp).map_err(|e| e.to_string())?;
-        let overrides = bp
-            .and_then(|b| at.screen.breakpoints.get(b))
-            .map(|e| json!(e.overrides))
-            .unwrap_or(json!({}));
+        let (at, _) = screen_in_state(self.shown(), id, bp, state).map_err(|e| e.to_string())?;
+        let overrides = match (&at.state, bp) {
+            (Some(name), _) => at.screen.states.get(name).map(|s| &s.overrides),
+            (None, bp) => bp.and_then(|b| Some(&at.screen.breakpoints.get(b)?.overrides)),
+        };
+        let overrides = overrides.map_or(json!({}), |o| json!(o));
         // This runs for every key typed, so other languages wait for `validate`.
         let diagnostics = validate_screen_in_source(self.shown(), id, &self.fonts);
         let text_problems = check_text_fit(&resolved, &self.fonts);
@@ -720,6 +785,9 @@ impl Session {
             "screen": resolved,
             "document": at.screen,
             "breakpoint": at.breakpoint,
+            "state": at.state,
+            // How far each state has got, the suggested ones included.
+            "states": states::progress(&at.screen),
             "overrides": overrides,
             "readingOrder": accessibility_tree(&resolved),
             "diagnostics": diagnostics,
@@ -766,7 +834,7 @@ impl Session {
             self.add_area(id, &mut screen);
             reply["screen"] = screen;
             let bp = front.breakpoint.as_deref();
-            let resolved = self.resolve(id, bp, &modes, None).ok().map(|r| r.0);
+            let resolved = self.resolve(id, bp, None, &modes, None).ok().map(|r| r.0);
             let at = screen_at(self.shown(), id, bp).ok().map(|r| r.0);
             let mut selected = Vec::new();
             let mut missing = Vec::new();
@@ -1646,6 +1714,24 @@ impl Session {
         let cmd = s("cmd")?;
         // Optional on every screen command: work on this breakpoint of the screen.
         let bp = req.get("breakpoint").and_then(Json::as_str);
+        // And on those in `TAKES_STATE`: one of the screen's states. Reads show
+        // it on top of the breakpoint, and edits change it at every width.
+        let state = match req.get("state") {
+            None | Some(Json::Null) => None,
+            Some(Json::String(name)) => Some(name.as_str()).filter(|n| *n != DEFAULT_STATE),
+            Some(_) => return Err("`state` must be a state's name, such as `empty`".into()),
+        };
+        if state.is_some() && !TAKES_STATE.contains(&cmd) {
+            return Err(format!("`{cmd}` is not about one state; leave out `state`"));
+        }
+        // The design an edit changes.
+        let at = match (state, bp) {
+            (Some(_), Some(_)) => Err(String::from(
+                "an edit is to a state, which has it at every width, or from a breakpoint up; leave out `breakpoint` or `state`",
+            )),
+            (Some(name), None) => Ok(At::state(name)),
+            (None, bp) => Ok(At::from(bp)),
+        };
         // Optional on commands that show a screen: preview these token modes.
         let modes = self.preview_modes(req.get("modes"));
         // And to show it in another language.
@@ -1710,6 +1796,11 @@ impl Session {
                             .map(|(b, e)| json!({ "name": b.name, "width": e.width.unwrap_or(b.min_width), "height": e.height.unwrap_or(s.doc.height) }))
                             .collect();
                         let mut row = json!({ "id": s.doc.id, "name": s.doc.name, "file": s.path, "width": s.doc.width, "height": s.doc.height, "breakpoints": bps });
+                        if !s.doc.states.is_empty() {
+                            let mut states = states::progress(&s.doc);
+                            states.retain(|name, _| s.doc.states.contains_key(*name));
+                            row["states"] = json!(states);
+                        }
                         self.add_area(&s.doc.id, &mut row);
                         if let Some(section) = p.section_of(&s.doc.id) {
                             row["section"] = json!(section.doc.id);
@@ -1766,13 +1857,14 @@ impl Session {
                 })
             }
             // Everything the canvas needs to show one screen.
-            "screen" => self.screen_reply(s("screen")?, bp, &modes?, locale?.as_deref()),
+            "screen" => self.screen_reply(s("screen")?, bp, state, &modes?, locale?.as_deref()),
             // Shows a `set` without writing it, and replies like `screen`.
             // Each preview replaces the last one; `set` writes the final
             // value as one undo step, and `end_preview` drops it. `rejected`
             // lists the errors the change would add, which make `set` refuse
             // it, so apps can say so before the person commits.
             "preview" => {
+                let at = at?;
                 let (modes, locale) = (modes?, locale?);
                 let (screen, node) = (s("screen")?, s("node")?);
                 let mut draft = self.project.detached();
@@ -1780,9 +1872,8 @@ impl Session {
                     // A path's points instead of a field, as `edit_path` has.
                     // They are counted from the saved path, not the last preview.
                     self.preview = None;
-                    let (resolved, _) =
-                        self.resolve(screen, bp, &Modes::new(), locale.as_deref())?;
-                    edit::edit_path_at(&mut draft, screen, &resolved, node, &path_edits(req)?, bp)
+                    let resolved = self.resolve_for_edit(screen, at, locale.as_deref())?;
+                    edit::edit_path_at(&mut draft, screen, &resolved, node, &path_edits(req)?, at)
                         .map_err(|e| e.to_string())?;
                 } else if req.get("strings").is_some() {
                     // The words of strings instead of a field, as `set_strings`
@@ -1793,12 +1884,12 @@ impl Session {
                         .map_err(|e| e.to_string())?;
                 } else {
                     let value = req.get("value").cloned().unwrap_or(Json::Null);
-                    edit::set_field_at(&mut draft, screen, node, s("field")?, value, bp)
+                    edit::set_field_at(&mut draft, screen, node, s("field")?, value, at)
                         .map_err(|e| e.to_string())?;
                 }
                 let before = self.errors_on(screen);
                 self.preview = Some(draft);
-                let mut reply = self.screen_reply(screen, bp, &modes, locale.as_deref())?;
+                let mut reply = self.screen_reply(screen, bp, state, &modes, locale.as_deref())?;
                 let rejected: Vec<Diagnostic> = if force {
                     Vec::new()
                 } else {
@@ -1823,14 +1914,21 @@ impl Session {
                 Ok(json!({ "diagnostics": validate_project_with(self.shown(), &self.fonts) }))
             }
             "a11y" => {
-                let (resolved, _) = self.resolve(s("screen")?, bp, &modes?, locale?.as_deref())?;
-                Ok(json!({
+                let (resolved, _) =
+                    self.resolve(s("screen")?, bp, state, &modes?, locale?.as_deref())?;
+                let mut reply = json!({
                     "readingOrder": accessibility_tree(&resolved),
                     "diagnostics": check_screen_in(&self.project, &resolved),
-                }))
+                });
+                // What is announced and where focus goes as the state appears.
+                if let Some(arrival) = states::arrival(&self.project, &resolved) {
+                    reply["arrival"] = json!(arrival);
+                }
+                Ok(reply)
             }
             "hit" => {
-                let (resolved, _) = self.resolve(s("screen")?, bp, &modes?, locale?.as_deref())?;
+                let (resolved, _) =
+                    self.resolve(s("screen")?, bp, state, &modes?, locale?.as_deref())?;
                 let slack = req.get("slack").and_then(Json::as_f64);
                 let slack = slack.unwrap_or(edit::PATH_SLACK);
                 Ok(json!({ "node": edit::hit_test(&resolved, n("x")?, n("y")?, slack) }))
@@ -1838,28 +1936,30 @@ impl Session {
             "move" => {
                 let (screen, node, dx, dy) = (s("screen")?, s("node")?, n("dx")?, n("dy")?);
                 // As it is drawn in the language shown.
-                let (resolved, _) = self.resolve(screen, bp, &Modes::new(), locale?.as_deref())?;
+                let at = at?;
+                let resolved = self.resolve_for_edit(screen, at, locale?.as_deref())?;
                 let dx = edit::stored_dx(&resolved, node, dx);
                 self.guarded(screen, force, |p| {
-                    edit::move_node_at(p, screen, node, dx, dy, bp).map_err(|e| e.to_string())
+                    edit::move_node_at(p, screen, node, dx, dy, at).map_err(|e| e.to_string())
                 })
             }
             "set" => {
                 let value = req.get("value").cloned().unwrap_or(Json::Null);
                 let (screen, node, field) = (s("screen")?, s("node")?, s("field")?);
+                let at = at?;
                 // Agents see references, so plain text over one is a mistake
                 // that leaves its translations behind.
                 if req["keepStrings"] == json!(true)
                     && !force
                     && let Some(old) =
-                        edit::replaced_string(&self.project, screen, node, field, &value, bp)
+                        edit::replaced_string(&self.project, screen, node, field, &value, at)
                 {
                     return Err(format!(
                         "`{field}` of `{node}` shows a string, `{old}`. Change its words in the string files, which changes them everywhere it is used, or set `{field}` to another string. To put plain text here, which can't be translated, force it."
                     ));
                 }
                 self.guarded(screen, force, |p| {
-                    edit::set_field_at(p, screen, node, field, value, bp).map_err(|e| e.to_string())
+                    edit::set_field_at(p, screen, node, field, value, at).map_err(|e| e.to_string())
                 })
             }
             // Sets a token mode on the screen, or on a frame or instance
@@ -1874,7 +1974,8 @@ impl Session {
                     _ => return Err("`mode` must be a mode's name, or null to inherit".into()),
                 };
                 self.guarded(screen, force, |p| {
-                    edit::set_mode(p, screen, node, collection, mode, bp).map_err(|e| e.to_string())
+                    edit::set_mode(p, screen, node, collection, mode, at?)
+                        .map_err(|e| e.to_string())
                 })
             }
             // `parent` can be an instance, with `slot` for which slot.
@@ -1889,14 +1990,14 @@ impl Session {
                 let parent = req.get("parent").and_then(Json::as_str);
                 let index = req.get("index").and_then(Json::as_u64).map(|i| i as usize);
                 self.guarded(screen, force, |p| {
-                    edit::insert_node_at(p, screen, parent, index, node, bp)
+                    edit::insert_node_at(p, screen, parent, index, node, at?)
                         .map_err(|e| e.to_string())
                 })
             }
             "remove_node" => {
                 let (screen, node) = (s("screen")?, s("node")?);
                 self.guarded(screen, force, |p| {
-                    edit::remove_node_at(p, screen, node, bp).map_err(|e| e.to_string())
+                    edit::remove_node_at(p, screen, node, at?).map_err(|e| e.to_string())
                 })
             }
             // At a breakpoint, only the order from there up changes, `index`
@@ -1910,7 +2011,7 @@ impl Session {
                     None => return Err("missing `index`".into()),
                 };
                 self.guarded(screen, force, |p| {
-                    edit::reorder_node_at(p, screen, node, index, bp).map_err(|e| e.to_string())
+                    edit::reorder_node_at(p, screen, node, index, at?).map_err(|e| e.to_string())
                 })
             }
             "add_auto_layout" => {
@@ -1920,7 +2021,7 @@ impl Session {
                 )
                 .map_err(|_| "`direction` must be `row` or `column`".to_owned())?;
                 self.guarded(screen, force, |p| {
-                    edit::add_auto_layout_at(p, screen, node, direction, bp)
+                    edit::add_auto_layout_at(p, screen, node, direction, at?)
                         .map_err(|e| e.to_string())
                 })
             }
@@ -1937,7 +2038,7 @@ impl Session {
                             .map_err(|_| "`direction` must be `row` or `column`".to_owned())?,
                     ),
                 };
-                let (resolved, _) = self.resolve(screen, None, &Modes::new(), None)?;
+                let (resolved, _) = self.resolve(screen, None, None, &Modes::new(), None)?;
                 self.guarded(screen, force, |p| {
                     edit::group_nodes(p, screen, &resolved, &nodes, id, direction)
                         .map_err(|e| e.to_string())
@@ -1954,7 +2055,7 @@ impl Session {
                     Some(i) => Some(i.as_u64().ok_or("`index` must be a whole number")? as usize),
                 };
                 let slot = slot_in(req)?;
-                let (resolved, _) = self.resolve(screen, None, &Modes::new(), None)?;
+                let (resolved, _) = self.resolve(screen, None, None, &Modes::new(), None)?;
                 self.guarded(screen, force, |p| {
                     edit::move_into(p, screen, &resolved, node, parent, slot, index, bp)
                         .map_err(|e| e.to_string())
@@ -1962,7 +2063,7 @@ impl Session {
             }
             "ungroup" => {
                 let (screen, node) = (s("screen")?, s("node")?);
-                let (resolved, _) = self.resolve(screen, None, &Modes::new(), None)?;
+                let (resolved, _) = self.resolve(screen, None, None, &Modes::new(), None)?;
                 let mut children = Vec::new();
                 let mut reply = self.guarded(screen, force, |p| {
                     children = edit::ungroup_node(p, screen, &resolved, node)
@@ -1997,7 +2098,7 @@ impl Session {
                 let file = edit::token_file_for(&self.project, token);
                 let mut reply =
                     self.guarded_files(screen, std::slice::from_ref(&file), force, |p| {
-                        edit::promote_to_token(p, screen, node, field, token, bp)
+                        edit::promote_to_token(p, screen, node, field, token, at?)
                             .map(|_| ())
                             .map_err(|e| e.to_string())
                     })?;
@@ -2191,6 +2292,7 @@ impl Session {
                     edit::string_files(&self.project, None).map_err(|e| e.to_string())?;
                 if !given("component") {
                     let screen = s("screen")?;
+                    let at = at?;
                     return self.guarded_files(screen, &files, force, |p| {
                         list.iter().try_for_each(|e| {
                             let node = match (&e.node, &e.prop) {
@@ -2201,7 +2303,7 @@ impl Session {
                                 (None, None) => return Err(format!("{}: missing `node`", e.id)),
                             };
                             let field = e.field.as_deref().unwrap_or("text");
-                            edit::extract_string(p, screen, node, field, &e.id, bp)
+                            edit::extract_string(p, screen, node, field, &e.id, at)
                                 .map_err(|err| format!("{node}: {err}"))
                         })
                     });
@@ -2212,6 +2314,9 @@ impl Session {
                 }
                 if given("breakpoint") {
                     return Err("components have no breakpoints; leave out `breakpoint`".into());
+                }
+                if state.is_some() {
+                    return Err("components have no such states; leave out `state`".into());
                 }
                 let loaded = self.project.components.get(id);
                 let loaded = loaded.ok_or_else(|| format!("component `{id}` does not exist"))?;
@@ -2442,6 +2547,62 @@ impl Session {
                     edit::remove_breakpoint(p, screen, name).map_err(|e| e.to_string())
                 })
             }
+            // What a state says besides its look: `when`, `notNeeded`, `shown`
+            // (another screen), `announce` and `focus`. Null removes one, and
+            // those left out stay. Its look is edited with `state`.
+            "set_state" => {
+                let (screen, name) = (s("screen")?, s("name")?);
+                let mut change = given_fields(req, &["when", "notNeeded", "announce", "focus"]);
+                if let Some(shown) = req.get("shown") {
+                    change.insert("screen".into(), shown.clone());
+                }
+                self.guarded(screen, force, |p| {
+                    edit::set_state(p, screen, name, &change).map_err(|e| e.to_string())
+                })
+            }
+            "remove_state" => {
+                let (screen, name) = (s("screen")?, s("name")?);
+                self.guarded(screen, force, |p| {
+                    edit::remove_state(p, screen, name).map_err(|e| e.to_string())
+                })
+            }
+            // What a control (`node`) does, changed like `set_state`, and
+            // `screenNotes`, a list about the whole screen that replaces the
+            // one there is.
+            "set_behavior" => {
+                let screen = s("screen")?;
+                let node = req.get("node").and_then(Json::as_str);
+                let change = given_fields(req, &["action", "goesTo", "shows", "rules", "notes"]);
+                let notes: Option<Vec<String>> = match req.get("screenNotes") {
+                    None => None,
+                    Some(Json::Null) => Some(Vec::new()),
+                    Some(notes) => Some(
+                        serde_json::from_value(notes.clone())
+                            .map_err(|_| "`screenNotes` must be a list of texts".to_owned())?,
+                    ),
+                };
+                if node.is_none() && !change.is_empty() {
+                    return Err(
+                        "say which layer does it with `node`; use `screenNotes` for the whole screen"
+                            .into(),
+                    );
+                }
+                if change.is_empty() && notes.is_none() {
+                    return Err("nothing to change".into());
+                }
+                self.guarded(screen, force, |p| {
+                    if let Some(node) = node {
+                        edit::set_layer_behavior(p, screen, node, &change)
+                            .map_err(|e| e.to_string())?;
+                    }
+                    match notes {
+                        Some(notes) => {
+                            edit::set_behavior_notes(p, screen, notes).map_err(|e| e.to_string())
+                        }
+                        None => Ok(()),
+                    }
+                })
+            }
             // Where each layout of a screen sits when all are shown at once.
             "board" => {
                 // They change nothing here, but a typo in one is an error.
@@ -2667,7 +2828,7 @@ impl Session {
                         preview_component(shown, component, &modes, locale.as_deref(), &self.fonts)?
                     }
                     Some(kind) => {
-                        let at = At {
+                        let at = UsedAt {
                             kind: serde_json::from_value(kind.clone())
                                 .map_err(|_| "`in` must be screen, component or template")?,
                             id: s("id")?,
@@ -2800,7 +2961,7 @@ impl Session {
             // other layer.
             "path" => {
                 let (screen, node) = (s("screen")?, s("node")?);
-                let (resolved, _) = self.resolve(screen, bp, &modes?, locale?.as_deref())?;
+                let (resolved, _) = self.resolve(screen, bp, state, &modes?, locale?.as_deref())?;
                 let path = shown_layer(&resolved, node)?.path.as_ref();
                 Ok(json!({ "path": path.map(|p| json!({ "subpaths": p.data.subpaths })) }))
             }
@@ -2818,9 +2979,10 @@ impl Session {
                 let data = drawn_path(req)?;
                 let parent = req.get("parent").and_then(Json::as_str);
                 let index = req.get("index").and_then(Json::as_u64).map(|i| i as usize);
-                let (resolved, _) = self.resolve(screen, bp, &Modes::new(), locale?.as_deref())?;
+                let at = at?;
+                let resolved = self.resolve_for_edit(screen, at, locale?.as_deref())?;
                 self.guarded(screen, force, |p| {
-                    edit::add_path(p, screen, &resolved, parent, index, node, &data, bp)
+                    edit::add_path(p, screen, &resolved, parent, index, node, &data, at)
                         .map_err(|e| e.to_string())
                 })
             }
@@ -2828,10 +2990,11 @@ impl Session {
             "edit_path" => {
                 let (screen, node) = (s("screen")?, s("node")?);
                 let edits = path_edits(req)?;
-                let (resolved, _) = self.resolve(screen, bp, &Modes::new(), locale?.as_deref())?;
+                let at = at?;
+                let resolved = self.resolve_for_edit(screen, at, locale?.as_deref())?;
                 let mut points = Vec::new();
                 let mut reply = self.guarded(screen, force, |p| {
-                    points = edit::edit_path_at(p, screen, &resolved, node, &edits, bp)
+                    points = edit::edit_path_at(p, screen, &resolved, node, &edits, at)
                         .map_err(|e| e.to_string())?;
                     Ok(())
                 })?;
@@ -2842,7 +3005,7 @@ impl Session {
             // breakpoint, so these two change all of them.
             "convert_to_path" => {
                 let (screen, node) = (s("screen")?, s("node")?);
-                let (resolved, _) = self.resolve(screen, None, &Modes::new(), None)?;
+                let (resolved, _) = self.resolve(screen, None, None, &Modes::new(), None)?;
                 self.guarded(screen, force, |p| {
                     edit::convert_to_path(p, screen, &resolved, node).map_err(|e| e.to_string())
                 })
@@ -2856,7 +3019,7 @@ impl Session {
                     req.get("op").cloned().unwrap_or(Json::Null),
                 )
                 .map_err(|_| "`op` must be `union`, `subtract`, `intersect` or `exclude`")?;
-                let (resolved, _) = self.resolve(screen, None, &Modes::new(), None)?;
+                let (resolved, _) = self.resolve(screen, None, None, &Modes::new(), None)?;
                 // The edit borrows the session, so it needs an engine of its own.
                 let engine = SkiaRasterRenderer::new();
                 let mut kept = String::new();
@@ -2897,7 +3060,7 @@ impl Session {
                 let parent = req.get("parent").and_then(Json::as_str);
                 let index = req.get("index").and_then(Json::as_u64).map(|i| i as usize);
                 let mut reply = self.guarded(screen, force, |p| {
-                    edit::insert_node_at(p, screen, parent, index, node, bp)
+                    edit::insert_node_at(p, screen, parent, index, node, at?)
                         .map_err(|e| e.to_string())
                 })?;
                 reply["warnings"] = json!(imported.warnings);
@@ -2906,7 +3069,8 @@ impl Session {
             // A screen, or one layer (`node`), as SVG: in the reply, or
             // written to `path`.
             "export_svg" => {
-                let (resolved, _) = self.resolve(s("screen")?, bp, &modes?, locale?.as_deref())?;
+                let (resolved, _) =
+                    self.resolve(s("screen")?, bp, state, &modes?, locale?.as_deref())?;
                 let root = &self.project.root;
                 let out = match req.get("node").and_then(Json::as_str) {
                     None => svg::export_screen(&resolved, &self.fonts, root),
@@ -2924,7 +3088,7 @@ impl Session {
             // gaps are on the screen; null for any other layer.
             "spacing" => {
                 let (screen, node) = (s("screen")?, s("node")?);
-                let (resolved, _) = self.resolve(screen, bp, &modes?, locale?.as_deref())?;
+                let (resolved, _) = self.resolve(screen, bp, state, &modes?, locale?.as_deref())?;
                 Ok(json!({ "spacing": shown_layer(&resolved, node)?.spacing }))
             }
             // Picks up edits made by agents, the CLI or git; each becomes one
@@ -2997,7 +3161,7 @@ impl Session {
                 // They were found in the source language. In another, layers
                 // can be somewhere else.
                 if locale.is_some() {
-                    let (shown, _) = self.resolve(screen, bp, &modes, locale.as_deref())?;
+                    let (shown, _) = self.resolve(screen, bp, None, &modes, locale.as_deref())?;
                     let rects: HashMap<_, _> = shown
                         .walk()
                         .into_iter()
@@ -3028,16 +3192,16 @@ impl Session {
                     None | Some(Json::Null) => 1.0,
                     Some(v) => text_scale(v.as_f64().ok_or("`textScale` must be a number")?)?,
                 };
-                let (resolved, _) = resolve_screen_scaled(
-                    self.shown(),
-                    id,
-                    bp,
-                    &modes?,
-                    locale?.as_deref(),
-                    larger,
-                    &self.fonts,
-                )
-                .map_err(|e| e.to_string())?;
+                let locale = locale?;
+                let view = View {
+                    breakpoint: bp,
+                    state,
+                    modes: modes?,
+                    locale: locale.as_deref(),
+                    text_scale: larger,
+                };
+                let (resolved, _) = resolve_view(self.shown(), id, &view, &self.fonts)
+                    .map_err(|e| e.to_string())?;
                 let unfit = check_scaled_text(&resolved, &self.fonts);
                 let opts = RenderOptions {
                     scale: n("scale").unwrap_or(1.0) as f32,
@@ -3083,6 +3247,8 @@ impl Session {
                     screens,
                     scale: n("scale").unwrap_or(2.0) as f32,
                     breakpoints: flag("breakpoints", true),
+                    state: state.map(str::to_owned),
+                    all_states: flag("allStates", false),
                     modes: modes_as_typed(req.get("modes"))?,
                     all_modes: flag("allModes", false),
                     locale: locale?,
@@ -3239,7 +3405,7 @@ impl Session {
             }
             "export_png" => {
                 let id = s("screen")?;
-                let (resolved, _) = self.resolve(id, bp, &modes?, locale?.as_deref())?;
+                let (resolved, _) = self.resolve(id, bp, state, &modes?, locale?.as_deref())?;
                 let list = display_list(&resolved);
                 let opts = RenderOptions {
                     scale: n("scale").unwrap_or(2.0) as f32,
