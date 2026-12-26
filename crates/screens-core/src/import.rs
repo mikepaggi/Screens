@@ -18,14 +18,17 @@ mod css;
 mod dark_files;
 mod missing;
 mod older;
+mod project_dark;
 mod source;
 use changes::Replaced;
 pub use changes::{Changes, TokenChange};
 use css::css_files_to_dtcg;
 pub(crate) use css::strip_css_comments;
 pub use css::{Converted, css_to_dtcg};
+use dark_files::NO_CHANGE;
 pub(crate) use dark_files::{DarkValues, dark_values};
 pub(crate) use missing::{drop_missing, paths};
+use project_dark::{keep_same, project_dark};
 pub(crate) use source::record;
 
 #[derive(Debug)]
@@ -180,6 +183,11 @@ pub fn import_sources(
     };
     if is_css(&sources[0].name) {
         drop_missing(&mut converted, &kept_paths(project_root, name)?);
+    }
+    let has_dark = project_dark(project_root, name)?;
+    keep_same(&mut converted, &has_dark)?;
+    if converted.dark.is_none() && !dark_files.is_empty() {
+        converted.skipped.push(NO_CHANGE.into());
     }
     let Converted {
         mut doc,
