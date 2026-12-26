@@ -14,6 +14,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 mod css;
+mod older;
 pub(crate) use css::strip_css_comments;
 pub use css::{Converted, css_to_dtcg};
 
@@ -39,13 +40,47 @@ pub enum ImportError {
     Io(#[from] std::io::Error),
 }
 
-pub fn import_tokens(src: &Path, project_root: &Path) -> Result<ImportReport, ImportError> {
-    let text = std::fs::read_to_string(src)?;
-    let name = src
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or("imported");
-    import_text(name, &text, project_root)
+/// Imports files as `tokens/<name>.tokens.json`. One file gives its own name
+/// when there is none. The tokens of several are saved together.
+pub fn import_tokens(
+    files: &[PathBuf],
+    name: Option<&str>,
+    project_root: &Path,
+) -> Result<ImportReport, ImportError> {
+    let sources = read_sources(files)?;
+    let name = saved_name(&sources, name)?;
+    import_sources(&name, &sources, project_root)
+}
+
+/// The name and text of a file.
+pub type Source = (String, String);
+
+pub fn read_sources(files: &[PathBuf]) -> Result<Vec<Source>, ImportError> {
+    let read = |file: &PathBuf| {
+        let text = std::fs::read_to_string(file)
+            .map_err(|e| ImportError::Invalid(format!("{}: {e}", file.display())))?;
+        let name = file.file_name().and_then(|n| n.to_str());
+        Ok((name.unwrap_or("imported").to_owned(), text))
+    };
+    files.iter().map(read).collect()
+}
+
+/// What the tokens of some files are saved as: `name`, or that of the only file.
+pub fn saved_name(sources: &[Source], name: Option<&str>) -> Result<String, ImportError> {
+    let invalid = |e: &str| Err(ImportError::Invalid(e.into()));
+    match (name, sources) {
+        (_, []) => invalid("no file to import"),
+        (None, [(file, _)]) => Ok(stem(file).to_owned()),
+        (None, _) => invalid("several files need a name to be saved under"),
+        (Some(name), _) => {
+            let name = stem(name);
+            let plain = |c: char| c.is_ascii_alphanumeric() || "-_".contains(c);
+            match !name.is_empty() && name.chars().all(plain) {
+                true => Ok(name.to_owned()),
+                false => invalid("a name can have letters, digits, `-` and `_`"),
+            }
+        }
+    }
 }
 
 /// The files that importing one called `name` can write.
@@ -65,12 +100,21 @@ pub fn imported_file(name: &str, project_root: &Path) -> PathBuf {
     project_root.join("tokens").join(file)
 }
 
-/// Like [`import_tokens`], for the text of a file called `name`. Also writes
-/// the project's resolver file, when that has to list the new one or gets the
-/// dark values.
+/// Like [`import_tokens`], for the text of a file called `name`.
 pub fn import_text(
     name: &str,
     text: &str,
+    project_root: &Path,
+) -> Result<ImportReport, ImportError> {
+    let source = (name.to_owned(), text.to_owned());
+    import_sources(stem(name), &[source], project_root)
+}
+
+/// Imports the text of files, saved as `name`. Also writes the project's
+/// resolver file, when that has to list the new one or gets the dark values.
+pub fn import_sources(
+    name: &str,
+    sources: &[Source],
     project_root: &Path,
 ) -> Result<ImportReport, ImportError> {
     let Converted {
@@ -78,7 +122,10 @@ pub fn import_text(
         dark,
         dark_from,
         mut skipped,
-    } = convert(name, text)?;
+    } = match sources {
+        [(name, text)] => convert(name, text)?,
+        several => convert_together(several)?,
+    };
     let mut set = TokenSet::default();
     let count = set
         .add_document(&doc, Path::new(name))
@@ -327,26 +374,111 @@ pub(crate) fn convert(name: &str, text: &str) -> Result<Converted, ImportError> 
         }
         return Ok(css);
     }
-    let mut doc: Json =
+    let (doc, gone) = read_json(name, text)?;
+    finish(doc, gone, name)
+}
+
+/// A JSON file's tokens as DTCG, and those that could not be converted, with
+/// the reason.
+fn read_json(name: &str, text: &str) -> Result<(Json, Vec<(String, String)>), ImportError> {
+    let doc: Json =
         serde_json::from_str(text).map_err(|e| ImportError::Invalid(format!("{name}: {e}")))?;
-    if !has_key(&doc, "$value") {
-        let older = has_key(&doc, "value");
+    if has_key(&doc, "$value") {
+        return Ok((doc, Vec::new()));
+    }
+    let (converted, gone) = older::to_dtcg(&doc);
+    if converted == json!({}) && gone.is_empty() {
         return Err(ImportError::Invalid(format!(
-            "{name}: {}. See {GUIDE}",
-            match older {
-                true =>
-                    "this looks like Style Dictionary's older format, with `value` where DTCG has `$value`; convert it to DTCG first",
-                false => "this is not DTCG token JSON: nothing in it has a `$value`",
-            }
+            "{name}: this is not token JSON: nothing in it has a `$value`, or a `value` as in Style Dictionary's older format. See {GUIDE}"
         )));
     }
+    Ok((converted, gone))
+}
+
+fn finish(
+    mut doc: Json,
+    gone: Vec<(String, String)>,
+    name: &str,
+) -> Result<Converted, ImportError> {
     figma_scopes(&mut doc);
-    let skipped = drop_unusable(&mut doc, name)?;
+    let skipped = drop_unusable(&mut doc, gone, name)?;
     Ok(Converted {
         doc,
         skipped,
         ..Converted::default()
     })
+}
+
+/// Like [`convert`], for the files of one design system. Where two have the
+/// same token, the first one counts.
+fn convert_together(sources: &[Source]) -> Result<Converted, ImportError> {
+    let mut all = Map::new();
+    let (mut gone, mut twice) = (Vec::new(), Vec::new());
+    for (name, text) in sources {
+        if name.ends_with(".css") {
+            return Err(ImportError::Invalid(format!(
+                "{name}: import CSS files one at a time"
+            )));
+        }
+        let (mut doc, not_converted) = read_json(name, text)?;
+        types_on_tokens(&mut doc, None);
+        gone.extend(not_converted);
+        if let Json::Object(doc) = doc {
+            merge(&mut all, doc, "", name, &mut twice);
+        }
+    }
+    let mut converted = finish(Json::Object(all), gone, "these files")?;
+    converted.skipped.extend(twice);
+    Ok(converted)
+}
+
+/// Moves a group's `$type` to its tokens, as another file can have the same
+/// group with other types.
+fn types_on_tokens(v: &mut Json, inherited: Option<&Json>) {
+    let Json::Object(obj) = v else { return };
+    if obj.contains_key("$value") {
+        if let Some(kind) = inherited {
+            obj.entry("$type").or_insert_with(|| kind.clone());
+        }
+        return;
+    }
+    let own = obj.shift_remove("$type");
+    let kind = own.as_ref().or(inherited);
+    for (_, child) in obj
+        .iter_mut()
+        .filter(|(k, _)| !k.starts_with('$') || *k == ROOT)
+    {
+        types_on_tokens(child, kind);
+    }
+}
+
+fn merge(
+    into: &mut Map<String, Json>,
+    from: Map<String, Json>,
+    prefix: &str,
+    file: &str,
+    skipped: &mut Vec<String>,
+) {
+    let is_token = |v: &Json| v.get("$value").is_some();
+    for (key, new) in from {
+        let path = format!("{prefix}{key}");
+        match into.get_mut(&key) {
+            None => {
+                into.insert(key, new);
+            }
+            Some(there) if *there == new => {}
+            Some(_) if key.starts_with('$') && key != ROOT => {}
+            Some(Json::Object(there)) if !there.contains_key("$value") && !is_token(&new) => {
+                if let Json::Object(new) = new {
+                    merge(there, new, &format!("{path}."), file, skipped);
+                }
+            }
+            Some(there) => skipped.push(match is_token(there) == is_token(&new) {
+                true => format!("{path}: {file} has another value; the first file's is used"),
+                false => format!("{path}: is both a token and a group; {file}'s is left out"),
+            }),
+        }
+    }
 }
 
 /// What to do about a design system that has no file Screens can import.
@@ -359,8 +491,12 @@ fn has_key(doc: &Json, key: &str) -> bool {
 }
 
 /// Takes out the tokens whose value Screens can't read, and those that refer to
-/// one, and says why. Fails when none are left.
-fn drop_unusable(doc: &mut Json, name: &str) -> Result<Vec<String>, ImportError> {
+/// one or to one that is `gone` already, and says why. Fails when none are left.
+fn drop_unusable(
+    doc: &mut Json,
+    gone: Vec<(String, String)>,
+    name: &str,
+) -> Result<Vec<String>, ImportError> {
     let mut set = TokenSet::default();
     set.add_document(doc, Path::new(name))
         .map_err(|e| ImportError::Invalid(e.to_string()))?;
@@ -369,6 +505,11 @@ fn drop_unusable(doc: &mut Json, name: &str) -> Result<Vec<String>, ImportError>
         .keys()
         .filter_map(|path| Some((path.clone(), set.unusable(path)?)))
         .collect();
+    for (path, reason) in gone {
+        if !set.tokens.contains_key(&path) {
+            why.insert(path, reason);
+        }
+    }
     // Until no token refers to one that is gone.
     loop {
         let more: Vec<_> = set
@@ -395,7 +536,7 @@ fn drop_unusable(doc: &mut Json, name: &str) -> Result<Vec<String>, ImportError>
         .map(|(p, reason)| format!("{p}: {reason}"))
         .collect();
     if let Some(first) = skipped.first()
-        && skipped.len() == set.tokens.len()
+        && set.tokens.keys().all(|path| why.contains_key(path))
     {
         return Err(ImportError::Invalid(format!(
             "{name}: none of its tokens can be used. The first is {first}. See {GUIDE}"
@@ -736,12 +877,6 @@ mod tests {
 
     #[test]
     fn json_that_is_not_dtcg_says_what_to_do() {
-        let older = import(json!({ "color": { "ink": { "value": "#111", "type": "color" } } }));
-        let older = older.unwrap_err();
-        assert!(
-            older.contains("older format") && older.contains("importing-tokens.md"),
-            "{older}"
-        );
         for other in [
             json!({ "color-ink": "#111" }),
             json!({ "Button": { "global": ["colorText"] } }),
@@ -750,7 +885,7 @@ mod tests {
         ] {
             let e = import(other).unwrap_err();
             assert!(
-                e.contains("not DTCG") && e.contains("importing-tokens.md"),
+                e.contains("not token JSON") && e.contains("importing-tokens.md"),
                 "{e}"
             );
         }

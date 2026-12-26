@@ -17,7 +17,7 @@ Look here before converting anything:
 | Look for | Where |
 | --- | --- |
 | CSS with `--names` | The package's `dist` or `css` folder, even when you use it from JavaScript or Sass |
-| `*.tokens.json` | The package, or its repository |
+| `*.tokens.json`, or the JSON that Style Dictionary reads | The package, or its repository, often in a folder called `tokens` |
 | The source of generated code | A comment at the top of the Swift, Kotlin or XML file often names the tool or repository it came from |
 
 ```sh
@@ -44,9 +44,13 @@ common are a `$value` with one value for each mode, such as
 `{"light": …, "dark": …}`: put each mode's values in
 [a file of its own](../spec/format-v0.md#collections-and-modes).
 
-JSON has to be DTCG, with `$value` and `$type`. If yours has `value` and `type`,
-it is in Style Dictionary's older format, which Style Dictionary can
-[convert](https://styledictionary.com/info/dtcg/).
+JSON can be DTCG, with `$value` and `$type`, or Style Dictionary's older format,
+with `value` and `type`. If the design system has several files, import them
+together, without the ones for another theme:
+
+```sh
+screens -C my-app.screens tokens import colors.json semantic.json --name acme
+```
 
 ## 2. Ask an agent to convert the source
 
