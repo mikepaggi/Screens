@@ -27,6 +27,9 @@ pub struct Token {
     /// from its own [`LABEL_KEY`]. It goes with the file, so a mode that
     /// changes one gives both.
     pub label: Option<String>,
+    /// How its value was worked out, when it was not read from the design
+    /// system's source, such as "measured in a screenshot".
+    pub inferred: Option<String>,
     pub file: PathBuf,
 }
 
@@ -40,6 +43,10 @@ pub const SCOPES_KEY: &str = "io.github.mikepaggi.screens.scopes";
 
 /// The `$extensions` key for a `file` token's accessible name.
 pub const LABEL_KEY: &str = "io.github.mikepaggi.screens.label";
+
+/// The `$extensions` key for where tokens are from: on a file's top group what
+/// it was imported from, and on a token that its value was `inferred`.
+pub const SOURCE_KEY: &str = "io.github.mikepaggi.screens.source";
 
 /// One kind of field a token can be scoped to.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -150,6 +157,23 @@ fn read_label(obj: &Map<String, Json>) -> Result<Option<String>, String> {
         None => Ok(None),
         Some(Json::String(label)) => Ok(Some(label.clone())),
         Some(_) => Err(format!("`{LABEL_KEY}` must be text")),
+    }
+}
+
+/// Reads `inferred` from a token's [`SOURCE_KEY`]. A description that starts
+/// with "Inferred from" says it too.
+fn read_inferred(obj: &Map<String, Json>) -> Result<Option<String>, String> {
+    let source = obj.get("$extensions").and_then(|e| e.get(SOURCE_KEY));
+    match source.and_then(|s| s.get("inferred")) {
+        Some(Json::String(how)) if !how.trim().is_empty() => Ok(Some(how.clone())),
+        Some(_) => Err(format!(
+            "`inferred` in `{SOURCE_KEY}` must say how the value was worked out"
+        )),
+        None => {
+            let about = obj.get("$description").and_then(Json::as_str);
+            let how = about.and_then(|d| d.trim().strip_prefix("Inferred "));
+            Ok(how.filter(|h| h.starts_with("from ")).map(str::to_owned))
+        }
     }
 }
 
@@ -354,6 +378,7 @@ impl TokenSet {
                     .map_err(|e| bad(&path, e))?
                     .or_else(|| group_scopes.cloned());
                 let label = read_label(obj).map_err(|e| bad(&path, e))?;
+                let inferred = read_inferred(obj).map_err(|e| bad(&path, e))?;
                 self.tokens.insert(
                     path.clone(),
                     Token {
@@ -363,6 +388,7 @@ impl TokenSet {
                         description,
                         scopes,
                         label,
+                        inferred,
                         file: file.to_path_buf(),
                     },
                 );
@@ -505,6 +531,19 @@ impl TokenSet {
             }
         }
         Err(TokenError::Cycle(path.to_owned()))
+    }
+
+    /// How a token's value was worked out, when it wasn't read from the source:
+    /// its own, or that of the token it refers to.
+    pub fn inferred(&self, path: &str) -> Option<&str> {
+        let mut token = self.get(path)?;
+        for _ in 0..32 {
+            if let Some(how) = &token.inferred {
+                return Some(how);
+            }
+            token = self.get(token.value.as_str().and_then(token_ref)?)?;
+        }
+        None
     }
 
     /// Why a token's own value can't be used, whatever refers to it. `None` for

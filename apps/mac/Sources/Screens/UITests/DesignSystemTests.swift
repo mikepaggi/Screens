@@ -58,6 +58,18 @@ extension UITests {
         await wait("a token that refers to it") { view("color.text.soft token") != nil }
         await pause(400)
         check("one that refers to it says its group", view("color.text.soft token")?.reading.contains { $0.line.contains("From color.text, in ") } == true)
+        await tab(to: "Filter library")
+        await type("soft")
+        await pause(400)
+        let marked = window?.all.map(\.line).filter { $0.hasSuffix(", inferred") } ?? []
+        check("the library says it was inferred", marked.count == 1 && marked[0].contains("color.text.soft, "), marked.joined(separator: "\n"))
+        check("its page says how", view("color.text.soft token")?.reading.contains { $0.line.contains("not read from the design system: measured in a screenshot.") } == true)
+        if let soft = view("color.text.soft token") { checkBasics(soft, in: "inferred") }
+        await screenshots("token-inferred")
+        await tab(to: "Filter library")
+        await press(.text("a"), .command)
+        await press(.delete)
+        await pause(400)
         model.libraryItem = .token(path)
         await wait("the first token") { view(name) != nil }
         await pause(400)

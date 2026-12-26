@@ -13,10 +13,15 @@ use serde_json::{Map, Value as Json, json};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+mod changes;
 mod css;
 mod older;
+mod source;
+use changes::Replaced;
+pub use changes::{Changes, TokenChange};
 pub(crate) use css::strip_css_comments;
 pub use css::{Converted, css_to_dtcg};
+pub(crate) use source::record;
 
 #[derive(Debug)]
 pub struct ImportReport {
@@ -30,12 +35,29 @@ pub struct ImportReport {
     pub listed_in: Option<PathBuf>,
     /// The values for a dark theme, when the file has them.
     pub dark: Option<DarkMode>,
+    /// What it does to the tokens that were there, when it replaces a file.
+    pub changes: Option<Changes>,
+}
+
+/// What to do with a file that is there already.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Replace {
+    /// Write nothing, and only say what would change.
+    Check,
+    /// Replace it, unless that loses changes made since it was imported.
+    #[default]
+    Safely,
+    /// Replace it in any case.
+    Always,
 }
 
 #[derive(Debug, thiserror::Error)]
 pub enum ImportError {
     #[error("{0}")]
     Invalid(String),
+    /// Importing would lose changes that aren't in the source.
+    #[error("{}", .0.refusal())]
+    LosesEdits(Box<Changes>),
     #[error(transparent)]
     Io(#[from] std::io::Error),
 }
@@ -46,21 +68,32 @@ pub fn import_tokens(
     files: &[PathBuf],
     name: Option<&str>,
     project_root: &Path,
+    replace: Replace,
 ) -> Result<ImportReport, ImportError> {
     let sources = read_sources(files)?;
     let name = saved_name(&sources, name)?;
-    import_sources(&name, &sources, project_root)
+    import_sources(&name, &sources, project_root, replace)
 }
 
-/// The name and text of a file.
-pub type Source = (String, String);
+/// A file to import.
+#[derive(Clone, Debug)]
+pub struct Source {
+    pub name: String,
+    pub text: String,
+    /// Where it is, unless someone gave only its text.
+    pub path: Option<PathBuf>,
+}
 
 pub fn read_sources(files: &[PathBuf]) -> Result<Vec<Source>, ImportError> {
     let read = |file: &PathBuf| {
         let text = std::fs::read_to_string(file)
             .map_err(|e| ImportError::Invalid(format!("{}: {e}", file.display())))?;
         let name = file.file_name().and_then(|n| n.to_str());
-        Ok((name.unwrap_or("imported").to_owned(), text))
+        Ok(Source {
+            name: name.unwrap_or("imported").to_owned(),
+            text,
+            path: Some(file.clone()),
+        })
     };
     files.iter().map(read).collect()
 }
@@ -70,7 +103,7 @@ pub fn saved_name(sources: &[Source], name: Option<&str>) -> Result<String, Impo
     let invalid = |e: &str| Err(ImportError::Invalid(e.into()));
     match (name, sources) {
         (_, []) => invalid("no file to import"),
-        (None, [(file, _)]) => Ok(stem(file).to_owned()),
+        (None, [file]) => Ok(stem(&file.name).to_owned()),
         (None, _) => invalid("several files need a name to be saved under"),
         (Some(name), _) => {
             let name = stem(name);
@@ -106,8 +139,12 @@ pub fn import_text(
     text: &str,
     project_root: &Path,
 ) -> Result<ImportReport, ImportError> {
-    let source = (name.to_owned(), text.to_owned());
-    import_sources(stem(name), &[source], project_root)
+    let source = Source {
+        name: name.to_owned(),
+        text: text.to_owned(),
+        path: None,
+    };
+    import_sources(stem(name), &[source], project_root, Replace::default())
 }
 
 /// Imports the text of files, saved as `name`. Also writes the project's
@@ -116,14 +153,15 @@ pub fn import_sources(
     name: &str,
     sources: &[Source],
     project_root: &Path,
+    replace: Replace,
 ) -> Result<ImportReport, ImportError> {
     let Converted {
-        doc,
-        dark,
+        mut doc,
+        mut dark,
         dark_from,
         mut skipped,
     } = match sources {
-        [(name, text)] => convert(name, text)?,
+        [one] => convert(&one.name, &one.text)?,
         several => convert_together(several)?,
     };
     let mut set = TokenSet::default();
@@ -131,11 +169,28 @@ pub fn import_sources(
         .add_document(&doc, Path::new(name))
         .map_err(|e| ImportError::Invalid(e.to_string()))?;
     let written = imported_file(name, project_root);
-    std::fs::create_dir_all(project_root.join("tokens"))?;
-    std::fs::write(&written, to_canonical_json(&doc))?;
-    let mut listed_in = list_in_resolver(project_root, &written)?;
+    let changes = match written.is_file() {
+        true => Some(changes_to(project_root, name, &written, &doc, &dark)?),
+        false => None,
+    };
+    let write = replace != Replace::Check;
+    if replace == Replace::Safely
+        && let Some(changes) = changes.as_ref().filter(|c| c.loses_edits())
+    {
+        return Err(ImportError::LosesEdits(Box::new(changes.clone())));
+    }
+    record(&mut doc, sources, project_root);
+    if let Some(dark) = &mut dark {
+        record(dark, sources, project_root);
+    }
+    let mut listed_in = None;
+    if write {
+        std::fs::create_dir_all(project_root.join("tokens"))?;
+        std::fs::write(&written, to_canonical_json(&doc))?;
+        listed_in = list_in_resolver(project_root, &written)?;
+    }
     let dark = match dark {
-        Some(doc) => match add_dark(project_root, stem(name), &doc, dark_from)? {
+        Some(doc) => match add_dark(project_root, stem(name), &doc, dark_from, write)? {
             Ok(mode) => {
                 listed_in = listed_in.or(mode.changed_resolver.then(|| mode.resolver.clone()));
                 Some(mode)
@@ -146,7 +201,9 @@ pub fn import_sources(
             }
         },
         None => {
-            clear_dark(project_root, stem(name))?;
+            if write {
+                clear_dark(project_root, stem(name))?;
+            }
             None
         }
     };
@@ -156,7 +213,34 @@ pub fn import_sources(
         skipped,
         listed_in,
         dark,
+        changes,
     })
+}
+
+/// What saving `doc`, and `dark` as a mode, changes in the files there are.
+fn changes_to(
+    root: &Path,
+    name: &str,
+    base: &Path,
+    doc: &Json,
+    dark: &Option<Json>,
+) -> Result<Changes, ImportError> {
+    let project = Project::open(root).map_err(|e| ImportError::Invalid(e.to_string()))?;
+    let mut files = vec![Replaced {
+        file: base,
+        mode: None,
+        doc,
+    }];
+    let place = DarkPlace::find(&project, stem(name)).ok();
+    let none = json!({});
+    if let Some(place) = &place {
+        files.push(Replaced {
+            file: &place.file,
+            mode: Some(&place.mode),
+            doc: dark.as_ref().unwrap_or(&none),
+        });
+    }
+    Ok(Changes::of(&project, &files))
 }
 
 /// The dark values of an import, as a mode.
@@ -244,12 +328,14 @@ fn has_resolver(dir: &Path) -> bool {
 
 /// Saves the dark values of the import called `stem` as a mode, in the
 /// project's collection for light and dark. It gets one, and a resolver file,
-/// when it has none. The inner error says why they were left out.
+/// when it has none. The inner error says why they were left out. Only tells
+/// what it would do unless it is to `write`.
 pub(crate) fn add_dark(
     root: &Path,
     stem: &str,
     dark: &Json,
     from: Vec<String>,
+    write: bool,
 ) -> Result<Result<DarkMode, String>, ImportError> {
     let invalid = |e: String| ImportError::Invalid(e);
     let mut set = TokenSet::default();
@@ -315,11 +401,13 @@ pub(crate) fn add_dark(
             sources.push(source);
         }
     }
-    if let Some(folder) = place.file.parent() {
-        std::fs::create_dir_all(folder)?;
+    if write {
+        if let Some(folder) = place.file.parent() {
+            std::fs::create_dir_all(folder)?;
+        }
+        std::fs::write(&place.file, to_canonical_json(dark))?;
     }
-    std::fs::write(&place.file, to_canonical_json(dark))?;
-    let changed_resolver = doc != before || !place.resolver.exists();
+    let changed_resolver = write && (doc != before || !place.resolver.exists());
     if changed_resolver {
         std::fs::write(&place.resolver, to_canonical_json(&doc))?;
     }
@@ -414,7 +502,7 @@ fn finish(
 fn convert_together(sources: &[Source]) -> Result<Converted, ImportError> {
     let mut all = Map::new();
     let (mut gone, mut twice) = (Vec::new(), Vec::new());
-    for (name, text) in sources {
+    for Source { name, text, .. } in sources {
         if name.ends_with(".css") {
             return Err(ImportError::Invalid(format!(
                 "{name}: import CSS files one at a time"

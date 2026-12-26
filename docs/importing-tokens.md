@@ -70,8 +70,11 @@ Convert our design system's tokens to DTCG JSON for the Screens project at
 - Copy values exactly. Write pt, dp and sp as px, with the same number.
 - Put dark values in a mode, not in separate tokens.
 - Only read the source. Don't run it.
-- If you have to work out a value, start its $description with "Inferred from"
-  and say what from. Never guess one: leave the token out.
+- If you have to work out a value, say how in the token's $extensions:
+  {"io.github.mikepaggi.screens.source": {"inferred": "measured in a screenshot"}}
+  Never guess one: leave the token out.
+- In the same key on the document's top group, list the files you converted:
+  {"files": ["Sources/Theme.swift"]}. Never give a full path.
 - If you wrote the file yourself, add it to the project's resolver file, if it has
   one. Then run `screens -C <project>.screens fmt`, then `validate`, and fix the
   errors.
@@ -100,15 +103,23 @@ A valid file can still have wrong values, so compare it with the source:
 - `screens validate` finds broken references.
 - `screens tokens list` shows every value. Check a few of each kind, and those
   with an alias. Add `-m color-mode=dark` for a mode.
-- Tokens whose description starts with "Inferred from" need a person to look at
-  them. Contrast checks can only be as right as the colors.
+- Tokens marked as inferred, in `tokens list` and in the app's Library, need a
+  person to look at them. Contrast checks can only be as right as the colors.
 
 ## When the design system changes
 
-Import or convert it again, and review the difference in git.
+Import or convert it again. See what would change first:
 
-**This replaces the whole file,** with any changes made in it by hand. Keep your
-own tokens in another file in `tokens/`.
+```sh
+screens -C my-app.screens tokens import path/to/tokens.css --check
+```
+
+This lists the tokens that would be added, changed and removed, and the screens
+that use a removed one.
+
+**Importing replaces the whole file.** If someone changed it since the last import,
+the command stops and says so; `--overwrite` goes ahead. Keep your own tokens in
+another file in `tokens/`.
 
 Why it works this way, and what we plan to add:
 [Decision: design systems without token JSON](decisions/token-sources.md).

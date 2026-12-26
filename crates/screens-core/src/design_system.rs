@@ -138,7 +138,7 @@ pub fn token_at(project: &Project, tokens: &TokenSet, path: &str) -> Option<Toke
 }
 
 /// A token's value in words: `#2563eb`, `16 pt`, `Inter, 17 pt, weight 600`.
-fn text(tokens: &TokenSet, path: &str) -> Result<String, TokenError> {
+pub(crate) fn text(tokens: &TokenSet, path: &str) -> Result<String, TokenError> {
     let points = |v: f64| format!("{} pt", short(v));
     Ok(match tokens.kind_of(path)?.as_deref() {
         Some("color") => tokens.space_color(path)?.to_css(),

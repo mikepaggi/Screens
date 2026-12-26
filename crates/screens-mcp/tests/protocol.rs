@@ -803,6 +803,25 @@ fn tokens_are_imported_from_a_file_or_a_document() {
     assert_eq!(r["structuredContent"]["listedIn"], Json::Null);
     let r = call(&mut s, "screens_tokens", json!({}));
     assert!(r.to_string().contains("acme.ink"));
+
+    // A check writes nothing, and says what would change.
+    let before = std::fs::read(&imported).unwrap();
+    let inferred =
+        json!({ "io.github.mikepaggi.screens.source": { "inferred": "measured in a screenshot" } });
+    let ink = json!({ "acme": { "paper": { "$type": "color", "$value": "#eeeeee", "$extensions": inferred } } });
+    let mut args = json!({ "document": ink, "name": "acme", "check": true });
+    let r = call(&mut s, "screens_import_tokens", args.clone());
+    let changes = &r["structuredContent"]["changes"];
+    assert_eq!(changes["added"][0]["path"], "acme.paper", "{r}");
+    assert_eq!(changes["removed"][0]["path"], "acme.ink");
+    assert_eq!(std::fs::read(&imported).unwrap(), before);
+    args["check"] = json!(false);
+    let r = call(&mut s, "screens_import_tokens", args);
+    assert_eq!(r["structuredContent"]["changes"], *changes, "{r}");
+    let r = call(&mut s, "screens_tokens", json!({}));
+    let tokens = r["structuredContent"]["tokens"].as_array().unwrap();
+    let paper = tokens.iter().find(|t| t["path"] == "acme.paper").unwrap();
+    assert_eq!(paper["inferred"], "measured in a screenshot");
 }
 
 #[test]
@@ -850,7 +869,12 @@ fn an_import_that_adds_errors_is_put_back() {
     // The text on most screens becomes the color of what is behind it.
     let mut tokens: Json = serde_json::from_slice(&before).unwrap();
     tokens["color"]["text"]["primary"] = json!({ "$value": "{color.neutral.0}" });
-    let args = json!({ "document": tokens, "name": "base" });
+    let mut args = json!({ "document": tokens, "name": "base" });
+    // It doesn't say it was imported, so it may be someone's own.
+    let r = call(&mut s, "screens_import_tokens", args.clone());
+    assert_eq!(r["isError"], true, "{r}");
+    assert!(r.to_string().contains("`overwrite`"), "{r}");
+    args["overwrite"] = json!(true);
     let r = call(&mut s, "screens_import_tokens", args.clone());
     assert_eq!(r["isError"], true, "{r}");
     assert!(r.to_string().contains("a11y-contrast"), "{r}");

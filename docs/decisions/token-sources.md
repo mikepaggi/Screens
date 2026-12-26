@@ -125,13 +125,12 @@ and Android XML are plain data, so they come first if people ask.
 
 **How do imported tokens stay up to date?** Import again, and review the
 difference in git. This works because importing the same file name replaces the
-whole file, which also means that changes made in it by hand are lost, without a
-warning. So:
+whole file, which also means that changes made in it by hand are lost. So:
 
 - An imported file is treated as generated. Your own tokens and scopes go in
   another file. A token at the same path in a later file wins.
-- Import should say what it is about to replace, and list the tokens that were
-  added, changed and removed. A removed token that a screen uses is already an
+- Import lists the tokens that it adds, changes and removes, and stops when the
+  file was changed since the last import. A removed token that a screen uses is already an
   error.
 
 **Should a token say where it came from?** Two things, both in `$extensions`,
@@ -142,9 +141,11 @@ which DTCG tools keep:
 - **A token** is marked only when its value was inferred, such as measured from a
   screenshot. No mark means it was read from the source.
 
-The key, `io.github.mikepaggi.screens.source`, is a proposal. Until it exists,
-agents write "Inferred from …" in `$description`, which `tokens list --json`
-shows.
+The key is [`io.github.mikepaggi.screens.source`](../../spec/format-v0.md#where-tokens-are-from).
+It has the files, and the package and version when there is one. It has no date, so
+importing the same file again changes nothing; git has the date. A fingerprint tells
+whether the file was changed since. It covers the whole file, as one for each token
+would add a line to every diff.
 
 **Is web or native saved?** No. Setup uses it to suggest values, and those are
 what gets saved. The values also differ within native: a control is at least

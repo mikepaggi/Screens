@@ -1,6 +1,6 @@
 //! Style Dictionary's older JSON, in one file or several.
 
-use screens_core::import::{import_text, import_tokens};
+use screens_core::import::{Replace, import_text, import_tokens};
 use screens_core::project::Project;
 use screens_core::validate::validate_project;
 use serde_json::{Value as Json, json};
@@ -55,9 +55,11 @@ fn a_design_system_in_several_files_is_saved_as_one() {
             }),
         ),
     ];
-    let e = import_tokens(&files, None, root).unwrap_err().to_string();
+    let e = import_tokens(&files, None, root, Replace::default())
+        .unwrap_err()
+        .to_string();
     assert!(e.contains("need a name"), "{e}");
-    let r = import_tokens(&files, Some("acme"), root).unwrap();
+    let r = import_tokens(&files, Some("acme"), root, Replace::default()).unwrap();
     assert_eq!(r.written, root.join("tokens/acme.tokens.json"));
     assert_eq!(r.tokens, 3);
     assert_eq!(
@@ -98,7 +100,13 @@ fn one_file_keeps_its_name_or_gets_another() {
     let file = write(root, "src/space.json", older);
     let css = root.join("src/a.css");
     std::fs::write(&css, ":root { --a: #fff }").unwrap();
-    let r = import_tokens(std::slice::from_ref(&css), Some("b"), root).unwrap();
+    let r = import_tokens(
+        std::slice::from_ref(&css),
+        Some("b"),
+        root,
+        Replace::default(),
+    )
+    .unwrap();
     assert_eq!(r.written, root.join("tokens/b.tokens.json"));
     for (files, name) in [
         (vec![file.clone()], "../out"),
@@ -108,7 +116,7 @@ fn one_file_keeps_its_name_or_gets_another() {
         (vec![], "a"),
     ] {
         assert!(
-            import_tokens(&files, Some(name), root).is_err(),
+            import_tokens(&files, Some(name), root, Replace::default()).is_err(),
             "{files:?} {name}"
         );
     }

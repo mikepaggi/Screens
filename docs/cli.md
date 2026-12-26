@@ -664,13 +664,14 @@ Lists every token with its type and resolved value, in the default modes
 unless `-m` says otherwise, and the collections it varies by. With `--field`
 (such as `radius` or `layout.gap`), lists only the tokens meant for that
 field by their [scopes](../spec/format-v0.md#scopes), those scoped to it
-first; a field that takes no scoped tokens is an error.
+first; a field that takes no scoped tokens is an error. A value that was
+[inferred](../spec/format-v0.md#where-tokens-are-from) says so, and how.
 
-JSON: an array of `{"path", "type", "value", "description", "scopes"?, "modes"?}`.
+JSON: an array of `{"path", "type", "value", "description", "scopes"?, "inferred"?, "modes"?}`.
 `scopes` is what the token file gives, when it gives any. `modes` lists, by
 collection, the modes that change the token.
 
-### `tokens import <file>... [--name <name>]`
+### `tokens import <file>... [--name <name>] [--check | --overwrite]`
 
 Imports a design system's tokens into `tokens/<name>.tokens.json`:
 
@@ -712,14 +713,27 @@ they can refer to each other: `tokens import tokens/**/*.json --name acme`. Of t
 values for a token the first file's is used, so leave out files for another theme.
 CSS files are imported one at a time.
 
-A file with the same name in `tokens/` is replaced. For a design system that has
-neither format, see [Bringing in a design system's tokens](importing-tokens.md).
+A file with the same name in `tokens/` is replaced as a whole. The command lists the
+tokens that were added, changed and removed, with what still uses a removed one.
+`--check` lists them all and writes nothing.
+
+Importing stops when it would lose changes that aren't from an import: the file was
+changed since it was imported, or it has other tokens and doesn't say it was
+imported, as with one imported before Screens kept track. `--overwrite` goes ahead.
+It can tell that a file was changed, not which of the listed tokens someone changed
+by hand. Each file [says where it is from](../spec/format-v0.md#where-tokens-are-from).
+
+For a design system that has neither format, see [Bringing in a design system's tokens](importing-tokens.md).
 
 In a project with [collections](../spec/format-v0.md#collections-and-modes),
 the file is also added to the resolver file, in the last set before the first
 collection, so its tokens can be used and modes still apply on top.
 
-JSON: `{"written", "tokens", "skipped", "listedIn", "dark"}`. `dark` is null or
+JSON: `{"written", "tokens", "skipped", "listedIn", "changes", "dark"}`. `changes` is
+null for a new file, or `{"added", "changed", "removed", "edited", "unknown"}`: the
+first three list tokens as `{"path", "mode"?, "from"?, "to"?, "also"?, "usedBy"?}`,
+and the last two the files that were changed since they were imported, and those
+that don't say they were. `dark` is null or
 `{"written", "tokens", "collection", "mode", "from"}`, where `from` lists the
 selectors and the like.
 

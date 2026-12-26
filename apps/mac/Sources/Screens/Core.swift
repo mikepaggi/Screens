@@ -403,6 +403,8 @@ struct TokenInfo: Decodable, Identifiable, Hashable {
     var fields: [String]
     /// The scopes its file gives it; `nil` when it has none.
     let scopes: [String]?
+    /// How its value was worked out, when it wasn't read from the design system's source.
+    let inferred: String?
     /// Its value comes from the shared folder.
     let isShared: Bool
 
@@ -412,7 +414,7 @@ struct TokenInfo: Decodable, Identifiable, Hashable {
     /// What the app calls it. `path` and `reference` are what files say.
     var name: String { tokenName(path) }
 
-    private enum Keys: String, CodingKey { case path, type, value, color, fields, scopes, library }
+    private enum Keys: String, CodingKey { case path, type, value, color, fields, scopes, inferred, library }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Keys.self)
         path = try c.decode(String.self, forKey: .path)
@@ -424,6 +426,7 @@ struct TokenInfo: Decodable, Identifiable, Hashable {
         color = try c.decodeIfPresent(ColorInfo.self, forKey: .color)
         fields = try c.decodeIfPresent([String].self, forKey: .fields) ?? []
         scopes = try c.decodeIfPresent([String].self, forKey: .scopes)
+        inferred = try c.decodeIfPresent(String.self, forKey: .inferred)
         isShared = try c.decodeIfPresent(Bool.self, forKey: .library) ?? false
     }
 

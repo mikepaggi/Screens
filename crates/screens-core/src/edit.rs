@@ -2329,6 +2329,7 @@ pub fn add_token(
         value,
         description: None,
         scopes,
+        inferred: None,
         label: None,
         file: file.clone(),
     };

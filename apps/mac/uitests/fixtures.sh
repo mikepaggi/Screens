@@ -165,7 +165,7 @@ JSON
  "breakpoints": {"md": {"overrides": {"wide": {"visible": true}}}}}
 JSON
     # A group with a value of its own, which the app shows by the group's name.
-    edit "$mine/tokens/base.tokens.json" '"primary": {' '"$root": {"$value": "{color.neutral.900}"}, "soft": {"$value": "{color.text.$root}"}, "primary": {'
+    edit "$mine/tokens/base.tokens.json" '"primary": {' '"$root": {"$value": "{color.neutral.900}"}, "soft": {"$value": "{color.text.$root}", "$extensions": {"io.github.mikepaggi.screens.source": {"inferred": "measured in a screenshot"}}}, "primary": {'
     commit "$mine" "Add a card"
 }
 
