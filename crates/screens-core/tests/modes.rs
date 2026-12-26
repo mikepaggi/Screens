@@ -719,6 +719,39 @@ fn unknown_collections_and_modes_are_reported_where_they_are_set() {
 }
 
 #[test]
+fn a_value_for_each_mode_in_one_token_warns_once_for_a_file() {
+    let f = Fixture::new(json!([]));
+    let mut base = base_tokens();
+    for name in ["a", "b"] {
+        base["brand"][name] = json!({ "$value": { "light": "#ffffff", "dark": "#000000" } });
+    }
+    write(&f.root, "tokens/base.tokens.json", base);
+    let mut mode = dark();
+    mode["color"]["page"] = json!({ "$value": { "day": "#ffffff", "night": "#000000" } });
+    write(&f.root, "tokens/color-mode/dark.tokens.json", mode);
+    let found: Vec<_> = validate_project(&f.open())
+        .into_iter()
+        .filter(|d| d.code == "token-value")
+        .collect();
+    let files: Vec<_> = found.iter().map(|d| d.file.as_deref().unwrap()).collect();
+    assert_eq!(
+        files,
+        [
+            "tokens/base.tokens.json",
+            "tokens/color-mode/dark.tokens.json"
+        ]
+    );
+    assert!(found.iter().all(|d| d.severity == Severity::Warning));
+    assert!(
+        found[0]
+            .message
+            .contains("2 tokens, such as `brand.a` (light, dark)"),
+        "{}",
+        found[0]
+    );
+}
+
+#[test]
 fn token_problems_name_their_mode() {
     let f = Fixture::new(json!([]));
     write(

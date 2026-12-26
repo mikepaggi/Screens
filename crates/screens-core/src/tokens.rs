@@ -164,6 +164,69 @@ impl Token {
     }
 }
 
+/// The keys of DTCG's own values that are objects. An object with none of them
+/// isn't one value.
+const VALUE_KEYS: &[&str] = &[
+    // color, dimension and duration
+    "colorSpace",
+    "components",
+    "alpha",
+    "hex",
+    "value",
+    "unit",
+    // typography
+    "fontFamily",
+    "fontSize",
+    "fontWeight",
+    "letterSpacing",
+    "lineHeight",
+    // shadow, border, strokeStyle, transition and gradient
+    "color",
+    "offsetX",
+    "offsetY",
+    "blur",
+    "spread",
+    "inset",
+    "width",
+    "style",
+    "dashArray",
+    "lineCap",
+    "duration",
+    "delay",
+    "timingFunction",
+    "position",
+];
+
+/// The types DTCG defines, and `file`. What another one looks like is up to
+/// whoever made it.
+const KINDS: &[&str] = &[
+    "color",
+    "dimension",
+    "fontFamily",
+    "fontWeight",
+    "duration",
+    "cubicBezier",
+    "number",
+    "strokeStyle",
+    "border",
+    "transition",
+    "shadow",
+    "gradient",
+    "typography",
+    "file",
+];
+
+impl Token {
+    /// The modes in a value such as `{"light": …, "dark": …}`, which some
+    /// design systems write. DTCG has one value for each token.
+    pub fn modes_in_value(&self) -> Option<Vec<&str>> {
+        let known = self.kind.as_deref().is_none_or(|k| KINDS.contains(&k));
+        let value = self.value.as_object().filter(|v| known && !v.is_empty())?;
+        let keys: Vec<&str> = value.keys().map(String::as_str).collect();
+        (!keys.iter().any(|k| VALUE_KEYS.contains(k))).then_some(keys)
+    }
+}
+
 /// Sizes closer than this, in points, are the same step.
 const SAME_SIZE: f64 = 0.001;
 
@@ -442,6 +505,40 @@ impl TokenSet {
             }
         }
         Err(TokenError::Cycle(path.to_owned()))
+    }
+
+    /// Why a token's own value can't be used, whatever refers to it. `None` for
+    /// an alias, and for types Screens doesn't use, such as shadows.
+    pub fn unusable(&self, path: &str) -> Option<String> {
+        let token = self.get(path)?;
+        let value = &token.value;
+        if value.as_str().and_then(token_ref).is_some() {
+            return None;
+        }
+        if let Some(modes) = token.modes_in_value() {
+            return Some(format!(
+                "has a value for each of {}, and a token has one; put each mode's in a file of its own",
+                modes.join(", ")
+            ));
+        }
+        match token.kind.as_deref()? {
+            "color" => parse_space_color(value).err(),
+            "dimension" => parse_dimension(value).err(),
+            "number" => value.as_f64().is_none().then(|| "expected a number".into()),
+            "fontWeight" => parse_font_weight(value).err(),
+            "fontFamily" => parse_font_family(value).err(),
+            "file" | "typography" => {
+                let read = match token.kind.as_deref() {
+                    Some("file") => self.image(path).err(),
+                    _ => self.typography(path).err(),
+                };
+                match read {
+                    Some(TokenError::Invalid { reason, .. }) => Some(reason),
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
     }
 
     /// The effective `$type` of a token, following aliases when it has none.

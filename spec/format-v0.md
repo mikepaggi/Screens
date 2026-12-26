@@ -1117,6 +1117,8 @@ there, or has no design system in it) and `library` (a path that can't be used,
 more than one library, or a second resolver file).
 Scope code: the warning `token-scope` (a token used in a field its scopes
 leave out, or a scope name no field has).
+Token value code: the warning `token-value` (tokens with a value for each mode in
+one `$value`, once for each file).
 String codes: `string-file` (a string file, or an entry in it, that can't be
 used, or no file for the source language), `unknown-string` (a reference to a
 string the source language does not have), and the warnings `string-locale`
