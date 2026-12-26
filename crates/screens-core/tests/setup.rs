@@ -1502,7 +1502,8 @@ fn imported(s: &Suggestion, root: &Path) -> Vec<String> {
     };
     files
         .iter()
-        .map(|f| f.strip_prefix(root).unwrap().to_string_lossy().into_owned())
+        .map(|f| f.strip_prefix(root).unwrap().to_string_lossy())
+        .map(|f| f.replace('\\', "/"))
         .collect()
 }
 
