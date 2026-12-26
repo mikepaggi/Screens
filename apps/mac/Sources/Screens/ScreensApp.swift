@@ -107,6 +107,8 @@ struct ScreensApp: App {
                     .keyboardShortcut("]", modifiers: [.command, .control])
                     .disabled(model.breakpoint == model.screenBreakpoints.last?.name)
                 Divider()
+                StateCommands(model: model)
+                Divider()
                 LanguagePicker(model: model).disabled(model.project == nil)
                 Toggle("Show Text Boxes", isOn: Binding(get: { model.showTextBoxes }, set: { model.setTextBoxes($0) }))
                     .keyboardShortcut("t", modifiers: [.command, .shift])
@@ -128,7 +130,7 @@ struct ScreensApp: App {
                     .keyboardShortcut(.return)
                     .disabled(model.tool == .select)
                 Divider()
-                Button(model.breakpoint.map { "Hide at \($0) and Wider" } ?? "Delete") { model.deleteSelection() }
+                Button(model.deleteTitle) { model.deleteSelection() }
                     .disabled(model.selection == nil)
                 // Cut, Copy and Paste are in the Edit menu.
                 LayerActionItems(model: model, id: model.selection, includeEditMenu: false)
@@ -176,7 +178,7 @@ struct ScreensApp: App {
         // The picture shows the language and modes in view, so its name says so.
         let language = model.viewLocale.map { ".\($0)" } ?? ""
         let modes = model.viewModes.sorted { $0.key < $1.key }.map { ".\($0.value)" }.joined()
-        let suffix = (model.breakpoint.map { "@\($0)" } ?? "") + language + modes
+        let suffix = (model.stateIsDesigned ? "-\(model.state ?? "")" : "") + (model.breakpoint.map { "@\($0)" } ?? "") + language + modes
         panel.nameFieldStringValue = "\(model.screenID ?? "screen")\(suffix).png"
         if panel.runModal() == .OK, let url = panel.url { model.exportPNG(to: url) }
     }

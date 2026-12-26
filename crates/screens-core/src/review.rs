@@ -9,14 +9,14 @@
 //! The older version can also be one kept in memory, such as from just before
 //! an agent's edit. [`Review::glance`] describes that for someone watching.
 
-use crate::breakpoints::{screen_at, system_breakpoints};
+use crate::breakpoints::{screen_in_state, system_breakpoints};
 use crate::diff::{FieldChange, LayerChange, LayerState, ScreenDiff, all_layers, compare_with};
 use crate::git::{Change, ChangeState, Checkout, FileKind, GitError, Repo, Status, is_json_file};
 use crate::library::{LIBRARY_DIRS, library_files, library_path};
 use crate::model::{Area, Modes, Node, NodeType, Screen, Severity};
 use crate::modes;
 use crate::project::{MANIFEST_FILE, Project, ProjectError};
-use crate::resolve::{ResolvedScreen, TextMeasurer, resolve_screen_in};
+use crate::resolve::{ResolvedScreen, TextMeasurer, View, resolve_view};
 use serde::Serialize;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
@@ -225,13 +225,36 @@ pub enum LayoutState {
     Same,
 }
 
-/// One of a screen's layouts: its base design or a breakpoint.
+/// Which look of a screen: at a breakpoint, in one of its states, or both.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Place<'a> {
+    /// `None` for the base design.
+    pub breakpoint: Option<&'a str>,
+    /// `None` for the normal design.
+    pub state: Option<&'a str>,
+}
+
+impl<'a> From<Option<&'a str>> for Place<'a> {
+    /// The normal design at a breakpoint.
+    fn from(breakpoint: Option<&'a str>) -> Self {
+        Place {
+            breakpoint,
+            state: None,
+        }
+    }
+}
+
+/// One of a screen's layouts: its base design or a breakpoint, in its normal
+/// design or a state.
 #[derive(Serialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Layout {
     /// `None` for the base design.
     pub breakpoint: Option<String>,
     pub min_width: Option<f64>,
+    /// The state of the screen, or `None` for its normal design.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub screen_state: Option<String>,
     pub state: LayoutState,
 }
 
@@ -249,15 +272,19 @@ pub struct Version {
     pub unreadable: Vec<String>,
 }
 
-/// A screen before and after, at one breakpoint.
+/// A screen before and after, at one breakpoint and in one state.
 #[derive(Serialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Comparison {
     pub screen: ScreenChange,
-    /// Every layout either version has, narrowest first.
+    /// Every layout either version has, narrowest first, then those of each
+    /// designed state.
     pub layouts: Vec<Layout>,
     /// The layout compared, or `None` for the base design.
     pub breakpoint: Option<String>,
+    /// The state compared, or `None` for the normal design.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub screen_state: Option<String>,
     /// The mode of every token collection, for layers that do not set one.
     #[serde(skip_serializing_if = "Modes::is_empty")]
     pub modes: Modes,
@@ -280,7 +307,7 @@ pub enum Which {
 pub enum ReviewError {
     #[error("`{0}` is not a screen, now or in the last commit")]
     NoScreen(String),
-    #[error("`{0}` has no such version or breakpoint")]
+    #[error("`{0}` has no such version, breakpoint or state")]
     NoVersion(String),
     #[error("{0}")]
     Unreadable(String),
@@ -352,7 +379,7 @@ impl<'a> Before<'a> {
 /// Called with each comparison a summary is made of: the breakpoint, the
 /// token mode when it isn't one the screen is set to, what is different, and
 /// both versions.
-type Visit<'v> = dyn FnMut(Option<&str>, Option<(&str, &str)>, &ScreenDiff, &Drawn, &Drawn) + 'v;
+type Visit<'v> = dyn FnMut(Place, Option<(&str, &str)>, &ScreenDiff, &Drawn, &Drawn) + 'v;
 
 /// Compares the project with how it was at the last commit, or at any earlier
 /// time it was kept from.
@@ -486,21 +513,26 @@ impl<'a> Review<'a> {
     }
 
     /// The screen with its file at `path`, now or at the last commit.
-    pub fn compare(&self, path: &str, breakpoint: Option<&str>) -> Result<Comparison, ReviewError> {
+    pub fn compare<'p>(
+        &self,
+        path: &str,
+        place: impl Into<Place<'p>>,
+    ) -> Result<Comparison, ReviewError> {
+        let place = place.into();
         let pair = self.find(path)?;
         let (screen, layouts) = self.summary(pair);
-        if !layouts
-            .iter()
-            .any(|l| l.breakpoint.as_deref() == breakpoint)
-        {
+        if !layouts.iter().any(|l| {
+            l.breakpoint.as_deref() == place.breakpoint && l.screen_state.as_deref() == place.state
+        }) {
             return Err(ReviewError::NoVersion(path.into()));
         }
-        let (before, after) = self.draw(pair, breakpoint, &self.preview);
-        let diff = self.diff(pair, breakpoint, &before, &after);
+        let (before, after) = self.draw(pair, place, &self.preview);
+        let diff = self.diff(pair, place, &before, &after);
         Ok(Comparison {
             screen,
             layouts,
-            breakpoint: breakpoint.map(str::to_owned),
+            breakpoint: place.breakpoint.map(str::to_owned),
+            screen_state: place.state.map(str::to_owned),
             modes: match (&before, &after) {
                 (_, Drawn::Screen(s)) | (Drawn::Screen(s), _) => s.modes.clone(),
                 _ => Modes::new(),
@@ -514,13 +546,13 @@ impl<'a> Review<'a> {
 
     /// One side of [`Review::compare`], to draw, with the folder its image
     /// paths are relative to.
-    pub fn version(
+    pub fn version<'p>(
         &self,
         path: &str,
-        breakpoint: Option<&str>,
+        place: impl Into<Place<'p>>,
         which: Which,
     ) -> Result<(ResolvedScreen, &std::path::Path), ReviewError> {
-        let (before, after) = self.draw(self.find(path)?, breakpoint, &self.preview);
+        let (before, after) = self.draw(self.find(path)?, place.into(), &self.preview);
         let (drawn, project) = match which {
             Which::Before => (before, self.before.project()),
             Which::After => (after, Some(self.after)),
@@ -615,8 +647,14 @@ impl<'a> Review<'a> {
         let mut causes = BTreeSet::new();
         let mut unreadable = false;
         let mut modes: BTreeMap<String, Vec<String>> = BTreeMap::new();
-        for (breakpoint, min_width) in self.breakpoints(pair) {
-            let bp = breakpoint.as_deref();
+        let breakpoints = self.breakpoints(pair);
+        let states = std::iter::once(None).chain(self.states(pair).into_iter().map(Some));
+        let looks = states.flat_map(|state| breakpoints.iter().map(move |b| (b, state)));
+        for ((breakpoint, min_width), state_name) in looks {
+            let bp = Place {
+                breakpoint: breakpoint.as_deref(),
+                state: state_name,
+            };
             let (before, after) = self.draw(pair, bp, &Modes::new());
             let mut diff = self.diff(pair, bp, &before, &after);
             visit(bp, None, &diff, &before, &after);
@@ -659,8 +697,9 @@ impl<'a> Review<'a> {
                 seen.entry(layer.id).or_insert(layer.state);
             }
             layouts.push(Layout {
-                breakpoint,
-                min_width,
+                breakpoint: breakpoint.clone(),
+                min_width: *min_width,
+                screen_state: state_name.map(str::to_owned),
                 state,
             });
         }
@@ -729,6 +768,21 @@ impl<'a> Review<'a> {
         used
     }
 
+    /// The states either version has a look for. One shown by another screen is
+    /// reviewed there.
+    fn states<'s>(&'s self, pair: &Pair) -> BTreeSet<&'s str> {
+        [
+            document(&pair.before, self.before.project()),
+            document(&pair.after, Some(self.after)),
+        ]
+        .into_iter()
+        .flatten()
+        .flat_map(|(screen, _)| &screen.states)
+        .filter(|(_, state)| !state.overrides.is_empty())
+        .map(|(name, _)| name.as_str())
+        .collect()
+    }
+
     /// The modes to look for changes in beside the ones the screen is in: each
     /// collection's others, one at a time, as validation does. A mode only
     /// one version has is new, not a change to how the screen looked, and a
@@ -752,12 +806,12 @@ impl<'a> Review<'a> {
         .collect()
     }
 
-    fn draw(&self, pair: &Pair, breakpoint: Option<&str>, modes: &Modes) -> (Drawn, Drawn) {
-        let before = self.draw_side(&pair.before, self.before.project(), breakpoint, modes);
+    fn draw(&self, pair: &Pair, place: Place, modes: &Modes) -> (Drawn, Drawn) {
+        let before = self.draw_side(&pair.before, self.before.project(), place, modes);
         if let (Drawn::Screen(s), Before::Commit(committed)) = (&before, self.before) {
             committed.fetch_images(s, self.files, &self.changed);
         }
-        let after = self.draw_side(&pair.after, Some(self.after), breakpoint, modes);
+        let after = self.draw_side(&pair.after, Some(self.after), place, modes);
         if let (Drawn::Screen(s), Some(committed)) = (&after, self.after_commit) {
             committed.fetch_images(s, self.files, &self.changed);
         }
@@ -768,7 +822,7 @@ impl<'a> Review<'a> {
         &self,
         file: &Option<File>,
         project: Option<&Project>,
-        breakpoint: Option<&str>,
+        place: Place,
         modes: &Modes,
     ) -> Drawn {
         let id = match file.as_ref().map(|f| &f.screen) {
@@ -779,22 +833,27 @@ impl<'a> Review<'a> {
         let Some((screen, project)) = document(file, project) else {
             return Drawn::Absent;
         };
-        if breakpoint.is_some_and(|b| !screen.breakpoints.contains_key(b)) {
+        let undrawn = |s: &str| screen.states.get(s).is_none_or(|s| s.overrides.is_empty());
+        if place
+            .breakpoint
+            .is_some_and(|b| !screen.breakpoints.contains_key(b))
+            || place.state.is_some_and(undrawn)
+        {
             return Drawn::Absent;
         }
-        match resolve_screen_in(project, id, breakpoint, modes, self.measurer) {
+        let view = View {
+            breakpoint: place.breakpoint,
+            state: place.state,
+            modes: modes.clone(),
+            ..View::default()
+        };
+        match resolve_view(project, id, &view, self.measurer) {
             Ok((resolved, _)) => Drawn::Screen(Box::new(resolved)),
             Err(e) => Drawn::Unreadable(e.to_string()),
         }
     }
 
-    fn diff(
-        &self,
-        pair: &Pair,
-        breakpoint: Option<&str>,
-        before: &Drawn,
-        after: &Drawn,
-    ) -> ScreenDiff {
+    fn diff(&self, pair: &Pair, place: Place, before: &Drawn, after: &Drawn) -> ScreenDiff {
         let mut diff = match (before, after) {
             (Drawn::Screen(b), Drawn::Screen(a)) => {
                 compare_with(b, a, &|src| self.changed.contains(plain(src)))
@@ -816,7 +875,8 @@ impl<'a> Review<'a> {
             let Some((screen, project)) = document(file, project) else {
                 continue;
             };
-            let Ok((at, _)) = screen_at(project, &screen.id, breakpoint) else {
+            let Ok((at, _)) = screen_in_state(project, &screen.id, place.breakpoint, place.state)
+            else {
                 continue;
             };
             for layer in diff.layers.iter_mut().filter(|l| l.state == state) {

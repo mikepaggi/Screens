@@ -60,6 +60,7 @@ commands are in
 | `new_screen` | yes | A new screen from a `template`, or a copy of the screen `from`, at a size. `area` is `production` (the default) or `exploration`. An exploration made `from` a screen needs no `id` or `name`: it gets the next free ones, such as `home-b` and "Home B". The reply has both |
 | `add_breakpoint`, `remove_breakpoint` | yes | Breakpoints on a screen |
 | `set_state`, `remove_state` | yes | What the [state](../spec/format-v0.md#screen-states) `name` says besides its look: `when`, `announce`, `focus`, `shown` (another screen) and `notNeeded`. Fields left out stay, and null removes one |
+| `rename_state` | yes | Give the state `name` the name `to`. Layers that show it follow. Refused when `to` is taken |
 | `set_behavior` | yes | What a layer (`node`) [does](../spec/format-v0.md#behavior): `action`, `goesTo`, `shows`, `rules` and `notes`, changed as in `set_state`. `screenNotes` replaces the notes on the whole screen |
 | `comments` | | Open (or all) comments across the project |
 | `add_comment`, `reply_comment`, `resolve_comment`, `remove_comment` | yes | Review comments and their threads on a screen |
@@ -86,7 +87,7 @@ commands are in
 | `undo`, `redo` | yes | Step through this session's edits and the outside changes it picked up; replies with `outside` (whether the step was an outside change) and `files` |
 | `reload_if_changed` | | Reload if any project file changed on disk. A change made outside the app (an agent, the CLI, git) becomes one undo step, and earlier steps still undo after it; `outside` lists its `files`, or is null. With `track: true`, as the Mac app sends, the session also keeps what is needed for the commands below With `later: true`, changed files are only listed: `pending` says to read them, with their `fonts` or not, through [`screens_read`](#outside-changes) |
 | `outside_changes` | | What the outside changes a person has not seen yet did, as one `group` (`id`, `steps`, `files`, `undoable`) and the `screens` that look different, with how many layers were changed, added, removed or only moved. Compares for about `budget` milliseconds at a time: call it again until `done` |
-| `outside_layers` | | The layers of `group` to point out on `screen`, at a `breakpoint` and in `modes`: each `id`, `title`, `state` and `rect`, a removed layer where it used to be |
+| `outside_layers` | | The layers of `group` to point out on `screen`, at a `breakpoint`, in a `state` and in `modes`: each `id`, `title`, `state` and `rect`, a removed layer where it used to be |
 | `close_outside` | | The person has seen `group`: the next outside change starts another. Writes nothing |
 | `undo_outside` | yes | Undo every step of `group` at once. Refused when `steps` is not how many there are (more came in), or after a later edit in the app |
 | `git_status` | | The project folder's git state: `branch`, `upstream`, `remote` (where a first push goes, without an upstream), `ahead`, `behind`, `added` and `removed` lines, and `changes` (each `path`, `oldPath`?, `state`, `kind`, `staged`, `added`, `removed`). `repo` is false outside a repo. `history` says which repo it is: its `root`, whether it is `local` (made by Screens for this project alone), the `surrounding` repo a local one could switch to (`root`, `name`, the person's `choice`, and the `commits`, `branches` and `stashes` only the local one has), the `backup` of an earlier local history, and, for a local one in a synced folder, `synced`: the `service`, such as `iCloud Drive`, and whether the person was `told` |
@@ -96,8 +97,8 @@ commands are in
 | `hold_files`, `release_files` | | Keep the session off the project's files while git works on them on another thread; see below |
 | `git_diff` | | One changed file (`path`) as a unified diff against the last commit |
 | `git_screens` | | Screens that look different from the last commit: `commit` and `screens` (each `path`, `oldPath`?, `name`, `state`, how many `layers` differ, and whether the design is `different` at all). `affected` ones have an unchanged file but look different; `causes` lists the changed components, tokens and images they use |
-| `git_compare` | | One screen (`path`) against the last commit: its `layouts` (the base design and each breakpoint, and whether it is the same), and, at `breakpoint`, both versions' sizes or errors, the screen's own changed `fields`, and the `layers` that differ with where each one is in `before` and `after` |
-| `git_render` | | A PNG (base64) of a screen (`path`) as `version` `before` (the last commit) or `after` (now), at `breakpoint` and `scale` |
+| `git_compare` | | One screen (`path`) against the last commit: its `layouts` (the base design and each breakpoint, then the same in each designed state, named by `screenState`, and whether it is the same), and, at `breakpoint` and in `state`, both versions' sizes or errors, the screen's own changed `fields`, and the `layers` that differ with where each one is in `before` and `after` |
+| `git_render` | | A PNG (base64) of a screen (`path`) as `version` `before` (the last commit) or `after` (now), at `breakpoint`, in `state` and at `scale` |
 | `git_commit` | git | Commit every change in the project folder, and nothing outside it, with `message`; replies with the short `commit` hash |
 | `git_discard` | yes | Put `paths` (or, without it, every changed file) back as they are in the last commit; new files are deleted. One undo step, so undo brings the changes back, but not in `outside_changes` |
 | `git_branches` | | Local `branches`, and remote ones with no local branch (each `name`, `current`, `remote`, `worktree`?), most recently committed to first |
@@ -124,6 +125,12 @@ normal design. Commands that change every design at once, such as `group`, refus
 `state`. `screen` replies with the `state` shown and, in `states`, how far each one
 has got (`designed`, `described`, `notNeeded` or `notMentioned`); `project` has the same
 for the states each screen mentions, and `a11y` in a state has its `arrival`.
+
+`asShown: true` is for an editor that shows a state at a breakpoint, as the Mac app
+does. An edit then goes to the `state`, and `breakpoint` only says what is on the
+canvas. A state with no design of its own is shown as the normal design, and the
+first edit gives it one. Without `asShown`, both are errors. `screens_render_metal`
+takes a `state` the same way, and `publish_state` shares it with agents.
 
 Commands that show a screen or tokens (`screen`, `preview`, `a11y`, `hit`,
 `board`, `tokens`, `token`, `path`, `component_preview`, `render`, `export_png`, `export_svg`, `git_compare`, `git_render`) take

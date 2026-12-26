@@ -11,7 +11,7 @@ use screens_core::git::{Change, ChangeState, FileKind};
 use screens_core::model::Modes;
 use screens_core::project::Project;
 use screens_core::resolve::TextMeasurer;
-use screens_core::review::{Glance, Mark, Review};
+use screens_core::review::{Glance, Mark, Place, Review};
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
@@ -160,11 +160,11 @@ impl Outside {
         self.progress.as_ref().map_or(&[], |p| &p.found)
     }
 
-    pub fn marks(&self, screen: &str, breakpoint: Option<&str>, modes: &Modes) -> Vec<Mark> {
+    pub fn marks(&self, screen: &str, place: Place, modes: &Modes) -> Vec<Mark> {
         self.screens()
             .iter()
             .find(|g| g.id.as_deref() == Some(screen))
-            .map(|g| g.marks(breakpoint, modes))
+            .map(|g| g.marks(place, modes))
             .unwrap_or_default()
     }
 }

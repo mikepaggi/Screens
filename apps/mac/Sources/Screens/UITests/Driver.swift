@@ -62,6 +62,7 @@ final class UITests {
         if only == "speech" { await speech() }
         if ["", "main"].contains(only) { await mainWindow() }
         if ["", "languages"].contains(only) { await languages() }
+        if ["", "states"].contains(only) { await states() }
         if ["", "explorations"].contains(only) { await explorations() }
         if ["", "sections"].contains(only) { await sections() }
         if ["", "conflicts"].contains(only) { await conflictSheet() }
@@ -201,7 +202,7 @@ final class UITests {
             case .enter: ("\r", 36, [])
             case .escape: ("\u{1B}", 53, [])
             case .delete: ("\u{7F}", 51, [])
-            case .text(let s): (s, ["r": 15, "t": 17, "n": 45][s] ?? 0, [])
+            case .text(let s): (s, ["r": 15, "t": 17, "n": 45, "]": 30, "[": 33][s] ?? 0, [])
             }
         }
     }

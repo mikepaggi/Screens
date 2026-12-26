@@ -118,9 +118,10 @@ extension DocumentModel {
         return from?["modes"]?.object?[collection]?.string
     }
 
-    /// The mode the breakpoint shown sets itself.
+    /// The mode the state or breakpoint shown sets itself.
     func modeHere(of collection: String, on node: String?) -> String? {
-        guard let breakpoint else { return ownMode(of: collection, on: node) }
+        if state != nil, let node { return reply?.overrides[node]?["modes"]?.object?[collection]?.string }
+        guard state == nil, let breakpoint else { return ownMode(of: collection, on: node) }
         let from = node.map { reply?.overrides[$0] } ?? reply?.document["breakpoints"]?.object?[breakpoint]
         return from?["modes"]?.object?[collection]?.string
     }
@@ -184,9 +185,9 @@ struct ModesSection: View {
 
     /// What leaving the mode unset gives.
     private func inherited(_ c: TokenCollection) -> String {
-        if model.breakpoint != nil, model.modeHere(of: c.name, on: node) == nil,
+        if model.overriding, model.modeHere(of: c.name, on: node) == nil,
            let narrower = model.ownMode(of: c.name, on: node) {
-            return "Same as Narrower (\(modeTitle(narrower)))"
+            return "Same as \(model.state == nil ? "Narrower" : "Normal Design") (\(modeTitle(narrower)))"
         }
         // A component may set its own.
         if isInstance { return "Inherited" }

@@ -2,7 +2,7 @@
 # Tests the Mac app's keyboard use and accessibility, and takes screenshots to
 # look over. Prints pass or fail for each check; exits 1 when one fails.
 #   ./build.sh && ./test-ui.sh
-#   ./test-ui.sh conflicts    one part: main, languages, explorations, sections, conflicts, pulls, component, slots, images, repository, setup or slow
+#   ./test-ui.sh conflicts    one part: main, languages, states, explorations, sections, conflicts, pulls, component, slots, images, repository, setup or slow
 #   ./test-ui.sh listen sections    no tests: opens a practice project to try by hand with
 #                             VoiceOver (docs/voiceover-testing.md); the script there says which
 #   ./test-ui.sh session      all of those one after another, with their steps, and saves how each went
@@ -31,8 +31,8 @@ if [ "${1:-}" = listen ]; then
     shift 2
 fi
 case "${1:-}" in
-"" | main | languages | explorations | sections | conflicts | pulls | component | slots | images | repository | setup | slow | speech) ;;
-*) echo "usage: test-ui.sh [main|languages|explorations|sections|conflicts|pulls|component|slots|images|repository|setup|slow|speech]" >&2; exit 2 ;;
+"" | main | languages | states | explorations | sections | conflicts | pulls | component | slots | images | repository | setup | slow | speech) ;;
+*) echo "usage: test-ui.sh [main|languages|states|explorations|sections|conflicts|pulls|component|slots|images|repository|setup|slow|speech]" >&2; exit 2 ;;
 esac
 
 built=.build/Screens.app
@@ -89,6 +89,7 @@ make_native_app native
 make_themed_app themed
 make_project files
 make_project platform
+make_project states
 
 cp -R "$built" "$app"
 /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $id" "$app/Contents/Info.plist"

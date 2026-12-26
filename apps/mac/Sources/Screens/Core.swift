@@ -124,8 +124,8 @@ final class Core {
         return data
     }
 
-    /// Draws a screen, at a breakpoint when one is given, or every screen for nil, previewing `modes` and `locale`.
-    func render(screen: String?, breakpoint: String?, modes: [String: String], locale: String?, device: MTLDevice, queue: MTLCommandQueue, texture: MTLTexture,
+    /// Draws a screen, at a breakpoint and in a state when they are given, or every screen for nil, previewing `modes` and `locale`.
+    func render(screen: String?, breakpoint: String?, state: String?, modes: [String: String], locale: String?, device: MTLDevice, queue: MTLCommandQueue, texture: MTLTexture,
                 view: ScreensViewTransform, pasteboard: UInt32) -> Bool {
         let d = Unmanaged.passUnretained(device as AnyObject).toOpaque()
         let q = Unmanaged.passUnretained(queue as AnyObject).toOpaque()
@@ -136,8 +136,10 @@ final class Core {
         return withOptionalCString(breakpoint) { bp in
             withOptionalCString(previewed) { modes in
                 withOptionalCString(locale) { locale in
-                    withOptionalCString(screen) { screen in
-                        screens_render_metal(handle, screen, bp, modes, locale, d, q, t, w, h, view, pasteboard)
+                    withOptionalCString(state) { state in
+                        withOptionalCString(screen) { screen in
+                            screens_render_metal(handle, screen, bp, state, modes, locale, d, q, t, w, h, view, pasteboard)
+                        }
                     }
                 }
             }
@@ -596,9 +598,11 @@ struct Diagnostic: Decodable, Identifiable {
     let node: String?
     /// Set when the problem only shows up at one of the screen's breakpoints.
     let breakpoint: String?
+    /// Set when the problem only shows up in one of the screen's states.
+    let state: String?
     /// Set when the problem only shows up in some token modes, by collection.
     let modes: [String: String]?
-    var id: String { "\(code)|\(node ?? "")|\(breakpoint ?? "")|\(modesSummary(modes ?? [:]))|\(message)" }
+    var id: String { "\(code)|\(node ?? "")|\(breakpoint ?? "")|\(state ?? "")|\(modesSummary(modes ?? [:]))|\(message)" }
     var isError: Bool { severity == "error" }
 }
 
@@ -606,7 +610,10 @@ struct ScreenReply: Decodable {
     let screen: DocScreen
     /// The screen with token references intact, as it is at the breakpoint shown.
     let document: JSONValue
-    /// Node id to the fields the breakpoint shown changes. Empty for the base design.
+    /// Every state suggested or on the screen, and how far each has got.
+    let states: [String: StateProgress]
+    /// Node id to the fields the state or breakpoint shown changes. Empty for
+    /// the base design, and for a state with no look yet.
     let overrides: [String: JSONValue]
     let readingOrder: [ReadingEntry]
     let diagnostics: [Diagnostic]

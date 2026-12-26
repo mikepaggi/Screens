@@ -71,6 +71,9 @@ pub struct ClashField {
     /// Set when the field is an override at this breakpoint.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub breakpoint: Option<String>,
+    /// Set when the field is an override in this state of the screen.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub state: Option<String>,
     /// `None` where the side does not set it.
     pub mine: Option<String>,
     pub theirs: Option<String>,
@@ -400,6 +403,7 @@ impl Ctx<'_> {
                 let field = ClashField {
                     field: "order".into(),
                     breakpoint: None,
+                    state: None,
                     mine: names(&m, &mo),
                     theirs: names(&t, &to),
                 };
@@ -469,6 +473,7 @@ impl Ctx<'_> {
             let field = ClashField {
                 field: format!("{group}.{name}"),
                 breakpoint: None,
+                state: None,
                 mine: text(&mine),
                 theirs: text(&theirs),
             };
@@ -710,6 +715,7 @@ impl Ctx<'_> {
         let field = ClashField {
             field: "parent".into(),
             breakpoint: None,
+            state: None,
             mine: name(m),
             theirs: name(t),
         };
@@ -1172,11 +1178,11 @@ fn plain_clash(
 
 fn clash_field(path: &[String], m: Option<&Value>, t: Option<&Value>) -> ClashField {
     let [(at_breakpoint, _), (in_state, _)] = AT;
-    let (breakpoint, field) = match path {
-        [at, name, rest @ ..] if at == at_breakpoint => (Some(name.clone()), rest.join(".")),
-        [at, rest @ ..] if at == in_state => (None, format!("states.{}", rest.join("."))),
-        [at, rest @ ..] if at == DOES => (None, format!("behavior.{}", rest.join("."))),
-        _ => (None, path.join(".")),
+    let (breakpoint, state, field) = match path {
+        [at, name, rest @ ..] if at == at_breakpoint => (Some(name.clone()), None, rest.join(".")),
+        [at, name, rest @ ..] if at == in_state => (None, Some(name.clone()), rest.join(".")),
+        [at, rest @ ..] if at == DOES => (None, None, format!("behavior.{}", rest.join("."))),
+        _ => (None, None, path.join(".")),
     };
     let text = |v: &Value| match v {
         Value::String(s) => short(s),
@@ -1189,6 +1195,7 @@ fn clash_field(path: &[String], m: Option<&Value>, t: Option<&Value>) -> ClashFi
     ClashField {
         field,
         breakpoint,
+        state,
         mine: m.map(text),
         theirs: t.map(text),
     }

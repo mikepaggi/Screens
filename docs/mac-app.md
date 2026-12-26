@@ -178,6 +178,18 @@ follows Reduce Transparency, Increase Contrast and Reduce Motion.
     <source media="(prefers-color-scheme: dark)" srcset="images/app-breakpoints-dark.webp">
     <img src="images/app-breakpoints-light.webp" alt="Show All on the Home screen: the base design at 390 points, md from 768 and lg from 1024 side by side. The two buttons are stacked in the base design and sit in a row in the wider ones.">
   </picture>
+- States: the State menu beside the breakpoints, also in View > State, switches the
+  canvas between a screen's normal design and its [states](../spec/format-v0.md#screen-states),
+  such as loading, empty and error. It lists the usual ones that a screen has no
+  design for yet. A change made while a state is shown belongs to that state, at every
+  width; Delete hides the layer there instead. New State names one and says when it
+  happens. Rename, Mark as Not Needed (with the reason) and Remove act on the one shown.
+  Shift-Control-Cmd-[ and ] step through the designed ones. The inspector has when the
+  state happens, what VoiceOver announces, where focus moves, and what the state hides
+  or changes.
+- Behavior, in the inspector, says in words what a layer does when it is used, which
+  screen it opens and which state it shows, with a button to go there, and what input it
+  takes. With nothing selected, it has notes on the whole screen.
 - Images: File under Image in the inspector shows an image's path, and picks a
   token instead when the project has [image tokens](../spec/format-v0.md#images),
   so a logo can follow the brand or color mode in view. Label on the

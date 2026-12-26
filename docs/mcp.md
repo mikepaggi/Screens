@@ -305,7 +305,7 @@ Gemini CLI:
 | `screens_suggest_setup` | `root`?, `name`?, `folder`?, `apps`?, `platforms`?, `tokens`?, `tokenFiles`?, `start`?, `linkCode`? | What was `found` in an app's folder, and the project suggested for it. Writes nothing. See [Without a project](#without-a-project). |
 | `screens_create_project` | the same | Create that project. Refused when one is already in its folder. `serving` says whether the other tools now work on it; a server that already had a project keeps that one. |
 | `screens_project` | none | Breakpoints, the `designSystem` with its token files and the read-only `library` it comes from, token collections and their modes, languages (`locales`), screens (and the breakpoints each uses), `explorations`, `sections` with their screens and notes, components (typed props, slots, code bindings), and the git `repository` the project uses. Start here. |
-| `screens_selection` | none | What is open in the Screens app: the screen, the breakpoint and the selected layers, each with its frame after auto layout (in the design's default modes, whatever modes the app shows), its parent and its stored JSON at that breakpoint. `running: false` when the app has no window on the project. See [The app's selection](#the-apps-selection). |
+| `screens_selection` | none | What is open in the Screens app: the screen, the breakpoint, the [state](#states-and-behavior) (`state`, null for the normal design) and the selected layers, each with its frame after auto layout (in the design's default modes, whatever modes the app shows), its parent and its stored JSON at that breakpoint. `running: false` when the app has no window on the project. See [The app's selection](#the-apps-selection). |
 | `screens_get_screen` | `screen`, `node`?, `depth`? | The stored JSON of a screen, with its [states and behavior](#states-and-behavior), or [part of it](#reading-part-of-a-screen), plus its current diagnostics, and the source text of the `strings` it refers to. |
 | `screens_inspect_screen` | `screen`, `node`?, `depth`?, `breakpoint`?, `state`?, `modes`?, `locale`? | The screen, or [part of it](#reading-part-of-a-screen), resolved: absolute frames after auto layout, token values, expanded instances. See [Inspect replies](#inspect-replies). |
 | `screens_get_component` | `component` | A component's full document. |
@@ -454,20 +454,21 @@ Tools that work on every layout at once, such as `screens_group`, take no `state
 ## The app's selection
 
 So that "make this bigger" or "fix the spacing here" works with no extra
-context, each open Mac app window shares its screen, breakpoint and selected
+context, each open Mac app window shares its screen, breakpoint, state and selected
 layers in a small JSON file outside the project (nothing lands in git). The
 token modes the designer views, such as dark or compact, are left out: people
 using the product choose those, so agents work in the defaults. The file is
 `~/Library/Application Support/Screens/App State/<project hash>/<window>.json`
 on macOS, `$XDG_STATE_HOME/screens/app-state` elsewhere, or
 `$SCREENS_STATE_DIR` when set. The file is replaced when the selection,
-screen or breakpoint changes, and removed when the window closes; files left
+screen, breakpoint or state changes, and removed when the window closes; files left
 by an app that quit unexpectedly are ignored.
 
 `screens_selection` (and `screens selection --json`) read it. With several
 windows on the same project, the one the designer used last is described and
 the others are listed in `otherWindows`. Layers that were selected but are no
-longer on the screen (an agent deleted them) are listed in `missing`. A selected
+longer on the screen (an agent deleted them) are listed in `missing`. When both a `state` and a `breakpoint` are
+shown, an edit takes the `state` alone, as the app's own edits do. A selected
 [slot](../spec/format-v0.md#slots) has its name in `slot` and its instance as
 `parent`, which is what `screens_add_node` needs to fill it. The MCP
 instructions tell agents to call it first when a request doesn't name what it

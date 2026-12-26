@@ -47,6 +47,9 @@ final class DocumentModel: ObservableObject {
                 libraryItem = nil
                 selection = nil
                 // Each screen opens on its base design.
+                switchingScreens = true
+                state = nil
+                switchingScreens = false
                 if breakpoint != nil { breakpoint = nil } else { reload(fit: !showAllScreens) }
             }
         }
@@ -68,9 +71,26 @@ final class DocumentModel: ObservableObject {
             }
         }
     }
+    /// The state shown and edited on the canvas, such as `error`, or nil for the
+    /// normal design. It goes on top of the breakpoint, but edits to it apply
+    /// at every width. It can be one with no look yet. See `States.swift`.
+    @Published var state: String? {
+        didSet {
+            guard oldValue != state, !switchingScreens else { return }
+            libraryItem = nil
+            if state != nil { showAllScreens = false }
+            reload()
+            if !switchingQuietly { announce(stateSummary) }
+        }
+    }
+    /// Set while another screen opens, which reloads once for everything.
+    private var switchingScreens = false
+    /// The sheet that names a state or says why it isn't needed.
+    @Published var stateSheet: StateSheet?
+
     /// Set while one bar choice changes both `breakpoint` and `showAll`, so
     /// VoiceOver hears the change once.
-    private var switchingQuietly = false
+    var switchingQuietly = false
 
     /// The breakpoint bar's single choice: every breakpoint side by side, or
     /// exactly one (nil for the base design). In All, `breakpoint` still picks
@@ -116,6 +136,7 @@ final class DocumentModel: ObservableObject {
                 switchingQuietly = true
                 showAll = false
                 breakpoint = nil
+                state = nil
                 switchingQuietly = false
                 selection = nil
                 tool = .select
@@ -425,17 +446,17 @@ final class DocumentModel: ObservableObject {
         if names.indices.contains(j) { breakpoint = names[j] } else { NSSound.beep() }
     }
 
-    /// Clears what the breakpoint shown changes on a layer, so it follows
-    /// narrower layouts again.
+    /// Clears what the state or breakpoint shown changes on a layer, so it
+    /// follows the normal design or narrower layouts again.
     func resetOverrides(on node: String) {
-        guard let core, let screenID, let breakpoint, let fields = reply?.overrides[node]?.object else { return }
+        guard let core, overriding, let fields = reply?.overrides[node]?.object else { return }
         do {
             for field in fields.keys.sorted() {
-                try core.call(["cmd": "set", "screen": screenID, "node": node, "field": field,
-                               "value": NSNull(), "breakpoint": breakpoint])
+                guard let request = command("set", ["node": node, "field": field, "value": NSNull()]) else { return }
+                try core.call(request)
             }
             reload()
-            announce("Reset at \(breakpoint)")
+            announce(state == nil ? "Reset at \(breakpoint ?? "")" : placed("Reset"))
         } catch {
             report(error, "Couldn’t reset the layer")
             reload()
@@ -443,9 +464,9 @@ final class DocumentModel: ObservableObject {
     }
 
     /// Whether the breakpoint shown puts the top-level layers in an order of
-    /// its own. A frame's is one of its overrides.
+    /// its own. A frame's is one of its overrides, and a state can't.
     var reordersScreen: Bool {
-        guard let breakpoint else { return false }
+        guard state == nil, let breakpoint else { return false }
         return reply?.document["breakpoints.\(breakpoint).childOrder"]?.array?.isEmpty == false
     }
 
@@ -462,18 +483,23 @@ final class DocumentModel: ObservableObject {
         }
     }
 
-    /// Layers hidden by the breakpoint shown, which the canvas cannot show.
+    /// Layers hidden by the state or breakpoint shown, which the canvas cannot show.
     var hiddenHere: [String] {
         (reply?.overrides ?? [:]).filter { $0.value["visible"]?.bool == false }.keys.sorted()
     }
 
-    /// A command for the open screen, at the breakpoint shown.
+    /// A command for the open screen, at the breakpoint and in the state shown.
     func command(_ cmd: String, _ fields: [String: Any] = [:]) -> [String: Any]? {
         guard let screenID else { return nil }
         var request = fields
         request["cmd"] = cmd
         request["screen"] = screenID
         if let breakpoint { request["breakpoint"] = breakpoint }
+        if let state {
+            request["state"] = state
+            // It may have no look yet, and edits to it are for every width.
+            request["asShown"] = true
+        }
         if !viewModes.isEmpty { request["modes"] = viewModes }
         if let viewLocale { request["locale"] = viewLocale }
         return request
@@ -607,6 +633,11 @@ final class DocumentModel: ObservableObject {
         guard let core, let request = command("screen") else { reply = nil; board = []; return }
         do {
             reply = try core.call(request, as: ScreenReply.self)
+            if let state, reply?.states[state] == nil {
+                // Undone, or taken out of the file by someone else.
+                self.state = nil
+                return
+            }
             board = showAll ? (try core.call(boardRequest(request), as: BoardReply.self)).frames : []
             loadAllScreens()
             indexSources()
@@ -658,12 +689,13 @@ final class DocumentModel: ObservableObject {
     /// Agents, the CLI and git edit the same files; pick their changes up.
     private var stateSink: AnyCancellable?
 
-    /// Shares the screen, breakpoint and selection with agents (MCP
+    /// Shares the screen, breakpoint, state and selection with agents (MCP
     /// `screens_selection`, `screens selection`) whenever they change, so "make
     /// this bigger" needs no extra context. The core writes a small file
     /// outside the project, removed when the window closes.
     private func shareStateWithAgents() {
         stateSink = Publishers.CombineLatest4($screenID, $breakpoint, $showAll, $selection)
+            .combineLatest($state)
             .debounce(for: .milliseconds(50), scheduler: RunLoop.main)
             .sink { [weak self] _ in self?.publishState() }
     }
@@ -680,6 +712,7 @@ final class DocumentModel: ObservableObject {
         ]
         if let screenID { request["screen"] = screenID }
         if let breakpoint { request["breakpoint"] = breakpoint }
+        if let state { request["state"] = state }
         // The modes in view stay the designer's own: agents work in the design's.
         // Sharing is best effort: a full disk must not interrupt editing.
         _ = try? core.call(request)
@@ -999,7 +1032,7 @@ final class DocumentModel: ObservableObject {
                 reload()
                 selection = variant["id"] as? String
                 inspectorTab = .design
-                if let breakpoint { announce("Added at \(breakpoint) and wider") }
+                if overriding { announce(placed("Added")) }
                 return
             } catch { failure = failure ?? error }
         }
@@ -1050,8 +1083,8 @@ final class DocumentModel: ObservableObject {
         do {
             try core.call(request)
             reload()
-            // At a breakpoint the layer is hidden from there up, not deleted.
-            announce(breakpoint.map { "Hid \(name) at \($0) and wider" } ?? "Deleted \(name)")
+            // In a state or at a breakpoint the layer is hidden there, not deleted.
+            announce(overriding ? placed("Hid \(name)") : "Deleted \(name)")
         } catch {
             report(error, "Couldn’t delete the layer")
         }

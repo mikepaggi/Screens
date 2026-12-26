@@ -23,7 +23,7 @@ struct OutsideReport: Decodable, Equatable {
             var edited: Int { added + changed + removed }
         }
         struct Named: Decodable, Equatable { let title: String, state: LayerState }
-        struct Layout: Decodable, Equatable { let breakpoint: String?, state: String }
+        struct Layout: Decodable, Equatable { let breakpoint: String?, screenState: String?, state: String }
         /// Nil when there is nothing to open: deleted, or it can't be read.
         let id: String?
         let path: String
@@ -74,11 +74,14 @@ extension OutsideReport.Screen {
         return fields.isEmpty ? "Changed" : "\(fields.sorted().map { $0.hasPrefix("modes.") ? "mode" : $0 }.joined(separator: ", ")) changed".capitalizedFirst
     }
 
-    /// Which breakpoint or mode to look in, when it doesn't show in the base
+    /// Which state, breakpoint or mode to look in, when it doesn't show in the base
     /// design as it is set: "at md", "in Dark".
     var place: String? {
         guard different, state != .added, state != .deleted else { return nil }
-        if layouts.first?.state == "same", let bp = layouts.first(where: { $0.state != "same" })?.breakpoint { return "at \(bp)" }
+        if layouts.first?.state == "same", let layout = layouts.first(where: { $0.state != "same" }) {
+            let bp = layout.breakpoint.map { "at \($0)" }
+            return [layout.screenState.map { "in \(stateTitle($0))" }, bp].compactMap { $0 }.joined(separator: " ")
+        }
         if onlyInModes, let modes {
             return "in \(modes.values.flatMap { $0 }.sorted().map(modeTitle).joined(separator: ", "))"
         }
@@ -94,7 +97,7 @@ extension OutsideReport.Screen {
     }
 }
 
-private extension String {
+extension String {
     var capitalizedFirst: String { prefix(1).uppercased() + dropFirst() }
 }
 
@@ -258,6 +261,7 @@ final class OutsideChanges: ObservableObject {
                 var request: [String: Any] = ["cmd": "outside_layers", "group": group.id, "screen": screen, "modes": model.viewModes,
                                               "locale": model.viewLocale ?? NSNull()]
                 if let bp { request["breakpoint"] = bp }
+                if model.stateIsDesigned { request["state"] = model.state }
                 var layers = (try? core.call(request, as: OutsideLayersReply.self))?.layers ?? []
                 if bp == model.breakpoint, !layers.isEmpty {
                     // Follow layers the person has moved since.

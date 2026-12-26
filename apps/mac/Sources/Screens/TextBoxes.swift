@@ -23,7 +23,7 @@ extension DocumentModel {
     /// Those that `diagnostics`, which is about the source language, can't have.
     var languageProblems: [Diagnostic] {
         guard viewLocale != nil else { return [] }
-        let known = Set((reply?.diagnostics ?? []).filter { $0.breakpoint == nil || $0.breakpoint == breakpoint }.map { [$0.code, $0.node ?? "", $0.message] })
+        let known = Set((reply?.diagnostics ?? []).filter { ($0.breakpoint == nil || $0.breakpoint == breakpoint) && ($0.state == nil || $0.state == state) }.map { [$0.code, $0.node ?? "", $0.message] })
         return textProblems.filter { !known.contains([$0.code, $0.node ?? "", $0.message]) }
     }
 

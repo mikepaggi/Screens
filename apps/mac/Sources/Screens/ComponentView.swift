@@ -66,6 +66,8 @@ extension DocumentModel {
         // Selecting a layer closes All Screens, but there may be none.
         if layer == nil { showAllScreens = false }
         canvasBreakpoint = .one(breakpoint)
+        // A state could hide it.
+        state = nil
         guard let layer else {
             selection = nil
             if !said { announce("Showing \(title)") }

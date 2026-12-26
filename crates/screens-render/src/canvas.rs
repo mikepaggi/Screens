@@ -8,7 +8,7 @@ use screens_core::display::{DisplayList, DrawOp, display_list};
 use screens_core::model::{Component, Modes, Screen, StrokeJoin};
 use screens_core::modes::ModeSystem;
 use screens_core::project::Loaded;
-use screens_core::resolve::resolve_screen_locale;
+use screens_core::resolve::{View, resolve_view};
 use screens_core::strings::Strings;
 use screens_core::{Color, Project};
 use skia_safe::{Paint, Picture, PictureRecorder, RRect, Rect};
@@ -160,7 +160,8 @@ impl Shared {
 /// Finds out itself which ones an edit changed.
 #[derive(Default)]
 pub struct ScreenCache {
-    drawn: HashMap<(String, Option<String>), Rc<DrawnScreen>>,
+    /// By screen, breakpoint and state.
+    drawn: HashMap<(String, Option<String>, Option<String>), Rc<DrawnScreen>>,
     /// The documents `drawn` was made from.
     docs: HashMap<String, Screen>,
     shared: Option<Shared>,
@@ -203,7 +204,7 @@ impl ScreenCache {
             self.docs
                 .retain(|id, doc| project.screen(id).is_some_and(|s| s.doc == *doc));
             let docs = &self.docs;
-            self.drawn.retain(|(id, _), _| docs.contains_key(id));
+            self.drawn.retain(|(id, _, _), _| docs.contains_key(id));
         }
         Drawing {
             cache: self,
@@ -228,13 +229,19 @@ pub struct Drawing<'a> {
 }
 
 impl Drawing<'_> {
-    /// A screen at a breakpoint, or its base design for `None`.
+    /// A screen at a breakpoint, or its base design for `None`, and in a
+    /// designed state, or its normal design.
     pub fn screen(
         &mut self,
         id: &str,
         breakpoint: Option<&str>,
+        state: Option<&str>,
     ) -> Result<Rc<DrawnScreen>, BreakpointError> {
-        let key = (id.to_owned(), breakpoint.map(str::to_owned));
+        let key = (
+            id.to_owned(),
+            breakpoint.map(str::to_owned),
+            state.map(str::to_owned),
+        );
         let root = &self.project.root;
         if let Some(found) = self.cache.drawn.get(&key)
             && found.images_unchanged(root)
@@ -247,14 +254,14 @@ impl Drawing<'_> {
             wide,
             ..
         } = &self.look;
-        let (resolved, _) = resolve_screen_locale(
-            self.project,
-            id,
+        let view = View {
             breakpoint,
-            modes,
-            locale.as_deref(),
-            self.renderer,
-        )?;
+            state,
+            modes: modes.clone(),
+            locale: locale.as_deref(),
+            ..View::default()
+        };
+        let (resolved, _) = resolve_view(self.project, id, &view, self.renderer)?;
         let list = display_list(&resolved);
         let drawn = Rc::new(DrawnScreen::new(list, self.renderer, root, *wide));
         self.cache.laid_out += 1;
@@ -270,7 +277,7 @@ impl Drawing<'_> {
         let placed = self.project.all_screens().screens;
         placed
             .into_iter()
-            .map(|s| Ok((self.screen(&s.id, None)?, (s.x, s.y))))
+            .map(|s| Ok((self.screen(&s.id, None, None)?, (s.x, s.y))))
             .collect()
     }
 }

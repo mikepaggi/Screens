@@ -1192,6 +1192,10 @@ fn print_selection(state: &serde_json::Value) {
         .as_str()
         .map(|b| format!(" at {b}"))
         .unwrap_or_else(|| " (base design)".into());
+    let at = match state["state"].as_str() {
+        Some(s) => format!(" in {s}{at}"),
+        None => at,
+    };
     let name = state["screen"]["name"].as_str().unwrap_or(id);
     println!("Screen: {name} ({id}){at}");
     match state["selection"].as_array().map(Vec::as_slice) {

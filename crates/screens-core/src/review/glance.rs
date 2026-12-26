@@ -6,8 +6,8 @@
 //! layer that only made room for another change is told apart from one that
 //! was edited.
 
-use super::{Drawn, LayoutState, Pair, Review, ScreenState, document};
-use crate::breakpoints::screen_at;
+use super::{Drawn, LayoutState, Pair, Place, Review, ScreenState, document};
+use crate::breakpoints::screen_in_state;
 use crate::diff::{LayerState, ScreenDiff, title};
 use crate::model::{Modes, Node};
 use crate::resolve::{Rect, ResolvedNode};
@@ -48,11 +48,15 @@ pub struct GlanceLayer {
     pub state: LayerState,
 }
 
-/// One of a screen's layouts: its base design or a breakpoint.
+/// One of a screen's layouts, as in [`super::Layout`].
 #[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
 pub struct GlanceLayout {
     /// `None` for the base design.
     pub breakpoint: Option<String>,
+    /// The state of the screen, or `None` for its normal design.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub screen_state: Option<String>,
     pub state: LayoutState,
 }
 
@@ -91,20 +95,23 @@ pub struct Glance {
 #[derive(Clone, Debug, PartialEq)]
 struct Look {
     breakpoint: Option<String>,
+    screen_state: Option<String>,
     /// `None` for the modes the screen is set to.
     mode: Option<(String, String)>,
     marks: Vec<Mark>,
 }
 
 impl Glance {
-    /// The layers to point out when the screen is shown at `breakpoint`, with
-    /// token `modes` previewed. Layers that made room are left out, unless
+    /// The layers to point out when the screen is shown at `place`, such as a
+    /// breakpoint, with token `modes` previewed. Layers that made room are left out, unless
     /// there is nothing else, as when only a gap changed.
-    pub fn marks(&self, breakpoint: Option<&str>, modes: &Modes) -> Vec<Mark> {
+    pub fn marks<'p>(&self, place: impl Into<Place<'p>>, modes: &Modes) -> Vec<Mark> {
+        let place = place.into();
         let here = || {
-            self.looks
-                .iter()
-                .filter(|l| l.breakpoint.as_deref() == breakpoint)
+            self.looks.iter().filter(|l| {
+                l.breakpoint.as_deref() == place.breakpoint
+                    && l.screen_state.as_deref() == place.state
+            })
         };
         let previewed: Vec<&Look> = here()
             .filter(|l| {
@@ -145,28 +152,28 @@ impl Review<'_> {
         let mut looks = Vec::new();
         let mut fields = BTreeSet::new();
         let mut shows = false;
-        let (screen, layouts) =
-            self.summary_with(pair, &mut |breakpoint, mode, diff, before, after| {
-                // All of a new screen or breakpoint is new, which is not worth
-                // an outline around every layer.
-                let (Drawn::Screen(_), Drawn::Screen(now)) = (before, after) else {
-                    return;
+        let (screen, layouts) = self.summary_with(pair, &mut |place, mode, diff, before, after| {
+            // All of a new screen or breakpoint is new, which is not worth
+            // an outline around every layer.
+            let (Drawn::Screen(_), Drawn::Screen(now)) = (before, after) else {
+                return;
+            };
+            shows |= mode.is_none() && !diff.is_empty();
+            fields.extend(diff.fields.iter().map(|f| f.field.clone()));
+            let shown: HashMap<&str, &ResolvedNode> =
+                if diff.layers.iter().any(|l| l.id.contains('/')) {
+                    let layers = now.walk().into_iter();
+                    layers.map(|(n, _)| (n.id.as_str(), n)).collect()
+                } else {
+                    HashMap::new()
                 };
-                shows |= mode.is_none() && !diff.is_empty();
-                fields.extend(diff.fields.iter().map(|f| f.field.clone()));
-                let shown: HashMap<&str, &ResolvedNode> =
-                    if diff.layers.iter().any(|l| l.id.contains('/')) {
-                        let layers = now.walk().into_iter();
-                        layers.map(|(n, _)| (n.id.as_str(), n)).collect()
-                    } else {
-                        HashMap::new()
-                    };
-                looks.push(Look {
-                    breakpoint: breakpoint.map(str::to_owned),
-                    mode: mode.map(|(c, m)| (c.to_owned(), m.to_owned())),
-                    marks: fold(diff, &shown, || self.edited(pair, breakpoint)),
-                });
+            looks.push(Look {
+                breakpoint: place.breakpoint.map(str::to_owned),
+                screen_state: place.state.map(str::to_owned),
+                mode: mode.map(|(c, m)| (c.to_owned(), m.to_owned())),
+                marks: fold(diff, &shown, || self.edited(pair, place)),
             });
+        });
         if !screen.different && screen.state == ScreenState::Affected {
             return None;
         }
@@ -215,6 +222,7 @@ impl Review<'_> {
                 .into_iter()
                 .map(|l| GlanceLayout {
                     breakpoint: l.breakpoint,
+                    screen_state: l.screen_state,
                     state: l.state,
                 })
                 .collect(),
@@ -229,9 +237,9 @@ impl Review<'_> {
         })
     }
 
-    /// The layers stored differently at a breakpoint, apart from the layers
+    /// The layers stored differently at a breakpoint or in a state, apart from the layers
     /// inside them.
-    fn edited(&self, pair: &Pair, breakpoint: Option<&str>) -> HashSet<String> {
+    fn edited(&self, pair: &Pair, place: Place) -> HashSet<String> {
         fn go(nodes: &[Node], out: &mut HashMap<String, serde_json::Value>) {
             for n in nodes {
                 go(&n.children, out);
@@ -243,7 +251,8 @@ impl Review<'_> {
         let stored = |file, project| {
             let mut out = HashMap::new();
             if let Some((screen, project)) = document(file, project)
-                && let Ok((at, _)) = screen_at(project, &screen.id, breakpoint)
+                && let Ok((at, _)) =
+                    screen_in_state(project, &screen.id, place.breakpoint, place.state)
             {
                 go(&at.screen.children, &mut out);
             }

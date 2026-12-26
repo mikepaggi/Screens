@@ -1,0 +1,141 @@
+import AppKit
+
+extension UITests {
+    /// Screen states: choosing, making, editing and reviewing one, and what a
+    /// layer does.
+    func states() async {
+        await open(work.appendingPathComponent("states/mine"))
+        await wait("the project") { model.reply != nil && model.project != nil }
+        model.showAllScreens = false
+        model.screenID = "home"
+        model.inspectorTab = .design
+        await choosingStates()
+        await editingStates()
+        await stateSheet()
+        await layerBehavior()
+        await reviewingStates()
+    }
+
+    private var home: String { read("states/mine/screens/home.json") }
+    private func saved(_ path: String...) -> Any? {
+        var value = try? JSONSerialization.jsonObject(with: Data(home.utf8))
+        for key in path { value = (value as? [String: Any])?[key] }
+        return value
+    }
+
+    private func choosingStates() async {
+        group("States: choosing one")
+        await wait("the bar") { window?.first("MenuButton", "State") != nil }
+        check("the bar says which is shown", window?.first("MenuButton", "State")?.state, is: "Normal design")
+        await checkSaid("choosing one says its name and problems", ["Error state, not designed yet. No problems"]) { model.showState("error") }
+        await checkSoon("the bar follows", window?.first("MenuButton", "State")?.state, is: "Error")
+        check("with no look yet, it is shown as the normal design", model.reply?.screen.node("title") != nil)
+        check("looking writes nothing", saved("states") == nil)
+        await checkSaid("and going back", ["Normal design. No problems"]) { model.showState(nil) }
+    }
+
+    private func editingStates() async {
+        group("States: editing one")
+        model.showState("error")
+        model.breakpoint = "md"
+        check("a breakpoint keeps the state", [model.state, model.breakpoint], is: ["error", "md"])
+        model.selection = "title"
+        await checkSaid("Delete hides the layer in the state", ["Hid “Welcome back” in Error. Checks: 1 warning"]) { model.deleteSelection() }
+        check("the file has it in the state", saved("states", "error", "overrides", "title", "visible") as? Bool, is: false)
+        check("not at the breakpoint", !(saved("breakpoints", "md", "overrides", "title", "visible") is Bool))
+        await checkSoon("the canvas has no title", model.reply?.screen.node("title") == nil)
+        model.breakpoint = nil
+        await checkSoon("nor at another width", model.reply?.screen.node("title") == nil)
+        await screenshot("state-error")
+        if let window { checkBasics(window, in: "a state") }
+        model.showState(nil)
+        await checkSoon("the normal design still does", model.reply?.screen.node("title") != nil)
+        await press(.text("]"), [.command, .control, .shift])
+        await checkSoon("Shift-Control-Cmd-] shows the next designed state", model.state, is: "error")
+        await press(.text("["), [.command, .control, .shift])
+        await checkSoon("Shift-Control-Cmd-[ goes back", model.state, is: nil)
+
+        model.showState("error")
+        check("what is announced is saved", model.describeState("error", ["announce": "Home didn’t load"]))
+        check("in the state", saved("states", "error", "announce") as? String, is: "Home didn’t load")
+        model.screenID = "settings"
+        check("another screen opens in its normal design", model.state, is: nil)
+        model.screenID = "home"
+    }
+
+    private func stateSheet() async {
+        group("States: a new one")
+        model.showState(nil)
+        model.stateSheet = .new
+        await wait("the sheet") { sheet != nil }
+        await pause(400)
+        if let sheet { checkBasics(sheet) }
+        await type("Save failed")
+        check("it needs to say when", sheet?.first("Button", "Create")?.enabled, is: false)
+        await press(.tab)
+        await type("Saving did not work")
+        await press(.enter)
+        await wait("the sheet to close") { sheet == nil }
+        await checkSoon("Return makes it and shows it", model.state, is: "save-failed")
+        check("with what was typed", saved("states", "save-failed", "when") as? String, is: "Saving did not work")
+
+        model.stateSheet = .rename("save-failed")
+        await wait("the sheet") { sheet != nil }
+        await largeText("rename state")
+        check("a name can change", model.finish(.rename("save-failed"), name: "not-saved", text: ""), is: nil)
+        model.stateSheet = nil
+        await wait("the sheet to close") { sheet == nil }
+        check("the state shown follows", model.state, is: "not-saved")
+        await checkSaid("removing it is said", ["Removed the Not saved state"]) { model.removeState("not-saved") }
+        check("and shows the normal design", model.state, is: nil)
+        model.undo()
+        await checkSoon("undo brings it back", model.progress(of: "not-saved"), is: .described)
+        model.showState("not-saved")
+        model.undo()
+        model.undo()
+        await checkSoon("undoing the state shown leaves it", model.state, is: nil)
+
+        model.showState("offline")
+        check("one can be marked as not needed", model.finish(.notNeeded("offline"), name: "", text: "It works offline"), is: nil)
+        check("which the core knows", model.progress(of: "offline"), is: .notNeeded)
+        await pause(300)
+        await screenshot("state-not-needed")
+        model.showState(nil)
+    }
+
+    private func layerBehavior() async {
+        group("States: what a layer does")
+        model.selection = "title"
+        await checkSoon("the inspector has it", window?.first("PopUpButton", "Shows state") != nil)
+        check("a layer can show a state", model.setBehavior("shows", "error", of: "title"))
+        check("and open a screen", model.setBehavior("goesTo", "settings", of: "title"))
+        check("both are saved", [saved("behavior", "layers", "title", "shows") as? String, saved("behavior", "layers", "title", "goesTo") as? String], is: ["error", "settings"])
+        await wait("the buttons") { window?.first("Button", "Show Error") != nil }
+        await screenshot("state-behavior")
+        window?.first("Button", "Show Error")?.press()
+        await checkSoon("Show Error shows it", model.state, is: "error")
+        model.showState(nil)
+        model.selection = "title"
+        await wait("the button") { window?.first("Button", "Open Settings") != nil }
+        window?.first("Button", "Open Settings")?.press()
+        await checkSoon("Open Settings opens the screen", model.screenID, is: "settings")
+        model.screenID = "home"
+    }
+
+    private func reviewingStates() async {
+        group("States: reviewing a change to one")
+        _ = git("states/mine", "commit", "--quiet", "-am", "States")
+        model.showState("error")
+        check("a layer moves in the state", model.set("opacity", 0.95, on: "subtitle"))
+        model.showState(nil)
+        model.comparing = CompareTarget(path: "screens/home.json")
+        await wait("the comparison") { sheet?.first("Image", "Home, after") != nil }
+        await checkSoon("it opens on the state that changed", sheet?.first("PopUpButton", "Layout")?.state, is: "Error: changed")
+        await screenshot("state-review")
+        model.comparing = nil
+        await wait("the sheet to close") { sheet == nil }
+        await pause(500)
+        model.showingGit = false
+        await pause(500)
+    }
+}

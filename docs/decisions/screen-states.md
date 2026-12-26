@@ -309,7 +309,7 @@ states`. So they are written only when used.
 1. **Format and core:** screen states and behavior, with checks. Everything else
    needs it.
 2. **CLI and MCP server:** show, draw, export and edit a state.
-3. **Mac app:** a state picker beside the breakpoints.
+3. **Mac app:** a state picker beside the breakpoints. The first three are built.
 4. **Component states:** their own format change with `outline`, after 1.
 
 ## Not checked

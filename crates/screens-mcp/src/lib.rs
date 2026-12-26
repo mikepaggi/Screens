@@ -28,7 +28,7 @@ const PROTOCOL_VERSION_KEY: &str = "io.modelcontextprotocol/protocolVersion";
 const INSTRUCTIONS: &str = "\
 Screens is a design tool whose files are plain JSON in a git repo. Read and edit screens with these tools, not by editing the files.
 Start with screens_project, then screens_get_screen for a screen's editable document.
-When a request doesn't name its target (\"make this bigger\"), call screens_selection first for what is open and selected in the app, and edit at that breakpoint. If it finds nothing, ask.
+When a request doesn't name its target (\"make this bigger\"), call screens_selection first for what is open and selected in the app, and edit in its `state`, or else at its `breakpoint`. If it finds nothing, ask.
 A screen with `area` `exploration` is an idea: `explores` names its final, production screen. Generate code from the production screen unless the user names the exploration; if `explores` is null, ask.
 `sections` group screens, such as a flow: a request about one is about its screens, and its `notes` say what the designers want.
 Use design tokens (`{color.text.primary}`, `{space.md}`), never raw values. Prefer auto layout frames (`layout`) with `width: \"fill\"` children over absolute positions, and reuse components (`type: \"instance\"`).

@@ -98,6 +98,7 @@ struct PathSelection: Equatable {
 struct PenDraft {
     let screen: String?
     let breakpoint: String?
+    let state: String?
     var anchors: [PathAnchor]
 }
 
@@ -130,7 +131,7 @@ extension DocumentModel {
         if let path = editedPath(), !pathSelection.points.allSatisfy({ path.anchor($0) != nil }) {
             pathSelection = PathSelection()
         }
-        if let draft = penDraft, draft.screen != screenID || draft.breakpoint != breakpoint { penDraft = nil }
+        if let draft = penDraft, draft.screen != screenID || draft.breakpoint != breakpoint || draft.state != state { penDraft = nil }
     }
 
     /// Shows a path's points to edit them. A rect or an ellipse becomes a path
@@ -317,7 +318,7 @@ extension DocumentModel {
 
     /// Adds a pen point where the pointer or keyboard is.
     func addPenPoint(_ p: CGPoint) {
-        if penDraft == nil { penDraft = PenDraft(screen: screenID, breakpoint: breakpoint, anchors: []) }
+        if penDraft == nil { penDraft = PenDraft(screen: screenID, breakpoint: breakpoint, state: state, anchors: []) }
         penDraft?.anchors.append(PathAnchor(p))
         announce("Point \(penDraft?.anchors.count ?? 1), \(place(p))")
     }

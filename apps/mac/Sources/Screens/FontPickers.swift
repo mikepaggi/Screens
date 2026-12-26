@@ -68,7 +68,7 @@ struct FontPickers: View {
             get: { on },
             // Upright is the default. At a breakpoint, leaving it out would
             // mean what narrower layouts have.
-            set: { model.set("style.fontStyle", $0 ? "italic" : model.breakpoint == nil ? nil : "normal", on: node.id) }
+            set: { model.set("style.fontStyle", $0 ? "italic" : !model.overriding ? nil : "normal", on: node.id) }
         ))
     }
 
@@ -102,10 +102,10 @@ struct FontPickers: View {
         let from = source["style.typography"] == nil ? "Default" : "From style"
         if raw.isEmpty {
             return shown.map { "\(from) (\($0))" } ?? from
-        } else if model.breakpoint == nil {
+        } else if !model.overriding {
             return from
         } else if model.reply?.overrides[node.id]?[field] != nil {
-            return "Same as narrower layout"
+            return model.state == nil ? "Same as narrower layout" : "Same as normal design"
         }
         return nil
     }

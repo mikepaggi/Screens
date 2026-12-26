@@ -5,8 +5,8 @@ use screens_core::diff::{LayerChange, LayerState, ScreenDiff, compare};
 use screens_core::git::{Change, ChangeState, FileKind, Repo};
 use screens_core::resolve::{EstimateMeasurer, resolve_screen};
 use screens_core::review::{
-    Committed, Comparison, Glance, LayoutState, Review, ReviewError, ScreenChange, ScreenState,
-    Which,
+    Committed, Comparison, Glance, LayoutState, Place, Review, ReviewError, ScreenChange,
+    ScreenState, Which,
 };
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -1138,4 +1138,60 @@ fn a_library_outside_the_repo_stands_in_as_it_is_now() {
     let list = screens(&root);
     assert_eq!(list.len(), 1, "{list:#?}");
     assert_eq!(list[0].layers.changed, 1);
+}
+
+/// A change only a state shows is one to review, in that state.
+#[test]
+fn states_are_compared_too() {
+    let (_dir, root) = repo();
+    let look = |y: i64| json!({ "overrides": { "title": { "y": y } }, "announce": "It broke" });
+    edit(&root, "screens/home.json", |s| {
+        s["states"] =
+            json!({ "error": look(300), "empty": look(300), "loading": { "when": "It loads" } });
+    });
+    git(&root, &["commit", "--quiet", "-am", "states"]);
+    edit(&root, "screens/home.json", |s| {
+        s["states"]["error"] = look(400);
+        s["states"].as_object_mut().unwrap().remove("empty");
+        s["states"]["offline"] = look(300);
+    });
+    let found = screens(&root);
+    assert!(found[0].different);
+    let place = |breakpoint, state| Place { breakpoint, state };
+    let c = review(&root, |r| {
+        r.compare("screens/home.json", place(None, Some("error")))
+            .unwrap()
+    });
+    let base: Vec<_> = c
+        .layouts
+        .iter()
+        .filter(|l| l.breakpoint.is_none())
+        .map(|l| (l.screen_state.as_deref(), l.state))
+        .collect();
+    // One with no look has nothing to compare.
+    assert_eq!(
+        base,
+        [
+            (None, LayoutState::Same),
+            (Some("empty"), LayoutState::Removed),
+            (Some("error"), LayoutState::Changed),
+            (Some("offline"), LayoutState::Added),
+        ]
+    );
+    assert_eq!(c.layouts.len(), 8, "each of them at `md` as well");
+    assert_eq!(c.screen_state.as_deref(), Some("error"));
+    assert_eq!(ids(&c.layers), [("title", LayerState::Changed)]);
+    review(&root, |r| {
+        let error = place(Some("md"), Some("error"));
+        r.version("screens/home.json", error, Which::Before)
+            .unwrap();
+        let none = r.compare("screens/home.json", place(None, Some("loading")));
+        assert!(matches!(none, Err(ReviewError::NoVersion(_))));
+        let g = r.glance("screens/home.json").unwrap();
+        let modes = Default::default();
+        assert!(g.marks(None, &modes).is_empty());
+        let marks = g.marks(place(None, Some("error")), &modes);
+        assert_eq!(marks.len(), 1);
+        assert_eq!(marks[0].id, "title");
+    });
 }

@@ -5,9 +5,11 @@ extension DocumentModel {
     /// Texts inside become props. Returns whether it was made.
     @discardableResult
     func createComponent(from id: String, componentID: String, name: String) -> Bool {
-        guard let core, let request = command("create_component", ["node": id, "id": componentID, "name": name]) else {
+        guard let core, var request = command("create_component", ["node": id, "id": componentID, "name": name]) else {
             return false
         }
+        // Every state shares the layers.
+        request["state"] = nil
         do {
             try core.call(request)
             refreshProject()

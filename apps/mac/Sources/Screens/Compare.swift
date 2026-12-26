@@ -35,6 +35,26 @@ struct ScreenChange: Decodable, Identifiable, Equatable {
 
 struct ScreensReply: Decodable { let screens: [ScreenChange] }
 
+/// Which look of a screen: at a breakpoint, in a state, or both.
+struct LayoutPlace: Hashable {
+    var breakpoint: String?
+    var state: String?
+
+    /// For a `git_compare` or `git_render`.
+    var request: [String: Any] {
+        var out: [String: Any] = [:]
+        if let breakpoint { out["breakpoint"] = breakpoint }
+        if let state { out["state"] = state }
+        return out
+    }
+
+    /// In the middle of a sentence: "the base design", "md", "Error at md".
+    var name: String {
+        guard let state else { return breakpoint ?? "the base design" }
+        return breakpoint.map { "\(stateTitle(state)) at \($0)" } ?? stateTitle(state)
+    }
+}
+
 /// One screen at the last commit and now, or on both sides of a conflicting
 /// pull, from the core's `git_compare`.
 struct Comparison: Decodable {
@@ -42,11 +62,16 @@ struct Comparison: Decodable {
         enum State: String, Decodable { case added, removed, changed, same }
         let breakpoint: String?
         let minWidth: Double?
+        let screenState: String?
         let state: State
+
+        /// Which layout it is.
+        var place: LayoutPlace { LayoutPlace(breakpoint: breakpoint, state: screenState) }
 
         /// "md, 768 pt and wider: changed".
         var title: String {
-            let name = breakpoint.map { bp in minWidth.map { "\(bp), \(formatted($0)) pt and wider" } ?? bp } ?? "Base design"
+            let width = breakpoint.map { bp in minWidth.map { "\(bp), \(formatted($0)) pt and wider" } ?? bp }
+            let name = screenState.map { state in width.map { "\(stateTitle(state)) at \($0)" } ?? stateTitle(state) } ?? width ?? "Base design"
             return switch state {
             case .added: "\(name): new"
             case .removed: "\(name): removed"
@@ -66,6 +91,10 @@ struct Comparison: Decodable {
     let screen: ScreenChange
     let layouts: [Layout]
     let breakpoint: String?
+    let screenState: String?
+    var place: LayoutPlace { LayoutPlace(breakpoint: breakpoint, state: screenState) }
+    /// What the picker for `layouts` is called.
+    var layoutsTitle: String { layouts.contains { $0.screenState != nil } ? "Layout" : "Breakpoint" }
     /// The mode of every collection, for layers that don't set one.
     let modes: [String: String]?
     let before: Version?
@@ -254,7 +283,7 @@ struct CompareBrowser: View {
     @State private var mode = Mode.visual
     @State private var comparison: Comparison?
     @State private var failure: String?
-    @State private var breakpoint: String?
+    @State private var place = LayoutPlace()
     /// Token modes to compare in, instead of the ones each version is set to.
     @State private var modes: [String: String] = [:]
     @State private var selection: String?
@@ -266,8 +295,8 @@ struct CompareBrowser: View {
     @State private var opening = false
     /// What `comparison` is of.
     @State private var shown: Key?
-    private struct Key: Equatable { let path: String, breakpoint: String?, modes: [String: String] }
-    private var key: Key { Key(path: path, breakpoint: breakpoint, modes: modes) }
+    private struct Key: Equatable { let path: String, place: LayoutPlace, modes: [String: String] }
+    private var key: Key { Key(path: path, place: place, modes: modes) }
 
     @AppStorage("compareHighlights") private var highlights = true
 
@@ -322,7 +351,7 @@ struct CompareBrowser: View {
         }
         .onAppear { load(fresh: true) }
         .onChange(of: path) { load(fresh: true) }
-        .onChange(of: breakpoint) { loadOther() }
+        .onChange(of: place) { loadOther() }
         .onChange(of: modes) { loadOther() }
         .onDisappear(perform: stop)
         // Edits, an agent's included, and commits made while this is open.
@@ -403,7 +432,7 @@ struct CompareBrowser: View {
 
     /// The same choices in one menu.
     private func viewMenu(_ comparison: Comparison) -> some View {
-        let chosen = [comparison.layouts.count > 1 ? breakpoint ?? "Base design" : nil].compactMap { $0 }
+        let chosen = [comparison.layouts.count > 1 ? place == LayoutPlace() ? "Base design" : place.name : nil].compactMap { $0 }
             + model.collections.compactMap { modes[$0.name].map(modeTitle) }
         let title = chosen.isEmpty ? "As designed" : chosen.joined(separator: ", ")
         return Menu {
@@ -419,7 +448,7 @@ struct CompareBrowser: View {
     }
 
     private func layoutTitle(_ comparison: Comparison) -> String {
-        comparison.layouts.first { $0.breakpoint == breakpoint }?.title ?? "Base design"
+        comparison.layouts.first { $0.place == place }?.title ?? "Base design"
     }
 
     private var outlineToggle: some View {
@@ -430,8 +459,8 @@ struct CompareBrowser: View {
     @ViewBuilder
     private func layoutPickers(_ comparison: Comparison) -> some View {
         if comparison.layouts.count > 1 {
-            SizedPicker("Breakpoint", selection: $breakpoint, value: layoutTitle(comparison)) {
-                ForEach(comparison.layouts, id: \.self) { Text($0.title).tag($0.breakpoint) }
+            SizedPicker(comparison.layoutsTitle, selection: $place, value: layoutTitle(comparison)) {
+                ForEach(comparison.layouts, id: \.self) { Text($0.title).tag($0.place) }
             }
             .fixedSize()
         }
@@ -449,7 +478,7 @@ struct CompareBrowser: View {
         }
     }
 
-    /// "Modified · 2 changed, 1 added", for the breakpoint shown.
+    /// "Modified · 2 changed, 1 added", for the layout shown.
     private func summary(_ c: Comparison) -> String {
         let counts = [("changed", LayerChange.State.changed), ("added", .added), ("removed", .removed)].compactMap { word, state in
             let n = c.layers.filter { $0.state == state }.count
@@ -470,7 +499,7 @@ struct CompareBrowser: View {
         slow = false
     }
 
-    /// Loads another breakpoint or mode, unless loading just picked it.
+    /// Loads another layout or mode, unless loading just picked it.
     private func loadOther() {
         if !opening, shown == key { stop() } else if shown != key { load() }
     }
@@ -497,9 +526,9 @@ struct CompareBrowser: View {
             return
         }
         let path = path, range = range, fresh = opening
-        func compared(_ bp: String?, _ modes: [String: String]) async throws -> Comparison {
+        func compared(_ place: LayoutPlace, _ modes: [String: String]) async throws -> Comparison {
             var request: [String: Any] = ["cmd": "git_compare", "path": path, "modes": modes]
-            if let bp { request["breakpoint"] = bp }
+            request.merge(place.request) { $1 }
             if let range { request["commits"] = range.request }
             return try await reader.call(request, as: Comparison.self)
         }
@@ -514,26 +543,26 @@ struct CompareBrowser: View {
             }
         }
         loading = Task {
-            var breakpoint = breakpoint, modes = modes
+            var place = place, modes = modes
             let result: Result<Comparison, Error>
             do {
                 var new: Comparison
                 if fresh {
-                    new = try await compared(nil, modes)
-                    breakpoint = new.layouts.first { $0.state != .same }?.breakpoint
-                    if breakpoint != nil { new = try await compared(breakpoint, modes) }
+                    new = try await compared(LayoutPlace(), modes)
+                    place = new.layouts.first { $0.state != .same }?.place ?? LayoutPlace()
+                    if place != LayoutPlace() { new = try await compared(place, modes) }
                     // Start in a mode with changes when there is nothing to see
                     // as designed, such as a new color for dark mode.
                     if new.fields.isEmpty, new.layers.isEmpty,
                        let (name, changed) = (new.screen.modes ?? [:]).min(by: { $0.key < $1.key }), let mode = changed.first {
                         modes = [name: mode]
-                        new = try await compared(breakpoint, modes)
+                        new = try await compared(place, modes)
                     }
                 } else {
-                    do { new = try await compared(breakpoint, modes) } catch {
-                        // The breakpoint is gone from both versions.
-                        new = try await compared(nil, modes)
-                        breakpoint = nil
+                    do { new = try await compared(place, modes) } catch {
+                        // The layout is gone from both versions.
+                        new = try await compared(LayoutPlace(), modes)
+                        place = LayoutPlace()
                     }
                 }
                 result = .success(new)
@@ -547,8 +576,8 @@ struct CompareBrowser: View {
             switch result {
             case .success(let new):
                 let before = comparison.map(summary)
-                shown = Key(path: path, breakpoint: breakpoint, modes: modes)
-                self.breakpoint = breakpoint
+                shown = Key(path: path, place: place, modes: modes)
+                self.place = place
                 self.modes = modes
                 comparison = new
                 failure = nil
@@ -601,7 +630,7 @@ struct ComparePanes: View {
     @State private var images: [String: NSImage] = [:]
     /// What the images are of, whatever their size and version.
     @State private var drawn: Subject?
-    private struct Subject: Equatable { let path: String, breakpoint: String?, modes: [String: String] }
+    private struct Subject: Equatable { let path: String, place: LayoutPlace, modes: [String: String] }
     @Environment(\.displayScale) private var displayScale
 
     private static let gap: CGFloat = 32
@@ -609,7 +638,7 @@ struct ComparePanes: View {
 
     /// What the two images depend on.
     private struct RenderKey: Equatable {
-        let path: String, breakpoint: String?, modes: [String: String], scale: CGFloat, commit: String?, range: [String: String]?, revision: Int, git: GitStatus?
+        let path: String, place: LayoutPlace, modes: [String: String], scale: CGFloat, commit: String?, range: [String: String]?, revision: Int, git: GitStatus?
     }
 
     var body: some View {
@@ -626,7 +655,7 @@ struct ComparePanes: View {
             .modifier(KeyboardScrolling(target: selectionCenter(scale: scale), targetID: selection))
             .background(Color(nsColor: .underPageBackgroundColor))
             .overlay(alignment: .bottomTrailing) { zoomControl(scale).padding(12) }
-            .task(id: RenderKey(path: comparison.screen.path, breakpoint: comparison.breakpoint, modes: modes, scale: scale * displayScale,
+            .task(id: RenderKey(path: comparison.screen.path, place: comparison.place, modes: modes, scale: scale * displayScale,
                                 commit: comparison.commit, range: range?.request,
                                 // Two commits stay as they are.
                                 revision: range == nil ? model.revision : 0, git: range == nil ? model.git : nil)) {
@@ -659,7 +688,7 @@ struct ComparePanes: View {
 
     private func render(scale: CGFloat) async {
         guard let reader = model.gitReader else { return }
-        let subject = Subject(path: comparison.screen.path, breakpoint: comparison.breakpoint, modes: modes)
+        let subject = Subject(path: comparison.screen.path, place: comparison.place, modes: modes)
         // Images of something else don't stay up for long.
         let clear = Task {
             try await Task.sleep(for: .milliseconds(300))
@@ -672,7 +701,7 @@ struct ComparePanes: View {
             // Big enough to read at any zoom without a huge image.
             let capped = min(scale, 6000 / max(version.width, version.height, 1))
             var request: [String: Any] = ["cmd": "git_render", "path": comparison.screen.path, "version": name, "scale": capped, "modes": modes]
-            if let bp = comparison.breakpoint { request["breakpoint"] = bp }
+            request.merge(comparison.place.request) { $1 }
             if let range { request["commits"] = range.request }
             let reply = try? await reader.call(request, as: RenderReply.self)
             guard !Task.isCancelled else { return }
@@ -776,11 +805,11 @@ struct ComparePanes: View {
             let reason = "\(error.prefix(1).uppercased() + error.dropFirst())."
             (title, text) = ("Can’t be read", conflict == nil ? "\(reason) The JSON view shows the file." : reason)
         } else if conflict != nil {
-            let what = comparison.layouts.contains { $0.state != (isBefore ? .added : .removed) } ? comparison.breakpoint ?? "the base design" : "this screen"
+            let what = comparison.layouts.contains { $0.state != (isBefore ? .added : .removed) } ? comparison.place.name : "this screen"
             (title, text) = ("Not here", isBefore ? "Your version doesn’t have \(what)." : "Their version doesn’t have \(what).")
         } else if comparison.layouts.contains(where: { $0.state != (isBefore ? .added : .removed) }) {
-            let bp = comparison.breakpoint ?? "the base design"
-            (title, text) = isBefore ? ("New breakpoint", "\(old) didn’t have \(bp).") : ("Breakpoint removed", "The screen no longer has \(bp).")
+            let name = comparison.place.name, kind = comparison.screenState == nil ? "breakpoint" : "state"
+            (title, text) = isBefore ? ("New \(kind)", "\(old) didn’t have \(name).") : ("\(kind.capitalizedFirst) removed", "The screen no longer has \(name).")
         } else {
             (title, text) = isBefore ? ("New screen", "\(old) didn’t have it.") : ("Deleted", "The screen is no longer in the project.")
         }
@@ -959,7 +988,7 @@ private struct LayerChangeList: View {
         } else if let modes = comparison.screen.modes, !modes.isEmpty {
             "Nothing changed here. There are changes in \(modesWithChanges(modes)), which you can choose above."
         } else if elsewhere {
-            "This breakpoint is the same. Choose another one to see what is different."
+            "This \(comparison.screenState == nil ? "breakpoint" : "state") is the same. Choose another one to see what is different."
         } else if comparison.screen.state == .affected {
             "The screen looks the same as before."
         } else {

@@ -40,7 +40,7 @@ enum LayerAction: CaseIterable {
         case .copy: "Copy"
         case .paste: "Paste"
         case .duplicate: "Duplicate"
-        case .delete: model.breakpoint.map { "Hide at \($0) and Wider" } ?? "Delete"
+        case .delete: model.deleteTitle
         case .group: "Group"
         case .ungroup: "Ungroup"
         case .addAutoLayout: "Add Auto Layout"
@@ -458,8 +458,9 @@ extension DocumentModel {
         guard frame != parents[id] || place == nil || shownPosition(of: id)?.index != place else { return }
         guard canMove(id, into: frame) else { NSSound.beep(); return }
         let index: Any = place.map { storedIndex(in: frame, place: $0, moving: id) } ?? NSNull()
-        guard let core, let request = command("move_into", container(frame).merging(["node": id, "index": index]) { $1 })
+        guard let core, var request = command("move_into", container(frame).merging(["node": id, "index": index]) { $1 })
         else { return }
+        request["state"] = nil
         do {
             try core.call(request)
             reload()
@@ -484,7 +485,7 @@ extension DocumentModel {
             return
         }
         selection = id
-        announce(breakpoint.map { "\(done) at \($0) and wider" } ?? done)
+        announce(placed(done))
     }
 
     /// Turns a frame into an auto layout stack that hugs its layers, so it
