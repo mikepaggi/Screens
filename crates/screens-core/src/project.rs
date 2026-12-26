@@ -561,7 +561,7 @@ fn list_files(dir: &Path, suffix: &str) -> Result<Vec<PathBuf>, std::io::Error> 
 }
 
 /// `path` from the project folder, going up with `../` when it is outside.
-pub(crate) fn rel(root: &Path, path: &Path) -> String {
+pub fn rel(root: &Path, path: &Path) -> String {
     let inside = path.strip_prefix(root).map(Path::to_path_buf);
     inside
         .unwrap_or_else(|_| from_outside(root, path).unwrap_or_else(|| path.to_path_buf()))

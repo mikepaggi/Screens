@@ -40,14 +40,29 @@ pub fn import_tokens(src: &Path, project_root: &Path) -> Result<ImportReport, Im
         .file_name()
         .and_then(|n| n.to_str())
         .unwrap_or("imported");
-    let (doc, skipped) = convert(name, &text)?;
+    import_text(name, &text, project_root)
+}
+
+/// The file that importing one called `name` writes, replacing what is there.
+pub fn imported_file(name: &str, project_root: &Path) -> PathBuf {
+    let file = format!("{}.tokens.json", stem(name));
+    project_root.join("tokens").join(file)
+}
+
+/// Like [`import_tokens`], for the text of a file called `name`. Also writes
+/// the project's resolver file, when that has to list the new one.
+pub fn import_text(
+    name: &str,
+    text: &str,
+    project_root: &Path,
+) -> Result<ImportReport, ImportError> {
+    let (doc, skipped) = convert(name, text)?;
     let mut set = TokenSet::default();
     let count = set
-        .add_document(&doc, src)
+        .add_document(&doc, Path::new(name))
         .map_err(|e| ImportError::Invalid(e.to_string()))?;
-    let dir = project_root.join("tokens");
-    std::fs::create_dir_all(&dir)?;
-    let written = dir.join(format!("{}.tokens.json", stem(name)));
+    let written = imported_file(name, project_root);
+    std::fs::create_dir_all(project_root.join("tokens"))?;
     std::fs::write(&written, to_canonical_json(&doc))?;
     let listed_in = list_in_resolver(project_root, &written)?;
     Ok(ImportReport {

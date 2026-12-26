@@ -726,6 +726,113 @@ fn a_library_is_checked_attached_and_detached() {
 }
 
 #[test]
+fn tokens_are_imported_from_a_file_or_a_document() {
+    let (tmp, dir) = starter();
+    let mut s = Server::open(&dir).unwrap();
+    // An app with the same project open.
+    let mut app = screens_ffi::Session::open(&dir).unwrap();
+    app.handle(&json!({ "cmd": "reload_if_changed" }));
+    let resolver = || {
+        let found = std::fs::read_dir(dir.join("tokens")).unwrap();
+        let mut files = found.map(|e| e.unwrap().path());
+        let file = files.find(|p| p.to_string_lossy().ends_with(".resolver.json"));
+        std::fs::read_to_string(file.unwrap()).unwrap()
+    };
+    let before = resolver();
+
+    let mut css = String::from(":root { --acme-ink: #111111; --acme-gap: 12px;");
+    for i in 0..60 {
+        css += &format!("--ease-{i}: cubic-bezier(0, 0, 1, 1);");
+    }
+    std::fs::write(tmp.path().join("acme.css"), css + "}").unwrap();
+    let r = call(
+        &mut s,
+        "screens_import_tokens",
+        json!({ "file": "../acme.css" }),
+    );
+    let got = &r["structuredContent"];
+    assert_eq!(r["isError"], false, "{r}");
+    assert_eq!(got["file"], "tokens/acme.tokens.json");
+    assert_eq!(
+        (&got["tokens"], &got["replaced"], &got["used"]),
+        (&json!(2), &json!(false), &json!(true))
+    );
+    assert_eq!(got["skipped"].as_array().unwrap().len(), 50);
+    assert_eq!(got["skippedMore"], 10);
+    assert_eq!(got["diagnostics"], json!([]));
+    assert!(got["listedIn"].is_string(), "{r}");
+    let imported = dir.join("tokens/acme.tokens.json");
+    assert!(imported.is_file() && resolver() != before);
+
+    // The app undoes it as one step, with the resolver file.
+    assert_eq!(
+        app.handle(&json!({ "cmd": "reload_if_changed" }))["ok"],
+        true
+    );
+    let r = app.handle(&json!({ "cmd": "undo" }));
+    assert_eq!(r["ok"], true, "{r}");
+    assert!(!imported.exists());
+    assert_eq!(resolver(), before);
+
+    let ink = json!({ "acme": { "ink": { "$type": "color", "$value": "#111111" } } });
+    let args = json!({ "document": ink, "name": "acme" });
+    let r = call(&mut s, "screens_import_tokens", args.clone());
+    assert_eq!(r["isError"], false, "{r}");
+    let r = call(&mut s, "screens_import_tokens", args);
+    assert_eq!(r["structuredContent"]["replaced"], true, "{r}");
+    assert_eq!(r["structuredContent"]["listedIn"], Json::Null);
+    let r = call(&mut s, "screens_tokens", json!({}));
+    assert!(r.to_string().contains("acme.ink"));
+}
+
+#[test]
+fn an_import_that_adds_errors_is_put_back() {
+    let (_tmp, dir) = starter();
+    let mut s = Server::open(&dir).unwrap();
+    let base = dir.join("tokens/base.tokens.json");
+    let before = std::fs::read(&base).unwrap();
+    // The text on most screens becomes the color of what is behind it.
+    let mut tokens: Json = serde_json::from_slice(&before).unwrap();
+    tokens["color"]["text"]["primary"] = json!({ "$value": "{color.neutral.0}" });
+    let args = json!({ "document": tokens, "name": "base" });
+    let r = call(&mut s, "screens_import_tokens", args.clone());
+    assert_eq!(r["isError"], true, "{r}");
+    assert!(r.to_string().contains("a11y-contrast"), "{r}");
+    assert_eq!(std::fs::read(&base).unwrap(), before);
+
+    let mut forced = args;
+    forced["force"] = json!(true);
+    let r = call(&mut s, "screens_import_tokens", forced);
+    assert_eq!(r["isError"], false, "{r}");
+    let found = r["structuredContent"]["diagnostics"].as_array().unwrap();
+    assert!(found.iter().any(|d| d["code"] == "a11y-contrast"), "{r}");
+
+    let alias = json!({ "a": { "b": { "$value": "{no.such}" } } });
+    let r = call(
+        &mut s,
+        "screens_import_tokens",
+        json!({ "document": alias, "name": "new" }),
+    );
+    assert!(
+        r["isError"] == true && r.to_string().contains("no.such"),
+        "{r}"
+    );
+    assert!(!dir.join("tokens/new.tokens.json").exists());
+    for bad in [
+        json!({}),
+        json!({ "document": alias }),
+        json!({ "document": alias, "name": "../out" }),
+        json!({ "document": [], "name": "new" }),
+        json!({ "file": "tokens/base.tokens.json", "document": alias, "name": "new" }),
+        json!({ "file": "no-such.css" }),
+    ] {
+        let r = call(&mut s, "screens_import_tokens", bad.clone());
+        assert_eq!(r["isError"], true, "{bad}");
+    }
+    assert!(!dir.join("out.tokens.json").exists());
+}
+
+#[test]
 fn selection_reads_what_the_app_shows() {
     let (_tmp, dir) = starter();
     let state = tempfile::tempdir().unwrap();

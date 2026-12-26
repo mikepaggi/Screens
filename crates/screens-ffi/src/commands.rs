@@ -15,11 +15,12 @@ use screens_core::git::local::{self, History};
 use screens_core::git::{
     Change as FileDiff, GitError, MergeMethod, NewPull, Pulls, Repo, Resolution, Verdict,
 };
+use screens_core::import;
 use screens_core::library::{self, library_files, library_folder};
 use screens_core::model::{Area, Modes, Node, Screen, Severity};
 use screens_core::part;
 use screens_core::path::{BooleanOp, PathData, PathEdit, Point, Subpath};
-use screens_core::project::{DESIGN_DIRS, Loaded, Project};
+use screens_core::project::{DESIGN_DIRS, Loaded, Project, rel};
 use screens_core::resolve::{
     ResolvedNode, ResolvedScreen, resolve_screen_locale, resolve_screen_scaled, text_scale,
 };
@@ -91,6 +92,9 @@ fn restore(path: &Path, bytes: &Option<Vec<u8>>) -> std::io::Result<()> {
 }
 
 const MAX_UNDO: usize = 200;
+
+/// The errors a refused edit lists. One token file can add hundreds.
+const MAX_LISTED: usize = 50;
 
 /// Commands that leave a preview in place: reads, and the polling for
 /// outside changes (which drops the preview itself when there is one).
@@ -957,7 +961,8 @@ impl Session {
         let mut paths = self.section_files();
         paths.extend(new);
         paths.push(self.project.root.join(screens_core::project::MANIFEST_FILE));
-        self.guarded_paths(Reach::Sections, paths, false, edit)
+        self.guarded_paths(Reach::Sections, paths, false, edit)?;
+        Ok(())
     }
 
     fn section_files(&self) -> Vec<PathBuf> {
@@ -974,14 +979,15 @@ impl Session {
     }
 
     /// Runs an edit that writes some of `paths`, as one undo step, unless it
-    /// adds errors to what it can `reach`.
+    /// adds errors to what it can `reach`. With `force` it can: those are
+    /// returned.
     fn guarded_paths(
         &mut self,
         reach: Reach,
         paths: Vec<PathBuf>,
         force: bool,
         edit: impl FnOnce(&mut Project) -> Result<(), String>,
-    ) -> Result<(), String> {
+    ) -> Result<Vec<Diagnostic>, String> {
         self.check_not_waiting_for(&paths)?;
         // Reading the project again could wait for the same files.
         let unedited = self.waiting.then(|| self.project.clone());
@@ -1002,7 +1008,11 @@ impl Session {
                 restore(p, s).map_err(|e| e.to_string())?;
             }
             self.put_back(unedited, &paths)?;
-            let list: Vec<String> = added.iter().map(|d| d.to_string()).collect();
+            let mut list: Vec<String> = added.iter().map(|d| d.to_string()).collect();
+            if list.len() > MAX_LISTED {
+                list.truncate(MAX_LISTED);
+                list.push(format!("and {} more", added.len() - MAX_LISTED));
+            }
             let message = format!(
                 "edit rejected: it would add {} error(s). Fix them, or pass force: true to keep them.\n{}",
                 added.len(),
@@ -1025,7 +1035,7 @@ impl Session {
             .collect();
         self.record(files, false);
         self.synced(&paths);
-        Ok(())
+        Ok(added)
     }
 
     /// Says in a reply about a screen whether it is the version to use, or
@@ -1999,6 +2009,68 @@ impl Session {
                 reply["file"] = json!(rel);
                 reply["reference"] = json!(format!("{{{token}}}"));
                 Ok(reply)
+            }
+            // Imports a token `file`, or a DTCG `document` under a `name`, as
+            // one undo step. It replaces the file of an earlier import.
+            "import_tokens" => {
+                let given = |key: &str| req.get(key).filter(|v| !v.is_null());
+                let (name, text) = match (given("file"), given("document")) {
+                    (Some(_), None) if given("name").is_some() => {
+                        return Err("`name` is only for a `document`; a file keeps its own".into());
+                    }
+                    (Some(_), None) => {
+                        // A full path stays as it is.
+                        let file = self.project.root.join(s("file")?);
+                        let text = std::fs::read_to_string(&file)
+                            .map_err(|e| format!("{}: {e}", file.display()))?;
+                        let name = file.file_name().and_then(|n| n.to_str());
+                        (name.ok_or("`file` must be a file")?.to_owned(), text)
+                    }
+                    (None, Some(document)) => {
+                        let name = s("name")?.trim_end_matches(".json");
+                        let name = name.trim_end_matches(".tokens");
+                        let plain = |c: char| c.is_ascii_alphanumeric() || "-_".contains(c);
+                        if name.is_empty() || !name.chars().all(plain) {
+                            return Err("`name` can have letters, digits, `-` and `_`".into());
+                        }
+                        if !document.is_object() {
+                            return Err("`document` must be a DTCG object".into());
+                        }
+                        (format!("{name}.tokens.json"), document.to_string())
+                    }
+                    _ => return Err("pass either `file` or `document`".into()),
+                };
+                let root = self.project.root.clone();
+                let written = import::imported_file(&name, &root);
+                let replaced = written.exists();
+                let mut paths = vec![written.clone()];
+                paths.extend(self.project.modes.file.as_ref().map(|f| root.join(f)));
+                let mut report = None;
+                let added = self.guarded_paths(Reach::Project, paths, force, |p| {
+                    let done = import::import_text(&name, &text, &root);
+                    report = Some(done.map_err(|e| e.to_string())?);
+                    *p = Project::open(&root).map_err(|e| e.to_string())?;
+                    Ok(())
+                })?;
+                let report = report.expect("the edit ran");
+                let file = rel(&root, &written);
+                let mut diagnostics = added;
+                let about = |d: &Diagnostic| {
+                    d.severity != Severity::Error && d.file.as_ref() == Some(&file)
+                };
+                let found = validate_project_in_source(&self.project, &self.fonts);
+                diagnostics.extend(found.into_iter().filter(about));
+                let listed = &self.project.manifest.tokens;
+                Ok(json!({
+                    "file": file,
+                    "tokens": report.tokens,
+                    "skipped": report.skipped,
+                    "replaced": replaced,
+                    "listedIn": report.listed_in.map(|f| rel(&root, &f)),
+                    // `screens.json` can name the only token files to read.
+                    "used": listed.is_empty() || listed.contains(&file) || self.project.modes.file.is_some(),
+                    "diagnostics": diagnostics,
+                }))
             }
             // Every string, with its translation and what is left to do
             // when there is a `locale`, which needs no file yet. `todo` lists
