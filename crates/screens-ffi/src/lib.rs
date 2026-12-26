@@ -890,6 +890,34 @@ mod tests {
     }
 
     #[test]
+    fn a_component_state_is_one_undo_step() {
+        let dir = starter_copy();
+        let h = open(dir.path());
+        let file = dir.path().join("components/button.json");
+        let read = || std::fs::read_to_string(&file).unwrap();
+        let before = read();
+        let set = |overrides: serde_json::Value| {
+            call(
+                h,
+                serde_json::json!({ "cmd": "set_component_state", "component": "button", "name": "disabled", "overrides": overrides }),
+            )
+        };
+        let r = set(serde_json::json!({ "label": { "opacity": 0.5 } }));
+        assert_eq!(r["ok"], true, "{r}");
+        let after = read();
+        assert_ne!(after, before);
+        call(h, serde_json::json!({ "cmd": "undo" }));
+        assert_eq!(read(), before);
+        call(h, serde_json::json!({ "cmd": "redo" }));
+        assert_eq!(read(), after);
+        // One that adds errors is not written.
+        let r = set(serde_json::json!({ "gone": { "opacity": 0.5 } }));
+        assert_eq!(r["ok"], false, "{r}");
+        assert_eq!(read(), after);
+        unsafe { screens_close(h) };
+    }
+
+    #[test]
     fn comments_are_listed_resolved_and_undone() {
         let dir = starter_copy();
         let h = open(dir.path());

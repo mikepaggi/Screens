@@ -342,6 +342,10 @@ fn edits_never_write_to_the_library() {
     let at = screens_core::edit::ComponentText::Prop("label");
     let e = extract_component_string(&mut p, "card", at, "x").unwrap_err();
     assert!(e.to_string().contains("read-only"), "{e}");
+    let look = json!({ "overrides": { "label": { "opacity": 0.5 } } });
+    let look = look.as_object().unwrap();
+    let e = screens_core::edit::set_component_state(&mut p, "card", "hover", look).unwrap_err();
+    assert!(e.to_string().contains("read-only"), "{e}");
     let theirs = system.join("tokens/base.tokens.json");
     assert!(p.save_token_file(&theirs, &json!({})).is_err());
     assert_eq!(read(&system, "tokens/base.tokens.json"), before);

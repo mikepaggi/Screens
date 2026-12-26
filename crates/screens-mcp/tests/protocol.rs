@@ -1999,3 +1999,139 @@ fn commands_that_know_no_states_refuse_one() {
         );
     }
 }
+
+/// A component made with the tools can be given every look with them too.
+#[test]
+fn agents_can_design_component_states() {
+    let (_tmp, dir) = starter();
+    let mut s = Server::open(&dir).unwrap();
+    let mut done = |name: &str, args: Json| {
+        let r = call(&mut s, name, args);
+        assert_eq!(r["isError"], false, "{r}");
+        r["structuredContent"].clone()
+    };
+    done(
+        "screens_add_node",
+        json!({ "screen": "home", "parent": "content", "node": {
+            "id": "email", "type": "frame", "width": "fill", "height": "hug",
+            "layout": { "direction": "column", "gap": "{space.sm}" },
+            "a11y": { "role": "textfield", "label": "Email" },
+            "children": [
+                { "id": "box", "type": "rect", "width": "fill", "height": 48, "stroke": "{color.text.primary}" },
+                { "id": "error", "type": "text", "text": "Enter an address", "visible": false,
+                  "style": { "color": "{color.text.primary}", "typography": "{typography.body}" } }
+            ] } }),
+    );
+    done(
+        "screens_create_component",
+        json!({ "screen": "home", "node": "email", "id": "text-field", "name": "Text field" }),
+    );
+    let look = |name: &str, overrides: Json| json!({ "component": "text-field", "name": name, "overrides": overrides });
+    let ring = json!({ "outline": { "color": "{color.text.primary}", "offset": 2 } });
+    let r = done(
+        "screens_set_component_state",
+        look("focus", json!({ "box": ring })),
+    );
+    assert!(!r.to_string().contains("a11y-focus-visible"), "{r}");
+    let mut invalid = look(
+        "invalid",
+        json!({ "box": { "strokeWidth": 2 }, "error": { "visible": true } }),
+    );
+    invalid["announce"] = json!("Enter an address");
+    done("screens_set_component_state", invalid);
+    done(
+        "screens_set_component_state",
+        look("invalid+focus", json!({ "box": { "strokeWidth": 3 } })),
+    );
+
+    // A layer given replaces what the state changed on it, and others stay.
+    done(
+        "screens_set_component_state",
+        look(
+            "invalid",
+            json!({ "box": { "stroke": null, "fill": "{color.surface.subtle}" } }),
+        ),
+    );
+    let read = |doc: &Json| doc["document"]["states"].clone();
+    let doc = done(
+        "screens_get_component",
+        json!({ "component": "text-field" }),
+    );
+    assert_eq!(
+        read(&doc)["invalid"],
+        json!({ "announce": "Enter an address", "overrides": {
+            "box": { "stroke": null, "fill": "{color.surface.subtle}" }, "error": { "visible": true } } })
+    );
+    assert_eq!(
+        doc["stateOrder"],
+        json!(["invalid", "focus", "invalid+focus"])
+    );
+    done(
+        "screens_set_component_state",
+        look("invalid", json!({ "box": null })),
+    );
+    done(
+        "screens_remove_component_state",
+        json!({ "component": "text-field", "name": "invalid+focus" }),
+    );
+    let doc = done(
+        "screens_get_component",
+        json!({ "component": "text-field" }),
+    );
+    assert_eq!(
+        read(&doc)["invalid"]["overrides"],
+        json!({ "error": { "visible": true } })
+    );
+    assert_eq!(read(&doc)["invalid+focus"], Json::Null);
+    done(
+        "screens_set",
+        json!({ "screen": "home", "node": "email", "field": "states", "value": ["invalid", "focus"] }),
+    );
+
+    // Mistakes are refused, and leave the file as it was.
+    let file = dir.join("components/text-field.json");
+    let before = std::fs::read(&file).unwrap();
+    let mut variant = look("hover", json!({}));
+    variant["variants"] = json!({ "size": { "small": { "box": { "strokeWidth": 2 } } } });
+    for (args, why) in [
+        (
+            look("hover", json!({ "nope": { "opacity": 0.5 } })),
+            "no layer `nope`",
+        ),
+        (
+            look("hover", json!({ "box": { "fil": "x" } })),
+            "state-field",
+        ),
+        (
+            look("hover", json!({ "box": "x" })),
+            "must be an object of the fields",
+        ),
+        (
+            look("focus+invalid", json!({ "box": { "strokeWidth": 2 } })),
+            "`invalid+focus`",
+        ),
+        (
+            look("busy", json!({ "box": { "strokeWidth": 2 } })),
+            "needs a `when`",
+        ),
+        (
+            json!({ "component": "text-field", "name": "hover" }),
+            "nothing to change",
+        ),
+        (
+            json!({ "component": "gone", "name": "hover", "overrides": {} }),
+            "does not exist",
+        ),
+        (variant, "`size` is not one"),
+    ] {
+        let r = call(&mut s, "screens_set_component_state", args);
+        assert!(
+            r["isError"] == true && r.to_string().contains(why),
+            "{why}: {r}"
+        );
+        assert_eq!(std::fs::read(&file).unwrap(), before);
+    }
+    let gone = json!({ "component": "text-field", "name": "hover" });
+    let r = call(&mut s, "screens_remove_component_state", gone);
+    assert!(r.to_string().contains("no state `hover`"), "{r}");
+}

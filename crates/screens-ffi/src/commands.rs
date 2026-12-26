@@ -2647,6 +2647,29 @@ impl Session {
                     edit::remove_state(p, screen, name).map_err(|e| e.to_string())
                 })
             }
+            // How a `component` looks in the state `name`: `when`, `announce`,
+            // `overrides` by layer and `variants`. Fields and layers left out
+            // stay, and a layer given replaces what the state changed on it.
+            "set_component_state" | "remove_component_state" => {
+                let (id, name) = (s("component")?, s("name")?);
+                let change = given_fields(req, &["when", "announce", "overrides", "variants"]);
+                if cmd == "set_component_state" && change.is_empty() {
+                    return Err("nothing to change; give `overrides`, or a `when`".into());
+                }
+                let loaded = self.project.components.get(id);
+                let loaded = loaded.ok_or_else(|| format!("component `{id}` does not exist"))?;
+                let file = self.project.root.join(&loaded.path);
+                // Any screen may use the component, also through another one.
+                self.guarded_paths(Reach::Project, vec![file], force, |p| {
+                    if cmd == "set_component_state" {
+                        edit::set_component_state(p, id, name, &change)
+                    } else {
+                        edit::remove_component_state(p, id, name)
+                    }
+                    .map_err(|e| e.to_string())
+                })?;
+                Ok(json!({ "diagnostics": validate_component(&self.project, id) }))
+            }
             // What a control (`node`) does, changed like `set_state`, and
             // `screenNotes`, a list about the whole screen that replaces the
             // one there is.

@@ -61,6 +61,7 @@ commands are in
 | `add_breakpoint`, `remove_breakpoint` | yes | Breakpoints on a screen |
 | `set_state`, `remove_state` | yes | What the [state](../spec/format-v0.md#screen-states) `name` says besides its look: `when`, `announce`, `focus`, `shown` (another screen) and `notNeeded`. Fields left out stay, and null removes one |
 | `rename_state` | yes | Give the state `name` the name `to`. Layers that show it follow. Refused when `to` is taken |
+| `set_component_state`, `remove_component_state` | yes | How a `component` looks in the [state](../spec/format-v0.md#component-states) `name`: `when`, `announce`, `overrides` by layer and `variants`. Fields and layers left out stay; a layer given replaces what the state changed on it, and null removes it. Checked against the whole project |
 | `set_behavior` | yes | What a layer (`node`) [does](../spec/format-v0.md#behavior): `action`, `goesTo`, `shows`, `rules` and `notes`, changed as in `set_state`. `screenNotes` replaces the notes on the whole screen |
 | `comments` | | Open (or all) comments across the project |
 | `add_comment`, `reply_comment`, `resolve_comment`, `remove_comment` | yes | Review comments and their threads on a screen |
