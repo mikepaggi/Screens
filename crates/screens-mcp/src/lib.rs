@@ -385,6 +385,18 @@ pub fn tools() -> Vec<Json> {
             false,
         ),
         tool(
+            "screens_import_tokens",
+            "Import a design system's tokens into the project: a DTCG token JSON or CSS file, or a DTCG document you wrote, such as one converted from Swift, Kotlin or a JavaScript theme. Pass `file`, or `document` with `name`. It is saved as `tokens/<name>.tokens.json`, and replaces the whole file if there is one (`replaced`), with changes made in it by hand. When you convert, copy values and names exactly, keep aliases, and start `$description` with \"Inferred from\" for a value you worked out; leave out what you can't tell. Tell the user what was `skipped` and why. Refused when it adds errors, such as an alias to a token that does not exist or text whose contrast becomes too low. `diagnostics` has the warnings about the file and, with `force`, the errors it added. `used` is false when `screens.json` lists other token files, so these tokens do not exist until it lists this one.",
+            json!({
+                "file": { "type": "string", "description": "A `.css` or DTCG `.json` file: a full path, or one relative to the project folder" },
+                "document": { "type": "object", "description": "DTCG tokens, e.g. {\"color\": {\"ink\": {\"$type\": \"color\", \"$value\": \"#111111\"}}}" },
+                "name": { "type": "string", "description": "With `document`: the file's name without an extension, e.g. `acme`. Letters, digits, `-` and `_`" },
+                "force": force
+            }),
+            &[],
+            false,
+        ),
+        tool(
             "screens_set_strings",
             "Add or change strings, or their translations, by id. This changes the text everywhere the string is used. Set the source text first, then translate it with `locale`; send a language's strings together, as each call is one undo step. A translation keeps the source text it was made from, so it is listed as `stale` when that changes. Keep placeholders such as `{name}` as they are.",
             json!({
@@ -859,6 +871,7 @@ impl Server {
             "screens_reply_comment" => "reply_comment",
             "screens_create_component" => "create_component",
             "screens_promote_to_token" => "promote_to_token",
+            "screens_import_tokens" => "import_tokens",
             "screens_set_strings" => "set_strings",
             "screens_extract_strings" => "extract_strings",
             "screens_promote" => "promote",
@@ -964,7 +977,24 @@ impl Server {
         if cmd == "tokens" && !details {
             trim_tokens(&mut reply);
         }
+        if cmd == "import_tokens" {
+            trim_skipped(&mut reply);
+        }
         success(reply)
+    }
+}
+
+/// A large file can have thousands of declarations that can't be imported, most
+/// for the same few reasons.
+fn trim_skipped(reply: &mut Json) {
+    const MOST: usize = 50;
+    let Some(skipped) = reply["skipped"].as_array_mut() else {
+        return;
+    };
+    let more = skipped.len().saturating_sub(MOST);
+    skipped.truncate(MOST);
+    if more > 0 {
+        reply["skippedMore"] = json!(more);
     }
 }
 

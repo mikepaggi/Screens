@@ -24,6 +24,9 @@ Look here before converting anything:
 screens -C my-app.screens tokens import path/to/tokens.css
 ```
 
+An agent connected to [the MCP server](mcp.md) can do the same with
+`screens_import_tokens`, which also puts the file back if it adds errors.
+
 The command lists what it skipped, with the reason. For CSS, expect to lose:
 
 - **Dark values.** When a name is set twice, only the first value is kept. Import
@@ -41,7 +44,8 @@ it is in Style Dictionary's older format, which Style Dictionary can
 ## 2. Ask an agent to convert the source
 
 This works for Swift, Kotlin, Sass, JavaScript themes, Xcode color sets and
-Android XML. Give this to an agent that can read the source and run `screens`:
+Android XML. Give this to an agent that can read the source, and that has the MCP server or can
+run `screens`:
 
 ```text
 Convert our design system's tokens to DTCG JSON for the Screens project at
@@ -49,14 +53,17 @@ Convert our design system's tokens to DTCG JSON for the Screens project at
 
 - Read the "Tokens" and "Collections and modes" sections of
   https://github.com/mikepaggi/Screens/blob/main/spec/format-v0.md first.
-- Write tokens/<name>.tokens.json. Keep the source's names and its aliases.
+- Save it with the screens_import_tokens tool, as `document`. If you don't have
+  that tool, write tokens/<name>.tokens.json. Keep the source's names and its
+  aliases.
 - Copy values exactly. Write pt, dp and sp as px, with the same number.
 - Put dark values in a mode, not in separate tokens.
 - Only read the source. Don't run it.
 - If you have to work out a value, start its $description with "Inferred from"
   and say what from. Never guess one: leave the token out.
-- Add the file to the project's resolver file, if it has one.
-- Run `screens -C <project>.screens fmt`, then `validate`, and fix the errors.
+- If you wrote the file yourself, add it to the project's resolver file, if it has
+  one. Then run `screens -C <project>.screens fmt`, then `validate`, and fix the
+  errors.
 - Finish with a list of what you left out and what you inferred, with reasons.
 ```
 
