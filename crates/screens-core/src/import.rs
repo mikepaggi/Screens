@@ -6,6 +6,7 @@
 
 use crate::color::Color;
 use crate::colorspace::{ColorSpace, SpaceColor};
+use crate::model::token_ref;
 use crate::project::{Project, rel, to_canonical_json};
 use crate::tokens::{ROOT, SCOPES, SCOPES_KEY, TokenSet};
 use serde_json::{Map, Value as Json, json};
@@ -195,6 +196,24 @@ pub fn tailwind_scopes(doc: &mut Json) {
                 .for_each(|(_, c)| kinds(c, out)),
         }
     }
+    /// `--text-xl--line-height` and the like sit among the font sizes, and are
+    /// numbers for other fields.
+    fn scope_numbers(group: &mut Map<String, Json>, path: &[&str]) {
+        for (key, child) in group.iter_mut() {
+            let path = [path, &[key.as_str()]].concat();
+            match child {
+                Json::Object(token) if token.get("$type").is_some_and(|t| t == "number") => {
+                    let scopes: &[&str] = match path.ends_with(&["line", "height"]) {
+                        true => &["lineHeight"],
+                        false => &[],
+                    };
+                    token.insert("$extensions".into(), json!({ SCOPES_KEY: scopes }));
+                }
+                Json::Object(group) => scope_numbers(group, &path),
+                _ => {}
+            }
+        }
+    }
     let Json::Object(root) = doc else { return };
     for (namespace, scopes) in TAILWIND {
         let Some(Json::Object(group)) = root.get_mut(*namespace) else {
@@ -205,11 +224,15 @@ pub fn tailwind_scopes(doc: &mut Json) {
             .filter(|s| scopes.contains(&s.name))
             .map(|s| s.kind)
             .chain((*namespace == "breakpoint").then_some("dimension"))
+            .chain((*namespace == "text").then_some("number"))
             .collect();
         let mut found = Vec::new();
         kinds(&Json::Object(group.clone()), &mut found);
         if found.iter().any(|k| !expected.contains(&k.as_str())) {
             continue;
+        }
+        if *namespace == "text" {
+            scope_numbers(group, &[]);
         }
         group.insert("$extensions".into(), json!({ SCOPES_KEY: scopes }));
     }
@@ -260,6 +283,7 @@ pub fn css_to_dtcg(css: &str) -> (Json, Vec<String>) {
             skipped.push(format!("--{name}: {conflict}"));
         }
     }
+    point_aliases_at_roots(&mut root);
     (Json::Object(root), skipped)
 }
 
@@ -336,6 +360,9 @@ pub fn dtcg_color(c: Color) -> Json {
     obj
 }
 
+/// Adds a token at `path`. A name that is also the start of others, such as
+/// `--color-text` beside `--color-text-muted`, is its group's own token, in
+/// whichever order they come.
 fn insert_path(root: &mut Map<String, Json>, path: &[&str], token: Json) -> Result<(), String> {
     let (last, groups) = path.split_last().unwrap();
     let mut cur = root;
@@ -343,16 +370,49 @@ fn insert_path(root: &mut Map<String, Json>, path: &[&str], token: Json) -> Resu
         let entry = cur
             .entry(g.to_string())
             .or_insert_with(|| Json::Object(Map::new()));
-        match entry {
-            Json::Object(obj) if !obj.contains_key("$value") => cur = obj,
-            _ => return Err(format!("`{g}` is both a token and a group")),
+        if entry.get("$value").is_some() {
+            *entry = json!({ ROOT: entry.take() });
+        }
+        cur = entry.as_object_mut().expect("only objects are added");
+    }
+    let (group, name) = match cur.get(*last) {
+        Some(there) if there.get("$value").is_none() => {
+            let group = cur.get_mut(*last).and_then(Json::as_object_mut);
+            (group.expect("only objects are added"), ROOT)
+        }
+        _ => (cur, *last),
+    };
+    if group.contains_key(name) {
+        return Err(format!("`{last}` is defined twice"));
+    }
+    group.insert(name.to_owned(), token);
+    Ok(())
+}
+
+/// Points every alias to a name that turned out to be a group at the group's
+/// own token. Run once all of them are in.
+fn point_aliases_at_roots(doc: &mut Map<String, Json>) {
+    fn walk(v: &mut Json, names: &Json) {
+        let Json::Object(obj) = v else { return };
+        for (key, child) in obj.iter_mut() {
+            match child {
+                Json::String(alias) if key == "$value" => {
+                    let Some(path) = token_ref(alias) else {
+                        continue;
+                    };
+                    let there = path.split('.').try_fold(names, |v, name| v.get(name));
+                    if there.is_some_and(|t| t.get(ROOT).is_some()) {
+                        *alias = format!("{{{path}.{ROOT}}}");
+                    }
+                }
+                _ => walk(child, names),
+            }
         }
     }
-    if cur.contains_key(*last) {
-        return Err(format!("`{last}` is defined twice or is also a group"));
+    let names = Json::Object(doc.clone());
+    for child in doc.values_mut() {
+        walk(child, &names);
     }
-    cur.insert(last.to_string(), token);
-    Ok(())
 }
 
 pub(crate) fn strip_css_comments(s: &str) -> String {
@@ -422,6 +482,43 @@ mod tests {
             doc.as_object().unwrap().keys().collect::<Vec<_>>(),
             ["real"]
         );
+    }
+
+    #[test]
+    fn a_name_that_others_start_with_is_kept() {
+        // In either order, and for aliases before and after.
+        let (doc, skipped) = css_to_dtcg(
+            ":root { --link: var(--color-text); --color-text: #111; --color-text-muted: #444; --color-bg-deep-er: #222; --color-bg: #fff; --page: var(--color-bg); --color-bg: #000; }",
+        );
+        assert_eq!(skipped, ["--color-bg: `bg` is defined twice"]);
+        let mut set = TokenSet::default();
+        set.add_document(&doc, Path::new("x.css")).unwrap();
+        for (path, hex) in [
+            ("color.text.$root", "#111111"),
+            ("color.text.muted", "#444444"),
+            ("color.bg.$root", "#ffffff"),
+            ("color.bg.deep.er", "#222222"),
+            ("link", "#111111"),
+            ("page", "#ffffff"),
+        ] {
+            assert_eq!(set.color(path).unwrap().to_hex(), hex, "{path}");
+        }
+    }
+
+    #[test]
+    fn tailwind_text_sizes_keep_their_scope_beside_line_heights() {
+        let (doc, skipped) = convert(
+            "tw.css",
+            "@theme { --text-5xl: 3rem; --text-5xl--line-height: 1; --text-5xl--font-weight: 600; --radius: 4px; --radius-md: 6px; }",
+        )
+        .unwrap();
+        assert!(skipped.is_empty(), "{skipped:?}");
+        let mut set = TokenSet::default();
+        set.add_document(&doc, Path::new("tw.css")).unwrap();
+        assert_eq!(set.fields_for("text.5xl.$root"), ["style.fontSize"]);
+        assert_eq!(set.fields_for("text.5xl.line.height"), ["style.lineHeight"]);
+        assert!(set.fields_for("text.5xl.font.weight").is_empty());
+        assert_eq!(set.fields_for("radius.$root"), ["radius"]);
     }
 
     #[test]

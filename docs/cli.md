@@ -682,7 +682,8 @@ Imports a design system's tokens into `tokens/<name>.tokens.json`:
   `color.brand.primary`. Minified files work too. `var(--name)` becomes an alias
   when it is the whole value. Properties that can't be converted, such as a value
   that combines several variables or a `var()` with a fallback, are listed as
-  skipped.
+  skipped. A name that others start with, such as `--color-text` beside
+  `--color-text-muted`, becomes [`color.text.$root`](../spec/format-v0.md#a-group-with-a-value-of-its-own).
 - Scopes the source already states become [Screens scopes](../spec/format-v0.md#scopes):
   Figma variable scopes, and Tailwind `@theme` namespaces such as
   `--radius-*` and `--spacing-*`.
