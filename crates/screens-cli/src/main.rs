@@ -1866,10 +1866,22 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             let r = import::import_tokens(file, &cli.project)?;
             if cli.json {
                 print_json(
-                    &serde_json::json!({ "written": r.written, "tokens": r.tokens, "skipped": r.skipped, "listedIn": r.listed_in }),
+                    &serde_json::json!({ "written": r.written, "tokens": r.tokens, "skipped": r.skipped, "listedIn": r.listed_in, "dark": r.dark.as_ref().map(|d| serde_json::json!({
+                        "written": d.written, "tokens": d.tokens, "collection": d.collection, "mode": d.mode, "from": d.from
+                    })) }),
                 );
             } else {
                 println!("Imported {} tokens into {}", r.tokens, r.written.display());
+                if let Some(d) = &r.dark {
+                    println!(
+                        "  {} dark values into {}, as `{}` in `{}`, from {}",
+                        d.tokens,
+                        d.written.display(),
+                        d.mode,
+                        d.collection,
+                        d.from.join("; ")
+                    );
+                }
                 for s in &r.skipped {
                     println!("  skipped {s}");
                 }

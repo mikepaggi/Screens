@@ -686,6 +686,15 @@ Imports a design system's tokens into `tokens/<name>.tokens.json`:
   that combines several variables or a `var()` with a fallback, are listed as
   skipped. A name that others start with, such as `--color-text` beside
   `--color-text-muted`, becomes [`color.text.$root`](../spec/format-v0.md#a-group-with-a-value-of-its-own).
+- Values a CSS file has for a dark theme become the dark mode of a
+  [collection](../spec/format-v0.md#collections-and-modes), in
+  `tokens/color-mode/<name>-dark.tokens.json`: those in
+  `@media (prefers-color-scheme: dark)`, in `light-dark(…)`, and under a selector
+  for the whole page that says it is dark, such as `.dark`, `.theme-dark` or
+  `[data-theme=dark]`. The command names the ones it used. They go to the
+  collection that has a `light` and a `dark` mode, whatever its name, or else to a
+  new `color-mode`, with a resolver file if there is none. A value for only one
+  component, another theme or a wide screen never replaces the page's own.
 - Scopes the source already states become [Screens scopes](../spec/format-v0.md#scopes):
   Figma variable scopes, and Tailwind `@theme` namespaces such as
   `--radius-*` and `--spacing-*`.
@@ -697,7 +706,9 @@ In a project with [collections](../spec/format-v0.md#collections-and-modes),
 the file is also added to the resolver file, in the last set before the first
 collection, so its tokens can be used and modes still apply on top.
 
-JSON: `{"written", "tokens", "skipped", "listedIn"}`.
+JSON: `{"written", "tokens", "skipped", "listedIn", "dark"}`. `dark` is null or
+`{"written", "tokens", "collection", "mode", "from"}`, where `from` lists the
+selectors and the like.
 
 ### `schema <manifest|screen|component|section>`
 

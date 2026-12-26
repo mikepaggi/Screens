@@ -765,6 +765,31 @@ fn odd_files_are_reported_and_the_rest_is_still_found() {
 }
 
 #[test]
+fn dark_values_in_css_become_a_mode_of_the_new_project() {
+    let (_dir, root) = repo(&[
+        ("package.json", NEXT),
+        ("a.css", ":root { --a-ink: #111 } .dark { --a-ink: #eee }"),
+        ("b.css", ":root { --b-ink: light-dark(#222, #ddd) }"),
+    ]);
+    let found = scan(&root).unwrap();
+    let from: Vec<_> = found.tokens.iter().map(|t| t.dark_from.clone()).collect();
+    assert_eq!(from, [[".dark"], ["light-dark()"]]);
+    let mut setup = plain(&root.join("p.screens"));
+    setup.content = Content::Blank;
+    setup.tokens = TokenSource::Import {
+        files: vec![root.join("a.css"), root.join("b.css")],
+    };
+    let project = created(&setup);
+    assert_eq!(project.modes.collections.len(), 1);
+    let mut modes = project.modes.defaults();
+    let color = |modes: &_, path| project.tokens_in(modes).color(path).unwrap().to_hex();
+    assert_eq!(color(&modes, "a.ink"), "#111111");
+    modes.insert("color-mode".into(), "dark".into());
+    assert_eq!(color(&modes, "a.ink"), "#eeeeee");
+    assert_eq!(color(&modes, "b.ink"), "#dddddd");
+}
+
+#[test]
 fn a_scan_stops_at_its_limits() {
     let (_dir, root) = repo(&[("package.json", NEXT), ("a/b/c/package.json", NEXT)]);
     let default = Limits::default();

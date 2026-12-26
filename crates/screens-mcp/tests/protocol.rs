@@ -774,6 +774,26 @@ fn tokens_are_imported_from_a_file_or_a_document() {
     assert!(!imported.exists());
     assert_eq!(resolver(), before);
 
+    // Dark values join the project's own dark mode, and go with one undo.
+    let css = ":root { --acme-ink: #111111 } .dark { --acme-ink: #eeeeee }";
+    std::fs::write(tmp.path().join("acme.css"), css).unwrap();
+    let args = json!({ "file": "../acme.css" });
+    let r = call(&mut s, "screens_import_tokens", args);
+    let file = "tokens/color-mode/acme-dark.tokens.json";
+    assert_eq!(
+        r["structuredContent"]["dark"],
+        json!({ "file": file, "tokens": 1, "collection": "color-mode", "mode": "dark", "from": [".dark"] }),
+        "{r}"
+    );
+    assert!(dir.join(file).is_file());
+    assert_eq!(
+        app.handle(&json!({ "cmd": "reload_if_changed" }))["ok"],
+        true
+    );
+    assert_eq!(app.handle(&json!({ "cmd": "undo" }))["ok"], true);
+    assert!(!dir.join(file).exists() && !imported.exists());
+    assert_eq!(resolver(), before);
+
     let ink = json!({ "acme": { "ink": { "$type": "color", "$value": "#111111" } } });
     let args = json!({ "document": ink, "name": "acme" });
     let r = call(&mut s, "screens_import_tokens", args.clone());
