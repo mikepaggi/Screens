@@ -29,9 +29,10 @@ The command lists what it skipped, with the reason. For CSS, expect to lose:
 - **Dark values.** When a name is set twice, only the first value is kept. Import
   a file with only the light values if there is one, and add the
   [dark ones as a mode](../spec/format-v0.md#collections-and-modes).
-- **A name that others start with.** Of `--color-text` and `--color-text-muted`,
-  only one is imported.
-- **Shadows, easing and `calc()`.**
+- **Shadows, easing and `calc()`,** and values that combine several variables.
+
+When there is both a `--color-text` and a `--color-text-muted`, the first becomes
+[`color.text.$root`](../spec/format-v0.md#a-group-with-a-value-of-its-own).
 
 JSON has to be DTCG, with `$value` and `$type`. If yours has `value` and `type`,
 it is in Style Dictionary's older format, which Style Dictionary can

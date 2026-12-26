@@ -284,7 +284,7 @@ name is the warning `token-scope`, since it would hide the token.
 Figma's `com.figma.scopes` (or `com.figma` → `scopes`; `ALL_SCOPES` means
 none), and in a Tailwind `@theme` the namespaces `--spacing-*` (`gap`,
 `padding`, `size`), `--radius-*`, `--container-*` (`size`), `--text-*`
-(`fontSize`), `--leading-*` (`lineHeight`) and `--breakpoint-*` (`[]`).
+(`fontSize`, and `lineHeight` for `--text-*--line-height`), `--leading-*` (`lineHeight`) and `--breakpoint-*` (`[]`).
 
 ## Collections and modes
 
