@@ -143,7 +143,8 @@ These make a project, so there is none to open yet. They go through
   its folder, the `codeRoot` it could have, and, with nothing to import but files
   that look like tokens, `tokenHelp`: the `text` to show and a `link`. Of the
   `tokens`, one with `darkFor` is the dark theme of the file it names, and becomes a
-  mode when both are imported. `choices` narrows it to some `apps`, by their `file`,
+  mode when both are imported. Its `kind` is `dtcg` for a `*.tokens.json` file, `json`
+  for another JSON file with tokens in it, `tailwind` or `css`. `choices` narrows it to some `apps`, by their `file`,
   or to `platforms`, the one to design first in front. `answers`, in its place,
   has everything a person decided (`Answers` in `core::setup`), and the `setup` is
   then ready to create. It scans again each time.

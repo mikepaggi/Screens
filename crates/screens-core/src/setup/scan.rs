@@ -3,7 +3,10 @@
 //! run, and this may be a repo someone just downloaded.
 
 use super::SetupError;
-use super::detect::{APPS, FoundApp, FoundTokens, read_tokens, wants_tokens, whole_apps};
+use super::detect::{
+    APPS, FoundApp, FoundTokens, guess_tokens, is_token_folder, may_have_tokens, read_tokens,
+    wants_tokens, whole_apps,
+};
 use super::lookalikes::{self, Kind, LooksLikeTokens};
 use super::themes::light_files;
 use crate::project::MANIFEST_FILE;
@@ -46,6 +49,8 @@ pub struct Limits {
     pub file_bytes: u64,
     /// Bytes read from all files together.
     pub total_bytes: u64,
+    /// Bytes read from JSON files that only might have tokens, by their names.
+    pub guess_bytes: u64,
 }
 
 impl Default for Limits {
@@ -55,6 +60,7 @@ impl Default for Limits {
             entries: 50_000,
             file_bytes: 4 << 20,
             total_bytes: 64 << 20,
+            guess_bytes: 16 << 20,
         }
     }
 }
@@ -137,6 +143,7 @@ pub fn scan_with(root: &Path, limits: &Limits) -> Result<Found, SetupError> {
     let mut scan = Scan {
         limits,
         bytes_left: limits.total_bytes,
+        in_tokens: in_token_folder(&root),
         found: Found {
             root: root.clone(),
             apps: Vec::new(),
@@ -165,6 +172,23 @@ pub fn scan_with(root: &Path, limits: &Limits) -> Result<Found, SetupError> {
             Err(reason) => scan.skip(rel, reason),
         }
     }
+    // Last, and with a limit of their own. Those that turn out to be something else
+    // are nobody's concern, so they aren't reported.
+    let mut left = limits.guess_bytes;
+    for rel in &files {
+        if !may_have_tokens(rel, scan.in_tokens) {
+            continue;
+        }
+        if left == 0 {
+            scan.found.truncated = true;
+            break;
+        }
+        let Ok(text) = read_text(&root.join(rel), limits.file_bytes) else {
+            continue;
+        };
+        left = left.saturating_sub(text.len() as u64);
+        scan.found.tokens.extend(guess_tokens(rel, &text));
+    }
     let tokens = &mut scan.found.tokens;
     let names: Vec<_> = tokens.iter().map(|t| (t.file.clone(), &t.paths)).collect();
     let light = light_files(&names);
@@ -172,6 +196,16 @@ pub fn scan_with(root: &Path, limits: &Limits) -> Result<Found, SetupError> {
         tokens[i].dark_for = light.map(|l| tokens[l].file.clone());
     }
     Ok(scan.found)
+}
+
+/// Whether a folder is one for tokens, or in one, by the names around it. That of
+/// a whole repository says nothing about each of its files.
+fn in_token_folder(root: &Path) -> bool {
+    root.ancestors()
+        .take(3)
+        .take_while(|dir| !dir.join(".git").exists())
+        .filter_map(Path::file_name)
+        .any(|name| is_token_folder(&name.to_string_lossy()))
 }
 
 /// The `.gitignore` files that apply in a folder, its own first.
@@ -231,6 +265,8 @@ impl Rules {
 struct Scan<'a> {
     limits: &'a Limits,
     bytes_left: u64,
+    /// The scanned folder is one for tokens, or in one.
+    in_tokens: bool,
     found: Found,
 }
 
@@ -290,7 +326,9 @@ impl Scan<'_> {
                 let wanted = if is_dir {
                     !name.starts_with('.') && !SKIPPED_FOLDERS.contains(&name.as_str())
                 } else {
-                    wants_tokens(&rel) || APPS.iter().any(|d| (d.wants)(&rel))
+                    wants_tokens(&rel)
+                        || may_have_tokens(&rel, self.in_tokens)
+                        || APPS.iter().any(|d| (d.wants)(&rel))
                 };
                 if !(wanted || looks.is_some()) || Rules::ignores(rules.as_ref(), &path, is_dir) {
                     continue;

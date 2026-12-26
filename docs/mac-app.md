@@ -17,7 +17,7 @@ follows Reduce Transparency, Increase Contrast and Reduce Motion.
 - Starting a project: without one to open, the window offers New Project and
   Open Project. File > New Project (Shift-Cmd-N) asks for the folder your app is
   in, looks there for web, Apple, Android, React Native and Flutter apps and for
-  design tokens, and shows what it found with the
+  design tokens, in CSS and in JSON files such as `tokens/colors.json`, and shows what it found with the
   file each came from. It suggests a name, platforms, tokens and first screens,
   all of which you can change. It says when a token file is the dark theme of another,
   which then becomes the dark mode. If the app's colors look like they are in files

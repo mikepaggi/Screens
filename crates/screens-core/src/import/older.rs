@@ -111,6 +111,60 @@ fn token(obj: &Map<String, Json>, path: &[&str]) -> Result<Json, String> {
     Ok(Json::Object(out))
 }
 
+/// Whether a JSON file whose name doesn't say so has design tokens: DTCG ones,
+/// or mostly entries that are tokens in the older format. Other files have a
+/// `value` too, with a `type` such as `string` or `number`.
+pub(crate) fn looks_like_tokens(doc: &Json) -> bool {
+    if super::has_key(doc, "$value") {
+        return true;
+    }
+    let mut seen = Seen::default();
+    if let Json::Object(root) = doc {
+        seen.look(root, &mut Vec::new());
+    }
+    seen.certain && seen.tokens > seen.others
+}
+
+#[derive(Default)]
+struct Seen {
+    tokens: usize,
+    others: usize,
+    /// One of the tokens is more than a number or a time, which settings and
+    /// data have as well.
+    certain: bool,
+}
+
+impl Seen {
+    fn look<'a>(&mut self, group: &'a Map<String, Json>, path: &mut Vec<&'a str>) {
+        for (key, child) in group {
+            let Json::Object(obj) = child else { continue };
+            if key.starts_with('$') {
+                continue;
+            }
+            path.push(key);
+            if is_token(obj) {
+                let value = &obj["value"];
+                let written = obj.get("type").and_then(Json::as_str);
+                let kind = match written {
+                    _ if is_alias(value) || calculates(value) => Some("alias"),
+                    Some(written) => typed(written, value, path).ok().map(|(kind, _)| kind),
+                    None => untyped(value).ok().map(|(kind, _)| kind),
+                };
+                match kind {
+                    Some(kind) => {
+                        self.tokens += 1;
+                        self.certain |= !["number", "duration"].contains(&kind);
+                    }
+                    None => self.others += 1,
+                }
+            } else {
+                self.look(obj, path);
+            }
+            path.pop();
+        }
+    }
+}
+
 /// `{color.red.value}`, as older versions wrote it, is `{color.red}`.
 fn alias(text: &str) -> Json {
     let to = token_ref(text.trim()).unwrap_or(text).trim();

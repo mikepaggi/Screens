@@ -58,12 +58,16 @@ screens -C my-app.screens tokens import colors.json semantic.json --name acme
 ```
 
 If the dark theme has JSON files of its own, give each with `--dark`, and they become
-a mode. New Project does this by itself for `*.tokens.json` files. Leave out other
-themes, such as high contrast:
+a mode. Leave out other themes, such as high contrast:
 
 ```sh
 screens -C my-app.screens tokens import light/*.json --dark dark/colors.json --dark dark/semantic.json --name acme
 ```
+
+New Project and [`init --from`](cli.md#init-dir---name-name---from-folder) do all this
+by themselves, for JSON files in a folder such as `tokens` or with a name such as
+`colors.json` or `theme-light.json`. When there are several brands, check that they
+picked yours.
 
 ## 2. Ask an agent to convert the source
 

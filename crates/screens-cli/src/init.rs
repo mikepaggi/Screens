@@ -40,7 +40,8 @@ pub struct Init {
     /// Import the app's tokens, use the starter tokens, or start without any.
     #[arg(long, requires = "from", value_parser = ["import", "starter", "none"])]
     tokens: Option<String>,
-    /// A token file to import, as `--suggest` names it. Repeat for several.
+    /// A token file to import, as `--suggest` names it, or another JSON or CSS file
+    /// in the folder, by its path from there. Repeat for several.
     #[arg(long = "token-file", value_name = "FILE", requires = "from")]
     token_files: Vec<String>,
     /// What to start with. All but `blank` need the starter tokens.

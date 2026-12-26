@@ -170,29 +170,13 @@ fn write(setup: &Setup, root: &Path) -> Result<Vec<String>, SetupError> {
             rules = open(root)?.manifest.rules;
         }
         TokenSource::Import { files } => {
-            let mut read: Vec<Read> = files
+            let read: Vec<Read> = files
                 .iter()
                 .map(|f| read_file(f))
                 .collect::<Result<_, _>>()?;
-            // One stylesheet can refer to the variables of another.
-            let every: BTreeSet<String> = read.iter().flat_map(|(_, c)| import::paths(c)).collect();
-            for (source, found) in &mut read {
-                if import::is_css(&source.name) {
-                    import::drop_missing(found, &every);
-                }
-            }
-            let mut themes = dark_themes(&read)?;
-            for (i, file) in read.into_iter().enumerate() {
-                let Some(theme) = themes.remove(&i) else {
-                    continue;
-                };
-                skipped.extend(import_file(
-                    file,
-                    theme,
-                    setup,
-                    &root.join("tokens"),
-                    &mut dark,
-                )?);
+            for import in to_import(read)? {
+                let dir = root.join("tokens");
+                skipped.extend(save_import(import, setup, &dir, &mut dark)?);
             }
         }
         TokenSource::None => {}
@@ -331,15 +315,19 @@ fn read_file(file: &Path) -> Result<Read, SetupError> {
     Ok((source, found))
 }
 
-/// The dark theme that files of their own give the tokens of another one.
-#[derive(Default)]
-struct DarkTheme {
-    files: Vec<import::Source>,
-    found: import::DarkValues,
+/// What goes in one token file of the project.
+struct Import {
+    /// The files it is from, and those of its dark theme.
+    sources: Vec<import::Source>,
+    dark_sources: Vec<import::Source>,
+    found: import::Converted,
 }
 
-/// By the place of each file that isn't a dark theme itself, the one it has.
-fn dark_themes(read: &[Read]) -> Result<BTreeMap<usize, DarkTheme>, SetupError> {
+/// What to save the tokens of some files as. A dark theme goes with its light one.
+/// JSON files are parts of one design system unless their names say that each is
+/// a token file of its own (`*.tokens.json`), so they are saved as one.
+fn to_import(read: Vec<Read>) -> Result<Vec<Import>, SetupError> {
+    let invalid = |e: import::ImportError| SetupError::invalid("tokens", e.to_string());
     let paths: Vec<BTreeSet<String>> = read.iter().map(|(_, c)| import::paths(c)).collect();
     let name = |s: &import::Source| {
         let path = s.path.as_deref().unwrap_or(Path::new(&s.name));
@@ -347,48 +335,96 @@ fn dark_themes(read: &[Read]) -> Result<BTreeMap<usize, DarkTheme>, SetupError> 
     };
     let names = read.iter().zip(&paths).map(|((s, _), p)| (name(s), p));
     let light = light_files(&names.collect::<Vec<_>>());
-    let is_light = |i: &usize| light[*i].is_none();
-    let mut themes: BTreeMap<usize, DarkTheme> = (0..read.len())
-        .filter(is_light)
-        .map(|i| (i, DarkTheme::default()))
-        .collect();
+    let mut dark: BTreeMap<usize, Vec<import::Source>> = BTreeMap::new();
     for (i, to) in light.iter().enumerate() {
-        if let Some(theme) = to.and_then(|to| themes.get_mut(&to)) {
-            theme.files.push(read[i].0.clone());
+        if let Some(to) = to {
+            dark.entry(*to).or_default().push(read[i].0.clone());
         }
     }
-    let base: Vec<&import::Converted> = (0..read.len())
-        .filter(is_light)
-        .map(|i| &read[i].1)
-        .collect();
-    for theme in themes.values_mut().filter(|t| !t.files.is_empty()) {
-        theme.found = import::dark_values(&base, &theme.files)
-            .map_err(|e| SetupError::invalid("tokens", e.to_string()))?;
+    let mut all: Vec<Import> = Vec::new();
+    for (i, (source, found)) in read.into_iter().enumerate() {
+        if light[i].is_none() {
+            all.push(Import {
+                sources: vec![source],
+                dark_sources: dark.remove(&i).unwrap_or_default(),
+                found,
+            });
+        }
     }
-    Ok(themes)
+    let is_json = |i: &Import| !import::is_css(&i.sources[0].name);
+    if all
+        .iter()
+        .any(|i| is_json(i) && !i.sources[0].name.ends_with(".tokens.json"))
+    {
+        let (mut parts, css): (Vec<_>, Vec<_>) = all.into_iter().partition(is_json);
+        all = css;
+        if parts.len() > 1 {
+            let mut take = |of: fn(&mut Import) -> &mut Vec<import::Source>| -> Vec<_> {
+                parts
+                    .iter_mut()
+                    .flat_map(|p| std::mem::take(of(p)))
+                    .collect()
+            };
+            let sources = take(|p| &mut p.sources);
+            parts = vec![Import {
+                found: import::convert_together(&sources).map_err(invalid)?,
+                dark_sources: take(|p| &mut p.dark_sources),
+                sources,
+            }];
+        }
+        all.extend(parts);
+    }
+
+    let base: Vec<&import::Converted> = all.iter().map(|i| &i.found).collect();
+    let themes: Vec<import::DarkValues> = all
+        .iter()
+        .map(|i| match i.dark_sources.is_empty() {
+            true => Ok(import::DarkValues::default()),
+            false => import::dark_values(&base, &i.dark_sources).map_err(invalid),
+        })
+        .collect::<Result<_, _>>()?;
+    // One file can refer to the tokens of another. A token that refers to one that
+    // is nowhere is left out: the project would have an error.
+    let every: BTreeSet<String> = all.iter().flat_map(|i| import::paths(&i.found)).collect();
+    for (import, theme) in all.iter_mut().zip(themes) {
+        if theme.doc.is_some() {
+            (import.found.dark, import.found.dark_from) = (theme.doc, theme.from);
+        }
+        import.found.skipped.extend(theme.skipped);
+    }
+    for import in &mut all {
+        import::drop_missing(&mut import.found, &every);
+    }
+    Ok(all)
 }
 
-/// Writes one file's tokens into the project, next to any with the same name.
-/// The name and dark values of one that has any go to `dark`, with where they
-/// are from.
-fn import_file(
-    (source, mut found): Read,
-    theme: DarkTheme,
+/// Writes tokens into the project, next to any with the same name. The name and
+/// dark values of those that have any go to `dark`, with where they are from.
+fn save_import(
+    import: Import,
     setup: &Setup,
     dir: &Path,
     dark: &mut Vec<(String, Json, Vec<String>)>,
 ) -> Result<Vec<String>, SetupError> {
+    let Import {
+        sources,
+        dark_sources,
+        mut found,
+    } = import;
     // From where the project will be, not from where it is made.
-    for doc in std::iter::once(&mut found.doc).chain(&mut found.dark) {
-        import::record(doc, std::slice::from_ref(&source), &setup.folder);
+    import::record(&mut found.doc, &sources, &setup.folder);
+    if let Some(doc) = &mut found.dark {
+        // CSS has both themes in the same file.
+        let from = match dark_sources.is_empty() {
+            true => &sources,
+            false => &dark_sources,
+        };
+        import::record(doc, from, &setup.folder);
     }
-    if let Some(mut doc) = theme.found.doc {
-        import::record(&mut doc, &theme.files, &setup.folder);
-        (found.dark, found.dark_from) = (Some(doc), theme.found.from);
-    }
-    found.skipped.extend(theme.found.skipped);
-    let name = &source.name;
-    let stem = import::stem(name);
+    let (stem, said) = match sources.as_slice() {
+        [one] => (import::stem(&one.name), format!("{}: ", one.name)),
+        _ => ("tokens", String::new()),
+    };
     let free = std::iter::once(stem.to_owned())
         .chain((2..).map(|n| format!("{stem}-{n}")))
         .find(|stem| !dir.join(format!("{stem}.tokens.json")).exists())
@@ -398,11 +434,8 @@ fn import_file(
     if let Some(doc) = found.dark {
         dark.push((free, doc, found.dark_from));
     }
-    Ok(found
-        .skipped
-        .into_iter()
-        .map(|reason| format!("{name}: {reason}"))
-        .collect())
+    let skipped = found.skipped.into_iter();
+    Ok(skipped.map(|reason| format!("{said}{reason}")).collect())
 }
 
 /// Makes the design system's breakpoints those of the setup. Tokens that

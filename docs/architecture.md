@@ -102,7 +102,8 @@ starter files (`setup::starter`).
 
 1. `scan(root)` reads a folder and returns `Found`: apps with their platforms,
    token files, and Screens projects already there, each with the file it came
-   from.
+   from. JSON files are chosen by name (`may_have_tokens`) and then by what is in
+   them, last and with a limit of their own, so that a large repo stays quick.
 2. `suggest(found, folder, choices)` returns a `Setup` to show, with a reason for
    each value and what is in the way in that folder. `Choices` narrows it to some
    apps or platforms, so a front end can make one project for a repo or one for

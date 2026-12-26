@@ -64,7 +64,7 @@ screens init --from apps/web --platform ios,web
 | `--app <file>` | An app the project is for, by the file it was found in. Repeat for several. Default: all of them |
 | `--platform <list>` | `ios`, `ipados`, `android`, `macos` or `web`, the one to design first in front. Default: those of the apps |
 | `--tokens <source>` | `import` the app's, use the `starter` ones, or `none`. Default: `import` when the app has some, or else `starter` |
-| `--token-file <file>` | A token file to import, as `--suggest` names it. Repeat for several. A dark theme's file becomes a mode when its light one is given too |
+| `--token-file <file>` | A token file to import, as `--suggest` names it, or any other JSON or CSS file in the folder, by its path from there. Repeat for several. A dark theme's file becomes a mode when its light one is given too |
 | `--start <content>` | `starter` screens, a `form`, a `list` or `blank`. All but `blank` need the starter tokens |
 | `--no-code-link` | Leave out `codeRoot`, which is otherwise set when an app was found |
 
@@ -82,8 +82,22 @@ A React Native or Flutter app and the native projects in its `ios`, `android`,
 `macos` and `web` folders count as one app, and so do an Android app and the
 library modules built with it.
 
-Of token files with the same tokens, one is imported. A `*.tokens.json` file for the
-dark theme comes along and becomes the dark mode, as with
+It finds tokens in `*.tokens.json` files, in CSS, and in other JSON files that look
+like they have some: those in a folder such as `tokens` or `design-tokens`, or with a
+word such as `tokens`, `colors`, `theme`, `typography`, `spacing`, `primitives` or
+`semantic` in their name. Such a file only counts if it has DTCG tokens or is mostly
+tokens in Style Dictionary's older format, so other files with those names are never
+suggested. Folders for tests are left out. Name any other file with `--token-file`.
+
+The files that belong together are imported together: the best one, those beside it
+with other tokens, and any with the tokens these refer to. Unless they are all
+`*.tokens.json` files, which stay apart, they are saved as one,
+`tokens/tokens.tokens.json`. A token that refers to one that isn't in any of them is
+left out, with the reason.
+
+Of files with the same tokens, such as those of several brands, one is imported. To
+use another, name its files. Of files for a platform, such as `platform-ios`, the one
+for the platform to design first is used. A JSON file for the dark theme comes along and becomes the dark mode, as with
 [`tokens import --dark`](#tokens-import-file---dark-file---name-name---check----overwrite).
 It is recognized by its name: `theme-dark` goes with `theme-light` or `theme`,
 `dark/colors` with `light/colors`, and a file called just `dark` with the one beside
