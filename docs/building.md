@@ -4,7 +4,7 @@ The Rust workspace builds on macOS, Linux and Windows. The Mac app needs macOS.
 
 ## Everyone: Rust
 
-- [rustup](https://rustup.rs). The repository pins Rust 1.93.1 with `rustfmt`
+- [rustup](https://rustup.rs). The repository pins Rust 1.101.0 with `rustfmt`
   and `clippy` in `rust-toolchain.toml`; rustup installs it on the first
   `cargo` command. The minimum is 1.89.
 - Network access on the first build: `skia-safe` downloads a prebuilt Skia
