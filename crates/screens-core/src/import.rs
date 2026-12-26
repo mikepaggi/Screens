@@ -220,24 +220,23 @@ pub fn css_to_dtcg(css: &str) -> (Json, Vec<String>) {
     let mut root = Map::new();
     let mut skipped = Vec::new();
     let without_comments = strip_css_comments(css);
-    for decl in without_comments.split(';') {
-        // Skip selectors and braces before the property: `:root { --a: 1`.
-        let Some(start) = decl.find("--") else {
-            continue;
-        };
-        let Some((name, value)) = decl[start + 2..].split_once(':') else {
+    for decl in declarations(&without_comments) {
+        let Some((name, value)) = decl.strip_prefix("--").and_then(|d| d.split_once(':')) else {
             continue;
         };
         let name = name.trim();
-        let value = value.trim().trim_end_matches('}').trim();
+        let value = value.trim();
         let path: Vec<&str> = name.split('-').filter(|s| !s.is_empty()).collect();
         if path.is_empty() {
             continue;
         }
-        let token = if let Some(alias) = value
-            .strip_prefix("var(--")
-            .and_then(|v| v.strip_suffix(')'))
-        {
+        // An escaped name such as `--space-0\.5`. Refusing it later would
+        // refuse the whole file.
+        if name.contains(['{', '}', '.', '\\']) {
+            skipped.push(format!("--{name}: {value} (unsupported name)"));
+            continue;
+        }
+        let token = if let Some(alias) = whole_reference(value) {
             json!({ "$value": format!("{{{}}}", alias.split('-').filter(|s| !s.is_empty()).collect::<Vec<_>>().join(".")) })
         } else if let Some(c) = SpaceColor::parse_css(value) {
             json!({ "$type": "color", "$value": dtcg_space_color(&c) })
@@ -262,6 +261,50 @@ pub fn css_to_dtcg(css: &str) -> (Json, Vec<String>) {
         }
     }
     (Json::Object(root), skipped)
+}
+
+/// The declarations in every block of a stylesheet, trimmed. A block's last one
+/// may leave out its `;`, as minified CSS does. Selectors and at-rules are left
+/// out. Strings and parentheses, as in `url(data:image/png;base64,…)`, don't end
+/// a declaration.
+fn declarations(css: &str) -> Vec<&str> {
+    let bytes = css.as_bytes();
+    let mut out = Vec::new();
+    let (mut start, mut i, mut parens) = (0, 0, 0usize);
+    let mut quote = None;
+    while i < bytes.len() {
+        let b = bytes[i];
+        match (b, quote) {
+            (b'\\', _) => i += 1,
+            // CSS ends a string that isn't closed at the end of its line.
+            (_, Some(q)) if b == q || b == b'\n' => quote = None,
+            (_, Some(_)) => {}
+            (b'"' | b'\'', None) => quote = Some(b),
+            (b'(', None) => parens += 1,
+            (b')', None) => parens = parens.saturating_sub(1),
+            (b'{' | b'}' | b';', None) if parens == 0 => {
+                // What comes before a `{` is a selector or an at-rule.
+                if b != b'{' {
+                    out.push(css[start..i].trim());
+                }
+                start = i + 1;
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    out.push(css[start..].trim());
+    out
+}
+
+/// The name in `var(--name)`, when that is the whole value and has no fallback.
+fn whole_reference(value: &str) -> Option<&str> {
+    let name = value
+        .strip_prefix("var(")?
+        .strip_suffix(')')?
+        .trim()
+        .strip_prefix("--")?;
+    (!name.contains(|c: char| c.is_whitespace() || r"(),.{}\".contains(c))).then_some(name)
 }
 
 /// A DTCG color value in the space it was written in, with the sRGB `hex`
@@ -340,6 +383,79 @@ mod tests {
         assert_eq!(set.color("color.text").unwrap().to_hex(), "#0055ff");
         assert_eq!(set.dimension("space.md").unwrap(), 16.0);
         assert_eq!(skipped.len(), 1, "{skipped:?}");
+    }
+
+    #[test]
+    fn only_a_whole_reference_is_an_alias() {
+        let (doc, skipped) = css_to_dtcg(
+            ":root { --a: 1px; --link: var( --a ); --border: var(--a) solid var(--a); --fallback: var(--a, 2px); }",
+        );
+        assert_eq!(doc["link"]["$value"], "{a}");
+        assert!(doc.get("border").is_none() && doc.get("fallback").is_none());
+        assert_eq!(
+            skipped,
+            [
+                "--border: var(--a) solid var(--a) (unsupported value)",
+                "--fallback: var(--a, 2px) (unsupported value)",
+            ]
+        );
+    }
+
+    #[test]
+    fn minified_css_keeps_the_ends_of_blocks() {
+        let (doc, skipped) =
+            css_to_dtcg(".x{--a:1px}:root{--b:#111;--c:2px}@media print{:root{--d:3px}}.y{--e:4px");
+        assert!(skipped.is_empty(), "{skipped:?}");
+        for (name, px) in [("a", 1.0), ("c", 2.0), ("d", 3.0), ("e", 4.0)] {
+            assert_eq!(doc[name]["$value"]["value"], px, "{name}");
+        }
+        assert_eq!(doc["b"]["$value"]["hex"], "#111111");
+    }
+
+    #[test]
+    fn only_definitions_are_read_from_css() {
+        let (doc, skipped) = css_to_dtcg(
+            "@property --p { syntax: '<length>'; inherits: false; }\n.block--big:hover { color: var(--used,#1d70b8); margin: 0 }\n.a\\{b { --real: 1px }",
+        );
+        assert!(skipped.is_empty(), "{skipped:?}");
+        assert_eq!(
+            doc.as_object().unwrap().keys().collect::<Vec<_>>(),
+            ["real"]
+        );
+    }
+
+    #[test]
+    fn a_name_tokens_cannot_have_skips_only_itself() {
+        let (doc, skipped) =
+            css_to_dtcg(":root { --space-0\\.5: 2px; --space-1: 4px; --gap: var(--space-0\\.5); }");
+        assert_eq!(
+            skipped,
+            [
+                "--space-0\\.5: 2px (unsupported name)",
+                "--gap: var(--space-0\\.5) (unsupported value)"
+            ]
+        );
+        let mut set = TokenSet::default();
+        set.add_document(&doc, Path::new("x.css")).unwrap();
+        assert_eq!(set.dimension("space.1").unwrap(), 4.0);
+    }
+
+    #[test]
+    fn css_strings_and_urls_do_not_end_a_value() {
+        let (doc, skipped) = css_to_dtcg(
+            ":root{--icon:url(data:image/png;base64,AA==);--quote:\"};{\";--after:1px}",
+        );
+        assert_eq!(
+            doc.as_object().unwrap().keys().collect::<Vec<_>>(),
+            ["after"]
+        );
+        assert_eq!(
+            skipped,
+            [
+                "--icon: url(data:image/png;base64,AA==) (unsupported value)",
+                "--quote: \"};{\" (unsupported value)",
+            ]
+        );
     }
 
     #[test]

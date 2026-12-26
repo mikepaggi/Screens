@@ -676,7 +676,9 @@ Imports a design system's tokens into `tokens/<name>.tokens.json`:
   or Style Dictionary, are copied in canonical form.
 - `.css` files with custom properties are
   converted to DTCG: `--color-brand-primary: #0055ff;` becomes the token
-  `color.brand.primary`. Properties that can't be converted are listed as
+  `color.brand.primary`. Minified files work too. `var(--name)` becomes an alias
+  when it is the whole value. Properties that can't be converted, such as a value
+  that combines several variables or a `var()` with a fallback, are listed as
   skipped.
 - Scopes the source already states become [Screens scopes](../spec/format-v0.md#scopes):
   Figma variable scopes, and Tailwind `@theme` namespaces such as
