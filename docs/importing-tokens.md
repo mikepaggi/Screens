@@ -1,0 +1,95 @@
+# Bringing in a design system's tokens
+
+Screens reads tokens from [DTCG](https://www.designtokens.org) JSON, and
+converts CSS variables to it. If your design system has neither, use the first of
+these that fits:
+
+1. [Find a file you can import](#1-find-a-file-you-can-import)
+2. [Ask an agent to convert the source](#2-ask-an-agent-to-convert-the-source)
+3. [Start without tokens](#3-start-without-tokens)
+
+Then [check the result](#check-the-result).
+
+## 1. Find a file you can import
+
+Look here before converting anything:
+
+| Look for | Where |
+| --- | --- |
+| CSS with `--names` | The package's `dist` or `css` folder, even when you use it from JavaScript or Sass |
+| `*.tokens.json` | The package, or its repository |
+| The source of generated code | A comment at the top of the Swift, Kotlin or XML file often names the tool or repository it came from |
+
+```sh
+screens -C my-app.screens tokens import path/to/tokens.css
+```
+
+The command lists what it skipped, with the reason. For CSS, expect to lose:
+
+- **Dark values.** When a name is set twice, only the first value is kept. Import
+  a file with only the light values if there is one, and add the
+  [dark ones as a mode](../spec/format-v0.md#collections-and-modes).
+- **A name that others start with.** Of `--color-text` and `--color-text-muted`,
+  only one is imported.
+- **Shadows, easing and `calc()`.**
+
+JSON has to be DTCG, with `$value` and `$type`. If yours has `value` and `type`,
+it is in Style Dictionary's older format, which Style Dictionary can
+[convert](https://styledictionary.com/info/dtcg/).
+
+## 2. Ask an agent to convert the source
+
+This works for Swift, Kotlin, Sass, JavaScript themes, Xcode color sets and
+Android XML. Give this to an agent that can read the source and run `screens`:
+
+```text
+Convert our design system's tokens to DTCG JSON for the Screens project at
+<project>.screens. The source is <folder or files>.
+
+- Read the "Tokens" and "Collections and modes" sections of
+  https://github.com/mikepaggi/Screens/blob/main/spec/format-v0.md first.
+- Write tokens/<name>.tokens.json. Keep the source's names and its aliases.
+- Copy values exactly. Write pt, dp and sp as px, with the same number.
+- Put dark values in a mode, not in separate tokens.
+- Only read the source. Don't run it.
+- If you have to work out a value, start its $description with "Inferred from"
+  and say what from. Never guess one: leave the token out.
+- Add the file to the project's resolver file, if it has one.
+- Run `screens -C <project>.screens fmt`, then `validate`, and fix the errors.
+- Finish with a list of what you left out and what you inferred, with reasons.
+```
+
+If several projects use the design system, have the agent write to a folder of its
+own and [attach it](cli.md#library-attach-folder---check----force) to each.
+
+## 3. Start without tokens
+
+If there is no design system yet, only colors and sizes in code, start with none.
+Add them as you design:
+
+```sh
+screens -C my-app.screens promote-token home card fill color.brand.primary
+```
+
+[`promote-token`](cli.md#promote-token-screen-node-field-token---breakpoint-name)
+turns a value on a layer into a token.
+
+## Check the result
+
+A valid file can still have wrong values, so compare it with the source:
+
+- `screens validate` finds broken references.
+- `screens tokens list` shows every value. Check a few of each kind, and those
+  with an alias. Add `-m color-mode=dark` for a mode.
+- Tokens whose description starts with "Inferred from" need a person to look at
+  them. Contrast checks can only be as right as the colors.
+
+## When the design system changes
+
+Import or convert it again, and review the difference in git.
+
+**This replaces the whole file,** with any changes made in it by hand. Keep your
+own tokens in another file in `tokens/`.
+
+Why it works this way, and what we plan to add:
+[Decision: design systems without token JSON](decisions/token-sources.md).
