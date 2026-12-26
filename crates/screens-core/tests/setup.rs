@@ -1325,3 +1325,57 @@ fn web_first_says_that_it_starts_at_phone_width() {
     let reason = s.reasons.iter().find(|r| r.field == "screen").unwrap();
     assert!(reason.message.contains("phone width"), "{}", reason.message);
 }
+
+#[test]
+fn files_that_look_like_tokens_are_named_when_none_can_be_imported() {
+    let set = "Shop/Assets.xcassets/Brand";
+    let files = [
+        ("package.json".to_owned(), NEXT),
+        (format!("{set}/Ink.colorset/Contents.json"), "not read"),
+        (format!("{set}/Page.colorset/Contents.json"), "{}"),
+        ("app/src/main/res/values/colors.xml".into(), "<resources/>"),
+        ("web/theme.ts".into(), "throw new Error()"),
+        ("web/colors.js".into(), ""),
+        ("node_modules/lib/theme.js".into(), ""),
+        ("ignored/theme.scss".into(), ""),
+        (".gitignore".into(), "ignored/"),
+        (".git/HEAD".into(), ""),
+    ];
+    let files: Vec<_> = files.iter().map(|(f, text)| (f.as_str(), *text)).collect();
+    let (_dir, root) = repo(&files);
+    let found = scan(&root).unwrap();
+    let seen: Vec<_> = found
+        .looks_like_tokens
+        .iter()
+        .map(|l| (l.count, l.files.join(" ")))
+        .collect();
+    assert_eq!(
+        seen,
+        [
+            (2, "Shop/Assets.xcassets".to_owned()),
+            (1, "app/src/main/res/values/colors.xml".into()),
+            (2, "web/colors.js web/theme.ts".into()),
+        ]
+    );
+    assert!(found.skipped.is_empty());
+    let mut s = suggested(&found);
+    let help = s.token_help.take().unwrap();
+    assert_eq!(
+        help.text,
+        "Shop/Assets.xcassets has 2 color sets. \
+         app/src/main/res/values/colors.xml looks like Android resources. \
+         web/colors.js and 1 other file look like a JavaScript or TypeScript theme. \
+         Screens can’t read tokens from these. Ask an agent to convert them, or start without tokens."
+    );
+    assert!(help.link.ends_with("docs/importing-tokens.md"));
+    // It changes nothing else, and the project can be made.
+    assert_eq!(s.setup.tokens, TokenSource::Starter);
+    s.setup.folder = root.join("p.screens");
+    created(&s.setup);
+
+    // With tokens to import, there is nothing to explain.
+    put(&root, &[("web/app.css", ":root { --brand: #00f }")]);
+    let found = scan(&root).unwrap();
+    assert_eq!(found.looks_like_tokens.len(), 3);
+    assert!(suggested(&found).token_help.is_none());
+}

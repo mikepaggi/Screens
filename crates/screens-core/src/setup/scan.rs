@@ -4,6 +4,7 @@
 
 use super::SetupError;
 use super::detect::{APPS, FoundApp, FoundTokens, read_tokens, wants_tokens, whole_apps};
+use super::lookalikes::{self, Kind, LooksLikeTokens};
 use crate::project::MANIFEST_FILE;
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
 use serde::Serialize;
@@ -65,6 +66,9 @@ pub struct Found {
     /// Those nearest the root first.
     pub apps: Vec<FoundApp>,
     pub tokens: Vec<FoundTokens>,
+    /// Files whose names say they have an app's colors or sizes, in a form that
+    /// can't be imported. They aren't read.
+    pub looks_like_tokens: Vec<LooksLikeTokens>,
     /// Folders that already are Screens projects (`""` is the root). Nothing
     /// inside them is reported.
     pub projects: Vec<String>,
@@ -136,6 +140,7 @@ pub fn scan_with(root: &Path, limits: &Limits) -> Result<Found, SetupError> {
             root: root.clone(),
             apps: Vec::new(),
             tokens: Vec::new(),
+            looks_like_tokens: Vec::new(),
             projects: Vec::new(),
             skipped: Vec::new(),
             truncated: false,
@@ -273,12 +278,25 @@ impl Scan<'_> {
                 } else {
                     format!("{prefix}/{name}")
                 };
+                let color_set = lookalikes::color_set(&rel).filter(|_| is_dir);
+                let looks = lookalikes::looks_like(&rel).filter(|_| !is_dir);
                 let wanted = if is_dir {
                     !name.starts_with('.') && !SKIPPED_FOLDERS.contains(&name.as_str())
                 } else {
                     wants_tokens(&rel) || APPS.iter().any(|d| (d.wants)(&rel))
                 };
-                if !wanted || Rules::ignores(rules.as_ref(), &path, is_dir) {
+                if !(wanted || looks.is_some()) || Rules::ignores(rules.as_ref(), &path, is_dir) {
+                    continue;
+                }
+                let found = &mut self.found.looks_like_tokens;
+                if let Some(catalog) = color_set {
+                    lookalikes::add(found, Kind::XcodeColorSets, catalog);
+                    continue;
+                }
+                if let Some(kind) = looks {
+                    lookalikes::add(found, kind, &rel);
+                }
+                if !wanted {
                     continue;
                 }
                 if !is_dir {

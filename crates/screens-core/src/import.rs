@@ -570,7 +570,8 @@ fn merge(
 }
 
 /// What to do about a design system that has no file Screens can import.
-const GUIDE: &str = "https://github.com/mikepaggi/Screens/blob/main/docs/importing-tokens.md";
+pub(crate) const GUIDE: &str =
+    "https://github.com/mikepaggi/Screens/blob/main/docs/importing-tokens.md";
 
 /// Whether an object in a document, outside of lists, has a key.
 fn has_key(doc: &Json, key: &str) -> bool {

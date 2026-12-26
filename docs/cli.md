@@ -82,6 +82,12 @@ A React Native or Flutter app and the native projects in its `ios`, `android`,
 `macos` and `web` folders count as one app, and so do an Android app and the
 library modules built with it.
 
+When there are no tokens to import, it says which files look like they have some:
+Xcode color sets, Android `values` XML, Sass variables, and theme files in
+JavaScript, TypeScript, Swift or Kotlin. It goes by their names and doesn't read
+them, so it can be wrong. [Bringing in a design system's
+tokens](importing-tokens.md) says what to do.
+
 A platform only sets sizes, not native components. `android` is for phones and
 tablets: the first screen is 412 × 915, wider layouts start at 600 and 840, where
 Android's [medium and expanded window size

@@ -43,6 +43,13 @@ struct SetupReply: Decodable, Sendable {
         let recognized: Bool
         let inTheWay: [String]
         let codeRoot: String?
+        let tokenHelp: TokenHelp?
+    }
+
+    /// What to say when the app's tokens look like they are in files that can't be imported.
+    struct TokenHelp: Decodable, Sendable {
+        let text: String
+        let link: String
     }
 }
 
@@ -345,7 +352,8 @@ final class NewProject: ObservableObject, Identifiable {
         }
         let count = reply.found.tokens.reduce(0) { $0 + $1.count }
         if count > 0 { parts.append(count == 1 ? "1 design token" : "\(count) design tokens") }
-        return parts.isEmpty ? "No app or tokens found" : "Found " + parts.joined(separator: "; ")
+        let found = parts.isEmpty ? "No app or tokens found" : "Found " + parts.joined(separator: "; ")
+        return reply.suggestion.tokenHelp == nil ? found : found + ". Some files look like design tokens, but can’t be imported"
     }
 
     // MARK: Creating
@@ -693,6 +701,13 @@ struct NewProjectSheet: View {
             }
         }
         if let text = setup.tokensProblem { problem(text) }
+        if let help = setup.reply?.suggestion.tokenHelp {
+            note(help.text)
+            if let url = URL(string: help.link) {
+                Link("Bring In a Design System’s Tokens", destination: url)
+                    .help("Opens the documentation in your browser")
+            }
+        }
     }
 
     @ViewBuilder private var content: some View {
