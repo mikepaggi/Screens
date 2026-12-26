@@ -41,6 +41,9 @@ pub struct FoundTokens {
     /// The selectors and the like whose values become the dark mode.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub dark_from: Vec<String>,
+    /// The file whose dark theme this is. Importing both makes a mode of it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dark_for: Option<String>,
     /// The breakpoints among them, narrowest first.
     pub breakpoints: Vec<BreakpointWidth>,
     #[serde(skip)]
@@ -516,6 +519,7 @@ pub(super) fn read_tokens(path: &str, text: &str) -> Result<Option<FoundTokens>,
         count: set.tokens.len(),
         skipped: found.skipped,
         dark_from: found.dark_from,
+        dark_for: None,
         breakpoints,
         paths: set.tokens.into_keys().collect(),
     }))

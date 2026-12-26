@@ -103,7 +103,7 @@ pub fn tools() -> Vec<Json> {
         "apps": { "type": "array", "items": { "type": "string" }, "description": "The apps it is for, by their `file` in `found`. Default: all of them." },
         "platforms": { "type": "array", "items": { "type": "string", "enum": ["ios", "ipados", "android", "macos", "web"] }, "description": "Platforms to design for, the one to design first in front. It sets the size of the first screen: `web` starts at phone width like `ios`, with wider layouts as breakpoints. Default: those of the apps." },
         "tokens": { "type": "string", "enum": ["import", "starter", "none"], "description": "Import the app's tokens, use the starter design system, or start without tokens. Default: import when the app has some, or else starter." },
-        "tokenFiles": { "type": "array", "items": { "type": "string" }, "description": "The token files to import, by their `file` in `found`. Default: the suggested ones." },
+        "tokenFiles": { "type": "array", "items": { "type": "string" }, "description": "The token files to import, by their `file` in `found`. One with `darkFor` becomes the dark mode when the file it names is in the list too. Default: the suggested ones." },
         "start": { "type": "string", "enum": ["starter", "form", "list", "blank"], "description": "The first screens: the starter ones, one from a template, or an empty one. All but `blank` need `tokens` `starter`." },
         "linkCode": { "type": "boolean", "description": "Save where the app's code is (`codeRoot`), to check the source files that components name. Default: true when an app was found." }
     });
@@ -115,7 +115,7 @@ pub fn tools() -> Vec<Json> {
     vec![
         tool(
             "screens_suggest_setup",
-            "Look for the user's app and suggest a new Screens project for it. Use it when there is no project yet, or the user wants another. Writes nothing. `found` has the apps, token files and existing `projects` in the folder, each with the file it came from, and `suggestion` the `setup` that screens_create_project would make, the `reasons` for its values, and what is `inTheWay` in its folder. With `tokenHelp`, the app's colors look like they are in files that can't be imported: tell the user, and offer to convert them as the page at its `link` says. Pass the user's answers to see what changes.",
+            "Look for the user's app and suggest a new Screens project for it. Use it when there is no project yet, or the user wants another. Writes nothing. `found` has the apps, token files and existing `projects` in the folder, each with the file it came from (a token file with `darkFor` is the dark theme of that one, and importing both makes a mode), and `suggestion` the `setup` that screens_create_project would make, the `reasons` for its values, and what is `inTheWay` in its folder. With `tokenHelp`, the app's colors look like they are in files that can't be imported: tell the user, and offer to convert them as the page at its `link` says. Pass the user's answers to see what changes.",
             answers.clone(),
             &[],
             true,

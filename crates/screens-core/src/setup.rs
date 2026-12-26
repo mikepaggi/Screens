@@ -20,6 +20,7 @@ mod platform;
 mod scan;
 pub mod starter;
 mod suggest;
+mod themes;
 
 pub use create::{Created, create, create_with, in_the_way};
 pub use detect::{FoundApp, FoundTokens, TokenKind};

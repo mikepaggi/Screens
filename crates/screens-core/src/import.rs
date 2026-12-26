@@ -24,6 +24,7 @@ pub use changes::{Changes, TokenChange};
 use css::css_files_to_dtcg;
 pub(crate) use css::strip_css_comments;
 pub use css::{Converted, css_to_dtcg};
+pub(crate) use dark_files::{DarkValues, dark_values};
 pub(crate) use missing::{drop_missing, paths};
 pub(crate) use source::record;
 

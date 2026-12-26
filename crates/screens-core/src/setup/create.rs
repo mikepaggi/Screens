@@ -3,6 +3,7 @@
 //! all.
 
 use super::scan::read_text;
+use super::themes::light_files;
 use super::{Content, Limits, Setup, SetupError, TokenSource, starter};
 use crate::breakpoints::{self, Breakpoint, DEFAULT_GROUP, system_breakpoints};
 use crate::diagnostic::Diagnostic;
@@ -17,7 +18,7 @@ use crate::validate::validate_project_with;
 use crate::{Screen, import};
 use serde::Serialize;
 use serde_json::{Map, Value as Json, json};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -180,8 +181,18 @@ fn write(setup: &Setup, root: &Path) -> Result<Vec<String>, SetupError> {
                     import::drop_missing(found, &every);
                 }
             }
-            for file in read {
-                skipped.extend(import_file(file, setup, &root.join("tokens"), &mut dark)?);
+            let mut themes = dark_themes(&read)?;
+            for (i, file) in read.into_iter().enumerate() {
+                let Some(theme) = themes.remove(&i) else {
+                    continue;
+                };
+                skipped.extend(import_file(
+                    file,
+                    theme,
+                    setup,
+                    &root.join("tokens"),
+                    &mut dark,
+                )?);
             }
         }
         TokenSource::None => {}
@@ -320,11 +331,49 @@ fn read_file(file: &Path) -> Result<Read, SetupError> {
     Ok((source, found))
 }
 
+/// The dark theme that files of their own give the tokens of another one.
+#[derive(Default)]
+struct DarkTheme {
+    files: Vec<import::Source>,
+    found: import::DarkValues,
+}
+
+/// By the place of each file that isn't a dark theme itself, the one it has.
+fn dark_themes(read: &[Read]) -> Result<BTreeMap<usize, DarkTheme>, SetupError> {
+    let paths: Vec<BTreeSet<String>> = read.iter().map(|(_, c)| import::paths(c)).collect();
+    let name = |s: &import::Source| {
+        let path = s.path.as_deref().unwrap_or(Path::new(&s.name));
+        path.to_string_lossy().replace('\\', "/")
+    };
+    let names = read.iter().zip(&paths).map(|((s, _), p)| (name(s), p));
+    let light = light_files(&names.collect::<Vec<_>>());
+    let is_light = |i: &usize| light[*i].is_none();
+    let mut themes: BTreeMap<usize, DarkTheme> = (0..read.len())
+        .filter(is_light)
+        .map(|i| (i, DarkTheme::default()))
+        .collect();
+    for (i, to) in light.iter().enumerate() {
+        if let Some(theme) = to.and_then(|to| themes.get_mut(&to)) {
+            theme.files.push(read[i].0.clone());
+        }
+    }
+    let base: Vec<&import::Converted> = (0..read.len())
+        .filter(is_light)
+        .map(|i| &read[i].1)
+        .collect();
+    for theme in themes.values_mut().filter(|t| !t.files.is_empty()) {
+        theme.found = import::dark_values(&base, &theme.files)
+            .map_err(|e| SetupError::invalid("tokens", e.to_string()))?;
+    }
+    Ok(themes)
+}
+
 /// Writes one file's tokens into the project, next to any with the same name.
 /// The name and dark values of one that has any go to `dark`, with where they
 /// are from.
 fn import_file(
     (source, mut found): Read,
+    theme: DarkTheme,
     setup: &Setup,
     dir: &Path,
     dark: &mut Vec<(String, Json, Vec<String>)>,
@@ -333,6 +382,11 @@ fn import_file(
     for doc in std::iter::once(&mut found.doc).chain(&mut found.dark) {
         import::record(doc, std::slice::from_ref(&source), &setup.folder);
     }
+    if let Some(mut doc) = theme.found.doc {
+        import::record(&mut doc, &theme.files, &setup.folder);
+        (found.dark, found.dark_from) = (Some(doc), theme.found.from);
+    }
+    found.skipped.extend(theme.found.skipped);
     let name = &source.name;
     let stem = import::stem(name);
     let free = std::iter::once(stem.to_owned())

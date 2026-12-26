@@ -128,7 +128,11 @@ fn guided(options: &Init, from: &Path, json: bool) -> Result<ExitCode> {
                 println!("Found app: {} ({}{library})", app.file, app.made_with);
             }
             for t in &found.tokens {
-                println!("Found tokens: {} ({})", t.file, t.count);
+                let theme = match &t.dark_for {
+                    Some(light) => format!(", the dark theme of {light}"),
+                    None => String::new(),
+                };
+                println!("Found tokens: {} ({}{theme})", t.file, t.count);
             }
             explain_tokens(&suggestion);
             for p in &found.projects {

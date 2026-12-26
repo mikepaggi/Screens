@@ -35,6 +35,17 @@ make_app() {
     commit "$work/$1" "Start"
 }
 
+# An app with a token file for each theme, for New Project.
+make_themed_app() {
+    mkdir -p "$work/$1/tokens"
+    # Its own repository, as the new project goes to the top of the one around it.
+    git init --quiet --initial-branch=main "$work/$1"
+    echo '{ "name": "till", "dependencies": { "next": "15" } }' >"$work/$1/package.json"
+    for theme in light:#ffffff dark:#000000; do
+        echo "{ \"page\": { \"\$type\": \"color\", \"\$value\": \"${theme#*:}\" } }" >"$work/$1/tokens/${theme%%:*}.tokens.json"
+    done
+}
+
 # An iPhone app whose colors are only in an asset catalog.
 make_native_app() {
     make_app "$1"
