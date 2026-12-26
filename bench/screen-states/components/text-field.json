@@ -1,0 +1,180 @@
+{
+  "format": "screens/0",
+  "id": "text-field",
+  "name": "Text field",
+  "description": "One line of text, with a label above it and help below.",
+  "props": {
+    "label": {
+      "type": "string",
+      "default": "Label"
+    },
+    "value": {
+      "type": "string",
+      "default": "Text",
+      "description": "What has been typed"
+    },
+    "help": {
+      "type": "string",
+      "default": "Help",
+      "description": "Always shown, except when what was typed is not accepted"
+    },
+    "error": {
+      "type": "string",
+      "default": "What to change",
+      "description": "What is wrong and how to fix it. Shown when invalid"
+    }
+  },
+  "states": {
+    "hover": {
+      "overrides": {
+        "box": {
+          "stroke": "{color.text.primary}"
+        }
+      }
+    },
+    "focus": {
+      "overrides": {
+        "box": {
+          "stroke": "{color.border.focus}",
+          "strokeWidth": "{border.width.focus}"
+        }
+      }
+    },
+    "invalid": {
+      "when": "What was typed is not accepted. Checked when leaving the field, not while typing.",
+      "announce": "{props.error}",
+      "overrides": {
+        "box": {
+          "stroke": "{color.border.invalid}",
+          "strokeWidth": "{border.width.focus}"
+        },
+        "help": {
+          "visible": false
+        },
+        "error": {
+          "visible": true
+        }
+      }
+    },
+    "disabled": {
+      "overrides": {
+        "box": {
+          "fill": "{color.surface.subtle}",
+          "stroke": "{color.border.default}"
+        },
+        "value": {
+          "style": {
+            "color": "{color.text.disabled}"
+          }
+        }
+      }
+    }
+  },
+  "code": {
+    "react": {
+      "name": "TextField",
+      "import": "@acme/ui",
+      "states": {
+        "invalid": "isInvalid",
+        "disabled": "disabled"
+      }
+    }
+  },
+  "root": {
+    "id": "text-field",
+    "type": "frame",
+    "width": "fill",
+    "layout": {
+      "direction": "column",
+      "gap": "{space.xs}"
+    },
+    "children": [
+      {
+        "id": "label",
+        "type": "text",
+        "width": "fill",
+        "text": "{props.label}",
+        "style": {
+          "typography": "{typography.label}",
+          "color": "{color.text.primary}"
+        },
+        "a11y": {
+          "hidden": true
+        }
+      },
+      {
+        "id": "box",
+        "type": "frame",
+        "width": "fill",
+        "height": 48.0,
+        "fill": "{color.surface.default}",
+        "stroke": "{color.border.control}",
+        "strokeWidth": "{border.width.default}",
+        "radius": "{radius.card}",
+        "layout": {
+          "direction": "row",
+          "align": "center",
+          "padding": {
+            "left": "{space.md}",
+            "right": "{space.md}"
+          }
+        },
+        "a11y": {
+          "role": "textfield",
+          "label": "{props.label}"
+        },
+        "children": [
+          {
+            "id": "value",
+            "type": "text",
+            "width": "fill",
+            "text": "{props.value}",
+            "style": {
+              "typography": "{typography.body}",
+              "color": "{color.text.primary}"
+            }
+          }
+        ]
+      },
+      {
+        "id": "help",
+        "type": "text",
+        "width": "fill",
+        "text": "{props.help}",
+        "style": {
+          "typography": "{typography.caption}",
+          "color": "{color.text.secondary}"
+        }
+      },
+      {
+        "id": "error",
+        "type": "frame",
+        "width": "fill",
+        "visible": false,
+        "layout": {
+          "direction": "row",
+          "gap": "{space.xs}"
+        },
+        "children": [
+          {
+            "id": "error-icon",
+            "type": "path",
+            "d": "M7 0 A7 7 0 1 0 7 14 A7 7 0 1 0 7 0 Z M6 3 L8 3 L8 8 L6 8 Z M6 9.5 L8 9.5 L8 11.5 L6 11.5 Z",
+            "fillRule": "evenodd",
+            "fill": "{color.border.invalid}"
+          },
+          {
+            "id": "error-text",
+            "type": "text",
+            "width": "fill",
+            "text": "{props.error}",
+            "style": {
+              "typography": "{typography.caption}",
+              "color": "{color.text.primary}"
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

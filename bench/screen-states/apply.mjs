@@ -14,7 +14,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 
 /** Merges overrides as breakpoints do: objects merge, `null` removes a field. */
-function merge(target, fields) {
+export function merge(target, fields) {
   for (const [key, value] of Object.entries(fields)) {
     if (value === null) delete target[key];
     else if (isObject(value) && isObject(target[key])) merge(target[key], value);
@@ -23,14 +23,14 @@ function merge(target, fields) {
 }
 
 /** Takes out of `target` every field that `fields` sets. */
-function drop(target, fields) {
+export function drop(target, fields) {
   for (const [key, value] of Object.entries(fields)) {
     if (isObject(value) && isObject(target[key])) drop(target[key], value);
     else delete target[key];
   }
 }
 
-function find(nodes, id) {
+export function find(nodes, id) {
   for (const node of nodes ?? []) {
     const found = node.id === id ? node : find(node.children, id);
     if (found) return found;

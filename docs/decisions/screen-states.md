@@ -120,29 +120,58 @@ belongs in the team's spec, linked from a note. Motion is left to
 ## Component states
 
 The suggested names are `hover`, `pressed`, `focus`, `disabled`, `selected` and
-`invalid`. **This part is reasoned from the format, not tried in an example.**
+`invalid`. We tried all but `selected`, on a
+[button](../../bench/screen-states/components/button.json) and a
+[text field](../../bench/screen-states/components/text-field.json), alone and in
+pairs:
+
+![A primary button, a secondary button and a text field in each state and each pair of states. Focus is a thick dark outline, invalid a red outline with an icon and a message, and disabled is gray](../images/states-components.png)
 
 ```json
 "states": {
-  "focus": { "overrides": { "button": { "stroke": "{color.focus}", "strokeWidth": "{border.width.focus}" } } },
-  "disabled": {
-    "overrides": { "button": { "fill": "{color.surface.subtle}" } },
-    "variants": { "variant": { "secondary": { "button": { "stroke": null } } } }
-  }
+  "hover": {
+    "overrides": { "button": { "fill": "{color.accent.pressed}" } },
+    "variants": { "variant": { "secondary": { "button": { "fill": "{color.surface.subtle}" } } } }
+  },
+  "focus": { "overrides": { "button": { "stroke": "{color.border.focus}", "strokeWidth": "{border.width.focus}" } } }
 }
 ```
 
-- **Why not an enum prop with variants?** A variant is one choice the code passes in.
-  Hover, focus and pressed are not passed in; the platform sets them, and several can
-  be true at once. As a prop, every one would show up in the code binding.
+- **Why not an enum prop with variants?** A control has one value for each prop, but
+  can be in several states at once, such as invalid and focused. And hover, focus and
+  pressed are set by the platform, so they are not props in code.
 - **What it takes from variants:** the same overrides, applied after them. `variants`
-  inside a state covers a variant that needs its own look.
-- **Several at once** apply in a fixed order, later ones winning: `selected`,
-  `invalid`, `hover`, `focus`, `pressed`, `disabled`.
-- **An instance shows one** with `"state": "disabled"`. A screen state can override
-  that, so a button can be disabled while the screen is loading.
+  inside a state covers a variant that needs its own look. The button needs that for
+  hover and pressed: a secondary button with the primary's fill can't be read.
+- **Several at once** apply in a fixed order, later ones winning: `hover`, `pressed`,
+  `selected`, `invalid`, `disabled`, `focus`. Focus is last so that nothing hides it.
+- **A disabled control** ignores `hover`, `pressed` and `invalid`. It can still show
+  `focus`, as some disabled controls keep it so that people can find them.
+- **An instance shows some** with `"states": ["invalid", "focus"]`. A screen state can
+  override that, so a button can be disabled while the screen is loading.
+- **`when` and `announce`** work as they do on screens. `announce` can use a prop, such
+  as `"{props.error}"`.
+- **In code,** the app sets `disabled`, `selected` and `invalid`. A code binding names
+  the prop for each: `"states": { "invalid": "isInvalid" }`. The others have none.
 - **Web or native?** The names are the same for both. `hover` is for anything with a
   pointer, including iPad and Mac. An app without one leaves it out.
+
+**What the example changed.** The first version of this proposal had:
+
+| First version | What went wrong | Now |
+| --- | --- | --- |
+| `hover` and `pressed` after `invalid` and `focus` | Hovering hid the red outline, and pressing turned the focus outline gray | They come first |
+| `disabled` with every other state | Kept the see-through look of `pressed` | Ignores `hover`, `pressed` and `invalid` |
+| `"state": "disabled"` on an instance | Can't show a field that is invalid and focused | A list, `states` |
+| Low contrast in `disabled` is a warning | All 24 contrast problems left were in `disabled`, so the warning would be constant | Not checked |
+
+**A focus outline needs a new layer field.** Strokes are drawn inside a layer, so on
+the primary button the outline touches the fill, and stands out from it by only 2.96:1
+in light and 1.86:1 in dark (Harbor). [WCAG 1.4.11](https://www.w3.org/WAI/WCAG22/Understanding/non-text-contrast.html)
+asks for 3:1 against what is next to it. A ring outside can't be drawn today: a layer
+that leaves auto layout can't follow its parent's size, and came out 0 by 0. So
+component states should come with an `outline`: a color, width and offset, drawn outside
+the layer and taking no space, like CSS `outline`.
 
 ## Missing states
 
@@ -166,11 +195,15 @@ on every screen teaches people to ignore warnings.
 - **Focus must be visible.** A component with an interactive role and no `focus` state
   gets a warning
   ([2.4.7](https://www.w3.org/WAI/WCAG22/Understanding/focus-visible.html)). It is a
-  warning so that existing projects keep passing.
+  warning so that existing projects keep passing. A `focus` state whose outline has
+  less than 3:1 contrast with what is around it gets one too. Screens checks only text
+  contrast today, so this is a new check.
 - **Not by color alone.** `selected` and `invalid` that change only colors get a warning
   ([1.4.1](https://www.w3.org/WAI/WCAG22/Understanding/use-of-color.html)).
-- **Disabled controls:** low contrast is a warning, not an error, as WCAG
+- **Disabled controls:** text contrast isn't checked, as WCAG
   [exempts them](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html).
+- **Component states are read out.** `screens a11y` says when a control is disabled,
+  selected or invalid. In the example it reads all the text fields the same way.
 
 ## Why not the other options
 
@@ -206,8 +239,22 @@ answer "not specified" rather than guess. Three runs each:
 - We first counted two answers for today's file as wrong because they said "the file
   does not say" in other words, and corrected the grading.
 
-This shows that the names explain themselves on one small screen. It doesn't show how
-well agents write states, or build from them.
+**Component states.** [components.mjs](../../bench/screen-states/components.mjs) does the
+same for the button and the text field, in 33 looks. `validate` checks them in both
+brands, in light and dark. It caught a real mistake in our example: a pressed secondary
+button at 4.18:1. With that fixed, the only errors left are the 24 for disabled text.
+
+We asked the same agents 14 questions about the two components, three runs each. Sonnet
+got 42 of 42 right, and Haiku 39.
+
+- Haiku's three misses are one question: what an empty text field shows. It gave the
+  default of the `value` prop, "Text". The file doesn't say, but the default invites it.
+- Both said "not specified" when asked whether `invalid` or `focus` wins, which is
+  right: the file doesn't have the order. So the tools must give agents the final look,
+  or the order.
+
+This shows that the names explain themselves on one small screen and two components. It
+doesn't show how well agents write states, or build from them.
 
 **Older versions of Screens** can't open a screen with these fields: `unknown field
 states`. So they are written only when used.
@@ -229,10 +276,11 @@ states`. So they are written only when used.
    needs it.
 2. **CLI and MCP server:** show, draw, export and edit a state.
 3. **Mac app:** a state picker beside the breakpoints.
-4. **Component states:** their own format change, after 1.
+4. **Component states:** their own format change with `outline`, after 1.
 
 ## Not checked
 
+- `selected`, and three or more component states at once.
 - Screens with many states, where hidden layers could make the file hard to read.
 - A layer that needs a different value in a state at each width. For now, use a layer
   that only the state shows.
