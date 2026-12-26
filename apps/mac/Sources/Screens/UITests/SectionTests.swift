@@ -170,6 +170,7 @@ extension UITests {
         }
         TextSize.shared.step = .standard
         await pause(500)
+        await checkCanvasText("all screens")
 
         group("All Screens: keyboard and pointer")
         guard let canvas else { return check("the canvas", false) }

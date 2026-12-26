@@ -62,6 +62,11 @@ final class TextSize {
         (width * (1 + (scale - 1) * growth)).rounded()
     }
 
+    /// A font size or length for the names and notes the app draws on the
+    /// canvas. They grow as much as the bars over it, so that they don't cover
+    /// the designs.
+    static func canvas(_ length: CGFloat) -> CGFloat { scaled(length, upTo: barScale) }
+
     /// Whether a label and its value no longer fit beside each other.
     static var stacks: Bool { scale >= 1.5 }
 
@@ -88,6 +93,15 @@ extension Font {
     /// the default size.
     @MainActor static func control(_ style: NSFont.TextStyle = .body, upTo most: CGFloat = .infinity) -> Font? {
         TextSize.scale == 1 ? nil : .ui(style, upTo: most)
+    }
+}
+
+extension CATextLayer {
+    /// Where its words are, which can be less than the room it has.
+    var textFrame: CGRect {
+        let words = (string as? String ?? "") as NSString
+        let width = words.size(withAttributes: [.font: font as? NSFont ?? .systemFont(ofSize: fontSize)]).width.rounded(.up)
+        return CGRect(x: frame.minX, y: frame.minY, width: min(width, frame.width), height: frame.height)
     }
 }
 

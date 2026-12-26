@@ -330,7 +330,6 @@ final class SpacingOverlay: CALayer {
     private let grips = CAShapeLayer()
     private let badge = CALayer()
     private let label = CATextLayer()
-    private static let font = NSFont.systemFont(ofSize: 11, weight: .medium)
 
     override init() {
         super.init()
@@ -339,8 +338,6 @@ final class SpacingOverlay: CALayer {
         badge.cornerRadius = 5
         // Dark in both appearances, so the text always has the contrast it needs.
         badge.backgroundColor = NSColor.black.withAlphaComponent(0.85).cgColor
-        label.font = Self.font
-        label.fontSize = Self.font.pointSize
         label.foregroundColor = NSColor.white.cgColor
     }
 
@@ -349,6 +346,7 @@ final class SpacingOverlay: CALayer {
 
     /// `active` is the handle under the pointer; `fields` are those it changes.
     /// Call with Core Animation actions off: nothing here animates.
+    @MainActor
     func update(_ handles: [SpacingHandle], active: SpacingHandle?, fields: Set<SpacingField>, text: String?,
                 within visible: CGRect, scale: CGFloat) {
         isHidden = handles.isEmpty
@@ -378,7 +376,10 @@ final class SpacingOverlay: CALayer {
 
         badge.isHidden = text == nil || active == nil
         guard let text, let active else { return }
-        let size = (text as NSString).size(withAttributes: [.font: Self.font])
+        let font = NSFont.systemFont(ofSize: TextSize.canvas(11), weight: .medium)
+        let size = (text as NSString).size(withAttributes: [.font: font])
+        label.font = font
+        label.fontSize = font.pointSize
         label.string = text
         label.contentsScale = scale
         var box = CGRect(x: 0, y: 0, width: ceil(size.width) + 14, height: ceil(size.height) + 6)
