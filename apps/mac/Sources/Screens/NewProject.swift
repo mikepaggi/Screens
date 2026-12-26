@@ -30,6 +30,8 @@ struct SetupReply: Decodable, Sendable {
         let file: String
         let count: Int
         let skipped: [String]
+        /// The file whose dark theme this is.
+        let darkFor: String?
         var id: String { file }
     }
 
@@ -300,6 +302,11 @@ final class NewProject: ObservableObject, Identifiable {
         return Set((reply?.found.tokens ?? []).map(\.file).filter { suggested.contains(path($0)) })
     }
 
+    /// The file whose dark theme this one becomes, when both are imported.
+    func light(for file: SetupReply.Tokens) -> String? {
+        file.darkFor.flatMap { files.contains($0) ? $0 : nil }
+    }
+
     private func path(_ file: String) -> String { "\(reply?.found.root ?? "")/\(file)" }
 
     /// The starter screens and templates are drawn with the starter tokens.
@@ -350,7 +357,7 @@ final class NewProject: ObservableObject, Identifiable {
         var parts = foundApps.map { app in
             ([app.name ?? app.file, app.madeWith] + app.platforms.map(\.label)).joined(separator: ", ")
         }
-        let count = reply.found.tokens.reduce(0) { $0 + $1.count }
+        let count = reply.found.tokens.filter { $0.darkFor == nil }.reduce(0) { $0 + $1.count }
         if count > 0 { parts.append(count == 1 ? "1 design token" : "\(count) design tokens") }
         let found = parts.isEmpty ? "No app or tokens found" : "Found " + parts.joined(separator: "; ")
         return reply.suggestion.tokenHelp == nil ? found : found + ". Some files look like design tokens, but can’t be imported"
@@ -693,6 +700,7 @@ struct NewProjectSheet: View {
             ForEach(files) { file in
                 Toggle(isOn: Binding(get: { setup.imports(file) }, set: { setup.import(file, $0) })) {
                     Text(file.file)
+                    if let light = setup.light(for: file) { note("The dark theme of \(light)") }
                     note((file.count == 1 ? "1 token" : "\(file.count) tokens")
                         + (file.skipped.isEmpty ? "" : ", and \(file.skipped.count) that can’t be imported"))
                 }

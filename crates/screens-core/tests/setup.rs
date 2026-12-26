@@ -339,8 +339,9 @@ fn shared_tokens_of_a_library_are_used_for_an_app() {
         panic!("tokens were found")
     };
     let names: Vec<_> = files.iter().map(|f| f.file_name().unwrap()).collect();
-    // `light` defines what `dark` already does.
-    assert_eq!(names, ["dark.tokens.json", "space.tokens.json"]);
+    // `dark` comes along as the dark theme of `light`, not in its place.
+    let wanted = ["light.tokens.json", "space.tokens.json", "dark.tokens.json"];
+    assert_eq!(names, wanted);
 }
 
 #[test]
@@ -1403,4 +1404,79 @@ fn css_files_of_a_new_project_can_refer_to_each_other() {
     assert_eq!(made.diagnostics, []);
     let tokens = Project::open(&made.folder).unwrap().tokens;
     assert_eq!(tokens.color("link").unwrap().to_hex(), "#2457f5");
+}
+
+#[test]
+fn a_dark_token_file_becomes_a_mode_of_the_new_project() {
+    let theme = |page: &str, ink: &str| {
+        format!(
+            r##"{{ "color": {{ "$type": "color", "page": {{ "$value": "{page}" }}, "ink": {{ "$value": "{ink}" }}, "same": {{ "$value": "#808080" }} }},
+            "breakpoint": {{ "md": {{ "$type": "dimension", "$value": "700px" }} }} }}"##
+        )
+    };
+    let (light, dark) = (theme("#ffffff", "#111111"), theme("#000000", "#eeeeee"));
+    let contrast = theme("#000000", "#ffffff");
+    let (_dir, root) = repo(&[
+        ("package.json", NEXT),
+        // By name alone, the dark ones would come first.
+        ("t/dark-hc.tokens.json", &contrast),
+        ("t/dark.tokens.json", &dark),
+        ("t/light-hc.tokens.json", &contrast),
+        ("t/light.tokens.json", &light),
+    ]);
+    let found = scan(&root).unwrap();
+    let pairs: Vec<_> = found.tokens.iter().map(|t| t.dark_for.as_deref()).collect();
+    let (hc, plain) = (Some("t/light-hc.tokens.json"), Some("t/light.tokens.json"));
+    assert_eq!(pairs, [hc, plain, None, None]);
+
+    // Choosing the files is enough to get the mode, in any order.
+    let answers = Answers {
+        token_files: vec!["t/dark.tokens.json".into(), "t/light.tokens.json".into()],
+        ..Answers::default()
+    };
+    let project = created(&plan(&found, &answers).unwrap().setup);
+    let mut modes = project.modes.defaults();
+    let color = |modes: &_, path| project.tokens_in(modes).color(path).unwrap().to_hex();
+    assert_eq!(color(&modes, "color.page"), "#ffffff");
+    modes.insert("color-mode".into(), "dark".into());
+    assert_eq!(color(&modes, "color.page"), "#000000");
+    let saved = |file: &str| std::fs::read_to_string(project.root.join("tokens").join(file));
+    let mode = saved("color-mode/light-dark.tokens.json").unwrap();
+    assert!(
+        mode.contains("dark.tokens.json") && !mode.contains("same"),
+        "{mode}"
+    );
+    assert!(saved("dark.tokens.json").is_err());
+
+    // The dark one alone is what was asked for.
+    let answers = Answers {
+        token_files: vec!["t/dark.tokens.json".into()],
+        name: Some("Night".into()),
+        ..Answers::default()
+    };
+    let project = created(&plan(&found, &answers).unwrap().setup);
+    assert!(project.modes.collections.is_empty());
+}
+
+#[test]
+fn a_dark_theme_is_suggested_with_its_light_one() {
+    let theme = |page: &str| {
+        format!(
+            r##"{{ "page": {{ "$type": "color", "$value": "{page}" }}, "breakpoint": {{ "md": {{ "$type": "dimension", "$value": "700px" }} }} }}"##
+        )
+    };
+    let (_dir, root) = repo(&[
+        ("package.json", NEXT),
+        ("dark/colors.tokens.json", &theme("#000000")),
+        ("light/colors.tokens.json", &theme("#ffffff")),
+    ]);
+    let found = scan(&root).unwrap();
+    let s = suggested(&found);
+    let files = ["light/colors.tokens.json", "dark/colors.tokens.json"];
+    let files = files.map(|f| root.join(f)).to_vec();
+    assert_eq!(s.setup.tokens, TokenSource::Import { files });
+    assert_eq!(s.setup.breakpoints.len(), 1);
+    let said: Vec<_> = s.reasons.iter().filter(|r| r.field == "tokens").collect();
+    assert_eq!(said[0].message, "2 tokens can be imported");
+    assert_eq!(said[1].files, ["dark/colors.tokens.json"]);
 }

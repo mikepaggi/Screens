@@ -58,7 +58,8 @@ screens -C my-app.screens tokens import colors.json semantic.json --name acme
 ```
 
 If the dark theme has JSON files of its own, give each with `--dark`, and they become
-a mode. Leave out other themes, such as high contrast:
+a mode. New Project does this by itself for `*.tokens.json` files. Leave out other
+themes, such as high contrast:
 
 ```sh
 screens -C my-app.screens tokens import light/*.json --dark dark/colors.json --dark dark/semantic.json --name acme

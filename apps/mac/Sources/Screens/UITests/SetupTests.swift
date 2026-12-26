@@ -136,5 +136,36 @@ extension UITests {
         await screenshots("new-project-no-tokens")
         await press(.escape)
         await wait("the sheet closing") { model.newProject == nil }
+
+        group("New project: a token file for each theme")
+        await wait("New Project… in the menu") { fillFileMenu(); return fileItem("New Project…")?.isEnabled == true }
+        await press(.text("n"), [.command, .shift])
+        await wait("the sheet") { sheet?.first("Button", "Choose Folder…") != nil }
+        await checkSaid("each token once", ["Looking in themed", "Found till, Next.js, Web; 1 design token"]) {
+            model.newProject?.look(in: work.appendingPathComponent("themed"))
+            await wait("what was found") { model.newProject?.ready == true }
+        }
+        let dark = "The dark theme of tokens/light.tokens.json"
+        await checkSoon("the sheet says which file is the dark theme", says(dark))
+        if let sheet { checkBasics(sheet, in: "a dark theme") }
+        let isDark = { (name: String?) in name?.contains("tokens/dark.tokens.json") == true }
+        for _ in 0..<24 where !isDark(focused?.name) {
+            await press(.tab)
+            await pause(80)
+        }
+        check("the keyboard gets to the dark file", isDark(focused?.name))
+        check("its name says that it is the dark theme", focused?.line.contains(dark) == true)
+        await screenshots("new-project-dark-theme")
+        if let setup = model.newProject, let light = setup.reply?.found.tokens.first(where: { $0.darkFor == nil }) {
+            setup.import(light, false)
+            await checkSoon("not without the light one", !says(dark))
+            setup.import(light, true)
+        }
+        await checkSoon("and again with it", says(dark))
+        sheet?.first("Button", "Create")?.press()
+        await wait("the project") { model.core?.root.lastPathComponent == "till.screens" }
+        await wait("the sheet closing") { model.newProject == nil }
+        check("the light file has the tokens", read("themed/till.screens/tokens/light.tokens.json").contains("page"))
+        check("the dark one is a mode", read("themed/till.screens/tokens/color-mode/light-dark.tokens.json").contains("page"))
     }
 }

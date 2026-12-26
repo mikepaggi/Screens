@@ -3,6 +3,7 @@
 use super::{
     Converted, ImportError, Source, convert_together, finish, merged, take_out, token_set,
 };
+use crate::tokens::TokenSet;
 use serde_json::{Map, Value as Json};
 use std::path::Path;
 
@@ -17,8 +18,33 @@ pub(super) fn convert_themes(light: &[Source], dark: &[Source]) -> Result<Conver
         )));
     }
     let mut all = convert_together(light)?;
+    let found = dark_values(&[&all], dark)?;
+    all.skipped.extend(found.skipped);
+    (all.dark, all.dark_from) = (found.doc, found.from);
+    Ok(all)
+}
+
+/// What dark files change in the tokens of others.
+#[derive(Default)]
+pub(crate) struct DarkValues {
+    pub doc: Option<Json>,
+    /// The files, as people know them.
+    pub from: Vec<String>,
+    pub skipped: Vec<String>,
+}
+
+/// The values that `dark` files give the tokens of the `light` ones, without
+/// those that are the same.
+pub(crate) fn dark_values(
+    light: &[&Converted],
+    dark: &[Source],
+) -> Result<DarkValues, ImportError> {
     let (mut doc, mut gone, twice) = merged(dark)?;
-    let base = token_set(&all.doc, "the light files")?;
+    let mut base = TokenSet::default();
+    for light in light {
+        base.add_document(&light.doc, Path::new("the light files"))
+            .map_err(|e| ImportError::Invalid(e.to_string()))?;
+    }
     let mut left_out = |doc: &mut Json, path: &str, why: String| {
         take_out(doc, path);
         gone.push((path.to_owned(), why));
@@ -30,7 +56,7 @@ pub(super) fn convert_themes(light: &[Source], dark: &[Source]) -> Result<Conver
             rest.is_some_and(|rest| rest.starts_with('.'))
         };
         let there = base.get(path);
-        if all.gone.contains(path) {
+        if there.is_none() && light.iter().any(|l| l.gone.contains(path)) {
             left_out(&mut doc, path, "its light value was skipped".into());
         } else if there.is_none()
             && base
@@ -49,7 +75,10 @@ pub(super) fn convert_themes(light: &[Source], dark: &[Source]) -> Result<Conver
         }
     }
     let found = finish(doc, gone, "the dark files", " (dark)")?;
-    all.skipped.extend(found.skipped);
+    let mut all = DarkValues {
+        skipped: found.skipped,
+        ..DarkValues::default()
+    };
     all.skipped.extend(twice);
     let mut doc = found.doc;
     for token in token_set(&doc, "the dark files")?.tokens.values() {
@@ -62,8 +91,8 @@ pub(super) fn convert_themes(light: &[Source], dark: &[Source]) -> Result<Conver
     }
     prune(&mut doc);
     if doc != Json::Object(Map::new()) {
-        all.dark = Some(doc);
-        all.dark_from = dark.iter().map(label).collect();
+        all.doc = Some(doc);
+        all.from = dark.iter().map(label).collect();
     } else {
         all.skipped
             .push("the dark files: change none of the tokens".into());

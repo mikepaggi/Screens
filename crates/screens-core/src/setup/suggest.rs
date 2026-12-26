@@ -157,7 +157,7 @@ pub fn suggest(found: &Found, folder: &Path, choices: &Choices) -> Result<Sugges
         );
     }
 
-    let imported = tokens_for(found, &apps);
+    let (imported, dark) = tokens_for(found, &apps);
     let files = |tokens: &[&FoundTokens]| tokens.iter().map(|t| t.file.clone()).collect();
     let mut breakpoints: Vec<BreakpointWidth> = imported
         .iter()
@@ -208,12 +208,20 @@ pub fn suggest(found: &Found, folder: &Path, choices: &Choices) -> Result<Sugges
             format!("{count} tokens can be imported"),
             files(&imported),
         );
+        if !dark.is_empty() {
+            because(
+                "tokens",
+                "The dark theme becomes a mode".into(),
+                files(&dark),
+            );
+        }
         because(
             "content",
             "The starter screens need the starter tokens".into(),
             Vec::new(),
         );
-        let files = imported.iter().map(|t| found.root.join(&t.file)).collect();
+        let all = imported.iter().chain(&dark);
+        let files = all.map(|t| found.root.join(&t.file)).collect();
         (TokenSource::Import { files }, Content::Blank)
     };
     if !found.projects.is_empty() {
@@ -253,8 +261,12 @@ pub fn suggest(found: &Found, folder: &Path, choices: &Choices) -> Result<Sugges
 
 /// The token files to import: the best one, and those beside it that add to it.
 /// A file that defines the same tokens again is another theme or a copy, which
-/// would replace the first one's values.
-fn tokens_for<'a>(found: &'a Found, apps: &[&FoundApp]) -> Vec<&'a FoundTokens> {
+/// would replace the first one's values. The files for the dark theme of those
+/// come apart, and never in place of the light ones.
+fn tokens_for<'a>(
+    found: &'a Found,
+    apps: &[&FoundApp],
+) -> (Vec<&'a FoundTokens>, Vec<&'a FoundTokens>) {
     let inside = |folder: &str, file: &str| {
         folder.is_empty()
             || file
@@ -285,8 +297,9 @@ fn tokens_for<'a>(found: &'a Found, apps: &[&FoundApp]) -> Vec<&'a FoundTokens> 
         let own = owner(&t.file).is_some_and(selected);
         (t.kind, !own, std::cmp::Reverse(t.count))
     });
+    let (dark, usable): (Vec<_>, Vec<_>) = usable.into_iter().partition(|t| t.dark_for.is_some());
     let Some(best) = usable.first().copied() else {
-        return Vec::new();
+        return Default::default();
     };
     let mut chosen = vec![best];
     for t in usable {
@@ -297,7 +310,11 @@ fn tokens_for<'a>(found: &'a Found, apps: &[&FoundApp]) -> Vec<&'a FoundTokens> 
             chosen.push(t);
         }
     }
-    chosen
+    let is_chosen = |file: &String| chosen.iter().any(|c| c.file == *file);
+    let dark = dark.into_iter();
+    let dark = dark.filter(|t| t.dark_for.as_ref().is_some_and(is_chosen));
+    let dark = dark.collect();
+    (chosen, dark)
 }
 
 /// [`suggest`], with the project where it goes by default: see

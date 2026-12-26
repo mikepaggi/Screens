@@ -5,6 +5,7 @@
 use super::SetupError;
 use super::detect::{APPS, FoundApp, FoundTokens, read_tokens, wants_tokens, whole_apps};
 use super::lookalikes::{self, Kind, LooksLikeTokens};
+use super::themes::light_files;
 use crate::project::MANIFEST_FILE;
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
 use serde::Serialize;
@@ -163,6 +164,12 @@ pub fn scan_with(root: &Path, limits: &Limits) -> Result<Found, SetupError> {
             Ok(tokens) => scan.found.tokens.extend(tokens),
             Err(reason) => scan.skip(rel, reason),
         }
+    }
+    let tokens = &mut scan.found.tokens;
+    let names: Vec<_> = tokens.iter().map(|t| (t.file.clone(), &t.paths)).collect();
+    let light = light_files(&names);
+    for (i, light) in light.into_iter().enumerate() {
+        tokens[i].dark_for = light.map(|l| tokens[l].file.clone());
     }
     Ok(scan.found)
 }
