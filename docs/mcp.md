@@ -338,7 +338,8 @@ Gemini CLI:
 | `screens_add_comment` | `screen`, `text`, `node`?, `x`?, `y`?, `w`?, `h`?, `author`? | Leave a comment on a layer, at a point, or on an area. |
 | `screens_reply_comment` | `screen`, `comment`, `text`, `author`? | Answer in a comment's thread. |
 | `screens_resolve_comment` | `screen`, `comment`, `resolved`? | Mark a comment done (or reopen it). |
-| `screens_create_component` | `screen`, `node`, `id`, `name`, `force`? | Turn a layer into a new component and put an instance in its place; texts become props. |
+| `screens_create_component` | `screen`, `node`, `id`, `name`, `force`? | Turn a layer into a new component and put an instance in its place; texts become props, and an accessible name that repeats one follows its prop. |
+| `screens_set_component_field` | `component`, `node`, `field`, `value`, `force`? | Set one field of a component's layer, everywhere it is used, such as `a11y.label` as `{props.label}`. Plain text over a prop or a string is refused. |
 | `screens_set_component_state` | `component`, `name`, `overrides`?, `variants`?, `announce`?, `when`?, `force`? | Design how a component looks in a [state](../spec/format-v0.md#component-states), such as `hover` or `invalid+focus`. A layer in `overrides` replaces what the state changed on it, or with `null` goes back to normal; layers and fields left out stay. Checked against the whole project. |
 | `screens_remove_component_state` | `component`, `name`, `force`? | Remove a state's look from a component. |
 | `screens_write_screen` | `document`, `force`? | Create or replace a whole screen from its document. |

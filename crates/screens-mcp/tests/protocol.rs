@@ -2017,6 +2017,8 @@ fn agents_can_design_component_states() {
             "layout": { "direction": "column", "gap": "{space.sm}" },
             "a11y": { "role": "textfield", "label": "Email" },
             "children": [
+                { "id": "label", "type": "text", "text": "Email",
+                  "style": { "color": "{color.text.primary}", "typography": "{typography.body}" } },
                 { "id": "box", "type": "rect", "width": "fill", "height": 48, "stroke": "{color.text.primary}" },
                 { "id": "error", "type": "text", "text": "Enter an address", "visible": false,
                   "style": { "color": "{color.text.primary}", "typography": "{typography.body}" } }
@@ -2026,6 +2028,34 @@ fn agents_can_design_component_states() {
         "screens_create_component",
         json!({ "screen": "home", "node": "email", "id": "text-field", "name": "Text field" }),
     );
+    // The field's name follows the label, which can change per instance.
+    let name = |s: &Json| s["document"]["root"]["a11y"]["label"].clone();
+    let doc = done(
+        "screens_get_component",
+        json!({ "component": "text-field" }),
+    );
+    assert_eq!(name(&doc), "{props.label}");
+    let set = |field: &str, value: Json| json!({ "component": "text-field", "node": "text-field", "field": field, "value": value });
+    done(
+        "screens_set_component_field",
+        set("a11y.hint", json!("Type it")),
+    );
+    // Quoted JSON is read as what it says.
+    done(
+        "screens_set_component_field",
+        set("layout.gap", json!("\"{space.md}\"")),
+    );
+    done(
+        "screens_set_component_field",
+        set("a11y.hint", json!("null")),
+    );
+    let doc = done(
+        "screens_get_component",
+        json!({ "component": "text-field" }),
+    );
+    let root = &doc["document"]["root"];
+    assert_eq!(root["layout"]["gap"], "{space.md}");
+    assert_eq!(root["a11y"].get("hint"), None);
     let look = |name: &str, overrides: Json| json!({ "component": "text-field", "name": name, "overrides": overrides });
     let ring = json!({ "outline": { "color": "{color.text.primary}", "offset": 2 } });
     let r = done(
@@ -2088,9 +2118,29 @@ fn agents_can_design_component_states() {
         json!({ "screen": "home", "node": "email", "field": "states", "value": ["invalid", "focus"] }),
     );
 
+    done(
+        "screens_set",
+        json!({ "screen": "home", "node": "email", "field": "states", "value": "null" }),
+    );
+
     // Mistakes are refused, and leave the file as it was.
     let file = dir.join("components/text-field.json");
     let before = std::fs::read(&file).unwrap();
+    for (field, node, why) in [
+        ("a11y.label", "text-field", "shows `{props.label}`"),
+        ("id", "text-field", "cannot be set"),
+        ("fil", "text-field", "unknown field"),
+        ("text", "gone", "no layer `gone`"),
+    ] {
+        let args =
+            json!({ "component": "text-field", "node": node, "field": field, "value": "Hi" });
+        let r = call(&mut s, "screens_set_component_field", args);
+        assert!(
+            r["isError"] == true && r.to_string().contains(why),
+            "{why}: {r}"
+        );
+        assert_eq!(std::fs::read(&file).unwrap(), before);
+    }
     let mut variant = look("hover", json!({}));
     variant["variants"] = json!({ "size": { "small": { "box": { "strokeWidth": 2 } } } });
     for (args, why) in [
@@ -2134,4 +2184,44 @@ fn agents_can_design_component_states() {
     let gone = json!({ "component": "text-field", "name": "hover" });
     let r = call(&mut s, "screens_remove_component_state", gone);
     assert!(r.to_string().contains("no state `hover`"), "{r}");
+}
+
+/// Agents guess role names such as `textbox`, so the tool lists them all.
+#[test]
+fn add_node_lists_every_role() {
+    let (_tmp, dir) = starter();
+    let mut s = Server::open(&dir).unwrap();
+    let node = json!({ "id": "x", "type": "rect", "a11y": { "role": "textbox" } });
+    let r = call(
+        &mut s,
+        "screens_add_node",
+        json!({ "screen": "home", "node": node }),
+    );
+    let error = r["content"][0]["text"].as_str().unwrap().to_owned();
+    let roles = error.split_once("expected one of ").unwrap().1;
+    let list = s
+        .handle(&json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }))
+        .unwrap();
+    let tools = list["result"]["tools"].as_array().unwrap();
+    let tool = tools.iter().find(|t| t["name"] == "screens_add_node");
+    let text = tool.unwrap()["description"].as_str().unwrap();
+    for role in roles.split('`').skip(1).step_by(2) {
+        assert!(text.contains(&format!("`{role}`")), "{role}");
+    }
+}
+
+/// A text that looks like JSON stays as it is.
+#[test]
+fn text_that_looks_like_json_is_kept() {
+    let (_tmp, dir) = starter();
+    let mut s = Server::open(&dir).unwrap();
+    for text in ["42", "\"Hello\""] {
+        let args = json!({ "screen": "home", "node": "title", "field": "text", "value": text, "force": true });
+        call(&mut s, "screens_set", args);
+        let args = json!({ "screen": "home", "node": "title", "field": "text", "value": text });
+        let r = call(&mut s, "screens_set", args);
+        assert_eq!(r["isError"], false, "{r}");
+        let doc = std::fs::read_to_string(dir.join("screens/home.json")).unwrap();
+        assert!(doc.contains(&json!(text).to_string()), "{text}");
+    }
 }

@@ -21,7 +21,9 @@ mod sections;
 mod states;
 mod strings;
 mod vector;
-pub use component_states::{remove_component_state, set_component_state};
+pub use component_states::{
+    remove_component_state, replaced_reference, set_component_field, set_component_state,
+};
 pub use promote::{explored_changed, next_exploration, promote};
 pub use sections::{
     NoteChange, SectionChange, new_section, place_screen, remove_section, reorder_section,
@@ -400,6 +402,19 @@ pub fn create_component(
         }
     }
     texts_to_props(&mut root, &mut props);
+    // A name that repeats such a text follows the prop too, as a field's
+    // does its label, so that every instance is read out as it looks.
+    fn names_to_props(v: &mut Json, props: &serde_json::Map<String, Json>) {
+        if let Some(Json::String(label)) = v.pointer_mut("/a11y/label")
+            && let Some((prop, _)) = props.iter().find(|(_, p)| p["default"] == **label)
+        {
+            *label = format!("{{props.{prop}}}");
+        }
+        if let Some(Json::Array(children)) = v.get_mut("children") {
+            children.iter_mut().for_each(|c| names_to_props(c, props));
+        }
+    }
+    names_to_props(&mut root, &props);
 
     let component: Component = serde_json::from_value(serde_json::json!({
         "format": crate::model::FORMAT_VERSION,
@@ -657,6 +672,15 @@ pub fn set_field(
     value: Json,
 ) -> Result<(), EditError> {
     check_editable(node_id)?;
+    with_screen(project, screen_id, |screen| {
+        let node = find(&mut screen.children, node_id)
+            .ok_or_else(|| EditError::NoNode(node_id.to_owned()))?;
+        set_node_field(node, field, value)
+    })
+}
+
+/// [`set_field`], on a node of a screen or a component.
+fn set_node_field(node: &mut Node, field: &str, value: Json) -> Result<(), EditError> {
     if matches!(field, "id" | "children") {
         return Err(EditError::Invalid {
             field: field.into(),
@@ -678,42 +702,38 @@ pub fn set_field(
             reason: format!("`{s}` is not a {{token}} reference"),
         });
     }
-    with_screen(project, screen_id, |screen| {
-        let node = find(&mut screen.children, node_id)
-            .ok_or_else(|| EditError::NoNode(node_id.to_owned()))?;
-        let mut json = serde_json::to_value(&*node).expect("nodes serialize");
-        let obj = json.as_object_mut().unwrap();
-        if field.starts_with(PADDING_SIDE)
-            && let Some(padding) = obj.get_mut("layout").and_then(|l| l.get_mut("padding"))
-        {
-            split_padding(padding);
-        }
-        // `style.color` style paths set nested fields.
-        let mut parts = field.split('.').peekable();
-        let mut target = obj;
-        while let Some(part) = parts.next() {
-            if parts.peek().is_none() {
-                if value.is_null() {
-                    target.remove(part);
-                } else {
-                    target.insert(part.to_owned(), value.clone());
-                }
-                break;
+    let mut json = serde_json::to_value(&*node).expect("nodes serialize");
+    let obj = json.as_object_mut().unwrap();
+    if field.starts_with(PADDING_SIDE)
+        && let Some(padding) = obj.get_mut("layout").and_then(|l| l.get_mut("padding"))
+    {
+        split_padding(padding);
+    }
+    // `style.color` style paths set nested fields.
+    let mut parts = field.split('.').peekable();
+    let mut target = obj;
+    while let Some(part) = parts.next() {
+        if parts.peek().is_none() {
+            if value.is_null() {
+                target.remove(part);
+            } else {
+                target.insert(part.to_owned(), value.clone());
             }
-            let entry = target
-                .entry(part.to_owned())
-                .or_insert_with(|| Json::Object(Default::default()));
-            target = entry.as_object_mut().ok_or_else(|| EditError::Invalid {
-                field: field.into(),
-                reason: format!("`{part}` is not an object"),
-            })?;
+            break;
         }
-        *node = serde_json::from_value(json).map_err(|e| EditError::Invalid {
+        let entry = target
+            .entry(part.to_owned())
+            .or_insert_with(|| Json::Object(Default::default()));
+        target = entry.as_object_mut().ok_or_else(|| EditError::Invalid {
             field: field.into(),
-            reason: e.to_string(),
+            reason: format!("`{part}` is not an object"),
         })?;
-        Ok(())
-    })
+    }
+    *node = serde_json::from_value(json).map_err(|e| EditError::Invalid {
+        field: field.into(),
+        reason: e.to_string(),
+    })?;
+    Ok(())
 }
 
 /// The path of one side of a frame's padding, such as `layout.padding.top`.

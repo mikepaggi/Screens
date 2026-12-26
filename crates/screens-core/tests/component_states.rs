@@ -444,3 +444,45 @@ fn two_people_change_one_state() {
     assert_eq!(doc["states"]["selected"], theirs["states"]["selected"]);
     assert_eq!(doc["states"]["focus"], base["states"]["focus"]);
 }
+
+#[test]
+fn a_faint_border_for_a_mistake_is_a_warning() {
+    let invalid = |color: &str| {
+        json!({
+            "invalid": { "overrides": { "box": { "stroke": color, "strokeWidth": 2 } } },
+            "focus": looks()["focus"].clone()
+        })
+    };
+    let (_d, p) = project(field(invalid("{color.faint}")), json!([]));
+    let found = validate_project(&p);
+    assert_eq!(codes(&found), ["a11y-border-contrast in invalid"]);
+    assert_eq!(found[0].node.as_deref(), Some("box"));
+    assert_eq!(found[0].severity, Severity::Warning);
+    let (_d, p) = project(field(invalid("{color.red}")), json!([]));
+    assert_eq!(codes(&validate_project(&p)), [] as [&str; 0]);
+}
+
+/// Looks are drawn one under the other, and the last ones count too.
+#[test]
+fn lines_are_checked_in_every_look() {
+    let thick = json!({ "overrides": { "box": { "strokeWidth": 2 } } });
+    let mut states = json!({
+        "invalid": { "overrides": { "box": { "stroke": "{color.faint}", "strokeWidth": 2 } } },
+        "focus": { "overrides": { "box": { "outline": { "color": "{color.faint}" } } } }
+    });
+    for name in ["hover", "pressed", "selected"] {
+        states[name] = thick.clone();
+    }
+    for i in 0..8 {
+        states[format!("busy{i}")] = thick.clone();
+        states[format!("busy{i}")]["when"] = json!("It is busy.");
+    }
+    let (_d, p) = project(field(states), json!([]));
+    assert_eq!(
+        codes(&validate_project(&p)),
+        [
+            "a11y-border-contrast in invalid",
+            "a11y-focus-contrast in focus"
+        ]
+    );
+}

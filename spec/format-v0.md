@@ -1247,6 +1247,7 @@ the same checks as any other layer.
 | `a11y-contrast-unknown` | Text over an image, which needs a manual check | WCAG 1.4.3 |
 | `a11y-focus-visible` | Warning: a component with an interactive role looks the same with `focus` as without | WCAG 2.4.7 |
 | `a11y-focus-contrast` | Warning: an `outline` shown for `focus` has less than 3:1 contrast with what is around it | WCAG 1.4.11 |
+| `a11y-border-contrast` | Warning: a border whose color changes for `invalid` has less than 3:1 contrast with both sides | WCAG 1.4.11 |
 | `a11y-color-only` | Warning: a component's `selected` or `invalid` changes nothing but colors and opacity | WCAG 1.4.1 |
 | `a11y-image-label` | Images need a label, their own or their [token's](#images), or `hidden: true` | WCAG 1.1.1 |
 | `a11y-name` | Interactive roles need an accessible name | WCAG 4.1.2 |

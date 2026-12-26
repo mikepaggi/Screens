@@ -20,6 +20,7 @@ pub const SUGGESTED: [&str; 6] = [
 
 pub const FOCUS: &str = "focus";
 pub const DISABLED: &str = "disabled";
+const INVALID: &str = "invalid";
 
 /// What a control that can't be used does not show.
 const NOT_DISABLED: [&str; 3] = ["hover", "pressed", "invalid"];
@@ -355,6 +356,8 @@ pub(crate) fn check_looks(project: &Project, measurer: &dyn TextMeasurer) -> Vec
     // One under the other, on the background of the first screen, which the
     // components' colors are likely made for.
     let gap = 48.0;
+    // Lines around layers are only checked inside the screen.
+    let tall = 1e6;
     let children: Vec<Json> = looks
         .iter()
         .enumerate()
@@ -368,7 +371,7 @@ pub(crate) fn check_looks(project: &Project, measurer: &dyn TextMeasurer) -> Vec
     let fill = fill.first().and_then(|s| s.doc.fill.clone());
     let doc = json!({
         "format": FORMAT_VERSION, "id": "looks", "name": "", "width": 480.0,
-        "height": 480.0, "fill": fill,
+        "height": tall, "fill": fill,
         "children": [{
             "id": "stack", "type": "frame", "x": gap, "y": gap, "width": 384.0, "clip": false,
             "layout": { "direction": "column", "gap": gap }, "children": children,
@@ -408,6 +411,41 @@ pub(crate) fn check_looks(project: &Project, measurer: &dyn TextMeasurer) -> Vec
             d.node = Some(node);
             d.file = Some(look.file.to_owned());
             by_look.entry(i).or_default().push(d);
+        }
+        // A border that says something is wrong has to be seen. One that is the
+        // same as normally says nothing.
+        let borders = a11y::border_contrasts(&screen);
+        for (i, look) in looks.iter().enumerate() {
+            let parts: Vec<&str> = look.state.unwrap_or_default().split(AND).collect();
+            if !parts.contains(&INVALID) || parts.contains(&DISABLED) {
+                continue;
+            }
+            let same =
+                |l: &Look| l.file == look.file && l.state.is_none() && l.variant == look.variant;
+            let normal = (0..i).rev().find(|&j| same(&looks[j]));
+            let id = format!("look-{i}");
+            for (node, (ratio, color, bg)) in &borders {
+                let inner = match node.strip_prefix(&id) {
+                    Some("") => "",
+                    Some(rest) if rest.starts_with('/') => rest,
+                    _ => continue,
+                };
+                let before = normal.and_then(|j| borders.get(&format!("look-{j}{inner}")));
+                if before.is_some_and(|b| b.1 == *color) || ratio + 1e-9 >= a11y::FOCUS_CONTRAST {
+                    continue;
+                }
+                let node = match inner.trim_start_matches('/') {
+                    "" => &look.component.root.id,
+                    inner => inner,
+                };
+                let message = format!(
+                    "the border that shows it is wrong has {ratio:.2}:1 contrast ({color} on {bg}); WCAG needs {}:1",
+                    a11y::FOCUS_CONTRAST
+                );
+                let d = Diagnostic::warning("a11y-border-contrast", message);
+                let d = d.in_file(look.file).at_node(node);
+                by_look.entry(i).or_default().push(d);
+            }
         }
         let mut out = Vec::new();
         for (&i, found) in &by_look {
