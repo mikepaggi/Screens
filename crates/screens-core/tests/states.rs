@@ -316,6 +316,93 @@ fn what_a_state_can_say() {
 }
 
 #[test]
+fn a_state_that_hides_the_control_that_led_to_it_loses_focus() {
+    // What is reported about focus, with the breakpoint and the control.
+    let found = |states: &Value, leads: Value| {
+        let (_d, p) = project(states.clone(), json!({ "layers": leads }));
+        let found = validate_screen(&p, "s");
+        let found = found
+            .into_iter()
+            .filter(|d| d.code == "a11y-state-focus-lost");
+        found
+            .map(|d| (d.state.unwrap(), d.breakpoint, d.node.unwrap()))
+            .collect::<Vec<_>>()
+    };
+    let lost = |state: &str, at: Option<&str>, node: &str| {
+        vec![(state.to_owned(), at.map(str::to_owned), node.to_owned())]
+    };
+    let go = json!({ "go": { "shows": "loading" } });
+    let loading = |more: Value| {
+        let mut state =
+            json!({ "announce": "Loading", "overrides": { "go": { "visible": false } } });
+        for (key, value) in object(more) {
+            state[key] = value;
+        }
+        json!({ "loading": state })
+    };
+
+    assert_eq!(
+        found(&loading(json!({})), go.clone()),
+        lost("loading", None, "go")
+    );
+    // Said where it goes, still there, or not what shows the state.
+    assert_eq!(found(&loading(json!({ "focus": "title" })), go.clone()), []);
+    let stays = json!({ "overrides": { "message": { "visible": true } } });
+    assert_eq!(found(&loading(stays), go.clone()), []);
+    assert_eq!(
+        found(&loading(json!({})), json!({ "go": { "goesTo": "next" } })),
+        []
+    );
+    // Another screen has none of these controls.
+    let other = json!({ "loading": { "announce": "Loading", "screen": "next" } });
+    assert_eq!(found(&other, go.clone()), lost("loading", None, "go"));
+    // A state nobody has designed yet hides nothing.
+    assert_eq!(
+        found(&json!({ "loading": { "when": "Soon." } }), go.clone()),
+        []
+    );
+    // Inside an instance.
+    assert_eq!(
+        found(
+            &loading(json!({})),
+            json!({ "go/label": { "shows": "loading" } })
+        ),
+        lost("loading", None, "go/label")
+    );
+    // A control that only another state shows, as Try again is, or none does.
+    let retry = json!({ "message": { "shows": "loading" } });
+    assert_eq!(found(&loading(json!({})), retry.clone()), []);
+    let mut both = loading(json!({}));
+    both["error"] = json!({ "focus": "message", "overrides": { "message": { "visible": true } } });
+    assert_eq!(found(&both, retry), lost("loading", None, "message"));
+    // Reported once for a state, at the narrowest width that has the control.
+    let mut doc = screen(loading(json!({})), json!({ "layers": go }));
+    doc["children"][2]["visible"] = json!(false);
+    doc["breakpoints"]["md"]["overrides"]["go"] = json!({ "visible": true });
+    let (_d, p) = project_with(json!({}), doc);
+    let at: Vec<_> = validate_screen(&p, "s")
+        .into_iter()
+        .map(|d| (d.code, d.breakpoint))
+        .collect();
+    assert_eq!(
+        at,
+        [("a11y-state-focus-lost".to_owned(), Some("md".to_owned()))]
+    );
+
+    // The same goes for what a screen reader user is said to learn.
+    let layers = json!({ "layers": { "go": { "shows": "loading" }, "a": { "shows": "loading" } } });
+    let mut hides = loading(json!({}));
+    hides["loading"]["overrides"]["list"] = json!({ "visible": false });
+    let (_d, p) = project(hides, layers);
+    let arrival = states::arrival(&p, &shown(&p, None, Some("loading"))).unwrap();
+    assert_eq!(arrival.loses, ["a", "go"]);
+    assert_eq!(
+        arrival.to_string(),
+        "Announces \"Loading\". Focus is lost after using `a` and `go`, which this state hides."
+    );
+}
+
+#[test]
 fn what_behavior_can_say() {
     let layers = json!({
         "go": { "action": "Opens the next screen.", "goesTo": "next" },

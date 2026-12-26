@@ -885,7 +885,7 @@ design, so no entry can have that name.
 | `screen` | Instead of `overrides`: the id of the screen shown in this state, when it looks completely different |
 | `notNeeded` | Instead of everything else: why this screen never has the state |
 | `announce` | What a screen reader announces when the state appears, without moving focus. Can refer to [strings](#strings-stringslanguagearb) |
-| `focus` | The layer that gets focus when the state appears, which can be inside an instance (`retry/label`). Left out, focus stays where it is |
+| `focus` | The layer that gets focus when the state appears, which can be inside an instance (`retry/label`). Left out, focus stays where it is, so a state that hides the control that [shows](#behavior) it needs one |
 
 So a state is designed (`overrides` or `screen`), described (only `when`), not needed,
 or not mentioned.
@@ -1256,6 +1256,7 @@ the same checks as any other layer.
 | `a11y-no-heading`, `a11y-heading-order`, `a11y-heading-level` | Heading structure | WCAG 1.3.1, 2.4.6 |
 | `a11y-reading-order` | Warning: layers reordered at a breakpoint or in a state are read in another order than shown, because of an `order` set for a narrower layout or the normal design | WCAG 1.3.2, 2.4.3 |
 | `a11y-state-silent` | Warning: a designed [state](#screen-states) has neither `announce` nor `focus`, so someone using a screen reader may not learn that the screen changed | WCAG 4.1.3 |
+| `a11y-state-focus-lost` | Warning: a control's [behavior](#behavior) shows a state that hides that control and has no `focus`, so someone using a keyboard or screen reader loses their place | WCAG 2.4.3 |
 
 Each look in a component's [`states`](#component-states) gets these checks too, in every
 variant and mode, on the background of the first screen. A problem names the `state`, and is

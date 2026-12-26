@@ -6,10 +6,10 @@ use crate::a11y::{A11yEntry, accessibility_tree};
 use crate::diagnostic::Diagnostic;
 use crate::model::{Area, Node, NodeType, Screen, ScreenState};
 use crate::project::{Loaded, Project};
-use crate::resolve::ResolvedScreen;
+use crate::resolve::{EstimateMeasurer, ResolvedScreen, View, resolve_view};
 use crate::validate::STATE_FOCUS;
 use serde::Serialize;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 /// The screen's own design. No entry in `states` can have this name.
 pub const DEFAULT_STATE: &str = "default";
@@ -66,6 +66,11 @@ pub struct Arrival {
     /// The layer that gets focus. `None` leaves focus where it is.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub focus: Option<Focus>,
+    /// The controls that lead here and are then gone, so that whoever uses one
+    /// loses their place: see [`lost_focus`]. Empty when `focus` says where
+    /// they go.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub loses: Vec<String>,
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -89,6 +94,13 @@ impl std::fmt::Display for Arrival {
             None => write!(f, "Announces nothing. ")?,
         }
         match &self.focus {
+            None if !self.loses.is_empty() => {
+                let controls = quoted(&self.loses);
+                write!(
+                    f,
+                    "Focus is lost after using {controls}, which this state hides."
+                )
+            }
             None => write!(f, "Focus stays where it is."),
             Some(Focus { node, reads: None }) => write!(f, "Focus moves to `{node}`."),
             Some(Focus {
@@ -97,6 +109,98 @@ impl std::fmt::Display for Arrival {
             }) => write!(f, "Focus moves to `{node}`, \"{}\".", r.name),
         }
     }
+}
+
+/// `a`, or `a` and `b`.
+fn quoted(ids: &[String]) -> String {
+    let ids: Vec<String> = ids.iter().map(|id| format!("`{id}`")).collect();
+    match ids.split_last() {
+        Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
+        _ => ids.concat(),
+    }
+}
+
+/// The controls whose behavior shows the state `name` and that are not there
+/// once it does, at a breakpoint or the base design: the keyboard focus on one
+/// is lost. Only those that can be used there, in the normal design or another
+/// state. Empty when the state has a `focus`, or no design.
+pub fn lost_focus(
+    project: &Project,
+    screen_id: &str,
+    breakpoint: Option<&str>,
+    name: &str,
+) -> Vec<String> {
+    let Some(screen) = project.screen(screen_id).map(|s| &s.doc) else {
+        return Vec::new();
+    };
+    let state = screen.states.get(name);
+    let Some(state) = state.filter(|s| s.is_designed() && s.focus.is_none()) else {
+        return Vec::new();
+    };
+    let leads = screen.behavior.layers.iter();
+    let leads = leads.filter(|(_, does)| does.shows.as_deref() == Some(name));
+    let mut lost: Vec<&String> = leads.map(|(id, _)| id).collect();
+    if lost.is_empty() {
+        return Vec::new();
+    }
+    // What is shown doesn't depend on how wide text is.
+    let shown = |state: Option<&str>| -> Option<HashSet<String>> {
+        let view = View {
+            breakpoint,
+            state,
+            ..View::default()
+        };
+        let (resolved, _) = resolve_view(project, screen_id, &view, &EstimateMeasurer).ok()?;
+        Some(resolved.walk().iter().map(|(n, _)| n.id.clone()).collect())
+    };
+    // Another screen has none of this one's controls.
+    if state.screen.is_none() {
+        let Some(after) = shown(Some(name)) else {
+            return Vec::new();
+        };
+        lost.retain(|id| !after.contains(*id));
+        if lost.is_empty() {
+            return Vec::new();
+        }
+    }
+    let others = screen.states.keys().filter(|s| *s != name);
+    let before: HashSet<String> = std::iter::once(None)
+        .chain(others.map(|s| Some(s.as_str())))
+        .filter_map(shown)
+        .flatten()
+        .collect();
+    lost.retain(|id| before.contains(*id));
+    lost.into_iter().cloned().collect()
+}
+
+/// Warns where a state takes away the control that led to it: once for each
+/// state, at the first of `layouts` (the base design or a breakpoint) with it.
+pub(crate) fn check_lost_focus(
+    project: &Project,
+    loaded: &Loaded<Screen>,
+    layouts: &[Option<&String>],
+) -> Vec<Diagnostic> {
+    let screen = &loaded.doc;
+    let found = screen.states.keys().filter_map(|name| {
+        layouts.iter().find_map(|at| {
+            let lost = lost_focus(project, &screen.id, at.map(String::as_str), name);
+            let first = lost.first()?;
+            let mut d = Diagnostic::warning(
+                "a11y-state-focus-lost",
+                format!(
+                    "{} {} hidden in this state after leading to it, so keyboard focus is lost; add `focus` to say where it goes",
+                    quoted(&lost),
+                    if lost.len() == 1 { "is" } else { "are" }
+                ),
+            )
+            .at_node(first)
+            .in_state(name)
+            .in_file(&loaded.path);
+            d.breakpoint = at.cloned();
+            Some(d)
+        })
+    });
+    found.collect()
 }
 
 /// What happens for a screen reader as the state that `resolved` shows
@@ -116,10 +220,12 @@ pub fn arrival(project: &Project, resolved: &ResolvedScreen) -> Option<Arrival> 
             reads,
         }
     });
+    let loses = lost_focus(project, &resolved.id, resolved.breakpoint.as_deref(), name);
     Some(Arrival {
         state: name.clone(),
         announce,
         focus,
+        loses,
     })
 }
 
