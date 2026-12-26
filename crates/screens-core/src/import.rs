@@ -186,7 +186,7 @@ pub fn import_sources(
         (light, dark) => dark_files::convert_themes(light, dark)?,
     };
     if is_css(&sources[0].name) {
-        drop_missing(&mut converted, &kept_paths(project_root, name)?);
+        drop_missing(&mut [&mut converted], &kept_paths(project_root, name)?);
     }
     let has_dark = project_dark(project_root, name)?;
     keep_same(&mut converted, &has_dark)?;

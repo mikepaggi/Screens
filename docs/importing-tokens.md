@@ -34,7 +34,13 @@ The command lists what it skipped, with the reason. For CSS, expect to lose:
 - **Shadows, easing and `calc()`,** and values that combine several variables.
 - **Variables that refer to a missing one.** If the reason is that a variable "is not
   in the file", find the file that has it, often called `base`, `core` or
-  `primitives`, and import them together, as below.
+  `primitives`, and import them together, as below. Tailwind's built-in colors, such
+  as `var(--color-blue-300)`, are in none of your files.
+- **Variables that refer to themselves,** directly or through others, such as
+  `--font-sans: var(--font-sans)`. The real value is often set at run time. If the
+  file has it in another block, that one is used.
+
+Variables that refer to a skipped one are skipped too.
 
 Dark values become [a mode](../spec/format-v0.md#collections-and-modes). The
 command says which selectors it took them from. `.dark` and `[data-theme=dark]`

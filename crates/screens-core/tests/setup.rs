@@ -1407,6 +1407,50 @@ fn css_files_of_a_new_project_can_refer_to_each_other() {
 }
 
 #[test]
+fn css_variables_that_lead_nowhere_are_left_out_of_a_new_project() {
+    let theme = "@theme inline { --font-sans: var(--font-sans); --font-body: var(--font-sans);
+  --color-primary: var(--primary); --color-chart-1: var(--chart-1) }
+:root { --primary: #0055ff; --chart-1: var(--color-blue-300) }
+.dark { --primary: #88aaff; --chart-1: var(--color-blue-500) }";
+    let (_dir, root) = repo(&[
+        ("package.json", NEXT),
+        ("app/globals.css", theme),
+        ("b.css", ":root { --bar: var(--chart-1); --x: var(--y) }"),
+        ("c.css", ":root { --y: var(--x) }"),
+    ]);
+    let mut setup = plain(&root.join("p.screens"));
+    setup.content = Content::Blank;
+    setup.tokens = TokenSource::Import {
+        files: ["app/globals.css", "b.css", "c.css"]
+            .map(|f| root.join(f))
+            .to_vec(),
+    };
+    let made = create(&setup).unwrap();
+    assert_eq!(
+        made.skipped,
+        [
+            "globals.css: --font-sans: var(--font-sans) (refers to itself)",
+            "globals.css: chart.1: refers to `color.blue.300`, which is not in the file or the project",
+            "globals.css: color.chart.1: refers to `chart.1`, which was skipped",
+            "globals.css: font.body: refers to `font.sans`, which was skipped",
+            "b.css: bar: refers to `chart.1`, which was skipped",
+            "b.css: x: refers to itself through `y`",
+            "c.css: y: refers to itself through `x`",
+        ]
+    );
+    assert_eq!(made.diagnostics, []);
+    let project = Project::open(&made.folder).unwrap();
+    let mut modes = project.modes.defaults();
+    let primary = |modes: &_| {
+        let tokens = project.tokens_in(modes);
+        tokens.color("color.primary").unwrap().to_hex()
+    };
+    assert_eq!(primary(&modes), "#0055ff");
+    modes.insert("color-mode".into(), "dark".into());
+    assert_eq!(primary(&modes), "#88aaff");
+}
+
+#[test]
 fn a_dark_token_file_becomes_a_mode_of_the_new_project() {
     let theme = |page: &str, ink: &str| {
         format!(
