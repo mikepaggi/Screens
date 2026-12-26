@@ -344,6 +344,7 @@
     "loading": {
       "when": "The rooms for the dates are being fetched.",
       "announce": "Finding rooms",
+      "focus": "title",
       "overrides": {
         "finding": {
           "visible": true

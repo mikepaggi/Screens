@@ -351,6 +351,7 @@ fn check_states(
         }
         diags.extend(here);
     }
+    diags.extend(states::check_lost_focus(project, loaded, &layouts));
 }
 
 /// What is wrong with an exploration as the production screen that

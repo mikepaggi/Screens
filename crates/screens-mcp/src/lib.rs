@@ -679,7 +679,7 @@ pub fn tools() -> Vec<Json> {
                 "name": { "type": "string", "description": "The state, such as `empty`. Not `default`, which is the normal design" },
                 "when": { "type": ["string", "null"], "description": "What causes it, in a sentence, such as `The search worked, and no room is free.`" },
                 "announce": { "type": ["string", "null"], "description": "What a screen reader announces when it appears, without moving focus. Use a string such as `{strings.no_rooms}` in a project with `locales`" },
-                "focus": { "type": ["string", "null"], "description": "Id of the layer that gets focus when it appears, which can be inside an instance (`retry/label`). It must be there already, so add the state's layers first and set this after. Leave it out when focus stays where it is" },
+                "focus": { "type": ["string", "null"], "description": "Id of the layer that gets focus when it appears, which can be inside an instance (`retry/label`). It must be there already, so add the state's layers first and set this after. Needed when the state hides the control that leads to it, such as Try again: focus would be lost. Leave it out when focus stays where it is" },
                 "shown": { "type": ["string", "null"], "description": "Id of the screen shown instead, when it looks completely different. Not together with a design of its own" },
                 "notNeeded": { "type": ["string", "null"], "description": "Why this screen never has the state. Not together with anything else" },
                 "force": force
