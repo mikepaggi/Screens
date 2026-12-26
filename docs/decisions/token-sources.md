@@ -1,6 +1,6 @@
 # Decision: design systems without token JSON
 
-Status: proposed, 2026-12-25. For
+Status: accepted, 2026-12-25. For
 [issue 157](https://github.com/mikepaggi/Screens/issues/157). Nothing here is
 built yet, except the guide,
 [Bringing in a design system's tokens](../importing-tokens.md).
@@ -180,18 +180,18 @@ same, so an agent that sets up a project knows to offer it.
 
 ## Follow-up issues
 
-To open once the direction is agreed, in this order:
+In the order to do them:
 
-| | Change | Format change |
-| --- | --- | --- |
-| 1 | CSS import: fix the two bugs above, and don't lose a name that is also a group | None |
-| 2 | Read DTCG's `$root`, which 1 needs for those names | Yes: the spec gains `$root` |
-| 3 | Refuse a `$value` that is an object of modes, and say what to do about JSON that isn't DTCG | None |
-| 4 | CSS import: make a mode from dark selectors and `light-dark()` | None |
-| 5 | Import Style Dictionary's older JSON | None |
-| 6 | Setup names token sources it recognizes but can't read, in the app, CLI and MCP server | None |
-| 7 | Import again: show what changes first, and record the source | A new `$extensions` key |
-| 8 | An MCP tool for importing tokens. Agents need the CLI for it today | None |
+| | Change | Format change | Issue |
+| --- | --- | --- | --- |
+| 1 | CSS import: fix the two bugs above, and don't lose a name that is also a group | None | [253](https://github.com/mikepaggi/Screens/issues/253) |
+| 2 | Read DTCG's `$root`, which 1 needs for those names | Yes: the spec gains `$root` | [252](https://github.com/mikepaggi/Screens/issues/252) |
+| 3 | Refuse a `$value` that is an object of modes, and say what to do about JSON that isn't DTCG | None | [254](https://github.com/mikepaggi/Screens/issues/254) |
+| 4 | CSS import: make a mode from dark selectors and `light-dark()` | None | [255](https://github.com/mikepaggi/Screens/issues/255) |
+| 5 | Import Style Dictionary's older JSON | None | [256](https://github.com/mikepaggi/Screens/issues/256) |
+| 6 | Setup names token sources it recognizes but can't read, in the app, CLI and MCP server | None | [257](https://github.com/mikepaggi/Screens/issues/257) |
+| 7 | Import again: show what changes first, and record the source | A new `$extensions` key | [258](https://github.com/mikepaggi/Screens/issues/258) |
+| 8 | An MCP tool for importing tokens. Agents need the CLI for it today | None | [259](https://github.com/mikepaggi/Screens/issues/259) |
 
 ## Not checked
 
