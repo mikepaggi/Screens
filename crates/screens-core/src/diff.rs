@@ -265,8 +265,8 @@ fn whole(here: &Layers, i: usize, there: &Layers, state: LayerState) -> Option<L
     }
     // Layers are in paint order, so the ones inside follow their parent.
     let mut inside = HashSet::from([i]);
-    for k in i + 1..here.placed.len() {
-        match here.placed[k].parent {
+    for (k, layer) in here.placed.iter().enumerate().skip(i + 1) {
+        match layer.parent {
             Some(p) if inside.contains(&p) => {
                 if missing(k) {
                     inside.insert(k);

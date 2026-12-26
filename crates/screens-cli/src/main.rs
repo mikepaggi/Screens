@@ -747,8 +747,8 @@ fn edit(cli: &Cli, request: serde_json::Value) -> Result<ExitCode> {
     }
     let screen = request["screen"].as_str().unwrap_or_default();
     let diags = validate_screen_with(&session.project, screen, &session.fonts);
-    report(cli, &diags);
     // The edit is saved, whatever was already wrong on the screen.
+    let _ = report(cli, &diags);
     Ok(ExitCode::SUCCESS)
 }
 
@@ -1054,7 +1054,8 @@ fn strings(cli: &Cli, command: &StringsCommand) -> Result<ExitCode> {
     }
     if !matches!(command, StringsCommand::List { .. }) {
         let diagnostics: Vec<Diagnostic> = serde_json::from_value(reply["diagnostics"].clone())?;
-        report(cli, &diagnostics);
+        // The edit is saved, whatever is left to fix.
+        let _ = report(cli, &diagnostics);
         return Ok(ExitCode::SUCCESS);
     }
     let list = &reply["strings"];
