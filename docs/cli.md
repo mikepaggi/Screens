@@ -677,7 +677,7 @@ JSON: an array of `{"path", "type", "value", "description", "scopes"?, "inferred
 `scopes` is what the token file gives, when it gives any. `modes` lists, by
 collection, the modes that change the token.
 
-### `tokens import <file>... [--name <name>] [--check | --overwrite]`
+### `tokens import <file>... [--dark <file>]... [--name <name>] [--check | --overwrite]`
 
 Imports a design system's tokens into `tokens/<name>.tokens.json`:
 
@@ -700,8 +700,9 @@ Imports a design system's tokens into `tokens/<name>.tokens.json`:
   when it is the whole value. Properties that can't be converted, such as a value
   that combines several variables or a `var()` with a fallback, are listed as
   skipped, and so are the variables that refer to one of them, or to one that is in
-  neither the file nor the project. A name that others start with, such as `--color-text` beside
-  `--color-text-muted`, becomes [`color.text.$root`](../spec/format-v0.md#a-group-with-a-value-of-its-own).
+  neither the file nor the project. A name that others start with, such as
+  `--color-text` beside `--color-text-muted`, becomes
+  [`color.text.$root`](../spec/format-v0.md#a-group-with-a-value-of-its-own).
 - Values a CSS file has for a dark theme become the dark mode of a
   [collection](../spec/format-v0.md#collections-and-modes), in
   `tokens/color-mode/<name>-dark.tokens.json`: those in
@@ -715,9 +716,16 @@ Imports a design system's tokens into `tokens/<name>.tokens.json`:
   Figma variable scopes, and Tailwind `@theme` namespaces such as
   `--radius-*` and `--spacing-*`.
 
-Several JSON files, or several CSS files, are saved together, as `tokens/<name>.tokens.json`, so that
-they can refer to each other: `tokens import tokens/**/*.json --name acme`. Of two
-values for a token the first file's is used, so leave out files for another theme.
+Several JSON files, or several CSS files, are saved together, as
+`tokens/<name>.tokens.json`, so that they can refer to each other:
+`tokens import tokens/**/*.json --name acme`. Of two values for a token the first
+file's is used, so leave out files for another theme.
+
+`--dark` takes a JSON file that has the same tokens for the dark theme. Repeat it for
+more: `tokens import light.json base.json --dark dark.json --name acme`. Its values go
+to the dark mode, as those in CSS do, except the ones that are the same as in the
+light theme. A dark value is skipped when the light one was, or when it has another
+type. CSS files don't need it.
 
 A file with the same name in `tokens/` is replaced as a whole. The command lists the
 tokens that were added, changed and removed, with what still uses a removed one.
@@ -741,7 +749,7 @@ first three list tokens as `{"path", "mode"?, "from"?, "to"?, "also"?, "usedBy"?
 and the last two the files that were changed since they were imported, and those
 that don't say they were. `dark` is null or
 `{"written", "tokens", "collection", "mode", "from"}`, where `from` lists the
-selectors and the like.
+selectors and the like, or the `--dark` files.
 
 ### `schema <manifest|screen|component|section>`
 

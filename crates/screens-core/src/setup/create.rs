@@ -315,6 +315,7 @@ fn read_file(file: &Path) -> Result<Read, SetupError> {
         name: name.to_owned(),
         text,
         path: Some(file.to_owned()),
+        dark: false,
     };
     Ok((source, found))
 }

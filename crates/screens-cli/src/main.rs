@@ -653,6 +653,10 @@ enum TokensCommand {
         /// One file, or all the JSON or all the CSS files of a design system together.
         #[arg(required = true)]
         files: Vec<PathBuf>,
+        /// A JSON file with the same tokens for the dark theme, which becomes a
+        /// mode; repeat for more. Needs --name.
+        #[arg(long, value_name = "FILE")]
+        dark: Vec<PathBuf>,
         /// Save them as `tokens/NAME.tokens.json`. Several files need it; one
         /// keeps its own name.
         #[arg(long)]
@@ -1875,6 +1879,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             command:
                 TokensCommand::Import {
                     files,
+                    dark,
                     name,
                     check,
                     overwrite,
@@ -1891,7 +1896,9 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 (_, true) => Replace::Always,
                 _ => Replace::Safely,
             };
-            let r = import::import_tokens(files, name.as_deref(), &cli.project, replace);
+            let sources = import::read_sources(files, dark)?;
+            let name = import::saved_name(&sources, name.as_deref())?;
+            let r = import::import_sources(&name, &sources, &cli.project, replace);
             let r = match r {
                 Err(e @ import::ImportError::LosesEdits(_)) => {
                     bail!("{e}. See them with --check, or go ahead with --overwrite")

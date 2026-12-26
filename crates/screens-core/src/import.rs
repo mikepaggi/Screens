@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 
 mod changes;
 mod css;
+mod dark_files;
 mod missing;
 mod older;
 mod source;
@@ -73,7 +74,7 @@ pub fn import_tokens(
     project_root: &Path,
     replace: Replace,
 ) -> Result<ImportReport, ImportError> {
-    let sources = read_sources(files)?;
+    let sources = read_sources(files, &[])?;
     let name = saved_name(&sources, name)?;
     import_sources(&name, &sources, project_root, replace)
 }
@@ -85,10 +86,13 @@ pub struct Source {
     pub text: String,
     /// Where it is, unless someone gave only its text.
     pub path: Option<PathBuf>,
+    /// Its values are those of the dark theme.
+    pub dark: bool,
 }
 
-pub fn read_sources(files: &[PathBuf]) -> Result<Vec<Source>, ImportError> {
-    let read = |file: &PathBuf| {
+/// Reads the files to import. Those of a `dark` theme give the values of a mode.
+pub fn read_sources(files: &[PathBuf], dark: &[PathBuf]) -> Result<Vec<Source>, ImportError> {
+    let read = |file: &PathBuf, dark: bool| {
         let text = std::fs::read_to_string(file)
             .map_err(|e| ImportError::Invalid(format!("{}: {e}", file.display())))?;
         let name = file.file_name().and_then(|n| n.to_str());
@@ -96,9 +100,11 @@ pub fn read_sources(files: &[PathBuf]) -> Result<Vec<Source>, ImportError> {
             name: name.unwrap_or("imported").to_owned(),
             text,
             path: Some(file.clone()),
+            dark,
         })
     };
-    files.iter().map(read).collect()
+    let light = files.iter().map(|f| read(f, false));
+    light.chain(dark.iter().map(|f| read(f, true))).collect()
 }
 
 /// What the tokens of some files are saved as: `name`, or that of the only file.
@@ -146,6 +152,7 @@ pub fn import_text(
         name: name.to_owned(),
         text: text.to_owned(),
         path: None,
+        dark: false,
     };
     import_sources(stem(name), &[source], project_root, Replace::default())
 }
@@ -158,9 +165,17 @@ pub fn import_sources(
     project_root: &Path,
     replace: Replace,
 ) -> Result<ImportReport, ImportError> {
-    let mut converted = match sources {
-        [one] => convert(&one.name, &one.text)?,
-        several => convert_together(several)?,
+    let (dark_files, light_files): (Vec<Source>, Vec<Source>) =
+        sources.iter().cloned().partition(|s| s.dark);
+    let mut converted = match (&light_files[..], &dark_files[..]) {
+        ([], _) => {
+            return Err(ImportError::Invalid(
+                "a dark theme needs the light files too, to change their values".into(),
+            ));
+        }
+        ([one], []) => convert(&one.name, &one.text)?,
+        (several, []) => convert_together(several)?,
+        (light, dark) => dark_files::convert_themes(light, dark)?,
     };
     if is_css(&sources[0].name) {
         drop_missing(&mut converted, &kept_paths(project_root, name)?);
@@ -187,9 +202,14 @@ pub fn import_sources(
     {
         return Err(ImportError::LosesEdits(Box::new(changes.clone())));
     }
-    record(&mut doc, sources, project_root);
+    record(&mut doc, &light_files, project_root);
     if let Some(dark) = &mut dark {
-        record(dark, sources, project_root);
+        // CSS has both themes in the same files.
+        let from = match dark_files.is_empty() {
+            true => &light_files,
+            false => &dark_files,
+        };
+        record(dark, from, project_root);
     }
     let mut listed_in = None;
     if write {
@@ -485,7 +505,7 @@ pub(crate) fn convert(name: &str, text: &str) -> Result<Converted, ImportError> 
         return Ok(convert_css(&[text]));
     }
     let (doc, gone) = read_json(name, text)?;
-    finish(doc, gone, name)
+    finish(doc, gone, name, "")
 }
 
 fn convert_css(files: &[&str]) -> Converted {
@@ -513,16 +533,22 @@ fn read_json(name: &str, text: &str) -> Result<(Json, Vec<(String, String)>), Im
     Ok((converted, gone))
 }
 
+/// `theme` is for the reasons, such as ` (dark)`.
 fn finish(
     mut doc: Json,
     gone: Vec<(String, String)>,
     name: &str,
+    theme: &str,
 ) -> Result<Converted, ImportError> {
     figma_scopes(&mut doc);
-    let skipped = drop_unusable(&mut doc, gone, name)?;
+    let why = drop_unusable(&mut doc, gone, name)?;
+    let skipped = why
+        .iter()
+        .map(|(path, reason)| format!("{path}{theme}: {reason}"));
     Ok(Converted {
         doc,
-        skipped,
+        skipped: skipped.collect(),
+        gone: why.into_keys().collect(),
         ..Converted::default()
     })
 }
@@ -534,9 +560,20 @@ fn convert_together(sources: &[Source]) -> Result<Converted, ImportError> {
         let files: Vec<&str> = sources.iter().map(|s| s.text.as_str()).collect();
         return Ok(convert_css(&files));
     }
+    let (doc, gone, twice) = merged(sources)?;
+    let mut converted = finish(doc, gone, "these files", "")?;
+    converted.skipped.extend(twice);
+    Ok(converted)
+}
+
+/// The tokens of JSON files in one document, those that could not be converted,
+/// and what more than one file has.
+#[allow(clippy::type_complexity)]
+fn merged(sources: &[Source]) -> Result<(Json, Vec<(String, String)>, Vec<String>), ImportError> {
     let mut all = Map::new();
     let (mut gone, mut twice) = (Vec::new(), Vec::new());
-    for Source { name, text, .. } in sources {
+    let mut clashed = Vec::new();
+    for (i, Source { name, text, .. }) in sources.iter().enumerate() {
         if is_css(name) {
             return Err(ImportError::Invalid(format!(
                 "{name}: CSS and JSON files can't be imported together"
@@ -546,12 +583,24 @@ fn convert_together(sources: &[Source]) -> Result<Converted, ImportError> {
         types_on_tokens(&mut doc, None);
         gone.extend(not_converted);
         if let Json::Object(doc) = doc {
+            let before = twice.len();
             merge(&mut all, doc, "", name, &mut twice);
+            if twice.len() > before {
+                clashed.push(i);
+            }
         }
     }
-    let mut converted = finish(Json::Object(all), gone, "these files")?;
-    converted.skipped.extend(twice);
-    Ok(converted)
+    if let Some(advice) = dark_files::advice(sources, &clashed) {
+        twice.insert(0, advice);
+    }
+    Ok((Json::Object(all), gone, twice))
+}
+
+fn token_set(doc: &Json, name: &str) -> Result<TokenSet, ImportError> {
+    let mut set = TokenSet::default();
+    set.add_document(doc, Path::new(name))
+        .map_err(|e| ImportError::Invalid(e.to_string()))?;
+    Ok(set)
 }
 
 /// Moves a group's `$type` to its tokens, as another file can have the same
@@ -619,10 +668,8 @@ fn drop_unusable(
     doc: &mut Json,
     gone: Vec<(String, String)>,
     name: &str,
-) -> Result<Vec<String>, ImportError> {
-    let mut set = TokenSet::default();
-    set.add_document(doc, Path::new(name))
-        .map_err(|e| ImportError::Invalid(e.to_string()))?;
+) -> Result<BTreeMap<String, String>, ImportError> {
+    let set = token_set(doc, name)?;
     let mut why: BTreeMap<String, String> = set
         .tokens
         .keys()
@@ -654,21 +701,17 @@ fn drop_unusable(
         }
         why.extend(more);
     }
-    let skipped: Vec<String> = why
-        .iter()
-        .map(|(p, reason)| format!("{p}: {reason}"))
-        .collect();
-    if let Some(first) = skipped.first()
+    if let Some((first, reason)) = why.first_key_value()
         && set.tokens.keys().all(|path| why.contains_key(path))
     {
         return Err(ImportError::Invalid(format!(
-            "{name}: none of its tokens can be used. The first is {first}. See {GUIDE}"
+            "{name}: none of its tokens can be used. The first is {first}: {reason}. See {GUIDE}"
         )));
     }
     for path in why.keys() {
         take_out(doc, path);
     }
-    Ok(skipped)
+    Ok(why)
 }
 
 /// Removes a token from a document.
