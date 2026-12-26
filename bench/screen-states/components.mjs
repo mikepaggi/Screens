@@ -31,11 +31,21 @@ const ORDER = ["hover", "pressed", "selected", "invalid", "disabled", "focus"];
 const NOT_DISABLED = ["hover", "pressed", "invalid"];
 const last = (name) => (ORDER.includes(name) ? ORDER.indexOf(name) : -1);
 
+/** The entries of `states` that apply when `names` are on, in order: each state,
+ *  then each combination of them, such as `invalid+focus`. */
+export function applied(states, names) {
+  const disabled = names.includes("disabled");
+  const single = names.filter((n) => states[n] && !(disabled && NOT_DISABLED.includes(n)));
+  const combined = Object.keys(states).filter((key) => key.includes("+") && key.split("+").every((n) => names.includes(n)));
+  const places = (key) => key.split("+").map(last).sort((a, b) => a - b);
+  const compare = (a, b) => a.length - b.length || a.map((x, i) => x - b[i]).find((d) => d) || 0;
+  return [...single, ...combined].sort((a, b) => compare(places(a), places(b)));
+}
+
 /** The component with some states on, in today's format. */
 export function withStates(source, names) {
   const { states = {}, code, ...component } = structuredClone(source);
-  const on = names.includes("disabled") ? names.filter((n) => !NOT_DISABLED.includes(n)) : names;
-  for (const name of [...on].sort((a, b) => last(a) - last(b))) {
+  for (const name of applied(states, names)) {
     const { overrides = {}, variants = {} } = states[name];
     for (const [id, fields] of Object.entries(overrides)) {
       merge(find([component.root], id), fields);
@@ -91,7 +101,7 @@ for (const [file, looks] of [
   ["text-field", [["Text field", {}]]],
 ]) {
   const source = read(join(here, "components", `${file}.json`));
-  const names = Object.keys(source.states);
+  const names = Object.keys(source.states).filter((name) => !name.includes("+"));
   const pairs = names.flatMap((a, i) => names.slice(i + 1).map((b) => [a, b]));
   const sets = [[], ...names.map((n) => [n]), ...pairs];
   for (const set of sets) {

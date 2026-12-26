@@ -145,8 +145,12 @@ pairs:
   hover and pressed: a secondary button with the primary's fill can't be read.
 - **Several at once** apply in a fixed order, later ones winning: `hover`, `pressed`,
   `selected`, `invalid`, `disabled`, `focus`. Focus is last so that nothing hides it.
+- **Two states can have a look of their own,** named with a `+` in the order above, such
+  as `"invalid+focus"`. It applies when both are on, after each of them, and holds only
+  what neither gives. More than two work the same way, after the pairs.
 - **A disabled control** ignores `hover`, `pressed` and `invalid`. It can still show
-  `focus`, as some disabled controls keep it so that people can find them.
+  `focus`, as some disabled controls keep it so that people can find them. A
+  combination that names `disabled`, such as `"invalid+disabled"`, still applies.
 - **An instance shows some** with `"states": ["invalid", "focus"]`. A screen state can
   override that, so a button can be disabled while the screen is loading.
 - **`when` and `announce`** work as they do on screens. `announce` can use a prop, such
@@ -163,6 +167,7 @@ pairs:
 | `hover` and `pressed` after `invalid` and `focus` | Hovering hid the red outline, and pressing turned the focus outline gray | They come first |
 | `disabled` with every other state | Kept the see-through look of `pressed` | Ignores `hover`, `pressed` and `invalid` |
 | `"state": "disabled"` on an instance | Can't show a field that is invalid and focused | A list, `states` |
+| No look for two states together | The shadcn/ui button below has a red ring when invalid and focused, and a gray one when only focused | `"invalid+focus"` |
 | Low contrast in `disabled` is a warning | All 24 contrast problems left were in `disabled`, so the warning would be constant | Not checked |
 
 **A focus outline needs a new layer field.** Strokes are drawn inside a layer, so on
@@ -253,8 +258,30 @@ got 42 of 42 right, and Haiku 39.
   right: the file doesn't have the order. So the tools must give agents the final look,
   or the order.
 
-This shows that the names explain themselves on one small screen and two components. It
-doesn't show how well agents write states, or build from them.
+**A component from real code.** Can an agent read the states from a component's source?
+We gave four fresh agents (Sonnet three times, Claude Opus 5.6 once) the code of
+[shadcn/ui's button](https://github.com/shadcn-ui/ui/blob/7d685c2bd1f478c9227ccf762c5724d98d15bbcd/apps/v4/registry/new-york-v4/ui/button.tsx),
+its theme and this format. We compared fill, text color, border, focus ring and opacity
+with the same button on shadcn/ui's site, in six variants, light and dark:
+
+| Looks that match | First version | With combined states |
+| --- | --- | --- |
+| Normal and four single states, each agent | 58 of 60 | 58 of 60 |
+| `invalid+focus`, by agent | 2, 2, 2 and 11 of 12 | 12 of 12, all four |
+| `invalid+disabled`, by agent | Not compared | 11, 12, 12 and 12 of 12 |
+
+- The two misses in the first row are the link's underline on hover, which the format
+  can't draw. Every agent said so.
+- All four sizes had the right height.
+- In the second run, two of Sonnet's three files had a bracket too many. Both were
+  right after one more try with the error message.
+- Every accessibility error was contrast in a disabled button.
+- It is one simple component with tidy styles, and the agents had the format's rules,
+  which name these two combinations. The scripts for this trial are not in the repo.
+
+This shows that the names explain themselves on one small screen and two components, and
+that agents can write states for one real button. It doesn't show how well they build
+from states, or read harder components.
 
 **Older versions of Screens** can't open a screen with these fields: `unknown field
 states`. So they are written only when used.
@@ -281,6 +308,7 @@ states`. So they are written only when used.
 ## Not checked
 
 - `selected`, and three or more component states at once.
+- Components with several parts, such as a menu, read from code.
 - Screens with many states, where hidden layers could make the file hard to read.
 - A layer that needs a different value in a state at each width. For now, use a layer
   that only the state shows.
