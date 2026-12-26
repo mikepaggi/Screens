@@ -17,12 +17,12 @@ use screens_core::git::{
 };
 use screens_core::import::{self, Replace};
 use screens_core::library::{self, library_files, library_folder};
-use screens_core::model::{Area, Modes, Node, Screen, Severity};
+use screens_core::model::{Area, Modes, Node, NumValue, Screen, Severity};
 use screens_core::part;
 use screens_core::path::{BooleanOp, PathData, PathEdit, Point, Subpath};
 use screens_core::project::{DESIGN_DIRS, Loaded, Project, rel};
 use screens_core::resolve::{ResolvedNode, ResolvedScreen, View, resolve_view, text_scale};
-use screens_core::review::{Committed, Review, Which};
+use screens_core::review::{Committed, Place, Review, Which};
 use screens_core::setup::{self, Choices, Platform, SetupError};
 use screens_core::states::{self, DEFAULT_STATE};
 use screens_core::svg;
@@ -161,7 +161,17 @@ const TAKES_STATE: &[&str] = &[
     "add_path",
     "edit_path",
     "import_svg",
+    "outside_layers",
+    "git_compare",
+    "git_render",
+    "publish_state",
 ];
+
+/// The state, if the screen has a look of its own for it.
+fn designed<'a>(project: &Project, screen: &str, state: Option<&'a str>) -> Option<&'a str> {
+    let states = &project.screen(screen)?.doc.states;
+    state.filter(|s| states.get(*s).is_some_and(|s| !s.overrides.is_empty()))
+}
 
 /// What a git command run apart from the session did to the project's files.
 #[derive(Clone, Copy, serde::Deserialize)]
@@ -579,10 +589,11 @@ pub struct BoardFrame {
 /// What a canvas draws.
 #[derive(Clone, Copy, Debug)]
 pub enum Shown<'a> {
-    /// A screen at a breakpoint, or its base design for `None`.
-    Screen(&'a str, Option<&'a str>),
-    /// Every layout of a screen, placed as [`Session::board`] says.
-    AllBreakpoints(&'a str),
+    /// A screen at a breakpoint, or its base design for `None`, and in a state,
+    /// or its normal design.
+    Screen(&'a str, Option<&'a str>, Option<&'a str>),
+    /// Every layout of a screen in a state, placed as [`Session::board`] says.
+    AllBreakpoints(&'a str, Option<&'a str>),
     /// The base design of every screen, placed as `Project::all_screens` says.
     AllScreens,
 }
@@ -724,20 +735,22 @@ impl Session {
 
     /// The screen an edit starts from. A state it gives its first look to
     /// still looks like the normal design.
+    /// `bp` is the breakpoint a state is shown at, if any.
     fn resolve_for_edit(
         &self,
         screen: &str,
         at: At,
+        bp: Option<&str>,
         locale: Option<&str>,
     ) -> Result<ResolvedScreen, String> {
         let (breakpoint, state) = match at {
             At::Base => (None, None),
             At::Breakpoint(name) => (Some(name), None),
-            At::State(name) => match screen_in_state(self.shown(), screen, None, Some(name)) {
+            At::State(name) => match screen_in_state(self.shown(), screen, bp, Some(name)) {
                 Err(BreakpointError::NoState { .. } | BreakpointError::NotDesigned(_)) => {
-                    (None, None)
+                    (bp, None)
                 }
-                _ => (None, Some(name)),
+                _ => (bp, Some(name)),
             },
         };
         let (resolved, _) = self.resolve(screen, breakpoint, state, &Modes::new(), locale)?;
@@ -821,6 +834,7 @@ impl Session {
             "windows": windows.len(),
             "screen": Json::Null,
             "breakpoint": front.breakpoint,
+            "state": front.state,
             "showingAllBreakpoints": front.show_all,
             "selection": [],
         });
@@ -834,8 +848,12 @@ impl Session {
             self.add_area(id, &mut screen);
             reply["screen"] = screen;
             let bp = front.breakpoint.as_deref();
-            let resolved = self.resolve(id, bp, None, &modes, None).ok().map(|r| r.0);
-            let at = screen_at(self.shown(), id, bp).ok().map(|r| r.0);
+            // One with no look yet is shown as the normal design.
+            let state = designed(self.shown(), id, front.state.as_deref());
+            let resolved = self.resolve(id, bp, state, &modes, None).ok().map(|r| r.0);
+            let at = screen_in_state(self.shown(), id, bp, state)
+                .ok()
+                .map(|r| r.0);
             let mut selected = Vec::new();
             let mut missing = Vec::new();
             for node_id in &front.selection {
@@ -884,7 +902,7 @@ impl Session {
             reply["otherWindows"] = json!(
                 windows[1..]
                     .iter()
-                    .map(|w| json!({ "screen": w.screen, "breakpoint": w.breakpoint, "selection": w.selection }))
+                    .map(|w| json!({ "screen": w.screen, "breakpoint": w.breakpoint, "state": w.state, "selection": w.selection }))
                     .collect::<Vec<_>>()
             );
         }
@@ -935,18 +953,33 @@ impl Session {
         wide: bool,
     ) -> Result<Vec<Frame>, String> {
         let board = match shown {
-            Shown::AllBreakpoints(screen) => self.board(screen)?,
+            Shown::AllBreakpoints(screen, _) => self.board(screen)?,
             _ => Vec::new(),
         };
         let project = self.preview.as_ref().unwrap_or(&self.project);
+        // A state with no look yet is drawn as the normal design.
+        let shown = match shown {
+            Shown::Screen(id, bp, state) => Shown::Screen(id, bp, designed(project, id, state)),
+            Shown::AllBreakpoints(id, state) => {
+                Shown::AllBreakpoints(id, designed(project, id, state))
+            }
+            Shown::AllScreens => Shown::AllScreens,
+        };
         let mut drawing = self
             .drawn
             .begin(project, self.version, &self.fonts, modes, locale, wide);
         let frames = match shown {
-            Shown::Screen(id, bp) => drawing.screen(id, bp).map(|s| vec![(s, (0.0, 0.0))]),
-            Shown::AllBreakpoints(id) => board
+            Shown::Screen(id, bp, state) => {
+                drawing.screen(id, bp, state).map(|s| vec![(s, (0.0, 0.0))])
+            }
+            Shown::AllBreakpoints(id, state) => board
                 .iter()
-                .map(|f| Ok((drawing.screen(id, f.breakpoint.as_deref())?, (f.x, f.y))))
+                .map(|f| {
+                    Ok((
+                        drawing.screen(id, f.breakpoint.as_deref(), state)?,
+                        (f.x, f.y),
+                    ))
+                })
                 .collect(),
             Shown::AllScreens => drawing.all_screens(),
         };
@@ -1725,12 +1758,25 @@ impl Session {
             return Err(format!("`{cmd}` is not about one state; leave out `state`"));
         }
         // The design an edit changes.
+        // The app edits what it shows: a state, also at a breakpoint, and one
+        // with no look yet, which looks like the normal design until then.
+        let as_shown = req["asShown"] == json!(true);
         let at = match (state, bp) {
+            (Some(name), Some(_)) if as_shown => Ok(At::state(name)),
             (Some(_), Some(_)) => Err(String::from(
                 "an edit is to a state, which has it at every width, or from a breakpoint up; leave out `breakpoint` or `state`",
             )),
             (Some(name), None) => Ok(At::state(name)),
             (None, bp) => Ok(At::from(bp)),
+        };
+        let named = state;
+        let state = match (as_shown, req["screen"].as_str()) {
+            (true, Some(screen)) => designed(self.shown(), screen, state),
+            _ => state,
+        };
+        let place = Place {
+            breakpoint: bp,
+            state,
         };
         // Optional on commands that show a screen: preview these token modes.
         let modes = self.preview_modes(req.get("modes"));
@@ -1741,8 +1787,8 @@ impl Session {
         let force = req.get("force").and_then(Json::as_bool).unwrap_or(false);
         match cmd {
             // The app shares what this window shows, for agents to read with
-            // `app_state`. Send it whenever the screen, breakpoint or
-            // selection changes, with `active` when the window becomes key.
+            // `app_state`. Send it whenever the screen, breakpoint, state
+            // or selection changes, with `active` when the window becomes key.
             "publish_state" => {
                 let Some(dir) = self.state_dir.clone() else {
                     return Ok(json!({ "published": false }));
@@ -1760,7 +1806,7 @@ impl Session {
                 let now = app_state::now_ms();
                 let active = req.get("active").and_then(Json::as_bool).unwrap_or(false);
                 let previous = self.window.take();
-                let state = WindowState {
+                let window = WindowState {
                     version: app_state::STATE_VERSION,
                     project: self.project.root.clone(),
                     pid: std::process::id(),
@@ -1775,11 +1821,12 @@ impl Session {
                     updated_at: now,
                     screen: text("screen"),
                     breakpoint: text("breakpoint"),
+                    state: named.map(str::to_owned),
                     show_all: req.get("showAll").and_then(Json::as_bool).unwrap_or(false),
                     selection,
                 };
-                let result = app_state::write(&dir, &state);
-                self.window = Some(state);
+                let result = app_state::write(&dir, &window);
+                self.window = Some(window);
                 result.map_err(|e| format!("could not share app state: {e}"))?;
                 Ok(json!({ "published": true }))
             }
@@ -1872,7 +1919,7 @@ impl Session {
                     // A path's points instead of a field, as `edit_path` has.
                     // They are counted from the saved path, not the last preview.
                     self.preview = None;
-                    let resolved = self.resolve_for_edit(screen, at, locale.as_deref())?;
+                    let resolved = self.resolve_for_edit(screen, at, bp, locale.as_deref())?;
                     edit::edit_path_at(&mut draft, screen, &resolved, node, &path_edits(req)?, at)
                         .map_err(|e| e.to_string())?;
                 } else if req.get("strings").is_some() {
@@ -1889,6 +1936,10 @@ impl Session {
                 }
                 let before = self.errors_on(screen);
                 self.preview = Some(draft);
+                let state = match as_shown {
+                    true => designed(self.shown(), screen, named),
+                    false => named,
+                };
                 let mut reply = self.screen_reply(screen, bp, state, &modes, locale.as_deref())?;
                 let rejected: Vec<Diagnostic> = if force {
                     Vec::new()
@@ -1937,8 +1988,27 @@ impl Session {
                 let (screen, node, dx, dy) = (s("screen")?, s("node")?, n("dx")?, n("dy")?);
                 // As it is drawn in the language shown.
                 let at = at?;
-                let resolved = self.resolve_for_edit(screen, at, locale?.as_deref())?;
-                let dx = edit::stored_dx(&resolved, node, dx);
+                let resolved = self.resolve_for_edit(screen, at, bp, locale?.as_deref())?;
+                let mut dx = edit::stored_dx(&resolved, node, dx);
+                let mut dy = dy;
+                // Shown at a breakpoint that puts the layer somewhere else, the
+                // state gets the place it is dragged to there.
+                if let (At::State(_), Some(_)) = (at, bp) {
+                    let place = |bp| {
+                        let state = resolved.state.as_deref();
+                        let (at, _) = screen_in_state(&self.project, screen, bp, state).ok()?;
+                        let (node, _) = find_node(&at.screen.children, node, None)?;
+                        let number = |v: &Option<NumValue>| match v {
+                            Some(NumValue::Num(v)) => *v,
+                            _ => 0.0,
+                        };
+                        Some((number(&node.x), number(&node.y)))
+                    };
+                    if let (Some(here), Some(base)) = (place(bp), place(None)) {
+                        dx += if dx == 0.0 { 0.0 } else { here.0 - base.0 };
+                        dy += if dy == 0.0 { 0.0 } else { here.1 - base.1 };
+                    }
+                }
                 self.guarded(screen, force, |p| {
                     edit::move_node_at(p, screen, node, dx, dy, at).map_err(|e| e.to_string())
                 })
@@ -2560,6 +2630,13 @@ impl Session {
                     edit::set_state(p, screen, name, &change).map_err(|e| e.to_string())
                 })
             }
+            // Gives a state another name (`to`), and points what shows it to it.
+            "rename_state" => {
+                let (screen, name, to) = (s("screen")?, s("name")?, s("to")?);
+                self.guarded(screen, force, |p| {
+                    edit::rename_state(p, screen, name, to).map_err(|e| e.to_string())
+                })
+            }
             "remove_state" => {
                 let (screen, name) = (s("screen")?, s("name")?);
                 self.guarded(screen, force, |p| {
@@ -2980,7 +3057,7 @@ impl Session {
                 let parent = req.get("parent").and_then(Json::as_str);
                 let index = req.get("index").and_then(Json::as_u64).map(|i| i as usize);
                 let at = at?;
-                let resolved = self.resolve_for_edit(screen, at, locale?.as_deref())?;
+                let resolved = self.resolve_for_edit(screen, at, bp, locale?.as_deref())?;
                 self.guarded(screen, force, |p| {
                     edit::add_path(p, screen, &resolved, parent, index, node, &data, at)
                         .map_err(|e| e.to_string())
@@ -2991,7 +3068,7 @@ impl Session {
                 let (screen, node) = (s("screen")?, s("node")?);
                 let edits = path_edits(req)?;
                 let at = at?;
-                let resolved = self.resolve_for_edit(screen, at, locale?.as_deref())?;
+                let resolved = self.resolve_for_edit(screen, at, bp, locale?.as_deref())?;
                 let mut points = Vec::new();
                 let mut reply = self.guarded(screen, force, |p| {
                     points = edit::edit_path_at(p, screen, &resolved, node, &edits, at)
@@ -3157,11 +3234,11 @@ impl Session {
             // The layers of one screen to point out, as it is shown.
             "outside_layers" => {
                 let (screen, modes, locale) = (s("screen")?, modes?, locale?);
-                let mut layers = self.outside_group(req)?.marks(screen, bp, &modes);
+                let mut layers = self.outside_group(req)?.marks(screen, place, &modes);
                 // They were found in the source language. In another, layers
                 // can be somewhere else.
                 if locale.is_some() {
-                    let (shown, _) = self.resolve(screen, bp, None, &modes, locale.as_deref())?;
+                    let (shown, _) = self.resolve(screen, bp, state, &modes, locale.as_deref())?;
                     let rects: HashMap<_, _> = shown
                         .walk()
                         .into_iter()
@@ -3327,7 +3404,7 @@ impl Session {
             "git_compare" => {
                 let (path, modes) = (s("path")?, modes?);
                 let compare = |r: &Review, _: &SkiaRasterRenderer| {
-                    r.compare(path, bp).map_err(|e| e.to_string())
+                    r.compare(path, place).map_err(|e| e.to_string())
                 };
                 let (compared, commit) = match req.get("commits") {
                     Some(commits) => (self.review_commits(commits, &modes, compare)?, None),
@@ -3351,7 +3428,8 @@ impl Session {
                 };
                 let scale = n("scale").unwrap_or(1.0) as f32;
                 let draw = |r: &Review, fonts: &SkiaRasterRenderer| {
-                    let (screen, root) = r.version(path, bp, which).map_err(|e| e.to_string())?;
+                    let (screen, root) =
+                        r.version(path, place, which).map_err(|e| e.to_string())?;
                     let opts = RenderOptions {
                         scale,
                         assets_root: root.to_path_buf(),

@@ -56,6 +56,42 @@ pub fn set_state(
     })
 }
 
+/// Gives a state another name, also where the screen's controls show it.
+pub fn rename_state(
+    project: &mut Project,
+    screen_id: &str,
+    name: &str,
+    to: &str,
+) -> Result<(), EditError> {
+    with_screen(project, screen_id, |screen| {
+        let invalid = |reason: String| EditError::Invalid {
+            field: "to".into(),
+            reason,
+        };
+        let to = to.trim();
+        if to.is_empty() {
+            return Err(invalid("a state needs a name".into()));
+        }
+        if to != name && screen.states.contains_key(to) {
+            return Err(invalid(format!("the screen already has the state `{to}`")));
+        }
+        let state = screen
+            .states
+            .remove(name)
+            .ok_or_else(|| BreakpointError::NoState {
+                screen: screen_id.to_owned(),
+                state: name.to_owned(),
+            })?;
+        screen.states.insert(to.to_owned(), state);
+        for does in screen.behavior.layers.values_mut() {
+            if does.shows.as_deref() == Some(name) {
+                does.shows = Some(to.to_owned());
+            }
+        }
+        Ok(())
+    })
+}
+
 /// Removes a state and what it changes. Layers only it shows stay, hidden.
 pub fn remove_state(project: &mut Project, screen_id: &str, name: &str) -> Result<(), EditError> {
     with_screen(project, screen_id, |screen| {

@@ -222,7 +222,7 @@ final class CanvasNSView: NSView {
             pixel_scale: Double(window?.backingScaleFactor ?? 2))
         let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         let pasteboard = model.canvasBackground(dark: dark)
-        if core.render(screen: shownScreens == nil ? screen : nil, breakpoint: model.showAll ? "*" : model.breakpoint, modes: model.viewModes, locale: model.viewLocale, device: device, queue: queue, texture: drawable.texture, view: view, pasteboard: pasteboard) {
+        if core.render(screen: shownScreens == nil ? screen : nil, breakpoint: model.showAll ? "*" : model.breakpoint, state: model.state, modes: model.viewModes, locale: model.viewLocale, device: device, queue: queue, texture: drawable.texture, view: view, pasteboard: pasteboard) {
             let buffer = queue.makeCommandBuffer()!
             buffer.commit()
             buffer.waitUntilScheduled()
@@ -1242,7 +1242,7 @@ final class CanvasNSView: NSView {
             a11yElements = allScreensAccessibility(all, in: window)
             return
         }
-        let name = [reply.screen.name, model.openExploration?.lowercasedFirst].compactMap { $0 }.joined(separator: ", ")
+        let name = [reply.screen.name, model.openExploration?.lowercasedFirst, model.state.map { "\(stateTitle($0)) state" }].compactMap { $0 }.joined(separator: ", ")
         setAccessibilityLabel(model.showAll
             ? "Canvas, \(name), all breakpoints, editing \(model.breakpointTitle)"
             : "Canvas, \(name)")

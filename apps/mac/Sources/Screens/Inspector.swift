@@ -25,7 +25,14 @@ struct Inspector: View {
     }
 
     @ViewBuilder private var design: some View {
-        if model.breakpoint != nil, !model.showsLibraryItem { BreakpointSection(model: model) }
+        if !model.showsLibraryItem {
+            if let state = model.state {
+                StateSection(model: model, state: state).id(state)
+                if model.selection != nil, let refusal = model.refusal, refusal.node.isEmpty { RefusalSection(refusal: refusal) }
+            } else if model.breakpoint != nil {
+                BreakpointSection(model: model)
+            }
+        }
         if let component = model.selectedComponent {
             ComponentSection(component: component)
         } else if let token = model.selectedToken {
@@ -42,6 +49,10 @@ struct Inspector: View {
             }
             if let info = model.currentScreen, info.isExploration { ExplorationSection(model: model, screen: info) }
             if let refusal = model.refusal, refusal.node.isEmpty { RefusalSection(refusal: refusal) }
+            Section("Behavior") {
+                TextList(title: "Note", prompt: "How the screen behaves",
+                         items: model.reply?.document["behavior"]?["notes"]?.array?.compactMap(\.string) ?? []) { model.setScreenNotes($0) }
+            }
             ViewModesSection(model: model)
             CanvasSection(model: model)
             hint
@@ -109,6 +120,8 @@ struct Inspector: View {
     /// Selects the layer it is about.
     private func problem(_ d: Diagnostic) -> some View {
         Button {
+            // What only a state shows can be picked only there.
+            if let state = d.state, model.progress(of: state) == .designed { model.showState(state) }
             if let node = d.node { model.selection = node.components(separatedBy: "/").first }
         } label: {
             DiagnosticLabel(diagnostic: d)
@@ -129,7 +142,7 @@ struct DiagnosticLabel: View {
                 .accessibilityLabel(d.isError ? "Error" : "Warning")
             VStack(alignment: .leading, spacing: 2) {
                 Text(d.message)
-                Text([d.code, d.node, d.breakpoint.map { "at \($0)" },
+                Text([d.code, d.node, d.state.map { "in \(stateTitle($0))" }, d.breakpoint.map { "at \($0)" },
                       d.modes.flatMap { $0.isEmpty ? nil : "in \(modesSummary($0))" }].compactMap { $0 }.joined(separator: " · "))
                     .font(.ui(.caption1)).foregroundStyle(.secondary)
             }
@@ -191,6 +204,8 @@ struct CommitField: View {
     let value: String
     var prompt: String?
     var preview: ((String?) -> Void)?
+    /// For sentences: the text goes on over more lines instead of being cut off.
+    var wraps = false
     /// Saves the text; false when it was not saved.
     let commit: (String) -> Bool
 
@@ -200,7 +215,7 @@ struct CommitField: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        TextField(title, text: $draft, prompt: prompt.map { Text($0) })
+        TextField(title, text: $draft, prompt: prompt.map { Text($0) }, axis: wraps ? .vertical : .horizontal)
             .focused($focused)
             .onAppear { draft = value; saved = value }
             .onChange(of: value) { _, new in
@@ -346,6 +361,7 @@ private struct DesignSections: View {
                 token("Padding", "layout.padding", type: "dimension")
             }
         }
+        BehaviorSection(model: model, node: node.id)
     }
 
     private var pathSection: some View {
@@ -371,7 +387,7 @@ private struct DesignSections: View {
         return SizedPicker(title, selection: Binding(
             get: { chosen },
             // At a breakpoint, leaving it out means what narrower layouts have.
-            set: { model.set(field, $0 == options[0].value && model.breakpoint == nil ? nil : $0, on: node.id) }
+            set: { model.set(field, $0 == options[0].value && !model.overriding ? nil : $0, on: node.id) }
         ), value: options.first { $0.value == chosen }?.name ?? chosen) {
             ForEach(options, id: \.value) { Text($0.name).tag($0.value) }
         }
@@ -386,7 +402,7 @@ private struct DesignSections: View {
         let on = source["layout.wrap"]?.bool ?? false
         Toggle("Wrap", isOn: Binding(
             get: { on },
-            set: { model.set("layout.wrap", $0 ? true : model.breakpoint == nil ? nil : false, on: node.id) }))
+            set: { model.set("layout.wrap", $0 ? true : !model.overriding ? nil : false, on: node.id) }))
             .help(what)
             .accessibilityHint(what)
         if on, column, source["height"] == nil || source["height"]?.string == "hug" {
@@ -401,7 +417,7 @@ private struct DesignSections: View {
     private var mirror: some View {
         let what = "Turns icons that point somewhere, such as a back arrow, around in Arabic, Hebrew and other right-to-left languages. Leave it off for logos and photos."
         let around = model.ancestors(of: node.id).first.flatMap { model.reply?.screen.node($0) }?.mirrored ?? false
-        let says = component != nil || around || model.breakpoint != nil
+        let says = component != nil || around || model.overriding
         return Toggle("Mirror drawing", isOn: Binding(
             get: { node.mirrored ?? false },
             set: { model.set("mirror", $0 ? true : says ? false : nil, on: node.id) }))

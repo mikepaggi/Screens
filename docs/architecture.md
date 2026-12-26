@@ -209,7 +209,7 @@ Rust library as a static library through a system-library target
 | File | Role |
 | --- | --- |
 | `Core.swift` | Wraps the C interface: opens the project, sends commands, decodes replies |
-| `DocumentModel.swift` | App state: the open screen, selection, breakpoint, tools. Opens projects in the background. Polls `reload_if_changed` every half second to show outside edits, and has changed files read in the background |
+| `DocumentModel.swift` | App state: the open screen, selection, breakpoint, state, tools. Opens projects in the background. Polls `reload_if_changed` every half second to show outside edits, and has changed files read in the background |
 | `NewProject.swift` | The welcome screen, and the New Project sheet: what the core found in a folder, the setup it suggests, and what the person changed |
 | `AddPlatform.swift` | The Add Platform sheet: what another platform would change in the project, and which of it to leave out |
 | `AttachLibrary.swift` | Attaching, replacing or detaching the design system in another folder: the sheet with what would change, and its part of the design system's page |
@@ -222,10 +222,11 @@ Rust library as a static library through a system-library target
 | `Slots.swift` | Component slots: a row in the layers panel and an outline on the canvas for each, which slot a layer is in, and what the inspector says about one |
 | `FlowSlot.swift` | Where a layer dragged over an auto layout frame drops, including between the lines of a wrapping one |
 | `Announcements.swift` | The one place that has VoiceOver say something that isn't on the screen; the UI tests listen there. Also `spokenRow`, how a list row reads |
+| `States.swift` | Screen states: the menu beside the breakpoints and in the menu bar, the sheet that names one, its inspector section, and what a layer does |
 | `AllScreens.swift` | Every screen and section note on the canvas: names and outlines, picking and opening one, its keys and VoiceOver elements |
 | `SectionCanvas.swift` | Dragging screens, sections and notes on that canvas, and the handle on a section's edge for its screens per row |
 | `NoteText.swift` | A section note's Markdown, as styled text and as words for VoiceOver, and the card it is drawn on |
-| `ContentView.swift` | Window layout, toolbar, and the glass bars over the canvas: breakpoints, tools and zoom |
+| `ContentView.swift` | Window layout, toolbar, and the glass bars over the canvas: states, breakpoints, tools and zoom |
 | `Sidebar.swift` | Screens, sections, explorations and layers, and the library of components and tokens |
 | `Explorations.swift` | Explore a Copy, which screen is the final one, and the sheet that promotes an exploration to production |
 | `Sections.swift` | Sections and their notes: rows in the sidebar, moving screens in, out and around, the Screen menu, and the sheet that names a section or writes a note |

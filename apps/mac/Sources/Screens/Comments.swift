@@ -113,9 +113,10 @@ extension DocumentModel {
             fields["w"] = r.width.rounded()
             fields["h"] = r.height.rounded()
         }
-        // Comments are not per breakpoint.
+        // Comments are not per breakpoint or state.
         guard var request = command("add_comment", fields) else { return }
         request["breakpoint"] = nil
+        request["state"] = nil
         do {
             try core.call(request)
             reload()
@@ -146,6 +147,7 @@ extension DocumentModel {
     private func commentCommand(_ cmd: String, _ id: String, _ extra: [String: Any], done: String) {
         guard let core, var request = command(cmd, extra.merging(["comment": id]) { a, _ in a }) else { return }
         request["breakpoint"] = nil
+        request["state"] = nil
         do {
             try core.call(request)
             reload()

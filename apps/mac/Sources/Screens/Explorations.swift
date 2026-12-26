@@ -195,6 +195,7 @@ struct PromoteSheet: View {
     private func show(_ error: Diagnostic) {
         dismiss()
         if model.breakpoint != error.breakpoint { model.breakpoint = error.breakpoint }
+        if model.state != error.state { model.showState(error.state) }
         model.selection = error.node?.components(separatedBy: "/").first
         model.inspectorTab = .design
     }

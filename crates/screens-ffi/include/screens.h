@@ -43,14 +43,15 @@ ScreensReading *screens_read(const char *path, bool fonts);
 char *screens_take(ScreensHandle *handle, ScreensReading *reading);
 
 // Draws a screen into a BGRA8 Metal texture, at a breakpoint unless
-// breakpoint is NULL. "*" draws every layout side by side, placed as the
+// breakpoint is NULL, and in one of its designed states unless state is NULL. "*" draws every layout side by side, placed as the
 // "board" command reports. A NULL screen_id draws the base design of every
 // screen, placed as the "all_screens" command reports. modes previews token modes, as JSON such as
 // {"color-mode":"dark"}, or is NULL. locale shows another language, such as
 // "de", or is NULL. Pointers are id<MTLDevice>, id<MTLCommandQueue> and
 // id<MTLTexture>. pasteboard is 0xRRGGBBAA.
 bool screens_render_metal(ScreensHandle *handle, const char *screen_id,
-                          const char *breakpoint, const char *modes, const char *locale,
+                          const char *breakpoint, const char *state,
+                          const char *modes, const char *locale,
                           void *device, void *queue, void *texture,
                           int32_t width, int32_t height,
                           ScreensViewTransform view, uint32_t pasteboard);

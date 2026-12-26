@@ -483,7 +483,12 @@ fn merged(base: &Value, mine: &Value, theirs: &Value, choices: &Choices) -> (Val
     let out = merge("screens/s.json", versions, choices);
     let doc = serde_json::from_slice(&out.contents.unwrap()).unwrap();
     let clashes = out.clashes.iter();
-    let fields = clashes.flat_map(|c| c.fields.iter().map(|f| format!("{} {}", c.key, f.field)));
+    let fields = clashes.flat_map(|c| {
+        c.fields.iter().map(|f| {
+            let state = f.state.as_ref().map(|s| format!(" in {s}"));
+            format!("{} {}{}", c.key, f.field, state.unwrap_or_default())
+        })
+    });
     (doc, fields.collect())
 }
 
@@ -524,7 +529,7 @@ fn merging_changes_to_one_state() {
     assert_eq!(
         clashes,
         [
-            "layer:message states.empty.opacity",
+            "layer:message opacity in empty",
             "layer:go behavior.go.goesTo"
         ]
     );
@@ -769,4 +774,23 @@ fn a_state_says_how_far_it_is_and_what_a_screen_reader_learns() {
         json!(arrival),
         json!({ "state": "empty", "announce": "No rooms", "focus": { "node": "go", "role": "button", "name": "Go" } })
     );
+}
+
+#[test]
+fn a_state_can_get_another_name() {
+    let states = json!({
+        "error": { "overrides": { "message": { "visible": true } }, "announce": "It broke" },
+        "empty": { "notNeeded": "There is always a room" },
+    });
+    let does = json!({ "layers": { "go": { "action": "Tries again", "shows": "error" } } });
+    let (_dir, mut p) = project(states, does);
+    let refused = |r: Result<(), edit::EditError>| r.unwrap_err().to_string();
+    assert!(refused(edit::rename_state(&mut p, "s", "error", "empty")).contains("already has"));
+    assert!(refused(edit::rename_state(&mut p, "s", "error", " ")).contains("needs a name"));
+    assert!(refused(edit::rename_state(&mut p, "s", "none", "other")).contains("no state"));
+    edit::rename_state(&mut p, "s", "error", "offline").unwrap();
+    let s = &p.screen("s").unwrap().doc;
+    assert_eq!(s.states.keys().collect::<Vec<_>>(), ["empty", "offline"]);
+    assert_eq!(s.states["offline"].announce.as_deref(), Some("It broke"));
+    assert_eq!(s.behavior.layers["go"].shows.as_deref(), Some("offline"));
 }

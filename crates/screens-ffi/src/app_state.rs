@@ -1,7 +1,7 @@
 //! What the designer is looking at in the app, shared with agents.
 //!
-//! Each open app window writes a small JSON file (its screen, breakpoint and
-//! selected layers) into a per-user folder outside the project, so nothing
+//! Each open app window writes a small JSON file (its screen, breakpoint,
+//! state and selected layers) into a per-user folder outside the project, so nothing
 //! lands in git. The MCP server and the CLI read those files to answer "what
 //! is selected?", so a request like "make this bigger" needs no extra context.
 //!
@@ -34,6 +34,10 @@ pub struct WindowState {
     /// `None` for the base design.
     #[serde(default)]
     pub breakpoint: Option<String>,
+    /// The state of the screen shown, which edits go to at every width, or
+    /// `None` for its normal design.
+    #[serde(default)]
+    pub state: Option<String>,
     /// Every breakpoint is shown side by side; `breakpoint` takes edits.
     #[serde(default)]
     pub show_all: bool,
@@ -205,6 +209,7 @@ mod tests {
             active_at,
             updated_at: active_at,
             screen: Some("home".into()),
+            state: None,
             breakpoint: None,
             show_all: false,
             selection: vec!["title".into()],

@@ -150,11 +150,12 @@ extension UITests {
             await settle { focused != nil && focused != now }
         }
         check("Tab reaches every control, and the canvas again", stops, are: [
-            "Button Base", "Button md", "Button lg", "Button All", "MenuButton Edit breakpoints",
+            "MenuButton State", "Button Base", "Button md", "Button lg", "Button All", "MenuButton Edit breakpoints",
             "Button Select", "Button Frame", "Button Pen", "MenuButton Drawing tool", "Button Text", "Button Comment",
             "Button Zoom Out", "MenuButton Zoom", "Button Zoom In",
             "RadioButton Design", "TextField Text", "Button Make string from Text", "PopUpButton Width sizing", "PopUpButton Height sizing",
             "Button Style", "PopUpButton Font", "PopUpButton Weight", "CheckBox Italic", "Button Color",
+            "TextField When used", "PopUpButton Opens screen", "PopUpButton Shows state", "TextField New rule", "TextField Notes",
             "RadioButton Layers", "Outline Screens", "Slider Height of Screens list", "Outline Layers",
             "Button Hide Sidebar", "Button Back to All Screens", "Button New Screen", "Button Changes", "Button Comments", "Button Hide Inspector",
         ])
@@ -235,7 +236,7 @@ extension UITests {
     private func checkFits(_ window: Element, in place: String) {
         // What floats over the canvas stays between the panels.
         if let left = window.first("RadioGroup", "Sidebar")?.frame.maxX, let right = window.first("RadioGroup", "Inspector")?.frame.minX {
-            let out = window.all.filter { ["Breakpoints", "Tools", "Zoom controls", "Changes made outside the app"].contains($0.name) && $0.role == "Group" }
+            let out = window.all.filter { ["State", "Breakpoints", "Tools", "Zoom controls", "Changes made outside the app"].contains($0.name) && $0.role == "Group" }
                 .filter { $0.frame.minX < left || $0.frame.maxX > right }
             check("\(place): the bars stay over the canvas", out.isEmpty, out.map { "\($0.line) at \($0.frame), outside \(left) to \(right)" }.joined(separator: "\n"))
         }
@@ -303,6 +304,7 @@ extension UITests {
                 self.press(tab: "JSON")
             }, hide: { await self.closeCompare() }),
             Place(name: "breakpoint", show: { self.model.breakpoint = "md" }, hide: { self.model.breakpoint = nil }),
+            Place(name: "state", show: { self.model.showState("error") }, hide: { self.model.showState(nil) }),
             Place(name: "outside change", show: {
                 let file = self.work.appendingPathComponent("main/mine/screens/home.json")
                 let text = self.read("main/mine/screens/home.json")

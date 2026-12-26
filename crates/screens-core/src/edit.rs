@@ -25,7 +25,7 @@ pub use sections::{
     NoteChange, SectionChange, new_section, place_screen, remove_section, reorder_section,
     set_section,
 };
-pub use states::{remove_state, set_behavior_notes, set_layer_behavior, set_state};
+pub use states::{remove_state, rename_state, set_behavior_notes, set_layer_behavior, set_state};
 pub use strings::{
     ComponentText, extract_component_string, extract_string, replaced_string, set_strings,
     string_files,

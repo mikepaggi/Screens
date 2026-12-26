@@ -151,7 +151,8 @@ pub use screens_render::canvas::ViewTransform;
 /// Breakpoint name that asks [`screens_render_metal`] for every layout at once.
 pub const ALL_BREAKPOINTS: &str = "*";
 
-/// Draws a screen, at a breakpoint when `breakpoint` is not NULL, into a Metal
+/// Draws a screen, at a breakpoint when `breakpoint` is not NULL and in one of
+/// its designed states when `state` is not, into a Metal
 /// texture, or every screen of the project when `screen` is NULL. `modes`
 /// previews token modes, as the JSON the commands take
 /// (`{"color-mode":"dark"}`), or is NULL. `locale` shows another language, such
@@ -159,8 +160,8 @@ pub const ALL_BREAKPOINTS: &str = "*";
 ///
 /// # Safety
 /// `device`, `queue` and `texture` must be valid Metal objects; the texture
-/// must be BGRA8 and `width` x `height` pixels. `screen`, `breakpoint`, `modes`
-/// and `locale` are NULL or NUL-terminated strings.
+/// must be BGRA8 and `width` x `height` pixels. `screen`, `breakpoint`, `state`,
+/// `modes` and `locale` are NULL or NUL-terminated strings.
 #[cfg(all(target_os = "macos", feature = "metal"))]
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
@@ -168,6 +169,7 @@ pub unsafe extern "C" fn screens_render_metal(
     handle: *mut ScreensHandle,
     screen: *const c_char,
     breakpoint: *const c_char,
+    state: *const c_char,
     modes: *const c_char,
     locale: *const c_char,
     device: *mut std::ffi::c_void,
@@ -182,7 +184,8 @@ pub unsafe extern "C" fn screens_render_metal(
     let text = |s: *const c_char| {
         (!s.is_null()).then(|| unsafe { CStr::from_ptr(s) }.to_string_lossy().into_owned())
     };
-    let (screen, breakpoint) = (text(screen), text(breakpoint));
+    let (screen, breakpoint, state) = (text(screen), text(breakpoint), text(state));
+    let state = state.as_deref();
     let modes = (!modes.is_null())
         .then(|| serde_json::from_slice(unsafe { CStr::from_ptr(modes) }.to_bytes()).ok())
         .flatten();
@@ -203,8 +206,8 @@ pub unsafe extern "C" fn screens_render_metal(
     };
     let shown = match (&screen, breakpoint.as_deref()) {
         (None, _) => Shown::AllScreens,
-        (Some(screen), Some(ALL_BREAKPOINTS)) => Shown::AllBreakpoints(screen),
-        (Some(screen), breakpoint) => Shown::Screen(screen, breakpoint),
+        (Some(screen), Some(ALL_BREAKPOINTS)) => Shown::AllBreakpoints(screen, state),
+        (Some(screen), breakpoint) => Shown::Screen(screen, breakpoint, state),
     };
     // The canvas is Display P3.
     let Ok(frames) = handle.session.frames(shown, &modes, locale, true) else {
@@ -395,8 +398,8 @@ mod tests {
         assert_eq!(draw(&mut s, Shown::AllScreens), (count, count));
         assert_eq!(draw(&mut s, Shown::AllScreens), (count, 0));
         // One screen alone, and beside its other layouts, uses the same ones.
-        assert_eq!(draw(&mut s, Shown::Screen("home", None)), (1, 0));
-        assert_eq!(draw(&mut s, Shown::AllBreakpoints("home")), (3, 2));
+        assert_eq!(draw(&mut s, Shown::Screen("home", None, None)), (1, 0));
+        assert_eq!(draw(&mut s, Shown::AllBreakpoints("home", None)), (3, 2));
 
         let run = |s: &mut Session, req: serde_json::Value| {
             let r = s.handle(&req);
@@ -414,6 +417,17 @@ mod tests {
         };
         run(&mut s, with(text("Hello"), "set"));
         assert_eq!(draw(&mut s, Shown::AllScreens), (count, 1));
+        run(&mut s, json!({ "cmd": "undo" }));
+        assert_eq!(draw(&mut s, Shown::AllScreens), (count, 1));
+
+        // A state is a drawing of its own, once it has a look.
+        let error = || Shown::Screen("home", None, Some("error"));
+        assert_eq!(draw(&mut s, error()), (1, 0));
+        run(
+            &mut s,
+            json!({ "cmd": "set", "screen": "home", "node": "title", "field": "opacity", "value": 0.95, "state": "error" }),
+        );
+        assert_eq!(draw(&mut s, error()), (1, 1));
         run(&mut s, json!({ "cmd": "undo" }));
         assert_eq!(draw(&mut s, Shown::AllScreens), (count, 1));
 

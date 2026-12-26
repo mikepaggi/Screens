@@ -27,11 +27,14 @@ struct GitConflicts: Decodable, Identifiable {
         struct Field: Decodable, Hashable {
             let field: String
             let breakpoint: String?
+            let state: String?
+            var place: LayoutPlace { LayoutPlace(breakpoint: breakpoint, state: state) }
             let mine: String?
             let theirs: String?
 
             var name: String {
                 let name = FieldChange(field: field.hasPrefix("$") ? String(field.dropFirst()) : field, before: nil, after: nil).name
+                if let state { return "\(name) in \(stateTitle(state))" }
                 return breakpoint.map { "\(name) at \($0)" } ?? name
             }
         }
@@ -106,7 +109,7 @@ struct ConflictSheet: View {
     @State private var loading: Task<Void, Never>?
     @State private var slow = false
     @State private var merging = false
-    @State private var breakpoint: String?
+    @State private var place = LayoutPlace()
     /// Why the last try to merge failed.
     @State private var failure: String?
     @FocusState private var listFocused: Bool
@@ -156,7 +159,7 @@ struct ConflictSheet: View {
             listFocused = true
         }
         .onChange(of: selection) { old, new in show(newFile: old?.path != new?.path) }
-        .onChange(of: breakpoint) { load() }
+        .onChange(of: place) { load() }
     }
 
     private var header: some View {
@@ -198,9 +201,9 @@ struct ConflictSheet: View {
             VStack(spacing: 0) {
                 if comparison.layouts.count > 1 {
                     HStack {
-                        SizedPicker("Breakpoint", selection: $breakpoint,
-                                    value: comparison.layouts.first { $0.breakpoint == breakpoint }?.title ?? "Base design") {
-                            ForEach(comparison.layouts, id: \.self) { Text($0.title).tag($0.breakpoint) }
+                        SizedPicker(comparison.layoutsTitle, selection: $place,
+                                    value: comparison.layouts.first { $0.place == place }?.title ?? "Base design") {
+                            ForEach(comparison.layouts, id: \.self) { Text($0.title).tag($0.place) }
                         }
                         .labeledContentStyle(.automatic)
                         .fixedSize()
@@ -353,14 +356,15 @@ struct ConflictSheet: View {
 
     // MARK: Loading
 
-    /// Shows the selected conflict, at the breakpoint it is about.
+    /// Shows the selected conflict, in the layout it is about.
     private func show(newFile: Bool) {
         guard let selected else { return }
         let fields = selected.clash.fields
-        let at = fields.contains { $0.breakpoint == nil } ? nil : fields.first?.breakpoint
-        if newFile || (at != nil && at != breakpoint) {
-            let same = breakpoint == at
-            breakpoint = at
+        let base = LayoutPlace()
+        let at = fields.contains { $0.place == base } ? base : fields.first?.place ?? base
+        if newFile || (at != base && at != place) {
+            let same = place == at
+            place = at
             if same { load() }
         }
     }
@@ -374,10 +378,10 @@ struct ConflictSheet: View {
             return
         }
         if compared != file.path { comparison = nil }
-        let breakpoint = breakpoint, commits = range.request
-        func compare(_ bp: String?) async -> Comparison? {
+        let place = place, commits = range.request
+        func compare(_ place: LayoutPlace) async -> Comparison? {
             var request: [String: Any] = ["cmd": "git_compare", "path": file.path, "commits": commits]
-            if let bp { request["breakpoint"] = bp }
+            request.merge(place.request) { $1 }
             return try? await reader.call(request, as: Comparison.self)
         }
         loading = Task {
@@ -385,8 +389,8 @@ struct ConflictSheet: View {
                 try await Task.sleep(for: .milliseconds(500))
                 slow = true
             }
-            var new = await compare(breakpoint)
-            if new == nil { new = await compare(nil) }
+            var new = await compare(place)
+            if new == nil { new = await compare(LayoutPlace()) }
             timer.cancel()
             guard !Task.isCancelled else { return }
             slow = false

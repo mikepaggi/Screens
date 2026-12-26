@@ -109,9 +109,10 @@ extension DocumentModel {
         id.map { isFrame($0) && sources[$0]?["layout"] != nil } ?? false
     }
 
-    /// At a breakpoint, leaving a field out means what narrower layouts have,
+    /// In a state or at a breakpoint, leaving a field out means what the design
+    /// has without it,
     /// so zero has to be written there, which strict tokens refuse.
-    private var allowsZero: Bool { breakpoint == nil || !strictTokens }
+    private var allowsZero: Bool { !overriding || !strictTokens }
 
     /// The step nearest to `value`, or the next one up or down. Whole points
     /// when the design system has no sizes for spacing. Nil past the end.
@@ -137,7 +138,7 @@ extension DocumentModel {
 
     /// What a step is stored as: a token, or nothing for zero.
     func stored(_ step: SpacingStep) -> Any? {
-        step.reference ?? (step.value == 0 && breakpoint == nil ? nil : step.value)
+        step.reference ?? (step.value == 0 && !overriding ? nil : step.value)
     }
 
     /// What the file has for a field now; a side can come from one padding

@@ -16,27 +16,31 @@ struct ContentView: View {
         guard var name = model.libraryTitle ?? model.reply?.screen.name else { return "" }
         if !model.showsLibraryItem, let of = model.openExploration { name += ", \(of.lowercasedFirst)" }
         let breakpoint = !model.showsLibraryItem ? model.breakpoint : nil
+        if !model.showsLibraryItem, let state = model.state { name += ", \(stateTitle(state)) state" }
         let place = breakpoint.map { "\(name) at \($0)" } ?? name
         return model.viewLocale.map { "\(place), \(languageName($0))" } ?? place
     }
 
-    /// The breakpoint bar floats over the top of the canvas rather than sitting
-    /// in the window toolbar, where macOS squeezed it and cut off segments.
-    private var showsBreakpoints: Bool { model.reply != nil && !model.systemBreakpoints.isEmpty && !model.showsLibraryItem && !model.showAllScreens }
+    /// The state and breakpoint bars float over the top of the canvas rather than
+    /// sitting in the window toolbar, where macOS squeezed them and cut off segments.
+    private var showsTopBars: Bool { model.reply != nil && !model.showsLibraryItem && !model.showAllScreens }
 
     /// Keeps a fitted screen clear of the bars.
     private func canvasInsets(_ safe: EdgeInsets) -> EdgeInsets {
         var insets = safe
         // One row of bars fits below a fitted screen as it is.
         insets.bottom += max(0, bottomBars - 36)
-        if showsBreakpoints { insets.top += TextSize.scaled(28, upTo: barScale) + 24 }
+        if showsTopBars { insets.top += TextSize.scaled(28, upTo: barScale) + 24 }
         return insets
     }
 
-    /// Which breakpoint the canvas shows. Modes are on the Design tab.
+    /// Which state and breakpoint the canvas shows. Modes are on the Design tab.
     private func topBars(compact: Bool) -> some View {
-        BreakpointBar(model: model, compact: compact)
-            .padding(.horizontal, 8)
+        HStack(spacing: 8) {
+            StateBar(model: model)
+            if !model.systemBreakpoints.isEmpty { BreakpointBar(model: model, compact: compact) }
+        }
+        .padding(.horizontal, 8)
     }
 
     @ViewBuilder private var openingNote: some View {
@@ -82,7 +86,7 @@ struct ContentView: View {
                 }
             }
             .overlay(alignment: .top) {
-                if showsBreakpoints {
+                if showsTopBars {
                     ViewThatFits(in: .horizontal) {
                         topBars(compact: false)
                         topBars(compact: true)
@@ -174,6 +178,7 @@ struct ContentView: View {
         .sheet(item: $model.attachingLibrary) { AttachLibrarySheet(attaching: $0) }
         .sheet(isPresented: $model.connectingAgent) { ConnectAgentSheet(model: model) }
         .sheet(isPresented: $model.creatingScreen) { NewScreenSheet(model: model) }
+        .sheet(item: $model.stateSheet) { StateSheetView(model: model, sheet: $0) }
         .sheet(item: $model.sectionSheet) { target in SectionSheet(model: model, target: target) }
         .sheet(item: Binding(get: { model.promoting.map(RenameTarget.init) }, set: { model.promoting = $0?.id })) { target in
             PromoteSheet(model: model, id: target.id)
