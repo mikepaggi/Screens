@@ -7,7 +7,7 @@
 use crate::color::Color;
 use crate::colorspace::{ColorSpace, SpaceColor};
 use crate::project::{Project, rel, to_canonical_json};
-use crate::tokens::{SCOPES, SCOPES_KEY, TokenSet};
+use crate::tokens::{ROOT, SCOPES, SCOPES_KEY, TokenSet};
 use serde_json::{Map, Value as Json, json};
 use std::path::{Path, PathBuf};
 
@@ -159,7 +159,7 @@ pub fn figma_scopes(doc: &mut Json) {
         return;
     }
     for (key, child) in obj.iter_mut() {
-        if !key.starts_with('$') {
+        if !key.starts_with('$') || key == ROOT {
             figma_scopes(child);
         }
     }

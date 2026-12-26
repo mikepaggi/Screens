@@ -141,7 +141,9 @@ follows Reduce Transparency, Increase Contrast and Reduce Motion.
   token that gives it, the tokens that refer to it, and every layer whose own file
   uses it, with the field. Return or a double-click goes to that layer, component
   or token; a template's uses can be seen but not opened. Right-click a token to
-  copy its reference. Escape, Back or the Layers tab returns to the screen.
+  copy its reference. A [group's own
+  token](../spec/format-v0.md#a-group-with-a-value-of-its-own) goes by the group's
+  name. Escape, Back or the Layers tab returns to the screen.
 - Components: pick one in the sidebar's Library tab to see it and its variants
   in place of the screen, with a list of every screen, component and template
   that uses it. Pick a use to see it outlined where it is; Return, a double-click

@@ -409,6 +409,8 @@ struct TokenInfo: Decodable, Identifiable, Hashable {
     var id: String { path }
     var reference: String { "{\(path)}" }
     var group: String { path.split(separator: ".").dropLast().joined(separator: ".") }
+    /// What the app calls it. `path` and `reference` are what files say.
+    var name: String { tokenName(path) }
 
     private enum Keys: String, CodingKey { case path, type, value, color, fields, scopes, library }
     init(from decoder: Decoder) throws {

@@ -11,6 +11,7 @@ use crate::project::{Project, ProjectError};
 use crate::resolve::{Rect, ResolvedNode, ResolvedScreen, place_from};
 use crate::slots::Slots;
 use crate::strings::is_string_ref;
+use crate::tokens::ROOT;
 use serde_json::Value as Json;
 
 mod promote;
@@ -2233,7 +2234,12 @@ pub fn add_token(
         reason,
     };
     let parts: Vec<&str> = path.split('.').collect();
-    if parts.iter().any(|p| {
+    // A group's own token, `color.text.$root`, is the one name with a `$`.
+    let named = match parts.split_last() {
+        Some((&ROOT, groups)) if !groups.is_empty() => groups,
+        _ => &parts[..],
+    };
+    if named.iter().any(|p| {
         p.trim().is_empty() || p.starts_with('$') || p.contains(['{', '}']) || p.trim() != *p
     }) {
         return Err(invalid(format!(
@@ -2245,7 +2251,9 @@ pub fn add_token(
     }
     let prefix = format!("{path}.");
     if project.tokens.tokens.keys().any(|k| k.starts_with(&prefix)) {
-        return Err(invalid(format!("`{path}` is already a group of tokens")));
+        return Err(invalid(format!(
+            "`{path}` is already a group of tokens; its own token would be `{path}.{ROOT}`"
+        )));
     }
     let file = token_file_for(project, path);
     if own_resolver(project).is_none()

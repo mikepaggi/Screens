@@ -11,6 +11,7 @@
 use crate::diagnostic::Diagnostic;
 use crate::model::{CHILD_ORDER, Node, Screen};
 use crate::project::Project;
+use crate::tokens::ROOT;
 use serde::Serialize;
 use serde_json::{Map, Value as Json};
 
@@ -67,8 +68,8 @@ pub fn system_breakpoints(project: &Project) -> (Vec<Breakpoint>, Vec<Diagnostic
         let Some(name) = path.strip_prefix(&prefix) else {
             continue;
         };
-        // Only direct children of the group are breakpoints.
-        if name.contains('.') {
+        // Only direct children of the group are breakpoints, and only by name.
+        if name.contains('.') || name == ROOT {
             continue;
         }
         match project.tokens.dimension(path) {

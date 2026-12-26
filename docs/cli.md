@@ -595,7 +595,9 @@ screens promote-token home card fill color.brand.primary
 The token goes into the token file and group of its nearest neighbors, as a
 DTCG `color` (kept in the color space it was written in, with a `hex`
 fallback), a `dimension` in px, or a `number` for `opacity`. The name must
-not be taken. With `--breakpoint`, a value that breakpoint overrides is
+not be taken. For a group that needs a value of its own, end it in
+[`.$root`](../spec/format-v0.md#a-group-with-a-value-of-its-own), in single quotes
+so that the shell leaves the `$` alone: `'color.text.$root'`. With `--breakpoint`, a value that breakpoint overrides is
 promoted there; otherwise the base value is. It never goes in the project's
 [library](../spec/format-v0.md#libraries) or another file outside the project,
 which are read-only.

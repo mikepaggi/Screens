@@ -147,6 +147,29 @@ references, and these types:
 | `typography` | `{ fontFamily, fontSize, fontWeight, lineHeight }`, parts may be aliases |
 | `file` | path of an image, from the project root. See [Images](#images) |
 
+#### A group with a value of its own
+
+An object is either a token or a group. When a group needs a value too, that
+value is a token named `$root` in it, as [DTCG
+says](https://www.designtokens.org/tr/2025.10/format/):
+
+```json
+"text": {
+  "$type": "color",
+  "$root": { "$value": "#111111" },
+  "muted": { "$value": "#444444" }
+}
+```
+
+- `$root` is part of the path: `{color.text.$root}`, in token files and screens.
+  `{color.text}` still names the group, so it is an error.
+- It takes `$type` and [scopes](#scopes) from the group, like the other tokens in it, and
+  modes can change it.
+- It has to have a `$value`. Any other name that starts with `$` is not a token.
+- In the [breakpoint group](#breakpoints) it is not a breakpoint.
+- The Mac app calls it by its group, `color.text`. The CLI and MCP server give the
+  whole path, as that is what a file has to say.
+
 #### Colors
 
 Color tokens may use any space of the

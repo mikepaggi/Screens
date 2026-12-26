@@ -74,13 +74,13 @@ struct FontPickers: View {
 
     @ViewBuilder private func tokenSection(_ tokens: [TokenInfo]) -> some View {
         if !tokens.isEmpty {
-            Section("Tokens") { ForEach(tokens) { Text($0.path).tag($0.reference) } }
+            Section("Tokens") { ForEach(tokens) { Text($0.name).tag($0.reference) } }
         }
     }
 
     /// What is chosen, by its name in the list. Nil with no override.
     private func chosen(_ raw: String, _ tokens: [TokenInfo]) -> String? {
-        raw.isEmpty ? nil : tokens.first { $0.reference == raw }?.path ?? raw
+        raw.isEmpty ? nil : tokens.first { $0.reference == raw }?.name ?? raw
     }
 
     /// Empty stands for no override, so the typography token decides.

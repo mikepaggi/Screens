@@ -459,7 +459,7 @@ final class CanvasNSView: NSView {
                 let step = spacingDrag?.step
                 let token = step != nil ? step?.token : model.spacingToken(field, on: node.id)
                 let value = step?.value ?? spacing.value(field) ?? 0
-                text = [field.title, token, "\(formatted(value)) pt"].compactMap { $0 }.joined(separator: " · ")
+                text = [field.title, token.map(tokenName), "\(formatted(value)) pt"].compactMap { $0 }.joined(separator: " · ")
             }
             effectiveAppearance.performAsCurrentDrawingAppearance {
                 spacingLayer.update(spacingHandles, active: active,

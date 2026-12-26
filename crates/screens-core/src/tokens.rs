@@ -30,6 +30,10 @@ pub struct Token {
     pub file: PathBuf,
 }
 
+/// The name of a group's own token, for a group that has a value besides the
+/// tokens in it. It is part of the path: `color.text.$root`.
+pub const ROOT: &str = "$root";
+
 /// The `$extensions` key that holds a token's or group's scopes. Reverse
 /// domain notation, as DTCG recommends, after the app's bundle identifier.
 pub const SCOPES_KEY: &str = "io.github.mikepaggi.screens.scopes";
@@ -247,7 +251,7 @@ impl TokenSet {
         let own_scopes = read_scopes(group).map_err(|e| bad(prefix, e))?;
         let group_scopes = own_scopes.as_ref().or(inherited_scopes);
         for (key, child) in group {
-            if key.starts_with('$') {
+            if key.starts_with('$') && key != ROOT {
                 continue;
             }
             if key.contains(['{', '}', '.']) {
@@ -261,6 +265,12 @@ impl TokenSet {
             } else {
                 format!("{prefix}.{key}")
             };
+            if key == ROOT && child.get("$value").is_none() {
+                return Err(TokenError::Parse(format!(
+                    "{}: `{path}` must be a token, with a `$value`",
+                    file.display()
+                )));
+            }
             let Json::Object(obj) = child else {
                 return Err(TokenError::Parse(format!(
                     "{}: `{path}` must be a group or a token",

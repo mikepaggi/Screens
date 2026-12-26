@@ -4,7 +4,7 @@
 use super::{BreakpointWidth, Platform};
 use crate::breakpoints::DEFAULT_GROUP;
 use crate::import;
-use crate::tokens::TokenSet;
+use crate::tokens::{ROOT, TokenSet};
 use serde::Serialize;
 use serde_json::Value as Json;
 use std::collections::BTreeSet;
@@ -500,7 +500,7 @@ pub(super) fn read_tokens(path: &str, text: &str) -> Result<Option<FoundTokens>,
         .filter_map(|path| {
             let name = path.strip_prefix(DEFAULT_GROUP)?.strip_prefix('.')?;
             let min_width = set.dimension(path).ok()?;
-            (!name.contains('.')).then(|| BreakpointWidth {
+            (!name.contains('.') && name != ROOT).then(|| BreakpointWidth {
                 name: name.to_owned(),
                 min_width,
             })

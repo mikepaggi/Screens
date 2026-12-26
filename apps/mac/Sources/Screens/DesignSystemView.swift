@@ -147,7 +147,7 @@ extension DocumentModel {
         switch libraryItem {
         case .designSystem?: project?.designSystem.fullTitle
         case .component?: selectedComponent?.name
-        case .token?: selectedToken?.path
+        case .token?: selectedToken?.name
         case nil: nil
         }
     }
@@ -311,7 +311,7 @@ struct TokenView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            LibraryHeader(model: model, title: token.path, detail: reply?.summary ?? "") {
+            LibraryHeader(model: model, title: token.name, detail: reply?.summary ?? "") {
                 if token.hex != nil { Swatch(token: token) } else { Image(systemName: "swatchpalette").foregroundStyle(.secondary) }
             }
             Divider()
@@ -325,13 +325,13 @@ struct TokenView: View {
         .onExitCommand { model.closeLibraryItem() }
         .onAppear {
             load()
-            if let reply { model.announce("Showing \(token.path) token, \(reply.summary.lowercasedFirst)") }
+            if let reply { model.announce("Showing \(token.name) token, \(reply.summary.lowercasedFirst)") }
         }
         .onChange(of: model.revision) { load() }
         // Values in another mode, or changed in the file.
         .onChange(of: model.tokens) { load() }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("\(token.path) token")
+        .accessibilityLabel("\(token.name) token")
     }
 
     private var isOverridden: Bool { model.project?.designSystem.library?.overrides.contains(token.path) == true }
@@ -362,7 +362,7 @@ struct TokenView: View {
             if !reply.tokens.isEmpty {
                 Section {
                     ForEach(reply.tokens, id: \.self) { path in
-                        LibraryRow(title: path) {
+                        LibraryRow(title: tokenName(path)) {
                             if let info = model.tokens.first(where: { $0.path == path }), info.hex != nil { Swatch(token: info) }
                         }
                         .accessibilityHint("Press Return to open it")
@@ -392,11 +392,11 @@ struct TokenView: View {
         } primaryAction: { items in
             open(items.first)
         }
-        .accessibilityLabel("Values and uses of \(token.path)")
+        .accessibilityLabel("Values and uses of \(token.name)")
     }
 
     private func value(_ at: TokenReply.At, title: String) -> some View {
-        LibraryRow(title: title, detail: [at.alias.map { "From \($0)" }, at.file].compactMap { $0 }.joined(separator: ", in "),
+        LibraryRow(title: title, detail: [at.alias.map { "From \(tokenName($0))" }, at.file].compactMap { $0 }.joined(separator: ", in "),
                    trailing: at.value(in: format)) {
             if at.info.hex != nil { Swatch(token: at.info) }
         }
@@ -469,7 +469,7 @@ struct TokenSection: View {
     let token: TokenInfo
 
     var body: some View {
-        Section(token.path) {
+        Section(token.name) {
             LabeledContent("Type", value: token.type.map(fieldTitle) ?? "Not given")
             LabeledContent("Reference") { Text(token.reference).textSelection(.enabled) }
             Button("Copy Reference") { token.copyReference() }.sizedButtons()
