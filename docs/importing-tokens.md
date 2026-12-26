@@ -57,6 +57,13 @@ files, import them together, without the ones for another theme:
 screens -C my-app.screens tokens import colors.json semantic.json --name acme
 ```
 
+If the dark theme has JSON files of its own, give each with `--dark`, and they become
+a mode. Leave out other themes, such as high contrast:
+
+```sh
+screens -C my-app.screens tokens import light/*.json --dark dark/colors.json --dark dark/semantic.json --name acme
+```
+
 ## 2. Ask an agent to convert the source
 
 This works for Swift, Kotlin, Sass, JavaScript themes, Xcode color sets and

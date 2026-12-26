@@ -889,6 +889,45 @@ fn css_that_refers_to_another_file_is_imported() {
 }
 
 #[test]
+fn dark_files_are_imported_as_a_mode() {
+    let (tmp, dir) = starter();
+    let mut s = Server::open(&dir).unwrap();
+    let write = |name: &str, page: &str| {
+        let doc = json!({ "acme": { "page": { "value": page, "type": "color" } } });
+        std::fs::write(tmp.path().join(name), doc.to_string()).unwrap();
+        format!("../{name}")
+    };
+    let (light, dark) = (
+        write("light.json", "#ffffff"),
+        write("dark.json", "#000000"),
+    );
+    let args = json!({ "file": light, "dark": [dark], "name": "acme" });
+    let r = call(&mut s, "screens_import_tokens", args.clone());
+    assert_eq!(r["isError"], false, "{r}");
+    let got = &r["structuredContent"];
+    assert_eq!(
+        (&got["tokens"], &got["dark"]["tokens"]),
+        (&json!(1), &json!(1))
+    );
+    assert_eq!(got["dark"]["mode"], "dark");
+    assert!(
+        got["dark"]["from"][0]
+            .as_str()
+            .unwrap()
+            .ends_with("dark.json")
+    );
+    let r = call(&mut s, "screens_import_tokens", args);
+    assert_eq!(
+        r["structuredContent"]["changes"]["changed"],
+        json!([]),
+        "{r}"
+    );
+    let args = json!({ "document": {}, "dark": [dark], "name": "acme" });
+    let r = call(&mut s, "screens_import_tokens", args);
+    assert_eq!(r["isError"], true, "{r}");
+}
+
+#[test]
 fn an_import_that_adds_errors_is_put_back() {
     let (_tmp, dir) = starter();
     let mut s = Server::open(&dir).unwrap();

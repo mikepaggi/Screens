@@ -2013,7 +2013,8 @@ impl Session {
             // Imports a token `file`, the JSON or CSS `files` of one design system, or
             // a DTCG `document`, as one undo step. The last two need a `name`.
             // It replaces the file of an earlier import, but not one with other
-            // changes unless it is to `overwrite`. With `check` it writes
+            // changes unless it is to `overwrite`. The JSON files in `dark` give the
+            // values of the dark mode. With `check` it writes
             // nothing, and only replies with what would change.
             "import_tokens" => {
                 let given = |key: &str| req.get(key).filter(|v| !v.is_null());
@@ -2023,12 +2024,20 @@ impl Session {
                     file.map(|f| self.project.root.join(f))
                 };
                 let name = given("name").map(|_| s("name")).transpose()?;
+                let list = |key: &str| match given(key) {
+                    None => Ok(Vec::new()),
+                    Some(files) => {
+                        let files = files.as_array();
+                        let files = files.ok_or(format!("`{key}` must be a list"))?;
+                        files.iter().map(|f| at(f).map_err(String::from)).collect()
+                    }
+                };
+                let dark: Vec<PathBuf> = list("dark")?;
                 let sources = match (given("file"), given("files"), given("document")) {
-                    (Some(file), None, None) => import::read_sources(&[at(file)?]),
-                    (None, Some(files), None) => {
-                        let files = files.as_array().ok_or("`files` must be a list")?;
-                        let files: Result<Vec<PathBuf>, _> = files.iter().map(at).collect();
-                        import::read_sources(&files?)
+                    (Some(file), None, None) => import::read_sources(&[at(file)?], &dark),
+                    (None, Some(_), None) => import::read_sources(&list("files")?, &dark),
+                    (None, None, Some(_)) if !dark.is_empty() => {
+                        return Err("`dark` goes with `file` or `files`".into());
                     }
                     (None, None, Some(document)) => {
                         let name = name.ok_or("a `document` needs a `name`")?;
@@ -2039,6 +2048,7 @@ impl Session {
                             name: format!("{name}.tokens.json"),
                             text: document.to_string(),
                             path: None,
+                            dark: false,
                         }])
                     }
                     _ => return Err("pass one of `file`, `files` and `document`".into()),
