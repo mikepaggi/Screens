@@ -40,7 +40,11 @@ extension UITests {
         }
         await screenshots("import-screens")
 
-        box("Cart")?.press()
+        if let cart = box("Cart") {
+            await tab(to: cart.name)
+            await press(.space)
+        }
+        await checkSoon("Space chooses the one with the keyboard", box("Cart")?.state ?? "", is: "1")
         await checkSoon("a chosen screen can be copied", copyButton?.enabled, is: true)
         await tab(to: "Copy for Agent")
         await checkSaid("that it copied one", ["Copied a request for 1 screen"]) {

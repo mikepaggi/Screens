@@ -222,7 +222,7 @@ extension UITests {
         for step in [TextSize.Step.larger, .largest] {
             TextSize.shared.step = step
             await pause(700)
-            guard let sheet else { return check("\(name), \(step): the sheet", false) }
+            guard let sheet = sheet ?? front.flatMap({ $0.role == "Popover" ? $0 : nil }) else { return check("\(name), \(step): the sheet", false) }
             checkBasics(sheet, in: "\(name), \(step)")
             checkFits(sheet, in: "\(name), \(step)")
             await screenshot("text-\(step)-\(name)")

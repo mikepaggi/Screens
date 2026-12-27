@@ -258,6 +258,8 @@ command shows its path for you to copy.
 | 18 | VO-Right Arrow through the sheet | For each screen a checkbox with its name and file, and whether it is checked |
 | 19 | Choose "Cart", then Tab to "Copy for Agent" and press Space | "Copied a request for 1 screen" |
 | 20 | Escape | Something in the main window |
+| 21 | Option-Command-G, then VO-Left Arrow back through the popover | "Commit message", then "This project has never been committed, so discarding everything would delete it" and "Discard All…", dimmed |
+| 22 | Escape | Something in the main window |
 
 ### Local history
 

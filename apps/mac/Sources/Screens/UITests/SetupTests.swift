@@ -107,10 +107,15 @@ extension UITests {
         check("a new screen can", front?.all.contains { $0.role == "Button" && $0.name.hasPrefix("Discard changes to") && $0.enabled } == true)
         if let front { checkBasics(front, in: "new project's changes") }
         await screenshots("new-project-changes")
+        await checkSoon("the commit message has the keyboard", focused?.name ?? "", is: "Commit message")
+        let reached = await tabStops().map(\.name)
+        check("Tab reaches the buttons that are on", reached.contains("Discard changes to Home screen"), reached.joined(separator: ", "))
+        check("and passes those that are off", !reached.contains("Discard All…") && !reached.contains("Discard changes to Project settings"), reached.joined(separator: ", "))
+        await largeText("new-project-changes")
         await model.gitDiscard(nil)
         check("asking anyway deletes nothing", read("app/Till.screens/screens.json").contains("codeRoot"))
-        model.showingGit = false
-        await wait("the popover closing") { front?.first("Button", "Discard All…") == nil }
+        await press(.escape)
+        await wait("Escape closing the popover") { !model.showingGit && front?.first("Button", "Discard All…") == nil }
 
         group("New project: where there is one")
         await wait("New Screen… in the menu") { fillMenu("File"); return fileItem("New Screen…")?.isEnabled == true }
