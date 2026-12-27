@@ -642,7 +642,7 @@ const TEXT_FIT: [&str; 3] = ["text-clipped", "text-overflow", "text-broken-word"
 const SCREEN_OVERFLOW: &str = "screen-overflow";
 
 /// Focus that a state moves to a layer that is not there or not shown.
-pub(crate) const STATE_FOCUS: &str = "state-focus";
+pub const STATE_FOCUS: &str = "state-focus";
 
 /// How far text may stick out before it counts, in points. Sizes are rounded
 /// to whole points in places, and edges of letters are soft.

@@ -682,7 +682,7 @@ pub fn tools() -> Vec<Json> {
         ),
         tool(
             "screens_write_screen",
-            "Create a new production screen, or replace a screen or exploration, from a full screen document (format, id, name, width, height, fill, children). The rules for nodes in screens_add_node apply.",
+            "Create a new production screen, or replace a screen or exploration, from a full screen document (format, id, name, width, height, fill, children). To try an idea as a new exploration, give the document `area` `exploration`, an id of its own, and the screen it is an idea for as `explores`. The rules for nodes in screens_add_node apply.",
             json!({ "document": { "type": "object" }, "force": force }),
             &["document"],
             false,

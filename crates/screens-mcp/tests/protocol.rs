@@ -2351,3 +2351,79 @@ fn agents_can_create_tokens() {
     let r = call(&mut s, "screens_add_node", args);
     assert_eq!(r["isError"], false, "{r}");
 }
+
+/// Replies say which area a screen is in, so agents put it in the documents
+/// they write. An idea may not end up as a production screen for that.
+#[test]
+fn write_screen_puts_a_screen_in_the_area_it_names() {
+    let (_tmp, dir) = starter();
+    let mut s = Server::open(&dir).unwrap();
+    let home = dir.join("screens/home.json");
+    let before = std::fs::read(&home).unwrap();
+    let doc: Json = serde_json::from_slice(&before).unwrap();
+    let mut write = |id: &str, area: Json| {
+        let mut doc = doc.clone();
+        doc["id"] = json!(id);
+        doc["area"] = area;
+        doc.as_object_mut().unwrap().remove("code");
+        if id == "home-idea" {
+            doc["explores"] = json!("home");
+        }
+        call(&mut s, "screens_write_screen", json!({ "document": doc }))
+    };
+    let refused = |r: &Json, why: &str| {
+        assert!(
+            r["isError"] == true && r.to_string().contains(why),
+            "{why}: {r}"
+        );
+    };
+    refused(&write("home", json!("exploration")), "an id of its own");
+    refused(&write("home-idea", json!("draft")), "`area` must be");
+    assert_eq!(std::fs::read(&home).unwrap(), before);
+
+    let r = write("home-idea", json!("exploration"));
+    assert_eq!(r["isError"], false, "{r}");
+    assert_eq!(r["structuredContent"]["area"], "exploration");
+    assert_eq!(r["structuredContent"]["explores"], "home");
+    assert!(!dir.join("screens/home-idea.json").exists());
+    let file = dir.join("explorations/home-idea.json");
+    let idea: Json = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    assert_eq!(idea.get("area"), None);
+    // As from screens_new_screen, so that promoting it can tell whether the
+    // screen changed since.
+    assert!(idea["exploresVersion"].is_string(), "{idea}");
+
+    refused(&write("home-idea", json!("production")), "promote it");
+    for area in [json!("exploration"), Json::Null] {
+        let r = write("home-idea", area);
+        assert_eq!(r["isError"], false, "{r}");
+        assert_eq!(r["structuredContent"]["area"], "exploration");
+    }
+    let r = write("home-two", json!("production"));
+    assert_eq!(r["isError"], false, "{r}");
+    assert!(dir.join("screens/home-two.json").exists());
+}
+
+/// The refusal says what to do, as agents describe a state before they draw it.
+#[test]
+fn focus_on_a_layer_that_is_not_there_yet_says_to_add_it_first() {
+    let (_tmp, dir) = starter();
+    let mut s = Server::open(&dir).unwrap();
+    let mut set = |args: Json| {
+        let mut all = json!({ "screen": "settings", "name": "error" });
+        let fields = args.as_object().unwrap().clone();
+        all.as_object_mut().unwrap().extend(fields);
+        call(&mut s, "screens_set_state", all)
+    };
+    let r = set(json!({ "announce": "Couldn't load", "focus": "retry" }));
+    let text = r["content"][0]["text"].as_str().unwrap();
+    assert_eq!(r["isError"], true);
+    assert!(text.contains("no layer `retry`"), "{text}");
+    assert!(text.contains("Add the layers of `error` first"), "{text}");
+    // Another mistake doesn't get the advice.
+    let r = set(json!({ "announce": "Couldn't load", "shown": "gone" }));
+    assert_eq!(r["isError"], true);
+    assert!(!r.to_string().contains("first, with"), "{r}");
+    let r = set(json!({ "announce": "Couldn't load", "when": "The request failed." }));
+    assert_eq!(r["isError"], false, "{r}");
+}

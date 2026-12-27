@@ -366,6 +366,17 @@ fn an_exploration_knows_when_the_final_screen_changed_since() {
     edit::write_screen(&mut project, doc).unwrap();
     assert!(changed(&project, "home-b"));
 
+    // A new document starts from the design there is now, but one copied from
+    // an older exploration does not.
+    let mut doc = project.screens["home-b"].doc.clone();
+    doc.id = "home-e".into();
+    edit::write_exploration(&mut project, doc.clone()).unwrap();
+    assert!(changed(&project, "home-e"));
+    doc.id = "home-f".into();
+    doc.explores_version = None;
+    edit::write_exploration(&mut project, doc).unwrap();
+    assert!(!changed(&project, "home-f"));
+
     // Promoting one changes the screen for the others.
     edit::promote(&mut project, "home-b", false).unwrap();
     assert!(changed(&project, "home-d"));

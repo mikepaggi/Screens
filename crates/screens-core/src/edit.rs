@@ -1070,6 +1070,19 @@ pub fn write_new_screen(
     save_in(project, screen, area)
 }
 
+/// Writes a whole document as a new exploration. It starts from the design that
+/// the screen it explores has now, unless it says from which: a copy of an
+/// older exploration keeps that one's.
+pub fn write_exploration(project: &mut Project, mut screen: Screen) -> Result<(), EditError> {
+    if screen.explores_version.is_none()
+        && let Some(explored) = &screen.explores
+        && project.is_production(explored)
+    {
+        screen.explores_version = Some(promote::version(&project.screens[explored].doc));
+    }
+    write_new_screen(project, screen, Area::Exploration)
+}
+
 /// Ids are file names, so they keep to what every system allows in one.
 fn check_id(id: &str) -> Result<(), EditError> {
     let plain = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
