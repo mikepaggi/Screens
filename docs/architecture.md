@@ -178,7 +178,9 @@ when it checks for outside changes.
 [ThorVG](https://www.thorvg.org), on the CPU, and GIF through Skia. Skia has a Lottie player
 too, but no prebuilt Skia includes it on macOS or Windows. ThorVG is built without its
 expressions, which are scripts in the file, and without access to files. The core's
-`motion` says which files move, and reads Lottie files.
+`motion` says which files move, and reads Lottie files. A Lottie file plays at its own
+frame rate, and `canvas::paint` says when the next frame of anything in view is due, so
+the app draws no more often than that.
 
 `export` renders a whole project for review and handoff (`screens export`, the
 MCP `screens_export` tool): each screen and breakpoint as PNG, in chosen

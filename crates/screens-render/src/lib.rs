@@ -348,7 +348,8 @@ impl SkiaRasterRenderer {
     }
 
     /// Draws an image that moves as it is `time` seconds after it started, cut
-    /// off by `clips`. Returns whether it goes on moving.
+    /// off by `clips`. Returns the time from which it looks different, if it goes on
+    /// moving.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn paint_motion(
         &self,
@@ -359,7 +360,7 @@ impl SkiaRasterRenderer {
         assets_root: &std::path::Path,
         wide: bool,
         time: f64,
-    ) -> bool {
+    ) -> Option<f64> {
         let DrawOp::Image {
             node,
             rect,
@@ -370,15 +371,14 @@ impl SkiaRasterRenderer {
             flipped,
         } = op
         else {
-            return false;
+            return None;
         };
         let file = assets_root.join(src);
         let repeat = playback.repeat.unwrap_or(true);
-        let Some((at, moving)) =
-            self.with_motion(&file, |m| motion::position(time, m.duration, repeat))
-        else {
-            return false;
-        };
+        let (at, next) = self.with_motion(&file, |m| {
+            let (at, moving) = motion::position(time, m.duration, repeat);
+            (at, moving.then(|| time + m.next_in(at)))
+        })?;
         let now = DrawOp::Image {
             node: node.clone(),
             rect: *rect,
@@ -392,7 +392,7 @@ impl SkiaRasterRenderer {
             flipped: *flipped,
         };
         self.paint_part(canvas, list, clips, [&now], assets_root, wide);
-        moving
+        next
     }
 
     /// Paints what the canvas shows around a screen: the paths that go past its

@@ -34,7 +34,7 @@ pub(crate) struct Motion {
     last: Option<(FrameKey, Image)>,
 }
 
-/// A frame's number, or its bits when it is between two, and its size in pixels.
+/// A frame's number, and its size in pixels.
 type FrameKey = (u32, (i32, i32));
 
 enum Player {
@@ -81,9 +81,36 @@ impl Motion {
         }
     }
 
+    /// Which frame is shown `time` seconds in, and when the one after it is due.
+    /// Lottie could draw what is between two frames, but its frame rate is how
+    /// it was made to look, and drawing more often takes that much more work.
+    fn frame_at(&self, time: f64) -> (u32, f64) {
+        match &self.player {
+            Player::Lottie(lottie) => {
+                let rate = f64::from(lottie.frames) / self.duration;
+                // A time that is a frame's own start can come out a little less.
+                let index = (time * rate + 1e-6).floor();
+                // A layer that ends with the animation is gone at the very end.
+                let last = (f64::from(lottie.frames) - 1.0).max(0.0).ceil();
+                let index = index.min(last);
+                (index as u32, ((index + 1.0) / rate).min(self.duration))
+            }
+            Player::Gif(gif) => {
+                let index = gif.ends.partition_point(|end| *end <= time + 1e-6);
+                let index = index.min(gif.ends.len() - 1);
+                (index as u32, gif.ends[index])
+            }
+        }
+    }
+
+    /// How long after `time` another frame is due.
+    pub fn next_in(&self, time: f64) -> f64 {
+        (self.frame_at(time).1 - time).max(0.0)
+    }
+
     /// The frame `time` seconds in, for a layer of `size` pixels.
     pub fn frame(&mut self, time: f64, size: (f64, f64)) -> Option<Image> {
-        let time = time.clamp(0.0, self.duration);
+        let (index, _) = self.frame_at(time.clamp(0.0, self.duration));
         match &mut self.player {
             Player::Lottie(lottie) => {
                 // In its own proportions; the caller stretches it to the layer.
@@ -91,29 +118,24 @@ impl Motion {
                 let scale = (size.0 / w).max(size.1 / h).min(MAX_SIDE / w.max(h));
                 let pixels = |side: f64| (side * scale).ceil().max(1.0) as i32;
                 let size = (pixels(w), pixels(h));
-                // A layer that ends with the animation is gone at the very end.
-                let at = time / self.duration * f64::from(lottie.frames);
-                let at = (at as f32).min((lottie.frames - 1.0).max(0.0));
-                let key = (at.to_bits(), size);
+                let key = (index, size);
                 if let Some((last, image)) = &self.last
                     && *last == key
                 {
                     return Some(image.clone());
                 }
-                let image = lottie.draw(at, size)?;
+                let image = lottie.draw(index as f32, size)?;
                 self.last = Some((key, image.clone()));
                 Some(image)
             }
             Player::Gif(gif) => {
-                let index = gif.ends.partition_point(|end| *end <= time);
-                let index = index.min(gif.ends.len() - 1);
-                let key = (index as u32, (0, 0));
+                let key = (index, (0, 0));
                 if let Some((last, image)) = &self.last
                     && *last == key
                 {
                     return Some(image.clone());
                 }
-                let image = gif.draw(index)?;
+                let image = gif.draw(index as usize)?;
                 self.last = Some((key, image.clone()));
                 Some(image)
             }
@@ -377,7 +399,10 @@ impl Lottie {
             ok(tvg::tvg_canvas_draw(self.canvas, true))?;
             ok(tvg::tvg_canvas_sync(self.canvas))?;
         }
-        let bytes: Vec<u8> = self.pixels.iter().flat_map(|p| p.to_le_bytes()).collect();
+        let mut bytes = vec![0; self.pixels.len() * 4];
+        for (to, pixel) in bytes.as_chunks_mut::<4>().0.iter_mut().zip(&self.pixels) {
+            *to = pixel.to_le_bytes();
+        }
         image(&bytes, &info(ISize::new(w, h)))
     }
 }

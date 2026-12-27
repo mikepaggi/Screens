@@ -25,12 +25,17 @@ final class MotionPlayer: NSObject {
     private var motion = CanvasMotion.none
     private weak var view: CanvasNSView?
     private var link: CADisplayLink?
+    /// The time from which the canvas looks different.
+    private var next = 0.0
+    /// When the display's current refresh was, while drawing for it. Its refreshes are evenly
+    /// apart, which the moments this gets to run are not, so frames stay up for equally long.
+    private var refresh: CFTimeInterval?
 
     /// Seconds since the images started, or nil to show them still.
     var time: Double? {
         switch clock {
         case .still: nil
-        case .running(let since): max(0, CACurrentMediaTime() - since)
+        case .running(let since): max(0, (refresh ?? CACurrentMediaTime()) - since)
         case .paused(let at): at
         }
     }
@@ -42,9 +47,10 @@ final class MotionPlayer: NSObject {
         clock = plays ? .running(since: CACurrentMediaTime()) : .still
     }
 
-    /// Draws the next frame only while something in view moves.
-    func drew(_ motion: CanvasMotion, in view: CanvasNSView) {
+    /// Draws the next frame only while something in view moves, and not before it is due.
+    func drew(_ motion: CanvasMotion, next: Double, in view: CanvasNSView) {
         self.view = view
+        self.next = next
         // The core says what would go on moving; it doesn't know the clock is stopped.
         var motion = motion
         if case .paused = clock, motion.isPlaying { motion = .stopped }
@@ -66,6 +72,9 @@ final class MotionPlayer: NSObject {
     @objc private func tick() {
         // Something from the library can cover the canvas, which then redraws when it is back.
         guard let view, !view.isHiddenOrHasHiddenAncestor else { return stop() }
+        refresh = link?.timestamp
+        defer { refresh = nil }
+        guard let time, time >= next else { return }
         view.draw()
     }
 

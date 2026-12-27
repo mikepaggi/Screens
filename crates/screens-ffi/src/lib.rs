@@ -157,7 +157,8 @@ pub const MOTION_NONE: i32 = 0;
 pub const MOTION_STOPPED: i32 = 1;
 /// Some move, but out of view, so drawing again shows the same.
 pub const MOTION_OUT_OF_VIEW: i32 = 2;
-/// Some in view move, so the canvas has to be drawn again for the next frame.
+/// Some in view move, so the canvas has to be drawn again once the next frame is
+/// due.
 pub const MOTION_IN_VIEW: i32 = 3;
 
 /// Draws a screen, at a breakpoint when `breakpoint` is not NULL and in one of
@@ -167,14 +168,16 @@ pub const MOTION_IN_VIEW: i32 = 3;
 /// (`{"color-mode":"dark"}`), or is NULL. `locale` shows another language, such
 /// as `de`, or is NULL. Images that move are drawn as they are `time` seconds
 /// after they started, or when it is negative, as the frame they show where
-/// nothing moves. `motion`, unless NULL, is set to one of the `MOTION_` values.
+/// nothing moves. `motion`, unless NULL, is set to one of the `MOTION_` values,
+/// and with [`MOTION_IN_VIEW`], `next`, unless NULL, to the `time` from which the
+/// canvas looks different.
 /// Returns false if it could not draw.
 ///
 /// # Safety
 /// `device`, `queue` and `texture` must be valid Metal objects; the texture
 /// must be BGRA8 and `width` x `height` pixels. `screen`, `breakpoint`, `state`,
-/// `modes` and `locale` are NULL or NUL-terminated strings. `motion` is NULL or
-/// can be written to.
+/// `modes` and `locale` are NULL or NUL-terminated strings. `motion` and `next`
+/// are NULL or can be written to.
 #[cfg(all(target_os = "macos", feature = "metal"))]
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
@@ -194,6 +197,7 @@ pub unsafe extern "C" fn screens_render_metal(
     pasteboard_rgba: u32,
     time: f64,
     motion: *mut i32,
+    next: *mut f64,
 ) -> bool {
     let handle = unsafe { &mut *handle };
     let text = |s: *const c_char| {
@@ -250,9 +254,14 @@ pub unsafe extern "C" fn screens_render_metal(
     let Some(painted) = painted else {
         return false;
     };
+    if let Some(due) = painted.next
+        && !next.is_null()
+    {
+        unsafe { *next = due };
+    }
     if !motion.is_null() {
         let found = match painted {
-            p if p.moving => MOTION_IN_VIEW,
+            p if p.next.is_some() => MOTION_IN_VIEW,
             p if p.playing => MOTION_OUT_OF_VIEW,
             p if p.has_motion => MOTION_STOPPED,
             _ => MOTION_NONE,

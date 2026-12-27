@@ -59,9 +59,9 @@ pub struct Painted {
     pub screens: usize,
     /// There are images that can move, in view or not.
     pub has_motion: bool,
-    /// One in view looks different after this, so the canvas has to be drawn
-    /// again.
-    pub moving: bool,
+    /// The time from which one in view looks different, so the canvas has to be
+    /// drawn again then. Before that it would look the same.
+    pub next: Option<f64>,
     /// One goes on moving, in view or not.
     pub playing: bool,
 }
@@ -403,7 +403,7 @@ pub fn paint(
         renderer.paint_beyond_edges(canvas, list, pasteboard, 1.0 / view.zoom);
         canvas.restore();
     }
-    let mut moving = false;
+    let mut next: Option<f64> = None;
     // After every screen's surroundings, so a path that reaches the next
     // screen goes behind it.
     for (drawn, (x, y)) in &in_view {
@@ -419,7 +419,8 @@ pub fn paint(
                 }
                 (Part::Moving { op, clips }, Some(time)) => {
                     let (list, root, wide) = (&drawn.list, &drawn.root, drawn.wide);
-                    moving |= renderer.paint_motion(canvas, list, clips, op, root, wide, time);
+                    let due = renderer.paint_motion(canvas, list, clips, op, root, wide, time);
+                    next = next.into_iter().chain(due).reduce(f64::min);
                 }
             }
         }
@@ -441,7 +442,7 @@ pub fn paint(
     Painted {
         screens: in_view.len(),
         has_motion: !moves.is_empty(),
-        moving,
-        playing: moving || time.is_some_and(goes_on),
+        next,
+        playing: next.is_some() || time.is_some_and(goes_on),
     }
 }

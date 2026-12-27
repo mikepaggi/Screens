@@ -18,7 +18,8 @@ The C interface is seven functions, declared in
   changed without holding up the session ([how](#outside-changes)).
 - `screens_render_metal(...)` draws a screen, all its layouts, or every screen
   into a Metal texture. What it laid out is kept, so a redraw lays out only the
-  screens that changed.
+  screens that changed. While images in view move, `next` says from which `time` the
+  canvas looks different.
 - `screens_close(handle)` releases it.
 
 ## Commands

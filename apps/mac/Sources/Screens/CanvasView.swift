@@ -238,12 +238,12 @@ final class CanvasNSView: NSView {
         let pasteboard = model.canvasBackground(dark: dark)
         let all = shownScreens != nil
         player.show([all ? nil : screen, all ? nil : model.showAll ? "*" : model.breakpoint, all ? nil : model.state])
-        if let motion = core.render(screen: shownScreens == nil ? screen : nil, breakpoint: model.showAll ? "*" : model.breakpoint, state: model.state, modes: model.viewModes, locale: model.viewLocale, device: device, queue: queue, texture: drawable.texture, view: view, pasteboard: pasteboard, time: player.time) {
+        if let (motion, next) = core.render(screen: shownScreens == nil ? screen : nil, breakpoint: model.showAll ? "*" : model.breakpoint, state: model.state, modes: model.viewModes, locale: model.viewLocale, device: device, queue: queue, texture: drawable.texture, view: view, pasteboard: pasteboard, time: player.time) {
             let buffer = queue.makeCommandBuffer()!
             buffer.commit()
             buffer.waitUntilScheduled()
             drawable.present()
-            player.drew(motion, in: self)
+            player.drew(motion, next: next, in: self)
         }
         return true
     }

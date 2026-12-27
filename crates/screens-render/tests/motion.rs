@@ -154,17 +154,17 @@ fn a_lottie_file_plays_and_starts_again() {
     assert_eq!(sides(&at(1.5).1), (WHITE, RED));
     let (painted, image) = at(2.5);
     assert_eq!(sides(&image), (RED, WHITE), "the second time around");
-    assert!(painted.has_motion && painted.moving);
+    assert!(painted.has_motion && painted.next.is_some());
 }
 
 #[test]
 fn one_that_plays_once_stays_on_its_last_frame() {
     let once = json!({ "loop": false });
     let dir = project(json!([image("assets/move.json", once)]));
-    assert!(canvas(dir.path(), Some(1.0)).0.moving);
+    assert!(canvas(dir.path(), Some(1.0)).0.next.is_some());
     let (painted, image) = canvas(dir.path(), Some(60.0));
     assert_eq!(sides(&image), (WHITE, RED));
-    assert!(painted.has_motion && !painted.moving && !painted.playing);
+    assert!(painted.has_motion && !painted.next.is_some() && !painted.playing);
 }
 
 #[test]
@@ -179,7 +179,7 @@ fn where_nothing_moves_the_still_frame_shows() {
     ] {
         let (painted, image) = canvas(dir.path(), None);
         assert_eq!(sides(&image), shown);
-        assert!(painted.has_motion && !painted.moving);
+        assert!(painted.has_motion && !painted.next.is_some());
         assert_eq!(sides(&exported(dir.path())), shown, "as in a PNG");
     }
 }
@@ -206,7 +206,7 @@ fn a_gif_with_one_frame_does_not_move() {
     std::fs::write(dir.path().join("assets/one.gif"), one).unwrap();
     let (painted, image) = canvas(dir.path(), Some(1.0));
     assert_eq!(sides(&image), (BLUE, BLUE));
-    assert!(!painted.has_motion && !painted.moving);
+    assert!(!painted.has_motion && !painted.next.is_some());
 }
 
 /// The canvas draws what moves apart from the rest, so the order and the clips
@@ -331,6 +331,48 @@ fn playback_is_checked() {
         let found = validate_project_with(&project, &SkiaRasterRenderer::for_project(dir.path()));
         assert!(found.iter().any(|d| d.code == code), "{found:#?}");
     }
+}
+
+/// The canvas isn't drawn more often than something in it changes.
+#[test]
+fn the_canvas_says_when_the_next_frame_is_due() {
+    let next = |children: Value, time| {
+        let next = canvas(project(children).path(), Some(time)).0.next;
+        next.map(|n| (n * 1000.0).round() / 1000.0)
+    };
+    // 30 frames a second, for two seconds.
+    let lottie = || image("assets/move.json", json!({}));
+    assert_eq!(next(json!([lottie()]), 0.51), Some(0.533));
+    assert_eq!(
+        next(json!([lottie()]), 2.51),
+        Some(2.533),
+        "the next time around"
+    );
+    // Half a second for each frame.
+    let gif = || image("assets/halves.gif", json!({}));
+    assert_eq!(next(json!([gif()]), 0.51), Some(1.0));
+    // The one that changes first.
+    let mut other = gif();
+    other["id"] = "other".into();
+    assert_eq!(next(json!([lottie(), other]), 0.98), Some(1.0));
+    // At its end, one that plays once is drawn again to say that it is over.
+    let once = json!([image("assets/move.json", json!({ "loop": false }))]);
+    assert_eq!(next(once.clone(), 1.98), Some(2.0));
+    assert_eq!(next(once, 2.0), None);
+}
+
+/// Drawing at the time a frame is due shows that frame, not the one before.
+#[test]
+fn each_frame_is_drawn_once() {
+    let dir = project(json!([image("assets/move.json", json!({}))]));
+    let fonts = SkiaRasterRenderer::for_project(dir.path());
+    let (mut time, mut drawn) = (0.0, 0);
+    while time < 4.0 - 1e-6 {
+        let next = canvas_with(dir.path(), &fonts, Some(time)).0.next.unwrap();
+        assert!(next - time > 0.03, "{next} after {time}");
+        (time, drawn) = (next, drawn + 1);
+    }
+    assert_eq!(drawn, 120);
 }
 
 /// One line of text, on a file of its own size.
