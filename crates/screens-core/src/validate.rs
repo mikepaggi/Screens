@@ -10,6 +10,7 @@ use crate::edit::{self, EditError};
 use crate::measured::Measured;
 use crate::model::*;
 use crate::modes;
+use crate::motion::{self, MotionFormat};
 use crate::path::PathData;
 use crate::project::Project;
 use crate::resolve::{
@@ -19,6 +20,7 @@ use crate::resolve::{
 use crate::slots;
 use crate::states;
 use std::collections::{BTreeSet, HashSet};
+use std::path::Path;
 
 /// Validates with estimated text metrics. Pass a renderer's measurer to
 /// [`validate_project_with`] for exact layout, and to check that text fits.
@@ -574,7 +576,7 @@ fn check_layout(
         let (resolved, mut found) = resolve_view(project, screen_id, &view, measurer).ok()?;
         found.extend(a11y::check_screen_in(project, &resolved));
         found.extend(check_fonts(project, &resolved, measurer));
-        found.extend(check_images(project, &resolved));
+        found.extend(check_images(project, &resolved, measurer));
         found.extend(check_text_fit(&resolved, measurer));
         Some((resolved, found))
     };
@@ -668,35 +670,67 @@ fn check_fonts(
         .into_iter()
         .filter(|f| !GENERIC_FONTS.contains(f) && !measurer.has_font(f))
         .map(|f| {
-            Diagnostic::warning(
-                "font-missing",
-                format!(
-                    "the font `{f}` is not in the project's `assets/` folder or installed on this computer, so its text is shown in another font"
-                ),
-            )
-            .in_file(file.unwrap_or_default())
+            Diagnostic::warning("font-missing", font_missing(f)).in_file(file.unwrap_or_default())
         })
         .collect()
 }
 
-/// Warns about image files that are not there. Only a warning: a design can
-/// name an image before someone adds it.
-fn check_images(project: &Project, screen: &ResolvedScreen) -> Vec<Diagnostic> {
+fn font_missing(family: &str) -> String {
+    format!(
+        "the font `{family}` is not in the project's `assets/` folder or installed on this computer, so its text is shown in another font"
+    )
+}
+
+/// Warns about image files that are not there or can't be shown as they should
+/// be. Only a warning: a design can name an image before someone adds it.
+fn check_images(
+    project: &Project,
+    screen: &ResolvedScreen,
+    measurer: &dyn TextMeasurer,
+) -> Vec<Diagnostic> {
     let file = project.screen(&screen.id).map(|s| s.path.as_str());
     screen
         .walk()
         .into_iter()
         .filter_map(|(n, _)| Some((&n.id, n.src.as_deref().filter(|s| !s.is_empty())?)))
-        .filter(|(_, src)| !project.root.join(src).is_file())
-        .map(|(id, src)| {
-            Diagnostic::warning(
-                "image-missing",
-                format!("there is no image `{src}` in the project"),
-            )
-            .in_file(file.unwrap_or_default())
-            .at_node(id)
+        .flat_map(|(id, src)| {
+            let problems = image_problems(&project.root.join(src), src, measurer);
+            problems.into_iter().map(move |(code, message)| {
+                let problem = Diagnostic::warning(code, message);
+                problem.in_file(file.unwrap_or_default()).at_node(id)
+            })
         })
         .collect()
+}
+
+fn image_problems(
+    path: &Path,
+    src: &str,
+    measurer: &dyn TextMeasurer,
+) -> Vec<(&'static str, String)> {
+    if !path.is_file() {
+        let message = format!("there is no image `{src}` in the project");
+        return vec![("image-missing", message)];
+    }
+    if let Some(kind) = motion::unsupported(src) {
+        let message = format!(
+            "`{src}` is a {kind} file, which Screens can't show yet; use a Lottie or GIF file"
+        );
+        return vec![("image-unsupported", message)];
+    }
+    if MotionFormat::of(src) != Some(MotionFormat::Lottie) {
+        return Vec::new();
+    }
+    match motion::read_lottie(path) {
+        Ok(doc) => motion::needed_fonts(&doc)
+            .filter_map(|(_, font)| font["fFamily"].as_str())
+            .filter(|f| !GENERIC_FONTS.contains(f) && !measurer.has_font(f))
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .map(|f| ("font-missing", format!("in `{src}`, {}", font_missing(f))))
+            .collect(),
+        Err(why) => vec![("image-unreadable", format!("can't show `{src}`: {why}"))],
+    }
 }
 
 /// Text that does not fit, by code. The numbers in their messages differ
@@ -1291,6 +1325,17 @@ fn check_node<'a>(
             "bad-field",
             "`mirror` only applies to paths, images, frames and instances".into(),
         ));
+    }
+    if let Some(playback) = &node.playback {
+        if node.kind != NodeType::Image {
+            diags.push(err("bad-field", "`playback` only applies to images".into()));
+        }
+        if playback.still.is_some_and(|s| s < 0.0) {
+            diags.push(err(
+                "bad-value",
+                "`playback.still` can't be negative".into(),
+            ));
+        }
     }
     if node.props.is_some() && node.kind != NodeType::Instance {
         diags.push(err("bad-field", "`props` only applies to instances".into()));

@@ -2,7 +2,7 @@
 //! one, or every screen of a project. [`ScreenCache`] keeps the layout and the
 //! drawing of each, so moving around lays nothing out again.
 
-use crate::{SkiaRasterRenderer, c4};
+use crate::{FileStamp, SkiaRasterRenderer, c4, stamp};
 use screens_core::breakpoints::BreakpointError;
 use screens_core::display::{DisplayList, DrawOp, display_list};
 use screens_core::model::{Component, Modes, Screen, StrokeJoin};
@@ -13,9 +13,8 @@ use screens_core::strings::Strings;
 use screens_core::{Color, Project};
 use skia_safe::{Paint, Picture, PictureRecorder, RRect, Rect};
 use std::collections::{BTreeMap, HashMap};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::time::SystemTime;
 
 /// Where the document sits in the view: view point = doc point * zoom + offset.
 /// `pixel_scale` is the window's backing scale (2.0 on Retina).
@@ -34,18 +33,37 @@ pub type Frame = (Rc<DrawnScreen>, (f64, f64));
 /// A screen laid out and recorded, ready to draw at any size.
 pub struct DrawnScreen {
     list: DisplayList,
-    picture: Picture,
+    /// In painting order.
+    parts: Vec<Part>,
+    /// Drawn for a canvas with more colors than sRGB.
+    wide: bool,
+    /// The project's folder.
+    root: PathBuf,
     /// The screen, and the paths that go past its edges.
     reach: Rect,
-    /// The image files in the picture, as they were when it was recorded.
+    /// The image files in it, as they were when it was recorded.
     images: Vec<(String, FileStamp)>,
 }
 
-type FileStamp = Option<(u64, SystemTime)>;
+enum Part {
+    /// What stays the same.
+    Still(Picture),
+    /// An image that moves, and the clips it is in, outermost first.
+    Moving { op: DrawOp, clips: Vec<DrawOp> },
+}
 
-fn stamp(root: &Path, src: &str) -> FileStamp {
-    let meta = std::fs::metadata(root.join(src)).ok()?;
-    Some((meta.len(), meta.modified().ok()?))
+/// What [`paint`] drew.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Painted {
+    /// How many screens, as those out of view are left out.
+    pub screens: usize,
+    /// There are images that can move, in view or not.
+    pub has_motion: bool,
+    /// One in view looks different after this, so the canvas has to be drawn
+    /// again.
+    pub moving: bool,
+    /// One goes on moving, in view or not.
+    pub playing: bool,
 }
 
 impl DrawnScreen {
@@ -69,14 +87,9 @@ impl DrawnScreen {
         // Before the files are read, so one that changes meanwhile is read again.
         let images = srcs
             .into_iter()
-            .map(|src| (src.clone(), stamp(assets_root, src)))
+            .map(|src| (src.clone(), stamp(&assets_root.join(src))))
             .collect();
-        let mut recorder = PictureRecorder::new();
-        let canvas = recorder.begin_recording(bounds, false);
-        renderer.paint_screen_as(canvas, &list, assets_root, wide);
-        let picture = recorder
-            .finish_recording_as_picture(None)
-            .expect("a recording was started");
+        let parts = parts(&list, renderer, assets_root, wide);
         let mut reach = bounds;
         for op in list.beyond_edges() {
             if let DrawOp::Path {
@@ -101,15 +114,58 @@ impl DrawnScreen {
         }
         DrawnScreen {
             list,
-            picture,
+            parts,
+            wide,
+            root: assets_root.to_owned(),
             reach,
             images,
         }
     }
 
     fn images_unchanged(&self, root: &Path) -> bool {
-        self.images.iter().all(|(src, at)| stamp(root, src) == *at)
+        self.images
+            .iter()
+            .all(|(src, at)| stamp(&root.join(src)) == *at)
     }
+}
+
+/// A screen's drawing, cut at each image that moves.
+fn parts(list: &DisplayList, renderer: &SkiaRasterRenderer, root: &Path, wide: bool) -> Vec<Part> {
+    let bounds = Rect::from_wh(list.width as f32, list.height as f32);
+    let record = |clips: &[DrawOp], ops: &[DrawOp], first: bool| {
+        let mut recorder = PictureRecorder::new();
+        let canvas = recorder.begin_recording(bounds, false);
+        if first {
+            renderer.paint_background(canvas, list, wide);
+        }
+        renderer.paint_part(canvas, list, clips, ops, root, wide);
+        let picture = recorder.finish_recording_as_picture(None);
+        Part::Still(picture.expect("a recording was started"))
+    };
+    let mut parts = Vec::new();
+    // The clips open now, and those open where the part being cut starts.
+    let (mut clips, mut around): (Vec<DrawOp>, Vec<DrawOp>) = (Vec::new(), Vec::new());
+    let mut start = 0;
+    for (i, op) in list.ops.iter().enumerate() {
+        match op {
+            DrawOp::PushClip { .. } => clips.push(op.clone()),
+            DrawOp::PopClip => {
+                clips.pop();
+            }
+            DrawOp::Image { src, .. } if renderer.motion(&root.join(src)).is_some() => {
+                parts.push(record(&around, &list.ops[start..i], start == 0));
+                parts.push(Part::Moving {
+                    op: op.clone(),
+                    clips: clips.clone(),
+                });
+                start = i + 1;
+                around = clips.clone();
+            }
+            _ => {}
+        }
+    }
+    parts.push(record(&around, &list.ops[start..], start == 0));
+    parts
 }
 
 /// How a cache's screens are shown.
@@ -284,7 +340,8 @@ impl Drawing<'_> {
 
 /// Draws the pasteboard, then each screen with its shadow, and the paths that go
 /// past its edges, on a canvas of `size` pixels. Leaves out screens that are out
-/// of view, and returns how many it drew.
+/// of view. Images that move are drawn as they are `time` seconds after they
+/// started, or as the frame they show where nothing moves for `None`.
 pub fn paint(
     canvas: &skia_safe::Canvas,
     size: (i32, i32),
@@ -292,7 +349,8 @@ pub fn paint(
     frames: &[Frame],
     view: ViewTransform,
     pasteboard: Color,
-) -> usize {
+    time: Option<f64>,
+) -> Painted {
     canvas.clear(c4(pasteboard));
     canvas.save();
     canvas.scale((view.pixel_scale as f32, view.pixel_scale as f32));
@@ -345,14 +403,45 @@ pub fn paint(
         renderer.paint_beyond_edges(canvas, list, pasteboard, 1.0 / view.zoom);
         canvas.restore();
     }
+    let mut moving = false;
     // After every screen's surroundings, so a path that reaches the next
     // screen goes behind it.
     for (drawn, (x, y)) in &in_view {
         canvas.save();
         canvas.translate((*x as f32, *y as f32));
-        canvas.draw_picture(&drawn.picture, None, None);
+        for part in &drawn.parts {
+            match (part, time) {
+                (Part::Still(picture), _) => {
+                    canvas.draw_picture(picture, None, None);
+                }
+                (Part::Moving { op, clips }, None) => {
+                    renderer.paint_part(canvas, &drawn.list, clips, [op], &drawn.root, drawn.wide);
+                }
+                (Part::Moving { op, clips }, Some(time)) => {
+                    let (list, root, wide) = (&drawn.list, &drawn.root, drawn.wide);
+                    moving |= renderer.paint_motion(canvas, list, clips, op, root, wide, time);
+                }
+            }
+        }
         canvas.restore();
     }
     canvas.restore();
-    in_view.len()
+    let moves: Vec<(&DrawnScreen, &DrawOp)> = frames
+        .iter()
+        .flat_map(|(drawn, _)| drawn.parts.iter().map(move |part| (&**drawn, part)))
+        .filter_map(|(drawn, part)| match part {
+            Part::Moving { op, .. } => Some((drawn, op)),
+            Part::Still(_) => None,
+        })
+        .collect();
+    let goes_on = |time| {
+        let mut all = moves.iter();
+        all.any(|(drawn, op)| renderer.goes_on(op, &drawn.root, time))
+    };
+    Painted {
+        screens: in_view.len(),
+        has_motion: !moves.is_empty(),
+        moving,
+        playing: moving || time.is_some_and(goes_on),
+    }
 }

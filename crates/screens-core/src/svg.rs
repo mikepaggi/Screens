@@ -4,9 +4,10 @@
 use crate::color::Color;
 use crate::display::{DisplayList, DrawOp, PathStroke, display_list, layer_display_list};
 use crate::model::{
-    A11y, ColorValue, FillRule, FontStyle, Node, NodeType, NumValue, Role, StrokeCap, StrokeJoin,
-    TextAlign,
+    A11y, ColorValue, FillRule, FontStyle, Node, NodeType, NumValue, Playback, Role, StrokeCap,
+    StrokeJoin, TextAlign,
 };
+use crate::motion::MotionFormat;
 use crate::path::{PathData, round2};
 use crate::resolve::{Rect, ResolvedNode, ResolvedScreen, ResolvedText, TextMeasurer};
 use crate::tokens::TokenSet;
@@ -399,10 +400,11 @@ impl Writer<'_> {
                 rect,
                 radius,
                 src,
+                playback,
                 opacity,
                 flipped,
                 ..
-            } => self.image(*rect, *radius, src, *opacity, *flipped),
+            } => self.image(*rect, *radius, src, playback, *opacity, *flipped),
             DrawOp::PushClip { rect, radius } => {
                 let id = self.clip(*rect, *radius);
                 self.line(&format!("<g clip-path=\"url(#{id})\">"));
@@ -486,9 +488,25 @@ impl Writer<'_> {
         self.line(&(s + "</text>"));
     }
 
-    fn image(&mut self, rect: Rect, radius: f64, src: &str, opacity: f32, flipped: bool) {
+    fn image(
+        &mut self,
+        rect: Rect,
+        radius: f64,
+        src: &str,
+        playback: &Playback,
+        opacity: f32,
+        flipped: bool,
+    ) {
         // `validate` warns about a missing image; the file just leaves it out.
-        let Ok(bytes) = std::fs::read(self.assets_root.join(src)) else {
+        let path = self.assets_root.join(src);
+        // SVG has no Lottie, so that is one frame. A GIF plays in the SVG.
+        let bytes = if MotionFormat::of(src) == Some(MotionFormat::Lottie) {
+            let size = (rect.w, rect.h);
+            self.measurer.still(&path, playback.still, size)
+        } else {
+            std::fs::read(path).ok()
+        };
+        let Some(bytes) = bytes else {
             return;
         };
         let extension = Path::new(src).extension().and_then(|e| e.to_str());

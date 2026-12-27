@@ -31,7 +31,7 @@ extension UITests {
 
         group("Connect an Agent")
         await wait("the menu item") {
-            fillFileMenu()
+            fillMenu("File")
             return connectItem?.isEnabled == true
         }
         if let item = connectItem, let menu = item.menu { menu.performActionForItem(at: menu.index(of: item)) }

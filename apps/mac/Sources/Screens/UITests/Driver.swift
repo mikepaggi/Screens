@@ -202,7 +202,7 @@ final class UITests {
             case .enter: ("\r", 36, [])
             case .escape: ("\u{1B}", 53, [])
             case .delete: ("\u{7F}", 51, [])
-            case .text(let s): (s, ["r": 15, "t": 17, "n": 45, "]": 30, "[": 33][s] ?? 0, [])
+            case .text(let s): (s, ["r": 15, "t": 17, "n": 45, "]": 30, "[": 33, "p": 35][s] ?? 0, [])
             }
         }
     }
@@ -239,8 +239,8 @@ final class UITests {
 
     /// SwiftUI fills a menu in when it is about to open, and its shortcuts do
     /// nothing in this process before that.
-    func fillFileMenu() {
-        guard let menu = NSApp.mainMenu?.items.first(where: { $0.title == "File" })?.submenu else { return }
+    func fillMenu(_ title: String) {
+        guard let menu = NSApp.mainMenu?.items.first(where: { $0.title == title })?.submenu else { return }
         menu.delegate?.menuNeedsUpdate?(menu)
         menu.update()
     }

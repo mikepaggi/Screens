@@ -5,6 +5,9 @@
 #   ./build.sh run [dir]  build and open a project (default: the starter example)
 set -e
 cd "$(dirname "$0")"
+# The C++ in it is built for this Mac's macOS unless told which one the app needs.
+MACOSX_DEPLOYMENT_TARGET=$(/usr/libexec/PlistBuddy -c "Print :LSMinimumSystemVersion" Resources/Info.plist)
+export MACOSX_DEPLOYMENT_TARGET
 (cd ../.. && cargo build --release -p screens-ffi --features metal)
 swift build -c release
 

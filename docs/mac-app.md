@@ -202,6 +202,11 @@ follows Reduce Transparency, Increase Contrast and Reduce Motion.
   token instead when the project has [image tokens](../spec/format-v0.md#images),
   so a logo can follow the brand or color mode in view. Label on the
   Accessibility tab shows the token's name for it until you type another.
+- Images that move: [Lottie animations and GIFs](../spec/format-v0.md#images-that-move)
+  play on the canvas. Pause Motion, beside the zoom buttons and in the View menu
+  (Option-Cmd-P), stops them where they are, and Play Motion goes on. With Reduce Motion
+  on, each shows its still frame until you choose Play Motion. Playback in the inspector
+  has the animation's length, whether it loops, and which frame is the still one.
 - Text: under Type in the inspector, Font, Weight and Italic change one part of a
   text layer's typography token and leave the rest. Font lists the project's
   font tokens, then the fonts in its `assets/` folder, then the ones on this

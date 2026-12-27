@@ -430,7 +430,7 @@ private struct CanvasBottomBars: View {
 
     var body: some View {
         if model.reply == nil || model.showAllScreens {
-            ZoomControl(canvas: canvas).frame(maxWidth: .infinity, alignment: .trailing)
+            CornerControls(canvas: canvas).frame(maxWidth: .infinity, alignment: .trailing)
         } else {
             ViewThatFits(in: .horizontal) {
                 beside
@@ -443,23 +443,35 @@ private struct CanvasBottomBars: View {
         HStack(spacing: 12) {
             // Balances the zoom control, so the tools stay centered.
             // It gives way first when space runs short.
-            ZoomControl(canvas: canvas).hidden()
+            CornerControls(canvas: canvas).hidden()
                 .frame(minWidth: 0, idealWidth: 0)
                 .layoutPriority(1)
             Spacer(minLength: 0)
             ToolBar(model: model, canvas: canvas)
             Spacer(minLength: 0)
-            ZoomControl(canvas: canvas)
+            CornerControls(canvas: canvas)
         }
     }
 
     private var above: some View {
         VStack(spacing: 8) {
-            ZoomControl(canvas: canvas).frame(maxWidth: .infinity, alignment: .trailing)
+            CornerControls(canvas: canvas).frame(maxWidth: .infinity, alignment: .trailing)
             ToolBar(model: model, canvas: canvas)
                 // Tools wider than the canvas must not push zoom
                 // under the inspector.
                 .frame(minWidth: 0, maxWidth: .infinity)
+        }
+    }
+}
+
+/// What is in the corner of the canvas: zoom, and pausing what moves.
+private struct CornerControls: View {
+    let canvas: CanvasRef
+
+    var body: some View {
+        HStack(spacing: 8) {
+            MotionControl(canvas: canvas)
+            ZoomControl(canvas: canvas)
         }
     }
 }

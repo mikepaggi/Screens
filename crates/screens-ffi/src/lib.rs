@@ -151,17 +151,30 @@ pub use screens_render::canvas::ViewTransform;
 /// Breakpoint name that asks [`screens_render_metal`] for every layout at once.
 pub const ALL_BREAKPOINTS: &str = "*";
 
+/// No image drawn by [`screens_render_metal`] can move.
+pub const MOTION_NONE: i32 = 0;
+/// Some can, but none does: they are shown still, or have come to their end.
+pub const MOTION_STOPPED: i32 = 1;
+/// Some move, but out of view, so drawing again shows the same.
+pub const MOTION_OUT_OF_VIEW: i32 = 2;
+/// Some in view move, so the canvas has to be drawn again for the next frame.
+pub const MOTION_IN_VIEW: i32 = 3;
+
 /// Draws a screen, at a breakpoint when `breakpoint` is not NULL and in one of
 /// its designed states when `state` is not, into a Metal
 /// texture, or every screen of the project when `screen` is NULL. `modes`
 /// previews token modes, as the JSON the commands take
 /// (`{"color-mode":"dark"}`), or is NULL. `locale` shows another language, such
-/// as `de`, or is NULL. Returns false if it could not draw.
+/// as `de`, or is NULL. Images that move are drawn as they are `time` seconds
+/// after they started, or when it is negative, as the frame they show where
+/// nothing moves. `motion`, unless NULL, is set to one of the `MOTION_` values.
+/// Returns false if it could not draw.
 ///
 /// # Safety
 /// `device`, `queue` and `texture` must be valid Metal objects; the texture
 /// must be BGRA8 and `width` x `height` pixels. `screen`, `breakpoint`, `state`,
-/// `modes` and `locale` are NULL or NUL-terminated strings.
+/// `modes` and `locale` are NULL or NUL-terminated strings. `motion` is NULL or
+/// can be written to.
 #[cfg(all(target_os = "macos", feature = "metal"))]
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
@@ -179,6 +192,8 @@ pub unsafe extern "C" fn screens_render_metal(
     height: i32,
     view: ViewTransform,
     pasteboard_rgba: u32,
+    time: f64,
+    motion: *mut i32,
 ) -> bool {
     let handle = unsafe { &mut *handle };
     let text = |s: *const c_char| {
@@ -220,7 +235,7 @@ pub unsafe extern "C" fn screens_render_metal(
         b: c(8),
         a: c(0),
     };
-    unsafe {
+    let painted = unsafe {
         metal.draw(
             &handle.session.fonts,
             texture,
@@ -229,8 +244,22 @@ pub unsafe extern "C" fn screens_render_metal(
             &frames,
             view,
             pasteboard,
+            (time >= 0.0).then_some(time),
         )
+    };
+    let Some(painted) = painted else {
+        return false;
+    };
+    if !motion.is_null() {
+        let found = match painted {
+            p if p.moving => MOTION_IN_VIEW,
+            p if p.playing => MOTION_OUT_OF_VIEW,
+            p if p.has_motion => MOTION_STOPPED,
+            _ => MOTION_NONE,
+        };
+        unsafe { *motion = found };
     }
+    true
 }
 
 #[cfg(test)]
@@ -3360,6 +3389,51 @@ mod tests {
         );
         assert_eq!(r["ok"], true, "{r}");
         assert_eq!(stored_layer(h, "a")["d"], "M0 0 L40 0 L40 40 L0 40 Z");
+        unsafe { screens_close(h) };
+    }
+
+    #[test]
+    fn images_that_move_say_how_long() {
+        use serde_json::json;
+        let dir = starter_copy();
+        std::fs::create_dir_all(dir.path().join("assets")).unwrap();
+        let lottie = json!({ "v": "5.5.7", "fr": 30, "ip": 0, "op": 60, "w": 40, "h": 20,
+            "layers": [] });
+        std::fs::write(dir.path().join("assets/a.json"), lottie.to_string()).unwrap();
+        let h = open(dir.path());
+        let r = call(h, json!({ "cmd": "motion", "src": "assets/a.json" }));
+        let wanted = json!({ "duration": 2.0, "width": 40.0, "height": 20.0, "still": 1.0 });
+        assert_eq!(r["motion"], wanted, "{r}");
+        let r = call(h, json!({ "cmd": "motion", "src": "assets/none.gif" }));
+        assert_eq!((&r["ok"], &r["motion"]), (&json!(true), &json!(null)));
+
+        let node = json!({ "id": "wave", "type": "image", "src": "assets/a.json", "width": 40,
+            "height": 20, "a11y": { "label": "Waving hand" } });
+        let r = call(
+            h,
+            json!({ "cmd": "add_node", "screen": "home", "node": node }),
+        );
+        assert_eq!(r["ok"], true, "{r}");
+        let set = |field: &str, value: serde_json::Value| {
+            let r = call(
+                h,
+                json!({ "cmd": "set", "screen": "home", "node": "wave", "field": field,
+                        "value": value }),
+            );
+            assert_eq!(r["ok"], true, "{r}");
+            stored_layer(h, "wave")["playback"].clone()
+        };
+        assert_eq!(set("playback.loop", json!(false)), json!({ "loop": false }));
+        assert_eq!(
+            set("playback.still", json!(0.5)),
+            json!({ "loop": false, "still": 0.5 })
+        );
+        set("playback.loop", json!(null));
+        assert_eq!(
+            set("playback.still", json!(null)),
+            json!(null),
+            "no empty object"
+        );
         unsafe { screens_close(h) };
     }
 

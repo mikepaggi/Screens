@@ -79,7 +79,9 @@ fn drawn(frames: &[Frame], fonts: &SkiaRasterRenderer, view: ViewTransform) -> (
         frames,
         view,
         Color::BLACK,
-    );
+        None,
+    )
+    .screens;
     let png = surface
         .image_snapshot()
         .encode(None, EncodedImageFormat::PNG, None);

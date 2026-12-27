@@ -47,7 +47,7 @@ extension UITests {
 
     private func exploreACopy() async {
         group("Explore a Copy: keyboard")
-        fillFileMenu()
+        fillMenu("File")
         await press(.text("n"), [.command, .option])
         await wait("the copy") { model.screenID == "home-c" }
         check("⌥⌘N copies the open screen, for the same final screen", model.currentScreen.map(model.explorationTitle), is: "Exploration of Home")

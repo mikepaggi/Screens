@@ -2,7 +2,7 @@
 //! texture on the GPU.
 
 use crate::SkiaRasterRenderer;
-use crate::canvas::{self, Frame, ViewTransform};
+use crate::canvas::{self, Frame, Painted, ViewTransform};
 use screens_core::Color;
 use skia_safe::gpu::{self, DirectContext, SurfaceOrigin, backend_render_targets, mtl};
 use skia_safe::{ColorSpace, ColorType, named_gamut, named_transfer_fn};
@@ -38,7 +38,8 @@ impl MetalRenderer {
         frames: &[Frame],
         view: ViewTransform,
         pasteboard: Color,
-    ) -> bool {
+        time: Option<f64>,
+    ) -> Option<Painted> {
         let info = unsafe { mtl::TextureInfo::new(texture as mtl::Handle) };
         let target = backend_render_targets::make_mtl((width, height), &info);
         let Some(mut surface) = gpu::surfaces::wrap_backend_render_target(
@@ -50,11 +51,13 @@ impl MetalRenderer {
             ColorSpace::new_rgb(&named_transfer_fn::SRGB, &named_gamut::DISPLAY_P3),
             None,
         ) else {
-            return false;
+            return None;
         };
         let size = (width, height);
-        canvas::paint(surface.canvas(), size, fonts, frames, view, pasteboard);
+        let canvas = surface.canvas();
+        let painted = canvas::paint(canvas, size, fonts, frames, view, pasteboard, time);
         drop(surface);
-        self.context.flush_and_submit().is_ok()
+        self.context.flush_and_submit().ok()?;
+        Some(painted)
     }
 }

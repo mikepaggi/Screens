@@ -2,7 +2,7 @@
 //! today, the Metal canvas next) consumes this, so they draw identical pixels.
 
 use crate::color::Color;
-use crate::model::{FillRule, NodeType, StrokeCap, StrokeJoin};
+use crate::model::{FillRule, NodeType, Playback, StrokeCap, StrokeJoin};
 use crate::path::PathData;
 use crate::resolve::{Rect, ResolvedNode, ResolvedOutline, ResolvedScreen, ResolvedText};
 
@@ -34,6 +34,8 @@ pub enum DrawOp {
         rect: Rect,
         radius: f64,
         src: String,
+        /// How it plays, if the file moves.
+        playback: Playback,
         opacity: f32,
         /// Drawn turned around, left to right.
         flipped: bool,
@@ -164,6 +166,7 @@ fn emit(n: &ResolvedNode, ops: &mut Vec<DrawOp>, clips: &mut Vec<(Rect, f64)>) {
                     rect: n.rect,
                     radius: n.radius,
                     src: src.clone(),
+                    playback: n.playback.unwrap_or_default(),
                     opacity: n.opacity,
                     flipped: n.flipped,
                 });

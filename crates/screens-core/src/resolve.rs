@@ -15,6 +15,7 @@ use crate::tokens::TokenSet;
 use serde::Serialize;
 use serde_json::{Map, Value as Json};
 use std::collections::HashMap;
+use std::path::Path;
 use std::sync::Arc;
 
 /// How deep components can be nested, which also ends one that uses itself.
@@ -192,6 +193,9 @@ pub struct ResolvedNode {
     pub spacing: Option<Spacing>,
     pub text: Option<ResolvedText>,
     pub src: Option<String>,
+    /// How the image plays, if it moves and says so.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub playback: Option<Playback>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub path: Option<ResolvedPath>,
     pub a11y: A11y,
@@ -372,6 +376,13 @@ pub trait TextMeasurer {
     /// few texts need. `None` from one that only guesses at widths: whether text
     /// fits can come down to a point, so a guess would be wrong too often.
     fn fit(&self, _text: &ResolvedText, _width: f64, _ink: bool) -> Option<TextFit> {
+        None
+    }
+
+    /// The frame an image file that moves is shown as where nothing moves, as
+    /// a PNG file for a layer of `size` points. `None` from one that can't play
+    /// it.
+    fn still(&self, _file: &Path, _at: Option<f64>, _size: (f64, f64)) -> Option<Vec<u8>> {
         None
     }
 }
@@ -1486,6 +1497,7 @@ fn resolve_node(ctx: &mut Ctx, node: &Node, around: Around, placed: Option<Rect>
         spacing,
         text,
         src,
+        playback: node.playback,
         path,
         a11y,
         lang,
@@ -1606,6 +1618,7 @@ fn placeholder(ctx: &mut Ctx, node: &Node, id: String, around: Around) -> Resolv
         spacing: None,
         text: None,
         src: None,
+        playback: None,
         path: None,
         a11y: A11y {
             hidden: Some(true),

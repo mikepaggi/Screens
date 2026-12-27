@@ -326,6 +326,7 @@ private struct DesignSections: View {
             // A photo is usually a file of its own; a token suits a logo that
             // is another file in each mode.
             Section("Image") { token("File", "src", type: "file") }
+            PlaybackSection(model: model, node: node, source: source)
         }
         if node.kind == "text" {
             Section("Type") {

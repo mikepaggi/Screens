@@ -22,6 +22,7 @@ mod measured;
 pub mod merge;
 pub mod model;
 pub mod modes;
+pub mod motion;
 pub mod part;
 pub mod path;
 pub mod project;

@@ -113,6 +113,7 @@ struct ScreensApp: App {
                 Toggle("Show Text Boxes", isOn: Binding(get: { model.showTextBoxes }, set: { model.setTextBoxes($0) }))
                     .keyboardShortcut("t", modifiers: [.command, .shift])
                     .disabled(model.reply == nil)
+                MotionCommand(canvas: canvas)
             }
             CommandMenu("Screen") { ScreenMenu(model: model) }
             CommandMenu("Layer") {

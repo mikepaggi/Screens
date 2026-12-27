@@ -240,10 +240,17 @@ JSON
     commit "$mine" "Add a panel"
 }
 
-# The multi-brand example, where the logo is an image token.
+# The multi-brand example, where the logo is an image token, with a screen that
+# has a Lottie animation of two seconds: a square on the left, then on the right.
 make_images() {
     mkdir -p "$work/$1"
     cp -R "$(dirname "$starter")/multi-brand.screens" "$work/$1/mine"
+    cat >"$work/$1/mine/assets/moving.json" <<'JSON'
+{"v": "5.5.7", "fr": 30, "ip": 0, "op": 60, "w": 40, "h": 40, "assets": [], "layers": [{"ty": 4, "nm": "left", "ip": 0, "op": 30, "st": 0, "sr": 1, "ks": {}, "shapes": [{"ty": "gr", "it": [{"ty": "rc", "p": {"a": 0, "k": [10, 20]}, "s": {"a": 0, "k": [20, 40]}, "r": {"a": 0, "k": 0}}, {"ty": "fl", "c": {"a": 0, "k": [0.1, 0.3, 0.9, 1]}, "o": {"a": 0, "k": 100}}, {"ty": "tr", "p": {"a": 0, "k": [0, 0]}, "a": {"a": 0, "k": [0, 0]}, "s": {"a": 0, "k": [100, 100]}, "r": {"a": 0, "k": 0}, "o": {"a": 0, "k": 100}}]}]}, {"ty": 4, "nm": "right", "ip": 30, "op": 60, "st": 0, "sr": 1, "ks": {}, "shapes": [{"ty": "gr", "it": [{"ty": "rc", "p": {"a": 0, "k": [30, 20]}, "s": {"a": 0, "k": [20, 40]}, "r": {"a": 0, "k": 0}}, {"ty": "fl", "c": {"a": 0, "k": [0.1, 0.3, 0.9, 1]}, "o": {"a": 0, "k": 100}}, {"ty": "tr", "p": {"a": 0, "k": [0, 0]}, "a": {"a": 0, "k": [0, 0]}, "s": {"a": 0, "k": [100, 100]}, "r": {"a": 0, "k": 0}, "o": {"a": 0, "k": 100}}]}]}]}
+JSON
+    cat >"$work/$1/mine/screens/loading.json" <<'JSON'
+{"format": "screens/0", "id": "loading", "name": "Loading", "width": 390, "height": 844, "fill": "{color.surface.default}", "children": [{"id": "moving", "type": "image", "name": "Moving", "x": 95, "y": 300, "width": 200, "height": 200, "src": "assets/moving.json", "a11y": {"label": "Finding rooms"}}]}
+JSON
     git init --quiet --initial-branch=main "$work/$1/mine"
     commit "$work/$1/mine" "Start"
 }
