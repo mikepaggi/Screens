@@ -14,6 +14,7 @@ use crate::states::DEFAULT_STATE;
 use crate::strings::is_string_ref;
 use crate::tokens::ROOT;
 use serde_json::Value as Json;
+use std::collections::BTreeMap;
 
 mod component_states;
 mod delete;
@@ -306,6 +307,96 @@ pub fn create_component(
     component_id: &str,
     name: &str,
 ) -> Result<(), EditError> {
+    let props = BTreeMap::new();
+    create_component_with_props(project, screen_id, node_id, component_id, name, &props)
+}
+
+/// What a prop of a new component is made from: a layer's text, or its
+/// accessible name when `field` is `a11y.label`.
+#[derive(serde::Deserialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct PropFrom {
+    pub node: String,
+    #[serde(default)]
+    pub field: Option<String>,
+}
+
+/// The place in a layer that a prop of a new component is made from.
+fn prop_place(prop: &str, from: &PropFrom) -> Result<&'static str, EditError> {
+    match from.field.as_deref() {
+        None | Some("text") => Ok("/text"),
+        Some("a11y.label") => Ok("/a11y/label"),
+        Some(other) => Err(EditError::Invalid {
+            field: "props".into(),
+            reason: format!("`{prop}` can be made from `text` or `a11y.label`, not `{other}`"),
+        }),
+    }
+}
+
+/// Puts the props that are given a name in the layers they are made from.
+fn name_props(
+    root: &mut Json,
+    named: &BTreeMap<String, PropFrom>,
+    (node_id, component_id): (&str, &str),
+    props: &mut serde_json::Map<String, Json>,
+) -> Result<(), EditError> {
+    fn layer<'a>(v: &'a mut Json, id: &str) -> Option<&'a mut Json> {
+        if v.get("id").and_then(Json::as_str) == Some(id) {
+            return Some(v);
+        }
+        let children = v.get_mut("children")?.as_array_mut()?;
+        children.iter_mut().find_map(|c| layer(c, id))
+    }
+    let invalid = |reason: String| EditError::Invalid {
+        field: "props".into(),
+        reason,
+    };
+    for (prop, from) in named {
+        let plain = |c: char| c.is_ascii_alphanumeric() || c == '_';
+        if !prop.starts_with(|c: char| c.is_ascii_alphabetic()) || !prop.chars().all(plain) {
+            return Err(invalid(format!(
+                "`{prop}` is not a name for a prop: use letters and digits, such as `label`, and start with a letter"
+            )));
+        }
+        let place = prop_place(prop, from)?;
+        // The layer itself is the component's root, which has its id by now.
+        let id = if from.node == node_id {
+            component_id
+        } else {
+            &from.node
+        };
+        let layer = layer(root, id)
+            .ok_or_else(|| invalid(format!("there is no layer `{}` in `{node_id}`", from.node)))?;
+        let what = place[1..].replace('/', ".");
+        let Some(Json::String(text)) = layer.pointer_mut(place) else {
+            return Err(invalid(format!("`{}` has no `{what}`", from.node)));
+        };
+        if text.starts_with("{props.") {
+            return Err(invalid(format!(
+                "`{what}` of `{}` is a prop already: `{prop}` would be a second name for it",
+                from.node
+            )));
+        }
+        let default = std::mem::replace(text, format!("{{props.{prop}}}"));
+        props.insert(
+            prop.clone(),
+            serde_json::json!({ "type": "string", "default": default }),
+        );
+    }
+    Ok(())
+}
+
+/// Like [`create_component`], with names for some of the props, which are
+/// otherwise named after their layers. Naming one from an accessible name makes
+/// that a prop too, for a component with no text of its own, such as a switch.
+pub fn create_component_with_props(
+    project: &mut Project,
+    screen_id: &str,
+    node_id: &str,
+    component_id: &str,
+    name: &str,
+    named: &BTreeMap<String, PropFrom>,
+) -> Result<(), EditError> {
     check_editable(node_id)?;
     if component_id.is_empty()
         || !component_id
@@ -382,11 +473,13 @@ pub fn create_component(
 
     // Text inside becomes props.
     let mut props = serde_json::Map::new();
+    name_props(&mut root, named, (node_id, component_id), &mut props)?;
     fn texts_to_props(v: &mut Json, props: &mut serde_json::Map<String, Json>) {
         let Some(o) = v.as_object_mut() else { return };
         if o.get("type").and_then(Json::as_str) == Some("text")
             && let Some(Json::String(text)) = o.get("text").cloned()
             && (token_ref(&text).is_none() || is_string_ref(&text))
+            && !text.starts_with("{props.")
         {
             let id = o.get("id").and_then(Json::as_str).unwrap_or("text");
             let mut name = prop_name(id);
