@@ -8,6 +8,22 @@ Most people need [Before you start](#before-you-start), one of the
 [scripts](#scripts) and [Reporting](#reporting). Allow about 20 minutes the
 first time.
 
+## Who checks for now
+
+Until Screens has stable releases, Claude is the main VoiceOver check. For a
+change that needs one ([when](#when-to-do-it)), Claude:
+
+1. Runs [`test-ui.sh speech`](#checking-the-words-by-machine) for that part, and
+   adds steps for it when there are none.
+2. Fixes what is silent, wrong or cut off.
+3. Turns VoiceOver off again, and says in the pull request what was run and that
+   no person listened.
+
+That is enough to merge and to close an issue. It checks VoiceOver's words, not
+its sound or whether the app is good to use with it, so a person following a
+script is still welcome. Go back to a person listening before the first stable
+release, and [ask people who use VoiceOver daily](#asking-people-who-use-voiceover-daily).
+
 ## What each kind of testing shows
 
 | Testing | Shows | Doesn't show |
