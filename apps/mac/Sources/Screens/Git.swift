@@ -520,6 +520,7 @@ struct GitPopover: View {
         }
         // There was nothing else to focus before the first answer.
         .onChange(of: model.git == nil) { messageFocused = !(model.git?.changes.isEmpty ?? true) }
+        .sheetName("Changes")
         .confirmationDialog(confirmTitle, isPresented: Binding(get: { confirmDiscard != nil }, set: { if !$0 { confirmDiscard = nil } }),
                             presenting: confirmDiscard) { target in
             Button(target.change == nil ? "Discard All" : "Discard", role: .destructive) {

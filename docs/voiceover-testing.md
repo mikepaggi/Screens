@@ -254,11 +254,11 @@ command shows its path for you to copy.
 | 14 | Tab to "Copy Command" and press Space | "Copied the command" |
 | 15 | Go back to "Agent", press Space and choose VS Code. Tab to "Setup for a team to commit" and press Space, then VO-Right Arrow on | "Add this to", the file, "and commit it", then the JSON |
 | 16 | Escape | Something in the main window, so that you know the sheet closed |
-| 17 | VO-M, then File > Import Screens from App… | "Import Screens from App", then "Found 3 screens". Is it cut off? |
+| 17 | VO-M, then File > Import Screens from App… | "Import Screens from App. Found 3 screens". Is it cut off? |
 | 18 | VO-Right Arrow through the sheet | For each screen a checkbox with its name and file, and whether it is checked |
 | 19 | Choose "Cart", then Tab to "Copy for Agent" and press Space | "Copied a request for 1 screen" |
 | 20 | Escape | Something in the main window |
-| 21 | Option-Command-G, then VO-Left Arrow back through the popover | "Commit message", then "This project has never been committed, so discarding everything would delete it" and "Discard All…", dimmed |
+| 21 | Option-Command-G, then VO-Left Arrow back through the popover | "In Changes", "Commit message", then "This project has never been committed, so discarding everything would delete it" and "Discard All…", dimmed |
 | 22 | Escape | Something in the main window |
 
 ### Local history

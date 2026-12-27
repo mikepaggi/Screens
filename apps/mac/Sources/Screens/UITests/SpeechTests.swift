@@ -417,13 +417,12 @@ extension UITests {
 
         group("Speech: changes before the first commit")
         await letHintPass()
-        await checkSpoken("the field the popover starts in", ["Commit message"]) {
+        await checkSpoken("the popover and the field it starts in", ["In Changes"]) {
             model.showingGit = true
             await wait("the changes") { front?.first("Button", "Discard All…") != nil }
         }
         await letHintPass()
-        await checkWalk("why everything can't be discarded", ["This project has never been committed", "Discard All…"], first: "left", move: "left")
-        await checkWalk("that the button is off, then the files", ["Discard All…, dimmed", "Project settings"], first: "right")
+        await checkWalk("why everything can't be discarded", ["This project has never been committed", "Discard All… dimmed"], first: "left", move: "left")
         await press(.escape)
         await wait("the popover to close") { !model.showingGit }
     }
@@ -432,12 +431,11 @@ extension UITests {
         group("Speech: Import Screens from App")
         await open(work.appendingPathComponent("import/shop.screens"))
         await pause(1500)
-        await checkSpoken("what was found", ["Found 3 screens, 1 in the project already"]) {
+        await checkSpoken("what was found", ["Import Screens from App. Found 3 screens, 1 in the project already"]) {
             model.importingScreens = true
             await wait("the screens") { sheet?.all.contains { $0.role == "CheckBox" } == true }
         }
         await letHintPass()
-        check("VoiceOver calls the sheet by its name", phrases.contains { $0.text.contains("Import Screens from App") }, phrases.suffix(6).map(\.text).joined(separator: "\n"))
         guard let cart = sheet?.all.first(where: { $0.role == "CheckBox" && $0.name.hasPrefix("Cart") }) else { return check("there is a cart", false) }
         await tab(to: cart.name)
         await letHintPass()

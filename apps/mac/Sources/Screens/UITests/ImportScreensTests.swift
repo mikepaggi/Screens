@@ -28,7 +28,7 @@ extension UITests {
             fillMenu("File")
             return importItem?.isEnabled == true
         }
-        await checkSaid("what was found", ["Found 3 screens, 1 in the project already"]) {
+        await checkSaid("what was found", ["Import Screens from App. Found 3 screens, 1 in the project already"]) {
             if let item = importItem, let menu = item.menu { menu.performActionForItem(at: menu.index(of: item)) }
             await wait("the screens") { box("Cart") != nil }
         }

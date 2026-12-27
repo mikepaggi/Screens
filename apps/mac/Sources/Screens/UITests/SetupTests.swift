@@ -83,7 +83,7 @@ extension UITests {
         check("importing is offered, and off", sheet?.all.first { $0.name.hasPrefix("Then choose screens to import") }?.state, is: "0")
         setup.importsScreens = true
 
-        await checkSaid("that the project is made", ["Creating Till", "Created Till. No screens found"]) {
+        await checkSaid("that the project is made", ["Creating Till", "Created Till. Import Screens from App. No screens found"]) {
             sheet?.first("Button", "Create")?.press()
             await wait("the project") { model.core?.root.lastPathComponent == "Till.screens" }
             await wait("the sheet closing") { model.newProject == nil }

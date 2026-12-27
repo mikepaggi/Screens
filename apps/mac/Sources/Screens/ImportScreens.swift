@@ -159,12 +159,18 @@ struct ImportScreensSheet: View {
         do {
             let screens = try await Core.remoteCall("app_screens", at: root, as: AppScreens.self)
             found = .success(screens)
-            // New Project may still have to say what it made.
-            model.announce(screens.summary, priority: .medium, follows: true, movesFocus: true)
+            announceFound(screens.summary)
         } catch {
             found = .failure(error)
-            model.announce(sentence(error), priority: .medium, follows: true, movesFocus: true)
+            announceFound(sentence(error))
         }
+    }
+
+    /// Starts with the sheet's name: this comes as the sheet opens, and
+    /// VoiceOver would drop the name to say it. New Project may still have to
+    /// say what it made, so it follows that.
+    private func announceFound(_ message: String) {
+        model.announce("Import Screens from App. \(message)", priority: .medium, follows: true, movesFocus: true)
     }
 
     private struct Request: Decodable, Sendable { let text: String }
