@@ -329,6 +329,8 @@ final class NewProject: ObservableObject, Identifiable {
     /// Where the app's code is, from the project. Nil when it can't be linked.
     var codeRoot: String? { place?.codeRoot }
 
+    /// Shows the app's screens to import once the project is made.
+    @Published var importsScreens = false
     var linksCode: Bool {
         get { chosenLink ?? !foundApps.isEmpty }
         set { chosenLink = newValue }
@@ -527,9 +529,14 @@ struct NewProjectSheet: View {
         Task {
             guard let folder = await setup.create() else { return }
             let name = setup.name
+            let imports = setup.linksCode && setup.codeRoot != nil && setup.importsScreens
             dismiss()
             model.announce("Created \(name)", afterSheet: true)
             model.open(folder)
+            guard imports else { return }
+            await model.opening?.value
+            // Something else may have been opened instead.
+            if model.core?.root.standardizedFileURL.path == folder.standardizedFileURL.path { model.importingScreens = true }
         }
     }
 
@@ -668,6 +675,12 @@ struct NewProjectSheet: View {
             Toggle(isOn: $setup.linksCode) {
                 Text("Link to the app’s code")
                 note("Lets Screens check the source files that components name. Saved as codeRoot, “\(codeRoot)”.")
+            }
+            if setup.linksCode {
+                Toggle(isOn: $setup.importsScreens) {
+                    Text("Then choose screens to import")
+                    note("Shows the app’s screens once the project is made, to have an agent draw the ones you pick.")
+                }
             }
         }
     }

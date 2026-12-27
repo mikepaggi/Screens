@@ -310,6 +310,8 @@ final class DocumentModel: ObservableObject {
     @Published var attachingLibrary: AttachLibrary?
     /// Shows the Connect an Agent sheet.
     @Published var connectingAgent = false
+    /// Shows the Import Screens from App sheet.
+    @Published var importingScreens = false
     /// Shows the New Screen sheet.
     @Published var creatingScreen = false
     /// The layer the Create Component sheet is for.

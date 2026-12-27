@@ -82,6 +82,7 @@ final class UITests {
             await projectSetup()
             await addPlatform()
             await connectAgent()
+            await importScreens()
         }
         if ["", "slow"].contains(only) {
             await slowGit()

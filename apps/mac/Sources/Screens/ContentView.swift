@@ -177,6 +177,7 @@ struct ContentView: View {
         .sheet(item: $model.addingPlatform) { AddPlatformSheet(adding: $0) }
         .sheet(item: $model.attachingLibrary) { AttachLibrarySheet(attaching: $0) }
         .sheet(isPresented: $model.connectingAgent) { ConnectAgentSheet(model: model) }
+        .sheet(isPresented: $model.importingScreens) { ImportScreensSheet(model: model) }
         .sheet(isPresented: $model.creatingScreen) { NewScreenSheet(model: model) }
         .sheet(item: $model.stateSheet) { StateSheetView(model: model, sheet: $0) }
         .sheet(item: $model.sectionSheet) { target in SectionSheet(model: model, target: target) }

@@ -15,6 +15,7 @@
 
 mod create;
 mod detect;
+mod import_request;
 mod lookalikes;
 mod pages;
 mod plan;
@@ -27,6 +28,7 @@ mod themes;
 
 pub use create::{Created, create, create_with, in_the_way};
 pub use detect::{FoundApp, FoundTokens, TokenKind};
+pub use import_request::{IMPORTED, ImportRequestError, ScreenChoice, import_request};
 pub use lookalikes::{Kind as LooksLikeKind, LooksLikeTokens, TokenHelp};
 pub use pages::{
     AppPages, AppScreen, AppScreens, AppScreensError, OpensAs, app_screens, find_app_screens,
