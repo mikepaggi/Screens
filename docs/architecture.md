@@ -143,6 +143,11 @@ breakpoints, touch target and screens. `docs/cli.md` has the rules.
   `.gitignore` rules. Hidden, dependency and build folders are skipped, links are
   never followed, and `Limits` bounds depth, entries and bytes. A file that can't
   be read is listed in `skipped`; it never fails the scan.
+- **App screens** (`setup/pages.rs`) are found apart from the scan, by
+  `app_screens(project)` or `find_app_screens(root)`, with the same walk and
+  rules. Only the names of files are used, and each framework is a row in
+  `ROUTERS`. A screen counts as in the project when one has its file as
+  `code.source`, so nothing else is saved.
 - **Creating** builds the project in a temporary folder next to its place,
   validates it, and then moves it in. It refuses if the folder has a manifest or
   any of a project's own folders, and leaves nothing behind when it fails.

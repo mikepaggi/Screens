@@ -8,6 +8,7 @@ use super::detect::{
     wants_tokens, whole_apps,
 };
 use super::lookalikes::{self, Kind, LooksLikeTokens};
+use super::pages::{in_page_folder, may_be_page};
 use super::themes::light_files;
 use crate::project::MANIFEST_FILE;
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
@@ -135,37 +136,11 @@ pub fn scan(root: &Path) -> Result<Found, SetupError> {
 
 /// [`scan`] with limits of your own.
 pub fn scan_with(root: &Path, limits: &Limits) -> Result<Found, SetupError> {
-    let root = crate::modes::tidy(&std::path::absolute(root).map_err(SetupError::at(root))?);
-    if !root.is_dir() {
-        return Err(SetupError::NotAFolder(root));
-    }
-    std::fs::read_dir(&root).map_err(SetupError::at(&root))?;
-    let mut scan = Scan {
-        limits,
-        bytes_left: limits.total_bytes,
-        in_tokens: in_token_folder(&root),
-        found: Found {
-            root: root.clone(),
-            apps: Vec::new(),
-            tokens: Vec::new(),
-            looks_like_tokens: Vec::new(),
-            projects: Vec::new(),
-            skipped: Vec::new(),
-            truncated: false,
-        },
-    };
+    let mut scan = Scan::new(root, limits, false)?;
+    let root = scan.found.root.clone();
     let files = scan.walk(&root);
     // Apps first, so that a repo with a lot of CSS still has its apps read.
-    for rel in &files {
-        for detector in APPS.iter().filter(|d| (d.wants)(rel)) {
-            let app = scan.read(rel).and_then(|text| (detector.read)(rel, &text));
-            match app {
-                Ok(app) => scan.found.apps.extend(app),
-                Err(reason) => scan.skip(rel, reason),
-            }
-        }
-    }
-    scan.found.apps = whole_apps(scan.found.apps);
+    scan.read_apps(&files);
     for rel in files.iter().filter(|f| wants_tokens(f)) {
         match scan.read(rel).and_then(|text| read_tokens(rel, &text)) {
             Ok(tokens) => scan.found.tokens.extend(tokens),
@@ -196,6 +171,16 @@ pub fn scan_with(root: &Path, limits: &Limits) -> Result<Found, SetupError> {
         tokens[i].dark_for = light.map(|l| tokens[l].file.clone());
     }
     Ok(scan.found)
+}
+
+/// The apps in a folder, and the files that could be their pages. Tokens and
+/// other projects aren't looked for.
+pub(super) fn page_files(root: &Path, limits: &Limits) -> Result<(Found, Vec<String>), SetupError> {
+    let mut scan = Scan::new(root, limits, true)?;
+    let root = scan.found.root.clone();
+    let files = scan.walk(&root);
+    scan.read_apps(&files);
+    Ok((scan.found, files))
 }
 
 /// Whether a folder is one for tokens, or in one, by the names around it. That of
@@ -267,10 +252,48 @@ struct Scan<'a> {
     bytes_left: u64,
     /// The scanned folder is one for tokens, or in one.
     in_tokens: bool,
+    /// Look for the pages of apps, in place of tokens.
+    pages: bool,
     found: Found,
 }
 
-impl Scan<'_> {
+impl<'a> Scan<'a> {
+    fn new(root: &Path, limits: &'a Limits, pages: bool) -> Result<Self, SetupError> {
+        let root = crate::modes::tidy(&std::path::absolute(root).map_err(SetupError::at(root))?);
+        if !root.is_dir() {
+            return Err(SetupError::NotAFolder(root));
+        }
+        std::fs::read_dir(&root).map_err(SetupError::at(&root))?;
+        Ok(Scan {
+            limits,
+            bytes_left: limits.total_bytes,
+            in_tokens: in_token_folder(&root),
+            pages,
+            found: Found {
+                root,
+                apps: Vec::new(),
+                tokens: Vec::new(),
+                looks_like_tokens: Vec::new(),
+                projects: Vec::new(),
+                skipped: Vec::new(),
+                truncated: false,
+            },
+        })
+    }
+
+    fn read_apps(&mut self, files: &[String]) {
+        for rel in files {
+            for detector in APPS.iter().filter(|d| (d.wants)(rel)) {
+                let app = self.read(rel).and_then(|text| (detector.read)(rel, &text));
+                match app {
+                    Ok(app) => self.found.apps.extend(app),
+                    Err(reason) => self.skip(rel, reason),
+                }
+            }
+        }
+        self.found.apps = whole_apps(std::mem::take(&mut self.found.apps));
+    }
+
     fn skip(&mut self, path: &str, reason: String) {
         self.found.skipped.push(Skipped {
             path: path.to_owned(),
@@ -285,7 +308,8 @@ impl Scan<'_> {
         let mut seen = 0;
         let mut queue = VecDeque::from([(root.to_owned(), String::new(), 0, Rules::above(root))]);
         while let Some((dir, prefix, depth, outer)) = queue.pop_front() {
-            if is_project(&dir) {
+            // An app can have its project at its top.
+            if is_project(&dir) && !(self.pages && depth == 0) {
                 self.found.projects.push(prefix);
                 continue;
             }
@@ -321,10 +345,14 @@ impl Scan<'_> {
                 } else {
                     format!("{prefix}/{name}")
                 };
-                let color_set = lookalikes::color_set(&rel).filter(|_| is_dir);
-                let looks = lookalikes::looks_like(&rel).filter(|_| !is_dir);
+                let color_set = lookalikes::color_set(&rel).filter(|_| is_dir && !self.pages);
+                let looks = lookalikes::looks_like(&rel).filter(|_| !is_dir && !self.pages);
                 let wanted = if is_dir {
-                    !name.starts_with('.') && !SKIPPED_FOLDERS.contains(&name.as_str())
+                    // A page can be called `build`, but none is in a dependency.
+                    let page = self.pages && name != "node_modules" && in_page_folder(&prefix);
+                    !name.starts_with('.') && (page || !SKIPPED_FOLDERS.contains(&name.as_str()))
+                } else if self.pages {
+                    may_be_page(&rel) || APPS.iter().any(|d| (d.wants)(&rel))
                 } else {
                     wants_tokens(&rel)
                         || may_have_tokens(&rel, self.in_tokens)

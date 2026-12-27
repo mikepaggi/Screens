@@ -1043,6 +1043,36 @@ fn schemas_match_the_files_in_the_spec() {
     }
 }
 
+#[test]
+fn lists_the_screens_of_an_app() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = dir.path().join("shop");
+    std::fs::create_dir_all(app.join("app/orders/[id]")).unwrap();
+    let package = r#"{ "name": "shop", "dependencies": { "next": "16" } }"#;
+    std::fs::write(app.join("package.json"), package).unwrap();
+    std::fs::write(app.join("app/page.tsx"), "").unwrap();
+    std::fs::write(app.join("app/orders/[id]/page.tsx"), "").unwrap();
+    let from = app.to_str().unwrap();
+
+    let out = screens().args(["app-screens", "--from", from]).output();
+    let text = String::from_utf8(out.unwrap().stdout).unwrap();
+    assert_eq!(
+        text,
+        "shop (Next.js, package.json): 2 screens\n  /  Home  app/page.tsx\n  /orders/[id]  Orders / [id]  app/orders/[id]/page.tsx, needs a value for id\n"
+    );
+
+    // A project made for the app is linked to it.
+    let made = screens().args(["init", "--from", from]).output().unwrap();
+    assert!(made.status.success());
+    let project = app.join("shop.screens");
+    let p = project.to_str().unwrap();
+    let out = screens().args(["-C", p, "--json", "app-screens"]).output();
+    let out = out.unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let found: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(found["apps"][0]["screens"].as_array().unwrap().len(), 2);
+}
+
 /// The same answer as the shared command, which the MCP tool passes on.
 #[test]
 fn lists_where_a_component_is_used() {

@@ -10,11 +10,13 @@
 //! the project's too, or takes the default of [`suggest_in_default_folder`].
 //!
 //! A project that exists is never set up again. [`plan_platform`] and
-//! [`add_platform`] give it what another platform needs.
+//! [`add_platform`] give it what another platform needs, and [`app_screens`]
+//! lists the screens its app has, with those it doesn't have yet.
 
 mod create;
 mod detect;
 mod lookalikes;
+mod pages;
 mod plan;
 mod platform;
 mod scan;
@@ -25,6 +27,7 @@ mod themes;
 pub use create::{Created, create, create_with, in_the_way};
 pub use detect::{FoundApp, FoundTokens, TokenKind};
 pub use lookalikes::{Kind as LooksLikeKind, LooksLikeTokens, TokenHelp};
+pub use pages::{AppPages, AppScreen, AppScreens, AppScreensError, app_screens, find_app_screens};
 pub use plan::{Answers, Start, TokenChoice, plan};
 pub use platform::{
     FileProblems, PlatformChange, PlatformPlan, TOUCH_TARGET, add_platform, plan_platform,

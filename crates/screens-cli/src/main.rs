@@ -14,6 +14,7 @@ use screens_core::part::Part;
 use screens_core::project::{Loaded, MANIFEST_FILE, to_canonical_json};
 use screens_core::resolve::{View, resolve_view, text_scale};
 use screens_core::sections::SectionInfo;
+use screens_core::setup::{app_screens, find_app_screens};
 use screens_core::states;
 use screens_core::strings::canonical;
 use screens_core::usages::component_usages;
@@ -25,6 +26,7 @@ use std::io::IsTerminal;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+mod app_screens;
 mod bench;
 mod init;
 mod look;
@@ -273,6 +275,13 @@ enum Command {
     Sections {
         #[command(subcommand)]
         command: SectionsCommand,
+    },
+    /// List the screens of the app the project is for, found by its files, and
+    /// which of them the project has. Writes nothing.
+    AppScreens {
+        /// Look in this folder instead, with no project
+        #[arg(long, value_name = "FOLDER")]
+        from: Option<PathBuf>,
     },
     /// List every place that uses a component: screens, other components and
     /// templates, with the layers that place it.
@@ -2055,6 +2064,18 @@ fn run(cli: &Cli) -> Result<ExitCode> {
         }
         Command::Sections { command } => sections(cli, command),
         Command::Look { command } => look::run(cli, command),
+        Command::AppScreens { from } => {
+            let found = match from {
+                Some(folder) => find_app_screens(folder)?,
+                None => app_screens(&open(cli)?)?,
+            };
+            if cli.json {
+                print_json(&found);
+            } else {
+                app_screens::print(&found);
+            }
+            Ok(ExitCode::SUCCESS)
+        }
         Command::Usages { component } => {
             let uses = component_usages(&open(cli)?, component)?;
             if cli.json {

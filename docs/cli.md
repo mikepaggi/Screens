@@ -502,6 +502,42 @@ in `screens.json`), the first of them to `<index>` among the other screens.
 
 Deletes a section and its notes. Its screens stay. JSON: `{"removed"}`.
 
+### `app-screens [--from <folder>]`
+
+Lists the screens of the app the project is for, and which of them the project
+has. It looks in the project's `codeRoot`, or without a project in the folder
+given with `--from`. It writes nothing and runs nothing.
+
+```sh
+screens app-screens
+# shop (Next.js, package.json): 3 screens, 1 in the project
+#   /  Home  app/page.tsx, in the project as home
+#   /cart  Cart  app/cart/page.tsx
+#   /orders/[id]  Orders / [id]  app/orders/[id]/page.tsx, needs a value for id
+```
+
+JSON: `{"root", "apps": [{"file", "folder", "name"?, "madeWith", "covered",
+"note"?, "screens": [{"name", "route", "source", "needs"?, "screen"?}]}],
+"skipped": [{"path", "reason"}], "truncated"}`. Same as the MCP tool
+`screens_app_screens`.
+
+- Screens are found by their files, so only in frameworks where a page is a file:
+  Next.js (`app` and `pages`), SvelteKit, Nuxt, Astro and Expo Router, each in its
+  usual folders. A setting that moves the folder isn't read. An Expo app counts as
+  using Expo Router when its `app` folder has a `_layout` file.
+- Any other app has `covered: false` and a `note`. That doesn't mean it has no
+  screens. Libraries are left out.
+- `route` and `source` are for the screen's
+  [`code`](../spec/format-v0.md#screens-screensidjson). `source` is relative to
+  `root`, the folder looked in. `name` is made from the route.
+- `needs` has the parts of the route that need a value before the page can be
+  opened. Optional ones are not in it.
+- `screen` is the id of the project's screen with that file as its `code.source`,
+  one in production before an exploration. With `--from`, there is none.
+- Pages shown inside another one, such as a Next.js slot (`@modal`) or an
+  intercepted route, are left out.
+- `truncated` says that the folder is too large to look through, so there may be more.
+
 ### `usages <component>`
 
 Lists every place that uses a component: screens in screen order, then other
