@@ -558,6 +558,21 @@ the person.
 3. Add a test in `crates/screens-mcp/tests/protocol.rs` and a row to the table
    above.
 
+## Trying the tools with agents
+
+[`bench/agent-tasks/`](../bench/agent-tasks/run.mjs) gives agents design tasks
+with only this server, to find where they fail. It runs them through Claude Code
+on your claude.ai plan and uses up its limits, so use a test in `protocol.rs`
+for anything that doesn't depend on how agents behave.
+
+```sh
+cargo build --release -p screens-cli
+node --test bench/agent-tasks/test.mjs                     # no agents
+node bench/agent-tasks/run.mjs plan --task states          # no agents
+node bench/agent-tasks/run.mjs run --task states --out /tmp/agent-tasks
+node bench/agent-tasks/grade.mjs /tmp/agent-tasks          # no agents
+```
+
 ## Changing a client's setup
 
 `screens mcp setup` has its setups in
