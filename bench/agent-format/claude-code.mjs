@@ -11,7 +11,7 @@ import { join } from "node:path";
 
 // Without API keys, other endpoints or the settings of a surrounding session,
 // Claude Code uses its own sign-in.
-const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(ANTHROPIC|CLAUDE|AWS_|GOOGLE_)/.test(k)));
+export const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(ANTHROPIC|CLAUDE|AWS_|GOOGLE_)/.test(k)));
 
 /** Throws unless Claude Code is signed in with a claude.ai plan. */
 export function checkPlan() {
