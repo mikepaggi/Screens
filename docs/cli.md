@@ -134,6 +134,9 @@ string file. One that the source language doesn't have too carries its language,
 shown as `(language: de)` and `"locale": "de"` in JSON. More languages take
 longer, as every screen is laid out again in each.
 
+Text that is cut off only when someone has their device show it at 200% gives
+the warning `a11y-text-scale`. To see it, use `render --text-scale 2`.
+
 JSON: `{"ok", "errors", "warnings", "diagnostics": [...]}`.
 
 ### `a11y <screen> [-b <breakpoint>] [--state <state>] [-m <collection>=<mode>] [-l <language>]`

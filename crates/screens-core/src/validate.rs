@@ -188,8 +188,65 @@ fn check_screen_and_languages(
 ) -> Vec<Diagnostic> {
     let mut diags = check_screen(project, screen_id, measurer);
     let translated = check_languages(project, screen_id, &diags, measurer);
+    let enlarged = check_large_text(project, screen_id, &diags, measurer);
     diags.extend(translated);
+    diags.extend(enlarged);
     diags
+}
+
+/// The text size WCAG 1.4.4 asks designs to work at.
+const LARGE_TEXT: f64 = 2.0;
+
+/// Text that is cut off, or larger than its box, once someone has set their
+/// device to show text at 200%: in every layout, in the source language and the
+/// modes the screen is set to. Only what isn't wrong at the designed size, and
+/// once for each layer. A page that gets longer than the screen is expected, as
+/// it scrolls, and a word that is split can still be read.
+fn check_large_text(
+    project: &Project,
+    screen_id: &str,
+    as_designed: &[Diagnostic],
+    measurer: &dyn TextMeasurer,
+) -> Vec<Diagnostic> {
+    let Some(loaded) = project.screen(screen_id) else {
+        return Vec::new();
+    };
+    let widths = breakpoints::system_breakpoints(project).0;
+    let mut out: Vec<Diagnostic> = Vec::new();
+    for (breakpoint, state) in drawn_layouts(&loaded.doc, &widths) {
+        let view = View {
+            breakpoint,
+            state,
+            text_scale: LARGE_TEXT,
+            ..View::default()
+        };
+        let Ok((resolved, _)) = resolve_view(project, screen_id, &view, measurer) else {
+            continue;
+        };
+        for mut d in check_text_fit(&resolved, measurer) {
+            let is_cut = |code: &str| ["text-clipped", "text-overflow"].contains(&code);
+            let known = |s: &Diagnostic| {
+                s.node == d.node
+                    && (s.breakpoint.is_none() || s.breakpoint.as_deref() == breakpoint)
+                    && (s.state.is_none() || s.state.as_deref() == state)
+            };
+            if !is_cut(&d.code)
+                || out.iter().any(known)
+                || as_designed.iter().any(|s| is_cut(&s.code) && known(s))
+            {
+                continue;
+            }
+            d.code = "a11y-text-scale".into();
+            d.message = format!(
+                "with text at 200%, {}. Let the text wrap, and the height follow it with `hug` and padding",
+                d.message
+            );
+            d.breakpoint = breakpoint.map(str::to_owned);
+            d.state = state.map(str::to_owned);
+            out.push(d);
+        }
+    }
+    out
 }
 
 /// [`validate_screen_with`] without the languages the project is translated
@@ -384,6 +441,27 @@ fn breakpoint_names<'a>(screen: &'a Screen, widths: &[breakpoints::Breakpoint]) 
     names
 }
 
+/// Every layout a screen is drawn in, as breakpoint and state: the normal design
+/// at each width, then each state it has a design for.
+fn drawn_layouts<'a>(
+    screen: &'a Screen,
+    widths: &[breakpoints::Breakpoint],
+) -> Vec<(Option<&'a str>, Option<&'a str>)> {
+    let names = breakpoint_names(screen, widths);
+    let states = screen.states.iter();
+    let states = states.filter(|(_, s)| s.screen.is_none() && s.is_designed());
+    std::iter::once(None)
+        .chain(states.map(|(name, _)| Some(name.as_str())))
+        .flat_map(|state| {
+            let wider = names.iter().map(|n| Some(n.as_str()));
+            std::iter::once(None)
+                .chain(wider)
+                .map(move |breakpoint| (breakpoint, state))
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
 /// Text that does not fit in the languages the project is translated into, in
 /// every layout, in the modes the screen is set to. Only what the source
 /// language does not already show, and what a language shares with a wider one
@@ -403,19 +481,7 @@ fn check_languages(
         return Vec::new();
     }
     let widths = breakpoints::system_breakpoints(project).0;
-    let names = breakpoint_names(&loaded.doc, &widths);
-    // The normal design at each width, then each state it has a design for.
-    let states = loaded.doc.states.iter();
-    let states = states.filter(|(_, s)| s.screen.is_none() && s.is_designed());
-    let layouts: Vec<(Option<&str>, Option<&str>)> = std::iter::once(None)
-        .chain(states.map(|(name, _)| Some(name.as_str())))
-        .flat_map(|state| {
-            let wider = names.iter().map(|n| Some(n.as_str()));
-            std::iter::once(None)
-                .chain(wider)
-                .map(move |breakpoint| (breakpoint, state))
-        })
-        .collect();
+    let layouts = drawn_layouts(&loaded.doc, &widths);
     let fit = |locale: Option<&str>| -> Vec<Diagnostic> {
         let mut out = Vec::new();
         for &(breakpoint, state) in &layouts {

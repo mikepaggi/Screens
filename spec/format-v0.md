@@ -1253,6 +1253,7 @@ the same checks as any other layer.
 | `a11y-name` | Interactive roles need an accessible name | WCAG 4.1.2 |
 | `a11y-target-size` | Error under 24×24pt; warning under `minTouchTarget` | WCAG 2.5.8, Apple HIG |
 | `a11y-font-size` | Text smaller than `minFontSize` | Readability |
+| `a11y-text-scale` | Warning: text is cut off, or larger than its box, when all text is shown at 200%. See [Text that does not fit](#text-that-does-not-fit) | WCAG 1.4.4 |
 | `a11y-no-heading`, `a11y-heading-order`, `a11y-heading-level` | Heading structure | WCAG 1.3.1, 2.4.6 |
 | `a11y-reading-order` | Warning: layers reordered at a breakpoint or in a state are read in another order than shown, because of an `order` set for a narrower layout or the normal design | WCAG 1.3.2, 2.4.3 |
 | `a11y-state-silent` | Warning: a designed [state](#screen-states) has neither `announce` nor `focus`, so someone using a screen reader may not learn that the screen changed | WCAG 4.1.3 |
@@ -1368,6 +1369,12 @@ warnings `section-screen` and `section-note` (see
   all that makes a text too tall, only `text-broken-word` is given. When text
   is cut off only where it leaves its own box, only `text-overflow` is, and its
   message says that part is cut off.
+- Each layout and state is checked once more with its text at 200%, in the
+  source language and the modes the screen is set to. What `text-clipped` or
+  `text-overflow` finds only then is reported as `a11y-text-scale`, once for
+  each layer. Text past the bottom of the screen isn't, as the page scrolls, nor
+  is a split word, which can still be read. To fix one, let the text wrap and
+  give its frame a `hug` height with padding instead of a fixed one.
 - Less than 1 point too much is ignored, as sizes are rounded.
 - Layers that are not drawn (`visible: false`, or an opacity of 0) are skipped.
   Those with `a11y.hidden` are checked, as people see them.

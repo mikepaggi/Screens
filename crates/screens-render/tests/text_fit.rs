@@ -48,6 +48,18 @@ fn check_files(
     children: Value,
     extra: Value,
 ) -> Vec<Diagnostic> {
+    let mut found = check_all(locale, files, children, extra);
+    found.retain(|d| d.code.starts_with("text-") || d.code == "screen-overflow");
+    found
+}
+
+/// Every warning of a project like the one [`check_files`] makes.
+fn check_all(
+    locale: &str,
+    files: &[(String, Value)],
+    children: Value,
+    extra: Value,
+) -> Vec<Diagnostic> {
     let dir = tempfile::tempdir().unwrap();
     let write = |path: &str, bytes: &[u8]| {
         let path = dir.path().join(path);
@@ -89,14 +101,25 @@ fn check_files(
 
     let project = Project::open(dir.path()).unwrap();
     let fonts = SkiaRasterRenderer::for_project(dir.path());
-    let mut found = validate_project_with(&project, &fonts);
+    let found = validate_project_with(&project, &fonts);
     let errors: Vec<_> = found
         .iter()
         .filter(|d| d.severity == Severity::Error)
         .collect();
     assert!(errors.is_empty(), "{errors:#?}");
-    found.retain(|d| d.code.starts_with("text-") || d.code == "screen-overflow");
     found
+}
+
+/// The layer, breakpoint and state of each warning about text at 200%.
+fn at_200(children: Value, extra: Value) -> Vec<(String, Option<String>, Option<String>)> {
+    let found = check_all("en", &[], children, extra).into_iter();
+    let large = found.filter(|d| d.code == "a11y-text-scale");
+    large
+        .map(|d| {
+            assert!(d.message.starts_with("with text at 200%, "), "{d:?}");
+            (d.node.unwrap(), d.breakpoint, d.state)
+        })
+        .collect()
 }
 
 fn text(id: &str, content: &str, fields: Value) -> Value {
@@ -600,5 +623,60 @@ fn a_language_is_compared_in_the_modes_the_screen_is_set_to() {
     assert_eq!(
         check("Longerword"),
         [large(), (None, Some("de".to_owned()))]
+    );
+}
+
+/// A frame around a text, with 5 points of padding above and below.
+fn row(id: &str, height: Value, content: &str) -> Value {
+    json!({
+        "id": id, "type": "frame", "width": 100, "height": height, "clip": true,
+        "layout": { "direction": "row", "wrap": true, "padding": { "top": 5, "bottom": 5 } },
+        "children": [text(&format!("{id}-text"), content, json!({}))]
+    })
+}
+
+#[test]
+fn text_cut_off_at_200_percent_is_reported() {
+    let children = json!([
+        // The line fills what is below the padding. At 200% it needs 25, and its
+        // letters, 14 tall, are cut off wherever they are in it.
+        row("fixed", json!(15), "abcd"),
+        // Two lines at 200%, which the frame grows for.
+        row("grows", json!("hug"), "abcdef"),
+    ]);
+    assert_eq!(
+        at_200(children, json!({})),
+        [("fixed-text".to_owned(), None, None)]
+    );
+}
+
+#[test]
+fn a_page_that_gets_longer_at_200_percent_is_expected() {
+    // Its text ends at 295 of 300, and at 305 when enlarged.
+    let last = text("last", "abcd", json!({ "y": 285 }));
+    assert_eq!(at_200(json!([last]), json!({})), []);
+}
+
+#[test]
+fn text_cut_off_as_designed_is_not_reported_again_at_200_percent() {
+    let mut cut = row("cut", json!(20), "abcd");
+    cut["height"] = json!(8);
+    assert_eq!(found(json!([cut])), one("text-clipped", "cut-text"));
+    assert_eq!(at_200(json!([cut]), json!({})), []);
+}
+
+#[test]
+fn text_at_200_percent_is_checked_at_breakpoints_and_in_states() {
+    let shorter = json!({ "row": { "height": 15 } });
+    let extra = json!({
+        "breakpoints": { "md": { "overrides": shorter } },
+        "states": { "error": { "announce": "Failed", "overrides": shorter } }
+    });
+    let found = at_200(json!([row("row", json!("hug"), "abcd")]), extra);
+    let some = |s: &str| Some(s.to_owned());
+    let node = || "row-text".to_owned();
+    assert_eq!(
+        found,
+        [(node(), some("md"), None), (node(), None, some("error"))]
     );
 }
