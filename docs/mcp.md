@@ -565,6 +565,7 @@ the person.
 with only this server, to find where they fail. It runs them through Claude Code
 on your claude.ai plan and uses up its limits, so use a test in `protocol.rs`
 for anything that doesn't depend on how agents behave.
+[Decision: agent skills](decisions/agent-skills.md) has what they showed so far.
 
 ```sh
 cargo build --release -p screens-cli
