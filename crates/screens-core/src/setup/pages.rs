@@ -1,15 +1,18 @@
-//! Finds the screens an app has, from its files alone: in some web frameworks
-//! each page is a file, and the folders around it are its route. Other apps are
+//! Finds the screens an app has, from its files alone: in some frameworks each
+//! page is a file, and the folders around it are its route. In SwiftUI apps they
+//! are the views that something opens (`setup/swiftui.rs`). Other apps are
 //! named with the reason their screens can't be found, so that nobody takes an
 //! empty list for an app without any.
 
 use super::SetupError;
 use super::detect::{FoundApp, file_name, parent};
-use super::scan::{Limits, Skipped, page_files};
+use super::scan::{Limits, Skipped, page_files, read_text};
+use super::swiftui;
 use crate::model::Area;
 use crate::modes::tidy;
 use crate::project::Project;
 use serde::Serialize;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 /// The screens of the apps in a folder. Paths are relative to `root`, with
@@ -37,10 +40,14 @@ pub struct AppPages {
     pub made_with: String,
     /// Whether Screens can find the screens of apps made this way.
     pub covered: bool,
+    /// The screens were worked out from the source, so some can be missing, and
+    /// some can be only a part of one.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub guessed: bool,
     /// Why there are no screens.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
-    /// In the order of their routes.
+    /// In the order of their routes, or by how they open.
     pub screens: Vec<AppScreen>,
 }
 
@@ -50,16 +57,34 @@ pub struct AppPages {
 pub struct AppScreen {
     /// A name to start with, made from the route.
     pub name: String,
-    /// For the screen's `code.route`, such as `/orders/[id]`.
+    /// For the screen's `code.route`, such as `/orders/[id]`. In a SwiftUI app
+    /// it is the view's type, such as `SettingsView`.
     pub route: String,
     /// For the screen's `code.source`.
     pub source: String,
     /// The parts of the route that need a value before the page can be opened.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub needs: Vec<String>,
-    /// The project's screen for this file, if it has one.
+    /// What the app opens it in, where the source says so.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub opens_as: Option<OpensAs>,
+    /// The project's screen for it, if it has one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub screen: Option<String>,
+}
+
+/// How an app opens a screen. When it does so in several ways, the first counts.
+#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(rename_all = "camelCase")]
+pub enum OpensAs {
+    Window,
+    Tab,
+    /// On top of another, by navigation.
+    Push,
+    Sheet,
+    /// A sheet that fills the screen.
+    Cover,
+    Settings,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -82,31 +107,42 @@ pub fn app_screens(project: &Project) -> Result<AppScreens, AppScreensError> {
         .screens
         .iter()
         .filter_map(|(id, s)| {
-            let source = s.doc.code.as_ref()?.source.as_ref()?;
-            Some((s.area() != Area::Production, id, source))
+            let code = s.doc.code.as_ref()?;
+            let source = tidy(&found.root.join(code.source.as_ref()?));
+            Some((s.area() != Area::Production, id, source, &code.route))
         })
         .collect();
     // An exploration often has the same code as the screen it explores.
     drawn.sort();
+    let mut sharing: HashMap<String, usize> = HashMap::new();
+    for screen in found.apps.iter().flat_map(|a| &a.screens) {
+        *sharing.entry(screen.source.clone()).or_default() += 1;
+    }
     for screen in found.apps.iter_mut().flat_map(|a| &mut a.screens) {
         let file = tidy(&found.root.join(&screen.source));
-        let same = |source: &str| tidy(&found.root.join(source)) == file;
-        let drawn = drawn.iter().find(|(_, _, source)| same(source));
-        screen.screen = drawn.map(|(_, id, _)| (*id).clone());
+        // A Swift file can have several, which only the route tells apart.
+        let alone = sharing[&screen.source] == 1;
+        let drawn = drawn.iter().find(|(_, _, source, route)| {
+            *source == file && (alone || route.as_ref() == Some(&screen.route))
+        });
+        screen.screen = drawn.map(|(_, id, _, _)| (*id).clone());
     }
     Ok(found)
 }
 
-/// The screens of the apps in a folder. Reads only the names of files, and what
-/// says how each app is built. It writes nothing and runs nothing.
+/// The screens of the apps in a folder. Reads the names of files, what says how
+/// each app is built, and Swift source. It writes nothing and runs nothing.
 pub fn find_app_screens(root: &Path) -> Result<AppScreens, SetupError> {
     let limits = Limits {
         // Routes are folders in folders.
         depth: 16,
         ..Limits::default()
     };
-    let (found, files) = page_files(root, &limits)?;
-    let apps: Vec<_> = found.apps.into_iter().filter(|a| !a.library).collect();
+    let (mut found, files) = page_files(root, &limits)?;
+    let apps: Vec<_> = std::mem::take(&mut found.apps)
+        .into_iter()
+        .filter(|a| !a.library)
+        .collect();
     let mut own: Vec<Vec<&str>> = vec![Vec::new(); apps.len()];
     for file in files.iter().filter(|f| may_be_page(f)) {
         // An app can have another in one of its folders.
@@ -117,13 +153,84 @@ pub fn find_app_screens(root: &Path) -> Result<AppScreens, SetupError> {
             own[app].push(file);
         }
     }
-    let apps = apps.into_iter().zip(own).map(|(a, f)| pages(a, &f));
+    let mut bytes_left = limits.total_bytes;
+    let mut listed = Vec::new();
+    for (app, files) in apps.into_iter().zip(own) {
+        if !SWIFT.contains(&app.made_with.as_str()) {
+            listed.push(pages(app, &files));
+            continue;
+        }
+        let mut read = Vec::new();
+        for file in files.into_iter().filter(|f| is_swift_source(f)) {
+            if bytes_left == 0 {
+                found.truncated = true;
+                break;
+            }
+            match read_text(&found.root.join(file), limits.file_bytes) {
+                Ok(text) => {
+                    bytes_left = bytes_left.saturating_sub(text.len() as u64);
+                    read.push((file, text));
+                }
+                Err(reason) => found.skipped.push(Skipped {
+                    path: file.to_owned(),
+                    reason,
+                }),
+            }
+        }
+        listed.push(views(app, &read));
+    }
     Ok(AppScreens {
         root: found.root,
-        apps: apps.collect(),
+        apps: listed,
         skipped: found.skipped,
         truncated: found.truncated,
     })
+}
+
+/// What apps are made with that can be written in SwiftUI.
+const SWIFT: &[&str] = &["Xcode project", "Swift package"];
+
+/// Whether it could have a view of the app, and not a test of one.
+fn is_swift_source(path: &str) -> bool {
+    path.ends_with(".swift")
+        && !stem(path).ends_with("Tests")
+        && !folders(path).any(|f| f.ends_with("Tests"))
+}
+
+/// A SwiftUI app and the views it opens.
+fn views(app: FoundApp, files: &[(&str, String)]) -> AppPages {
+    let texts: Vec<&str> = files.iter().map(|(_, text)| text.as_str()).collect();
+    let opened = swiftui::screens(&texts);
+    let covered = opened.is_some();
+    let screens: Vec<_> = opened
+        .unwrap_or_default()
+        .into_iter()
+        .map(|o| AppScreen {
+            name: swiftui::name(&o.view),
+            route: o.view,
+            source: files[o.file].0.to_owned(),
+            needs: Vec::new(),
+            opens_as: Some(o.opens_as),
+            screen: None,
+        })
+        .collect();
+    let note = match (covered, screens.is_empty()) {
+        (false, _) => {
+            Some("Screens finds the screens in this kind of app only when it uses SwiftUI")
+        }
+        (true, true) => Some("none of its SwiftUI views is opened in a way Screens can follow"),
+        _ => None,
+    };
+    AppPages {
+        file: app.file,
+        folder: app.folder,
+        name: app.name,
+        made_with: app.made_with,
+        covered,
+        guessed: covered,
+        note: note.map(str::to_owned),
+        screens,
+    }
 }
 
 /// How a framework turns files into pages.
@@ -183,6 +290,9 @@ pub(super) fn in_page_folder(path: &str) -> bool {
 /// Whether a file could be a page in one of the [`ROUTERS`].
 pub(super) fn may_be_page(path: &str) -> bool {
     let name = file_name(path);
+    if name.ends_with(".swift") {
+        return true;
+    }
     let page = name.rsplit_once('.').is_some_and(|(_, end)| {
         matches!(
             end,
@@ -215,6 +325,7 @@ fn pages(app: FoundApp, files: &[&str]) -> AppPages {
         name: app.name,
         made_with: app.made_with,
         covered: router.is_some() && missing.is_none(),
+        guessed: false,
         note,
         screens,
     }
@@ -281,6 +392,7 @@ fn screen(file: &str, parts: &[String]) -> AppScreen {
         route: format!("/{}", parts.join("/")),
         source: file.to_owned(),
         needs: parts.iter().flat_map(|p| needs(p)).collect(),
+        opens_as: None,
         screen: None,
     }
 }
