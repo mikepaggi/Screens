@@ -3,13 +3,21 @@
 # bare folder as its remote, and stand-ins for `gh` and `git`. Sourced by ../test-ui.sh.
 # Everything is under $work, and git reads none of the person's settings.
 
-starter=$(cd ../.. && pwd)/examples/starter.screens
-
 # `edit FILE FROM TO` replaces text in a file, and stops if it isn't there.
 edit() {
     grep -qF "$2" "$1" || { echo "fixtures: no \"$2\" in $1" >&2; exit 1; }
     sed "s/$2/$3/" "$1" >"$1.new" && mv "$1.new" "$1"
 }
+
+# The examples use Inter, which isn't on every Mac. Without it they have one more
+# warning than the tests expect, and text of another width. So the tests' copies
+# use a font that comes with macOS.
+mkdir "$work/examples"
+cp -R ../../examples/starter.screens ../../examples/multi-brand.screens "$work/examples"
+starter=$work/examples/starter.screens
+for file in starter.screens/tokens/base multi-brand.screens/tokens/brand/harbor; do
+    edit "$work/examples/$file.tokens.json" '"Inter"' '"Helvetica Neue"'
+done
 
 commit() { git -C "$1" add -A && git -C "$1" commit --quiet -m "$2"; }
 
