@@ -141,7 +141,7 @@ pub(super) fn check_usable<'a>(
         let set = &project.tokens;
         let style = || match set.kind_of(path) {
             Ok(Some(kind)) if kind == "typography" => set.typography(path).err(),
-            _ => None,
+            _ => set.motion(path).err(),
         };
         // `unusable` leaves out aliases: what they lead to is checked here.
         let why = set.resolve(path).err().map(|e| e.to_string());

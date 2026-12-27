@@ -211,7 +211,7 @@ pub fn tools() -> Vec<Json> {
         ),
         tool(
             "screens_tokens",
-            "Every design token with its type and resolved value. Use token references like `{color.text.primary}` in documents. Values are those of each collection's default mode unless `modes` says otherwise; a token that modes change, also through one it refers to, lists them in its own `modes`. A text style's value has its `fontFamily`, `fontSize` in points, `fontWeight` and `lineHeight`, a multiple of the size. Pass `field` (such as `radius`, `fill`, `layout.gap`) to get only the tokens meant for that field, most specific first: pick from those. Each token's `fields` lists where it is meant to go; using it elsewhere is the warning `token-scope`. Colors are given as hex; `inSrgb: false` marks one that hex can only come close to. `inferred` says how a value was worked out that was not read from the design system: tell the user when you rely on one. Pass `details` for the exact color in other notations.",
+            "Every design token with its type and resolved value. Use token references like `{color.text.primary}` in documents. Values are those of each collection's default mode unless `modes` says otherwise; a token that modes change, also through one it refers to, lists them in its own `modes`. A text style's value has its `fontFamily`, `fontSize` in points, `fontWeight` and `lineHeight`, a multiple of the size. Motion tokens are for the code you write, as no field takes one: a `duration` is in milliseconds, a `cubicBezier` is an easing's [x1, y1, x2, y2], and a `transition` has its `duration`, `delay` and `timingFunction`. Pass `field` (such as `radius`, `fill`, `layout.gap`) to get only the tokens meant for that field, most specific first: pick from those. Each token's `fields` lists where it is meant to go; using it elsewhere is the warning `token-scope`. Colors are given as hex; `inSrgb: false` marks one that hex can only come close to. `inferred` says how a value was worked out that was not read from the design system: tell the user when you rely on one. Pass `details` for the exact color in other notations.",
             json!({ "modes": modes, "field": { "type": "string", "description": "A field such as `fill`, `stroke`, `style.color`, `radius`, `strokeWidth`, `layout.gap`, `layout.padding`, `width`, `style.fontSize`" }, "details": { "type": "boolean", "description": "Add each color in OKLCH, Display P3 and HSL, and each token's own `scopes`. Default false: these make the reply about four times longer." } }),
             &[],
             true,
@@ -1311,8 +1311,8 @@ fn trim_tokens(reply: &mut Json) {
         let in_srgb = token
             .get("color")
             .is_none_or(|c| c["inSrgb"] != json!(false));
-        // `fields` already says what `scopes` allow.
-        token.retain(|key, _| key != "color" && key != "scopes");
+        // `fields` already says what `scopes` allow, and `value` what `text` does.
+        token.retain(|key, _| !["color", "scopes", "text"].contains(&key.as_str()));
         if !in_srgb {
             token.insert("inSrgb".into(), json!(false));
         }

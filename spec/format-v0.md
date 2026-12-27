@@ -147,6 +147,7 @@ references, and these types:
 | `fontWeight` | 1–1000 or a DTCG name (`bold`, `semi-bold`…) |
 | `typography` | `{ fontFamily, fontSize, fontWeight, lineHeight }`, parts may be aliases |
 | `file` | path of an image, from the project root. See [Images](#images) |
+| `duration`, `cubicBezier`, `transition` | See [Motion](#motion) |
 
 #### A group with a value of its own
 
@@ -195,7 +196,7 @@ do. WCAG contrast uses each color's true luminance, whatever its format.
 keeps a CSS color in the space it was written in (Tailwind v4's OKLCH palette
 stays OKLCH), adding a `hex` fallback.
 
-Not yet in v0: shadows, gradients, borders, transitions.
+Not yet in v0: shadows, gradients and borders.
 
 #### Images
 
@@ -230,6 +231,31 @@ different logo in each brand, or in light and dark:
 - The file is a PNG, JPEG or GIF, or a [Lottie animation](#images-that-move).
 - DTCG 2025.10 names a file type as one it is likely to add, and does not define
   it. Other tools may not know `file` tokens.
+
+#### Motion
+
+Three DTCG types say how things move:
+
+```json
+"motion": {
+  "fast": { "$type": "duration", "$value": { "value": 150, "unit": "ms" } },
+  "out": { "$type": "cubicBezier", "$value": [0, 0, 0.2, 1] },
+  "enter": { "$type": "transition", "$value": {
+    "duration": "{motion.fast}", "delay": { "value": 0, "unit": "ms" }, "timingFunction": "{motion.out}"
+  } }
+}
+```
+
+- **`duration`** has a `value` of 0 or more and a `unit`, `ms` or `s`. Text such as
+  `"150ms"`, common in older files, is read too.
+- **`cubicBezier`** is an easing: the x and y of a curve's two control points,
+  `[x1, y1, x2, y2]`. Both x values are from 0 to 1. The y values can be any number,
+  so that a curve can overshoot.
+- **`transition`** has a `duration`, a `delay` and a `timingFunction`, each a value or
+  a reference to a token of its type. Without a `delay` it starts at once.
+- No field takes them yet. They are part of the design system, for people and
+  agents to use in code, and take no [scopes](#scopes).
+- One with a value that can't be used is the warning `token-motion`.
 
 #### Scopes
 
@@ -279,7 +305,7 @@ token's **scopes** say which fields it is meant for. They are a Screens
 | `image` | `file` | image `src` | |
 
 Other fields, such as `x` and `y`, and token types with fields of their own
-(`typography`, `fontFamily`, `fontWeight`) take no scopes. An unknown scope
+(`typography`, `fontFamily`, `fontWeight`) take no scopes, and neither do motion tokens. An unknown scope
 name is the warning `token-scope`, since it would hide the token.
 
 `screens tokens import` writes scopes from what the source already says:
@@ -1361,8 +1387,9 @@ there, or has no design system in it) and `library` (a path that can't be used,
 more than one library, or a second resolver file).
 Scope code: the warning `token-scope` (a token used in a field its scopes
 leave out, or a scope name no field has).
-Token value code: the warning `token-value` (tokens with a value for each mode in
-one `$value`, once for each file).
+Token value codes, both warnings: `token-value` (tokens with a value for each mode in
+one `$value`, once for each file) and `token-motion` (a [motion](#motion) token whose
+value can't be used, or that refers to a token of the wrong type).
 String codes: `string-file` (a string file, or an entry in it, that can't be
 used, or no file for the source language), `unknown-string` (a reference to a
 string the source language does not have), and the warnings `string-locale`
@@ -1436,5 +1463,5 @@ warnings `section-screen` and `section-note` (see
 - Min/max sizes and anchoring to the parent's edges.
 - An editor for collections, and for token scopes.
 - Shadows, gradients, borders and blur as DTCG composite tokens.
-- Rive and video files, transitions, and motion tokens (duration and easing).
+- Rive and video files, and transitions between screens and states.
 - Dynamic Type previews.

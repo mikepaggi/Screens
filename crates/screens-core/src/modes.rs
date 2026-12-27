@@ -830,14 +830,11 @@ pub fn check(project: &Project) -> Vec<Diagnostic> {
         }
     }
 
-    // Aliases, in the default modes and then with each other mode on its own.
+    // Aliases and motion values, in the default modes and then with each other mode on its own.
     let defaults = system.defaults();
-    let base = broken_aliases(&project.tokens_in(&defaults));
-    let as_diag = |(file, e): &(PathBuf, TokenError)| {
-        Diagnostic::error("token", e.to_string()).in_file(rel(file))
-    };
+    let base = token_problems(&project.tokens_in(&defaults), &rel);
     let mut in_base: BTreeMap<&String, Diagnostic> =
-        base.iter().map(|(path, p)| (path, as_diag(p))).collect();
+        base.iter().map(|(path, d)| (path, d.clone())).collect();
     let mut in_others = Vec::new();
     let mut every = vec![project.tokens_in(&defaults)];
     for c in &system.collections {
@@ -849,7 +846,7 @@ pub fn check(project: &Project) -> Vec<Diagnostic> {
                 let mut modes = defaults.clone();
                 modes.insert(c.name.clone(), m.clone());
                 let tokens = project.tokens_in(&modes);
-                let broken = broken_aliases(&tokens);
+                let broken = token_problems(&tokens, &rel);
                 every.push(tokens);
                 (m, broken)
             })
@@ -861,7 +858,7 @@ pub fn check(project: &Project) -> Vec<Diagnostic> {
         }
         for (m, found) in &others {
             let new = found.iter().filter(|(path, p)| base.get(*path) != Some(p));
-            in_others.extend(new.map(|(_, p)| as_diag(p).in_mode(&c.name, m)));
+            in_others.extend(new.map(|(_, d)| d.clone().in_mode(&c.name, m)));
         }
     }
     diags.extend(in_base.into_values());
@@ -925,8 +922,13 @@ fn values_by_mode<'a>(
         .collect()
 }
 
-/// Tokens whose aliases lead nowhere or in a circle, by path.
-fn broken_aliases(tokens: &TokenSet) -> BTreeMap<String, (PathBuf, TokenError)> {
+/// Tokens whose aliases lead nowhere or in a circle, and motion tokens with a
+/// value that can't be used, by path. Nothing uses motion tokens yet, so no
+/// other check would find those.
+fn token_problems(
+    tokens: &TokenSet,
+    rel: &impl Fn(&Path) -> String,
+) -> BTreeMap<String, Diagnostic> {
     let mut out = BTreeMap::new();
     for (path, token) in &tokens.tokens {
         let refs = aliases(&token.value);
@@ -943,7 +945,14 @@ fn broken_aliases(tokens: &TokenSet) -> BTreeMap<String, (PathBuf, TokenError)> 
                 )),
                 e => e,
             };
-            out.insert(path.clone(), (token.file.clone(), e));
+            let d = Diagnostic::error("token", e.to_string());
+            out.insert(path.clone(), d.in_file(rel(&token.file)));
+        } else if let Some(why) = tokens.motion_problem(path) {
+            let d = Diagnostic::warning(
+                "token-motion",
+                format!("token `{path}` can't be used: {why}"),
+            );
+            out.insert(path.clone(), d.in_file(rel(&token.file)));
         }
     }
     out

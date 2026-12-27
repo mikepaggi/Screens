@@ -787,6 +787,9 @@ field by their [scopes](../spec/format-v0.md#scopes), those scoped to it
 first; a field that takes no scoped tokens is an error. A value that was
 [inferred](../spec/format-v0.md#where-tokens-are-from) says so, and how.
 
+A [motion token](../spec/format-v0.md#motion)'s times are in milliseconds, and a
+transition's value has what its references come to.
+
 JSON: an array of `{"path", "type", "value", "description", "scopes"?, "inferred"?, "modes"?}`.
 `scopes` is what the token file gives, when it gives any. `modes` lists, by
 collection, the modes that change the token.
@@ -801,6 +804,7 @@ created then. To give a new color its dark value, use [`tokens set-mode`](#token
 ```sh
 screens tokens create 'color.surface.success=#dcf5e4' 'color.text.success=#14532d' space.page=20
 screens tokens create 'color.border.success={color.text.success}'
+screens tokens create 'motion.fast={"$type": "duration", "$value": {"value": 150, "unit": "ms"}}'
 screens tokens create 'opacity.scrim={"$type": "number", "$value": 0.6, "$description": "Behind a dialog"}'
 ```
 

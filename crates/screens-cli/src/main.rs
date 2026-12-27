@@ -2246,6 +2246,14 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                         .image(path)
                         .map(|(file, _)| file)
                         .map_err(|e| e.to_string()),
+                    "duration" => tokens
+                        .duration(path)
+                        .map(|v| format!("{v}ms"))
+                        .map_err(|e| e.to_string()),
+                    "cubicBezier" | "transition" => tokens
+                        .motion(path)
+                        .map(|v| v.unwrap_or_default().to_string())
+                        .map_err(|e| e.to_string()),
                     _ => tokens
                         .resolve(path)
                         .map(|(_, v)| v.to_string())

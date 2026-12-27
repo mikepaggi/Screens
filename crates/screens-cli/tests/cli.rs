@@ -251,6 +251,42 @@ fn lists_tokens_for_a_field() {
 }
 
 #[test]
+fn lists_motion_tokens_with_their_values() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("demo.screens");
+    let p = project.to_str().unwrap();
+    assert!(screens().args(["init", p]).status().unwrap().success());
+    let made = screens()
+        .args(["-C", p, "tokens", "create"])
+        .arg(r#"motion.fast={"$type":"duration","$value":{"value":0.15,"unit":"s"}}"#)
+        .arg(r#"motion.out={"$type":"cubicBezier","$value":[0,0,0.2,1]}"#)
+        .arg(r#"motion.enter={"$type":"transition","$value":{"duration":"{motion.fast}","timingFunction":"{motion.out}"}}"#)
+        .output()
+        .unwrap();
+    assert!(
+        made.status.success(),
+        "{}",
+        String::from_utf8_lossy(&made.stderr)
+    );
+    let out = screens()
+        .args(["-C", p, "--json", "tokens", "list"])
+        .output()
+        .unwrap();
+    let rows: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let value = |path: &str| {
+        let row = rows.as_array().unwrap().iter().find(|r| r["path"] == path);
+        row.unwrap()["value"].as_str().unwrap().to_owned()
+    };
+    assert_eq!(value("motion.fast"), "150ms");
+    assert_eq!(value("motion.out"), "[0.0,0.0,0.2,1.0]");
+    let enter: serde_json::Value = serde_json::from_str(&value("motion.enter")).unwrap();
+    assert_eq!(
+        enter,
+        serde_json::json!({ "duration": 150.0, "delay": 0.0, "timingFunction": [0.0, 0.0, 0.2, 1.0] })
+    );
+}
+
+#[test]
 fn schema_is_json() {
     let out = screens().args(["schema", "screen"]).output().unwrap();
     let schema: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();

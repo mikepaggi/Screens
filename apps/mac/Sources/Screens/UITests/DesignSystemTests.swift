@@ -74,6 +74,30 @@ extension UITests {
         await wait("the first token") { view(name) != nil }
         await pause(400)
 
+        group("Token: motion")
+        await tab(to: "Filter library")
+        await type("motion")
+        await pause(400)
+        let motion = window?.all.map(\.line).filter { $0.contains("motion.") } ?? []
+        for row in ["motion.fast, 150 ms", "motion.bounce, 0.3, -0.4, 0.4, 1.5", "motion.enter, 150 ms, curve 0.3, -0.4, 0.4, 1.5"] {
+            check("the library says \(row)", motion.contains { $0.hasSuffix(row) }, motion.joined(separator: "\n"))
+        }
+        model.libraryItem = .token("motion.enter")
+        await wait("the transition") { view("motion.enter token") != nil }
+        await pause(400)
+        let entering = view("motion.enter token")
+        check("its page says its value", entering?.reading.contains { $0.line.contains("Value, 150 ms, curve 0.3, -0.4, 0.4, 1.5") } == true,
+              entering?.reading.map(\.line).joined(separator: "\n") ?? "")
+        if let entering { checkBasics(entering, in: "motion") }
+        await screenshots("token-motion")
+        await tab(to: "Filter library")
+        await press(.text("a"), .command)
+        await press(.delete)
+        await pause(400)
+        model.libraryItem = .token(path)
+        await wait("the first token") { view(name) != nil }
+        await pause(400)
+
         group("Token: keyboard")
         await tab(to: "Values and uses of \(path)")
         await press(.down)

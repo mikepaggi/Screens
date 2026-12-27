@@ -312,7 +312,7 @@ struct TokenView: View {
     var body: some View {
         VStack(spacing: 0) {
             LibraryHeader(model: model, title: token.name, detail: reply?.summary ?? "") {
-                if token.hex != nil { Swatch(token: token) } else { Image(systemName: "swatchpalette").foregroundStyle(.secondary) }
+                if token.hex != nil || token.curve != nil { TokenPicture(token: token) } else { Image(systemName: "swatchpalette").foregroundStyle(.secondary) }
             }
             Divider()
             if let reply { list(reply) } else if let problem {
@@ -367,7 +367,7 @@ struct TokenView: View {
                 Section {
                     ForEach(reply.tokens, id: \.self) { path in
                         LibraryRow(title: tokenName(path)) {
-                            if let info = model.tokens.first(where: { $0.path == path }), info.hex != nil { Swatch(token: info) }
+                            if let info = model.tokens.first(where: { $0.path == path }) { TokenPicture(token: info) }
                         }
                         .accessibilityHint("Press Return to open it")
                         .accessibilityActions { Button("Open") { open(.token(path)) } }
@@ -402,7 +402,7 @@ struct TokenView: View {
     private func value(_ at: TokenReply.At, title: String) -> some View {
         LibraryRow(title: title, detail: [at.alias.map { "From \(tokenName($0))" }, at.file].compactMap { $0 }.joined(separator: ", in "),
                    trailing: at.value(in: format)) {
-            if at.info.hex != nil { Swatch(token: at.info) }
+            TokenPicture(token: at.info)
         }
     }
 

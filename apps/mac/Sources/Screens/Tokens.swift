@@ -47,6 +47,47 @@ struct Swatch: View {
     }
 }
 
+/// The shape of an easing: how far along the change is, upward, as time passes.
+/// It keeps still.
+struct CurveSwatch: View {
+    /// x1, y1, x2 and y2.
+    let curve: [Double]
+
+    var body: some View {
+        EasingCurve(curve: curve)
+            .stroke(.secondary, style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+            .padding(1)
+            .frame(width: TextSize.scaled(16), height: TextSize.scaled(16))
+            .accessibilityHidden(true)
+    }
+}
+
+private struct EasingCurve: Shape {
+    let curve: [Double]
+
+    func path(in rect: CGRect) -> Path {
+        guard curve.count == 4 else { return Path() }
+        // The curve stays between its points, so an overshoot fits too.
+        let low = min(0, curve[1], curve[3]), high = max(1, curve[1], curve[3])
+        func point(_ x: Double, _ y: Double) -> CGPoint {
+            CGPoint(x: rect.minX + x * rect.width, y: rect.maxY - (y - low) / (high - low) * rect.height)
+        }
+        var path = Path()
+        path.move(to: point(0, 0))
+        path.addCurve(to: point(1, 1), control1: point(curve[0], curve[1]), control2: point(curve[2], curve[3]))
+        return path
+    }
+}
+
+/// What a token looks like, for those with a look: a color, or an easing's curve.
+struct TokenPicture: View {
+    let token: TokenInfo
+
+    var body: some View {
+        if token.hex != nil { Swatch(token: token) } else if let curve = token.curve { CurveSwatch(curve: curve) }
+    }
+}
+
 extension Color {
     /// `#rrggbb` or `#rrggbbaa`, as the core writes them.
     init?(hex: String) {
@@ -78,7 +119,7 @@ struct TokenLabel: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            if token.hex != nil { Swatch(token: token) }
+            TokenPicture(token: token)
             Text(token.name.split(separator: ".").last.map(String.init) ?? token.name)
             Spacer(minLength: 8)
             if token.isWideGamut { GamutWarning() }

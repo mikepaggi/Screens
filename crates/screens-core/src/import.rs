@@ -1101,6 +1101,8 @@ mod tests {
                 "modes": { "$value": { "light": "none", "dark": "none" } }
             },
             "ease": { "$type": "cubicBezier", "$value": [0, 0, 1, 1] },
+            "fast": { "$type": "duration", "$value": "zippy" },
+            "enter": { "$type": "transition", "$value": { "duration": "{fast}", "timingFunction": "{ease}" } },
             "own": { "$type": "acme-thing", "$value": { "a": 1 } },
             "font": { "$value": "Inter, sans-serif" },
             "body": { "$type": "typography", "$value": { "fontSize": "{size.elsewhere}" } }
@@ -1114,6 +1116,8 @@ mod tests {
                 format!("color.ink: {modes}"),
                 "color.link: refers to `color.text`, which was skipped".into(),
                 "color.text: refers to `color.ink`, which was skipped".into(),
+                "enter: refers to `fast`, which was skipped".into(),
+                "fast: `zippy` is not a duration".into(),
                 format!("shadow.modes: {modes}"),
             ]
         );
