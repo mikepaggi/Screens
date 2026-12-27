@@ -36,7 +36,7 @@ pub use strings::{
     ComponentText, extract_component_string, extract_string, replaced_string, set_strings,
     string_files,
 };
-pub use token_modes::{set_token_mode, token_mode_file};
+pub use token_modes::{set_token_modes, token_mode_file};
 pub use vector::{add_path, combine_nodes, convert_to_path, edit_path_at};
 
 #[derive(Debug, thiserror::Error)]

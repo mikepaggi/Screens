@@ -73,6 +73,25 @@ fn unquote(args: &mut serde_json::Map<String, Json>) {
     }
 }
 
+/// The same for `values` by token, all of them or each. None is a text that is
+/// shown, so there is nothing to keep.
+fn unquote_values(args: &mut serde_json::Map<String, Json>) {
+    let read = |value: &mut Json| {
+        if let Json::String(text) = value
+            && let Ok(json) = serde_json::from_str(text)
+        {
+            *value = json;
+        }
+    };
+    let Some(values) = args.get_mut("values") else {
+        return;
+    };
+    read(values);
+    if let Json::Object(values) = values {
+        values.values_mut().for_each(read);
+    }
+}
+
 fn tool(
     name: &str,
     description: &str,
@@ -446,15 +465,18 @@ pub fn tools() -> Vec<Json> {
         ),
         tool(
             "screens_set_token_mode",
-            "Give a token a value of its own in one mode, such as a lighter red in dark mode. Use it for a new color that fails contrast there, instead of another token for dark. It is saved in that mode's own token file, and every screen that uses the token follows. The token must exist: make one with screens_promote_to_token. Prefer another token as the value, such as `{color.neutral.50}`, when one fits.",
+            "Give tokens values of their own in one mode, such as a lighter red in dark mode. Use it for a new color that fails contrast there, instead of another token for dark. Set colors that are used together, such as a background and its text, in one call: they are checked together, and one alone can fail contrast. Values are saved in that mode's own token file, and every screen that uses the tokens follows. The tokens must exist: make them with screens_promote_to_token. Prefer another token as the value, such as `{color.neutral.50}`, when one fits.",
             json!({
-                "token": { "type": "string", "description": "The token's path, e.g. `color.border.invalid`" },
                 "collection": { "type": "string", "description": "Collection name from screens_project, such as `color-mode`" },
                 "mode": { "type": "string", "description": "One of its modes, such as `dark`" },
-                "value": { "type": ["string", "number", "boolean", "array", "object", "null"], "description": "A CSS color, a number of points for a size, a `{token}`, or a DTCG value for another type. null goes back to the ordinary value" },
+                "values": {
+                    "type": "object",
+                    "description": "Values by token path, e.g. {\"color.surface.default\": \"{color.neutral.900}\", \"color.text.primary\": \"{color.neutral.50}\"}. Each is a CSS color, a number of points for a size, a `{token}`, or a DTCG value for another type. null goes back to the ordinary value",
+                    "additionalProperties": { "type": ["string", "number", "boolean", "array", "object", "null"] }
+                },
                 "force": force
             }),
-            &["token", "collection", "mode", "value"],
+            &["collection", "mode", "values"],
             false,
         ),
         tool(
@@ -1019,10 +1041,12 @@ impl Server {
         let Some(obj) = args.as_object_mut() else {
             return error_result("arguments must be an object".into());
         };
-        if matches!(cmd, "set" | "set_component_field" | "set_token_mode")
-            && obj.get("force") != Some(&json!(true))
-        {
-            unquote(obj);
+        if obj.get("force") != Some(&json!(true)) {
+            match cmd {
+                "set" | "set_component_field" => unquote(obj),
+                "set_token_mode" => unquote_values(obj),
+                _ => {}
+            }
         }
         obj.insert("cmd".into(), json!(cmd));
         obj.insert("keepStrings".into(), json!(true));

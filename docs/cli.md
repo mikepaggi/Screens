@@ -776,15 +776,19 @@ JSON: an array of `{"path", "type", "value", "description", "scopes"?, "inferred
 `scopes` is what the token file gives, when it gives any. `modes` lists, by
 collection, the modes that change the token.
 
-### `tokens set-mode <token> <collection>=<mode> <value> [--force]`
+### `tokens set-mode <token> <collection>=<mode> <value> [--also <token>=<value>]... [--force]`
 
 Gives a token a value of its own in one mode, such as a lighter red in dark mode, in that
 mode's token file. The value is a CSS color, a number of points, another token, or JSON;
 `null` goes back to the ordinary value. The mode has to have a token file already.
 Refused like `set` when it would add errors, and for the tokens of an attached library.
 
+Colors used together, such as a text and what is behind it, can fail the contrast check when
+changed one at a time. `--also` changes more tokens in the same edit; repeat it for more.
+
 ```sh
 screens tokens set-mode color.border.invalid color-mode=dark '#ff9a9a'
+screens tokens set-mode color.surface.success color-mode=dark '#12391f' --also 'color.text.success=#bbf7d0'
 screens tokens set-mode radius.md density=compact 6
 screens tokens set-mode radius.md density=compact null
 ```

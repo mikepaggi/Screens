@@ -1,10 +1,11 @@
-//! Giving a token a value of its own in one mode, such as dark.
+//! Giving tokens values of their own in one mode, such as dark.
 
 use super::{EditError, token_group, token_value_for};
 use crate::model::token_ref;
 use crate::modes::tidy;
 use crate::project::Project;
 use serde_json::{Map, Value as Json};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 fn invalid(field: &str, reason: String) -> EditError {
@@ -149,48 +150,75 @@ fn remove(group: &mut Map<String, Json>, parts: &[&str]) {
     }
 }
 
-/// Gives a token a value of its own in one mode of a collection, or with null
-/// takes it away, so that the mode shows the ordinary value again. A color can
-/// be CSS and a dimension a number. Returns the token file written.
-pub fn set_token_mode(
-    project: &mut Project,
+/// The type of a token, which can exist only in the mode.
+fn kind_in(
+    project: &Project,
     path: &str,
     collection: &str,
     mode: &str,
-    value: &Json,
-) -> Result<PathBuf, EditError> {
-    let file = token_mode_file(project, path, collection, mode)?;
+) -> Result<Option<String>, EditError> {
+    if project.tokens.get(path).is_some() {
+        return Ok(project.tokens.kind_of(path).ok().flatten());
+    }
     let here = [(collection.to_owned(), mode.to_owned())];
-    let kind = match project.tokens.get(path) {
-        Some(_) => project.tokens.kind_of(path).ok().flatten(),
-        None => {
-            let tokens = project.tokens_in(&here.into_iter().collect());
-            if tokens.get(path).is_none() {
+    let tokens = project.tokens_in(&here.into_iter().collect());
+    if tokens.get(path).is_none() {
+        return Err(invalid(
+            "token",
+            format!(
+                "there is no token `{path}`; make it first, such as with a raw value that is promoted to a token"
+            ),
+        ));
+    }
+    Ok(tokens.kind_of(path).ok().flatten())
+}
+
+/// Gives tokens values of their own in one mode of a collection, or with null
+/// takes them away, so that the mode shows the ordinary value again. A color
+/// can be CSS and a dimension a number. Colors that are used together, such as
+/// a text and what is behind it, can only be changed together: one at a time,
+/// the first would fail the contrast check. Returns the token files written.
+pub fn set_token_modes(
+    project: &mut Project,
+    collection: &str,
+    mode: &str,
+    values: &BTreeMap<String, Json>,
+) -> Result<Vec<PathBuf>, EditError> {
+    // All worked out first, as writing one could change where another goes.
+    let mut docs: BTreeMap<PathBuf, Json> = BTreeMap::new();
+    let mut wanted = Vec::new();
+    for (path, value) in values {
+        let file = token_mode_file(project, path, collection, mode)?;
+        let kind = kind_in(project, path, collection, mode)?;
+        let value = if value.is_null() {
+            if project.modes.value_in(path, collection, mode).is_none() {
                 return Err(invalid(
                     "token",
-                    format!(
-                        "there is no token `{path}`; make it first, such as with a raw value that is promoted to a token"
-                    ),
+                    format!("`{path}` has no value of its own in `{mode}`"),
                 ));
             }
-            tokens.kind_of(path).ok().flatten()
+            None
+        } else {
+            let value = dtcg(value, kind.as_deref()).map_err(|e| match e {
+                EditError::Invalid { reason, .. } => invalid(path, reason),
+                e => e,
+            })?;
+            Some(value)
+        };
+        if !docs.contains_key(&file) {
+            docs.insert(file.clone(), read(&file)?);
         }
-    };
-    let mut doc = read(&file)?;
-    let parts: Vec<&str> = path.split('.').collect();
-    let mut wanted = None;
-    if value.is_null() {
-        if project.modes.value_in(path, collection, mode).is_none() {
-            return Err(invalid(
-                "token",
-                format!("`{path}` has no value of its own in `{mode}`"),
-            ));
-        }
-        remove(doc.as_object_mut().expect("it was read as tokens"), &parts);
-    } else {
-        let value = dtcg(value, kind.as_deref())?;
+        wanted.push((path, file, kind, value));
+    }
+    for (path, file, kind, value) in &wanted {
+        let doc = docs.get_mut(file).expect("it was read above");
+        let parts: Vec<&str> = path.split('.').collect();
+        let Some(value) = value else {
+            remove(doc.as_object_mut().expect("it was read as tokens"), &parts);
+            continue;
+        };
         let (last, groups) = parts.split_last().expect("split never yields nothing");
-        let (group, inherited) = token_group(&mut doc, groups, path, &file)?;
+        let (group, inherited) = token_group(doc, groups, path, file)?;
         let entry = group
             .entry(last.to_string())
             .or_insert_with(|| Json::Object(Map::new()));
@@ -199,21 +227,24 @@ pub fn set_token_mode(
             .ok_or_else(|| invalid("token", format!("`{path}` is not a token")))?;
         if let Some(kind) = kind
             && !token.contains_key("$type")
-            && inherited.as_ref() != Some(&kind)
+            && inherited.as_ref() != Some(kind)
         {
-            token.insert("$type".into(), Json::from(kind));
+            token.insert("$type".into(), Json::from(kind.as_str()));
         }
         token.insert("$value".into(), value.clone());
-        wanted = Some(value);
     }
-    project.save_token_file(&file, &doc)?;
+    for (file, doc) in &docs {
+        project.save_token_file(file, doc)?;
+    }
     *project = Project::open(&project.root)?;
-    let now = project.modes.value_in(path, collection, mode);
-    if now.map(|t| &t.value) != wanted.as_ref() {
-        return Err(invalid(
-            "token",
-            format!("another file of `{mode}` sets `{path}` too, and wins; change it there"),
-        ));
+    for (path, _, _, value) in &wanted {
+        let now = project.modes.value_in(path, collection, mode);
+        if now.map(|t| &t.value) != value.as_ref() {
+            return Err(invalid(
+                "token",
+                format!("another file of `{mode}` sets `{path}` too, and wins; change it there"),
+            ));
+        }
     }
-    Ok(file)
+    Ok(docs.into_keys().collect())
 }
