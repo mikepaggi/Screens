@@ -2161,6 +2161,17 @@ fn looks_of_components_and_values_in_a_mode_are_set() {
     assert_eq!(code, Some(2));
     assert!(err.contains("already exists"), "{err}");
     assert_eq!(run("tokens create color.x").0, Some(2));
+    // Another value, and then gone again.
+    let (code, out, err) = run("tokens set space.page=24");
+    assert_eq!(code, Some(0), "{err}");
+    assert!(out.starts_with(&format!("Changed {base}.\n")), "{out}");
+    assert_eq!(file(base)["space"]["page"]["$value"]["value"], 24);
+    let (code, _, err) = run("delete token space.page color.surface.ok");
+    assert_eq!(code, Some(0), "{err}");
+    assert!(file(base)["space"].get("page").is_none());
+    let (code, _, err) = run("delete component button");
+    assert_eq!(code, Some(2));
+    assert!(err.contains("still in use"), "{err}");
     let (code, _, err) = run("tokens set-mode color.accent.default color-mode=dark #101010");
     assert_eq!(code, Some(2));
     assert!(err.contains("a11y-contrast"), "{err}");

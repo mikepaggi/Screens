@@ -260,6 +260,15 @@ enum Command {
         #[arg(long)]
         check: bool,
     },
+    /// Delete screens, components or tokens. Refused while anything else uses one.
+    Delete {
+        #[arg(value_enum)]
+        kind: DeleteKind,
+        /// Screen or component ids, or token paths. Those given together can use
+        /// each other.
+        #[arg(required = true)]
+        ids: Vec<String>,
+    },
     /// Group screens in sections, with notes about them. `list` shows them.
     Sections {
         #[command(subcommand)]
@@ -685,6 +694,14 @@ enum McpCommand {
     Setup(mcp_setup::Setup),
 }
 
+/// What `delete` deletes.
+#[derive(clap::ValueEnum, Clone, Copy)]
+enum DeleteKind {
+    Screen,
+    Component,
+    Token,
+}
+
 #[derive(Subcommand)]
 enum TokensCommand {
     /// Create tokens, each in the token file and group of its nearest neighbors.
@@ -693,6 +710,16 @@ enum TokensCommand {
         /// Such as `color.surface.success=#dcf5e4`. The value is a CSS color, a
         /// number of points, another token such as `{color.green.100}`, or a DTCG
         /// token as JSON, with a `$type` and `$value`.
+        #[arg(required = true, value_name = "TOKEN=VALUE")]
+        tokens: Vec<String>,
+        /// Keep the change even if it adds errors.
+        #[arg(long)]
+        force: bool,
+    },
+    /// Change the value of tokens, everywhere they are used. A mode that has a
+    /// value of its own keeps it: see `set-mode`.
+    Set {
+        /// Such as `color.surface.success=#dcf5e4`, with a value as for `create`.
         #[arg(required = true, value_name = "TOKEN=VALUE")]
         tokens: Vec<String>,
         /// Keep the change even if it adds errors.
@@ -841,6 +868,10 @@ fn change(cli: &Cli, request: serde_json::Value) -> Result<ExitCode> {
     let reply = session.handle(&request);
     if reply["ok"] != true {
         bail!("{}", reply["error"].as_str().unwrap_or("failed"));
+    }
+    let removed = reply["removed"].as_array().into_iter().flatten();
+    for file in removed.filter_map(|f| f.as_str()).filter(|_| !cli.json) {
+        println!("Deleted {file}.");
     }
     let several = reply["files"].as_array().into_iter().flatten();
     let files = several.chain(reply.get("file")).filter_map(|f| f.as_str());
@@ -2110,6 +2141,27 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             change(
                 cli,
                 serde_json::json!({ "cmd": "create_tokens", "tokens": values, "force": force }),
+            )
+        }
+        Command::Tokens {
+            command: TokensCommand::Set { tokens, force },
+        } => {
+            let mut values = serde_json::Map::new();
+            add_values(&mut values, tokens)?;
+            change(
+                cli,
+                serde_json::json!({ "cmd": "set_tokens", "tokens": values, "force": force }),
+            )
+        }
+        Command::Delete { kind, ids } => {
+            let kind = match kind {
+                DeleteKind::Screen => "screen",
+                DeleteKind::Component => "component",
+                DeleteKind::Token => "token",
+            };
+            change(
+                cli,
+                serde_json::json!({ "cmd": "delete", "kind": kind, "ids": ids }),
             )
         }
         Command::Tokens {

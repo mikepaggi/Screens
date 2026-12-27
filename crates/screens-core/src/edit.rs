@@ -16,6 +16,7 @@ use crate::tokens::ROOT;
 use serde_json::Value as Json;
 
 mod component_states;
+mod delete;
 mod new_tokens;
 mod promote;
 mod sections;
@@ -27,6 +28,7 @@ pub use component_states::{
     Look, remove_component_state, replaced_reference, set_component_field, set_component_state,
     set_look_field,
 };
+pub use delete::{Deletable, delete, files_to_delete};
 pub use new_tokens::create_tokens;
 pub use promote::{explored_changed, next_exploration, promote};
 pub use sections::{
@@ -38,7 +40,7 @@ pub use strings::{
     ComponentText, extract_component_string, extract_string, replaced_string, set_strings,
     string_files,
 };
-pub use token_modes::{set_token_modes, token_mode_file};
+pub use token_modes::{set_token_modes, set_tokens, token_mode_file, token_value_file};
 pub use vector::{add_path, combine_nodes, convert_to_path, edit_path_at};
 
 #[derive(Debug, thiserror::Error)]

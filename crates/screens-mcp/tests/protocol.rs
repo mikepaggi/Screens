@@ -2427,3 +2427,69 @@ fn focus_on_a_layer_that_is_not_there_yet_says_to_add_it_first() {
     let r = set(json!({ "announce": "Couldn't load", "when": "The request failed." }));
     assert_eq!(r["isError"], false, "{r}");
 }
+
+/// What an agent made and no longer needs can go, and undo is not needed for a
+/// color that turned out wrong.
+#[test]
+fn agents_can_delete_and_change_what_they_made() {
+    let (_tmp, dir) = starter();
+    let mut s = Server::open(&dir).unwrap();
+    let base = dir.join("tokens/base.tokens.json");
+    let before = std::fs::read(&base).unwrap();
+    let new = json!({ "tokens": { "color.note": "#dcf5e4" } });
+    assert_eq!(call(&mut s, "screens_create_tokens", new)["isError"], false);
+    let r = call(
+        &mut s,
+        "screens_set_tokens",
+        json!({ "tokens": { "color.note": "#14532d" } }),
+    );
+    assert_eq!(r["isError"], false, "{r}");
+    assert_eq!(
+        r["structuredContent"]["files"][0],
+        "tokens/base.tokens.json"
+    );
+    // A change that makes text unreadable somewhere is not kept.
+    let made = std::fs::read(&base).unwrap();
+    let r = call(
+        &mut s,
+        "screens_set_tokens",
+        json!({ "tokens": { "color.surface.default": "#111827" } }),
+    );
+    assert_eq!(r["isError"], true);
+    assert!(r.to_string().contains("a11y-contrast"), "{r}");
+    assert_eq!(std::fs::read(&base).unwrap(), made);
+
+    let mut delete = |kind: &str, ids: Json| {
+        call(
+            &mut s,
+            "screens_delete",
+            json!({ "kind": kind, "ids": ids }),
+        )
+    };
+    let r = delete("token", json!(["color.note"]));
+    assert_eq!(r["isError"], false, "{r}");
+    assert_eq!(std::fs::read(&base).unwrap(), before);
+    for (kind, ids, why) in [
+        ("component", json!(["button"]), "still in use"),
+        ("screen", json!(["gone"]), "does not exist"),
+        ("screen", json!([]), "at least one"),
+        ("section", json!(["home"]), "`kind` must be"),
+    ] {
+        let r = delete(kind, ids);
+        assert_eq!(r["isError"], true, "{r}");
+        assert!(r.to_string().contains(why), "{why}: {r}");
+    }
+    assert!(dir.join("components/button.json").exists());
+
+    let args = json!({ "from": "home", "area": "exploration", "id": "home-b", "name": "Home B" });
+    assert_eq!(call(&mut s, "screens_new_screen", args)["isError"], false);
+    let r = call(
+        &mut s,
+        "screens_delete",
+        json!({ "kind": "screen", "ids": ["home-b"] }),
+    );
+    assert_eq!(r["isError"], false, "{r}");
+    let removed = &r["structuredContent"]["removed"];
+    assert_eq!(removed, &json!(["explorations/home-b.json"]));
+    assert!(!dir.join("explorations/home-b.json").exists());
+}
