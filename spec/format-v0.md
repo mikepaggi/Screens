@@ -544,7 +544,8 @@ is not found. Set them on a screen or frame to have them checked.
 }
 ```
 
-`code` links the screen to the route and file that implement it. `modes` sets
+`code` links the screen to the route and file that implement it. In a native app
+`route` is the type of the view, such as `SettingsView`. `modes` sets
 the token modes it uses; see [Setting modes](#setting-modes). `states` is what it
 shows while loading or when something fails, and `behavior` what its controls do;
 see [Screen states](#screen-states) and [Behavior](#behavior).

@@ -211,7 +211,7 @@ pub fn tools() -> Vec<Json> {
         ),
         tool(
             "screens_app_screens",
-            "The screens of the app this project is for, found by the files in its `codeRoot`, to see which are not in the project yet. Writes nothing. Each has a `route` and a `source` file, to use as `code.route` and `code.source` when you make a screen for it, and a `name` to start with. `screen` is the id of the project's screen for that file; without it there is none. `needs` are the parts of the route that need a value before the page can be opened. An app with `covered` false is made in a way Screens can't look through, which does not mean it has no screens: read its code to find them, and ask the user which ones they want. With `truncated` there may be more.",
+            "The screens of the app this project is for, found by the files in its `codeRoot`, to see which are not in the project yet. Writes nothing. Each has a `route` and a `source` file, to use as `code.route` and `code.source` when you make a screen for it, and a `name` to start with. In a SwiftUI app `route` is the view's type, and `opensAs` says how the app opens it. Set both fields, as a Swift file can have several screens. With `guessed` the list was worked out from the source: some can be missing, so check the code and ask the user. `screen` is the id of the project's screen for it; without it there is none. `needs` are the parts of the route that need a value before the page can be opened. An app with `covered` false is made in a way Screens can't look through, which does not mean it has no screens: read its code to find them, and ask the user which ones they want. With `truncated` there may be more.",
             json!({}),
             &[],
             true,

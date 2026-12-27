@@ -452,7 +452,8 @@ pub struct LayerBehavior {
 #[derive(Serialize, Deserialize, JsonSchema, Clone, Debug, Default, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ScreenCode {
-    /// App route, e.g. "/settings/profile".
+    /// App route, e.g. "/settings/profile", or in a native app the view's type, e.g.
+    /// "SettingsView".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub route: Option<String>,
     /// Source file relative to `codeRoot`, e.g. "app/settings/profile/page.tsx".

@@ -1,6 +1,6 @@
 //! `screens app-screens` as text.
 
-use screens_core::setup::AppScreens;
+use screens_core::setup::{AppScreens, OpensAs};
 
 pub fn print(found: &AppScreens) {
     if found.apps.is_empty() {
@@ -16,11 +16,27 @@ pub fn print(found: &AppScreens) {
         print!("{name} ({}, {}): ", app.made_with, app.file);
         match &app.note {
             Some(note) => println!("{note}"),
-            None if drawn > 0 => println!("{count}, {drawn} in the project"),
-            None => println!("{count}"),
+            None => {
+                let guessed = if app.guessed { ", a guess" } else { "" };
+                let drawn = match drawn {
+                    0 => String::new(),
+                    n => format!(", {n} in the project"),
+                };
+                println!("{count}{guessed}{drawn}");
+            }
         }
         for screen in &app.screens {
             let mut line = format!("  {}  {}  {}", screen.route, screen.name, screen.source);
+            if let Some(opens_as) = screen.opens_as {
+                line += match opens_as {
+                    OpensAs::Window => ", opens in a window",
+                    OpensAs::Settings => ", opens as the settings",
+                    OpensAs::Tab => ", opens as a tab",
+                    OpensAs::Push => ", opens by navigation",
+                    OpensAs::Sheet => ", opens in a sheet",
+                    OpensAs::Cover => ", opens in a full screen cover",
+                };
+            }
             if !screen.needs.is_empty() {
                 line += &format!(", needs a value for {}", screen.needs.join(", "));
             }

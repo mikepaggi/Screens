@@ -1061,6 +1061,19 @@ fn lists_the_screens_of_an_app() {
         "shop (Next.js, package.json): 2 screens\n  /  Home  app/page.tsx\n  /orders/[id]  Orders / [id]  app/orders/[id]/page.tsx, needs a value for id\n"
     );
 
+    let swift = dir.path().join("till");
+    std::fs::create_dir_all(swift.join("Till.xcodeproj")).unwrap();
+    let settings = "SDKROOT = iphoneos;\n";
+    std::fs::write(swift.join("Till.xcodeproj/project.pbxproj"), settings).unwrap();
+    let code = "struct CartView: View {}\nlet a = b.sheet(item: $c) { CartView() }\n";
+    std::fs::write(swift.join("Till.swift"), code).unwrap();
+    let args = ["app-screens", "--from", swift.to_str().unwrap()];
+    let out = screens().args(args).output().unwrap();
+    assert_eq!(
+        String::from_utf8(out.stdout).unwrap(),
+        "Till (Xcode project, Till.xcodeproj/project.pbxproj): 1 screen, a guess\n  CartView  Cart  Till.swift, opens in a sheet\n"
+    );
+
     // A project made for the app is linked to it.
     let made = screens().args(["init", "--from", from]).output().unwrap();
     assert!(made.status.success());

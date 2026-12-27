@@ -118,7 +118,7 @@
       "type": "object",
       "properties": {
         "route": {
-          "description": "App route, e.g. \"/settings/profile\".",
+          "description": "App route, e.g. \"/settings/profile\", or in a native app the view's type, e.g.\n\"SettingsView\".",
           "type": [
             "string",
             "null"
