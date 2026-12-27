@@ -30,7 +30,7 @@ use screens_core::svg;
 use screens_core::tokens::TokenSet;
 use screens_core::usages::{At as UsedAt, component_usages, preview_component, preview_use};
 use screens_core::validate::{
-    check_promotion, check_scaled_text, check_text_fit, validate_component,
+    STATE_FOCUS, check_promotion, check_scaled_text, check_text_fit, validate_component,
     validate_project_in_source, validate_project_with, validate_screen_in_source,
     validate_screen_with, validate_sections,
 };
@@ -485,6 +485,16 @@ fn by_id<T: serde::de::DeserializeOwned + Default>(req: &Json, field: &str) -> R
     match req.get(field).filter(|v| !v.is_null()) {
         Some(v) => serde_json::from_value(v.clone()).map_err(|e| format!("`{field}`: {e}")),
         None => Ok(T::default()),
+    }
+}
+
+/// The `area` a request or a document gives.
+fn area_in(from: &Json) -> Result<Option<Area>, String> {
+    match from.get("area") {
+        None | Some(Json::Null) => Ok(None),
+        Some(area) => serde_json::from_value(area.clone())
+            .map(Some)
+            .map_err(|_| "`area` must be `production` or `exploration`".into()),
     }
 }
 
@@ -2626,11 +2636,7 @@ impl Session {
                     Some(v) => v.as_str().map(Some).ok_or(format!("`{key}` must be text")),
                 };
                 let (template, from) = (text("template")?, text("from")?);
-                let area = match text("area")? {
-                    None | Some("production") => Area::Production,
-                    Some("exploration") => Area::Exploration,
-                    Some(_) => return Err("`area` must be `production` or `exploration`".into()),
-                };
+                let area = area_in(req)?.unwrap_or(Area::Production);
                 let next = match (from, area) {
                     (Some(from), Area::Exploration) => Some(
                         edit::next_exploration(&self.project, from).map_err(|e| e.to_string())?,
@@ -2674,13 +2680,38 @@ impl Session {
                 if req["document"].get(part::PARTIAL).is_some() {
                     return Err("this document has only part of the screen, so writing it would delete the rest: read the whole screen, or change single layers instead".into());
                 }
-                let doc: Screen =
-                    serde_json::from_value(req.get("document").cloned().unwrap_or(Json::Null))
-                        .map_err(|e| format!("invalid screen document: {e}"))?;
+                let mut doc = req.get("document").cloned().unwrap_or(Json::Null);
+                // Replies about a screen have its area, which is the folder
+                // its file is in and no field of the document.
+                let area = area_in(&doc)?;
+                if let Some(fields) = doc.as_object_mut() {
+                    fields.remove("area");
+                }
+                let doc: Screen = serde_json::from_value(doc)
+                    .map_err(|e| format!("invalid screen document: {e}"))?;
                 let id = doc.id.clone();
-                self.guarded(&id, force, |p| {
-                    edit::write_screen(p, doc).map_err(|e| e.to_string())
-                })
+                let now = self.project.screen(&id).map(|s| s.area());
+                match (now, area) {
+                    (None, Some(Area::Exploration)) => {
+                        let dir = self.project.root.join(Area::Exploration.dir());
+                        let file = dir.join(format!("{id}.json"));
+                        if file.exists() {
+                            return Err(format!("explorations/{id}.json already exists"));
+                        }
+                        self.guarded_files(&id, &[file], force, |p| {
+                            edit::write_exploration(p, doc).map_err(|e| e.to_string())
+                        })
+                    }
+                    (Some(Area::Production), Some(Area::Exploration)) => Err(format!(
+                        "`{id}` is a production screen, and writing it as an exploration would replace it: give the exploration an id of its own, with `explores` as `{id}`"
+                    )),
+                    (Some(Area::Exploration), Some(Area::Production)) => Err(format!(
+                        "`{id}` is an exploration: promote it to make it the production screen, or leave out `area` to change the exploration"
+                    )),
+                    _ => self.guarded(&id, force, |p| {
+                        edit::write_screen(p, doc).map_err(|e| e.to_string())
+                    }),
+                }
             }
             "add_breakpoint" => {
                 let (screen, name) = (s("screen")?, s("name")?);
@@ -2704,8 +2735,18 @@ impl Session {
                 if let Some(shown) = req.get("shown") {
                     change.insert("screen".into(), shown.clone());
                 }
-                self.guarded(screen, force, |p| {
+                let reply = self.guarded(screen, force, |p| {
                     edit::set_state(p, screen, name, &change).map_err(|e| e.to_string())
+                });
+                let no_layer = self.rejected.iter().any(|d| {
+                    // The same code is for a layer that is there but hidden.
+                    d.code == STATE_FOCUS && d.message.contains("there is no layer")
+                });
+                reply.map_err(|e| match no_layer {
+                    true => format!(
+                        "{e}\nNothing was saved. Add the layers of `{name}` first, with `state`, and set `focus` after. The rest can be saved before that if it has a `when`."
+                    ),
+                    false => e,
                 })
             }
             // Gives a state another name (`to`), and points what shows it to it.
