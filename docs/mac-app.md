@@ -300,7 +300,8 @@ follows Reduce Transparency, Increase Contrast and Reduce Motion.
   code, the project uses that one. Anywhere else, Screens starts a local history
   for the project alone when it opens. You or an agent still make the commits.
   The Changes popover (Option-Cmd-G) says which one is in use, and why when there
-  is none, such as when git isn't installed.
+  is none, such as when git isn't installed. Until the project's first commit,
+  Discard All is off, as it would delete the whole project.
 - You can work while git is slow, such as when a synced folder's files have to be
   downloaded first. The Changes button says "Checking…" until its state is up
   to date. Comparisons say so while they load. A commit, a discard, a branch

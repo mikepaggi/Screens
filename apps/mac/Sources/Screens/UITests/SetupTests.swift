@@ -98,6 +98,20 @@ extension UITests {
         check("it links to the code", read("app/Till.screens/screens.json").contains("\"codeRoot\": \"..\""))
         check("it has the app's tokens", read("app/Till.screens/tokens/theme.tokens.json").contains("brand"))
 
+        group("New project: discarding before the first commit")
+        model.showingGit = true
+        await wait("the changes") { front?.first("Button", "Discard All…") != nil }
+        check("everything can't be discarded", front?.first("Button", "Discard All…")?.enabled, is: false)
+        check("and the popover says why", front?.all.contains { $0.line.contains("This project has never been committed") } == true)
+        check("nor can the project's settings", front?.first("Button", "Discard changes to Project settings")?.enabled, is: false)
+        check("a new screen can", front?.all.contains { $0.role == "Button" && $0.name.hasPrefix("Discard changes to") && $0.enabled } == true)
+        if let front { checkBasics(front, in: "new project's changes") }
+        await screenshots("new-project-changes")
+        await model.gitDiscard(nil)
+        check("asking anyway deletes nothing", read("app/Till.screens/screens.json").contains("codeRoot"))
+        model.showingGit = false
+        await wait("the popover closing") { front?.first("Button", "Discard All…") == nil }
+
         group("New project: where there is one")
         await wait("New Screen… in the menu") { fillMenu("File"); return fileItem("New Screen…")?.isEnabled == true }
         await press(.text("n"), .command)

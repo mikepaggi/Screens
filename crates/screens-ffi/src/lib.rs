@@ -358,6 +358,70 @@ mod tests {
         assert_eq!(files(), before);
     }
 
+    /// Every file of a project that was never committed is new, so discarding
+    /// them all would delete the project.
+    #[test]
+    fn discarding_never_deletes_a_new_project() {
+        use serde_json::json;
+        let dir = tempfile::tempdir().unwrap();
+        let git = |args: &[&str]| {
+            let out = std::process::Command::new("git")
+                .args(["-c", "user.name=Test", "-c", "user.email=test@example.com"])
+                .args(args)
+                .current_dir(dir.path())
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "{out:?}");
+        };
+        git(&["init", "--quiet"]);
+        let root = dir.path().join("new.screens");
+        std::fs::create_dir_all(root.join("screens")).unwrap();
+        for file in ["screens.json", "screens/home.json"] {
+            let starter = Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../examples/starter.screens")
+                .join(file);
+            std::fs::copy(starter, root.join(file)).unwrap();
+        }
+        let call = |request| commands::remote_command(&root, &request);
+        let status = |dir: &str| {
+            let status = call(json!({ "cmd": "git_status" }));
+            assert_eq!(status["newProject"], json!(dir == "new"), "{status}");
+        };
+        // Before the first commit, and after one without the project.
+        for _ in 0..2 {
+            status("new");
+            for request in [
+                json!({ "cmd": "git_discard" }),
+                json!({ "cmd": "git_discard", "paths": ["screens.json"] }),
+            ] {
+                let refused = call(request);
+                assert_eq!(refused["ok"], false, "{refused}");
+                assert!(
+                    refused["error"]
+                        .as_str()
+                        .unwrap()
+                        .contains("never been committed"),
+                    "{refused}"
+                );
+                assert!(root.join("screens.json").exists());
+                assert!(root.join("screens/home.json").exists());
+            }
+            std::fs::write(dir.path().join("README.md"), "App").unwrap();
+            git(&["add", "README.md"]);
+            git(&["commit", "--quiet", "--allow-empty", "-m", "App"]);
+        }
+        // A single new file can go.
+        let one = call(json!({ "cmd": "git_discard", "paths": ["screens/home.json"] }));
+        assert_eq!(one["discarded"], json!(["screens/home.json"]), "{one}");
+        git(&["add", "."]);
+        git(&["commit", "--quiet", "-m", "Project"]);
+        std::fs::write(root.join("screens/home.json"), "{}").unwrap();
+        status("committed");
+        let all = call(json!({ "cmd": "git_discard" }));
+        assert_eq!(all["discarded"], json!(["screens/home.json"]), "{all}");
+        assert!(root.join("screens.json").exists());
+    }
+
     #[test]
     fn a_request_to_import_screens_is_made_and_nothing_is_written() {
         use serde_json::json;
