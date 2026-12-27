@@ -265,6 +265,53 @@ struct CompareSheet: View {
     }
 }
 
+/// Pickers and then a switch: in one row with the switch at the end, or with
+/// the switch below them, or, beside the pull request list, all in a column.
+///
+/// Goes by the width alone and has one of each control. `ViewThatFits` makes
+/// them again for every arrangement it tries, and in this sheet macOS 26 never
+/// finished doing that.
+private struct DesignBarLayout: Layout {
+    private let spacing: CGFloat = 10, rowSpacing: CGFloat = 6
+
+    /// Which subviews go in each row.
+    private func rows(_ sizes: [CGSize], width: CGFloat) -> [Range<Int>] {
+        let all = sizes.indices, pickers = all.dropLast()
+        func fits(_ row: Range<Int>) -> Bool {
+            sizes[row].reduce(0) { $0 + $1.width } + spacing * CGFloat(max(row.count - 1, 0)) <= width
+        }
+        if pickers.isEmpty || fits(all) { return [all] }
+        return fits(pickers) ? [pickers, pickers.endIndex..<all.endIndex] : all.map { $0..<$0 + 1 }
+    }
+
+    private func height(_ row: Range<Int>, _ sizes: [CGSize]) -> CGFloat { sizes[row].map(\.height).max() ?? 0 }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+        let rows = rows(sizes, width: proposal.width ?? .infinity)
+        let widest = rows.map { sizes[$0].reduce(0) { $0 + $1.width } + spacing * CGFloat($0.count - 1) }.max() ?? 0
+        let width = proposal.width.flatMap { $0.isFinite ? $0 : nil } ?? widest
+        return CGSize(width: width, height: rows.reduce(0) { $0 + height($1, sizes) } + rowSpacing * CGFloat(max(rows.count - 1, 0)))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+        let rows = rows(sizes, width: bounds.width)
+        var y = bounds.minY
+        for row in rows {
+            let height = height(row, sizes)
+            var x = bounds.minX
+            for i in row {
+                // The switch goes to the end of a row it shares.
+                if i == sizes.count - 1, row.count > 1 { x = bounds.maxX - sizes[i].width }
+                subviews[i].place(at: CGPoint(x: x, y: y + height / 2), anchor: .leading, proposal: ProposedViewSize(sizes[i]))
+                x += sizes[i].width + spacing
+            }
+            y += height + rowSpacing
+        }
+    }
+}
+
 /// A changed screen before and after, with the layers that differ, or a
 /// changed file's JSON diff, and a menu of the other changes.
 ///
@@ -409,22 +456,12 @@ struct CompareBrowser: View {
 
     /// What the design view shows: which breakpoint, and the outlines.
     private func designBar(_ comparison: Comparison) -> some View {
-        // Beside the pull request list there isn't room for one row.
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 10) {
-                layoutPickers(comparison)
-                Spacer(minLength: 0)
-                outlineToggle
-            }
+        Group {
             if TextSize.scale > 1 {
                 // Rows of large text would leave no room for the design.
                 viewMenu(comparison)
             } else {
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 10) { layoutPickers(comparison) }
-                    outlineToggle
-                }
-                VStack(alignment: .leading, spacing: 6) {
+                DesignBarLayout {
                     layoutPickers(comparison)
                     outlineToggle
                 }
