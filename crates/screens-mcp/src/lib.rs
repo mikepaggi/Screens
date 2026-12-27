@@ -403,12 +403,25 @@ pub fn tools() -> Vec<Json> {
         ),
         tool(
             "screens_create_component",
-            "Turn a layer into a new component (components/<id>.json) and put an instance of it in its place. Position and size stay on the instance; each text inside becomes a string prop defaulting to its current text. Include layers that only some states show, such as an error message, with `visible: false`: layers can't be added later. Then give it its looks, such as hover and disabled, with screens_set_component_state.",
+            "Turn a layer into a new component (components/<id>.json) and put an instance of it in its place. Position and size stay on the instance; each text inside becomes a string prop defaulting to its current text, named after its layer unless `props` names it. Name them for what they are in every use, not in this one: `label`, not `forgotLabel`. The reply lists them. Include layers that only some states show, such as an error message, with `visible: false`: layers can't be added later. Then give it its looks, such as hover and disabled, with screens_set_component_state.",
             json!({
                 "screen": screen,
                 "node": { "type": "string", "description": "The layer to turn into a component" },
                 "id": { "type": "string", "description": "Component id and file name: letters, digits, `-` and `_`" },
                 "name": { "type": "string" },
+                "props": {
+                    "type": "object",
+                    "description": "Names for its props, and what each is made from, such as {\"label\": {\"node\": \"title\"}}. With `field` as `a11y.label` it is the layer's accessible name, for a component with no text, such as a switch",
+                    "additionalProperties": {
+                        "type": "object",
+                        "properties": {
+                            "node": { "type": "string", "description": "A layer in it, or `node` itself" },
+                            "field": { "type": "string", "enum": ["text", "a11y.label"], "description": "Default `text`" }
+                        },
+                        "required": ["node"],
+                        "additionalProperties": false
+                    }
+                },
                 "force": force
             }),
             &["screen", "node", "id", "name"],

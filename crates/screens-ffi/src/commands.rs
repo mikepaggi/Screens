@@ -2179,7 +2179,8 @@ impl Session {
                 Ok(reply)
             }
             // Turns a layer into a new component and puts an instance in its
-            // place: one undo step over both files.
+            // place: one undo step over both files. `props` names some of its
+            // props, each made from a `node` and its `field`.
             "create_component" => {
                 let (screen, node, id, name) = (s("screen")?, s("node")?, s("id")?, s("name")?);
                 let file = self
@@ -2190,9 +2191,13 @@ impl Session {
                 if file.exists() {
                     return Err(format!("components/{id}.json already exists"));
                 }
-                self.guarded_files(screen, &[file], force, |p| {
-                    edit::create_component(p, screen, node, id, name).map_err(|e| e.to_string())
-                })
+                let named: BTreeMap<String, edit::PropFrom> = by_id(req, "props")?;
+                let mut reply = self.guarded_files(screen, &[file], force, |p| {
+                    edit::create_component_with_props(p, screen, node, id, name, &named)
+                        .map_err(|e| e.to_string())
+                })?;
+                reply["props"] = json!(self.project.components[id].doc.props);
+                Ok(reply)
             }
             // Turns a layer's raw color or size into a new design token and
             // points the field at it: one undo step over the screen and the

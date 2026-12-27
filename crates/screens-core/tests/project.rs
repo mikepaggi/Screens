@@ -456,6 +456,73 @@ fn create_component_moves_a_layer_into_a_component() {
 }
 
 #[test]
+fn a_new_components_props_can_be_named() {
+    use screens_core::edit::{create_component_with_props, insert_node};
+    let (_dir, root) = starter_with(|_| {});
+    let mut project = Project::open(&root).unwrap();
+    let text = |id: &str, text: &str| {
+        json!({ "id": id, "type": "text", "text": text,
+            "style": { "typography": "{typography.body}", "color": "{color.text.primary}" } })
+    };
+    let node = json!({ "id": "forgot", "type": "frame", "width": "fill", "height": 48,
+        "layout": { "direction": "row" }, "a11y": { "role": "group", "label": "Forgot it?" },
+        "children": [text("forgot-label", "Forgot it?"), text("label", "Later"),
+            { "id": "dot", "type": "rect", "width": 8, "height": 8, "fill": "{color.text.primary}",
+              "a11y": { "role": "image", "label": "New" } }] });
+    let node = serde_json::from_value(node).unwrap();
+    insert_node(&mut project, "home", Some("content"), None, node).unwrap();
+    let before = std::fs::read(root.join("screens/home.json")).unwrap();
+    let make = |project: &mut Project, props: Value| {
+        let props = serde_json::from_value(props).unwrap();
+        create_component_with_props(project, "home", "forgot", "text-link", "Text link", &props)
+            .map_err(|e| e.to_string())
+    };
+    for (props, why) in [
+        (json!({ "a": { "node": "gone" } }), "no layer `gone`"),
+        (json!({ "a": { "node": "title" } }), "no layer `title`"),
+        (json!({ "a": { "node": "dot" } }), "`dot` has no `text`"),
+        (
+            json!({ "a": { "node": "dot", "field": "fill" } }),
+            "not `fill`",
+        ),
+        (json!({ "a-b": { "node": "label" } }), "not a name"),
+        (
+            json!({ "a": { "node": "label" }, "b": { "node": "label" } }),
+            "a prop already",
+        ),
+    ] {
+        let e = make(&mut project, props).unwrap_err();
+        assert!(e.contains(why), "{why}: {e}");
+    }
+    assert_eq!(
+        std::fs::read(root.join("screens/home.json")).unwrap(),
+        before
+    );
+    assert!(!root.join("components/text-link.json").exists());
+
+    let props = json!({ "label": { "node": "forgot-label" }, "badge": { "node": "dot", "field": "a11y.label" } });
+    make(&mut project, props).unwrap();
+    let reopened = Project::open(&root).unwrap();
+    let c = &reopened.components["text-link"].doc;
+    let default = |prop: &str| c.props[prop].default.clone().unwrap();
+    // The layer `label` was not named, and gives way to the one that was.
+    let names: Vec<&String> = c.props.keys().collect();
+    assert_eq!(names, ["badge", "label", "label2"]);
+    assert_eq!(default("label"), "Forgot it?");
+    assert_eq!(default("label2"), "Later");
+    assert_eq!(default("badge"), "New");
+    // The component's own name repeats a text, so it follows that one.
+    let of = |node: &screens_core::model::Node| node.a11y.clone().unwrap().label.unwrap();
+    assert_eq!(of(&c.root), "{props.label}");
+    assert_eq!(of(&c.root.children[2]), "{props.badge}");
+    let found = validate_project(&reopened);
+    assert!(
+        found.iter().all(|d| d.severity != Severity::Error),
+        "{found:?}"
+    );
+}
+
+#[test]
 fn comments_live_in_the_screen_and_never_change_it() {
     use screens_core::edit::{add_comment, remove_comment, resolve_comment};
     use screens_core::model::Comment;

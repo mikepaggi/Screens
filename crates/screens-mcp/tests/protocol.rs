@@ -2533,3 +2533,27 @@ fn a_refused_text_align_names_the_right_field() {
     assert_eq!(r["isError"], true);
     assert!(!r.to_string().contains("aligned with"), "{r}");
 }
+
+/// A switch has no text, so its name is what an instance changes.
+#[test]
+fn a_component_without_text_gets_a_named_prop() {
+    let (_tmp, dir) = starter();
+    let mut s = Server::open(&dir).unwrap();
+    let node = json!({ "id": "news", "type": "frame", "width": 52, "height": 44,
+        "a11y": { "role": "switch", "label": "Notifications" } });
+    let args = json!({ "screen": "home", "parent": "content", "node": node });
+    let r = call(&mut s, "screens_add_node", args);
+    assert_eq!(r["isError"], false, "{r}");
+    let props = json!({ "label": { "node": "news", "field": "a11y.label" } });
+    let args = json!({ "screen": "home", "node": "news", "id": "switch", "name": "Switch", "props": props });
+    let r = call(&mut s, "screens_create_component", args);
+    assert_eq!(r["isError"], false, "{r}");
+    let label = &r["structuredContent"]["props"]["label"];
+    assert_eq!(label["default"], "Notifications", "{r}");
+    let set =
+        json!({ "screen": "home", "node": "news", "field": "props.label", "value": "Sounds" });
+    let r = call(&mut s, "screens_set", set);
+    assert_eq!(r["isError"], false, "{r}");
+    let r = call(&mut s, "screens_a11y", json!({ "screen": "home" }));
+    assert!(r.to_string().contains("Sounds"), "{r}");
+}
