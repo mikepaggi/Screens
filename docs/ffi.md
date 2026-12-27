@@ -18,7 +18,8 @@ The C interface is seven functions, declared in
   changed without holding up the session ([how](#outside-changes)).
 - `screens_render_metal(...)` draws a screen, all its layouts, or every screen
   into a Metal texture. What it laid out is kept, so a redraw lays out only the
-  screens that changed.
+  screens that changed. While images in view move, `next` says from which `time` the
+  canvas looks different.
 - `screens_close(handle)` releases it.
 
 ## Commands
@@ -42,6 +43,7 @@ commands are in
 | `path` | | A path's (`node`) `subpaths`, each with `closed` and its `anchors`: `x`, `y` and the handles `in` and `out`, all in screen points. Null for other layers |
 | `fonts` | | The font families in the project's `assets/`, each with its `family` name and `files`, and the names of the others `installed` on the computer |
 | `font_styles` | | The `styles` a font `family` comes in: its `weights`, in hundreds, and whether it has an `italic`. Null when it is missing |
+| `motion` | | How an image file (`src`, from the project root) moves: its `duration` in seconds, its `width` and `height`, and the time of the `still` frame shown unless the layer sets one. Null for one that doesn't move or can't be read |
 | `validate`, `a11y` | | Diagnostics and reading order |
 | `hit` | `x`, `y`, `slack` | The node at a point. `slack` is how many points from a path's outline still count (3 by default); the app passes more when zoomed out. Inside a path's outline, the path wins over a frame behind it |
 | `board` | | Where each breakpoint's frame sits when all are shown side by side |

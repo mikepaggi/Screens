@@ -11,6 +11,10 @@ The Rust workspace builds on macOS, Linux and Windows. The Mac app needs macOS.
   binary for your platform. If there is no prebuilt binary for your target it
   builds Skia from source, which needs Python 3, Ninja and a C++ toolchain, and
   takes a long time.
+- A C++ compiler and libclang, for [ThorVG](https://www.thorvg.org), which plays
+  Lottie files and is built from source in under a minute. On a Mac both come
+  with Xcode or its command line tools. For [Linux](#linux) and
+  [Windows](#windows), see below.
 
 ```sh
 cargo build                 # debug build of every crate
@@ -166,13 +170,14 @@ Check the rest by hand when you change the app:
 
 ## Linux
 
-Skia needs fontconfig and FreeType headers. On Debian or Ubuntu:
+Skia needs fontconfig and FreeType headers, and ThorVG needs a C++ compiler and
+libclang. On Debian or Ubuntu:
 
 ```sh
-sudo apt-get install -y libfontconfig1-dev libfreetype6-dev
+sudo apt-get install -y libfontconfig1-dev libfreetype6-dev libclang-dev g++
 ```
 
-On Fedora: `sudo dnf install fontconfig-devel freetype-devel`.
+On Fedora: `sudo dnf install fontconfig-devel freetype-devel clang-devel gcc-c++`.
 
 Everything except the Mac app and the Metal renderer builds and is tested on
 Linux in CI. There is no Linux app yet.
@@ -181,6 +186,8 @@ Linux in CI. There is no Linux app yet.
 
 The Rust crates build with the MSVC toolchain (install "Desktop development
 with C++" from the Visual Studio Build Tools) and are tested on Windows in CI.
+They also need [LLVM](https://releases.llvm.org) for libclang. If the build can't
+find it, set `LIBCLANG_PATH` to its `bin` folder.
 There is no Windows app yet.
 
 ## Troubleshooting

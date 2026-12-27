@@ -390,6 +390,10 @@ fn look(b: &ResolvedNode, a: &ResolvedNode, out: &mut Fields, image: &dyn Fn(&st
     {
         out.push("image", None, None);
     }
+    let repeat = |n: &ResolvedNode| n.playback.and_then(|p| p.repeat).map(yes_no);
+    out.option("playback.loop", repeat(b), repeat(a));
+    let still = |n: &ResolvedNode| n.playback.and_then(|p| p.still);
+    out.number("playback.still", still(b), still(a));
     let (b, a) = (&b.a11y, &a.a11y);
     out.option(
         "a11y.role",

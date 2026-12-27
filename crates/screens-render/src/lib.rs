@@ -7,11 +7,13 @@
 
 use fonts::ProjectFonts;
 pub use fonts::{FontStyles, ProjectFont};
+use motion::Motion;
 use screens_core::Color;
 use screens_core::color::contrast_ratio;
 use screens_core::display::{DisplayList, DrawOp, PathStroke};
 use screens_core::library::library_folder;
-use screens_core::model::{FillRule, StrokeCap, StrokeJoin, TextAlign};
+use screens_core::model::{FillRule, Playback, StrokeCap, StrokeJoin, TextAlign};
+use screens_core::motion::MotionFormat;
 use screens_core::path::{Anchor, BooleanOp, PathData, PathOps, Point, Subpath};
 use screens_core::resolve::{BrokenWord, Rect, ResolvedText, TextFit, TextMeasurer};
 use skia_safe::font_arguments::{VariationPosition, variation_position::Coordinate};
@@ -26,6 +28,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::SystemTime;
 
 #[derive(Clone, Debug)]
 pub struct RenderOptions {
@@ -69,6 +72,9 @@ pub struct SkiaRasterRenderer {
     project: ProjectFonts,
     /// Which families are installed here, as asking the system is slow.
     installed: RefCell<HashMap<String, bool>>,
+    /// The files that move, as they were when they were opened. `None` for one
+    /// that can't be played, or a GIF with one frame.
+    motions: RefCell<HashMap<PathBuf, (FileStamp, Option<Motion>)>>,
     /// Another number for each set of fonts, so what was laid out with other
     /// ones can be told apart.
     pub(crate) id: u64,
@@ -103,6 +109,7 @@ impl SkiaRasterRenderer {
             fonts,
             project,
             installed: RefCell::default(),
+            motions: RefCell::default(),
             id: NEXT.fetch_add(1, Ordering::Relaxed),
         }
     }
@@ -250,16 +257,142 @@ impl SkiaRasterRenderer {
         assets_root: &std::path::Path,
         wide: bool,
     ) {
+        self.paint_background(canvas, list, wide);
+        self.paint_part(canvas, list, &[], &list.ops, assets_root, wide);
+    }
+
+    pub(crate) fn paint_background(
+        &self,
+        canvas: &skia_safe::Canvas,
+        list: &DisplayList,
+        wide: bool,
+    ) {
         let bounds = skia_safe::Rect::from_wh(list.width as f32, list.height as f32);
         canvas.save();
         canvas.clip_rect(bounds, ClipOp::Intersect, true);
         canvas.draw_rect(bounds, &paint(ink(list.background, wide)));
+        canvas.restore();
+    }
+
+    /// Paints some of a screen's `ops`, cut off at its edges and by `clips`,
+    /// the clips around the first one. For a canvas that draws a screen in
+    /// parts, as the ones that move are drawn anew each time.
+    pub(crate) fn paint_part<'a>(
+        &self,
+        canvas: &skia_safe::Canvas,
+        list: &DisplayList,
+        clips: &[DrawOp],
+        ops: impl IntoIterator<Item = &'a DrawOp>,
+        assets_root: &std::path::Path,
+        wide: bool,
+    ) {
+        let bounds = skia_safe::Rect::from_wh(list.width as f32, list.height as f32);
+        let before = canvas.save();
+        canvas.clip_rect(bounds, ClipOp::Intersect, true);
         let opts = RenderOptions {
             scale: 1.0,
             assets_root: assets_root.to_path_buf(),
         };
-        self.draw_ops(canvas, &list.ops, &opts, wide);
-        canvas.restore();
+        self.draw_ops(canvas, clips, &opts, wide);
+        self.draw_ops(canvas, ops, &opts, wide);
+        // With the clips that are still open.
+        canvas.restore_to_count(before);
+    }
+
+    /// Runs `f` with a file that moves. `None` when the file doesn't.
+    fn with_motion<R>(
+        &self,
+        file: &std::path::Path,
+        f: impl FnOnce(&mut Motion) -> R,
+    ) -> Option<R> {
+        MotionFormat::of(file.to_str()?)?;
+        let now = stamp(file);
+        let mut motions = self.motions.borrow_mut();
+        let known = motions.get(file).is_some_and(|(at, _)| *at == now);
+        if !known {
+            motions.insert(file.to_owned(), (now, Motion::open(file, &self.fonts)));
+        }
+        motions.get_mut(file)?.1.as_mut().map(f)
+    }
+
+    /// What there is to know about an image file that moves: `None` for one that
+    /// doesn't, or can't be read.
+    pub fn motion(&self, file: &std::path::Path) -> Option<MotionInfo> {
+        self.with_motion(file, |m| MotionInfo {
+            duration: m.duration,
+            width: m.size.0,
+            height: m.size.1,
+            still: m.default_still(),
+        })
+    }
+
+    /// The frame shown where nothing moves, for a layer of `size` pixels.
+    fn still_frame(
+        &self,
+        file: &std::path::Path,
+        at: Option<f64>,
+        size: (f64, f64),
+    ) -> Option<Image> {
+        self.with_motion(file, |m| m.frame(at.unwrap_or(m.default_still()), size))?
+    }
+
+    /// Whether an image still moves `time` seconds after it started.
+    pub(crate) fn goes_on(&self, op: &DrawOp, assets_root: &std::path::Path, time: f64) -> bool {
+        let DrawOp::Image { src, playback, .. } = op else {
+            return false;
+        };
+        let repeat = playback.repeat.unwrap_or(true);
+        self.with_motion(&assets_root.join(src), |m| {
+            motion::position(time, m.duration, repeat).1
+        }) == Some(true)
+    }
+
+    /// Draws an image that moves as it is `time` seconds after it started, cut
+    /// off by `clips`. Returns the time from which it looks different, if it goes on
+    /// moving.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn paint_motion(
+        &self,
+        canvas: &skia_safe::Canvas,
+        list: &DisplayList,
+        clips: &[DrawOp],
+        op: &DrawOp,
+        assets_root: &std::path::Path,
+        wide: bool,
+        time: f64,
+    ) -> Option<f64> {
+        let DrawOp::Image {
+            node,
+            rect,
+            radius,
+            src,
+            playback,
+            opacity,
+            flipped,
+        } = op
+        else {
+            return None;
+        };
+        let file = assets_root.join(src);
+        let repeat = playback.repeat.unwrap_or(true);
+        let (at, next) = self.with_motion(&file, |m| {
+            let (at, moving) = motion::position(time, m.duration, repeat);
+            (at, moving.then(|| time + m.next_in(at)))
+        })?;
+        let now = DrawOp::Image {
+            node: node.clone(),
+            rect: *rect,
+            radius: *radius,
+            src: src.clone(),
+            playback: Playback {
+                still: Some(at),
+                ..*playback
+            },
+            opacity: *opacity,
+            flipped: *flipped,
+        };
+        self.paint_part(canvas, list, clips, [&now], assets_root, wide);
+        next
     }
 
     /// Paints what the canvas shows around a screen: the paths that go past its
@@ -388,14 +521,19 @@ impl SkiaRasterRenderer {
                     rect,
                     radius,
                     src,
+                    playback,
                     opacity,
                     flipped,
                     ..
                 } => {
                     let r = sk_rect(rect);
-                    let image = std::fs::read(opts.assets_root.join(src))
-                        .ok()
-                        .and_then(|bytes| Image::from_encoded(Data::new_copy(&bytes)));
+                    let file = opts.assets_root.join(src);
+                    let image = self
+                        .still_frame(&file, playback.still, pixels(canvas, r))
+                        .or_else(|| {
+                            let bytes = std::fs::read(&file).ok()?;
+                            Image::from_encoded(Data::new_copy(&bytes))
+                        });
                     match image {
                         Some(img) => {
                             canvas.save();
@@ -456,6 +594,13 @@ impl Renderer for SkiaRasterRenderer {
 /// Measures with the same fonts and shaping the renderer draws with, so auto
 /// layout and pixels agree.
 impl TextMeasurer for SkiaRasterRenderer {
+    fn still(&self, file: &std::path::Path, at: Option<f64>, size: (f64, f64)) -> Option<Vec<u8>> {
+        // Sharp enough for a Retina display, as an SVG can be shown at any size.
+        let frame = self.still_frame(file, at, (size.0 * 2.0, size.1 * 2.0))?;
+        let png = frame.encode(None, EncodedImageFormat::PNG, None)?;
+        Some(png.as_bytes().to_vec())
+    }
+
     fn measure(&self, text: &ResolvedText, max_width: Option<f64>) -> (f64, f64) {
         let mut para = self.paragraph(text, false);
         match max_width {
@@ -707,6 +852,7 @@ fn stroke_paint(s: &PathStroke, wide: bool) -> Paint {
 pub mod canvas;
 pub mod export;
 mod fonts;
+mod motion;
 
 #[cfg(all(target_os = "macos", feature = "metal"))]
 pub mod metal;
@@ -739,6 +885,35 @@ fn is_wide(canvas: &skia_safe::Canvas) -> bool {
         .image_info()
         .color_space()
         .is_some_and(|cs| !cs.is_srgb())
+}
+
+/// The size of `r` in pixels of the canvas, however it is zoomed.
+fn pixels(canvas: &skia_safe::Canvas, r: skia_safe::Rect) -> (f64, f64) {
+    let m = canvas.local_to_device_as_3x3();
+    let across = m.map_vector((r.width(), 0.0)).length();
+    let down = m.map_vector((0.0, r.height())).length();
+    (f64::from(across), f64::from(down))
+}
+
+/// Changes when a file does.
+pub(crate) type FileStamp = Option<(u64, SystemTime)>;
+
+pub(crate) fn stamp(file: &std::path::Path) -> FileStamp {
+    let meta = std::fs::metadata(file).ok()?;
+    Some((meta.len(), meta.modified().ok()?))
+}
+
+/// An image file that moves.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize)]
+pub struct MotionInfo {
+    /// How long it plays, in seconds.
+    pub duration: f64,
+    /// The size it was made at.
+    pub width: f64,
+    pub height: f64,
+    /// The time, in seconds, of the frame shown where nothing moves, unless the
+    /// layer says another one.
+    pub still: f64,
 }
 
 fn sk_rect(r: &Rect) -> skia_safe::Rect {

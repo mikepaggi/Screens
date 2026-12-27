@@ -365,6 +365,17 @@
             "null"
           ]
         },
+        "playback": {
+          "description": "Images only: how a file that moves, such as a Lottie animation, plays.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Playback"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "component": {
           "type": [
             "string",
@@ -733,6 +744,28 @@
         "center",
         "end"
       ]
+    },
+    "Playback": {
+      "description": "How an image that moves plays.",
+      "type": "object",
+      "properties": {
+        "loop": {
+          "description": "Start again at the end. `false` plays once and stays on the last frame.\nDefault `true`.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "still": {
+          "description": "The time, in seconds, of the frame shown where nothing moves: in\nexported images, and for people who turned on Reduce Motion. Default:\nhalfway through a Lottie animation, as many start empty, and a GIF's\nfirst frame.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        }
+      },
+      "additionalProperties": false
     },
     "A11y": {
       "description": "Accessibility semantics, mapped later to NSAccessibility, UIA and AT-SPI roles\nand to ARIA when exporting to web.",

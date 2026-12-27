@@ -94,14 +94,14 @@ extension UITests {
         check("it has the app's tokens", read("app/Till.screens/tokens/theme.tokens.json").contains("brand"))
 
         group("New project: where there is one")
-        await wait("New Screen… in the menu") { fillFileMenu(); return fileItem("New Screen…")?.isEnabled == true }
+        await wait("New Screen… in the menu") { fillMenu("File"); return fileItem("New Screen…")?.isEnabled == true }
         await press(.text("n"), .command)
         await wait("New Screen in the new project") { model.creatingScreen && sheet != nil }
         await press(.escape)
         await wait("that sheet closing") { !model.creatingScreen && sheet == nil }
         // The sheet takes a moment to go, and the keys go to it until then.
         await wait("the project's window") { sheet == nil && NSApp.keyWindow?.title == "Till" }
-        await wait("New Project… in the menu") { fillFileMenu(); return fileItem("New Project…")?.isEnabled == true }
+        await wait("New Project… in the menu") { fillMenu("File"); return fileItem("New Project…")?.isEnabled == true }
         await press(.text("n"), [.command, .shift])
         await wait("the sheet") { sheet?.first("Button", "Choose Folder…") != nil }
         model.newProject?.look(in: repo)
@@ -117,7 +117,7 @@ extension UITests {
         await wait("the sheet closing") { model.newProject == nil }
 
         group("New project: colors that can't be imported")
-        await wait("New Project… in the menu") { fillFileMenu(); return fileItem("New Project…")?.isEnabled == true }
+        await wait("New Project… in the menu") { fillMenu("File"); return fileItem("New Project…")?.isEnabled == true }
         await press(.text("n"), [.command, .shift])
         await wait("the sheet") { sheet?.first("Button", "Choose Folder…") != nil }
         await checkSaid("that they can't be", ["Looking in native", "Found Shop, Xcode project, iOS, iPadOS. Some files look like design tokens, but can’t be imported"]) {
@@ -138,7 +138,7 @@ extension UITests {
         await wait("the sheet closing") { model.newProject == nil }
 
         group("New project: a token file for each theme")
-        await wait("New Project… in the menu") { fillFileMenu(); return fileItem("New Project…")?.isEnabled == true }
+        await wait("New Project… in the menu") { fillMenu("File"); return fileItem("New Project…")?.isEnabled == true }
         await press(.text("n"), [.command, .shift])
         await wait("the sheet") { sheet?.first("Button", "Choose Folder…") != nil }
         await checkSaid("each token once", ["Looking in themed", "Found till, Next.js, Web; 1 design token"]) {

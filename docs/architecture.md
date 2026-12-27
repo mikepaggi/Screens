@@ -73,6 +73,7 @@ Outside the crates:
 | `usages` | Finds every place that uses a component: screens, other components and templates, directly or through another component, in each breakpoint, state and variant. |
 | `display` | Flattens a resolved screen into a `DisplayList` of draw operations. Every renderer draws from this. |
 | `path` | Vector shapes as anchors and handles: reads and writes SVG path data, bounds, hit testing, point edits (`PathEdit`) and fitting curves to freehand strokes. Boolean operations go through its `PathOps` trait, which the renderer implements. |
+| `motion` | Image files that move: which kinds there are, and reading a Lottie or `.lottie` file. The renderer plays them. |
 | `svg` | SVG files: imports one as a frame of path layers (parsed by `usvg`, which never opens what the file links to), and writes a screen or layer from its display list. |
 | `edit` | Edits used by every front end: set a field, move, insert, remove, write a screen, add or remove a breakpoint, in `edit/sections` group screens, in `edit/delete` delete screens, components and tokens that nothing uses, in `edit/strings` write string files and turn text into strings, and in `edit/vector` draw, reshape, convert and combine paths. Edits write files but do not validate; the caller does. |
 | `measured` | Remembers what text measured while `validate` lays the same text out for every mode, breakpoint, state and language. |
@@ -159,7 +160,8 @@ display list straight into a Metal texture for the canvas.
 `canvas.rs` has what the canvas adds: `ScreenCache` keeps each screen laid out
 and recorded, and compares documents to find which ones an edit changed. A
 change to a component, token or string drops them all, as does another mode,
-language or set of fonts. `paint` leaves out screens that are out of view.
+language or set of fonts. `paint` leaves out screens that are out of view. A screen with images
+that move is recorded in parts, cut at each of them, so only those are drawn anew for each frame.
 Another backend can be added by implementing the trait, without touching the core. The canvas also
 shows vector paths past a screen's edges (`DisplayList::beyond_edges`); PNG and
 SVG output stops there. `SkiaRasterRenderer`
@@ -171,6 +173,14 @@ installed ones. Measuring and drawing share them, through
 families are missing (`TextMeasurer::has_font`) and how text fits its box
 (`TextMeasurer::fit`). A session lists the files again
 when it checks for outside changes.
+
+`motion.rs` plays images that move, one frame at a time as an image: Lottie through
+[ThorVG](https://www.thorvg.org), on the CPU, and GIF through Skia. Skia has a Lottie player
+too, but no prebuilt Skia includes it on macOS or Windows. ThorVG is built without its
+expressions, which are scripts in the file, and without access to files. The core's
+`motion` says which files move, and reads Lottie files. A Lottie file plays at its own
+frame rate, and `canvas::paint` says when the next frame of anything in view is due, so
+the app draws no more often than that.
 
 `export` renders a whole project for review and handoff (`screens export`, the
 MCP `screens_export` tool): each screen and breakpoint as PNG, in chosen
@@ -241,6 +251,7 @@ Rust library as a static library through a system-library target
 | `Languages.swift` | Showing the canvas in another language: the Design tab's and View menu's Language |
 | `TextBoxes.swift` | Outlining every text's box on the canvas, and marking text that doesn't fit |
 | `StringEditing.swift` | Editing text that is a string, in the language shown, and making strings from plain text |
+| `Motion.swift` | Playing images that move: the canvas's clock, which Reduce Motion stops, Pause Motion, and Playback in the inspector |
 | `Modes.swift` | Previewing token modes over the canvas, and setting them in the inspector |
 | `Tokens.swift` | Token swatches and labels used by the pickers |
 | `Repository.swift` | Which repository the project uses: starting a local history, the row in the Changes popover, and the sheet that asks when the project was moved into another repository |

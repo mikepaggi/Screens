@@ -710,6 +710,9 @@ pub struct Node {
     /// `file`, which can be another file in each mode.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub src: Option<String>,
+    /// Images only: how a file that moves, such as a Lottie animation, plays.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub playback: Option<Playback>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub component: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -756,6 +759,7 @@ impl Node {
             text: None,
             style: None,
             src: None,
+            playback: None,
             component: None,
             props: None,
             states: Vec::new(),
@@ -776,6 +780,22 @@ pub struct Outline {
     /// The space between the layer and the line. Default 0.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub offset: Option<NumValue>,
+}
+
+/// How an image that moves plays.
+#[derive(Serialize, Deserialize, JsonSchema, Clone, Copy, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Playback {
+    /// Start again at the end. `false` plays once and stays on the last frame.
+    /// Default `true`.
+    #[serde(rename = "loop", default, skip_serializing_if = "Option::is_none")]
+    pub repeat: Option<bool>,
+    /// The time, in seconds, of the frame shown where nothing moves: in
+    /// exported images, and for people who turned on Reduce Motion. Default:
+    /// halfway through a Lottie animation, as many start empty, and a GIF's
+    /// first frame.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub still: Option<f64>,
 }
 
 /// Width/height keyword: size to content.

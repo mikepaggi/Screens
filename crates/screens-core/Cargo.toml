@@ -17,6 +17,8 @@ usvg = { version = "0.51", default-features = false }
 # Reads `.gitignore` rules, so setup scans what the repo itself would keep.
 ignore = "0.4.35"
 jsonc-parser = { version = "0.34.2", features = ["cst", "serde_json"] }
+# Reads `.lottie` files.
+zip = { version = "9.10.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 # Signals for the `git` and `gh` commands it runs.
 [target.'cfg(unix)'.dependencies]

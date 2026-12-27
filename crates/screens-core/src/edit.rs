@@ -5,7 +5,8 @@
 use crate::breakpoints::{self, BreakpointError, FIXED_FIELDS, system_breakpoints};
 use crate::model::{
     Area, CHILD_ORDER, Component, Direction, FILL, HUG, Layout, Modes, Node, NodeOverrides,
-    NodeType, NumValue, Padding, Screen, ScreenBreakpoint, ScreenState, Severity, token_ref,
+    NodeType, NumValue, Padding, Playback, Screen, ScreenBreakpoint, ScreenState, Severity,
+    token_ref,
 };
 use crate::project::{Project, ProjectError};
 use crate::resolve::{Rect, ResolvedNode, ResolvedScreen, place_from};
@@ -833,6 +834,10 @@ fn set_node_field(node: &mut Node, field: &str, value: Json) -> Result<(), EditE
         field: field.into(),
         reason: e.to_string(),
     })?;
+    // With both of its fields back at their defaults, it says nothing.
+    if node.playback == Some(Playback::default()) {
+        node.playback = None;
+    }
     Ok(())
 }
 

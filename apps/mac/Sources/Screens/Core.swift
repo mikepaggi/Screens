@@ -125,26 +125,53 @@ final class Core {
     }
 
     /// Draws a screen, at a breakpoint and in a state when they are given, or every screen for nil, previewing `modes` and `locale`.
+    /// Images that move are as they are `time` seconds after they started, or still for nil. Returns what they did and, when one in view moves, the time from which it looks different; nil if it could not draw.
     func render(screen: String?, breakpoint: String?, state: String?, modes: [String: String], locale: String?, device: MTLDevice, queue: MTLCommandQueue, texture: MTLTexture,
-                view: ScreensViewTransform, pasteboard: UInt32) -> Bool {
+                view: ScreensViewTransform, pasteboard: UInt32, time: Double?) -> (motion: CanvasMotion, next: Double)? {
         let d = Unmanaged.passUnretained(device as AnyObject).toOpaque()
         let q = Unmanaged.passUnretained(queue as AnyObject).toOpaque()
         let t = Unmanaged.passUnretained(texture as AnyObject).toOpaque()
         let (w, h) = (Int32(texture.width), Int32(texture.height))
         // The bridge turns a nil string into a null pointer.
         let previewed = modes.isEmpty ? nil : (try? JSONEncoder().encode(modes)).flatMap { String(data: $0, encoding: .utf8) }
-        return withOptionalCString(breakpoint) { bp in
+        var motion: Int32 = 0
+        var next = 0.0
+        let drawn = withOptionalCString(breakpoint) { bp in
             withOptionalCString(previewed) { modes in
                 withOptionalCString(locale) { locale in
                     withOptionalCString(state) { state in
                         withOptionalCString(screen) { screen in
-                            screens_render_metal(handle, screen, bp, state, modes, locale, d, q, t, w, h, view, pasteboard)
+                            screens_render_metal(handle, screen, bp, state, modes, locale, d, q, t, w, h, view, pasteboard, time ?? -1, &motion, &next)
                         }
                     }
                 }
             }
         }
+        guard drawn, let motion = CanvasMotion(rawValue: motion) else { return nil }
+        return (motion, next)
     }
+}
+
+/// What the images that move did when the canvas was drawn. The numbers are the core's.
+enum CanvasMotion: Int32 {
+    /// There are none.
+    case none
+    case stopped
+    case outOfView
+    case inView
+
+    var isPlaying: Bool { self == .inView || self == .outOfView }
+}
+
+/// An image file that moves, from `motion`.
+struct MotionReply: Decodable {
+    struct Motion: Decodable {
+        /// In seconds.
+        let duration: Double
+        /// The time of the frame shown where nothing moves, unless the layer says another.
+        let still: Double
+    }
+    let motion: Motion?
 }
 
 private func withOptionalCString<R>(_ s: String?, _ body: (UnsafePointer<CChar>?) -> R) -> R {
@@ -533,6 +560,8 @@ struct DocNode: Decodable {
     let a11y: A11yInfo
     /// Turned around in right-to-left languages, by its own `mirror` or that of a layer around it.
     let mirrored: Bool?
+    /// An image's file.
+    let src: String?
     let children: [DocNode]
 
     var displayName: String {

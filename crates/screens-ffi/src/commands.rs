@@ -106,6 +106,7 @@ const PREVIEW_KEEPS: &[&str] = &[
     "screen",
     "fonts",
     "font_styles",
+    "motion",
     "validate",
     "a11y",
     "hit",
@@ -1996,6 +1997,11 @@ impl Session {
             })),
             // The weights and styles `family` comes in, null if it is missing.
             "font_styles" => Ok(json!({ "styles": self.fonts.font_styles(s("family")?) })),
+            // How long an image file (`src`) moves, its size, and the time of the
+            // frame shown where nothing moves; null for one that doesn't move.
+            "motion" => Ok(json!({
+                "motion": self.fonts.motion(&self.project.root.join(s("src")?)),
+            })),
             "validate" => {
                 Ok(json!({ "diagnostics": validate_project_with(self.shown(), &self.fonts) }))
             }

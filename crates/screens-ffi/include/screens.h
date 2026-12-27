@@ -48,12 +48,21 @@ char *screens_take(ScreensHandle *handle, ScreensReading *reading);
 // screen, placed as the "all_screens" command reports. modes previews token modes, as JSON such as
 // {"color-mode":"dark"}, or is NULL. locale shows another language, such as
 // "de", or is NULL. Pointers are id<MTLDevice>, id<MTLCommandQueue> and
-// id<MTLTexture>. pasteboard is 0xRRGGBBAA.
+// id<MTLTexture>. pasteboard is 0xRRGGBBAA. Images that move are drawn as they
+// are time seconds after they started; when it is negative, as the frame they
+// show where nothing moves. motion, unless NULL, is set to one of these. With
+// SCREENS_MOTION_IN_VIEW, next, unless NULL, is set to the time from which the
+// canvas looks different.
+#define SCREENS_MOTION_NONE 0        // no image can move
+#define SCREENS_MOTION_STOPPED 1     // some can, but none does
+#define SCREENS_MOTION_OUT_OF_VIEW 2 // some move, but not in view
+#define SCREENS_MOTION_IN_VIEW 3     // draw again at next
 bool screens_render_metal(ScreensHandle *handle, const char *screen_id,
                           const char *breakpoint, const char *state,
                           const char *modes, const char *locale,
                           void *device, void *queue, void *texture,
                           int32_t width, int32_t height,
-                          ScreensViewTransform view, uint32_t pasteboard);
+                          ScreensViewTransform view, uint32_t pasteboard,
+                          double time, int32_t *motion, double *next);
 
 #endif

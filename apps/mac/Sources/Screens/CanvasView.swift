@@ -48,6 +48,9 @@ final class CanvasNSView: NSView {
     private(set) var offset = CGPoint(x: 40, y: 40)
     var onZoomChange: ((CGFloat) -> Void)?
     var onKeyboardFocus: ((Bool) -> Void)?
+    var onMotionChange: ((CanvasMotion) -> Void)?
+    /// Plays the images that move.
+    let player = MotionPlayer()
 
     /// Space covered by the glass sidebar, toolbar and inspector.
     var obstructed = NSEdgeInsetsZero {
@@ -193,7 +196,9 @@ final class CanvasNSView: NSView {
         redraw()
     }
 
-    @objc private func displayOptionsChanged() { updateOverlay() }
+    @objc private func displayOptionsChanged() {
+        if player.displayOptionsChanged() { redraw() } else { updateOverlay() }
+    }
 
     @objc private func settingsChanged() {
         DispatchQueue.main.async { [weak self] in
@@ -213,8 +218,17 @@ final class CanvasNSView: NSView {
     private static let signposter = OSSignposter(subsystem: "app.screens", category: "Canvas")
 
     func redraw() {
+        guard draw() else { return }
+        updateOverlay()
+        rebuildAccessibility()
+    }
+
+    /// Draws the design alone, which is all that changes as images move.
+    /// Returns whether there was one to draw.
+    @discardableResult
+    func draw() -> Bool {
         guard let model, let core = model.core, let screen = model.screenID,
-              bounds.width > 0, bounds.height > 0, let drawable = metalLayer.nextDrawable() else { return }
+              bounds.width > 0, bounds.height > 0, let drawable = metalLayer.nextDrawable() else { return false }
         let signpost = Self.signposter.beginInterval("Draw", id: Self.signposter.makeSignpostID())
         defer { Self.signposter.endInterval("Draw", signpost) }
         let view = ScreensViewTransform(
@@ -222,14 +236,16 @@ final class CanvasNSView: NSView {
             pixel_scale: Double(window?.backingScaleFactor ?? 2))
         let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         let pasteboard = model.canvasBackground(dark: dark)
-        if core.render(screen: shownScreens == nil ? screen : nil, breakpoint: model.showAll ? "*" : model.breakpoint, state: model.state, modes: model.viewModes, locale: model.viewLocale, device: device, queue: queue, texture: drawable.texture, view: view, pasteboard: pasteboard) {
+        let all = shownScreens != nil
+        player.show([all ? nil : screen, all ? nil : model.showAll ? "*" : model.breakpoint, all ? nil : model.state])
+        if let (motion, next) = core.render(screen: shownScreens == nil ? screen : nil, breakpoint: model.showAll ? "*" : model.breakpoint, state: model.state, modes: model.viewModes, locale: model.viewLocale, device: device, queue: queue, texture: drawable.texture, view: view, pasteboard: pasteboard, time: player.time) {
             let buffer = queue.makeCommandBuffer()!
             buffer.commit()
             buffer.waitUntilScheduled()
             drawable.present()
+            player.drew(motion, next: next, in: self)
         }
-        updateOverlay()
-        rebuildAccessibility()
+        return true
     }
 
     /// A rect in the frame being edited, in view points.
@@ -1211,6 +1227,8 @@ final class CanvasNSView: NSView {
     /// project takes the place of the welcome screen.
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        // The display link keeps the view, so it can't outlive the window.
+        if window == nil { player.stop() }
         DispatchQueue.main.async { [weak self] in
             guard let self, let window, window.firstResponder === window else { return }
             window.makeFirstResponder(self)
@@ -1411,6 +1429,9 @@ struct CanvasView: NSViewRepresentable {
         view.onKeyboardFocus = { [weak canvasRef] focus in
             DispatchQueue.main.async { if canvasRef?.keyboardFocus != focus { canvasRef?.keyboardFocus = focus } }
         }
+        view.onMotionChange = { [weak canvasRef] motion in
+            DispatchQueue.main.async { if canvasRef?.motion != motion { canvasRef?.motion = motion } }
+        }
         view.onZoomChange = { [weak canvasRef] zoom in
             DispatchQueue.main.async { if canvasRef?.zoom != zoom { canvasRef?.zoom = zoom } }
         }
@@ -1466,6 +1487,7 @@ struct CanvasView: NSViewRepresentable {
 final class CanvasRef: ObservableObject {
     weak var view: CanvasNSView?
     @Published var zoom: CGFloat = 1
+    @Published var motion = CanvasMotion.none
     /// The canvas has the keyboard, and got it from Tab rather than a click.
     @Published var keyboardFocus = false
 }

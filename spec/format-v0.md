@@ -227,6 +227,7 @@ different logo in each brand, or in light and dark:
   has none, so that one brand's logo is never read out as another's.
 - The image fills the layer's `width` and `height`. If the files have different
   shapes, make those sizes tokens too, and change them in the same modes.
+- The file is a PNG, JPEG or GIF, or a [Lottie animation](#images-that-move).
 - DTCG 2025.10 names a file type as one it is likely to add, and does not define
   it. Other tools may not know `file` tokens.
 
@@ -632,6 +633,7 @@ Every node is one flat object. `type` decides which fields apply.
 | `children` | frame, instance | Child nodes, painted in order. In an instance, the layers it puts in its component's [slots](#slots) |
 | `text`, `style` | text | Content and style (below). Text wraps when `width` is set |
 | `src` | image | Path relative to the project root, or a [`file` token](#images) |
+| `playback` | image | How a file that moves plays. See [Images that move](#images-that-move) |
 | `component`, `props` | instance | Component id and prop values |
 | `a11y` | all | Accessibility semantics (below) |
 
@@ -674,6 +676,47 @@ path data, so it reads the same in the file, in an `.svg` and in code:
 `screens svg import` turns an SVG file into a frame of paths. Text, images,
 masks, filters and patterns are left out with a note, and a gradient becomes its
 first color.
+
+### Images that move
+
+An image's `src` can be a file that moves. Everything else about the layer works
+as for any image, including tokens, corners, clips and `a11y.label`.
+
+| File | |
+| --- | --- |
+| `.json`, `.lottie` | A Lottie animation. Images have to be in the file; expressions don't run. For its text, see below |
+| `.gif` | An animated GIF |
+
+Text in a Lottie file is drawn in the font it names, from `assets/` or this computer,
+unless the file has the letters' outlines in it. With neither, it gets another font and
+the warning `font-missing`. A letter the font doesn't have is not looked for in other
+fonts, and a variable font is always drawn at its default weight. Exporting text as
+outlines avoids all of this.
+
+Rive (`.riv`) and video files can't be shown yet, and get a warning.
+
+`playback` says how the file plays. Leave it out for the defaults:
+
+```json
+{ "id": "done", "type": "image", "src": "assets/done.json", "width": 120, "height": 120,
+  "playback": { "loop": false, "still": 1.5 },
+  "a11y": { "label": "Payment sent" } }
+```
+
+| Field | Meaning |
+| --- | --- |
+| `loop` | Start again at the end. `false` plays once and stays on the last frame. Default `true`, whatever a GIF says itself |
+| `still` | The time, in seconds, of the frame shown where nothing moves. Default: halfway through a Lottie animation, as many start empty, and a GIF's first frame. A time past the end is the last frame |
+
+The still frame is what `screens render`, `screens export` and the MCP tools show,
+and what the app shows with Reduce Motion on. Build it the same way: show the still
+frame to people who turned on Reduce Motion (`prefers-reduced-motion` in CSS).
+
+Two things no check can tell, so look for them: something that moves for more than
+five seconds next to other content needs a way to pause it (WCAG 2.2.2), and nothing
+may flash more than three times in a second (WCAG 2.3.1).
+
+The format has no transitions between screens and no motion tokens yet.
 
 ## Auto layout
 
@@ -1325,7 +1368,9 @@ used, or no file for the source language), `unknown-string` (a reference to a
 string the source language does not have), and the warnings `string-locale`
 (`@@locale` is not the language in the file's name), `string-untranslated`,
 `string-stale`, `string-extra` and `string-unsupported`.
-Image code: the warning `image-missing` (an image's file is not in the project).
+Image codes, all warnings: `image-missing` (an image's file is not in the project),
+`image-unreadable` (a Lottie file that can't be read) and `image-unsupported` (a kind
+of file that can't be shown yet, such as Rive).
 Font code: the warning `font-missing` (a font that is neither in `assets/` nor
 installed on this computer, so the result depends on where the check runs).
 Text codes, all warnings: `text-clipped`, `text-overflow`, `text-broken-word`
@@ -1391,4 +1436,5 @@ warnings `section-screen` and `section-note` (see
 - Min/max sizes and anchoring to the parent's edges.
 - An editor for collections, and for token scopes.
 - Shadows, gradients, borders and blur as DTCG composite tokens.
-- Reduced-motion and Dynamic Type previews.
+- Rive and video files, transitions, and motion tokens (duration and easing).
+- Dynamic Type previews.
