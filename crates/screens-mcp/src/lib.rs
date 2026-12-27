@@ -210,6 +210,13 @@ pub fn tools() -> Vec<Json> {
             true,
         ),
         tool(
+            "screens_app_screens",
+            "The screens of the app this project is for, found by the files in its `codeRoot`, to see which are not in the project yet. Writes nothing. Each has a `route` and a `source` file, to use as `code.route` and `code.source` when you make a screen for it, and a `name` to start with. `screen` is the id of the project's screen for that file; without it there is none. `needs` are the parts of the route that need a value before the page can be opened. An app with `covered` false is made in a way Screens can't look through, which does not mean it has no screens: read its code to find them, and ask the user which ones they want. With `truncated` there may be more.",
+            json!({}),
+            &[],
+            true,
+        ),
+        tool(
             "screens_tokens",
             "Every design token with its type and resolved value. Use token references like `{color.text.primary}` in documents. Values are those of each collection's default mode unless `modes` says otherwise; a token that modes change, also through one it refers to, lists them in its own `modes`. A text style's value has its `fontFamily`, `fontSize` in points, `fontWeight` and `lineHeight`, a multiple of the size. Motion tokens are for the code you write, as no field takes one: a `duration` is in milliseconds, a `cubicBezier` is an easing's [x1, y1, x2, y2], and a `transition` has its `duration`, `delay` and `timingFunction`. Pass `field` (such as `radius`, `fill`, `layout.gap`) to get only the tokens meant for that field, most specific first: pick from those. Each token's `fields` lists where it is meant to go; using it elsewhere is the warning `token-scope`. Colors are given as hex; `inSrgb: false` marks one that hex can only come close to. `inferred` says how a value was worked out that was not read from the design system: tell the user when you rely on one. Pass `details` for the exact color in other notations.",
             json!({ "modes": modes, "field": { "type": "string", "description": "A field such as `fill`, `stroke`, `style.color`, `radius`, `strokeWidth`, `layout.gap`, `layout.padding`, `width`, `style.fontSize`" }, "details": { "type": "boolean", "description": "Add each color in OKLCH, Display P3 and HSL, and each token's own `scopes`. Default false: these make the reply about four times longer." } }),
@@ -1033,6 +1040,7 @@ impl Server {
             "screens_inspect_screen" => "screen",
             "screens_get_component" => "component",
             "screens_component_usages" => "component_usages",
+            "screens_app_screens" => "app_screens",
             "screens_tokens" => "tokens",
             "screens_strings" => "strings",
             "screens_validate" => "validate",

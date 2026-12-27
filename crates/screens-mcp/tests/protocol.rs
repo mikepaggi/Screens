@@ -1270,6 +1270,43 @@ fn screens_can_be_read_in_another_language() {
 }
 
 #[test]
+fn app_screens_says_which_ones_the_project_has() {
+    let (tmp, dir) = starter();
+    let mut s = Server::open(&dir).unwrap();
+    // The starter project isn't linked to an app.
+    let r = call(&mut s, "screens_app_screens", json!({}));
+    assert_eq!(r["isError"], true);
+    assert!(r["content"][0]["text"].to_string().contains("codeRoot"));
+
+    let app = tmp.path().join("shop");
+    std::fs::create_dir_all(app.join("app/cart")).unwrap();
+    let package = r#"{ "name": "shop", "dependencies": { "next": "16" } }"#;
+    std::fs::write(app.join("package.json"), package).unwrap();
+    std::fs::write(app.join("app/page.tsx"), "").unwrap();
+    std::fs::write(app.join("app/cart/page.tsx"), "").unwrap();
+    let edit = |file: &str, field: &str, value: Json| {
+        let text = std::fs::read_to_string(dir.join(file)).unwrap();
+        let mut doc: Json = serde_json::from_str(&text).unwrap();
+        doc[field] = value;
+        std::fs::write(dir.join(file), doc.to_string()).unwrap();
+    };
+    edit("screens.json", "codeRoot", json!(app));
+    edit(
+        "screens/home.json",
+        "code",
+        json!({ "source": "app/page.tsx" }),
+    );
+    let r = call(&mut s, "screens_app_screens", json!({}));
+    assert_eq!(r["isError"], false, "{r}");
+    let screens = &r["structuredContent"]["apps"][0]["screens"];
+    assert_eq!(screens[0]["screen"], "home");
+    assert_eq!(
+        screens[1],
+        json!({ "name": "Cart", "route": "/cart", "source": "app/cart/page.tsx" })
+    );
+}
+
+#[test]
 fn component_usages_lists_every_place() {
     let (_tmp, dir) = starter();
     let mut s = Server::open(&dir).unwrap();

@@ -3152,6 +3152,11 @@ impl Session {
                 }
                 Ok(reply)
             }
+            // The screens of the app in `codeRoot`, and which are in the project.
+            "app_screens" => {
+                let found = setup::app_screens(&self.project).map_err(|e| e.to_string())?;
+                Ok(json!(found))
+            }
             "component_usages" => {
                 let uses = component_usages(&self.project, s("component")?);
                 Ok(json!({ "uses": uses.map_err(|e| e.to_string())? }))
