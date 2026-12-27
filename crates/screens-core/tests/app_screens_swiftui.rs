@@ -277,3 +277,52 @@ fn screens_that_share_a_file_are_told_apart() {
         ]
     );
 }
+
+/// An app can have a modifier of its own that opens a view, as a sheet on an
+/// iPad and by navigation on an iPhone.
+#[test]
+fn a_modifier_of_the_app_can_open_a_screen() {
+    let found = opened(
+        &["Order", "Receipt", "Badge", "Map", "Row"],
+        r#"
+extension View {
+    func detail<Item: Hashable, Shown: View>(
+        path: Binding<[Item]>,
+        @ViewBuilder destination: @escaping (Item) -> Shown
+    ) -> some View {
+        modifier(Detail(path: path, destination: destination))
+    }
+    func receipt<Shown: View>(@ViewBuilder of shown: @escaping () -> Shown, on: Binding<Bool>) -> some View {
+        fullScreenCover(isPresented: on) { shown() }
+    }
+    func badge<Mark: View>(@ViewBuilder mark: () -> Mark) -> some View {
+        overlay { mark() }
+    }
+}
+private struct Detail<Item: Hashable, Shown: View>: ViewModifier {
+    @Binding var path: [Item]
+    @ViewBuilder var destination: (Item) -> Shown
+    func body(content: Content) -> some View {
+        if wide {
+            content.sheet(item: top) { item in destination(item) }
+        } else {
+            content.navigationDestination(for: Item.self, destination: destination)
+        }
+    }
+}
+let a = list.detail(path: $path) { item in Order(item: item) }
+let b = list.receipt(of: { Receipt() }, on: $shown)
+let c = list.badge { Badge() }
+let d = list.detail(path: $path, destination: { _ in Map() })
+let e = list.other { Row() }
+"#,
+    );
+    assert_eq!(
+        found,
+        list(&[
+            ("Map", OpensAs::Push),
+            ("Order", OpensAs::Push),
+            ("Receipt", OpensAs::Cover)
+        ])
+    );
+}
