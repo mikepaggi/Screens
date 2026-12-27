@@ -1042,7 +1042,8 @@ so on:
 | `variants` | What a variant needs instead, keyed like the component's `variants`. Applied after `overrides` |
 
 - **Names:** the suggested ones are `hover`, `pressed`, `selected`, `invalid`,
-  `disabled` and `focus`. Others are allowed.
+  `disabled` and `focus`. Others are allowed. A switch, checkbox, radio button or tab
+  that is on is `selected`.
 - **Order:** states apply after the component's variants, in the order above, and
   later ones win. Focus is last so that nothing hides it. Other states apply after
   `selected`, by name.
@@ -1249,6 +1250,7 @@ the same checks as any other layer.
 | `a11y-focus-contrast` | Warning: an `outline` shown for `focus` has less than 3:1 contrast with what is around it | WCAG 1.4.11 |
 | `a11y-border-contrast` | Warning: a border whose color changes for `invalid` has less than 3:1 contrast with both sides | WCAG 1.4.11 |
 | `a11y-color-only` | Warning: a component's `selected` or `invalid` changes nothing but colors and opacity | WCAG 1.4.1 |
+| `a11y-selected` | Warning: a switch, checkbox, radio button or tab has a state such as `on` or `checked` and no `selected`, so a screen reader doesn't say that it is on | WCAG 4.1.2 |
 | `a11y-image-label` | Images need a label, their own or their [token's](#images), or `hidden: true` | WCAG 1.1.1 |
 | `a11y-name` | Interactive roles need an accessible name | WCAG 4.1.2 |
 | `a11y-target-size` | Error under 24×24pt; warning under `minTouchTarget` | WCAG 2.5.8, Apple HIG |

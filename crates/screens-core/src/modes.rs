@@ -196,6 +196,37 @@ impl ModeSystem {
         out
     }
 
+    /// [`Self::changed_by`] with the modes that change what the token refers to,
+    /// whole or for a part: a text style changes with the font it names.
+    pub fn varies_with(&self, path: &str) -> BTreeMap<&str, Vec<&str>> {
+        let mut out: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+        let mut paths = vec![path.to_owned()];
+        let mut next = 0;
+        while let Some(path) = paths.get(next).cloned() {
+            next += 1;
+            for (collection, modes) in self.changed_by(&path) {
+                let c = self.collections.iter().find(|c| c.name == collection);
+                let all = out.entry(collection).or_default();
+                all.extend(modes);
+                let order = |m: &&str| c.and_then(|c| c.modes.iter().position(|n| n == m));
+                all.sort_by_key(order);
+                all.dedup();
+            }
+            let sets = self.layers.iter().flat_map(|l| match l {
+                Layer::Set(set) => std::slice::from_ref(set),
+                Layer::Collection(_, sets) => sets.as_slice(),
+            });
+            for value in sets.filter_map(|s| s.get(&path)).map(|t| &t.value) {
+                for to in aliases(value) {
+                    if !paths.iter().any(|p| p == to) {
+                        paths.push(to.to_owned());
+                    }
+                }
+            }
+        }
+        out
+    }
+
     /// The value a mode itself gives a token, if it changes it.
     pub fn value_in(&self, path: &str, collection: &str, mode: &str) -> Option<&Token> {
         self.layers.iter().rev().find_map(|l| match l {

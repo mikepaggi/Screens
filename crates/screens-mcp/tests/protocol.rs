@@ -357,6 +357,30 @@ fn tokens_for_a_field() {
     assert_eq!(r["isError"], true, "{r}");
 }
 
+#[test]
+fn fonts_and_text_styles_have_values() {
+    let dir = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../examples/multi-brand.screens"
+    );
+    let mut s = Server::open(std::path::Path::new(dir)).unwrap();
+    let mut token = |path: &str, brand: &str| {
+        let args = json!({ "modes": { "brand": brand } });
+        let r = call(&mut s, "screens_tokens", args);
+        let rows = r["structuredContent"]["tokens"].as_array().unwrap();
+        rows.iter().find(|t| t["path"] == path).unwrap().clone()
+    };
+    assert_eq!(token("font.weight.bold", "harbor")["value"], 700.0);
+    assert_eq!(token("font.family.brand", "ember")["value"], "Georgia");
+    let body = token("typography.body", "ember");
+    assert_eq!(
+        body["value"],
+        json!({ "fontFamily": "Georgia", "fontSize": 16.0, "fontWeight": 400.0, "lineHeight": 1.5 })
+    );
+    // The brand changes its font, not the style itself.
+    assert_eq!(body["modes"], json!({ "brand": ["harbor", "ember"] }));
+}
+
 /// Agents write token references, so a color's other notations are only there
 /// when they ask.
 #[test]

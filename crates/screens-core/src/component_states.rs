@@ -359,6 +359,21 @@ pub(crate) fn check_variants(comp: &Component, variants: &Variants) -> Vec<Diagn
     diags
 }
 
+/// Names people give the state a switch, checkbox, radio button or tab has when
+/// it is on, which a screen reader only knows as `selected`.
+const MEANS_SELECTED: [&str; 7] = [
+    "on", "checked", "active", "chosen", "ticked", "toggled", "current",
+];
+
+/// Whether the component itself can be on or off.
+fn is_choice(node: &Node) -> bool {
+    let role = node.a11y.as_ref().and_then(|a| a.role);
+    matches!(
+        role,
+        Some(Role::Switch | Role::Checkbox | Role::Radio | Role::Tab)
+    ) || node.children.iter().any(is_choice)
+}
+
 /// Whether someone can use the component itself: it, or a layer that is not in
 /// another component, has an interactive role.
 fn is_control(node: &Node) -> bool {
@@ -366,8 +381,8 @@ fn is_control(node: &Node) -> bool {
     role.is_some_and(Role::is_interactive) || node.children.iter().any(is_control)
 }
 
-/// Warnings about looks that some people can't see: no visible focus, and
-/// states shown by color alone.
+/// Warnings about looks that some people can't see: no visible focus, states
+/// shown by color alone, and being on under a name that isn't read out.
 pub(crate) fn check_visible(comp: &Component) -> Vec<Diagnostic> {
     let mut diags = Vec::new();
     let shows_nothing = |name: &str| {
@@ -379,6 +394,15 @@ pub(crate) fn check_visible(comp: &Component) -> Vec<Diagnostic> {
             "a11y-focus-visible",
             "people who use a keyboard can't see when this has the focus; add a `focus` state, such as an `outline` with 3:1 contrast",
         ));
+    }
+    if is_choice(&comp.root) && !comp.states.contains_key("selected") {
+        let on = |name: &&String| MEANS_SELECTED.contains(&name.to_lowercase().as_str());
+        for name in comp.states.keys().filter(on) {
+            let message = format!(
+                "a screen reader doesn't say that this is on, as it doesn't know the state `{name}`; call it `selected`"
+            );
+            diags.push(Diagnostic::warning("a11y-selected", message).in_state(name));
+        }
     }
     for name in ["selected", "invalid"] {
         if !comp.states.contains_key(name) || shows_nothing(name) {

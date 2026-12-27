@@ -624,3 +624,30 @@ fn a_state_is_pictured_in_every_variant() {
         ]
     );
 }
+
+#[test]
+fn a_switch_that_is_on_is_selected() {
+    let control = |role: &str, states: Value| {
+        let mut c = field(states);
+        c["root"]["children"][0]["a11y"]["role"] = json!(role);
+        project(c, json!([]))
+    };
+    let focus = json!({ "overrides": { "box": { "outline": { "color": "{color.ink}" } } } });
+    let on = json!({ "when": "The setting is on", "overrides": { "box": { "strokeWidth": 3 } } });
+    let found = |role: &str, states: Value| {
+        let (_d, p) = control(role, states);
+        codes(&validate_component(&p, "field"))
+    };
+    for name in ["on", "checked"] {
+        let states = json!({ name: on, "focus": focus });
+        assert_eq!(
+            found("switch", states.clone()),
+            [format!("a11y-selected in {name}")]
+        );
+        // It may mean something else for a control that isn't on or off.
+        assert_eq!(found("button", states), [] as [&str; 0]);
+    }
+    // One that has `selected` too means something else by it.
+    let both = json!({ "selected": on, "active": on, "focus": focus });
+    assert_eq!(found("checkbox", both), [] as [&str; 0]);
+}
