@@ -64,12 +64,14 @@ struct GitStatus: Decodable, Equatable {
     let ahead: Int
     let behind: Int
     let initial: Bool
+    /// Whether the project itself isn't in the last commit yet.
+    let newProject: Bool
     let changes: [Change]
     /// Lines added and removed across every change.
     let added: Int
     let removed: Int
 
-    private enum Keys: String, CodingKey { case repo, error, history, branch, upstream, remote, ahead, behind, initial, changes, added, removed }
+    private enum Keys: String, CodingKey { case repo, error, history, branch, upstream, remote, ahead, behind, initial, newProject, changes, added, removed }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Keys.self)
         repo = try c.decode(Bool.self, forKey: .repo)
@@ -81,6 +83,7 @@ struct GitStatus: Decodable, Equatable {
         ahead = try c.decodeIfPresent(Int.self, forKey: .ahead) ?? 0
         behind = try c.decodeIfPresent(Int.self, forKey: .behind) ?? 0
         initial = try c.decodeIfPresent(Bool.self, forKey: .initial) ?? false
+        newProject = try c.decodeIfPresent(Bool.self, forKey: .newProject) ?? false
         changes = try c.decodeIfPresent([Change].self, forKey: .changes) ?? []
         added = try c.decodeIfPresent(Int.self, forKey: .added) ?? 0
         removed = try c.decodeIfPresent(Int.self, forKey: .removed) ?? 0
@@ -93,6 +96,7 @@ struct GitStatus: Decodable, Equatable {
         (history, branch, upstream, remote) = (nil, nil, nil, nil)
         (ahead, behind, added, removed) = (0, 0, 0, 0)
         initial = false
+        newProject = false
         changes = []
     }
 
@@ -516,6 +520,7 @@ struct GitPopover: View {
         }
         // There was nothing else to focus before the first answer.
         .onChange(of: model.git == nil) { messageFocused = !(model.git?.changes.isEmpty ?? true) }
+        .sheetName("Changes")
         .confirmationDialog(confirmTitle, isPresented: Binding(get: { confirmDiscard != nil }, set: { if !$0 { confirmDiscard = nil } }),
                             presenting: confirmDiscard) { target in
             Button(target.change == nil ? "Discard All" : "Discard", role: .destructive) {
@@ -669,10 +674,16 @@ struct GitPopover: View {
                 Text(git.changesTitle).font(.ui(.subheadline).weight(.semibold))
                 Spacer()
                 Button("Discard All…") { confirmDiscard = DiscardTarget(change: nil) }
-                    .disabled(model.gitBlocked)
+                    .disabled(model.gitBlocked || git.newProject)
                     .controlSize(TextSize.control(.small))
                     .sizedButtons()
                     .help("Put every file back as it was in the last commit")
+            }
+            if git.newProject {
+                Text("This project has never been committed, so discarding everything would delete it. Commit it first.")
+                    .font(.ui(.callout))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
@@ -776,14 +787,14 @@ private struct ChangeRow: View {
                 Image(systemName: "arrow.uturn.backward")
             }
             .buttonStyle(.borderless)
-            .disabled(model.gitBlocked)
+            .disabled(blocked)
             .help("Discard changes to \(model.gitSpokenTitle(change))")
             .accessibilityLabel("Discard changes to \(model.gitSpokenTitle(change))")
         }
         .padding(.vertical, 3)
         .contextMenu {
             Button("Compare with Last Commit") { model.compare(model.screenChange(for: change.path)?.path ?? change.path) }
-            Button("Discard Changes…", action: discard).disabled(model.gitBlocked)
+            Button("Discard Changes…", action: discard).disabled(blocked)
             Divider()
             Button("Reveal in Finder") {
                 model.core.map { NSWorkspace.shared.activateFileViewerSelecting([$0.root.appendingPathComponent(change.path)]) }
@@ -794,6 +805,9 @@ private struct ChangeRow: View {
 }
 
 private extension ChangeRow {
+    /// The settings file of a new project can't be discarded: it is the project.
+    var blocked: Bool { model.gitBlocked || (model.git?.newProject == true && change.path == "screens.json") }
+
     var compareTitle: String {
         change.kind == .screen ? "Shows it before and after" : "Shows what changed in the file"
     }

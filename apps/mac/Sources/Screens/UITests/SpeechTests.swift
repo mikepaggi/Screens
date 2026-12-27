@@ -161,7 +161,7 @@ extension UITests {
         let parts: [(String, () async -> Void)] = [
             ("sections", sectionSpeech), ("languages", languageSpeech), ("conflicts", conflictSpeech), ("pulls", pullSpeech),
             ("component", componentSpeech), ("history", historySpeech), ("synced", syncedSpeech), ("slow", slowSpeech),
-            ("setup", setupSpeech), ("sheets", sheetSpeech), ("images", imageSpeech),
+            ("setup", setupSpeech), ("import", importSpeech), ("sheets", sheetSpeech), ("images", imageSpeech),
         ]
         check("there is a part called \(part)", part.isEmpty || parts.contains { $0.0 == part })
         for (name, run) in parts where part.isEmpty || part == name { await run() }
@@ -414,6 +414,41 @@ extension UITests {
             sheet?.first("Button", "Create")?.press()
             await wait("the project") { model.core?.root.lastPathComponent == "app.screens" }
         }
+
+        group("Speech: changes before the first commit")
+        await letHintPass()
+        await checkSpoken("the popover and the field it starts in", ["In Changes"]) {
+            model.showingGit = true
+            await wait("the changes") { front?.first("Button", "Discard All…") != nil }
+        }
+        await letHintPass()
+        await checkWalk("why everything can't be discarded", ["This project has never been committed", "Discard All… dimmed"], first: "left", move: "left")
+        await press(.escape)
+        await wait("the popover to close") { !model.showingGit }
+    }
+
+    private func importSpeech() async {
+        group("Speech: Import Screens from App")
+        await open(work.appendingPathComponent("import/shop.screens"))
+        await pause(1500)
+        await checkSpoken("what was found", ["Import Screens from App. Found 3 screens, 1 in the project already"]) {
+            model.importingScreens = true
+            await wait("the screens") { sheet?.all.contains { $0.role == "CheckBox" } == true }
+        }
+        await letHintPass()
+        guard let cart = sheet?.all.first(where: { $0.role == "CheckBox" && $0.name.hasPrefix("Cart") }) else { return check("there is a cart", false) }
+        await tab(to: cart.name)
+        await letHintPass()
+        await checkSpoken("that it is chosen", ["checked"]) { await press(.space) }
+        await tab(to: "Copy for Agent")
+        await letHintPass()
+        await checkSpoken("that it copied", ["Copied a request for 1 screen"]) { await press(.space) }
+        await tab(to: cart.name)
+        await letHintPass()
+        await checkWalk("the screens", ["app/orders/[id]/page.tsx"], first: "right")
+        await checkWalk("the one in the project", ["in the project"], first: "left", move: "left")
+        await press(.escape)
+        await wait("the sheet to close") { sheet == nil }
     }
 
     private func imageSpeech() async {

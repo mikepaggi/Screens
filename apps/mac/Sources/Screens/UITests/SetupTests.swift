@@ -83,7 +83,7 @@ extension UITests {
         check("importing is offered, and off", sheet?.all.first { $0.name.hasPrefix("Then choose screens to import") }?.state, is: "0")
         setup.importsScreens = true
 
-        await checkSaid("that the project is made", ["Creating Till", "Created Till. No screens found"]) {
+        await checkSaid("that the project is made", ["Creating Till", "Created Till. Import Screens from App. No screens found"]) {
             sheet?.first("Button", "Create")?.press()
             await wait("the project") { model.core?.root.lastPathComponent == "Till.screens" }
             await wait("the sheet closing") { model.newProject == nil }
@@ -97,6 +97,25 @@ extension UITests {
         await checkSoon("the canvas has the keyboard", NSApp.mainWindow?.firstResponder is CanvasNSView)
         check("it links to the code", read("app/Till.screens/screens.json").contains("\"codeRoot\": \"..\""))
         check("it has the app's tokens", read("app/Till.screens/tokens/theme.tokens.json").contains("brand"))
+
+        group("New project: discarding before the first commit")
+        model.showingGit = true
+        await wait("the changes") { front?.first("Button", "Discard All…") != nil }
+        check("everything can't be discarded", front?.first("Button", "Discard All…")?.enabled, is: false)
+        check("and the popover says why", front?.all.contains { $0.line.contains("This project has never been committed") } == true)
+        check("nor can the project's settings", front?.first("Button", "Discard changes to Project settings")?.enabled, is: false)
+        check("a new screen can", front?.all.contains { $0.role == "Button" && $0.name.hasPrefix("Discard changes to") && $0.enabled } == true)
+        if let front { checkBasics(front, in: "new project's changes") }
+        await screenshots("new-project-changes")
+        await checkSoon("the commit message has the keyboard", focused?.name ?? "", is: "Commit message")
+        let reached = await tabStops().map(\.name)
+        check("Tab reaches the buttons that are on", reached.contains("Discard changes to Home screen"), reached.joined(separator: ", "))
+        check("and passes those that are off", !reached.contains("Discard All…") && !reached.contains("Discard changes to Project settings"), reached.joined(separator: ", "))
+        await largeText("new-project-changes")
+        await model.gitDiscard(nil)
+        check("asking anyway deletes nothing", read("app/Till.screens/screens.json").contains("codeRoot"))
+        await press(.escape)
+        await wait("Escape closing the popover") { !model.showingGit && front?.first("Button", "Discard All…") == nil }
 
         group("New project: where there is one")
         await wait("New Screen… in the menu") { fillMenu("File"); return fileItem("New Screen…")?.isEnabled == true }

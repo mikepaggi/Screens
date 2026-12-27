@@ -38,6 +38,9 @@ pub struct Status {
     pub behind: u32,
     /// True before the repo's first commit.
     pub initial: bool,
+    /// True while the project's `screens.json` isn't in the last commit, as in
+    /// one just made. Discarding it would delete the project.
+    pub new_project: bool,
     /// Changed files in the project folder, in path order.
     pub changes: Vec<Change>,
     /// Lines added and removed across every change.
@@ -156,6 +159,10 @@ pub enum GitError {
         "files outside this project are staged; commit those first, since this commit replaces a link to the project's old repository"
     )]
     StagedOutside,
+    #[error(
+        "this project has never been committed, so discarding would delete it; commit it first"
+    )]
+    NewProject,
     #[error("nothing to commit")]
     NothingToCommit,
     #[error("write a commit message first")]
@@ -362,6 +369,7 @@ impl Repo {
             ahead: 0,
             behind: 0,
             initial: false,
+            new_project: false,
             changes: Vec::new(),
             added: 0,
             removed: 0,
@@ -441,6 +449,9 @@ impl Repo {
             }
         }
         status.changes.sort_by(|a, b| a.path.cmp(&b.path));
+        let manifest = |c: &Change| c.path == MANIFEST_FILE;
+        status.new_project = status.changes.iter().any(manifest)
+            && (status.initial || !self.in_head(MANIFEST_FILE)?);
         self.count_lines(&mut status)?;
         Ok(status)
     }
@@ -541,7 +552,8 @@ impl Repo {
     /// Puts files back as they are in the last commit: changes are thrown
     /// away, deleted files come back and new files are removed. `None`
     /// discards every change in the project folder. Only files with
-    /// changes are touched.
+    /// changes are touched. It never deletes the project itself, whose
+    /// `screens.json` is a new file until the first commit with it.
     pub fn discard(&self, paths: Option<&[String]>) -> Result<Vec<String>, GitError> {
         if let Some(paths) = paths {
             for p in paths {
@@ -554,6 +566,9 @@ impl Repo {
             .iter()
             .filter(|c| paths.is_none_or(|ps| ps.contains(&c.path)))
             .collect();
+        if status.new_project && picked.iter().any(|c| c.path == MANIFEST_FILE) {
+            return Err(GitError::NewProject);
+        }
         let mut restore = Vec::new();
         let mut remove = Vec::new();
         for change in &picked {
