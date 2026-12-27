@@ -428,7 +428,7 @@ struct TokenInfo: Decodable, Identifiable, Hashable {
         let value = try c.decodeIfPresent(JSONValue.self, forKey: .value)
         hex = type == "color" ? value?.string : nil
         file = type == "file" ? value?.string : nil
-        points = value?.number
+        points = type == "dimension" ? value?.number : nil
         color = try c.decodeIfPresent(ColorInfo.self, forKey: .color)
         fields = try c.decodeIfPresent([String].self, forKey: .fields) ?? []
         scopes = try c.decodeIfPresent([String].self, forKey: .scopes)

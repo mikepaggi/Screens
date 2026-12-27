@@ -310,7 +310,7 @@ Gemini CLI:
 | `screens_inspect_screen` | `screen`, `node`?, `depth`?, `breakpoint`?, `state`?, `modes`?, `locale`? | The screen, or [part of it](#reading-part-of-a-screen), resolved: absolute frames after auto layout, token values, expanded instances. See [Inspect replies](#inspect-replies). |
 | `screens_get_component` | `component` | A component's full document. With [states](../spec/format-v0.md#component-states), `stateOrder` lists them in the order they apply; later ones win. |
 | `screens_component_usages` | `component` | Every screen, component and template that uses a component, and the layers that place it. The same reply as [`screens usages --json`](cli.md#usages-component), which describes it. |
-| `screens_tokens` | `modes`?, `field`?, `details`? | Every token with its resolved value, the `fields` it is meant for (empty when it is not for direct use), and the modes that change it. With `field`, only the tokens meant for that field. Colors are hex, with `inSrgb: false` when that is only the nearest color. A `file` token (an image) has its path, and its accessible name as `label`. With `details`, also each color in OKLCH, Display P3 and HSL, and the token's `scopes`. |
+| `screens_tokens` | `modes`?, `field`?, `details`? | Every token with its resolved value, the `fields` it is meant for (empty when it is not for direct use), and the modes that change it. With `field`, only the tokens meant for that field. Colors are hex, with `inSrgb: false` when that is only the nearest color. A text style has its `fontFamily`, `fontSize`, `fontWeight` and `lineHeight`. A `file` token (an image) has its path, and its accessible name as `label`. With `details`, also each color in OKLCH, Display P3 and HSL, and the token's `scopes`. |
 | `screens_strings` | `locale`?, `todo`? | Every [string](../spec/format-v0.md#strings-stringslanguagearb) by id, with its source text, description and how many places use it (`uses`). With `locale`, its translation and what is left to do: `untranslated`, or `stale` when the source text changed since. With `todo`, only those. |
 | `screens_validate` | none | Whole-project check: format, tokens, components, code links, accessibility, and text that does not fit, in every language. A problem only in a translation has its `locale`. |
 | `screens_a11y` | `screen`, `breakpoint`?, `state`?, `modes`?, `locale`? | What VoiceOver announces, in order, and accessibility problems. In a `state`, `arrival` is what is announced and where focus goes when it appears, or the controls it `loses` focus from by hiding them. |
@@ -444,7 +444,8 @@ delete the other layers. Change single layers instead.
 A screen's [`states`](../spec/format-v0.md#screen-states) are what it shows while
 loading, empty or failing, and its [`behavior`](../spec/format-v0.md#behavior) is what
 its controls do. The server's instructions and `screens_get_screen` tell agents to read
-both before they build a screen in code.
+both before they build a screen in code, to build every breakpoint and mode too, and to
+say what they left out.
 
 - **What is missing:** `states` in `screens_inspect_screen` lists the suggested states
   and the screen's own, each `designed`, `described` (only when it happens), `notNeeded`

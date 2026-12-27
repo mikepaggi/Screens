@@ -3935,6 +3935,9 @@ fn token_row(project: &Project, t: &TokenSet, path: &str) -> Json {
         Some("color") => color.map(|c| json!(c.to_color().to_hex())),
         Some("dimension") => t.dimension(path).ok().map(|v| json!(v)),
         Some("file") => t.image(path).ok().map(|(file, _)| json!(file)),
+        Some("number" | "fontWeight") => t.number(path).ok().map(|v| json!(v)),
+        Some("fontFamily") => t.font_family(path).ok().map(|v| json!(v)),
+        Some("typography") => t.typography(path).ok().map(|v| json!(v)),
         _ => None,
     };
     let mut row = json!({ "path": path, "type": kind, "value": value,
@@ -3954,7 +3957,7 @@ fn token_row(project: &Project, t: &TokenSet, path: &str) -> Json {
     if let Some(c) = &color {
         row["color"] = color_info(c);
     }
-    let changed = project.modes.changed_by(path);
+    let changed = project.modes.varies_with(path);
     if !changed.is_empty() {
         row["modes"] = json!(changed);
     }

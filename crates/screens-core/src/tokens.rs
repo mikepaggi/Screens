@@ -9,6 +9,7 @@
 use crate::color::Color;
 use crate::colorspace::{ColorSpace, SpaceColor};
 use crate::model::token_ref;
+use serde::Serialize;
 use serde_json::{Map, Value as Json};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -287,12 +288,17 @@ pub struct Step<'a> {
 }
 
 /// Resolved DTCG typography composite. Missing parts stay `None`.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Serialize, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase")]
 pub struct Typography {
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub font_family: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub font_size: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub font_weight: Option<f64>,
     /// Multiplier of font size, as in DTCG.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub line_height: Option<f64>,
 }
 

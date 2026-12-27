@@ -2255,7 +2255,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 row["type"] = kind.into();
                 row["value"] = value.into();
                 // The modes that change this token.
-                let varies = project.modes.changed_by(path);
+                let varies = project.modes.varies_with(path);
                 if !varies.is_empty() {
                     row["modes"] = serde_json::json!(varies);
                 }
