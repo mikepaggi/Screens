@@ -488,6 +488,16 @@ fn by_id<T: serde::de::DeserializeOwned + Default>(req: &Json, field: &str) -> R
     }
 }
 
+/// Adds what to write to the refusal of a name from CSS that agents often use.
+fn with_hint(error: String) -> String {
+    match error.contains("unknown field `textAlign`") {
+        true => {
+            format!("{error}\nText is aligned with `align` in `style`: `start`, `center` or `end`.")
+        }
+        false => error,
+    }
+}
+
 /// The `area` a request or a document gives.
 fn area_in(from: &Json) -> Result<Option<Area>, String> {
     match from.get("area") {
@@ -1743,7 +1753,7 @@ impl Session {
                 group.freeze(&self.project);
             }
         }
-        match self.dispatch(request) {
+        match self.dispatch(request).map_err(with_hint) {
             Ok(mut reply) => {
                 if let Some(obj) = reply.as_object_mut() {
                     obj.insert("ok".into(), Json::Bool(true));

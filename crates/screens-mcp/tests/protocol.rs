@@ -2493,3 +2493,43 @@ fn agents_can_delete_and_change_what_they_made() {
     assert_eq!(removed, &json!(["explorations/home-b.json"]));
     assert!(!dir.join("explorations/home-b.json").exists());
 }
+
+/// Agents write the CSS name, in every tool that takes a text's style.
+#[test]
+fn a_refused_text_align_names_the_right_field() {
+    let (_tmp, dir) = starter();
+    let mut s = Server::open(&dir).unwrap();
+    let file = dir.join("screens/home.json");
+    let mut doc: Json = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    let style = json!({ "typography": "{typography.body}", "color": "{color.text.primary}", "textAlign": "center" });
+    let node = json!({ "id": "new", "type": "text", "text": "Hi", "style": style });
+    doc["children"].as_array_mut().unwrap().push(node.clone());
+    let set =
+        json!({ "screen": "home", "node": "title", "field": "style.textAlign", "value": "center" });
+    for (tool, args) in [
+        ("screens_set", set),
+        (
+            "screens_add_node",
+            json!({ "screen": "home", "node": node }),
+        ),
+        ("screens_write_screen", json!({ "document": doc })),
+    ] {
+        let r = call(&mut s, tool, args);
+        assert_eq!(r["isError"], true, "{tool}: {r}");
+        let text = r["content"][0]["text"].as_str().unwrap();
+        assert!(
+            text.contains("aligned with `align` in `style`"),
+            "{tool}: {text}"
+        );
+    }
+    // What it says works, and another unknown field gets no such hint.
+    let mut set = |field: &str| {
+        let args = json!({ "screen": "home", "node": "title", "field": field, "value": "center" });
+        call(&mut s, "screens_set", args)
+    };
+    let r = set("style.align");
+    assert_eq!(r["isError"], false, "{r}");
+    let r = set("style.textColor");
+    assert_eq!(r["isError"], true);
+    assert!(!r.to_string().contains("aligned with"), "{r}");
+}
