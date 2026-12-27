@@ -295,6 +295,23 @@ The script prints that folder.
 | 6 | Tab to "Detach…" and press Space, then VO-Right Arrow through the sheet | "74 New Errors", then each with its file and layer |
 | 7 | Escape | The sheet closes, and "Starter" is still in the library |
 
+### Images that move
+
+`apps/mac/test-ui.sh listen images`
+
+| | Do | Listen for |
+| --- | --- | --- |
+| 1 | Click Loading in the sidebar, then click the canvas beside the screen | "Canvas, Loading" |
+| 2 | Option-Command-P | "Motion paused", and the animation stops |
+| 3 | Option-Command-P | "Motion playing", and it goes on |
+| 4 | VO-Right Arrow until it says "Pause Motion", then VO-Space | "Pause Motion, button", then "Motion paused" |
+| 5 | VO-Space | "Motion playing" |
+| 6 | Click Moving in the layers | "Selected Finding rooms, image" |
+| 7 | In the inspector, VO-Right Arrow through Playback | "Length" with "2 seconds", "Loop" with "on" and "switch", and "Still frame, in seconds" |
+
+After the shortcut, VoiceOver can say the command's name first, such as "Pause
+Motion".
+
 ### Slow files and git
 
 `apps/mac/test-ui.sh listen slow`

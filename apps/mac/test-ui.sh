@@ -7,7 +7,7 @@
 #                             VoiceOver (docs/voiceover-testing.md); the script there says which
 #   ./test-ui.sh session      all of those one after another, with their steps, and saves how each went
 #   ./test-ui.sh speech       checks what VoiceOver really says; turn it on first (docs/voiceover-testing.md)
-#   ./test-ui.sh speech pulls    one part of that: sections, languages, conflicts, pulls, setup, history, synced, component, slow or sheets
+#   ./test-ui.sh speech pulls    one part of that: sections, languages, conflicts, pulls, setup, history, synced, component, images, slow or sheets
 # Takes about two minutes. The app comes to the front and needs the keyboard, so
 # leave the Mac alone meanwhile.
 #
@@ -15,7 +15,7 @@
 # its own, scratch projects with a local remote, and stand-ins for `gh` and `git`.
 set -eu
 cd "$(dirname "$0")"
-scripts="sections languages conflicts pulls setup history synced component shared slow typing"
+scripts="sections languages conflicts pulls setup history synced component shared images slow typing"
 if [ "${1:-}" = session ]; then
     shift
     # shellcheck disable=SC2086 # one word for each
