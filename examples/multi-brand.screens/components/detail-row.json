@@ -19,15 +19,19 @@
     "id": "detail-row",
     "type": "frame",
     "width": "fill",
-    "height": 52.0,
+    "height": "hug",
     "layout": {
       "direction": "row",
+      "wrap": true,
       "gap": "{space.md}",
       "padding": {
+        "top": "{space.control}",
         "right": "{space.md}",
+        "bottom": "{space.control}",
         "left": "{space.md}"
       },
-      "align": "center"
+      "align": "center",
+      "justify": "space-between"
     },
     "a11y": {
       "role": "listitem"
@@ -36,7 +40,6 @@
       {
         "id": "label",
         "type": "text",
-        "width": "fill",
         "text": "{props.label}",
         "style": {
           "typography": "{typography.body}",

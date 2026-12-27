@@ -101,13 +101,16 @@
     "id": "button",
     "type": "frame",
     "width": "hug",
-    "height": 48.0,
+    "height": "hug",
     "fill": "{color.accent.default}",
     "radius": "{radius.control}",
     "layout": {
       "direction": "row",
+      "wrap": true,
       "padding": {
+        "top": "{space.control}",
         "right": "{space.lg}",
+        "bottom": "{space.control}",
         "left": "{space.lg}"
       },
       "align": "center",
