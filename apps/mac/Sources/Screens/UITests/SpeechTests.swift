@@ -79,13 +79,13 @@ extension UITests {
     }
 
     /// Moves VoiceOver's cursor on until it has said each of these, in this order.
-    private func checkWalk(_ name: String, _ wanted: [String], first: String? = nil, moves: Int = 30) async {
+    private func checkWalk(_ name: String, _ wanted: [String], first: String? = nil, move: String = "right", moves: Int = 30) async {
         var heard: [String] = [], left = wanted[...]
         if let first { heard.append(await voMove(first)) }
         func take() { while let next = left.first, heard.last?.contains(next) == true { left = left.dropFirst() } }
         take()
         for _ in 0..<moves where !left.isEmpty {
-            heard.append(await voMove("right"))
+            heard.append(await voMove(move))
             take()
         }
         check("VoiceOver reads \(name)", left.isEmpty, "never came to: \(left.joined(separator: ", "))\nread: \(heard.map { "“\($0)”" }.joined(separator: "\n      "))")
@@ -161,7 +161,7 @@ extension UITests {
         let parts: [(String, () async -> Void)] = [
             ("sections", sectionSpeech), ("languages", languageSpeech), ("conflicts", conflictSpeech), ("pulls", pullSpeech),
             ("component", componentSpeech), ("history", historySpeech), ("synced", syncedSpeech), ("slow", slowSpeech),
-            ("setup", setupSpeech), ("sheets", sheetSpeech),
+            ("setup", setupSpeech), ("sheets", sheetSpeech), ("images", imageSpeech),
         ]
         check("there is a part called \(part)", part.isEmpty || parts.contains { $0.0 == part })
         for (name, run) in parts where part.isEmpty || part == name { await run() }
@@ -410,6 +410,30 @@ extension UITests {
             sheet?.first("Button", "Create")?.press()
             await wait("the project") { model.core?.root.lastPathComponent == "app.screens" }
         }
+    }
+
+    private func imageSpeech() async {
+        group("Speech: images that move")
+        await open(work.appendingPathComponent("images/mine"))
+        model.inspectorTab = .design
+        model.screenID = "loading"
+        await wait("the animation") { model.reply?.screen.id == "loading" && window?.first("Button", "Pause Motion") != nil }
+        await pause(1500)
+        await checkSpoken("the button that pauses", ["Pause Motion"]) { window?.first("Button", "Pause Motion")?.focus() }
+        await letHintPass()
+        await checkSpoken("that it paused", ["Motion paused"]) { window?.first("Button", "Pause Motion")?.press() }
+        await checkSpoken("that it plays again", ["Motion playing"]) { window?.first("Button", "Play Motion")?.press() }
+        if let canvas { mainWindow?.makeFirstResponder(canvas) }
+        await letHintPass()
+        fillMenu("View")
+        await checkSpoken("that the shortcut paused it", ["Motion paused"]) { await press(.text("p"), [.command, .option]) }
+        await checkSpoken("that the shortcut plays it", ["Motion playing"]) { await press(.text("p"), [.command, .option]) }
+        await checkSpoken("the layer picked", ["Selected Finding rooms, image"]) { model.selection = "moving" }
+        await wait("Playback") { window?.first("TextField", "Still frame, in seconds") != nil }
+        await pause(1500)
+        await checkSpoken("the still frame's field", ["Still frame, in seconds"]) { window?.first("TextField", "Still frame, in seconds")?.focus() }
+        await letHintPass()
+        await checkWalk("Playback backwards from there", ["Loop", "Length"], first: "left", move: "left", moves: 8)
     }
 
     /// What a sheet did is said as it closes, when VoiceOver has more to say.

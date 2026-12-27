@@ -92,6 +92,8 @@ final class MotionPlayer: NSObject {
             }
         }
         view?.redraw()
+        // The button's new name isn't read by itself.
+        view?.model?.announce(plays ? "Motion playing" : "Motion paused")
     }
 
     /// Turning on Reduce Motion stops everything at its still frame. Returns

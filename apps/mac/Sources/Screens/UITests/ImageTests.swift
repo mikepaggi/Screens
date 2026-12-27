@@ -38,7 +38,7 @@ extension UITests {
         await wait("the animation") { model.reply?.screen.id == "loading" && window?.first("Button", "Pause Motion") != nil }
         check("it plays when its screen opens", window?.first("Button", "Pause Motion") != nil)
         fillMenu("View")
-        await press(.text("p"), [.command, .option])
+        await checkSaid("pausing", ["Motion paused"]) { await press(.text("p"), [.command, .option]) }
         await wait("the pause") { window?.first("Button", "Play Motion") != nil }
         check("Option-Cmd-P pauses it", window?.first("Button", "Play Motion") != nil)
 
@@ -48,7 +48,7 @@ extension UITests {
         if let window { checkBasics(window, in: "an image that moves") }
         await screenshots("motion")
 
-        window?.first("Button", "Play Motion")?.press()
+        await checkSaid("playing", ["Motion playing"]) { window?.first("Button", "Play Motion")?.press() }
         await wait("it playing") { window?.first("Button", "Pause Motion") != nil }
         check("the button plays it again", window?.first("Button", "Pause Motion") != nil)
         DisplaySettings.use(.reduceMotion)
