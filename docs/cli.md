@@ -433,6 +433,18 @@ screens promote checkout-b
 JSON: `{"screen", "file", "replaced", "diagnostics", "area"}`, or with `--check`
 `{"screen", "replaces", "replacedChanged", "ready", "diagnostics"}`.
 
+### `delete <screen|component|token> <id>...`
+
+Deletes screens, components or tokens. Refused while anything else uses one, naming what
+does; those given together can use each other. A token goes from every mode, and a screen
+also leaves its section and the screen order. A library's own can't be deleted.
+
+```sh
+screens delete screen home-b home-c
+screens delete component badge
+screens delete token color.note.surface color.note.text
+```
+
 ### `sections new <name> [<screen>...] [--id <id>] [--columns <n>]`
 
 Groups screens in a [section](../spec/format-v0.md#sections-sectionsidjson), such as
@@ -790,6 +802,17 @@ screens tokens create 'opacity.scrim={"$type": "number", "$value": 0.6, "$descri
 ```
 
 JSON: `{"ok", "errors", "warnings", "diagnostics"}`.
+
+### `tokens set <token>=<value>... [--force]`
+
+Changes the value of tokens everywhere they are used, with values as for `tokens create`. A
+mode with a value of its own, such as dark, keeps it. A token keeps its type, and its
+description unless the value is JSON with a new one. Tokens given together are checked
+together. Refused like `set` when it would add errors, and for the tokens of a library.
+
+```sh
+screens tokens set 'color.accent.default={color.blue.700}' space.page=24
+```
 
 ### `tokens set-mode <token> <collection>=<mode> <value> [--also <token>=<value>]... [--force]`
 

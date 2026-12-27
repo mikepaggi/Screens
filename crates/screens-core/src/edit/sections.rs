@@ -246,6 +246,21 @@ pub(super) fn replace_in_sections(
     Ok(())
 }
 
+/// Takes a screen that is deleted out of every section that lists it.
+pub(super) fn take_out_of_sections(project: &mut Project, screen: &str) -> Result<(), EditError> {
+    let order = project.screen_order();
+    let listed = project.sections.values();
+    let listed: Vec<_> = listed
+        .filter(|s| s.doc.screens.contains(screen))
+        .cloned()
+        .collect();
+    for mut section in listed {
+        take_out(project, &mut section.doc, screen, &order);
+        save(project, section)?;
+    }
+    Ok(())
+}
+
 /// Deletes a section with its notes. Its screens stay in the project.
 pub fn remove_section(project: &mut Project, id: &str) -> Result<(), EditError> {
     let path = find(project, id)?.path.clone();

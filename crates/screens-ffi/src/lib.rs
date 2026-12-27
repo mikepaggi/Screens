@@ -1287,6 +1287,30 @@ mod tests {
         r
     }
 
+    #[test]
+    fn undo_brings_back_what_was_deleted() {
+        let dir = starter_copy();
+        let h = open(dir.path());
+        let read = |file: &str| std::fs::read(dir.path().join(file)).ok();
+        let idea = "explorations/home-b.json";
+        let new = serde_json::json!({ "cmd": "new_screen", "from": "home", "area": "exploration", "id": "home-b", "name": "Home B" });
+        assert_eq!(call(h, new)["ok"], true);
+        let section = serde_json::json!({ "cmd": "new_section", "id": "flow", "name": "Flow", "screens": ["home", "home-b"] });
+        let r = call(h, section);
+        assert_eq!(r["ok"], true, "{r}");
+        let before = [read(idea), read("sections/flow.json")];
+        assert!(before.iter().all(Option::is_some));
+        let delete = serde_json::json!({ "cmd": "delete", "kind": "screen", "ids": ["home-b"] });
+        let r = call(h, delete);
+        assert_eq!(r["ok"], true, "{r}");
+        assert_eq!(r["removed"], serde_json::json!([idea]));
+        assert_eq!(r["files"], serde_json::json!(["sections/flow.json"]));
+        assert_eq!(read(idea), None);
+        assert_eq!(call(h, serde_json::json!({ "cmd": "undo" }))["ok"], true);
+        assert_eq!([read(idea), read("sections/flow.json")], before);
+        unsafe { screens_close(h) };
+    }
+
     /// The starter project with its design system moved to a folder beside it.
     fn starter_with_library() -> (tempfile::TempDir, std::path::PathBuf) {
         let dir = tempfile::tempdir().unwrap();

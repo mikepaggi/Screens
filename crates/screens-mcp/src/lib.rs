@@ -103,7 +103,7 @@ fn tool(
         "name": name,
         "description": description,
         "inputSchema": { "type": "object", "properties": properties, "required": required, "additionalProperties": false },
-        "annotations": { "readOnlyHint": read_only, "destructiveHint": !read_only && matches!(name, "screens_remove_node" | "screens_remove_breakpoint" | "screens_remove_state" | "screens_remove_component_state" | "screens_promote" | "screens_remove_section" | "screens_detach_library"), "idempotentHint": read_only },
+        "annotations": { "readOnlyHint": read_only, "destructiveHint": !read_only && matches!(name, "screens_remove_node" | "screens_remove_breakpoint" | "screens_remove_state" | "screens_remove_component_state" | "screens_promote" | "screens_remove_section" | "screens_detach_library" | "screens_delete"), "idempotentHint": read_only },
     })
 }
 
@@ -465,7 +465,7 @@ pub fn tools() -> Vec<Json> {
         ),
         tool(
             "screens_create_tokens",
-            "Create design tokens. Do this before you use a value the project has no token for, such as a green for success, as raw values are refused. Look in screens_tokens first, and name new ones the way its neighbors are named. Create all that a design needs in one call. Each goes into the token file and group of its nearest neighbors. A new color is the same in every mode: give it a dark value with screens_set_token_mode, before you use it. An existing token is never changed.",
+            "Create design tokens. Do this before you use a value the project has no token for, such as a green for success, as raw values are refused. Look in screens_tokens first, and name new ones the way its neighbors are named. Create all that a design needs in one call. Each goes into the token file and group of its nearest neighbors. A new color is the same in every mode: give it a dark value with screens_set_token_mode, before you use it. An existing token is never changed: use screens_set_tokens for that.",
             json!({
                 "tokens": {
                     "type": "object",
@@ -475,6 +475,30 @@ pub fn tools() -> Vec<Json> {
                 "force": force
             }),
             &["tokens"],
+            false,
+        ),
+        tool(
+            "screens_set_tokens",
+            "Change the value of design tokens that exist. This changes every screen and component that uses them, so do it when the design system should change, or to fix a token you made; for one place, use another token there. Set colors that are used together in one call, as they are checked together. A mode that has a value of its own, such as dark, keeps it: change that with screens_set_token_mode. A token keeps its type.",
+            json!({
+                "tokens": {
+                    "type": "object",
+                    "description": "New values by token path, written as for screens_create_tokens. With `$value` and `$description`, the description changes too",
+                    "additionalProperties": { "type": ["string", "number", "object"] }
+                },
+                "force": force
+            }),
+            &["tokens"],
+            false,
+        ),
+        tool(
+            "screens_delete",
+            "Delete screens, components or tokens. Only delete what the user named, or what you made yourself in this conversation and no longer need, such as a test. If something else looks unused, say so and ask first. Refused while anything else uses one, and the reply says what does: change that first, or give ids that use each other in one call. A screen's comments go with it. To delete a layer, use screens_remove_node.",
+            json!({
+                "kind": { "type": "string", "enum": ["screen", "component", "token"] },
+                "ids": { "type": "array", "items": { "type": "string" }, "minItems": 1, "description": "Ids of screens (explorations too) or components, or token paths such as `color.surface.success`" }
+            }),
+            &["kind", "ids"],
             false,
         ),
         tool(
@@ -1026,6 +1050,8 @@ impl Server {
             "screens_create_component" => "create_component",
             "screens_promote_to_token" => "promote_to_token",
             "screens_create_tokens" => "create_tokens",
+            "screens_set_tokens" => "set_tokens",
+            "screens_delete" => "delete",
             "screens_set_token_mode" => "set_token_mode",
             "screens_import_tokens" => "import_tokens",
             "screens_set_strings" => "set_strings",
@@ -1060,7 +1086,7 @@ impl Server {
             match cmd {
                 "set" | "set_component_field" => unquote(obj),
                 "set_token_mode" => unquote_values(obj, "values"),
-                "create_tokens" => unquote_values(obj, "tokens"),
+                "create_tokens" | "set_tokens" => unquote_values(obj, "tokens"),
                 _ => {}
             }
         }

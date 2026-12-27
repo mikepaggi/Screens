@@ -38,7 +38,7 @@ use screens_render::canvas::{Frame, ScreenCache};
 use screens_render::export::{ExportOptions, export};
 use screens_render::{RenderOptions, Renderer, SkiaRasterRenderer};
 use serde_json::{Value as Json, json};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
@@ -2235,6 +2235,59 @@ impl Session {
                         && d.file.as_ref().is_some_and(|f| files.contains(f))
                 }));
                 Ok(json!({ "files": files, "diagnostics": diagnostics }))
+            }
+            // Changes the ordinary value of `tokens`, by path.
+            "set_tokens" => {
+                let tokens: BTreeMap<String, Json> = by_id(req, "tokens")?;
+                if tokens.is_empty() {
+                    return Err("give at least one token in `tokens`".into());
+                }
+                let mut files = Vec::new();
+                for path in tokens.keys() {
+                    let file = edit::token_value_file(&self.project, path);
+                    let file = file.map_err(|e| e.to_string())?;
+                    if !files.contains(&file) {
+                        files.push(file);
+                    }
+                }
+                let mut diagnostics =
+                    self.guarded_paths(Reach::Project, files.clone(), force, |p| {
+                        let set = edit::set_tokens(p, &tokens);
+                        set.map(|_| ()).map_err(|e| e.to_string())
+                    })?;
+                let root = screens_core::modes::tidy(&self.project.root);
+                let files: Vec<String> = files.iter().map(|f| rel(&root, f)).collect();
+                let found = validate_project_in_source(&self.project, &self.fonts);
+                diagnostics.extend(found.into_iter().filter(|d| {
+                    d.severity != Severity::Error
+                        && d.file.as_ref().is_some_and(|f| files.contains(f))
+                }));
+                Ok(json!({ "files": files, "diagnostics": diagnostics }))
+            }
+            // Deletes the screens, components or tokens in `ids`, as `kind`
+            // says, as one undo step. Never while something else uses one.
+            "delete" => {
+                let kind: edit::Deletable = serde_json::from_value(req["kind"].clone())
+                    .map_err(|_| "`kind` must be `screen`, `component` or `token`")?;
+                let ids: BTreeSet<String> = serde_json::from_value(req["ids"].clone())
+                    .map_err(|e| format!("`ids`: {e}"))?;
+                if ids.is_empty() {
+                    return Err("give at least one id in `ids`".into());
+                }
+                let paths =
+                    edit::files_to_delete(&self.project, kind, &ids).map_err(|e| e.to_string())?;
+                self.guarded_paths(Reach::Project, paths.clone(), false, |p| {
+                    edit::delete(p, kind, &ids).map_err(|e| e.to_string())
+                })?;
+                let root = screens_core::modes::tidy(&self.project.root);
+                let name = |f: &PathBuf| rel(&root, &screens_core::modes::tidy(f));
+                let (files, removed): (Vec<_>, Vec<_>) = paths.iter().partition(|f| f.exists());
+                Ok(json!({
+                    "deleted": ids,
+                    "removed": removed.into_iter().map(name).collect::<Vec<_>>(),
+                    "files": files.into_iter().map(name).collect::<Vec<_>>(),
+                    "diagnostics": [],
+                }))
             }
             // Imports a token `file`, the JSON or CSS `files` of one design system, or
             // a DTCG `document`, as one undo step. The last two need a `name`.

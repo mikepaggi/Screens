@@ -11,15 +11,15 @@ use std::path::PathBuf;
 
 /// A token as someone writes it: its type if they say it, its value, and what
 /// it is for.
-struct New {
-    kind: Option<String>,
-    value: Json,
-    description: Option<String>,
+pub(super) struct New {
+    pub kind: Option<String>,
+    pub value: Json,
+    pub description: Option<String>,
 }
 
 /// Reads a CSS color, a number of points, a `{token}`, or an object with the
 /// `$value`, `$type` and `$description` that DTCG has.
-fn read(path: &str, given: &Json) -> Result<New, EditError> {
+pub(super) fn read(path: &str, given: &Json) -> Result<New, EditError> {
     let Json::Object(fields) = given else {
         return Ok(New {
             kind: None,
@@ -127,17 +127,28 @@ pub fn create_tokens(
         }
         left = waiting;
     }
-    // Nothing uses them yet, so no other check would find a mistake in them.
-    for path in tokens.keys() {
+    check_usable(project, tokens.keys())?;
+    Ok(files)
+}
+
+/// Refuses tokens whose value can't be used. No other check finds a mistake in
+/// one that nothing uses yet.
+pub(super) fn check_usable<'a>(
+    project: &Project,
+    paths: impl Iterator<Item = &'a String>,
+) -> Result<(), EditError> {
+    for path in paths {
         let set = &project.tokens;
         let style = || match set.kind_of(path) {
             Ok(Some(kind)) if kind == "typography" => set.typography(path).err(),
             _ => None,
         };
-        let why = set.unusable(path);
+        // `unusable` leaves out aliases: what they lead to is checked here.
+        let why = set.resolve(path).err().map(|e| e.to_string());
+        let why = why.or_else(|| set.unusable(path));
         if let Some(why) = why.or_else(|| style().map(|e| e.to_string())) {
             return Err(invalid(path, why));
         }
     }
-    Ok(files)
+    Ok(())
 }
