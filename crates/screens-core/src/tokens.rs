@@ -223,7 +223,7 @@ const VALUE_KEYS: &[&str] = &[
 
 /// The types DTCG defines, and `file`. What another one looks like is up to
 /// whoever made it.
-const KINDS: &[&str] = &[
+pub(crate) const KINDS: &[&str] = &[
     "color",
     "dimension",
     "fontFamily",

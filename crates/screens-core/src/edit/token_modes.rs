@@ -8,7 +8,7 @@ use serde_json::{Map, Value as Json};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-fn invalid(field: &str, reason: String) -> EditError {
+pub(super) fn invalid(field: &str, reason: String) -> EditError {
     EditError::Invalid {
         field: field.into(),
         reason,
@@ -111,7 +111,7 @@ pub fn token_mode_file(
 }
 
 /// A value as someone writes it, as DTCG has it for a type.
-fn dtcg(value: &Json, kind: Option<&str>) -> Result<Json, EditError> {
+pub(super) fn dtcg(value: &Json, kind: Option<&str>) -> Result<Json, EditError> {
     let field = match (kind, value) {
         (_, Json::String(s)) if token_ref(s).is_some() => return Ok(value.clone()),
         (Some("color"), Json::String(_)) => "fill",
@@ -165,9 +165,7 @@ fn kind_in(
     if tokens.get(path).is_none() {
         return Err(invalid(
             "token",
-            format!(
-                "there is no token `{path}`; make it first, such as with a raw value that is promoted to a token"
-            ),
+            format!("there is no token `{path}`; create it first"),
         ));
     }
     Ok(tokens.kind_of(path).ok().flatten())

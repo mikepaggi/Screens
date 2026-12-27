@@ -687,6 +687,18 @@ enum McpCommand {
 
 #[derive(Subcommand)]
 enum TokensCommand {
+    /// Create tokens, each in the token file and group of its nearest neighbors.
+    /// Refused when one exists already.
+    Create {
+        /// Such as `color.surface.success=#dcf5e4`. The value is a CSS color, a
+        /// number of points, another token such as `{color.green.100}`, or a DTCG
+        /// token as JSON, with a `$type` and `$value`.
+        #[arg(required = true, value_name = "TOKEN=VALUE")]
+        tokens: Vec<String>,
+        /// Keep the change even if it adds errors.
+        #[arg(long)]
+        force: bool,
+    },
     /// Import DTCG or older Style Dictionary JSON (Figma, Tokens Studio, Style
     /// Dictionary), or CSS custom properties.
     Import {
@@ -801,6 +813,24 @@ fn locale_in(project: &Project, option: &Option<String>) -> Result<Option<String
 /// A value given as an argument: JSON, or else the text it is.
 fn json_or_text(value: &str) -> serde_json::Value {
     serde_json::from_str(value).unwrap_or_else(|_| value.into())
+}
+
+/// Adds `token=value` pairs from the command line to values by token.
+fn add_values(
+    values: &mut serde_json::Map<String, serde_json::Value>,
+    pairs: &[String],
+) -> Result<()> {
+    for pair in pairs {
+        let Some((token, value)) = pair.split_once('=') else {
+            bail!("`{pair}` should be `token=value`, such as `color.text.primary=#fafafa`");
+        };
+        let token = token.trim();
+        let value = json_or_text(value.trim());
+        if values.insert(token.into(), value).is_some() {
+            bail!("`{token}` is given twice");
+        }
+    }
+    Ok(())
 }
 
 /// Runs an edit that isn't of one screen through the same guarded commands as
@@ -2073,6 +2103,16 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         Command::Tokens {
+            command: TokensCommand::Create { tokens, force },
+        } => {
+            let mut values = serde_json::Map::new();
+            add_values(&mut values, tokens)?;
+            change(
+                cli,
+                serde_json::json!({ "cmd": "create_tokens", "tokens": values, "force": force }),
+            )
+        }
+        Command::Tokens {
             command:
                 TokensCommand::SetMode {
                     token,
@@ -2087,18 +2127,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             };
             let mut values = serde_json::Map::new();
             values.insert(token.clone(), json_or_text(value));
-            for pair in also {
-                let Some((token, value)) = pair.split_once('=') else {
-                    bail!("`{pair}` should be `token=value`, such as `color.text.primary=#fafafa`");
-                };
-                let token = token.trim();
-                if values
-                    .insert(token.into(), json_or_text(value.trim()))
-                    .is_some()
-                {
-                    bail!("`{token}` is given twice");
-                }
-            }
+            add_values(&mut values, also)?;
             change(
                 cli,
                 serde_json::json!({ "cmd": "set_token_mode", "collection": collection.trim(), "mode": name.trim(), "values": values, "force": force }),

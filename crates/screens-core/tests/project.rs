@@ -782,3 +782,76 @@ fn a11y_annotations_number_every_announced_element_inside_the_screen() {
     // White badge numbers meet WCAG AA for small text.
     assert!(contrast_ratio(Color::WHITE, ANNOTATION_COLOR) >= 4.5);
 }
+
+#[test]
+fn tokens_are_created_beside_their_neighbors() {
+    use screens_core::edit::create_tokens;
+    let dir = tempfile::tempdir().unwrap();
+    copy_dir(Path::new(STARTER), dir.path());
+    let root = dir.path();
+    let mut project = Project::open(root).unwrap();
+    let make = |project: &mut Project, tokens: Value| {
+        let tokens = serde_json::from_value(tokens).unwrap();
+        create_tokens(project, &tokens).map_err(|e| e.to_string())
+    };
+    // An alias can come before the token it is of, and has its type.
+    let new = json!({
+        "color.a.alias": "{color.surface.success}",
+        "color.surface.success": "#dcf5e4",
+        "space.page": 20,
+        "opacity.scrim": { "$type": "number", "$value": 0.6, "$description": "Behind a dialog" },
+    });
+    let files = make(&mut project, new).unwrap();
+    assert_eq!(files, [root.join("tokens/base.tokens.json")]);
+    for project in [&project, &Project::open(root).unwrap()] {
+        let tokens = &project.tokens;
+        let color = tokens.color("color.a.alias").unwrap();
+        assert_eq!(
+            color.to_hex(),
+            tokens.color("color.surface.success").unwrap().to_hex()
+        );
+        let alias = tokens.get("color.a.alias").unwrap();
+        assert_eq!(alias.value, "{color.surface.success}");
+        assert_eq!(
+            tokens.kind_of("color.a.alias").unwrap().as_deref(),
+            Some("color")
+        );
+        assert_eq!(tokens.dimension("space.page").unwrap(), 20.0);
+        let scrim = tokens.get("opacity.scrim").unwrap();
+        assert_eq!(scrim.description.as_deref(), Some("Behind a dialog"));
+        assert_eq!(scrim.kind.as_deref(), Some("number"));
+        assert!(validate_project(project).is_empty());
+    }
+    for (path, value, why) in [
+        ("space.md", json!(4), "already exists"),
+        ("color.surface", json!("#fff"), "already a group"),
+        ("color.x", json!("greenish"), "not a CSS color"),
+        ("color.x", json!("{color.gone}"), "no token `color.gone`"),
+        ("color.x", json!("{color.x}"), "loop"),
+        ("color.x", json!(true), "give a CSS color"),
+        (
+            "color.x",
+            json!({ "value": "#fff" }),
+            "unknown field `value`",
+        ),
+        (
+            "color.x",
+            json!({ "$type": "colour", "$value": "#fff" }),
+            "no type `colour`",
+        ),
+        ("color.x", json!({ "$type": "color" }), "missing `$value`"),
+        (
+            "color.x",
+            json!({ "$type": "color", "$value": 4 }),
+            "a CSS color or",
+        ),
+        (
+            "color.x",
+            json!({ "$type": "dimension", "$value": "{color.text.primary}" }),
+            "is a color",
+        ),
+    ] {
+        let e = make(&mut project, json!({ path: value })).unwrap_err();
+        assert!(e.contains(why) && e.contains(path), "{why}: {e}");
+    }
+}

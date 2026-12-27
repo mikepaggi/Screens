@@ -31,7 +31,7 @@ Start with screens_project, then screens_get_screen for a screen's editable docu
 When a request doesn't name its target (\"make this bigger\"), call screens_selection first for what is open and selected in the app, and edit in its `state`, or else at its `breakpoint`. If it finds nothing, ask.
 A screen with `area` `exploration` is an idea: `explores` names its final, production screen. Generate code from the production screen unless the user names the exploration; if `explores` is null, ask.
 `sections` group screens, such as a flow: a request about one is about its screens, and its `notes` say what the designers want.
-Use design tokens (`{color.text.primary}`, `{space.md}`), never raw values. Prefer auto layout frames (`layout`) with `width: \"fill\"` children over absolute positions, and reuse components (`type: \"instance\"`).
+Use design tokens (`{color.text.primary}`, `{space.md}`), never raw values; make a missing one with screens_create_tokens. Prefer auto layout frames (`layout`) with `width: \"fill\"` children over absolute positions, and reuse components (`type: \"instance\"`).
 Every edit is validated. One that adds errors, including accessibility failures such as low contrast or a missing label, is rolled back: fix them and retry. Check your work with screens_render and screens_a11y.
 The base design is the narrowest layout. Pass `breakpoint` to read or edit a wider one: edits there are overrides from that width up, so change only what differs.
 Before building a screen in code, read its `states` (what it shows while loading, empty or failing) and `behavior` (what its controls do), and build them too. Pass `state` to read or edit one. Ask about what they leave out; don't guess.
@@ -73,9 +73,9 @@ fn unquote(args: &mut serde_json::Map<String, Json>) {
     }
 }
 
-/// The same for `values` by token, all of them or each. None is a text that is
-/// shown, so there is nothing to keep.
-fn unquote_values(args: &mut serde_json::Map<String, Json>) {
+/// The same for values by token in `field`, all of them or each. None is a text
+/// that is shown, so there is nothing to keep.
+fn unquote_values(args: &mut serde_json::Map<String, Json>, field: &str) {
     let read = |value: &mut Json| {
         if let Json::String(text) = value
             && let Ok(json) = serde_json::from_str(text)
@@ -83,7 +83,7 @@ fn unquote_values(args: &mut serde_json::Map<String, Json>) {
             *value = json;
         }
     };
-    let Some(values) = args.get_mut("values") else {
+    let Some(values) = args.get_mut(field) else {
         return;
     };
     read(values);
@@ -464,8 +464,22 @@ pub fn tools() -> Vec<Json> {
             false,
         ),
         tool(
+            "screens_create_tokens",
+            "Create design tokens. Do this before you use a value the project has no token for, such as a green for success, as raw values are refused. Look in screens_tokens first, and name new ones the way its neighbors are named. Create all that a design needs in one call. Each goes into the token file and group of its nearest neighbors. A new color is the same in every mode: give it a dark value with screens_set_token_mode, before you use it. An existing token is never changed.",
+            json!({
+                "tokens": {
+                    "type": "object",
+                    "description": "Values by token path, e.g. {\"space.page\": 20, \"color.surface.page\": \"{color.neutral.50}\"}. Each is a CSS color, a number of points for a size, or a `{token}` to be an alias of, which can be one of these. For another type, or to say what it is for, give a DTCG token: {\"$type\": \"number\", \"$value\": 0.6, \"$description\": \"Behind a dialog\"}",
+                    "additionalProperties": { "type": ["string", "number", "object"] }
+                },
+                "force": force
+            }),
+            &["tokens"],
+            false,
+        ),
+        tool(
             "screens_set_token_mode",
-            "Give tokens values of their own in one mode, such as a lighter red in dark mode. Use it for a new color that fails contrast there, instead of another token for dark. Set colors that are used together, such as a background and its text, in one call: they are checked together, and one alone can fail contrast. Values are saved in that mode's own token file, and every screen that uses the tokens follows. The tokens must exist: make them with screens_promote_to_token. Prefer another token as the value, such as `{color.neutral.50}`, when one fits.",
+            "Give tokens values of their own in one mode, such as a lighter red in dark mode. Use it for a new color that fails contrast there, instead of another token for dark. Set colors that are used together, such as a background and its text, in one call: they are checked together, and one alone can fail contrast. Values are saved in that mode's own token file, and every screen that uses the tokens follows. The tokens must exist: make them with screens_create_tokens. Prefer another token as the value, such as `{color.neutral.50}`, when one fits.",
             json!({
                 "collection": { "type": "string", "description": "Collection name from screens_project, such as `color-mode`" },
                 "mode": { "type": "string", "description": "One of its modes, such as `dark`" },
@@ -1011,6 +1025,7 @@ impl Server {
             "screens_reply_comment" => "reply_comment",
             "screens_create_component" => "create_component",
             "screens_promote_to_token" => "promote_to_token",
+            "screens_create_tokens" => "create_tokens",
             "screens_set_token_mode" => "set_token_mode",
             "screens_import_tokens" => "import_tokens",
             "screens_set_strings" => "set_strings",
@@ -1044,7 +1059,8 @@ impl Server {
         if obj.get("force") != Some(&json!(true)) {
             match cmd {
                 "set" | "set_component_field" => unquote(obj),
-                "set_token_mode" => unquote_values(obj),
+                "set_token_mode" => unquote_values(obj, "values"),
+                "create_tokens" => unquote_values(obj, "tokens"),
                 _ => {}
             }
         }

@@ -2196,6 +2196,36 @@ impl Session {
                 reply["reference"] = json!(format!("{{{token}}}"));
                 Ok(reply)
             }
+            // Makes `tokens`, an object of values by path, as one undo step.
+            "create_tokens" => {
+                let tokens: BTreeMap<String, Json> = by_id(req, "tokens")?;
+                if tokens.is_empty() {
+                    return Err("give at least one token in `tokens`".into());
+                }
+                // One that is made can only draw the next to its own file, so
+                // these are all that can be written.
+                let mut files = Vec::new();
+                for path in tokens.keys() {
+                    let file = edit::token_file_for(&self.project, path);
+                    if !files.contains(&file) {
+                        files.push(file);
+                    }
+                }
+                let mut written = Vec::new();
+                let mut diagnostics = self.guarded_paths(Reach::Project, files, force, |p| {
+                    written = edit::create_tokens(p, &tokens).map_err(|e| e.to_string())?;
+                    Ok(())
+                })?;
+                let root = screens_core::modes::tidy(&self.project.root);
+                let tidy = |f: &PathBuf| rel(&root, &screens_core::modes::tidy(f));
+                let files: Vec<String> = written.iter().map(tidy).collect();
+                let found = validate_project_in_source(&self.project, &self.fonts);
+                diagnostics.extend(found.into_iter().filter(|d| {
+                    d.severity != Severity::Error
+                        && d.file.as_ref().is_some_and(|f| files.contains(f))
+                }));
+                Ok(json!({ "files": files, "diagnostics": diagnostics }))
+            }
             // Imports a token `file`, the JSON or CSS `files` of one design system, or
             // a DTCG `document`, as one undo step. The last two need a `name`.
             // It replaces the file of an earlier import, but not one with other
