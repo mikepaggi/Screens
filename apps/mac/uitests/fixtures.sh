@@ -195,6 +195,8 @@ JSON
 JSON
     # A group with a value of its own, which the app shows by the group's name.
     edit "$mine/tokens/base.tokens.json" '"primary": {' '"$root": {"$value": "{color.neutral.900}"}, "soft": {"$value": "{color.text.$root}", "$extensions": {"io.github.mikepaggi.screens.source": {"inferred": "measured in a screenshot"}}}, "primary": {'
+    # Motion, which no layer uses.
+    edit "$mine/tokens/base.tokens.json" '"breakpoint": {' '"motion": {"fast": {"$type": "duration", "$value": {"value": 150, "unit": "ms"}}, "bounce": {"$type": "cubicBezier", "$value": [0.3, -0.4, 0.4, 1.5]}, "enter": {"$type": "transition", "$value": {"duration": "{motion.fast}", "timingFunction": "{motion.bounce}"}}}, "breakpoint": {'
     commit "$mine" "Add a card"
 }
 

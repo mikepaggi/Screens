@@ -761,6 +761,37 @@ mod tests {
     }
 
     #[test]
+    fn motion_tokens_have_a_value_and_its_words() {
+        use serde_json::json;
+        let dir = starter_copy();
+        let h = open(dir.path());
+        let r = call(
+            h,
+            json!({ "cmd": "create_tokens", "tokens": {
+                "motion.fast": { "$type": "duration", "$value": { "value": 0.15, "unit": "s" } },
+                "motion.out": { "$type": "cubicBezier", "$value": [0, 0, 0.2, 1] },
+                "motion.enter": { "$type": "transition",
+                    "$value": { "duration": "{motion.fast}", "delay": "50ms", "timingFunction": "{motion.out}" } },
+            } }),
+        );
+        assert_eq!(r["ok"], true, "{r}");
+        let r = call(h, json!({ "cmd": "tokens" }));
+        let rows = r["tokens"].as_array().unwrap();
+        let row = |path: &str| rows.iter().find(|t| t["path"] == path).unwrap();
+        assert_eq!(row("motion.fast")["value"], 150.0);
+        assert_eq!(row("motion.fast")["text"], "150 ms");
+        assert_eq!(row("motion.out")["value"], json!([0.0, 0.0, 0.2, 1.0]));
+        let enter =
+            json!({ "duration": 150.0, "delay": 50.0, "timingFunction": [0.0, 0.0, 0.2, 1.0] });
+        assert_eq!(row("motion.enter")["value"], enter);
+        let words = "150 ms, after 50 ms, curve 0, 0, 0.2, 1";
+        assert_eq!(row("motion.enter")["text"], words);
+        let r = call(h, json!({ "cmd": "token", "token": "motion.enter" }));
+        assert_eq!(r["token"]["text"], words, "{r}");
+        unsafe { screens_close(h) };
+    }
+
+    #[test]
     fn a_token_comes_with_its_modes_and_uses() {
         use serde_json::json;
         let dir = starter_copy();

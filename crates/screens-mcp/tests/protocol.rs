@@ -2340,6 +2340,32 @@ fn agents_can_give_colors_used_together_dark_values() {
 /// A new color is made first, given its dark value and then used, with no raw
 /// value on the way.
 #[test]
+fn agents_get_motion_tokens_resolved() {
+    let (_tmp, dir) = starter();
+    let mut s = Server::open(&dir).unwrap();
+    let new = json!({
+        "motion.fast": { "$type": "duration", "$value": { "value": 150, "unit": "ms" } },
+        "motion.enter": { "$type": "transition", "$value": { "duration": "{motion.fast}", "timingFunction": [0, 0, 0.2, 1] } },
+    });
+    let r = call(&mut s, "screens_create_tokens", json!({ "tokens": new }));
+    assert_eq!(r["isError"], false, "{r}");
+    let r = call(&mut s, "screens_tokens", json!({}));
+    let rows = r["structuredContent"]["tokens"].as_array().unwrap();
+    let row = rows.iter().find(|t| t["path"] == "motion.enter").unwrap();
+    assert_eq!(
+        row,
+        &json!({ "path": "motion.enter", "type": "transition", "fields": [],
+            "value": { "duration": 150.0, "delay": 0.0, "timingFunction": [0.0, 0.0, 0.2, 1.0] } })
+    );
+    // One that can't be used isn't made, and the reason names the part.
+    let bad = json!({ "motion.exit": { "$type": "transition",
+        "$value": { "duration": "{color.text.primary}", "timingFunction": [0, 0, 0.2, 1] } } });
+    let r = call(&mut s, "screens_create_tokens", json!({ "tokens": bad }));
+    assert_eq!(r["isError"], true, "{r}");
+    assert!(r.to_string().contains("needs a duration"), "{r}");
+}
+
+#[test]
 fn agents_can_create_tokens() {
     let (_tmp, dir) = starter();
     let mut s = Server::open(&dir).unwrap();

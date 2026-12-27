@@ -138,9 +138,12 @@ pub fn token_at(project: &Project, tokens: &TokenSet, path: &str) -> Option<Toke
     })
 }
 
-/// A token's value in words: `#2563eb`, `16 pt`, `Inter, 17 pt, weight 600`.
-pub(crate) fn text(tokens: &TokenSet, path: &str) -> Result<String, TokenError> {
+/// A token's value in words: `#2563eb`, `16 pt`, `Inter, 17 pt, weight 600`,
+/// `150 ms, curve 0, 0, 0.2, 1`.
+pub fn text(tokens: &TokenSet, path: &str) -> Result<String, TokenError> {
     let points = |v: f64| format!("{} pt", short(v));
+    let ms = |v: f64| format!("{} ms", short(v));
+    let curve = |c: [f64; 4]| c.map(short).join(", ");
     Ok(match tokens.kind_of(path)?.as_deref() {
         Some("color") => tokens.space_color(path)?.to_css(),
         Some("dimension") => points(tokens.dimension(path)?),
@@ -155,6 +158,15 @@ pub(crate) fn text(tokens: &TokenSet, path: &str) -> Result<String, TokenError> 
                 t.font_weight.map(|v| format!("weight {}", short(v))),
                 t.line_height.map(|v| format!("line height {}", short(v))),
             ];
+            parts.into_iter().flatten().collect::<Vec<_>>().join(", ")
+        }
+        Some("duration") => ms(tokens.duration(path)?),
+        Some("cubicBezier") => curve(tokens.cubic_bezier(path)?),
+        Some("transition") => {
+            let t = tokens.transition(path)?;
+            let delay = (t.delay > 0.0).then(|| format!("after {}", ms(t.delay)));
+            let easing = format!("curve {}", curve(t.timing_function));
+            let parts = [Some(ms(t.duration)), delay, Some(easing)];
             parts.into_iter().flatten().collect::<Vec<_>>().join(", ")
         }
         _ => match tokens.resolve(path)?.1 {

@@ -293,6 +293,7 @@ A project that has its own history was moved into a repository called "code".
 | 5 | Click "Button" in the library again, then press Escape | "Showing Home" |
 | 6 | Click "Starter" at the top of the library | "Showing Starter design system", with how many tokens and components it has |
 | 7 | Click "primary" under "color.text", then Tab until you hear "Values and uses of color.text.primary" and Down Arrow through the list | "Light" and "Dark", each with its color, then each use with its screen, such as "title, in Home, Color" |
+| 8 | Click "enter" under "motion", then Tab until you hear "Values and uses of motion.enter" and press Down Arrow | "150 ms, curve 0.3, -0.4, 0.4, 1.5", with the minus |
 
 ### Shared design system
 

@@ -145,7 +145,9 @@ follows Reduce Transparency, Increase Contrast and Reduce Motion.
   uses it, with the field. Return or a double-click goes to that layer, component
   or token; a template's uses can be seen but not opened. A value that was
   [worked out](../spec/format-v0.md#where-tokens-are-from), not read from the design
-  system, is marked "Inferred" in lists. Right-click a token to
+  system, is marked "Inferred" in lists. [Motion
+  tokens](../spec/format-v0.md#motion) show their times and easing in words, with a
+  still drawing of the easing's curve. Right-click a token to
   copy its reference. A [group's own
   token](../spec/format-v0.md#a-group-with-a-value-of-its-own) goes by the group's
   name. Escape, Back or the Layers tab returns to the screen.

@@ -280,6 +280,10 @@ extension UITests {
         for row in ["sign-in, in Home", "Offer, in Offers, Inside Card", "Wide, in Offers, Hidden at base design"] {
             check("VoiceOver says the use \(row)", rows.contains { $0.contains(row) }, rows.joined(separator: "\n"))
         }
+        await checkSpoken("a transition", ["Showing motion.enter token, not used anywhere"]) { model.libraryItem = .token("motion.enter") }
+        await tab(to: "Values and uses of motion.enter")
+        await letHintPass()
+        await checkSpoken("its time and easing", ["150 ms, curve 0.3, -0.4, 0.4, 1.5"]) { await press(.down) }
         await checkSpoken("the screen it goes back to", ["Showing Home"]) { model.closeLibraryItem() }
     }
 

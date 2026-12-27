@@ -1,7 +1,7 @@
 //! Design tokens in the W3C DTCG format (2025.10): groups, `$type` inheritance,
 //! `{alias}` references and the color, dimension, fontWeight, fontFamily,
-//! number and typography types, and `file` for images: DTCG names that type as
-//! one to come, and has not defined it yet.
+//! number, typography, duration, cubicBezier and transition types, and `file`
+//! for images: DTCG names that type as one to come, and has not defined it yet.
 //!
 //! Scopes, which say which fields a token is offered for, are Screens' own
 //! `$extensions` key ([`SCOPES_KEY`]): DTCG has no standard way to say it.
@@ -10,7 +10,7 @@ use crate::color::Color;
 use crate::colorspace::{ColorSpace, SpaceColor};
 use crate::model::token_ref;
 use serde::Serialize;
-use serde_json::{Map, Value as Json};
+use serde_json::{Map, Value as Json, json};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -241,6 +241,9 @@ pub(crate) const KINDS: &[&str] = &[
     "file",
 ];
 
+/// The types for motion. No field takes them yet.
+pub const MOTION_KINDS: &[&str] = &["duration", "cubicBezier", "transition"];
+
 impl Token {
     /// The modes in a value such as `{"light": …, "dark": …}`, which some
     /// design systems write. DTCG has one value for each token.
@@ -285,6 +288,18 @@ pub struct Step<'a> {
     pub token: Option<&'a Token>,
     /// In points.
     pub value: f64,
+}
+
+/// Resolved DTCG transition composite.
+#[derive(Serialize, Clone, Copy, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Transition {
+    /// In milliseconds.
+    pub duration: f64,
+    /// In milliseconds; 0 when the token has none.
+    pub delay: f64,
+    /// The x and y of a cubic Bézier curve's two control points.
+    pub timing_function: [f64; 4],
 }
 
 /// Resolved DTCG typography composite. Missing parts stay `None`.
@@ -582,6 +597,37 @@ impl TokenSet {
                     _ => None,
                 }
             }
+            _ => self.motion_problem(path),
+        }
+    }
+
+    /// Why a motion token can't be used, for the token whose value or type is
+    /// wrong and not for those that only refer to it. `None` when what it refers
+    /// to doesn't exist, which is a problem of its own, and for other types.
+    pub fn motion_problem(&self, path: &str) -> Option<String> {
+        let token = self.get(path)?;
+        let kind = self.kind_of(path).ok()??;
+        if !MOTION_KINDS.contains(&kind.as_str()) || token.modes_in_value().is_some() {
+            return None;
+        }
+        if let Some(target) = token.value.as_str().and_then(token_ref)
+            && let Some(found) = self.kind_of(target).ok()?
+        {
+            // An alias with no type of its own has its target's.
+            return (token.kind.is_some() && found != kind)
+                .then(|| format!("refers to `{target}`, which is a {found}"));
+        }
+        match self.motion(path).err()? {
+            TokenError::Invalid { path: at, reason } => {
+                // A token with no type is only wrong where it is used.
+                let own = at == path || self.kind_of(&at).ok().flatten().is_none();
+                own.then_some(reason)
+            }
+            TokenError::WrongType {
+                path: at,
+                expected,
+                found,
+            } => Some(format!("needs a {expected}, and `{at}` is a {found}")),
             _ => None,
         }
     }
@@ -682,6 +728,74 @@ impl TokenSet {
             next = token.value.as_str().and_then(token_ref);
         }
         Ok((file.to_owned(), label))
+    }
+
+    /// A duration in milliseconds.
+    pub fn duration(&self, path: &str) -> Result<f64, TokenError> {
+        self.expect_kind(path, "duration")?;
+        parse_duration(self.resolve(path)?.1).map_err(|reason| TokenError::Invalid {
+            path: path.to_owned(),
+            reason,
+        })
+    }
+
+    /// An easing, as the x and y of a cubic Bézier curve's two control points.
+    pub fn cubic_bezier(&self, path: &str) -> Result<[f64; 4], TokenError> {
+        self.expect_kind(path, "cubicBezier")?;
+        parse_cubic_bezier(self.resolve(path)?.1).map_err(|reason| TokenError::Invalid {
+            path: path.to_owned(),
+            reason,
+        })
+    }
+
+    pub fn transition(&self, path: &str) -> Result<Transition, TokenError> {
+        self.expect_kind(path, "transition")?;
+        let invalid = |reason: String| TokenError::Invalid {
+            path: path.to_owned(),
+            reason,
+        };
+        let (_, value) = self.resolve(path)?;
+        let obj = value
+            .as_object()
+            .ok_or_else(|| invalid("a transition must be an object".into()))?;
+        let time = |key: &str| -> Result<Option<f64>, TokenError> {
+            let Some(v) = obj.get(key) else {
+                return Ok(None);
+            };
+            match v.as_str().and_then(token_ref) {
+                Some(alias) => self.duration(alias),
+                None => parse_duration(v).map_err(|e| invalid(format!("`{key}`: {e}"))),
+            }
+            .map(Some)
+        };
+        let needs = |key: &str| invalid(format!("a transition needs a `{key}`"));
+        let duration = time("duration")?.ok_or_else(|| needs("duration"))?;
+        let delay = time("delay")?.unwrap_or(0.0);
+        let easing = obj
+            .get("timingFunction")
+            .ok_or_else(|| needs("timingFunction"))?;
+        let timing_function = match easing.as_str().and_then(token_ref) {
+            Some(alias) => self.cubic_bezier(alias)?,
+            None => {
+                parse_cubic_bezier(easing).map_err(|e| invalid(format!("`timingFunction`: {e}")))?
+            }
+        };
+        Ok(Transition {
+            duration,
+            delay,
+            timing_function,
+        })
+    }
+
+    /// The value of a token of one of the [`MOTION_KINDS`], with times in
+    /// milliseconds and aliases followed. `None` for other types.
+    pub fn motion(&self, path: &str) -> Result<Option<Json>, TokenError> {
+        Ok(match self.kind_of(path)?.as_deref() {
+            Some("duration") => Some(json!(self.duration(path)?)),
+            Some("cubicBezier") => Some(json!(self.cubic_bezier(path)?)),
+            Some("transition") => Some(json!(self.transition(path)?)),
+            _ => None,
+        })
     }
 
     pub fn typography(&self, path: &str) -> Result<Typography, TokenError> {
@@ -818,6 +932,61 @@ pub fn parse_dimension(value: &Json) -> Result<f64, String> {
     }
 }
 
+/// Milliseconds. DTCG durations are objects; text such as `150ms`, common in
+/// older files, is accepted too.
+pub fn parse_duration(value: &Json) -> Result<f64, String> {
+    let (n, unit) = match value {
+        Json::Object(obj) => {
+            let n = obj.get("value").and_then(Json::as_f64);
+            let unit = obj.get("unit").and_then(Json::as_str);
+            (
+                n.ok_or("a duration needs a numeric `value`")?,
+                unit.ok_or("a duration needs a `unit`, `ms` or `s`")?,
+            )
+        }
+        Json::String(s) => {
+            let s = s.trim();
+            // `ms` ends in `s` too.
+            ["ms", "s"]
+                .into_iter()
+                .find_map(|unit| Some((s.strip_suffix(unit)?.trim().parse().ok()?, unit)))
+                .ok_or_else(|| format!("`{s}` is not a duration"))?
+        }
+        _ => {
+            return Err("expected a duration, such as { \"value\": 150, \"unit\": \"ms\" }".into());
+        }
+    };
+    let ms = match unit {
+        "ms" => n,
+        "s" => n * 1000.0,
+        other => return Err(format!("unsupported unit `{other}`; use `ms` or `s`")),
+    };
+    if !ms.is_finite() || ms < 0.0 {
+        return Err("a duration can't be less than 0".into());
+    }
+    Ok(ms)
+}
+
+/// The x and y of a cubic Bézier curve's two control points.
+pub fn parse_cubic_bezier(value: &Json) -> Result<[f64; 4], String> {
+    let numbers: Option<Vec<f64>> = value
+        .as_array()
+        .and_then(|list| list.iter().map(Json::as_f64).collect());
+    let curve: [f64; 4] = numbers
+        .and_then(|n| n.try_into().ok())
+        .ok_or("expected an easing curve as four numbers, [x1, y1, x2, y2]")?;
+    if [curve[0], curve[2]]
+        .iter()
+        .any(|x| !(0.0..=1.0).contains(x))
+    {
+        return Err(
+            "both x values of an easing curve, the first and third numbers, must be from 0 to 1"
+                .into(),
+        );
+    }
+    Ok(curve)
+}
+
 pub fn parse_font_weight(value: &Json) -> Result<f64, String> {
     if let Some(n) = value.as_f64() {
         return Ok(n);
@@ -859,7 +1028,6 @@ pub fn parse_font_family(value: &Json) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     fn set(doc: Json) -> TokenSet {
         let mut s = TokenSet::default();

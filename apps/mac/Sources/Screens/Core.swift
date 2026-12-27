@@ -430,6 +430,10 @@ struct TokenInfo: Decodable, Identifiable, Hashable {
     let file: String?
     /// Resolved points for dimensions.
     let points: Double?
+    /// A motion token's value in words, such as `150 ms`.
+    let text: String?
+    /// The control points of an easing curve, x1, y1, x2 and y2, for easings and transitions.
+    let curve: [Double]?
     /// Formats and gamut for colors.
     let color: ColorInfo?
     /// The fields the core offers the token for, such as `radius`.
@@ -447,7 +451,7 @@ struct TokenInfo: Decodable, Identifiable, Hashable {
     /// What the app calls it. `path` and `reference` are what files say.
     var name: String { tokenName(path) }
 
-    private enum Keys: String, CodingKey { case path, type, value, color, fields, scopes, inferred, library }
+    private enum Keys: String, CodingKey { case path, type, value, text, color, fields, scopes, inferred, library }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Keys.self)
         path = try c.decode(String.self, forKey: .path)
@@ -456,6 +460,9 @@ struct TokenInfo: Decodable, Identifiable, Hashable {
         hex = type == "color" ? value?.string : nil
         file = type == "file" ? value?.string : nil
         points = type == "dimension" ? value?.number : nil
+        text = try c.decodeIfPresent(String.self, forKey: .text)
+        let easing = type == "cubicBezier" ? value : type == "transition" ? value?["timingFunction"] : nil
+        curve = easing?.array?.compactMap(\.number)
         color = try c.decodeIfPresent(ColorInfo.self, forKey: .color)
         fields = try c.decodeIfPresent([String].self, forKey: .fields) ?? []
         scopes = try c.decodeIfPresent([String].self, forKey: .scopes)
@@ -472,7 +479,7 @@ struct TokenInfo: Decodable, Identifiable, Hashable {
             if format == .authored { return color.css }
             return color.formats[format.rawValue] ?? hex
         }
-        return hex ?? file ?? points.map { "\(formatted($0)) pt" }
+        return hex ?? file ?? points.map { "\(formatted($0)) pt" } ?? text
     }
 
     /// Whether the token is a color outside sRGB.

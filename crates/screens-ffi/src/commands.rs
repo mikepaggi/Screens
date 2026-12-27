@@ -27,7 +27,7 @@ use screens_core::review::{Committed, Place, Review, Which};
 use screens_core::setup::{self, Choices, Platform, SetupError};
 use screens_core::states::{self, DEFAULT_STATE};
 use screens_core::svg;
-use screens_core::tokens::TokenSet;
+use screens_core::tokens::{MOTION_KINDS, TokenSet};
 use screens_core::usages::{At as UsedAt, component_usages, preview_component, preview_use};
 use screens_core::validate::{
     STATE_FOCUS, check_promotion, check_scaled_text, check_text_fit, validate_component,
@@ -3944,10 +3944,15 @@ fn token_row(project: &Project, t: &TokenSet, path: &str) -> Json {
         Some("number" | "fontWeight") => t.number(path).ok().map(|v| json!(v)),
         Some("fontFamily") => t.font_family(path).ok().map(|v| json!(v)),
         Some("typography") => t.typography(path).ok().map(|v| json!(v)),
-        _ => None,
+        _ => t.motion(path).ok().flatten(),
     };
     let mut row = json!({ "path": path, "type": kind, "value": value,
         "fields": t.fields_for(path) });
+    if kind.as_deref().is_some_and(|k| MOTION_KINDS.contains(&k))
+        && let Ok(text) = design_system::text(t, path)
+    {
+        row["text"] = json!(text);
+    }
     if let (Some("file"), Ok((_, Some(label)))) = (kind.as_deref(), t.image(path)) {
         row["label"] = json!(label);
     }
