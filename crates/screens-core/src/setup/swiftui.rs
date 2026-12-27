@@ -1,11 +1,12 @@
 //! Finds the views a SwiftUI app opens as a screen, from the text of its source:
 //! in a window, as a tab, pushed by navigation, or in a sheet. It is no compiler.
 //! It follows brackets to see what a view is written in, which is enough for how
-//! these are usually written, and misses a view opened through a property or a
-//! type of the app's own.
+//! these are usually written. It follows a modifier of the app's own that opens
+//! what it is given, and misses a view opened through a property.
 
 use super::pages::OpensAs;
 use std::collections::{BTreeMap, HashMap};
+use std::ops::Range;
 
 /// A view that is opened as a screen.
 pub(super) struct Opened {
@@ -29,14 +30,13 @@ pub(super) fn screens(files: &[&str]) -> Option<Vec<Opened>> {
     if views.is_empty() {
         return None;
     }
+    let openers = openers(&files);
     let mut opened: BTreeMap<&str, OpensAs> = BTreeMap::new();
     for tokens in &files {
-        find_opened(tokens, &mut |name, opens_as| {
+        find_opened(tokens, &openers, &mut |_, name, opens_as| {
             if let Some((view, _)) = views.get_key_value(name) {
-                let first = opened.entry(view).or_insert(opens_as);
-                *first = opens_as.min(*first);
+                first(&mut opened, view, opens_as);
             }
-            views.contains_key(name)
         });
     }
     let mut screens: Vec<_> = opened
@@ -50,6 +50,191 @@ pub(super) fn screens(files: &[&str]) -> Option<Vec<Opened>> {
     // By name within each way to open them.
     screens.sort_by_key(|s| s.opens_as);
     Some(screens)
+}
+
+/// Keeps the first of the ways to open something.
+fn first<'a>(all: &mut BTreeMap<&'a str, OpensAs>, name: &'a str, opens_as: OpensAs) {
+    let first = all.entry(name).or_insert(opens_as);
+    *first = opens_as.min(*first);
+}
+
+/// A modifier of the app's own that opens what it is given as a screen.
+#[derive(Default)]
+struct Opener<'a> {
+    /// The arguments it opens, by their labels.
+    arguments: BTreeMap<&'a str, OpensAs>,
+    /// How it opens the closure after it, which is its last argument.
+    trailing: Option<OpensAs>,
+}
+
+type Openers<'a> = HashMap<&'a str, Opener<'a>>;
+
+/// The app's modifiers that open an argument, themselves or in a type they
+/// hand it to: `func detail(@ViewBuilder destination: …) -> some View {
+/// modifier(Detail(destination: destination)) }`.
+fn openers<'a>(files: &[Vec<Token<'a>>]) -> Openers<'a> {
+    // What is opened that isn't a view's type, such as `destination(item)`.
+    let mut calls: Vec<Vec<(usize, &str, OpensAs)>> = Vec::new();
+    for tokens in files {
+        let mut here = Vec::new();
+        find_opened(tokens, &Openers::new(), &mut |i, name, opens_as| {
+            here.push((i, name, opens_as));
+        });
+        calls.push(here);
+    }
+    // The properties that a type opens.
+    let mut types: HashMap<&str, BTreeMap<&str, OpensAs>> = HashMap::new();
+    for (tokens, calls) in files.iter().zip(&calls) {
+        for i in 0..tokens.len() {
+            let (Some("struct"), Some(name)) = (word(tokens, i), word(tokens, i + 1)) else {
+                continue;
+            };
+            let Some(body) = body(tokens, i + 2) else {
+                continue;
+            };
+            let property = |name: &str| {
+                body.clone().any(|p| {
+                    matches!(word(tokens, p), Some("var" | "let"))
+                        && word(tokens, p + 1) == Some(name)
+                })
+            };
+            for &(at, called, opens_as) in calls {
+                if body.contains(&at) && property(called) {
+                    first(types.entry(name).or_default(), called, opens_as);
+                }
+            }
+        }
+    }
+    let mut openers = Openers::new();
+    for (tokens, calls) in files.iter().zip(&calls) {
+        for i in 0..tokens.len() {
+            let (Some("func"), Some(name)) = (word(tokens, i), word(tokens, i + 1)) else {
+                continue;
+            };
+            let Some(start) = (i + 2..tokens.len()).find(|&p| is_mark(tokens, p, '(')) else {
+                continue;
+            };
+            let end = closing(tokens, start);
+            let Some(body) = body(tokens, end + 1) else {
+                continue;
+            };
+            let parameters = parameters(tokens, start + 1..end);
+            let mut opener = Opener::default();
+            for (n, &(label, inside)) in parameters.iter().enumerate() {
+                let direct = calls
+                    .iter()
+                    .filter(|c| body.contains(&c.0) && c.1 == inside);
+                let mut ways: Vec<OpensAs> = direct.map(|c| c.2).collect();
+                // `Detail(destination: destination)`
+                for p in body.clone().filter(|&p| word(tokens, p) == Some(inside)) {
+                    let Some(property) = p.checked_sub(2).and_then(|l| word(tokens, l)) else {
+                        continue;
+                    };
+                    if !is_mark(tokens, p - 1, ':') {
+                        continue;
+                    }
+                    let made = around(tokens, body.start, p);
+                    let of = made
+                        .and_then(|t| types.get(t))
+                        .and_then(|t| t.get(property));
+                    ways.extend(of);
+                }
+                if let Some(&opens_as) = ways.iter().min() {
+                    first(&mut opener.arguments, label, opens_as);
+                    if n + 1 == parameters.len() {
+                        opener.trailing = Some(opens_as);
+                    }
+                }
+            }
+            if !opener.arguments.is_empty() {
+                openers.insert(name, opener);
+            }
+        }
+    }
+    openers
+}
+
+fn word<'a>(tokens: &[Token<'a>], i: usize) -> Option<&'a str> {
+    match tokens.get(i)?.kind {
+        Kind::Word(word) => Some(word),
+        Kind::Mark(_) => None,
+    }
+}
+
+fn is_mark(tokens: &[Token], i: usize, mark: char) -> bool {
+    tokens.get(i).is_some_and(|t| t.kind == Kind::Mark(mark))
+}
+
+/// Where the bracket opened at `start` closes, or the end of the file.
+fn closing(tokens: &[Token], start: usize) -> usize {
+    let mut depth = 0;
+    for (i, token) in tokens.iter().enumerate().skip(start) {
+        match token.kind {
+            Kind::Mark('(' | '[' | '{') => depth += 1,
+            Kind::Mark(')' | ']' | '}') => {
+                depth -= 1;
+                if depth == 0 {
+                    return i;
+                }
+            }
+            _ => {}
+        }
+    }
+    tokens.len()
+}
+
+/// What is between the braces of a declaration, from its head on. None when it
+/// has none, as in a protocol.
+fn body(tokens: &[Token], head: usize) -> Option<Range<usize>> {
+    let declares = ["func", "struct", "class", "enum", "extension", "var", "let"];
+    let start = (head..tokens.len()).find(|&i| {
+        is_mark(tokens, i, '{')
+            || is_mark(tokens, i, '}')
+            || word(tokens, i).is_some_and(|w| declares.contains(&w))
+    })?;
+    is_mark(tokens, start, '{').then(|| start + 1..closing(tokens, start))
+}
+
+/// The label of each parameter, and its name inside the function.
+fn parameters<'a>(tokens: &[Token<'a>], range: Range<usize>) -> Vec<(&'a str, &'a str)> {
+    let mut all = Vec::new();
+    let (mut i, mut starts) = (range.start, true);
+    while i < range.end {
+        match tokens[i].kind {
+            Kind::Mark('(' | '[' | '{') => i = closing(tokens, i),
+            Kind::Mark(',') => starts = true,
+            // `@ViewBuilder`
+            Kind::Mark('@') => i += 1,
+            Kind::Word(label) if starts => {
+                starts = false;
+                if is_mark(tokens, i + 1, ':') {
+                    all.push((label, label));
+                } else if let Some(name) = word(tokens, i + 1)
+                    && is_mark(tokens, i + 2, ':')
+                {
+                    all.push((label, name));
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    all
+}
+
+/// What the brackets around a token belong to: `Detail` in `Detail(a: b)`.
+fn around<'a>(tokens: &[Token<'a>], start: usize, i: usize) -> Option<&'a str> {
+    let mut depth = 0;
+    for p in (start..i).rev() {
+        match tokens[p].kind {
+            Kind::Mark(')' | ']' | '}') => depth += 1,
+            Kind::Mark('(') if depth == 0 => return p.checked_sub(1).and_then(|p| word(tokens, p)),
+            Kind::Mark('[' | '{') if depth == 0 => return None,
+            Kind::Mark('(' | '[' | '{') => depth -= 1,
+            _ => {}
+        }
+    }
+    None
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -246,9 +431,13 @@ const AROUND: &[&str] = &[
     "TabSection",
 ];
 
-/// Calls `opened` for each type that is made where a screen goes. It returns
-/// whether the type is a view of the app.
-fn find_opened<'a>(tokens: &[Token<'a>], opened: &mut impl FnMut(&str, OpensAs) -> bool) {
+/// Calls `opened` for each type that is made where a screen goes, and for
+/// anything else that is called or handed over there, with its place.
+fn find_opened<'a>(
+    tokens: &[Token<'a>],
+    openers: &Openers,
+    opened: &mut impl FnMut(usize, &'a str, OpensAs),
+) {
     let mut open: Vec<Bracket<'a>> = vec![Bracket::default()];
     for (i, token) in tokens.iter().enumerate() {
         let at = |n: usize| i.checked_sub(n).map(|p| tokens[p].kind);
@@ -267,8 +456,14 @@ fn find_opened<'a>(tokens: &[Token<'a>], opened: &mut impl FnMut(&str, OpensAs) 
                         here.arguments.push(word);
                     }
                     Some(Kind::Mark('(' | '{')) if !dotted => {
-                        if let Some(opens_as) = place(&open) {
-                            opened(word, opens_as);
+                        if let Some(opens_as) = place(&open, openers) {
+                            opened(i, word, opens_as);
+                        }
+                    }
+                    // `destination: destination`
+                    Some(Kind::Mark(')' | ',')) if at(1) == Some(Kind::Mark(':')) => {
+                        if let Some(opens_as) = place(&open, openers) {
+                            opened(i, word, opens_as);
                         }
                     }
                     _ => {}
@@ -334,12 +529,12 @@ fn find_opened<'a>(tokens: &[Token<'a>], opened: &mut impl FnMut(&str, OpensAs) 
 
 /// How a view made inside these brackets is opened. None when it isn't, or is
 /// only a part of what is.
-fn place(open: &[Bracket]) -> Option<OpensAs> {
+fn place(open: &[Bracket], openers: &Openers) -> Option<OpensAs> {
     let previewed = |b: &Bracket| b.owner == Some("Preview");
     if open.iter().any(previewed) {
         return None;
     }
-    for bracket in open.iter().rev() {
+    for (i, bracket) in open.iter().enumerate().rev() {
         if bracket.condition {
             continue;
         }
@@ -348,12 +543,30 @@ fn place(open: &[Bracket]) -> Option<OpensAs> {
             Some(label) => matches!(label, "content" | "destination"),
         };
         let Some(owner) = bracket.owner else {
+            // `.detail(shown: { … })`, by the label the app gave it.
+            if bracket.closure
+                && let Some(label) = bracket.label
+                && let Some(call) = i.checked_sub(1).map(|i| &open[i])
+                && call.dotted
+                && let Some(opener) = call.owner.and_then(|o| openers.get(o))
+            {
+                return opener.arguments.get(label).copied();
+            }
             // `content: { … }` as an argument: what it is for is further out.
             if bracket.closure && bracket.label.is_some() && content {
                 continue;
             }
             return None;
         };
+        if bracket.dotted
+            && let Some(opener) = openers.get(owner)
+        {
+            return match bracket.label {
+                Some(label) => opener.arguments.get(label).copied(),
+                None if bracket.closure => opener.trailing,
+                None => None,
+            };
+        }
         let opens_as = match (bracket.dotted, owner) {
             (false, "WindowGroup" | "Window" | "DocumentGroup") => OpensAs::Window,
             (false, "Settings") => OpensAs::Settings,
@@ -369,9 +582,10 @@ fn place(open: &[Bracket]) -> Option<OpensAs> {
                 }
                 OpensAs::Push
             }
-            (true, "navigationDestination") => OpensAs::Push,
-            (true, "sheet") => OpensAs::Sheet,
-            (true, "fullScreenCover") => OpensAs::Cover,
+            // Without a dot in an extension of `View`.
+            (_, "navigationDestination") => OpensAs::Push,
+            (_, "sheet") => OpensAs::Sheet,
+            (_, "fullScreenCover") => OpensAs::Cover,
             (false, around) if AROUND.contains(&around) && bracket.closure && content => continue,
             (false, "AnyView") => continue,
             _ => return None,

@@ -533,9 +533,13 @@ What to expect:
   In a trial, Claude Code drew a small settings sheet of Screens' own Mac app in a
   minute. The layout, wording and reading order matched. The system's controls
   didn't: a pop-up menu had no arrows, rows had no lines between them, and
-  buttons were too large. The request now asks for those, which hasn't been tried.
-  Larger screens and iPhone apps haven't either. Try one screen first, as each
-  uses some of the agent's plan or credits.
+  buttons were too large. The request now asks for those. With it, Claude Code drew
+  a long iPhone screen of another SwiftUI app in under ten minutes, about six times
+  the cost of the first. Its sections, order, spacing and symbols were close to
+  the app's own captures. Pictures were plain boxes, as the app loads them, and
+  the accent color was the project's. The tab bar was missing, as another view
+  draws it. Try one screen first, as each uses some of the agent's plan or
+  credits.
 - **It looks like the project's design system.** With the starter tokens and
   components, a Mac or iPhone app gets their font, corners and buttons. The agent
   may add a token that is missing, and lists the ones it added.

@@ -529,9 +529,10 @@ tool `screens_app_screens`.
   source opens in a window or the settings, as a tab, by navigation, or in a sheet
   or full screen cover. `opensAs` says which: `window`, `settings`, `tab`, `push`,
   `sheet` or `cover`. `route` is the view's type, such as `SettingsView`.
-- That list is a guess, with `guessed: true`. Nothing is built, so it misses a
-  view opened through a property, a coordinator or a package outside the app's
-  folder. Popovers and inspectors are left out, as parts of a screen.
+- That list is a guess, with `guessed: true`. Nothing is built. It follows a
+  modifier of the app's own that opens the view it is given, but misses a view
+  opened through a property, a coordinator or a package outside the app's folder.
+  Popovers and inspectors are left out, as parts of a screen.
 - Any other app, UIKit and AppKit ones included, has `covered: false` and a
   `note`. That doesn't mean it has no screens. Libraries are left out.
 - `route` and `source` are for the screen's
