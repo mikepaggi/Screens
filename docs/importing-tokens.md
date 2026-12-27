@@ -122,6 +122,7 @@ screens -C my-app.screens promote-token home card fill color.brand.primary
 
 [`promote-token`](cli.md#promote-token-screen-node-field-token---breakpoint-name)
 turns a value on a layer into a token.
+[`tokens create`](cli.md#tokens-create-tokenvalue---force) makes one that no layer has yet.
 
 ## Check the result
 

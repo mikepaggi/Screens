@@ -776,6 +776,21 @@ JSON: an array of `{"path", "type", "value", "description", "scopes"?, "inferred
 `scopes` is what the token file gives, when it gives any. `modes` lists, by
 collection, the modes that change the token.
 
+### `tokens create <token>=<value>... [--force]`
+
+Creates tokens, each in the token file and group of its nearest neighbors. A value is a CSS
+color, a number of points, another token, or a DTCG token as JSON, which can be of any type
+and have a description. Refused when one of them exists, or when a value can't be used; none is
+created then. To give a new color its dark value, use [`tokens set-mode`](#tokens-set-mode-token-collectionmode-value---also-tokenvalue---force).
+
+```sh
+screens tokens create 'color.surface.success=#dcf5e4' 'color.text.success=#14532d' space.page=20
+screens tokens create 'color.border.success={color.text.success}'
+screens tokens create 'opacity.scrim={"$type": "number", "$value": 0.6, "$description": "Behind a dialog"}'
+```
+
+JSON: `{"ok", "errors", "warnings", "diagnostics"}`.
+
 ### `tokens set-mode <token> <collection>=<mode> <value> [--also <token>=<value>]... [--force]`
 
 Gives a token a value of its own in one mode, such as a lighter red in dark mode, in that

@@ -16,6 +16,7 @@ use crate::tokens::ROOT;
 use serde_json::Value as Json;
 
 mod component_states;
+mod new_tokens;
 mod promote;
 mod sections;
 mod states;
@@ -26,6 +27,7 @@ pub use component_states::{
     Look, remove_component_state, replaced_reference, set_component_field, set_component_state,
     set_look_field,
 };
+pub use new_tokens::create_tokens;
 pub use promote::{explored_changed, next_exploration, promote};
 pub use sections::{
     NoteChange, SectionChange, new_section, place_screen, remove_section, reorder_section,
@@ -2474,6 +2476,17 @@ pub fn add_token(
     kind: &str,
     value: Json,
 ) -> Result<std::path::PathBuf, EditError> {
+    add_described_token(project, path, kind, value, None)
+}
+
+/// Like [`add_token`], with what the token is for.
+fn add_described_token(
+    project: &mut Project,
+    path: &str,
+    kind: &str,
+    value: Json,
+    description: Option<&str>,
+) -> Result<std::path::PathBuf, EditError> {
     let invalid = |reason: String| EditError::Invalid {
         field: "token".into(),
         reason,
@@ -2540,6 +2553,9 @@ pub fn add_token(
         token.insert("$type".into(), Json::from(kind));
     }
     token.insert("$value".into(), value.clone());
+    if let Some(text) = description {
+        token.insert("$description".into(), Json::from(text));
+    }
     group.insert(last.to_string(), Json::Object(token));
     project.save_token_file(&file, &doc)?;
     // It takes the scopes of the group it lands in.
@@ -2553,7 +2569,7 @@ pub fn add_token(
         path: path.to_owned(),
         kind: Some(kind.to_owned()),
         value,
-        description: None,
+        description: description.map(str::to_owned),
         scopes,
         inferred: None,
         label: None,

@@ -2150,6 +2150,17 @@ fn looks_of_components_and_values_in_a_mode_are_set() {
     for wrong in ["space.md", "radius.md=4"] {
         assert_eq!(run(&format!("{two} {wrong}")).0, Some(2), "{wrong}");
     }
+    // New ones, in the file of their neighbors.
+    let base = "tokens/base.tokens.json";
+    let make = "tokens create color.surface.ok=#dcf5e4 space.page=20";
+    let (code, out, err) = run(make);
+    assert_eq!(code, Some(0), "{err}");
+    assert!(out.starts_with(&format!("Changed {base}.\n")), "{out}");
+    assert_eq!(file(base)["space"]["page"]["$value"]["value"], 20);
+    let (code, _, err) = run(make);
+    assert_eq!(code, Some(2));
+    assert!(err.contains("already exists"), "{err}");
+    assert_eq!(run("tokens create color.x").0, Some(2));
     let (code, _, err) = run("tokens set-mode color.accent.default color-mode=dark #101010");
     assert_eq!(code, Some(2));
     assert!(err.contains("a11y-contrast"), "{err}");

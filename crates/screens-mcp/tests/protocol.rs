@@ -2312,3 +2312,42 @@ fn agents_can_give_colors_used_together_dark_values() {
     let r = set(json!({ "color.text.secondary": "\"#cccccc\"" }));
     assert_eq!(r["isError"], false, "{r}");
 }
+
+/// A new color is made first, given its dark value and then used, with no raw
+/// value on the way.
+#[test]
+fn agents_can_create_tokens() {
+    let (_tmp, dir) = starter();
+    let mut s = Server::open(&dir).unwrap();
+    let file = dir.join("tokens/base.tokens.json");
+    let before = std::fs::read(&file).unwrap();
+    // One that can't be made leaves out all of them.
+    for wrong in [
+        json!({ "color.surface.success": "#dcf5e4", "space.md": 4 }),
+        json!({ "color.surface.success": "#dcf5e4", "color.x": { "$type": "color", "$value": { "hex": 1 } } }),
+        json!({ "color.x": { "$type": "typography", "$value": { "fontFamily": "{font.gone}" } } }),
+        json!({}),
+    ] {
+        let r = call(&mut s, "screens_create_tokens", json!({ "tokens": wrong }));
+        assert_eq!(r["isError"], true, "{r}");
+        assert_eq!(std::fs::read(&file).unwrap(), before);
+    }
+    // Some clients send JSON inside a string.
+    let new = json!({ "color.surface.success": "#dcf5e4", "color.text.success": "\"#14532d\"" });
+    let args = json!({ "tokens": new.to_string() });
+    let r = call(&mut s, "screens_create_tokens", args);
+    assert_eq!(r["isError"], false, "{r}");
+    let files = json!(["tokens/base.tokens.json"]);
+    assert_eq!(r["structuredContent"]["files"], files);
+    let dark = json!({ "color.surface.success": "#14432a", "color.text.success": "#a7e8bc" });
+    let args = json!({ "collection": "color-mode", "mode": "dark", "values": dark });
+    let r = call(&mut s, "screens_set_token_mode", args);
+    assert_eq!(r["isError"], false, "{r}");
+    let node = json!({ "id": "done", "type": "frame", "width": "fill", "fill": "{color.surface.success}",
+        "layout": { "direction": "column", "padding": "{space.md}" },
+        "children": [{ "id": "done-text", "type": "text", "width": "fill", "text": "Saved",
+            "style": { "typography": "{typography.body}", "color": "{color.text.success}" } }] });
+    let args = json!({ "screen": "home", "parent": "content", "index": 0, "node": node });
+    let r = call(&mut s, "screens_add_node", args);
+    assert_eq!(r["isError"], false, "{r}");
+}
