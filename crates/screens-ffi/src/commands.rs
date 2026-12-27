@@ -2354,30 +2354,43 @@ impl Session {
                 })?;
                 Ok(json!({ "diagnostics": self.project.strings.check() }))
             }
+            // Gives tokens values of their own in one `mode` of a
+            // `collection`, such as dark: `values` is an object of values by
+            // token, where null takes one away. One undo step, checked as a
+            // whole, so that colors used together can change together.
+            "set_token_mode" => {
+                let (collection, mode) = (s("collection")?, s("mode")?);
+                let values: BTreeMap<String, Json> = by_id(req, "values")?;
+                if values.is_empty() {
+                    return Err("give at least one token in `values`".into());
+                }
+                let mut files = Vec::new();
+                for token in values.keys() {
+                    let file = edit::token_mode_file(&self.project, token, collection, mode)
+                        .map_err(|e| e.to_string())?;
+                    if !files.contains(&file) {
+                        files.push(file);
+                    }
+                }
+                let mut diagnostics =
+                    self.guarded_paths(Reach::Project, files.clone(), force, |p| {
+                        edit::set_token_modes(p, collection, mode, &values)
+                            .map(|_| ())
+                            .map_err(|e| e.to_string())
+                    })?;
+                let root = screens_core::modes::tidy(&self.project.root);
+                let files: Vec<String> = files.iter().map(|f| rel(&root, f)).collect();
+                let found = validate_project_in_source(&self.project, &self.fonts);
+                diagnostics.extend(found.into_iter().filter(|d| {
+                    d.severity != Severity::Error
+                        && d.file.as_ref().is_some_and(|f| files.contains(f))
+                }));
+                Ok(json!({ "files": files, "diagnostics": diagnostics }))
+            }
             // Turns plain text into strings: `strings` is a list of
             // `{node, field, id}`, where `field` is `text` when left out. With
             // a `component` in place of a `screen`, the text is the
             // component's own, and `{prop, id}` is the default of a prop.
-            // Gives a `token` a `value` of its own in one `mode` of a
-            // `collection`, such as dark, or with null takes it away.
-            "set_token_mode" => {
-                let (token, collection, mode) = (s("token")?, s("collection")?, s("mode")?);
-                let value = req.get("value").ok_or("missing `value`")?;
-                let file = edit::token_mode_file(&self.project, token, collection, mode)
-                    .map_err(|e| e.to_string())?;
-                let mut diagnostics =
-                    self.guarded_paths(Reach::Project, vec![file.clone()], force, |p| {
-                        edit::set_token_mode(p, token, collection, mode, value)
-                            .map(|_| ())
-                            .map_err(|e| e.to_string())
-                    })?;
-                let file = rel(&screens_core::modes::tidy(&self.project.root), &file);
-                let found = validate_project_in_source(&self.project, &self.fonts);
-                diagnostics.extend(found.into_iter().filter(|d| {
-                    d.severity != Severity::Error && d.file.as_deref() == Some(file.as_str())
-                }));
-                Ok(json!({ "file": file, "diagnostics": diagnostics }))
-            }
             "extract_strings" => {
                 #[derive(serde::Deserialize)]
                 #[serde(deny_unknown_fields)]

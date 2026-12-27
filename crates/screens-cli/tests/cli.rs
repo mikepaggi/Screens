@@ -2140,6 +2140,16 @@ fn looks_of_components_and_values_in_a_mode_are_set() {
         Some(0)
     );
     assert_eq!(file(compact), before);
+    // Several at once, in one edit.
+    let two = "tokens set-mode radius.md density=compact 6 --also";
+    let (code, out, err) = run(&format!("{two} space.md=10"));
+    assert_eq!(code, Some(0), "{err}");
+    assert_eq!(out.matches("Changed").count(), 1, "{out}");
+    assert_eq!(file(compact)["radius"]["md"]["$value"]["value"], 6);
+    assert_eq!(file(compact)["space"]["md"]["$value"]["value"], 10);
+    for wrong in ["space.md", "radius.md=4"] {
+        assert_eq!(run(&format!("{two} {wrong}")).0, Some(2), "{wrong}");
+    }
     let (code, _, err) = run("tokens set-mode color.accent.default color-mode=dark #101010");
     assert_eq!(code, Some(2));
     assert!(err.contains("a11y-contrast"), "{err}");

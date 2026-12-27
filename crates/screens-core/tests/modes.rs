@@ -978,10 +978,12 @@ fn a_token_gets_a_value_of_its_own_in_a_mode() {
     );
     let mut p = Project::open(root).unwrap();
     let mut set = |token: &str, collection: &str, mode: &str, value: Value| {
-        edit::set_token_mode(&mut p, token, collection, mode, &value).map_err(|e| e.to_string())
+        let values = [(token.to_owned(), value)].into();
+        edit::set_token_modes(&mut p, collection, mode, &values).map_err(|e| e.to_string())
     };
-    let file = set("color.ink", "color-mode", "dark", json!("#ff0000")).unwrap();
-    assert!(file.ends_with("tokens/color-mode/dark.tokens.json"));
+    let files = set("color.ink", "color-mode", "dark", json!("#ff0000")).unwrap();
+    assert_eq!(files.len(), 1);
+    assert!(files[0].ends_with("tokens/color-mode/dark.tokens.json"));
     set("color.page", "color-mode", "dark", json!("{color.ink}")).unwrap();
     let doc = written(root);
     // It says its type, as its group doesn't, and what was there stays.
@@ -1080,6 +1082,45 @@ fn a_token_gets_a_value_of_its_own_in_a_mode() {
     );
 }
 
+/// Where each token goes is decided before any is written. Otherwise taking one
+/// away would empty its group, and the next would go to another file, which the
+/// caller was not told of and could not put back.
+#[test]
+fn tokens_set_together_go_where_each_would_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write(
+        root,
+        "screens.json",
+        json!({ "format": "screens/0", "name": "T" }),
+    );
+    write(root, "tokens/base.tokens.json", base_tokens());
+    let color =
+        |name: &str| json!({ "color": { name: { "$type": "color", "$value": "#ff0000" } } });
+    write(root, "tokens/color-mode/dark.tokens.json", color("ink"));
+    write(root, "tokens/color-mode/more.tokens.json", json!({}));
+    let mut two = resolver();
+    two["modifiers"]["color-mode"]["contexts"]["dark"] = json!([
+        { "$ref": "color-mode/dark.tokens.json" },
+        { "$ref": "color-mode/more.tokens.json" }
+    ]);
+    write(root, "tokens/t.resolver.json", two);
+    let mut p = Project::open(root).unwrap();
+    let file = edit::token_mode_file(&p, "color.page", "color-mode", "dark").unwrap();
+    assert!(file.ends_with("dark.tokens.json"));
+    let values = [
+        ("color.ink".to_owned(), Value::Null),
+        ("color.page".to_owned(), json!("#111111")),
+    ];
+    let files = edit::set_token_modes(&mut p, "color-mode", "dark", &values.into()).unwrap();
+    assert_eq!(files, [file]);
+    let doc = written(root);
+    assert_eq!(doc["color"].get("ink"), None);
+    assert_eq!(doc["color"]["page"]["$value"]["hex"], "#111111");
+    let more = std::fs::read_to_string(root.join("tokens/color-mode/more.tokens.json")).unwrap();
+    assert_eq!(more, "{}");
+}
+
 /// A file that two modes use can't change for one of them.
 #[test]
 fn a_file_that_modes_share_is_left_alone() {
@@ -1105,7 +1146,8 @@ fn a_file_that_modes_share_is_left_alone() {
         ("color.page", "used for something else"),
         ("color.ink", "no token file"),
     ] {
-        let e = edit::set_token_mode(&mut p, token, "color-mode", "dark", &json!("#fff"));
+        let values = [(token.to_owned(), json!("#fff"))].into();
+        let e = edit::set_token_modes(&mut p, "color-mode", "dark", &values);
         assert!(e.unwrap_err().to_string().contains(why));
     }
 }

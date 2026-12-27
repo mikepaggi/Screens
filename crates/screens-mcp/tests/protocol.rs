@@ -2232,7 +2232,7 @@ fn agents_can_give_a_token_a_dark_value() {
     let (_tmp, dir) = starter();
     let mut s = Server::open(&dir).unwrap();
     let mut set = |value: Json| {
-        let args = json!({ "token": "color.text.primary", "collection": "color-mode", "mode": "dark", "value": value });
+        let args = json!({ "collection": "color-mode", "mode": "dark", "values": { "color.text.primary": value } });
         call(&mut s, "screens_set_token_mode", args)
     };
     let file = dir.join("tokens/color-mode/dark.tokens.json");
@@ -2247,10 +2247,68 @@ fn agents_can_give_a_token_a_dark_value() {
     let r = set(json!("#fafafa"));
     assert_eq!(r["isError"], false, "{r}");
     let r = &r["structuredContent"];
-    assert_eq!(r["file"], "tokens/color-mode/dark.tokens.json");
+    assert_eq!(r["files"], json!(["tokens/color-mode/dark.tokens.json"]));
     let dark = json!({ "modes": { "color-mode": "dark" } });
     let r = call(&mut s, "screens_tokens", dark);
     let tokens = r["structuredContent"]["tokens"].as_array().unwrap().clone();
     let ink = tokens.iter().find(|t| t["path"] == "color.text.primary");
     assert!(ink.unwrap().to_string().contains("#fafafa"), "{ink:?}");
+}
+
+/// A background and the text on it each fail contrast when changed alone, so
+/// they are changed and checked together.
+#[test]
+fn agents_can_give_colors_used_together_dark_values() {
+    let (_tmp, dir) = starter();
+    let mut s = Server::open(&dir).unwrap();
+    let file = dir.join("tokens/color-mode/dark.tokens.json");
+    // As if neither had a dark value yet.
+    let mut doc: Json = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    let page = json!({ "$type": "color", "$value": "{color.neutral.0}" });
+    let ink = json!({ "$type": "color", "$value": "{color.neutral.900}" });
+    for name in ["default", "subtle"] {
+        doc["color"]["surface"][name] = page.clone();
+    }
+    for name in ["primary", "secondary"] {
+        doc["color"]["text"][name] = ink.clone();
+    }
+    doc["color"]["accent"]["default"] = json!({ "$type": "color", "$value": "{color.blue.700}" });
+    doc["color"]["text"]["onAccent"] = page;
+    std::fs::write(&file, doc.to_string()).unwrap();
+    let mut set = |values: Json| {
+        let args = json!({ "collection": "color-mode", "mode": "dark", "values": values });
+        call(&mut s, "screens_set_token_mode", args)
+    };
+    let before = std::fs::read(&file).unwrap();
+    let surface = json!({ "color.surface.default": "#111111", "color.surface.subtle": "#1c1c1c" });
+    let text = json!({ "color.text.primary": "#fafafa", "color.text.secondary": "#dddddd" });
+    for alone in [&surface, &text] {
+        let r = set(alone.clone());
+        assert!(
+            r["isError"] == true && r.to_string().contains("a11y-contrast"),
+            "{r}"
+        );
+        assert_eq!(std::fs::read(&file).unwrap(), before);
+    }
+    let mut both = surface.as_object().unwrap().clone();
+    both.extend(text.as_object().unwrap().clone());
+    both.insert("color.accent.default".into(), json!("#9db8ff"));
+    both.insert("color.text.onAccent".into(), json!("#111111"));
+    // One that can't be read leaves all of them as they were, and says which.
+    let mut wrong = both.clone();
+    wrong.insert("color.text.secondary".into(), json!("pale"));
+    let r = set(Json::Object(wrong));
+    assert!(
+        r["isError"] == true && r.to_string().contains("`color.text.secondary`"),
+        "{r}"
+    );
+    assert_eq!(std::fs::read(&file).unwrap(), before);
+    assert_eq!(set(json!({}))["isError"], true);
+    let r = set(Json::Object(both.clone()));
+    assert_eq!(r["isError"], false, "{r}");
+    // Some clients send JSON inside a string.
+    let r = set(json!(Json::Object(both).to_string()));
+    assert_eq!(r["isError"], false, "{r}");
+    let r = set(json!({ "color.text.secondary": "\"#cccccc\"" }));
+    assert_eq!(r["isError"], false, "{r}");
 }

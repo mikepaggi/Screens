@@ -721,6 +721,11 @@ enum TokensCommand {
         /// `{color.red.300}`, or JSON. `null` goes back to the ordinary value.
         #[arg(allow_hyphen_values = true)]
         value: String,
+        /// Another token to change in the same edit; repeat for more. Colors
+        /// used together, such as a text and what is behind it, can fail the
+        /// contrast check when changed one at a time.
+        #[arg(long, value_name = "TOKEN=VALUE")]
+        also: Vec<String>,
         /// Keep the change even if it adds errors.
         #[arg(long)]
         force: bool,
@@ -800,14 +805,16 @@ fn json_or_text(value: &str) -> serde_json::Value {
 
 /// Runs an edit that isn't of one screen through the same guarded commands as
 /// the app and MCP, and reports what the reply says is left to fix, with the
-/// `file` it changed if it says that.
+/// `file` or `files` it changed if it says that.
 fn change(cli: &Cli, request: serde_json::Value) -> Result<ExitCode> {
     let mut session = screens_ffi::Session::open(&cli.project).map_err(anyhow::Error::msg)?;
     let reply = session.handle(&request);
     if reply["ok"] != true {
         bail!("{}", reply["error"].as_str().unwrap_or("failed"));
     }
-    if let Some(file) = reply["file"].as_str().filter(|_| !cli.json) {
+    let several = reply["files"].as_array().into_iter().flatten();
+    let files = several.chain(reply.get("file")).filter_map(|f| f.as_str());
+    for file in files.filter(|_| !cli.json) {
         println!("Changed {file}.");
     }
     let diags: Vec<Diagnostic> = serde_json::from_value(reply["diagnostics"].clone())?;
@@ -2071,15 +2078,30 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                     token,
                     mode,
                     value,
+                    also,
                     force,
                 },
         } => {
             let Some((collection, name)) = mode.split_once('=') else {
                 bail!("`{mode}` should be `collection=mode`, such as `color-mode=dark`");
             };
+            let mut values = serde_json::Map::new();
+            values.insert(token.clone(), json_or_text(value));
+            for pair in also {
+                let Some((token, value)) = pair.split_once('=') else {
+                    bail!("`{pair}` should be `token=value`, such as `color.text.primary=#fafafa`");
+                };
+                let token = token.trim();
+                if values
+                    .insert(token.into(), json_or_text(value.trim()))
+                    .is_some()
+                {
+                    bail!("`{token}` is given twice");
+                }
+            }
             change(
                 cli,
-                serde_json::json!({ "cmd": "set_token_mode", "token": token, "collection": collection.trim(), "mode": name.trim(), "value": json_or_text(value), "force": force }),
+                serde_json::json!({ "cmd": "set_token_mode", "collection": collection.trim(), "mode": name.trim(), "values": values, "force": force }),
             )
         }
         Command::Tokens {
