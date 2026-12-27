@@ -144,6 +144,37 @@ if [ "${1:-}" = speech ]; then
     echo "VoiceOver will talk for a few minutes. Leave the Mac alone until it is done."
 fi
 
+# An app that hangs would say nothing until the job is out of time. Once the
+# report hasn't grown for a while, this saves what the app is doing and stops it.
+# No step takes nearly as long: a wait gives up after 20 seconds.
+watch_for_hang() {
+    still=0 size=
+    while sleep 5; do
+        now=$(wc -c <"$work/report.txt" 2>/dev/null || true)
+        if [ "$now" != "$size" ]; then size=$now still=0; continue; fi
+        still=$((still + 5))
+        [ "$still" -ge "${SCREENS_UI_TESTS_HANG:-120}" ] || continue
+        # By its name alone, as `open` has the same path among its arguments.
+        pid=$(ps -axo pid=,comm= | awk -v app="$app/Contents/MacOS/Screens" '{ id = $1; sub(/^ *[0-9]+ +/, "") } $0 == app { print id; exit }')
+        [ -n "$pid" ] || return 0
+        hang=$work/results/hang.txt
+        {
+            echo "The report hasn't grown for $still seconds. Its last line:"
+            grep . "$work/report.txt" 2>/dev/null | tail -n 1 || true
+            ps -o pid,%cpu,rss,etime,time -p "$pid" || true
+        } >"$hang"
+        # GitHub's Macs can need the second.
+        sample "$pid" 5 -mayDie -file "$work/sample.txt" >/dev/null 2>&1 ||
+            sudo -n sample "$pid" 5 -mayDie -file "$work/sample.txt" >/dev/null 2>&1 || true
+        cat "$work/sample.txt" >>"$hang" 2>/dev/null || echo "It couldn't be sampled." >>"$hang"
+        ps -o pid,%cpu,rss,etime,time -p "$pid" >>"$hang" || true
+        kill -9 "$pid" 2>/dev/null || true
+        return 0
+    done
+}
+watch_for_hang &
+watcher=$!
+
 # `open` starts it as its own app, so macOS doesn't give it permissions the
 # terminal has. Tab stops at every control, as with Keyboard Navigation on.
 open -n -W --stdout "$work/output.txt" --stderr "$work/output.txt" \
@@ -151,6 +182,7 @@ open -n -W --stdout "$work/output.txt" --stderr "$work/output.txt" \
     --env "PATH=$work/bin:/usr/bin:/bin" --env "GH_CONFIG_DIR=$work/gh-config" --env GH_TOKEN= \
     --env "GIT_CONFIG_GLOBAL=$GIT_CONFIG_GLOBAL" --env GIT_CONFIG_NOSYSTEM=1 \
     "$app" --args "$work/main/mine" -AppleKeyboardUIMode 2 -ApplePersistenceIgnoreState YES || true
+kill "$watcher" 2>/dev/null || true
 defaults delete "$id" >/dev/null 2>&1 || true
 
 # Git commands end by themselves or when the app quits. Lists and stops those
@@ -178,6 +210,11 @@ passed=$(grep -c '^pass' "$report" || true)
 failed=$(grep -c '^FAIL' "$report" || true)
 echo
 echo "$passed passed, $failed failed. Screenshots and what VoiceOver finds: $work/results"
+if [ -f "$work/results/hang.txt" ]; then
+    echo "test-ui: the app hung, and was stopped; what it was doing is in $work/results/hang.txt" >&2
+    sed -n '1,/^Total number in stack/p' "$work/results/hang.txt" | head -n 150 >&2
+    exit 1
+fi
 if ! grep -q '^done$' "$report"; then
     echo "test-ui: the app stopped before the end; see $work/output.txt" >&2
     exit 1
