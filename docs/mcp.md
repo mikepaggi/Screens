@@ -517,6 +517,36 @@ the section. When `section` is null it counts the screens in no section and the
 sections, each as one place. An exploration has no order, so only its section
 changes.
 
+## Importing an app's screens
+
+An agent can draw the screens an app has already, from its code. In the Mac app,
+File > Import Screens from App lists them and copies a request for the ones
+chosen; paste it to an agent that is connected to the project. Without the app,
+ask the agent to use `screens_app_screens` and name the screens you want.
+
+What to expect:
+
+- **The project has to be linked to the code**, by `codeRoot` in `screens.json`.
+  New Project sets it when it finds an app.
+- **It is a drawing made from reading the code.** The agent doesn't run the app,
+  so content is made up, and conditions and custom components can come out wrong.
+  In a trial, Claude Code drew a small settings sheet of Screens' own Mac app in a
+  minute. The layout, wording and reading order matched. The system's controls
+  didn't: a pop-up menu had no arrows, rows had no lines between them, and
+  buttons were too large. The request now asks for those, which hasn't been tried.
+  Larger screens and iPhone apps haven't either. Try one screen first, as each
+  uses some of the agent's plan or credits.
+- **It looks like the project's design system.** With the starter tokens and
+  components, a Mac or iPhone app gets their font, corners and buttons. The agent
+  may add a token that is missing, and lists the ones it added.
+- **Screenshots help.** Give the agent one of each screen, from the simulator or a
+  browser, to compare with.
+- **New screens go in a section named Imported**, linked to their code by
+  `code.route` and `code.source`. The request says never to replace a screen.
+- **Problems the app has are kept**, such as low contrast, and the agent is asked
+  to list them, with what it guessed and couldn't draw. Look the screens over,
+  then commit them.
+
 ## What the designer sees
 
 An edit made over MCP shows in an open Mac app window within half a second. The

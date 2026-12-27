@@ -87,6 +87,7 @@ make_slow slow
 make_app app
 make_native_app native
 make_themed_app themed
+make_import import
 make_project files
 make_project platform
 make_states states

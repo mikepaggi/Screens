@@ -359,6 +359,43 @@ mod tests {
     }
 
     #[test]
+    fn a_request_to_import_screens_is_made_and_nothing_is_written() {
+        use serde_json::json;
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("shop.screens");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::create_dir_all(dir.path().join("app/cart")).unwrap();
+        let package = r#"{ "name": "shop", "dependencies": { "next": "16" } }"#;
+        std::fs::write(dir.path().join("package.json"), package).unwrap();
+        std::fs::write(dir.path().join("app/cart/page.tsx"), "").unwrap();
+        let manifest = r#"{ "format": "screens/0", "name": "Shop", "codeRoot": ".." }"#;
+        std::fs::write(root.join("screens.json"), manifest).unwrap();
+        let call = |request| commands::remote_command(&root, &request);
+
+        let found = call(json!({ "cmd": "app_screens" }));
+        let screen = &found["apps"][0]["screens"][0];
+        assert_eq!(screen["route"], "/cart", "{found}");
+        let chosen = json!([{ "source": screen["source"], "route": screen["route"] }]);
+        let request = call(json!({ "cmd": "import_request", "screens": chosen }));
+        assert!(
+            request["text"]
+                .as_str()
+                .unwrap()
+                .contains("app/cart/page.tsx"),
+            "{request}"
+        );
+        for refused in [
+            json!([]),
+            json!([{ "source": "x", "route": "/x" }]),
+            json!(null),
+        ] {
+            let reply = call(json!({ "cmd": "import_request", "screens": refused }));
+            assert_eq!(reply["ok"], false, "{reply}");
+        }
+        assert_eq!(std::fs::read_dir(&root).unwrap().count(), 1);
+    }
+
+    #[test]
     fn a_project_is_set_up_without_a_handle() {
         use serde_json::json;
         let dir = tempfile::tempdir().unwrap();

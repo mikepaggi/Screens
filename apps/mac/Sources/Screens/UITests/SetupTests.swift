@@ -80,14 +80,19 @@ extension UITests {
         await wait("the suggestion for a Mac first") { setup.ready }
         check("the first platform sets the screen", setup.reply?.suggestion.setup.screen.width ?? 0, is: 1280)
         check("nothing is written yet", !FileManager.default.fileExists(atPath: setup.folder))
+        check("importing is offered, and off", sheet?.all.first { $0.name.hasPrefix("Then choose screens to import") }?.state, is: "0")
+        setup.importsScreens = true
 
-        await checkSaid("that the project is made", ["Creating Till", "Created Till"]) {
+        await checkSaid("that the project is made", ["Creating Till", "Created Till. No screens found"]) {
             sheet?.first("Button", "Create")?.press()
             await wait("the project") { model.core?.root.lastPathComponent == "Till.screens" }
             await wait("the sheet closing") { model.newProject == nil }
+            await wait("the app's screens to import") { model.importingScreens && sheet?.first("Button", "Copy for Agent") != nil }
         }
         check("it opens on its first screen", model.screenID ?? "", is: "home")
         check("the welcome screen is gone", !model.welcoming)
+        await press(.escape)
+        await wait("that sheet closing") { !model.importingScreens && sheet == nil }
         await checkSoon("nothing says it is still opening", !says("Opening “"))
         await checkSoon("the canvas has the keyboard", NSApp.mainWindow?.firstResponder is CanvasNSView)
         check("it links to the code", read("app/Till.screens/screens.json").contains("\"codeRoot\": \"..\""))

@@ -24,7 +24,7 @@ use screens_core::path::{BooleanOp, PathData, PathEdit, Point, Subpath};
 use screens_core::project::{DESIGN_DIRS, Loaded, Project, rel};
 use screens_core::resolve::{ResolvedNode, ResolvedScreen, View, resolve_view, text_scale};
 use screens_core::review::{Committed, Place, Review, Which};
-use screens_core::setup::{self, Choices, Platform, SetupError};
+use screens_core::setup::{self, Choices, Platform, ScreenChoice, SetupError};
 use screens_core::states::{self, DEFAULT_STATE};
 use screens_core::svg;
 use screens_core::tokens::{MOTION_KINDS, TokenSet};
@@ -201,8 +201,11 @@ pub fn remote_command(root: &Path, request: &Json) -> Json {
         Some("git_status") => status_reply(root, backups().as_deref()),
         Some("git_prepare") => prepare_reply(root),
         Some("git_branches") => branches_reply(root),
-        // Compares the project as it is on disk, in a session of its own.
-        Some("git_screens") => Session::open(root).and_then(|mut s| s.dispatch(request)),
+        // These read the project as it is on disk, in a session of its own.
+        // Looking through an app's files can take a while.
+        Some("git_screens" | "app_screens" | "import_request") => {
+            Session::open(root).and_then(|mut s| s.dispatch(request))
+        }
         Some("git_choose") => choose_reply(root, backups(), request),
         Some("git_told_synced") => told_synced_reply(root),
         Some("git_commit") => commit_reply(root, request),
@@ -3156,6 +3159,14 @@ impl Session {
             "app_screens" => {
                 let found = setup::app_screens(&self.project).map_err(|e| e.to_string())?;
                 Ok(json!(found))
+            }
+            // A request for an agent to draw some of those `screens`.
+            "import_request" => {
+                let chosen: Vec<ScreenChoice> = serde_json::from_value(req["screens"].clone())
+                    .map_err(|e| format!("screens: {e}"))?;
+                let found = setup::app_screens(&self.project).map_err(|e| e.to_string())?;
+                let text = setup::import_request(&self.project, &found, &chosen);
+                Ok(json!({ "text": text.map_err(|e| e.to_string())? }))
             }
             "component_usages" => {
                 let uses = component_usages(&self.project, s("component")?);

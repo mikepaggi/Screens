@@ -1,6 +1,6 @@
 //! `screens app-screens` as text.
 
-use screens_core::setup::{AppScreens, OpensAs};
+use screens_core::setup::AppScreens;
 
 pub fn print(found: &AppScreens) {
     if found.apps.is_empty() {
@@ -28,14 +28,7 @@ pub fn print(found: &AppScreens) {
         for screen in &app.screens {
             let mut line = format!("  {}  {}  {}", screen.route, screen.name, screen.source);
             if let Some(opens_as) = screen.opens_as {
-                line += match opens_as {
-                    OpensAs::Window => ", opens in a window",
-                    OpensAs::Settings => ", opens as the settings",
-                    OpensAs::Tab => ", opens as a tab",
-                    OpensAs::Push => ", opens by navigation",
-                    OpensAs::Sheet => ", opens in a sheet",
-                    OpensAs::Cover => ", opens in a full screen cover",
-                };
+                line += &format!(", {}", opens_as.words());
             }
             if !screen.needs.is_empty() {
                 line += &format!(", needs a value for {}", screen.needs.join(", "));

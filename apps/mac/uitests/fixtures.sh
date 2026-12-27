@@ -43,6 +43,24 @@ make_app() {
     commit "$work/$1" "Start"
 }
 
+# A web app of three pages, and a project beside it that has the first.
+make_import() {
+    mkdir -p "$work/$1/app/cart" "$work/$1/app/orders/[id]"
+    git init --quiet --initial-branch=main "$work/$1"
+    echo '{ "name": "shop", "dependencies": { "next": "16" } }' >"$work/$1/package.json"
+    for page in . cart "orders/[id]"; do echo 'export default () => null' >"$work/$1/app/$page/page.tsx"; done
+    cp -R "$starter" "$work/$1/shop.screens"
+    edit "$work/$1/shop.screens/screens.json" '"name": "Starter",' '"name": "Shop", "codeRoot": "..",'
+    python3 - "$work/$1/shop.screens/screens/home.json" <<'PY'
+import json, sys
+path = sys.argv[1]
+screen = json.load(open(path))
+screen["code"] = {"route": "/", "source": "app/page.tsx"}
+json.dump(screen, open(path, "w"))
+PY
+    commit "$work/$1" "Start"
+}
+
 # An app with a token file for each theme, for New Project.
 make_themed_app() {
     mkdir -p "$work/$1/tokens"

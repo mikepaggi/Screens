@@ -232,6 +232,7 @@ Rust library as a static library through a system-library target
 | `AddPlatform.swift` | The Add Platform sheet: what another platform would change in the project, and which of it to leave out |
 | `AttachLibrary.swift` | Attaching, replacing or detaching the design system in another folder: the sheet with what would change, and its part of the design system's page |
 | `ConnectAgent.swift` | The Connect an Agent sheet: how to connect an agent to the open project, from the core's `agents`, with Copy buttons |
+| `ImportScreens.swift` | The Import Screens from App sheet: the app's screens from the core's `app_screens`, and Copy for Agent with its `import_request` |
 | `CanvasView.swift` | The canvas: a `CAMetalLayer` drawn by `screens_render_metal`, plus pointer, keyboard and VoiceOver handling |
 | `SpacingHandles.swift` | Changing the selected auto layout frame's gap and padding on the canvas: handles that snap to tokens (and rest between them when raw values are allowed), the Layer menu's Spacing items, and sliders for VoiceOver |
 | `PathEditing.swift` | Vector paths in the app: which path and points are being edited, the pen's draft, combining shapes, SVG files, and the Layer menu's Points items |

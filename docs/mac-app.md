@@ -284,6 +284,13 @@ follows Reduce Transparency, Increase Contrast and Reduce Motion.
   expect. Copy Command or Copy JSON puts it on the clipboard. Where an agent has
   one, Setup for a team to commit shows that instead. It changes nothing itself.
   It is the same text as [`screens mcp setup`](cli.md#mcp).
+- Importing an app's screens: File > Import Screens from App lists the screens
+  found in the code the project is linked to, and which the project has already.
+  Choose some, and Copy for Agent copies a request to paste to an agent that is
+  connected to the project. The agent reads the code and draws them in a section
+  named Imported. Each screen uses some of the agent's plan or credits. The sheet
+  itself changes nothing. New Project can open it once the project is made. See
+  [what to expect](mcp.md#importing-an-apps-screens).
 - Edits from agents, the CLI or git show up within half a second. The layers
   they changed, added or removed are outlined for a few seconds, and a note
   lists the screens that changed, with Undo for all of it. Ignore or dismiss
