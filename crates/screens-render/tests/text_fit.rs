@@ -638,8 +638,9 @@ fn row(id: &str, height: Value, content: &str) -> Value {
 #[test]
 fn text_cut_off_at_200_percent_is_reported() {
     let children = json!([
-        // 10 points of text fit in 20, and 20 do not fit below the padding.
-        row("fixed", json!(20), "abcd"),
+        // The line fills what is below the padding. At 200% it needs 25, and its
+        // letters, 14 tall, are cut off wherever they are in it.
+        row("fixed", json!(15), "abcd"),
         // Two lines at 200%, which the frame grows for.
         row("grows", json!("hug"), "abcdef"),
     ]);
@@ -666,7 +667,7 @@ fn text_cut_off_as_designed_is_not_reported_again_at_200_percent() {
 
 #[test]
 fn text_at_200_percent_is_checked_at_breakpoints_and_in_states() {
-    let shorter = json!({ "row": { "height": 20 } });
+    let shorter = json!({ "row": { "height": 15 } });
     let extra = json!({
         "breakpoints": { "md": { "overrides": shorter } },
         "states": { "error": { "announce": "Failed", "overrides": shorter } }
