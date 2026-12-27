@@ -133,6 +133,10 @@ Motion and Differentiate Without Color are set and checked to reach the app,
 but have no screenshots: the first can't be seen in a still picture, and
 nothing draws anything differently for the second.
 
+If the app hangs, so its report doesn't grow for two minutes, the script saves
+what it was doing in `results/hang.txt`, stops it and fails.
+`SCREENS_UI_TESTS_HANG` sets another number of seconds.
+
 To add a sheet, write an extension of `UITests` like `ConflictTests.swift`,
 call it from `runAll` in `Driver.swift`, and make its project in
 `fixtures.sh`. To try a project by hand, `apps/mac/test-ui.sh listen sections`
