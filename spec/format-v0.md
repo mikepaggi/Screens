@@ -1363,7 +1363,7 @@ the same checks as any other layer.
 
 | Code | Check | Standard |
 | --- | --- | --- |
-| `a11y-contrast` | Text contrast against everything painted behind it, for each look a text has | WCAG 1.4.3 (AA 4.5:1, large 3:1) / 1.4.6 (AAA 7:1, 4.5:1) |
+| `a11y-contrast` | Text contrast against everything painted behind it, for each look a text has. What a frame [crops](#nodes) doesn't count | WCAG 1.4.3 (AA 4.5:1, large 3:1) / 1.4.6 (AAA 7:1, 4.5:1) |
 | `a11y-contrast-unknown` | Text over an image, which needs a manual check | WCAG 1.4.3 |
 | `a11y-focus-visible` | Warning: a component with an interactive role looks the same with `focus` as without | WCAG 2.4.7 |
 | `a11y-focus-contrast` | Warning: an `outline` shown for `focus` has less than 3:1 contrast with what is around it | WCAG 1.4.11 |
