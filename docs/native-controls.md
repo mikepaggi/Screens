@@ -55,8 +55,9 @@ Read it before you publish a project that has them.
 
 ## 4. Draw it
 
-- **Font:** use the family `system-ui`. On a Mac it is San Francisco, with nothing to install. On
-  other systems it is another font, with no warning, so export pictures on a Mac.
+- **Font:** use the family `system-ui`. On a Mac it is San Francisco, on Windows Segoe UI Variable,
+  and neither needs installing. On other systems it is another font, with no warning, so export
+  pictures on the platform whose app you are drawing.
 - **Colors:** make each one a token with a value for light and one for dark, as
   [modes](../spec/format-v0.md#collections-and-modes).
 - **Controls:** make each one a component, with a `selected` state for one that can be on.

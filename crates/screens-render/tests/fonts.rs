@@ -114,6 +114,23 @@ fn system_ui_is_the_macs_own_font() {
     assert!(styles.weights.contains(&400) && styles.weights.contains(&700));
 }
 
+/// The same for Windows: Segoe UI Variable Text is the system's own font there.
+/// On Windows 10 and earlier it is not installed, and then both widths come from
+/// whatever Skia falls back to, which the first two asserts still hold for.
+#[cfg(target_os = "windows")]
+#[test]
+fn system_ui_is_the_windows_own_font() {
+    let r = SkiaRasterRenderer::new();
+    for weight in [400.0, 700.0] {
+        let system = width(&r, "system-ui", weight);
+        assert_eq!(system, width(&r, "Segoe UI Variable Text", weight));
+        assert_eq!(system, width(&r, "System-UI", weight));
+    }
+    assert!(r.has_font("system-ui"));
+    let styles = r.font_styles("system-ui").unwrap();
+    assert!(styles.weights.contains(&400) && styles.weights.contains(&700));
+}
+
 #[test]
 fn text_uses_the_librarys_fonts() {
     let dir = tempfile::tempdir().unwrap();
