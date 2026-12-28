@@ -18,6 +18,8 @@
   what brands can't change yet.
 - [Bringing in a design system's tokens](importing-tokens.md): what to do when it
   has no token JSON.
+- [Drawing native controls](native-controls.md): how to measure a Mac app and draw
+  its controls as the system does.
 - [CLI reference](cli.md): every `screens` command.
 - [MCP reference](mcp.md): connecting agents and each tool.
 - [Decision: canvas areas](decisions/canvas-areas.md): how sections and exploration

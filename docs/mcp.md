@@ -544,7 +544,9 @@ What to expect:
   components, a Mac or iPhone app gets their font, corners and buttons. The agent
   may add a token that is missing, and lists the ones it added.
 - **Screenshots help.** Give the agent one of each screen, from the simulator or a
-  browser, to compare with.
+  browser, to compare with. For a Mac app, [Drawing native
+  controls](native-controls.md) has more: how to measure its controls, so that they
+  look like the system's.
 - **New screens go in a section named Imported**, linked to their code by
   `code.route` and `code.source`. The request says never to replace a screen.
 - **Problems the app has are kept**, such as low contrast, and the agent is asked

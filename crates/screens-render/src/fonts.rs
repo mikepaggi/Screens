@@ -57,6 +57,16 @@ impl FontStyles {
     }
 }
 
+/// The name to look for an installed font by. On a Mac `system-ui`, the CSS name
+/// for the system's own font, is San Francisco, which goes by a hidden name.
+pub(crate) fn installed_name(family: &str) -> &str {
+    if cfg!(target_os = "macos") && family.eq_ignore_ascii_case("system-ui") {
+        ".AppleSystemUIFont"
+    } else {
+        family
+    }
+}
+
 /// A font file and what tells one version of it from another.
 pub(crate) type FontFile = (PathBuf, Option<SystemTime>, u64);
 

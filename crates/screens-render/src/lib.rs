@@ -157,7 +157,7 @@ impl SkiaRasterRenderer {
         if let Some(own) = self.project.get(family) {
             return Some(own.styles.clone());
         }
-        let mut set = FontMgr::new().match_family(family);
+        let mut set = FontMgr::new().match_family(fonts::installed_name(family));
         let mut styles = FontStyles::default();
         for i in 0..set.count() {
             styles.add(set.style(i).0);
@@ -205,7 +205,8 @@ impl SkiaRasterRenderer {
         }
         style.set_font_size(text.font_size as f32);
         let own = self.project.get(text.font_family);
-        style.set_font_families(&[own.map_or(text.font_family, |f| &f.family)]);
+        let installed = fonts::installed_name(text.font_family);
+        style.set_font_families(&[own.map_or(installed, |f| &f.family)]);
         let slant = match text.font_style {
             screens_core::model::FontStyle::Normal => Slant::Upright,
             screens_core::model::FontStyle::Italic => Slant::Italic,
@@ -647,9 +648,12 @@ impl TextMeasurer for SkiaRasterRenderer {
             return true;
         }
         let mut installed = self.installed.borrow_mut();
-        *installed
-            .entry(family.to_owned())
-            .or_insert_with(|| FontMgr::new().match_family(family).count() > 0)
+        *installed.entry(family.to_owned()).or_insert_with(|| {
+            FontMgr::new()
+                .match_family(fonts::installed_name(family))
+                .count()
+                > 0
+        })
     }
 
     fn fit(&self, text: &ResolvedText, width: f64, ink: bool) -> Option<TextFit> {
