@@ -97,6 +97,23 @@ fn a_familys_weights_are_listed() {
     assert!(!installed.iter().any(|f| f.starts_with('.')));
 }
 
+/// `system-ui` is no family of its own, so Skia would draw it as it does a font
+/// that is not there.
+#[cfg(target_os = "macos")]
+#[test]
+fn system_ui_is_the_macs_own_font() {
+    let r = SkiaRasterRenderer::new();
+    for weight in [400.0, 700.0] {
+        let system = width(&r, "system-ui", weight);
+        assert_eq!(system, width(&r, ".AppleSystemUIFont", weight));
+        assert_eq!(system, width(&r, "System-UI", weight));
+        assert_ne!(system, width(&r, "Screens Test", weight));
+    }
+    assert!(r.has_font("system-ui"));
+    let styles = r.font_styles("system-ui").unwrap();
+    assert!(styles.weights.contains(&400) && styles.weights.contains(&700));
+}
+
 #[test]
 fn text_uses_the_librarys_fonts() {
     let dir = tempfile::tempdir().unwrap();

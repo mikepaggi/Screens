@@ -51,8 +51,9 @@ weight axis. Only add fonts whose license lets you share them.
 
 Text in a family that is neither in `assets/` nor installed is shown in another
 font, and `font-missing` warns about it. Generic names such as `sans-serif` and
-`system-ui` ask for whatever the computer has, so they get no warning. SVG
-export names the family and does not embed the font.
+`system-ui` ask for whatever the computer has, so they get no warning. On a Mac
+`system-ui` is San Francisco. SVG export names the family and does not embed the
+font.
 
 ## Manifest: `screens.json`
 
