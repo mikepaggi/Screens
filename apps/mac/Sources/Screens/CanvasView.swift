@@ -101,7 +101,7 @@ final class CanvasNSView: NSView {
     private var spacePanned = false
     /// Where the pointer last was in a pan, in view points.
     private var panPoint: CGPoint?
-    private var a11yElements: [NSAccessibilityElement] = []
+    private var a11yElements: [CanvasElement] = []
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -1272,7 +1272,7 @@ final class CanvasNSView: NSView {
             ? "Canvas, \(name), all breakpoints, editing \(model.breakpointTitle)"
             : "Canvas, \(name)")
         // With every breakpoint shown, each frame is an element that picks it for editing.
-        let frames: [NSAccessibilityElement] = (model.showAll ? model.board : []).map { f in
+        let frames: [CanvasElement] = (model.showAll ? model.board : []).map { f in
             let el = LayerElement()
             el.press = { [weak model] in model?.breakpoint = f.breakpoint }
             el.setAccessibilityParent(self)
@@ -1284,7 +1284,7 @@ final class CanvasNSView: NSView {
             return el
         }
         let unfit = model.textProblems(among: reply.readingOrder.map(\.node))
-        a11yElements = frames + reply.readingOrder.compactMap { entry -> NSAccessibilityElement? in
+        a11yElements = frames + reply.readingOrder.compactMap { entry -> CanvasElement? in
             // A link in a text is no layer; its text is.
             let places = entry.rects ?? []
             let layer = places.isEmpty ? entry.node : entry.node.components(separatedBy: "/").dropLast().joined(separator: "/")
@@ -1317,7 +1317,7 @@ final class CanvasNSView: NSView {
 
     /// The empty slots that are outlined. They aren't part of the design, so
     /// they come after it, and only while their instance is selected.
-    private func slotsAccessibility(in window: NSWindow) -> [NSAccessibilityElement] {
+    private func slotsAccessibility(in window: NSWindow) -> [CanvasElement] {
         (model?.slotMarks() ?? []).filter(\.isEmpty).map { mark in
             let el = LayerElement()
             el.press = { [weak model] in model?.selection = mark.id }
@@ -1334,7 +1334,7 @@ final class CanvasNSView: NSView {
     }
 
     /// The selected frame's gap and padding as sliders, after its layers.
-    private func spacingAccessibility(in window: NSWindow) -> [NSAccessibilityElement] {
+    private func spacingAccessibility(in window: NSWindow) -> [CanvasElement] {
         guard let model, let id = model.selection, let node = model.selectedNode,
               let spacing = model.selectedSpacing(), !spacingHandles.isEmpty else {
             spacingElements = [:]
@@ -1357,6 +1357,9 @@ final class CanvasNSView: NSView {
     }
 
     override func accessibilityChildren() -> [Any]? { a11yElements }
+    /// Without this VoiceOver goes by where things are, which puts a link before
+    /// the text it is in and passes over the design's own reading order.
+    override func accessibilityChildrenInNavigationOrder() -> [any NSAccessibilityElementProtocol]? { a11yElements }
 
     static func accessibilityRole(_ role: String) -> (NSAccessibility.Role, NSAccessibility.Subrole?) {
         switch role {
@@ -1378,9 +1381,16 @@ final class CanvasNSView: NSView {
     }
 }
 
+/// Anything on the canvas that VoiceOver can go to. AppKit's class has all that
+/// the protocol asks for but doesn't say so, and the canvas can only give a
+/// reading order of elements that do.
+class CanvasElement: NSAccessibilityElement, NSAccessibilityElementProtocol {
+    override func accessibilityIdentifier() -> String { super.accessibilityIdentifier() ?? "" }
+}
+
 /// A layer as assistive technology sees it. Pressing it selects the layer;
 /// VO-Shift-M opens its context menu.
-final class LayerElement: NSAccessibilityElement {
+final class LayerElement: CanvasElement {
     var press: (() -> Void)?
     var showMenu: (() -> Void)?
     /// What language its label is in, when the canvas shows a chosen one.

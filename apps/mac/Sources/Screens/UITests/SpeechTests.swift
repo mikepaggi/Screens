@@ -238,7 +238,7 @@ extension UITests {
         model.selection = nil
         if let canvas { mainWindow?.makeFirstResponder(canvas) }
         await letHintPass()
-        await checkWalk("a text, then the link in it", ["Sign in to pick up where you left off.", "Sign in, link"], first: "into item", moves: 10)
+        await checkWalk("a text, then the link in it", ["Sign in to pick up where you left off.", "link Sign in"], first: "into item", moves: 10)
         model.selection = "subtitle"
         await wait("the link's row") { window?.first("Button", "Sign in, Link") != nil }
         await scroll(to: window?.first("Button", "Sign in, Link"))

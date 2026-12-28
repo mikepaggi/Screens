@@ -398,7 +398,7 @@ final class SpacingOverlay: CALayer {
 /// A padding side or the gap as a slider for assistive technology, stepping
 /// through the tokens. Kept while its frame is selected, so VoiceOver stays on
 /// it as the value changes.
-final class SpacingElement: NSAccessibilityElement {
+final class SpacingElement: CanvasElement {
     var step: ((_ up: Bool) -> Void)?
 
     override func accessibilityPerformIncrement() -> Bool {

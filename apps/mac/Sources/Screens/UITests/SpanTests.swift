@@ -43,6 +43,8 @@ extension UITests {
         check("the link goes by its words", links.first?.name ?? "", is: "Sign in")
         let whole = window?.all.first { $0.role == "LayoutArea" }?.all.first { $0.name == text }
         check("the text is read without marks", whole != nil)
+        let order = (canvas?.accessibilityChildrenInNavigationOrder() ?? []).compactMap { ($0 as? NSAccessibilityElement)?.accessibilityLabel() }
+        check("VoiceOver goes from the text to its link", order.firstIndex(of: text).map { order.dropFirst($0 + 1).first == "Sign in" } ?? false, order.joined(separator: ", "))
         if let link = links.first, let whole {
             check("the link's frame is its words", link.frame.width > 0 && link.frame.width < whole.frame.width && whole.frame.insetBy(dx: -2, dy: -2).contains(link.frame), "\(link.frame) in \(whole.frame)")
         }
