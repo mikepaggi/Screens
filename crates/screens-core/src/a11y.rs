@@ -365,7 +365,7 @@ pub fn check_screen(screen: &ResolvedScreen, rules: &Rules) -> Vec<Diagnostic> {
     let mut push = |d: Diagnostic, node: &str| diags.push(d.in_file(&screen.file).at_node(node));
 
     // Shapes painted so far, for working out what is behind each text node.
-    let mut painted: Vec<&ResolvedNode> = Vec::new();
+    let mut painted = Painted::default();
     let mut hidden_depth: Option<usize> = None;
     // How deep the instance is that is disabled, or shows its focus.
     let mut disabled: Option<usize> = None;
@@ -383,9 +383,7 @@ pub fn check_screen(screen: &ResolvedScreen, rules: &Rules) -> Vec<Diagnostic> {
         }
         if is_hidden(n) {
             hidden_depth = Some(depth);
-            if n.kind != NodeType::Text {
-                painted.push(n);
-            }
+            painted.add(n, depth);
             continue;
         }
 
@@ -549,9 +547,7 @@ pub fn check_screen(screen: &ResolvedScreen, rules: &Rules) -> Vec<Diagnostic> {
             }
         }
 
-        if n.kind != NodeType::Text {
-            painted.push(n);
-        }
+        painted.add(n, depth);
     }
 
     // Heading structure, in reading order.
@@ -589,6 +585,40 @@ pub fn check_screen(screen: &ResolvedScreen, rules: &Rules) -> Vec<Diagnostic> {
     diags
 }
 
+/// The shapes painted so far, in order, each with the frames that crop it.
+#[derive(Default)]
+struct Painted<'a> {
+    shapes: Vec<(&'a ResolvedNode, Vec<Rect>)>,
+    /// The frames around the last shape that crop, and how deep each one is.
+    clips: Vec<(usize, Rect)>,
+}
+
+impl<'a> Painted<'a> {
+    /// Adds the next layer of [`ResolvedScreen::walk`]. Text is left out, as
+    /// it isn't what other text sits on.
+    fn add(&mut self, n: &'a ResolvedNode, depth: usize) {
+        if n.kind == NodeType::Text {
+            return;
+        }
+        self.clips.retain(|(d, _)| *d < depth);
+        let around = self.clips.iter().map(|(_, r)| *r).collect();
+        self.shapes.push((n, around));
+        if n.clip {
+            self.clips.push((depth, n.rect));
+        }
+    }
+
+    /// The shapes that show at a point, bottom to top.
+    fn at(&self, x: f64, y: f64) -> impl Iterator<Item = &'a ResolvedNode> {
+        self.shapes
+            .iter()
+            .filter(move |(n, clips)| {
+                n.paints_at(x, y) && clips.iter().all(|c| c.contains_point(x, y))
+            })
+            .map(|(n, _)| *n)
+    }
+}
+
 enum Background {
     Solid(Color),
     Image(String),
@@ -599,7 +629,7 @@ enum Background {
 /// be told, such as over an image.
 fn outline_contrast(
     screen: &ResolvedScreen,
-    painted: &[&ResolvedNode],
+    painted: &Painted,
     n: &ResolvedNode,
     outline: &ResolvedOutline,
 ) -> Option<(f64, Color)> {
@@ -625,9 +655,9 @@ fn outline_contrast(
 /// inside it, whichever is better, and that color, by layer id. A color that
 /// can't be told, such as an image's, leaves the layer out.
 pub(crate) fn border_contrasts(screen: &ResolvedScreen) -> BTreeMap<String, (f64, Color, Color)> {
-    let mut painted: Vec<&ResolvedNode> = Vec::new();
+    let mut painted = Painted::default();
     let mut out = BTreeMap::new();
-    for (n, _) in screen.walk() {
+    for (n, depth) in screen.walk() {
         if let Some((color, width)) = n.stroke
             && width > 0.0
             && n.path.is_none()
@@ -652,24 +682,15 @@ pub(crate) fn border_contrasts(screen: &ResolvedScreen) -> BTreeMap<String, (f64
                 out.insert(n.id.clone(), (ratio, color, bg));
             }
         }
-        if n.kind != NodeType::Text {
-            painted.push(n);
-        }
+        painted.add(n, depth);
     }
     out
 }
 
 /// Composites every shape painted under a point, bottom to top.
-fn background_at(
-    screen: &ResolvedScreen,
-    painted: &[&ResolvedNode],
-    (cx, cy): (f64, f64),
-) -> Background {
+fn background_at(screen: &ResolvedScreen, painted: &Painted, (cx, cy): (f64, f64)) -> Background {
     let mut bg = screen.background.over(Color::WHITE);
-    for shape in painted {
-        if !shape.paints_at(cx, cy) {
-            continue;
-        }
+    for shape in painted.at(cx, cy) {
         if shape.kind == NodeType::Image {
             if is_hidden(shape) || shape.a11y.label.is_some() || shape.src.is_some() {
                 return Background::Image(shape.id.clone());

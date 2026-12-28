@@ -239,6 +239,54 @@ fn contrast_accounts_for_the_shape_behind_text() {
     assert_eq!(contrast[0].node.as_deref(), Some("title"));
 }
 
+/// What the contrast checks say about pale gray text just under a banner whose
+/// contents, `inside`, reach down behind it. The banner is 100 high.
+fn contrast_under_a_banner(clip: bool, inside: Value) -> Vec<String> {
+    let (_d, root) = starter_with(|doc| {
+        light_only(doc);
+        doc["children"] = json!([
+            { "id": "banner", "type": "frame", "width": 390, "height": 100, "clip": clip,
+              "children": [inside] },
+            { "id": "below", "type": "text", "x": 16, "y": 120, "text": "Below",
+              "style": { "color": "#aaaaaa" } }
+        ]);
+    });
+    validate_screen(&Project::open(&root).unwrap(), "home")
+        .into_iter()
+        .filter(|d| d.code.starts_with("a11y-contrast") && d.node.as_deref() == Some("below"))
+        .map(|d| d.code.to_string())
+        .collect()
+}
+
+#[test]
+fn contrast_leaves_out_what_a_frame_crops() {
+    let photo = json!({ "id": "photo", "type": "image", "src": "assets/logo.png",
+        "width": 390, "height": 300, "a11y": { "hidden": true } });
+    let dark = json!({ "id": "dark", "type": "rect", "width": 390, "height": 300,
+        "fill": "#000000" });
+    // The outer frame is what crops here, not the one the image is in.
+    let nested = json!({ "id": "inner", "type": "frame", "width": 390, "height": 300,
+        "children": [photo.clone()] });
+
+    // Only the white page is behind the text, so its low contrast is an error.
+    for inside in [&photo, &dark, &nested] {
+        assert_eq!(
+            contrast_under_a_banner(true, inside.clone()),
+            ["a11y-contrast"],
+            "{inside}"
+        );
+    }
+    // Without cropping, they really are behind it.
+    for inside in [&photo, &nested] {
+        assert_eq!(
+            contrast_under_a_banner(false, inside.clone()),
+            ["a11y-contrast-unknown"],
+            "{inside}"
+        );
+    }
+    assert!(contrast_under_a_banner(false, dark).is_empty());
+}
+
 #[test]
 fn contrast_checks_raw_colors_in_modern_formats() {
     // Near-white OKLCH text fails on the white page; near-black P3 text passes.
