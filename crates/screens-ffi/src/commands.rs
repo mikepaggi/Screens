@@ -7,6 +7,7 @@ use screens_core::Diagnostic;
 use screens_core::a11y::{accessibility_tree, check_screen_in};
 use screens_core::agents::{Harness, agent_setup};
 use screens_core::breakpoints::{BreakpointError, screen_at, screen_in_state, system_breakpoints};
+use screens_core::capture::{self, Capture};
 use screens_core::component_states;
 use screens_core::design_system;
 use screens_core::diff::LayerState;
@@ -24,7 +25,9 @@ use screens_core::path::{BooleanOp, PathData, PathEdit, Point, Subpath};
 use screens_core::project::{DESIGN_DIRS, Loaded, Project, rel};
 use screens_core::resolve::{ResolvedNode, ResolvedScreen, View, resolve_view, text_scale};
 use screens_core::review::{Committed, Place, Review, Which};
-use screens_core::setup::{self, Choices, Platform, ScreenChoice, SetupError};
+use screens_core::setup::{
+    self, AppScreen, AppScreensError, Choices, Platform, ScreenChoice, SetupError,
+};
 use screens_core::states::{self, DEFAULT_STATE};
 use screens_core::svg;
 use screens_core::tokens::{MOTION_KINDS, TokenSet};
@@ -204,7 +207,7 @@ pub fn remote_command(root: &Path, request: &Json) -> Json {
         Some("git_branches") => branches_reply(root),
         // These read the project as it is on disk, in a session of its own.
         // Looking through an app's files can take a while.
-        Some("git_screens" | "app_screens" | "import_request") => {
+        Some("git_screens" | "app_screens" | "import_request" | "captured_page") => {
             Session::open(root).and_then(|mut s| s.dispatch(request))
         }
         Some("git_choose") => choose_reply(root, backups(), request),
@@ -1174,6 +1177,46 @@ impl Session {
         self.record(files, false);
         self.synced(&paths);
         Ok(added)
+    }
+
+    /// Problems that the app has itself don't stop it, as they are what the
+    /// page looks like: they are in the reply as `problems`. Any other error does.
+    /// Those in a mode the page wasn't captured in say little about the app, as
+    /// its colors that are no tokens stay the same there: `inOtherModes` counts them.
+    fn import_capture(&mut self, read: Json, page: Option<&AppScreen>) -> Result<Json, String> {
+        let read = Capture::read(read).map_err(|e| e.to_string())?;
+        let drawn =
+            capture::draw(&self.project, &read, page, &self.fonts).map_err(|e| e.to_string())?;
+        let id = drawn.screen.id.clone();
+        let mut trial = self.project.detached();
+        let files = capture::add(&mut trial, &drawn).map_err(|e| e.to_string())?;
+        let mut wrong = errors_in(&trial, &id, &self.fonts);
+        wrong.retain(|d| !capture::is_the_apps(d));
+        if let Some(first) = wrong.first() {
+            return Err(format!("the page can't be drawn as a screen: {first}"));
+        }
+        let mut problems = self.guarded_paths(Reach::Screen(&id), files, true, |p| {
+            capture::add(p, &drawn).map(drop).map_err(|e| e.to_string())
+        })?;
+        problems.retain(|d| d.code != "raw-value");
+        let all = problems.len();
+        let modes = &self.project.modes.collections;
+        problems.retain(|d| {
+            let other = |(c, m): (&String, &String)| {
+                let collection = modes.iter().find(|x| x.name == *c);
+                collection.is_some_and(|x| x.default != *m)
+            };
+            !d.modes.iter().any(other)
+        });
+        let mut reply = json!({
+            "screen": id,
+            "name": drawn.screen.name,
+            "report": drawn.report,
+            "problems": problems,
+            "inOtherModes": all - problems.len(),
+        });
+        self.add_area(&id, &mut reply);
+        Ok(reply)
     }
 
     /// Says in a reply about a screen whether it is the version to use, or
@@ -3205,6 +3248,28 @@ impl Session {
                 let found = setup::app_screens(&self.project).map_err(|e| e.to_string())?;
                 let text = setup::import_request(&self.project, &found, &chosen);
                 Ok(json!({ "text": text.map_err(|e| e.to_string())? }))
+            }
+            // The script that reads a page in a browser, and how large to show
+            // the page.
+            "capture_script" => Ok(json!({
+                "script": capture::SCRIPT,
+                "size": capture::page_size(&self.project),
+            })),
+            // The app's page that a `capture` or an address (`url`) shows, or null.
+            "captured_page" => {
+                let path = capture::path_of(s("url")?);
+                match setup::app_screens(&self.project) {
+                    Ok(found) => Ok(json!({ "page": capture::page_at(&found, path) })),
+                    Err(AppScreensError::NotLinked) => Ok(json!({ "page": null })),
+                    Err(e) => Err(e.to_string()),
+                }
+            }
+            // Adds what the script read as a new screen in the section
+            // "Imported". `page` is what `captured_page` found.
+            "import_capture" => {
+                let page: Option<AppScreen> = serde_json::from_value(req["page"].clone())
+                    .map_err(|e| format!("page: {e}"))?;
+                self.import_capture(req["capture"].clone(), page.as_ref())
             }
             "component_usages" => {
                 let uses = component_usages(&self.project, s("component")?);

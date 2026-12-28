@@ -28,6 +28,7 @@ use std::process::ExitCode;
 
 mod app_screens;
 mod bench;
+mod capture;
 mod init;
 mod look;
 mod mcp_setup;
@@ -282,6 +283,12 @@ enum Command {
         /// Look in this folder instead, with no project
         #[arg(long, value_name = "FOLDER")]
         from: Option<PathBuf>,
+    },
+    /// Add pages of a running web app as screens, from what a browser says about
+    /// them.
+    Capture {
+        #[command(subcommand)]
+        command: capture::CaptureCommand,
     },
     /// List every place that uses a component: screens, other components and
     /// templates, with the layers that place it.
@@ -2076,6 +2083,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             }
             Ok(ExitCode::SUCCESS)
         }
+        Command::Capture { command } => capture::run(cli, command),
         Command::Usages { component } => {
             let uses = component_usages(&open(cli)?, component)?;
             if cli.json {

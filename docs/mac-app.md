@@ -295,11 +295,23 @@ follows Reduce Transparency, Increase Contrast and Reduce Motion.
   It is the same text as [`screens mcp setup`](cli.md#mcp).
 - Importing an app's screens: File > Import Screens from App lists the screens
   found in the code the project is linked to, and which the project has already.
-  Choose some, and Copy for Agent copies a request to paste to an agent that is
-  connected to the project. The agent reads the code and draws them in a section
-  named Imported. Each screen uses some of the agent's plan or credits. The sheet
-  itself changes nothing. New Project can open it once the project is made. See
-  [what to expect](mcp.md#importing-an-apps-screens).
+  Choose some, then capture them from the running app, if it is a web app, or have
+  an agent draw them. Either way they go in a section named Imported. New Project
+  can open this once the project is made.
+  - **From the running app.** Start the app yourself and give its address. It opens
+    in the sheet, as wide as the project's screens, where you can sign in; Screens
+    forgets the sign-in when the sheet closes. Capture This Page adds the page that
+    is open, and Capture Chosen opens and adds each one that was chosen. A page such
+    as `/orders/[id]` has to be opened by hand. Beside the page is a list of what was
+    left out of each screen, values that fit several tokens, and accessibility
+    problems the app has. Each screen is one undo step, and none is ever replaced.
+    What a page shows goes in the project's files, with any real names and numbers,
+    so use made-up data where you can. In the page, Option-Tab also stops at links,
+    as in Safari. See [what comes across](cli.md#capture-script).
+  - **With an agent.** Copy for Agent copies a request to paste to an agent that is
+    connected to the project. The agent reads the code and draws them. Each screen
+    uses some of its plan or credits. See
+    [what to expect](mcp.md#importing-an-apps-screens).
 - Edits from agents, the CLI or git show up within half a second. The layers
   they changed, added or removed are outlined for a few seconds, and a note
   lists the screens that changed, with Undo for all of it. Ignore or dismiss

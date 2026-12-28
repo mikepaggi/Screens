@@ -460,6 +460,48 @@ mod tests {
     }
 
     #[test]
+    fn a_captured_page_is_one_undo_step_and_its_problems_are_kept() {
+        use serde_json::json;
+        let dir = starter_copy();
+        let root = dir.path();
+        let mut session = Session::open(root).unwrap();
+        let mut call = |request| session.handle(&request);
+        let script = call(json!({ "cmd": "capture_script" }));
+        assert_eq!(script["size"]["width"], 390.0, "{script}");
+        assert!(script["script"].as_str().unwrap().contains("return"));
+
+        // Pale words, which any other edit would be refused for.
+        let read = json!({
+            "version": 1, "url": "http://localhost:3000/cart", "width": 390, "height": 844,
+            "viewHeight": 844, "fill": "rgb(255, 255, 255)",
+            "layers": [{
+                "kind": "text", "parent": -1, "at": [16, 16, 100, 20], "ink": 100, "lines": 1,
+                "lineHeight": 20, "align": "start",
+                "runs": [{ "text": "Your cart", "color": "rgb(210, 210, 210)", "family": "system-ui",
+                    "size": 16, "weight": 400 }],
+            }],
+        });
+        let import = json!({ "cmd": "import_capture", "capture": read, "page": null });
+        let reply = call(import.clone());
+        assert_eq!(reply["ok"], true, "{reply}");
+        assert_eq!(reply["screen"], "cart");
+        assert_eq!(reply["problems"][0]["code"], "a11y-contrast", "{reply}");
+        assert_eq!(reply["report"]["layers"], 2, "the words and the page");
+        assert!(root.join("screens/cart.json").exists());
+        assert!(root.join("sections/imported.json").exists());
+        let again = call(import);
+        assert_eq!(again["ok"], false, "{again}");
+        assert!(again["error"].as_str().unwrap().contains("already"));
+
+        assert_eq!(call(json!({ "cmd": "undo" }))["ok"], true);
+        assert!(!root.join("screens/cart.json").exists());
+        assert!(!root.join("sections/imported.json").exists());
+
+        let bad = json!({ "cmd": "import_capture", "capture": { "version": 1 }, "page": null });
+        assert_eq!(call(bad)["ok"], false);
+    }
+
+    #[test]
     fn a_project_is_set_up_without_a_handle() {
         use serde_json::json;
         let dir = tempfile::tempdir().unwrap();

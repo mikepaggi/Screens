@@ -161,7 +161,7 @@ extension UITests {
         let parts: [(String, () async -> Void)] = [
             ("sections", sectionSpeech), ("languages", languageSpeech), ("conflicts", conflictSpeech), ("pulls", pullSpeech),
             ("component", componentSpeech), ("history", historySpeech), ("synced", syncedSpeech), ("slow", slowSpeech),
-            ("setup", setupSpeech), ("import", importSpeech), ("sheets", sheetSpeech), ("images", imageSpeech),
+            ("setup", setupSpeech), ("import", importSpeech), ("capture", captureSpeech), ("sheets", sheetSpeech), ("images", imageSpeech),
         ]
         check("there is a part called \(part)", part.isEmpty || parts.contains { $0.0 == part })
         for (name, run) in parts where part.isEmpty || part == name { await run() }
@@ -461,6 +461,40 @@ extension UITests {
         await letHintPass()
         await checkWalk("the screens", ["app/orders/[id]/page.tsx"], first: "right")
         await checkWalk("the one in the project", ["in the project"], first: "left", move: "left")
+        await press(.escape)
+        await wait("the sheet to close") { sheet == nil }
+    }
+
+    private func captureSpeech() async {
+        group("Speech: capturing pages")
+        await open(work.appendingPathComponent("capture/shop.screens"))
+        await pause(1500)
+        model.importingScreens = true
+        await wait("the screens") { sheet?.all.contains { $0.role == "CheckBox" && $0.name.hasPrefix("Cart") } == true }
+        await letHintPass()
+        sheet?.all.first { $0.role == "CheckBox" && $0.name.hasPrefix("Cart") }?.press()
+        await tab(to: "Address")
+        await press(.text("a"), [.command])
+        await type("localhost:\(read("capture/port"))")
+        await letHintPass()
+        await checkSpoken("that it opens", ["Opening the app"]) {
+            await press(.enter)
+            await wait("the page") { sheet?.first("Button", "Capture This Page")?.enabled == true }
+        }
+        await letHintPass()
+        await tab(to: "Capture 1 Chosen")
+        await letHintPass()
+        await checkSpoken("that it has to sign in", ["The app went to /login instead"]) { await press(.space) }
+        // The page asks for nothing but the form.
+        _ = try? await PageCapture.open?.page.callJavaScript("document.forms[0].submit()")
+        await pause(1500)
+        await checkSpoken("what came of it", ["Captured Cart. 1 thing left out, 1 accessibility problem in the app"]) { await press(.space) }
+        await letHintPass()
+        await tab(to: "Reload")
+        await letHintPass()
+        await checkWalk("the pages and what was left out", ["Sign in on the page", "Cart", "Added", "Left out: 1 kind of things"], first: "right")
+        await letHintPass()
+        await checkSpoken("the app's page, from the keyboard", ["Pay now"]) { await press(.tab, times: 3) }
         await press(.escape)
         await wait("the sheet to close") { sheet == nil }
     }

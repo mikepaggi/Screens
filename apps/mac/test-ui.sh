@@ -2,12 +2,12 @@
 # Tests the Mac app's keyboard use and accessibility, and takes screenshots to
 # look over. Prints pass or fail for each check; exits 1 when one fails.
 #   ./build.sh && ./test-ui.sh
-#   ./test-ui.sh conflicts    one part: main, languages, states, explorations, sections, conflicts, pulls, component, slots, images, repository, setup or slow
+#   ./test-ui.sh conflicts    one part: main, languages, states, explorations, sections, conflicts, pulls, component, slots, images, repository, setup, import or slow
 #   ./test-ui.sh listen sections    no tests: opens a practice project to try by hand with
 #                             VoiceOver (docs/voiceover-testing.md); the script there says which
 #   ./test-ui.sh session      all of those one after another, with their steps, and saves how each went
 #   ./test-ui.sh speech       checks what VoiceOver really says; turn it on first (docs/voiceover-testing.md)
-#   ./test-ui.sh speech pulls    one part of that: sections, languages, conflicts, pulls, setup, import, history, synced, component, images, slow or sheets
+#   ./test-ui.sh speech pulls    one part of that: sections, languages, conflicts, pulls, setup, import, capture, history, synced, component, images, slow or sheets
 # Takes about two minutes. The app comes to the front and needs the keyboard, so
 # leave the Mac alone meanwhile.
 #
@@ -31,8 +31,8 @@ if [ "${1:-}" = listen ]; then
     shift 2
 fi
 case "${1:-}" in
-"" | main | languages | states | explorations | sections | conflicts | pulls | component | slots | images | repository | setup | slow | speech) ;;
-*) echo "usage: test-ui.sh [main|languages|states|explorations|sections|conflicts|pulls|component|slots|images|repository|setup|slow|speech]" >&2; exit 2 ;;
+"" | main | languages | states | explorations | sections | conflicts | pulls | component | slots | images | repository | setup | import | slow | speech) ;;
+*) echo "usage: test-ui.sh [main|languages|states|explorations|sections|conflicts|pulls|component|slots|images|repository|setup|import|slow|speech]" >&2; exit 2 ;;
 esac
 
 built=.build/Screens.app
@@ -88,6 +88,7 @@ make_app app
 make_native_app native
 make_themed_app themed
 make_import import
+make_import capture
 make_project files
 make_project platform
 make_states states
@@ -129,10 +130,20 @@ if [ -n "$listen" ]; then
     exit 0
 fi
 
+# The app to capture screens from. It answers only this Mac.
+webapp=
+case "${1:-}" in
+"" | import | speech)
+    python3 uitests/web-app.py "$work/capture/port" &
+    webapp=$!
+    trap 'kill "$webapp" 2>/dev/null || true' EXIT
+    ;;
+esac
+
 if [ "${1:-}" = speech ]; then
     osascript -l JavaScript uitests/speech.js "$work/spoken.tsv" 2>"$work/speech-error.txt" &
     recorder=$!
-    trap 'kill "$recorder" 2>/dev/null || true' EXIT
+    trap 'kill "$recorder" "$webapp" 2>/dev/null || true' EXIT
     trap 'exit 1' INT TERM
     # The first time, macOS asks whether the terminal may control VoiceOver.
     tries=0
