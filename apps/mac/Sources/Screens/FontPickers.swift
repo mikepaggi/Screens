@@ -8,17 +8,21 @@ struct FontPickers: View {
     let node: DocNode
     /// The layer as its file has it, by field.
     let source: JSONValue
+    /// The part of the text they are for, which has no family of its own.
+    var span: String?
 
-    private var family: String { node.text?.fontFamily ?? "" }
+    private var part: SpanInfo? { span.flatMap { name in node.text?.spans?.first { $0.name == name } } }
+    private var style: String { span.map { "spans.\($0).style" } ?? "style" }
+    private var family: String { part?.fontFamily ?? node.text?.fontFamily ?? "" }
     private var styles: FontStylesReply.Styles? { model.fontStyles(of: family) }
 
     var body: some View {
-        familyPicker
+        if span == nil { familyPicker }
         weightPicker
         italicSwitch
         if styles == nil, !family.isEmpty, !Self.generic.contains(family) {
             note("\(family) is not in the project’s assets folder or installed on this Mac, so another font is shown.")
-        } else if node.text?.fontStyle == "italic", styles?.italic == false {
+        } else if (part?.fontStyle ?? node.text?.fontStyle) == "italic", styles?.italic == false {
             note("\(family) has no italic, so its letters are slanted instead.")
         }
     }
@@ -46,15 +50,15 @@ struct FontPickers: View {
     }
 
     private var weightPicker: some View {
-        let raw = source["style.fontWeight"].map { $0.string ?? formatted($0.number ?? 400) } ?? ""
+        let raw = source["\(style).fontWeight"].map { $0.string ?? formatted($0.number ?? 400) } ?? ""
         let tokens = model.tokens.filter { $0.type == "fontWeight" }
         // A missing font may have any of them.
         let weights = (styles?.weights ?? Array(stride(from: 100, through: 900, by: 100))).map(String.init)
         let known = raw.isEmpty || weights.contains(raw) || tokens.contains { $0.reference == raw }
-        let shown = node.text?.fontWeight.map { Self.weightName(formatted($0)) }
-        return SizedPicker("Weight", selection: binding("style.fontWeight", raw) { Double($0) ?? $0 as Any },
-                           value: chosen(raw, tokens).map(Self.weightName) ?? unsetTitle("style.fontWeight", raw, shown: shown) ?? raw) {
-            unset("style.fontWeight", raw, shown: shown)
+        let shown = (part?.fontWeight ?? node.text?.fontWeight).map { Self.weightName(formatted($0)) }
+        return SizedPicker("Weight", selection: binding("\(style).fontWeight", raw) { Double($0) ?? $0 as Any },
+                           value: chosen(raw, tokens).map(Self.weightName) ?? unsetTitle("\(style).fontWeight", raw, shown: shown) ?? raw) {
+            unset("\(style).fontWeight", raw, shown: shown)
             if !known { Text(Self.weightName(raw)).tag(raw) }
             tokenSection(tokens)
             Section { ForEach(weights, id: \.self) { Text(Self.weightName($0)).tag($0) } }
@@ -63,12 +67,13 @@ struct FontPickers: View {
     }
 
     private var italicSwitch: some View {
-        let on = source["style.fontStyle"]?.string == "italic"
+        // A part is as slanted as the text around it, unless it says so.
+        let on = (part?.fontStyle ?? source["\(style).fontStyle"]?.string) == "italic"
         return Toggle("Italic", isOn: Binding(
             get: { on },
             // Upright is the default. At a breakpoint, leaving it out would
             // mean what narrower layouts have.
-            set: { model.set("style.fontStyle", $0 ? "italic" : !model.overriding ? nil : "normal", on: node.id) }
+            set: { model.set("\(style).fontStyle", $0 ? "italic" : !model.overriding && (span == nil || node.text?.fontStyle != "italic") ? nil : "normal", on: node.id) }
         ))
     }
 
@@ -99,7 +104,7 @@ struct FontPickers: View {
     }
 
     private func unsetTitle(_ field: String, _ raw: String, shown: String?) -> String? {
-        let from = source["style.typography"] == nil ? "Default" : "From style"
+        let from = source["\(style).typography"] != nil ? "From style" : span == nil ? "Default" : "Like the rest"
         if raw.isEmpty {
             return shown.map { "\(from) (\($0))" } ?? from
         } else if !model.overriding {

@@ -457,6 +457,13 @@
             }
           ]
         },
+        "spans": {
+          "description": "Text only: parts of the text that look different or are links, by name.\nThe text marks each as `<name>words</name>`. Names not listed here are\nplain text.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/Span"
+          }
+        },
         "src": {
           "description": "An image's file, as a path from the project root, or a `{token}` of type\n`file`, which can be another file in each mode.",
           "type": [
@@ -828,6 +835,13 @@
               "type": "null"
             }
           ]
+        },
+        "underline": {
+          "description": "A line under the text. Default `false`.",
+          "type": [
+            "boolean",
+            "null"
+          ]
         }
       },
       "additionalProperties": false
@@ -847,6 +861,80 @@
         "center",
         "end"
       ]
+    },
+    "Span": {
+      "description": "Part of a layer's text, marked in it by name.",
+      "type": "object",
+      "properties": {
+        "link": {
+          "description": "Whether it is a link, which a screen reader announces and the keyboard\nreaches. What it opens is in the screen's `behavior`, under the layer's\nid and this name, such as `legal/terms`.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "style": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SpanStyle"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "SpanStyle": {
+      "description": "How part of a text differs from the text around it. What is left out is as\nit is there.",
+      "type": "object",
+      "properties": {
+        "typography": {
+          "description": "A DTCG typography token, for its family, size and weight. The line\nheight stays the layer's.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "fontWeight": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NumValue"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "fontStyle": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FontStyle"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "color": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ColorValue"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "underline": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
     },
     "Playback": {
       "description": "How an image that moves plays.",

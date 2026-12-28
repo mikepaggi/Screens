@@ -579,6 +579,35 @@ mod tests {
     }
 
     #[test]
+    fn a_span_is_one_undo_step() {
+        use serde_json::json;
+        let dir = starter_copy();
+        let mut s = Session::open(dir.path()).unwrap();
+        let words = "Sign in";
+        let before = s.handle(&json!({ "cmd": "screen", "screen": "home" }));
+        let r = s.handle(&json!({
+            "cmd": "add_span", "screen": "home", "node": "subtitle", "words": words,
+            "span": { "link": true, "style": { "underline": true } }
+        }));
+        assert_eq!(
+            (&r["ok"], &r["span"]),
+            (&json!(true), &json!("sign-in")),
+            "{r}"
+        );
+        let shown = s.handle(&json!({ "cmd": "a11y", "screen": "home" }));
+        let links = shown["readingOrder"].as_array().unwrap().iter();
+        let links: Vec<_> = links.filter(|e| e["role"] == "link").collect();
+        assert_eq!(links[0]["name"], words, "{shown}");
+        assert!(!links[0]["rects"].as_array().unwrap().is_empty());
+        let r = s.handle(&json!({ "cmd": "remove_span", "screen": "home", "node": "subtitle", "name": "sign-in" }));
+        assert_eq!(r["ok"], true, "{r}");
+        s.handle(&json!({ "cmd": "undo" }));
+        s.handle(&json!({ "cmd": "undo" }));
+        let after = s.handle(&json!({ "cmd": "screen", "screen": "home" }));
+        assert_eq!(after["document"], before["document"]);
+    }
+
+    #[test]
     fn promote_to_token_is_one_undo_step() {
         let dir = starter_copy();
         let h = open(dir.path());

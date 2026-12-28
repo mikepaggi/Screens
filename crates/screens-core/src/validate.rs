@@ -18,6 +18,7 @@ use crate::resolve::{
     resolve_view,
 };
 use crate::slots;
+use crate::spans;
 use crate::states;
 use std::collections::{BTreeSet, HashSet};
 use std::path::Path;
@@ -664,7 +665,10 @@ fn check_fonts(
         .walk()
         .into_iter()
         .filter_map(|(n, _)| n.text.as_ref())
-        .map(|t| t.font_family.as_str())
+        .flat_map(|t| {
+            let spans = t.spans.iter().map(|s| s.font_family.as_str());
+            spans.chain([t.font_family.as_str()])
+        })
         .collect();
     families
         .into_iter()
@@ -915,7 +919,7 @@ fn text_fit<'a>(
     measurer: &dyn TextMeasurer,
 ) -> Vec<Diagnostic> {
     let rect = n.rect;
-    let line = text.font_size * text.line_height;
+    let line = text.largest_size() * text.line_height;
     // Most text is on lines of its own in a box that is in view. That fits,
     // and laying it out again to find out would take time.
     let lines = text.content.split('\n').count() as f64;
@@ -1335,6 +1339,14 @@ fn check_node<'a>(
                 "bad-value",
                 "`playback.still` can't be negative".into(),
             ));
+        }
+    }
+    if !node.spans.is_empty() {
+        if node.kind == NodeType::Text {
+            let found = spans::check(project, node).into_iter();
+            diags.extend(found.map(|d| d.in_file(file).at_node(&node.id)));
+        } else {
+            diags.push(err("bad-field", "`spans` only applies to text".into()));
         }
     }
     if node.props.is_some() && node.kind != NodeType::Instance {

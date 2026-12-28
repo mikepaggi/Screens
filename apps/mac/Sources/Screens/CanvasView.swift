@@ -1123,6 +1123,13 @@ final class CanvasNSView: NSView {
             self.window?.makeFirstResponder(self)
             self.updateOverlay()
         }
+        editor.onStyle = { [weak self, weak model] words, kind in
+            // What was typed is saved first, so the words are in the text.
+            self?.finishTextEditing()
+            guard let model, let problem = model.addSpan(words.words, nth: words.nth, as: kind, to: node.id) else { return }
+            NSSound.beep()
+            model.announce("Not changed. \(problem)")
+        }
         textEditor = editor
         addSubview(editor)
         positionTextEditor()
@@ -1278,7 +1285,10 @@ final class CanvasNSView: NSView {
         }
         let unfit = model.textProblems(among: reply.readingOrder.map(\.node))
         a11yElements = frames + reply.readingOrder.compactMap { entry -> NSAccessibilityElement? in
-            guard let node = reply.screen.node(entry.node) else { return nil }
+            // A link in a text is no layer; its text is.
+            let places = entry.rects ?? []
+            let layer = places.isEmpty ? entry.node : entry.node.components(separatedBy: "/").dropLast().joined(separator: "/")
+            guard let node = reply.screen.node(layer) else { return nil }
             let el = LayerElement()
             let id = entry.node.components(separatedBy: "/").first
             el.press = { [weak self] in self?.model?.selection = id }
@@ -1296,7 +1306,8 @@ final class CanvasNSView: NSView {
             let outside = id.flatMap { model.outside.state(ofLayer: $0) }.map { "\($0.rawValue.capitalized) outside the app" }
             let help = [entry.hint, unfit[entry.node]?.joined(separator: ". "), id.flatMap(model.nesting), outside].compactMap { $0 }
             if !help.isEmpty { el.setAccessibilityHelp(help.joined(separator: ". ")) }
-            let inWindow = convert(viewRect(node.rect.cgRect), to: nil)
+            let place = places.dropFirst().reduce(places.first?.cgRect ?? node.rect.cgRect) { $0.union($1.cgRect) }
+            let inWindow = convert(viewRect(place), to: nil)
             el.setAccessibilityFrame(window.convertToScreen(inWindow))
             el.setAccessibilityIdentifier(entry.node)
             return el

@@ -11,6 +11,8 @@ final class CanvasTextEditor: NSTextView, NSTextViewDelegate {
     /// Called once with the final text, or nil when nothing changed.
     var onFinish: ((String?) -> Void)?
     var onChange: ((String) -> Void)?
+    /// Called to give the selected words a look.
+    var onStyle: ((SelectedWords, SpanKind) -> Void)?
     private var finished = false
 
     /// The editor shows the text itself; see `init`.
@@ -187,6 +189,42 @@ final class CanvasTextEditor: NSTextView, NSTextViewDelegate {
         default:
             return false
         }
+    }
+
+    // MARK: Styling the selected words
+
+    private var selectedWords: SelectedWords? { SelectedWords(selectedRange(), in: string) }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        guard window?.firstResponder === self, modifiers == .command,
+              let kind = SpanKind.allCases.first(where: { $0.key == event.charactersIgnoringModifiers }) else {
+            return super.performKeyEquivalent(with: event)
+        }
+        style(kind)
+        return true
+    }
+
+    private func style(_ kind: SpanKind) {
+        guard let words = selectedWords else { return NSSound.beep() }
+        onStyle?(words, kind)
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let menu = super.menu(for: event)
+        guard let menu, selectedWords != nil else { return menu }
+        let items = SpanKind.allCases.map { kind in
+            let item = NSMenuItem(title: kind.action, action: #selector(styleWords(_:)), keyEquivalent: kind.key)
+            item.target = self
+            item.representedObject = kind.rawValue
+            return item
+        }
+        for (i, item) in (items + [.separator()]).enumerated() { menu.insertItem(item, at: i) }
+        return menu
+    }
+
+    @objc private func styleWords(_ item: NSMenuItem) {
+        if let kind = (item.representedObject as? String).flatMap(SpanKind.init(rawValue:)) { style(kind) }
     }
 
     override func resignFirstResponder() -> Bool {

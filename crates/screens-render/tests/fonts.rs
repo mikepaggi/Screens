@@ -25,6 +25,8 @@ fn text(family: &str, weight: f64) -> ResolvedText {
         align: Default::default(),
         wrap: false,
         right_to_left: false,
+        underline: false,
+        spans: Vec::new(),
     }
 }
 

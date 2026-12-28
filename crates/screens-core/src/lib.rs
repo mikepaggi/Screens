@@ -31,6 +31,7 @@ pub mod review;
 pub mod sections;
 pub mod setup;
 pub mod slots;
+pub mod spans;
 pub mod states;
 pub mod strings;
 pub mod svg;

@@ -9,11 +9,12 @@ use crate::model::{
 };
 use crate::motion::MotionFormat;
 use crate::path::{PathData, round2};
-use crate::resolve::{Rect, ResolvedNode, ResolvedScreen, ResolvedText, TextMeasurer};
+use crate::resolve::{Rect, ResolvedNode, ResolvedScreen, ResolvedText, TextMeasurer, TextRun};
 use crate::tokens::TokenSet;
 use base64::Engine;
 use std::collections::BTreeSet;
 use std::fmt::Write;
+use std::ops::Range;
 use std::path::Path;
 
 // MARK: Import
@@ -460,7 +461,7 @@ impl Writer<'_> {
         let x = round2(x - self.page.x);
         let line_height = t.font_size * t.line_height;
         let mut s = format!(
-            "<text font-family=\"{}\" font-size=\"{}\" font-weight=\"{}\"{} text-anchor=\"{anchor}\"{}{}>",
+            "<text font-family=\"{}\" font-size=\"{}\" font-weight=\"{}\"{} text-anchor=\"{anchor}\"{}{}{}>",
             escape(&t.font_family),
             round2(t.font_size),
             t.font_weight.round(),
@@ -473,17 +474,27 @@ impl Writer<'_> {
             } else {
                 ""
             },
-            paint("fill", t.color)
+            paint("fill", t.color),
+            // A span could not take off a line that the whole text has.
+            if t.underline && t.spans.is_empty() {
+                UNDERLINE
+            } else {
+                ""
+            }
         );
-        for (i, line) in wrapped(t, rect.w, self.measurer).iter().enumerate() {
+        for (i, line) in wrapped(t, rect.w, self.measurer).into_iter().enumerate() {
             // Fonts put about four fifths of a line above its baseline.
             let y = rect.y - self.page.y + line_height * (i as f64 + 0.8);
-            let _ = write!(
-                s,
-                "<tspan x=\"{x}\" y=\"{}\">{}</tspan>",
-                round2(y),
-                escape(line)
-            );
+            let _ = write!(s, "<tspan x=\"{x}\" y=\"{}\">", round2(y));
+            for run in t.runs_in(line) {
+                let look = span_look(t, &run);
+                if look.is_empty() {
+                    s.push_str(&escape(run.text));
+                } else {
+                    let _ = write!(s, "<tspan{look}>{}</tspan>", escape(run.text));
+                }
+            }
+            s.push_str("</tspan>");
         }
         self.line(&(s + "</text>"));
     }
@@ -569,29 +580,64 @@ fn path_stroke(s: &PathStroke) -> String {
     out
 }
 
-/// The lines a text breaks into. SVG has no wrapping of its own.
-fn wrapped(t: &ResolvedText, width: f64, measurer: &dyn TextMeasurer) -> Vec<String> {
+const UNDERLINE: &str = " text-decoration=\"underline\"";
+
+/// The attributes for what a part of a text has that the whole doesn't.
+fn span_look(t: &ResolvedText, run: &TextRun) -> String {
+    let mut out = String::new();
+    if run.font_family != t.font_family {
+        let _ = write!(out, " font-family=\"{}\"", escape(run.font_family));
+    }
+    if run.font_size != t.font_size {
+        let _ = write!(out, " font-size=\"{}\"", round2(run.font_size));
+    }
+    if run.font_weight != t.font_weight {
+        let _ = write!(out, " font-weight=\"{}\"", run.font_weight.round());
+    }
+    if run.font_style != t.font_style {
+        out += match run.font_style {
+            FontStyle::Normal => " font-style=\"normal\"",
+            FontStyle::Italic => " font-style=\"italic\"",
+        };
+    }
+    if run.color != t.color {
+        out += &paint("fill", run.color);
+        // An opacity on the text goes for what is in it too.
+        if run.color.a >= 1.0 && t.color.a < 1.0 {
+            out += " fill-opacity=\"1\"";
+        }
+    }
+    if run.underline && !t.spans.is_empty() {
+        out += UNDERLINE;
+    }
+    out
+}
+
+/// The lines a text breaks into, as bytes of its content. SVG has no wrapping
+/// of its own.
+fn wrapped(t: &ResolvedText, width: f64, measurer: &dyn TextMeasurer) -> Vec<Range<usize>> {
     let mut lines = Vec::new();
+    let mut start = 0;
     for paragraph in t.content.split('\n') {
+        let whole = start..start + paragraph.len();
+        start = whole.end + 1;
         if !t.wrap {
-            lines.push(paragraph.to_owned());
+            lines.push(whole);
             continue;
         }
-        let mut line = String::new();
+        let mut line = whole.start..whole.start;
         for word in paragraph.split_whitespace() {
-            let longer = if line.is_empty() {
-                word.to_owned()
-            } else {
-                format!("{line} {word}")
-            };
-            let candidate = ResolvedText {
-                content: longer.clone(),
-                ..t.clone()
-            };
-            if line.is_empty() || measurer.measure(&candidate, None).0 <= width + 0.5 {
+            let at = word.as_ptr() as usize - t.content.as_ptr() as usize;
+            let word = at..at + word.len();
+            if line.is_empty() {
+                line = word;
+                continue;
+            }
+            let longer = line.start..word.end;
+            if measurer.measure(&t.slice(longer.clone()), None).0 <= width + 0.5 {
                 line = longer;
             } else {
-                lines.push(std::mem::replace(&mut line, word.to_owned()));
+                lines.push(std::mem::replace(&mut line, word));
             }
         }
         lines.push(line);

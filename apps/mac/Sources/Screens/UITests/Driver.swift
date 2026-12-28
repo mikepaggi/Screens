@@ -289,6 +289,24 @@ final class UITests {
         return stops
     }
 
+    /// Scrolls the panel an element is in until it can be seen, as VoiceOver
+    /// does before it presses something.
+    func scroll(to element: Element?) async {
+        guard let frame = element?.frame, let content = mainWindow?.contentView else { return }
+        func views(_ view: NSView) -> [NSScrollView] { ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(views) }
+        let top = NSScreen.screens.first?.frame.maxY ?? 0
+        for view in views(content) {
+            guard let window = view.window, let document = view.documentView else { continue }
+            let area = window.convertToScreen(view.convert(view.bounds, to: nil))
+            guard area.minX - 1 <= frame.minX, frame.maxX <= area.maxX + 1 else { continue }
+            let most = max(0, document.frame.height - view.contentView.bounds.height)
+            let y = view.contentView.bounds.minY + frame.midY - (top - area.midY)
+            view.contentView.scroll(to: NSPoint(x: view.contentView.bounds.minX, y: min(max(0, y), most)))
+            view.reflectScrolledClipView(view.contentView)
+        }
+        await pause(400)
+    }
+
     /// Presses Tab until `name` has the focus.
     @discardableResult
     func tab(to name: String) async -> Bool {

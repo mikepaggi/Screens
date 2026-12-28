@@ -194,6 +194,9 @@ them, steps 3 and 6 can't be judged, so mark them "no voice".
 | 9 | Press Space, then VO-Right Arrow through what opened | "String", "welcome", "Use Plain Text Here" and "Plain text can’t be translated. The string stays in the project." |
 | 10 | Escape. View > Language > German, then click the Text field again | "Text (German)" and "Willkommen zurück" |
 | 11 | Tab, then VO-Right Arrow a few times | "String of Text" again. Note anything else it says about the translation |
+| 12 | View > Language > English (Source). Double-click "Sign in to pick up…" on the canvas, select "Sign in" and press Command-K | "“Sign in” is a link" |
+| 13 | On the canvas, read that text and go on with VO-Right Arrow | The whole sentence with no `<` in it, then "Sign in" as a link of its own |
+| 14 | In the inspector, under "Links and styles", go to "Sign in, Link" and press VO-Space | "Collapsed" before, and "Expanded" after |
 
 ### Conflicts
 

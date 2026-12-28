@@ -27,6 +27,16 @@ fn modes_without_null<'de, D: Deserializer<'de>>(d: D) -> Result<Modes, D::Error
         .collect())
 }
 
+/// A name set to `null` is not there, so that a breakpoint or state can take
+/// one away.
+fn spans_without_null<'de, D: Deserializer<'de>>(d: D) -> Result<BTreeMap<String, Span>, D::Error> {
+    let spans = BTreeMap::<String, Option<Span>>::deserialize(d)?;
+    Ok(spans
+        .into_iter()
+        .filter_map(|(name, span)| Some((name, span?)))
+        .collect())
+}
+
 /// A color: either a `{token.path}` reference or a literal CSS color, such as
 /// `#3a7bd5`, `oklch(0.62 0.19 260)` or `color(display-p3 1 0.2 0.1)`.
 #[derive(Serialize, Deserialize, JsonSchema, Clone, Debug, PartialEq)]
@@ -707,6 +717,15 @@ pub struct Node {
     pub text: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub style: Option<TextStyle>,
+    /// Text only: parts of the text that look different or are links, by name.
+    /// The text marks each as `<name>words</name>`. Names not listed here are
+    /// plain text.
+    #[serde(
+        default,
+        skip_serializing_if = "BTreeMap::is_empty",
+        deserialize_with = "spans_without_null"
+    )]
+    pub spans: BTreeMap<String, Span>,
     /// An image's file, as a path from the project root, or a `{token}` of type
     /// `file`, which can be another file in each mode.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -759,6 +778,7 @@ impl Node {
             layout: None,
             text: None,
             style: None,
+            spans: BTreeMap::new(),
             src: None,
             playback: None,
             component: None,
@@ -895,6 +915,41 @@ pub struct TextStyle {
     pub color: Option<ColorValue>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub align: Option<TextAlign>,
+    /// A line under the text. Default `false`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub underline: Option<bool>,
+}
+
+/// Part of a layer's text, marked in it by name.
+#[derive(Serialize, Deserialize, JsonSchema, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Span {
+    /// Whether it is a link, which a screen reader announces and the keyboard
+    /// reaches. What it opens is in the screen's `behavior`, under the layer's
+    /// id and this name, such as `legal/terms`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub style: Option<SpanStyle>,
+}
+
+/// How part of a text differs from the text around it. What is left out is as
+/// it is there.
+#[derive(Serialize, Deserialize, JsonSchema, Clone, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SpanStyle {
+    /// A DTCG typography token, for its family, size and weight. The line
+    /// height stays the layer's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub typography: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub font_weight: Option<NumValue>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub font_style: Option<FontStyle>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<ColorValue>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub underline: Option<bool>,
 }
 
 /// Whether text is upright or italic. DTCG typography tokens have no part for

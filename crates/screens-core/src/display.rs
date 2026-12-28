@@ -152,6 +152,9 @@ fn emit(n: &ResolvedNode, ops: &mut Vec<DrawOp>, clips: &mut Vec<(Rect, f64)>) {
             if let Some(t) = &n.text {
                 let mut text = t.clone();
                 text.color = fade(text.color);
+                for span in &mut text.spans {
+                    span.color = fade(span.color);
+                }
                 ops.push(DrawOp::Text {
                     node: n.id.clone(),
                     rect: n.rect,
@@ -287,23 +290,32 @@ pub fn a11y_annotations(
     let mut badges = Vec::new();
     let mut placed: Vec<Rect> = Vec::new();
     for (i, entry) in entries.iter().enumerate() {
-        let Some(&rect) = rects.get(entry.node.as_str()) else {
+        // A link in a text has a place for each line it is on.
+        let layer = rects.get(entry.node.as_str()).copied();
+        let places = match entry.rects.as_slice() {
+            [] => layer.as_slice(),
+            own => own,
+        };
+        let Some(&rect) = places.first() else {
             continue;
         };
-        for (color, width, inset) in [(Color::WHITE, 4.0, -2.0), (ANNOTATION_COLOR, 2.0, -1.0)] {
-            outlines.push(DrawOp::Shape {
-                node: entry.node.clone(),
-                rect: Rect {
-                    x: rect.x + inset,
-                    y: rect.y + inset,
-                    w: rect.w - 2.0 * inset,
-                    h: rect.h - 2.0 * inset,
-                },
-                radius: 0.0,
-                ellipse: false,
-                fill: None,
-                stroke: Some((color, width)),
-            });
+        for place in places {
+            for (color, width, inset) in [(Color::WHITE, 4.0, -2.0), (ANNOTATION_COLOR, 2.0, -1.0)]
+            {
+                outlines.push(DrawOp::Shape {
+                    node: entry.node.clone(),
+                    rect: Rect {
+                        x: place.x + inset,
+                        y: place.y + inset,
+                        w: place.w - 2.0 * inset,
+                        h: place.h - 2.0 * inset,
+                    },
+                    radius: 0.0,
+                    ellipse: false,
+                    fill: None,
+                    stroke: Some((color, width)),
+                });
+            }
         }
         let mut badge = Rect {
             x: (rect.x - d / 2.0).clamp(0.0, max_x),
@@ -351,6 +363,8 @@ pub fn a11y_annotations(
                 align: crate::model::TextAlign::Center,
                 wrap: false,
                 right_to_left: false,
+                underline: false,
+                spans: Vec::new(),
             },
         });
     }

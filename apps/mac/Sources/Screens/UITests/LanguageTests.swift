@@ -91,6 +91,7 @@ extension UITests {
         await composing()
         await editingStrings()
         await textWraps()
+        await styledText()
     }
 
     /// The steps of the script in `docs/voiceover-testing.md`.

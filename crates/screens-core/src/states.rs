@@ -7,6 +7,7 @@ use crate::diagnostic::Diagnostic;
 use crate::model::{Area, Node, NodeType, Screen, ScreenState};
 use crate::project::{Loaded, Project};
 use crate::resolve::{EstimateMeasurer, ResolvedScreen, View, resolve_view};
+use crate::spans::link_id;
 use crate::validate::STATE_FOCUS;
 use serde::Serialize;
 use std::collections::{BTreeMap, HashSet};
@@ -151,7 +152,12 @@ pub fn lost_focus(
             ..View::default()
         };
         let (resolved, _) = resolve_view(project, screen_id, &view, &EstimateMeasurer).ok()?;
-        Some(resolved.walk().iter().map(|(n, _)| n.id.clone()).collect())
+        let ids = resolved.walk().into_iter().flat_map(|(n, _)| {
+            let links = n.text.iter().flat_map(|t| t.links());
+            let links = links.map(|l| link_id(&n.id, &l.name));
+            std::iter::once(n.id.clone()).chain(links)
+        });
+        Some(ids.collect())
     };
     // Another screen has none of this one's controls.
     if state.screen.is_none() {
@@ -386,7 +392,8 @@ fn check_behavior(project: &Project, screen: &Screen, diags: &mut Vec<Diagnostic
 }
 
 /// Whether there is a layer with this id, hidden or not. `card/title` is the
-/// layer `title` in the component of the instance `card`.
+/// layer `title` in the component of the instance `card`, and `legal/terms` the
+/// link `terms` in the text `legal`.
 fn has_layer(project: &Project, nodes: &[Node], id: &str) -> bool {
     fn find<'a>(nodes: &'a [Node], id: &str) -> Option<&'a Node> {
         nodes.iter().find_map(|n| {
@@ -400,7 +407,13 @@ fn has_layer(project: &Project, nodes: &[Node], id: &str) -> bool {
     let Some((instance, inner)) = id.split_once('/') else {
         return false;
     };
-    let instance = find(nodes, instance).filter(|n| n.kind == NodeType::Instance);
+    let outer = find(nodes, instance);
+    let text = outer.filter(|n| n.kind == NodeType::Text);
+    if let Some(text) = text {
+        let span = text.spans.get(inner);
+        return span.is_some_and(|s| s.link == Some(true));
+    }
+    let instance = outer.filter(|n| n.kind == NodeType::Instance);
     let component = instance.and_then(|n| project.components.get(n.component.as_ref()?));
     component.is_some_and(|c| has_layer(project, &c.doc.root.children, inner))
 }

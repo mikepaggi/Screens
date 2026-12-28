@@ -18,7 +18,7 @@ use screens_core::git::{
 };
 use screens_core::import::{self, Replace};
 use screens_core::library::{self, library_files, library_folder};
-use screens_core::model::{Area, Modes, Node, NumValue, Screen, Severity};
+use screens_core::model::{Area, Modes, Node, NumValue, Screen, Severity, Span};
 use screens_core::part;
 use screens_core::path::{BooleanOp, PathData, PathEdit, Point, Subpath};
 use screens_core::project::{DESIGN_DIRS, Loaded, Project, rel};
@@ -159,6 +159,7 @@ const TAKES_STATE: &[&str] = &[
     "reorder_node",
     "add_auto_layout",
     "promote_to_token",
+    "add_span",
     "extract_strings",
     "add_path",
     "edit_path",
@@ -2074,6 +2075,43 @@ impl Session {
                 }
                 self.guarded(screen, force, |p| {
                     edit::set_field_at(p, screen, node, field, value, at).map_err(|e| e.to_string())
+                })
+            }
+            // Gives some words of a text (`words`, the `nth` place that has them)
+            // a look or makes them a link. `stringsLocale` is the language to
+            // mark them in, when the text is a string.
+            "add_span" => {
+                let (screen, node, words) = (s("screen")?, s("node")?, s("words")?);
+                let locale = req.get("stringsLocale").and_then(Json::as_str);
+                let words = edit::Words {
+                    words,
+                    nth: req.get("nth").and_then(Json::as_u64).unwrap_or(0) as usize,
+                    locale,
+                };
+                let name = req.get("name").and_then(Json::as_str);
+                let span: Option<Span> = match req.get("span") {
+                    None | Some(Json::Null) => None,
+                    Some(span) => Some(
+                        serde_json::from_value(span.clone()).map_err(|e| format!("`span`: {e}"))?,
+                    ),
+                };
+                let at = at?;
+                let files = edit::string_files(&self.project, locale).map_err(|e| e.to_string())?;
+                let mut added = String::new();
+                let mut reply = self.guarded_files(screen, &files, force, |p| {
+                    added = edit::add_span(p, screen, node, words, name, span.clone(), at)
+                        .map_err(|e| e.to_string())?;
+                    Ok(())
+                })?;
+                reply["span"] = json!(added);
+                Ok(reply)
+            }
+            // Takes a look away again, with its marks in every language.
+            "remove_span" => {
+                let (screen, node, name) = (s("screen")?, s("node")?, s("name")?);
+                let files = edit::string_files(&self.project, None).map_err(|e| e.to_string())?;
+                self.guarded_files(screen, &files, force, |p| {
+                    edit::remove_span(p, screen, node, name).map_err(|e| e.to_string())
                 })
             }
             // Sets a token mode on the screen, or on a frame or instance

@@ -124,6 +124,36 @@ pub fn set_strings(
     Ok(())
 }
 
+/// Makes `change` to a string in every language, and to the source text each
+/// translation says it was made from, so none becomes out of date by it.
+pub(super) fn rewrite_string(
+    project: &mut Project,
+    id: &str,
+    change: &dyn Fn(&str) -> String,
+) -> Result<(), EditError> {
+    let files = project.strings.files.iter();
+    let having: Vec<String> = files
+        .filter(|(_, f)| f.texts.contains_key(id))
+        .map(|(locale, _)| locale.clone())
+        .collect();
+    for locale in having {
+        let mut doc = read(project, &locale)?;
+        let from = format!("/@{id}/source_text");
+        let mut whole = Json::Object(std::mem::take(&mut doc));
+        for place in [format!("/{id}"), from] {
+            if let Some(Json::String(text)) = whole.pointer_mut(&place) {
+                *text = change(text);
+            }
+        }
+        let Json::Object(doc) = whole else { continue };
+        let path = project.strings.path_for(&locale);
+        project.save_text(&path, &canonical(&doc))?;
+        let file = StringFile::from_doc(path, &doc);
+        project.strings.files.insert(locale, file);
+    }
+    Ok(())
+}
+
 /// A language's file as it is, or a new one.
 fn read(project: &Project, locale: &str) -> Result<Map<String, Json>, EditError> {
     let path = project.strings.path_for(locale);

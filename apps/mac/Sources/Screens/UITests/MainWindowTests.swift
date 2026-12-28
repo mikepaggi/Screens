@@ -154,8 +154,8 @@ extension UITests {
             "Button Select", "Button Frame", "Button Pen", "MenuButton Drawing tool", "Button Text", "Button Comment",
             "Button Zoom Out", "MenuButton Zoom", "Button Zoom In",
             "RadioButton Design", "TextField Text", "Button Make string from Text", "PopUpButton Width sizing", "PopUpButton Height sizing",
-            "Button Style", "PopUpButton Font", "PopUpButton Weight", "CheckBox Italic", "Button Color",
-            "TextField When used", "PopUpButton Opens screen", "PopUpButton Shows state", "TextField New rule", "TextField Notes",
+            "Button Style", "PopUpButton Font", "PopUpButton Weight", "CheckBox Italic", "CheckBox Underline", "Button Color",
+            "Button Style Some of the Text…", "TextField When used", "PopUpButton Opens screen", "PopUpButton Shows state", "TextField New rule", "TextField Notes",
             "RadioButton Layers", "Outline Screens", "Slider Height of Screens list", "Outline Layers",
             "Button Hide Sidebar", "Button Back to All Screens", "Button New Screen", "Button Changes", "Button Comments", "Button Hide Inspector",
         ])

@@ -15,7 +15,7 @@ use screens_core::library::library_folder;
 use screens_core::model::{FillRule, Playback, StrokeCap, StrokeJoin, TextAlign};
 use screens_core::motion::MotionFormat;
 use screens_core::path::{Anchor, BooleanOp, PathData, PathOps, Point, Subpath};
-use screens_core::resolve::{BrokenWord, Rect, ResolvedText, TextFit, TextMeasurer};
+use screens_core::resolve::{BrokenWord, Rect, ResolvedText, TextFit, TextMeasurer, TextRun};
 use skia_safe::font_arguments::{VariationPosition, variation_position::Coordinate};
 use skia_safe::font_style::{Slant, Weight, Width};
 use skia_safe::textlayout::{self, FontCollection, ParagraphBuilder, ParagraphStyle};
@@ -26,6 +26,7 @@ use skia_safe::{
 };
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::SystemTime;
@@ -177,11 +178,34 @@ impl SkiaRasterRenderer {
             TextAlign::Center => textlayout::TextAlign::Center,
             TextAlign::End => textlayout::TextAlign::End,
         });
+        let mut builder = ParagraphBuilder::new(&pstyle, &self.fonts);
+        // An empty text is still one line tall.
+        let whole = text.look(&text.content, None);
+        builder.push_style(&self.text_style(&whole, text.line_height, wide));
+        for run in text.runs() {
+            if run.span.is_none() {
+                builder.add_text(run.text);
+                continue;
+            }
+            builder.push_style(&self.text_style(&run, text.line_height, wide));
+            builder.add_text(run.text);
+            builder.pop();
+        }
+        builder.build()
+    }
+
+    fn text_style(&self, text: &TextRun, line_height: f64, wide: bool) -> textlayout::TextStyle {
         let mut style = textlayout::TextStyle::new();
-        style.set_foreground_paint(&paint(ink(text.color, wide)));
+        let color = ink(text.color, wide);
+        style.set_foreground_paint(&paint(color));
+        if text.underline {
+            style.set_decoration_type(textlayout::TextDecoration::UNDERLINE);
+            style.set_decoration_mode(textlayout::TextDecorationMode::Gaps);
+            style.set_decoration_color(c4(color).to_color());
+        }
         style.set_font_size(text.font_size as f32);
-        let own = self.project.get(&text.font_family);
-        style.set_font_families(&[own.map_or(text.font_family.as_str(), |f| &f.family)]);
+        let own = self.project.get(text.font_family);
+        style.set_font_families(&[own.map_or(text.font_family, |f| &f.family)]);
         let slant = match text.font_style {
             screens_core::model::FontStyle::Normal => Slant::Upright,
             screens_core::model::FontStyle::Italic => Slant::Italic,
@@ -198,11 +222,8 @@ impl SkiaRasterRenderer {
         }
         style.set_font_style(FontStyle::new(weight, Width::NORMAL, slant));
         style.set_height_override(true);
-        style.set_height(text.line_height as f32);
-        let mut builder = ParagraphBuilder::new(&pstyle, &self.fonts);
-        builder.push_style(&style);
-        builder.add_text(&text.content);
-        builder.build()
+        style.set_height(line_height as f32);
+        style
     }
 
     /// A text's lines as they are drawn in a box `width` wide, and how far to
@@ -654,6 +675,37 @@ impl TextMeasurer for SkiaRasterRenderer {
             broken,
         })
     }
+
+    fn places(&self, text: &ResolvedText, width: f64, part: Range<usize>) -> Vec<Rect> {
+        let (para, x) = self.laid_out(text, width, false);
+        // Skia counts these in UTF-16.
+        let units = |to: usize| text.content[..to].encode_utf16().count();
+        let on_line = |line: usize| {
+            // Without the space that a line ends with.
+            let whole = para.get_actual_text_range(line, false);
+            let (start, end) = (whole.start.max(part.start), whole.end.min(part.end));
+            let ends = [start, end].map(|at| text.content.is_char_boundary(at));
+            if start >= end || ends != [true, true] {
+                return None;
+            }
+            let boxes = para.get_rects_for_range(
+                units(start)..units(end),
+                textlayout::RectHeightStyle::Max,
+                textlayout::RectWidthStyle::Tight,
+            );
+            // Words in several styles have a box each; people see one link.
+            let all = boxes.into_iter().map(|b| b.rect);
+            all.reduce(skia_safe::Rect::join2)
+        };
+        let rect = |r: skia_safe::Rect| Rect {
+            x: f64::from(r.left + x),
+            y: r.top.into(),
+            w: r.width().into(),
+            h: r.height().into(),
+        };
+        let lines = 0..para.line_number();
+        lines.filter_map(on_line).map(rect).collect()
+    }
 }
 
 /// What the letters of a laid out paragraph cover.
@@ -1069,6 +1121,8 @@ mod tests {
             align,
             wrap: false,
             right_to_left,
+            underline: false,
+            spans: Vec::new(),
         };
         let rect = Rect {
             x: 20.0,
