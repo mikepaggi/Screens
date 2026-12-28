@@ -215,6 +215,15 @@ follows Reduce Transparency, Increase Contrast and Reduce Motion.
   Mac, and Weight what that font comes in. A note says when a font is missing
   or has no italic. From style goes back to the token; at a breakpoint, Same as
   narrower layout takes away what was chosen there.
+- Links and styles in a text: select words while typing on the canvas, then press
+  Cmd-K for a link, Cmd-B for bold, Cmd-I for italic or Cmd-U for an underline,
+  or right-click them. Style Some of the Text, under Links and styles in the
+  inspector, does the same for words you type. Each one is listed there with its
+  own style, weight, italic, underline and color, and Remove leaves the words as
+  the rest of the text. In a translated text the words are marked in the language
+  shown. The text itself has [marks](../spec/format-v0.md#links-and-styles-in-a-text)
+  such as `<terms>` around the words while you edit it. VoiceOver reads each link
+  after its text, as a link of its own.
 - Token modes, such as light and dark or comfortable and compact: View on the
   Design tab, with nothing selected, picks the ones every screen of the project
   is shown in, or System to follow your Mac's light or dark appearance. The app

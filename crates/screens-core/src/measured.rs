@@ -1,10 +1,11 @@
 //! Remembers what text measured, for work that lays the same text out many
 //! times: validation does for every mode, breakpoint, state and language.
 
-use crate::resolve::{ResolvedText, TextFit, TextMeasurer};
+use crate::resolve::{Rect, ResolvedSpan, ResolvedText, TextFit, TextMeasurer};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
+use std::ops::Range;
 
 /// Asks `inner` once for each text, look and width. Keep it only as long as
 /// the fonts stay the same.
@@ -48,6 +49,11 @@ impl TextMeasurer for Measured<'_> {
         let asked = (Some(width.to_bits()), ink);
         recall(&self.fits, text, asked, || self.inner.fit(text, width, ink))
     }
+
+    // Links are few, so these aren't remembered.
+    fn places(&self, text: &ResolvedText, width: f64, part: Range<usize>) -> Vec<Rect> {
+        self.inner.places(text, width, part)
+    }
 }
 
 fn recall<T: Clone>(
@@ -88,6 +94,9 @@ fn same_size(a: &ResolvedText, b: &ResolvedText) -> bool {
         align,
         wrap,
         right_to_left,
+        // Drawn in the space the letters have.
+        underline: _,
+        spans,
     } = a;
     *content == b.content
         && *font_family == b.font_family
@@ -98,6 +107,29 @@ fn same_size(a: &ResolvedText, b: &ResolvedText) -> bool {
         && *align == b.align
         && *wrap == b.wrap
         && *right_to_left == b.right_to_left
+        && spans.len() == b.spans.len()
+        && spans.iter().zip(&b.spans).all(|(a, b)| same_span(a, b))
+}
+
+fn same_span(a: &ResolvedSpan, b: &ResolvedSpan) -> bool {
+    let ResolvedSpan {
+        name: _,
+        text: _,
+        at,
+        font_family,
+        font_size,
+        font_weight,
+        font_style,
+        color: _,
+        underline: _,
+        link: _,
+        rects: _,
+    } = a;
+    *at == b.at
+        && *font_family == b.font_family
+        && *font_size == b.font_size
+        && *font_weight == b.font_weight
+        && *font_style == b.font_style
 }
 
 #[cfg(test)]
@@ -140,6 +172,8 @@ mod tests {
             align: TextAlign::Start,
             wrap: false,
             right_to_left: false,
+            underline: false,
+            spans: Vec::new(),
         };
         let inner = Counting::default();
         let measured = Measured::new(&inner);

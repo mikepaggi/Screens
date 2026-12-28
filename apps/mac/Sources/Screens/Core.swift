@@ -531,6 +531,9 @@ struct TextInfo: Decodable {
     let wrap: Bool?
     /// Lines start from the right, so "start" is the right.
     let rightToLeft: Bool?
+    let underline: Bool?
+    /// The parts with a look of their own.
+    let spans: [SpanInfo]?
 }
 
 /// What a font family comes in, from `font_styles`; no styles when it is missing.
@@ -627,7 +630,10 @@ struct ReadingEntry: Decodable, Identifiable {
     let hint: String?
     /// The language of `name`, when the screen is shown in a chosen one.
     let lang: String?
-    var id: String { node }
+    /// Where a link inside a text is, on each line it is on.
+    let rects: [DocRect]?
+    /// One name can mark several links in a text.
+    var id: String { rects?.first.map { "\(node) \($0.x) \($0.y)" } ?? node }
 }
 
 struct Diagnostic: Decodable, Identifiable {

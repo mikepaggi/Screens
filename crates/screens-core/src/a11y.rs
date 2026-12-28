@@ -10,7 +10,10 @@ use crate::component_states;
 use crate::diagnostic::Diagnostic;
 use crate::model::{ContrastLevel, Node, NodeType, Role, Rules, Screen};
 use crate::project::Project;
-use crate::resolve::{ResolvedNode, ResolvedOutline, ResolvedScreen};
+use crate::resolve::{
+    Rect, ResolvedNode, ResolvedOutline, ResolvedScreen, ResolvedSpan, ResolvedText, TextRun,
+};
+use crate::spans::link_id;
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -41,6 +44,10 @@ pub struct A11yEntry {
     /// The language of `name`, on a screen shown in a chosen language.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lang: Option<String>,
+    /// Where a link inside a text is, one for each line it is on. Everything
+    /// else is where its layer is.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub rects: Vec<Rect>,
 }
 
 fn is_hidden(n: &ResolvedNode) -> bool {
@@ -92,7 +99,8 @@ fn name_parts(n: &ResolvedNode) -> Vec<(String, Option<&str>)> {
 }
 
 /// Flattens a screen into what a screen reader announces. Interactive elements
-/// and images are leaves: their children are folded into their name.
+/// and images are leaves: their children are folded into their name. A link
+/// inside a text comes after the text, which is read whole.
 pub fn accessibility_tree(screen: &ResolvedScreen) -> Vec<A11yEntry> {
     let mut items: Vec<(i32, usize, A11yEntry)> = Vec::new();
     // `shown` is the instance around the layer, whose states its controls have.
@@ -130,9 +138,17 @@ pub fn accessibility_tree(screen: &ResolvedScreen) -> Vec<A11yEntry> {
                         .collect(),
                     announce: has.and_then(|i| i.announce.clone()),
                     lang: locale.and_then(|l| name_lang(n, l)),
+                    rects: Vec::new(),
                 };
-                let idx = items.len();
-                items.push((n.a11y.order.unwrap_or(i32::MAX), idx, entry));
+                let order = n.a11y.order.unwrap_or(i32::MAX);
+                items.push((order, items.len(), entry));
+                if !role.is_interactive() {
+                    for link in links(n) {
+                        let mut entry = link_entry(n, link, shown);
+                        entry.lang = locale.map(|l| n.lang.as_deref().unwrap_or(l).to_owned());
+                        items.push((order, items.len(), entry));
+                    }
+                }
             }
             if role.is_interactive() || matches!(role, Role::Image | Role::Text | Role::Heading) {
                 return;
@@ -148,6 +164,89 @@ pub fn accessibility_tree(screen: &ResolvedScreen) -> Vec<A11yEntry> {
     // Explicit `order` wins; everything else keeps layer order.
     items.sort_by_key(|(order, idx, _)| (*order, *idx));
     items.into_iter().map(|(_, _, e)| e).collect()
+}
+
+fn links(n: &ResolvedNode) -> impl Iterator<Item = &ResolvedSpan> {
+    n.text.iter().flat_map(ResolvedText::links)
+}
+
+fn link_entry(n: &ResolvedNode, link: &ResolvedSpan, shown: Option<&ResolvedNode>) -> A11yEntry {
+    let states = shown.into_iter().flat_map(|i| &i.states);
+    A11yEntry {
+        node: link_id(&n.id, &link.name),
+        role: Role::Link,
+        name: link.text.trim().to_owned(),
+        level: None,
+        hint: None,
+        states: states
+            .filter(|s| !component_states::BY_PLATFORM.contains(&s.as_str()))
+            .cloned()
+            .collect(),
+        announce: None,
+        lang: None,
+        rects: link.rects.clone(),
+    }
+}
+
+/// The looks a text is seen in, once each: its own, and those of its spans,
+/// with what a message calls them. Spaces are not seen.
+fn looks(text: &ResolvedText) -> Vec<(String, TextRun<'_>)> {
+    let mut out: Vec<(String, TextRun)> = Vec::new();
+    for run in text.runs() {
+        let name = match run.span {
+            None => "text".to_owned(),
+            Some(span) => format!("`<{}>` text", span.name),
+        };
+        let seen =
+            |(n, r): &(String, TextRun)| *n == name && r.same_shape(&run) && r.color == run.color;
+        if !run.text.trim().is_empty() && !out.iter().any(seen) {
+            out.push((name, run));
+        }
+    }
+    out
+}
+
+/// What is wrong with the links in a text: one that only its color tells from
+/// the words around it (WCAG 1.4.1), one with no words, and those in a control,
+/// where a screen reader finds no link (WCAG 4.1.2).
+fn check_links(n: &ResolvedNode, in_control: bool, rules: &Rules) -> Vec<Diagnostic> {
+    let Some(text) = &n.text else {
+        return Vec::new();
+    };
+    let runs = text.runs();
+    let around = runs.iter().find(|r| {
+        let in_link = text.links().any(|l| {
+            let at = r.text.as_ptr() as usize - text.content.as_ptr() as usize;
+            l.at.contains(&at)
+        });
+        !in_link && !r.text.trim().is_empty()
+    });
+    let mut diags = Vec::new();
+    let mut named = BTreeSet::new();
+    for link in text.links() {
+        let name = &link.name;
+        if link.text.trim().is_empty() {
+            let message = format!("the link `<{name}>` has no text");
+            diags.push(Diagnostic::new(rules.a11y_severity, "a11y-name", message));
+            continue;
+        }
+        if !named.insert(name) {
+            continue;
+        }
+        if in_control {
+            let message = format!(
+                "the link `<{name}>` is inside a control, so a screen reader and the keyboard can't reach it; move the text out of the control"
+            );
+            diags.push(Diagnostic::warning("a11y-link-nested", message));
+        }
+        if around.is_some_and(|a| a.same_shape(&text.look("", Some(link)))) {
+            let message = format!(
+                "only color tells the link `<{name}>` from the text around it; add `underline`, or another weight"
+            );
+            diags.push(Diagnostic::warning("a11y-link-color", message));
+        }
+    }
+    diags
 }
 
 /// Every accessibility check for a screen of `project`, resolved at its base
@@ -271,6 +370,9 @@ pub fn check_screen(screen: &ResolvedScreen, rules: &Rules) -> Vec<Diagnostic> {
     // How deep the instance is that is disabled, or shows its focus.
     let mut disabled: Option<usize> = None;
     let mut focused: Option<usize> = None;
+    // How deep the control is that is read as one, with all that is in it.
+    let mut control: Option<usize> = None;
+    let mut image_warned: BTreeSet<&str> = BTreeSet::new();
 
     for (n, depth) in screen.walk() {
         if let Some(d) = hidden_depth {
@@ -298,6 +400,15 @@ pub fn check_screen(screen: &ResolvedScreen, rules: &Rules) -> Vec<Diagnostic> {
                 *within = Some(depth);
             }
         }
+        if control.is_some_and(|d| depth <= d) {
+            control = None;
+        }
+        if control.is_none() && n.a11y.role.is_some_and(Role::is_interactive) {
+            control = Some(depth);
+        }
+        for d in check_links(n, control.is_some(), rules) {
+            push(d, &n.id);
+        }
         if focused.is_some()
             && let Some(outline) = &n.outline
             && let Some((ratio, bg)) = outline_contrast(screen, &painted, n, outline)
@@ -315,17 +426,17 @@ pub fn check_screen(screen: &ResolvedScreen, rules: &Rules) -> Vec<Diagnostic> {
             );
         }
 
-        if let Some(t) = &n.text {
+        for (what, look) in n.text.iter().flat_map(looks) {
             // The size it is designed at: showing text larger doesn't make a
             // small size or a low contrast in the design any better.
             // Rounded, as the division can leave a 12 just under 12.
-            let size = (t.font_size / screen.text_scale * 1e6).round() / 1e6;
+            let size = (look.font_size / screen.text_scale * 1e6).round() / 1e6;
             if size < rules.min_font_size {
                 push(
                     Diagnostic::warning(
                         "a11y-font-size",
                         format!(
-                            "text is {}pt; keep body text at {}pt or larger",
+                            "{what} is {}pt; keep body text at {}pt or larger",
                             size, rules.min_font_size
                         ),
                     ),
@@ -336,14 +447,14 @@ pub fn check_screen(screen: &ResolvedScreen, rules: &Rules) -> Vec<Diagnostic> {
                 // WCAG exempts controls that can't be used.
                 _ if disabled.is_some() => {}
                 Background::Solid(bg) => {
-                    let large = size >= 24.0 || (size >= 18.66 && t.font_weight >= 700.0);
+                    let large = size >= 24.0 || (size >= 18.66 && look.font_weight >= 700.0);
                     let need = match (rules.contrast_level, large) {
                         (ContrastLevel::AA, false) => 4.5,
                         (ContrastLevel::AA, true) => 3.0,
                         (ContrastLevel::AAA, false) => 7.0,
                         (ContrastLevel::AAA, true) => 4.5,
                     };
-                    let fg = t.color.with_alpha_mul(n.opacity);
+                    let fg = look.color.with_alpha_mul(n.opacity);
                     let ratio = contrast_ratio(fg, bg);
                     if ratio + 1e-9 < need {
                         push(
@@ -351,8 +462,8 @@ pub fn check_screen(screen: &ResolvedScreen, rules: &Rules) -> Vec<Diagnostic> {
                                 sev,
                                 "a11y-contrast",
                                 format!(
-                                    "text contrast is {ratio:.2}:1 ({} on {}); WCAG {:?} needs {need}:1 for {} text",
-                                    t.color,
+                                    "{what} contrast is {ratio:.2}:1 ({} on {}); WCAG {:?} needs {need}:1 for {} text",
+                                    look.color,
                                     bg,
                                     rules.contrast_level,
                                     if large { "large" } else { "normal" }
@@ -362,13 +473,18 @@ pub fn check_screen(screen: &ResolvedScreen, rules: &Rules) -> Vec<Diagnostic> {
                         );
                     }
                 }
-                Background::Image(img) => push(
-                    Diagnostic::warning(
-                        "a11y-contrast-unknown",
-                        format!("text sits on image `{img}`; check its contrast by eye"),
-                    ),
-                    &n.id,
-                ),
+                // Once for the layer, whatever its spans look like.
+                Background::Image(img) => {
+                    if image_warned.insert(n.id.as_str()) {
+                        push(
+                            Diagnostic::warning(
+                                "a11y-contrast-unknown",
+                                format!("text sits on image `{img}`; check its contrast by eye"),
+                            ),
+                            &n.id,
+                        );
+                    }
+                }
             }
         }
 

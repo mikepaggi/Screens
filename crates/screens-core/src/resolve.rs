@@ -10,11 +10,13 @@ use crate::modes;
 use crate::path::{PathData, Point};
 use crate::project::Project;
 use crate::slots;
+use crate::spans;
 use crate::strings::is_right_to_left;
-use crate::tokens::TokenSet;
+use crate::tokens::{TokenSet, Typography};
 use serde::Serialize;
 use serde_json::{Map, Value as Json};
 use std::collections::HashMap;
+use std::ops::Range;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -118,6 +120,139 @@ pub struct ResolvedText {
     /// Lines run and start from the right, so `align: start` is the right.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub right_to_left: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub underline: bool,
+    /// The parts with a look of their own, one around others before those.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub spans: Vec<ResolvedSpan>,
+}
+
+/// Part of a text with a look of its own, or a link. It has its whole look,
+/// what it takes from the text around it included.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ResolvedSpan {
+    pub name: String,
+    pub text: String,
+    /// The bytes of the content it is.
+    #[serde(skip)]
+    pub at: Range<usize>,
+    pub font_family: String,
+    pub font_size: f64,
+    pub font_weight: f64,
+    pub font_style: FontStyle,
+    pub color: Color,
+    pub underline: bool,
+    pub link: bool,
+    /// Where a link is on the screen, one for each line it is on. Empty when
+    /// text is measured without fonts.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub rects: Vec<Rect>,
+}
+
+/// Some of a text's letters, which all look the same.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TextRun<'a> {
+    pub text: &'a str,
+    pub font_family: &'a str,
+    pub font_size: f64,
+    pub font_weight: f64,
+    pub font_style: FontStyle,
+    pub color: Color,
+    pub underline: bool,
+    /// The innermost span it is in.
+    pub span: Option<&'a ResolvedSpan>,
+}
+
+impl TextRun<'_> {
+    /// Whether two runs differ in nothing but color.
+    pub fn same_shape(&self, other: &TextRun) -> bool {
+        self.font_family == other.font_family
+            && self.font_size == other.font_size
+            && self.font_weight == other.font_weight
+            && self.font_style == other.font_style
+            && self.underline == other.underline
+    }
+}
+
+impl ResolvedText {
+    /// The look of the letters in `span`, or of those in none.
+    pub fn look<'a>(&'a self, text: &'a str, span: Option<&'a ResolvedSpan>) -> TextRun<'a> {
+        match span {
+            None => TextRun {
+                text,
+                font_family: &self.font_family,
+                font_size: self.font_size,
+                font_weight: self.font_weight,
+                font_style: self.font_style,
+                color: self.color,
+                underline: self.underline,
+                span,
+            },
+            Some(s) => TextRun {
+                text,
+                font_family: &s.font_family,
+                font_size: s.font_size,
+                font_weight: s.font_weight,
+                font_style: s.font_style,
+                color: s.color,
+                underline: s.underline,
+                span,
+            },
+        }
+    }
+
+    /// The text in pieces that each look the same, in order. None is empty,
+    /// so an empty text has none.
+    pub fn runs(&self) -> Vec<TextRun<'_>> {
+        self.runs_in(0..self.content.len())
+    }
+
+    /// [`ResolvedText::runs`] of some of the content's bytes.
+    pub fn runs_in(&self, part: Range<usize>) -> Vec<TextRun<'_>> {
+        let mut ends = vec![part.start, part.end];
+        for s in &self.spans {
+            let inside = [s.at.start, s.at.end].into_iter();
+            ends.extend(inside.filter(|at| part.contains(at)));
+        }
+        ends.sort_unstable();
+        ends.dedup();
+        let pieces = ends.windows(2).map(|w| {
+            // A later span is inside an earlier one, or apart from it.
+            let mut spans = self.spans.iter().rev();
+            let span = spans.find(|s| s.at.start <= w[0] && w[1] <= s.at.end);
+            self.look(&self.content[w[0]..w[1]], span)
+        });
+        pieces.collect()
+    }
+
+    /// Some of the content's bytes as a text of their own.
+    pub fn slice(&self, part: Range<usize>) -> ResolvedText {
+        let spans = self.spans.iter().filter_map(|s| {
+            let start = s.at.start.max(part.start);
+            let end = s.at.end.min(part.end);
+            (start < end).then(|| ResolvedSpan {
+                at: start - part.start..end - part.start,
+                text: self.content[start..end].to_owned(),
+                ..s.clone()
+            })
+        });
+        ResolvedText {
+            content: self.content[part.clone()].to_owned(),
+            spans: spans.collect(),
+            ..self.clone()
+        }
+    }
+
+    /// The largest font size in it, which decides how tall its lines can be.
+    pub fn largest_size(&self) -> f64 {
+        let sizes = self.spans.iter().map(|s| s.font_size);
+        sizes.fold(self.font_size, f64::max)
+    }
+
+    pub fn links(&self) -> impl Iterator<Item = &ResolvedSpan> {
+        self.spans.iter().filter(|s| s.link)
+    }
 }
 
 /// A path where it is drawn: moved and stretched into its layer's box.
@@ -379,6 +514,13 @@ pub trait TextMeasurer {
         None
     }
 
+    /// Where some of the content's bytes are when it is drawn in a box `width`
+    /// wide, from the box's top left corner: one for each line they are on.
+    /// Empty from one that only guesses at widths.
+    fn places(&self, _text: &ResolvedText, _width: f64, _part: Range<usize>) -> Vec<Rect> {
+        Vec::new()
+    }
+
     /// The frame an image file that moves is shown as where nothing moves, as
     /// a PNG file for a layer of `size` points. `None` from one that can't play
     /// it.
@@ -413,11 +555,14 @@ pub struct EstimateMeasurer;
 
 impl TextMeasurer for EstimateMeasurer {
     fn measure(&self, t: &ResolvedText, max_width: Option<f64>) -> (f64, f64) {
-        let char_w = t.font_size * 0.55;
         let mut lines = 0.0;
         let mut widest: f64 = 0.0;
+        let mut start = 0;
         for line in t.content.split('\n') {
-            let w = line.chars().count() as f64 * char_w;
+            let runs = t.runs_in(start..start + line.len());
+            start += line.len() + 1;
+            let wide = |r: &TextRun| r.text.chars().count() as f64 * (r.font_size * 0.55);
+            let w: f64 = runs.iter().map(wide).sum();
             match max_width {
                 Some(m) if m > 0.0 && w > m => {
                     lines += (w / m).ceil();
@@ -429,7 +574,7 @@ impl TextMeasurer for EstimateMeasurer {
                 }
             }
         }
-        (widest, lines * t.font_size * t.line_height)
+        (widest, lines * t.largest_size() * t.line_height)
     }
 }
 
@@ -635,6 +780,23 @@ impl Ctx<'_> {
                     0.0
                 }
             },
+        }
+    }
+
+    /// The parts of a typography token, for a field that takes only those.
+    fn typography(&mut self, v: &Option<String>, node: &str, field: &str) -> Option<Typography> {
+        let v = v.as_deref()?;
+        let Some(path) = token_ref(v) else {
+            let message = format!("`{field}` must be a {{token}}");
+            self.push(Diagnostic::error("bad-value", message), node);
+            return None;
+        };
+        match self.tokens(node).typography(path) {
+            Ok(t) => Some(t),
+            Err(e) => {
+                self.push(Diagnostic::error("token", format!("`{field}`: {e}")), node);
+                None
+            }
         }
     }
 
@@ -1411,6 +1573,19 @@ fn resolve_node(ctx: &mut Ctx, node: &Node, around: Around, placed: Option<Rect>
         let mut t = resolve_text(ctx, node, &id);
         // Wrap only when the box is narrower than the text's natural width.
         t.wrap = rect.w + 0.5 < ctx.measurer.measure(&t, None).0;
+        for i in 0..t.spans.len() {
+            if t.spans[i].link && !t.spans[i].at.is_empty() {
+                let part = t.spans[i].at.clone();
+                let places = ctx.measurer.places(&t, rect.w, part).into_iter();
+                t.spans[i].rects = places
+                    .map(|r| Rect {
+                        x: rect.x + r.x,
+                        y: rect.y + r.y,
+                        ..r
+                    })
+                    .collect();
+            }
+        }
         t
     });
 
@@ -1520,29 +1695,9 @@ fn resolve_node(ctx: &mut Ctx, node: &Node, around: Around, placed: Option<Rect>
 
 fn resolve_text(ctx: &mut Ctx, node: &Node, id: &str) -> ResolvedText {
     let style = node.style.clone().unwrap_or_default();
-    let typo = style
-        .typography
-        .as_deref()
-        .and_then(|t| match token_ref(t) {
-            Some(path) => match ctx.tokens(id).typography(path) {
-                Ok(t) => Some(t),
-                Err(e) => {
-                    ctx.push(
-                        Diagnostic::error("token", format!("`style.typography`: {e}")),
-                        id,
-                    );
-                    None
-                }
-            },
-            None => {
-                ctx.push(
-                    Diagnostic::error("bad-value", "`style.typography` must be a {token}"),
-                    id,
-                );
-                None
-            }
-        });
-    let typo = typo.unwrap_or_default();
+    let typo = ctx
+        .typography(&style.typography, id, "style.typography")
+        .unwrap_or_default();
     let font_family = match &style.font_family {
         Some(f) => match token_ref(f) {
             Some(path) => ctx.tokens(id).font_family(path).unwrap_or_else(|e| {
@@ -1577,8 +1732,18 @@ fn resolve_text(ctx: &mut Ctx, node: &Node, id: &str) -> ResolvedText {
         .as_ref()
         .map(|c| ctx.color(c, id, "style.color"))
         .unwrap_or(Color::BLACK);
-    ResolvedText {
-        content: ctx.string(node.text.as_deref().unwrap_or_default(), id, "text"),
+    let written = ctx.string(node.text.as_deref().unwrap_or_default(), id, "text");
+    let marked = spans::read(&written, &node.spans);
+    for mark in &marked.alone {
+        let (close, name) = match mark.strip_prefix("</") {
+            Some(name) => ("opens", format!("<{name}")),
+            None => ("closes", mark.replacen('<', "</", 1)),
+        };
+        let message = format!("`text`: `{mark}` has no `{name}` that {close} it");
+        ctx.push(Diagnostic::error("span-mark", message), id);
+    }
+    let mut text = ResolvedText {
+        content: marked.text,
         font_family,
         font_size: font_size * ctx.text_scale,
         font_weight,
@@ -1588,6 +1753,53 @@ fn resolve_text(ctx: &mut Ctx, node: &Node, id: &str) -> ResolvedText {
         align: style.align.unwrap_or_default(),
         wrap: false,
         right_to_left: ctx.rtl,
+        underline: style.underline.unwrap_or(false),
+        spans: Vec::new(),
+    };
+    for (name, at) in marked.parts {
+        let span = resolve_span(ctx, &text, node, id, name, at);
+        text.spans.push(span);
+    }
+    text
+}
+
+/// One marked part of `text`, which has the spans before it.
+fn resolve_span(
+    ctx: &mut Ctx,
+    text: &ResolvedText,
+    node: &Node,
+    id: &str,
+    name: String,
+    at: Range<usize>,
+) -> ResolvedSpan {
+    let span = &node.spans[&name];
+    let style = span.style.clone().unwrap_or_default();
+    let field = |part: &str| format!("spans.{name}.style.{part}");
+    let typo = ctx
+        .typography(&style.typography, id, &field("typography"))
+        .unwrap_or_default();
+    let weight = ctx.opt_num(&style.font_weight, id, &field("fontWeight"), false);
+    let color = style.color.as_ref();
+    let color = color.map(|c| ctx.color(c, id, &field("color")));
+    let mut before = text.spans.iter().rev();
+    let outer = before.find(|s| s.at.start <= at.start && at.end <= s.at.end);
+    let around = text.look("", outer);
+    ResolvedSpan {
+        text: text.content[at.clone()].to_owned(),
+        at,
+        font_family: typo
+            .font_family
+            .unwrap_or_else(|| around.font_family.to_owned()),
+        font_size: typo
+            .font_size
+            .map_or(around.font_size, |size| size * ctx.text_scale),
+        font_weight: weight.or(typo.font_weight).unwrap_or(around.font_weight),
+        font_style: style.font_style.unwrap_or(around.font_style),
+        color: color.unwrap_or(around.color),
+        underline: style.underline.unwrap_or(around.underline),
+        link: span.link.unwrap_or(false),
+        rects: Vec::new(),
+        name,
     }
 }
 
@@ -1863,6 +2075,11 @@ fn patch_node(tree: &mut Json, node_id: &str, fields: &Map<String, Json>) -> boo
             match (obj.get_mut(k), v) {
                 // Nested objects such as `style` and `a11y` merge rather than replace.
                 (Some(Json::Object(existing)), Json::Object(patch)) => {
+                    // A span has a `style` of its own.
+                    if k == "spans" {
+                        crate::breakpoints::merge(existing, patch);
+                        continue;
+                    }
                     for (pk, pv) in patch {
                         existing.insert(pk.clone(), pv.clone());
                     }

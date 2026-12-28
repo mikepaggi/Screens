@@ -132,8 +132,13 @@ pub const SCOPES: &[Scope] = &[
 ];
 
 /// The scope a field belongs to. Padding sides (`layout.padding.top`) count
-/// as `layout.padding`.
+/// as `layout.padding`, and a span's style (`spans.terms.style.color`) as the
+/// layer's.
 pub fn field_scope(field: &str) -> Option<&'static Scope> {
+    let field = field
+        .strip_prefix("spans.")
+        .and_then(|f| Some(f.split_once('.')?.1))
+        .unwrap_or(field);
     let field = field
         .strip_prefix("layout.padding.")
         .map_or(field, |_| "layout.padding");

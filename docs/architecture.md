@@ -63,6 +63,7 @@ Outside the crates:
 | `modes` | Token collections and modes, read from a DTCG resolver file: merges the token layers of one combination of modes, and checks them. |
 | `design_system` | What the design system is made of (its name and token files), and one token's value in each mode, the layers that use it and the tokens that refer to it. |
 | `strings` | Strings layers refer to, read from one ARB file per language: references, placeholders, the `en-XA` and `ar-XB` test languages, which languages are right to left, checks between languages, canonical form. |
+| `spans` | Links and styles inside a text: reads the marks in it, and checks them. `resolve` gives each part its look. |
 | `import` | Imports DTCG files (Figma variables, Tokens Studio, Style Dictionary) and CSS custom properties, with their dark values as a mode (`import/css.rs`), and Style Dictionary's older JSON (`import/older.rs`). CSS variables that refer to nothing are left out (`import/missing.rs`). JSON files for a dark theme become a mode (`import/dark_files.rs`); project setup finds them by name (`setup/themes.rs`). Importing again compares the files (`import/changes.rs`), which say where they are from (`import/source.rs`). |
 | `breakpoints` | Reads breakpoints from the design system's tokens and cascades a screen's per-breakpoint overrides and layer order onto its base design. |
 | `resolve` | Turns a screen into absolute geometry: runs auto layout, resolves tokens and props, expands component instances. Takes a `TextMeasurer` so text is measured with real fonts. |
@@ -75,7 +76,7 @@ Outside the crates:
 | `path` | Vector shapes as anchors and handles: reads and writes SVG path data, bounds, hit testing, point edits (`PathEdit`) and fitting curves to freehand strokes. Boolean operations go through its `PathOps` trait, which the renderer implements. |
 | `motion` | Image files that move: which kinds there are, and reading a Lottie or `.lottie` file. The renderer plays them. |
 | `svg` | SVG files: imports one as a frame of path layers (parsed by `usvg`, which never opens what the file links to), and writes a screen or layer from its display list. |
-| `edit` | Edits used by every front end: set a field, move, insert, remove, write a screen, add or remove a breakpoint, in `edit/sections` group screens, in `edit/delete` delete screens, components and tokens that nothing uses, in `edit/strings` write string files and turn text into strings, and in `edit/vector` draw, reshape, convert and combine paths. Edits write files but do not validate; the caller does. |
+| `edit` | Edits used by every front end: set a field, move, insert, remove, write a screen, add or remove a breakpoint, in `edit/sections` group screens, in `edit/delete` delete screens, components and tokens that nothing uses, in `edit/strings` write string files and turn text into strings, in `edit/spans` mark words of a text as a link or a style, and in `edit/vector` draw, reshape, convert and combine paths. Edits write files but do not validate; the caller does. |
 | `measured` | Remembers what text measured while `validate` lays the same text out for every mode, breakpoint, state and language. |
 | `validate` | Whole-project validation: structure, sections, design-system rules, code links, accessibility and text that does not fit. |
 | `a11y` | WCAG 2.2 checks and the accessibility tree a screen reader would see. |
@@ -255,6 +256,7 @@ Rust library as a static library through a system-library target
 | `TextSize.swift` | The text size from Settings, as fonts (`Font.ui`), lengths and control sizes, and versions of buttons, pop-up menus, form rows, list sections and empty states that follow it |
 | `Inspector.swift` | Properties and checks for the selection |
 | `FontPickers.swift` | A text layer's font family, weight and italic in the inspector |
+| `Spans.swift` | Links and styles inside a text: their inspector section, and styling the words selected on the canvas |
 | `Languages.swift` | Showing the canvas in another language: the Design tab's and View menu's Language |
 | `TextBoxes.swift` | Outlining every text's box on the canvas, and marking text that doesn't fit |
 | `StringEditing.swift` | Editing text that is a string, in the language shown, and making strings from plain text |

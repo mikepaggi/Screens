@@ -332,8 +332,13 @@ private struct DesignSections: View {
             Section("Type") {
                 token("Style", "style.typography", type: "typography")
                 FontPickers(model: model, node: node, source: source)
+                Toggle("Underline", isOn: Binding(
+                    get: { node.text?.underline ?? false },
+                    set: { model.set("style.underline", $0 || model.overriding ? $0 : nil, on: node.id) }
+                ))
                 token("Color", "style.color", type: "color")
             }
+            SpansSection(model: model, node: node, source: source) { AnyView(token($0, $1, type: $2)) }
         } else if component == nil {
             Section("Appearance") {
                 if node.kind != "image" { token("Fill", "fill", type: "color") }

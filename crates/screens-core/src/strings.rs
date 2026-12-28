@@ -7,6 +7,7 @@
 
 use crate::diagnostic::Diagnostic;
 use crate::project::{MANIFEST_FILE, Project, rel, to_canonical_json};
+use crate::spans::around_marks;
 use serde::Serialize;
 use serde_json::{Map, Value};
 use std::borrow::Cow;
@@ -451,7 +452,8 @@ fn pseudo_text(text: &str) -> String {
         _ => 0.3,
     };
     let mut out = String::from("[");
-    out.extend(text.chars().map(accented));
+    // What marks a part of the text is not for a translator to change.
+    out.push_str(&around_marks(text, |t| t.chars().map(accented).collect()));
     let words = ["one", "two", "three", "four", "five", "six", "seven"];
     let mut words = words.iter().cycle();
     let mut left = (length as f64 * growth).ceil() as usize;

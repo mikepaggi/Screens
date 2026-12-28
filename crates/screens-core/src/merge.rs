@@ -1120,8 +1120,13 @@ fn layer_key(id: &str) -> String {
 
 fn title(fields: &Fields, id: &str) -> String {
     let text = |key: &str| fields.get(key).and_then(Value::as_str);
-    let title = text("name").or(text("text")).filter(|t| !t.is_empty());
-    short(title.unwrap_or(id))
+    // A layer's text as it reads, without the marks of its spans.
+    let spans = fields.get("spans").and_then(Value::as_object);
+    let spans = spans.into_iter().flat_map(|all| all.keys());
+    let spans = spans.map(|name| (name.clone(), Default::default()));
+    let words = text("text").map(|t| crate::spans::read(t, &spans.collect()).text);
+    let title = text("name").map(str::to_owned).or(words);
+    short(&title.filter(|t| !t.is_empty()).unwrap_or(id.to_owned()))
 }
 
 /// As it is now on my side, or on theirs when I don't have it.

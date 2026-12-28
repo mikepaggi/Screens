@@ -232,6 +232,20 @@ extension UITests {
         await checkWalk("the string's popover", ["welcome", "Use Plain Text Here", "Plain text can’t be translated."], first: "to first item", moves: 12)
         await press(.escape)
         await wait("the popover to close") { front?.role != "Popover" }
+
+        await pause(2500)
+        await checkSpoken("that words are a link", ["“Sign in” is a link"]) { check("the link is made", model.addSpan("Sign in", as: .link, to: "subtitle") == nil) }
+        model.selection = nil
+        if let canvas { mainWindow?.makeFirstResponder(canvas) }
+        await letHintPass()
+        await checkWalk("a text, then the link in it", ["Sign in to pick up where you left off.", "link Sign in"], first: "into item", moves: 10)
+        model.selection = "subtitle"
+        await wait("the link's row") { window?.first("Button", "Sign in, Link") != nil }
+        await scroll(to: window?.first("Button", "Sign in, Link"))
+        await letHintPass()
+        await checkSpoken("the link's row", ["Sign in, Link"]) { window?.first("Button", "Sign in, Link")?.focus() }
+        model.undo()
+        model.selection = nil
     }
 
     private func conflictSpeech() async {

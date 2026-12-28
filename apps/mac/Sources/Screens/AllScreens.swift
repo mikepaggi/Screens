@@ -562,7 +562,7 @@ extension CanvasNSView {
     }
 
     /// Each section, then its screens and notes, in reading order.
-    func allScreensAccessibility(_ all: AllScreensReply, in window: NSWindow) -> [NSAccessibilityElement] {
+    func allScreensAccessibility(_ all: AllScreensReply, in window: NSWindow) -> [CanvasElement] {
         guard let model else { return [] }
         func element(_ role: NSAccessibility.Role, _ label: String, _ frame: CGRect) -> LayerElement {
             let el = LayerElement()
@@ -573,7 +573,7 @@ extension CanvasNSView {
             el.setAccessibilityFrame(window.convertToScreen(convert(frame, to: nil)))
             return el
         }
-        var out: [NSAccessibilityElement] = []
+        var out: [CanvasElement] = []
         for item in all.items {
             let el: LayerElement
             switch item {

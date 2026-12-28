@@ -109,7 +109,13 @@ struct FieldChange: Decodable, Hashable {
     let after: String?
 
     var name: String {
-        switch field {
+        // `spans.terms.style.color` as "Text color of terms".
+        let parts = field.split(separator: ".", maxSplits: 2).map(String.init)
+        if parts.count > 1, parts[0] == "spans" {
+            guard parts.count > 2 else { return "Styled words, \(parts[1])" }
+            return "\(FieldChange(field: parts[2], before: nil, after: nil).name) of \(parts[1])"
+        }
+        return switch field {
         case "style.fontFamily": "Font"
         case "style.fontSize": "Font size"
         case "style.fontWeight": "Font weight"
@@ -117,6 +123,7 @@ struct FieldChange: Decodable, Hashable {
         case "style.lineHeight": "Line height"
         case "style.color": "Text color"
         case "style.align": "Text alignment"
+        case "style.underline": "Underline"
         case "strokeWidth": "Stroke width"
         case "outline.color": "Outline"
         case "outline.width": "Outline width"

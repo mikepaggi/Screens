@@ -10,7 +10,7 @@
 use crate::color::Color;
 use crate::colorspace::{ColorSpace, SpaceColor};
 use crate::model::{Modes, NodeType};
-use crate::resolve::{Rect, ResolvedNode, ResolvedScreen};
+use crate::resolve::{Rect, ResolvedNode, ResolvedScreen, ResolvedText};
 use serde::Serialize;
 use std::collections::{BTreeSet, HashMap, HashSet};
 
@@ -351,6 +351,11 @@ fn look(b: &ResolvedNode, a: &ResolvedNode, out: &mut Fields, image: &dyn Fn(&st
         out.number("style.lineHeight", Some(b.line_height), Some(a.line_height));
         out.color("style.color", Some(b.color), Some(a.color));
         out.text("style.align", &word(&b.align), &word(&a.align));
+        if b.underline != a.underline {
+            let (b, a) = (yes_no(b.underline), yes_no(a.underline));
+            out.text("style.underline", &b, &a);
+        }
+        spans(b, a, out);
     }
     out.color("fill", b.fill, a.fill);
     out.color("stroke", b.stroke.map(|s| s.0), a.stroke.map(|s| s.0));
@@ -414,6 +419,55 @@ fn look(b: &ResolvedNode, a: &ResolvedNode, out: &mut Fields, image: &dyn Fn(&st
         text(a.level.map(i32::from)),
     );
     out.option("a11y.order", text(b.order), text(a.order));
+}
+
+/// The parts of a text that look different. A name used several times is
+/// compared by its first, as they share their look, and by all its words.
+fn spans(b: &ResolvedText, a: &ResolvedText, out: &mut Fields) {
+    let names: BTreeSet<&String> = b.spans.iter().chain(&a.spans).map(|s| &s.name).collect();
+    for name in names {
+        let of = |t: &ResolvedText| {
+            let all = t.spans.iter().filter(|s| s.name == *name);
+            let words: Vec<&str> = all.map(|s| s.text.as_str()).collect();
+            (!words.is_empty()).then(|| words.join(", "))
+        };
+        let field = format!("spans.{name}");
+        out.option(&field, of(b), of(a));
+        let first = |t: &ResolvedText| t.spans.iter().position(|s| s.name == *name);
+        let (Some(bi), Some(ai)) = (first(b), first(a)) else {
+            continue;
+        };
+        let (bs, as_) = (&b.spans[bi], &a.spans[ai]);
+        if bs.link != as_.link {
+            let link = format!("{field}.link");
+            out.text(&link, &yes_no(bs.link), &yes_no(as_.link));
+        }
+        let (bl, al) = (b.look("", Some(bs)), a.look("", Some(as_)));
+        let (bt, at) = (b.look("", None), a.look("", None));
+        let field = |part: &str| format!("{field}.style.{part}");
+        // What it has from the whole text is reported there.
+        if (bl.font_family, al.font_family) != (bt.font_family, at.font_family) {
+            out.text(&field("fontFamily"), bl.font_family, al.font_family);
+        }
+        if (bl.font_size, al.font_size) != (bt.font_size, at.font_size) {
+            out.number(&field("fontSize"), Some(bl.font_size), Some(al.font_size));
+        }
+        if (bl.font_weight, al.font_weight) != (bt.font_weight, at.font_weight) {
+            let (b, a) = (Some(bl.font_weight), Some(al.font_weight));
+            out.number(&field("fontWeight"), b, a);
+        }
+        if (bl.font_style, al.font_style) != (bt.font_style, at.font_style) {
+            let (b, a) = (word(&bl.font_style), word(&al.font_style));
+            out.text(&field("fontStyle"), &b, &a);
+        }
+        if (bl.color, al.color) != (bt.color, at.color) {
+            out.color(&field("color"), Some(bl.color), Some(al.color));
+        }
+        if (bl.underline, al.underline) != (bt.underline, at.underline) {
+            let (b, a) = (yes_no(bl.underline), yes_no(al.underline));
+            out.text(&field("underline"), &b, &a);
+        }
+    }
 }
 
 /// Collects the fields that differ.

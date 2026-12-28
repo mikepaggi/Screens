@@ -348,14 +348,14 @@ extension CanvasNSView {
 
     /// The points of the path being edited, and the handles of those selected.
     /// Pressing one selects it; its actions move and change it.
-    func pathAccessibility(in window: NSWindow) -> [NSAccessibilityElement] {
+    func pathAccessibility(in window: NSWindow) -> [CanvasElement] {
         guard let model, model.tool == .select, let path = model.editedPath() else {
             paths.elements = [:]
             return []
         }
         let points = path.points
         paths.elements = paths.elements.filter { points.contains($0.key) }
-        return points.flatMap { id -> [NSAccessibilityElement] in
+        return points.flatMap { id -> [CanvasElement] in
             guard let anchor = path.anchor(id) else { return [] }
             let el = paths.elements[id] ?? PathPointElement()
             paths.elements[id] = el
@@ -411,7 +411,7 @@ extension CanvasNSView {
 }
 
 /// A path's point or handle as assistive technology sees it.
-final class PathPointElement: NSAccessibilityElement {
+final class PathPointElement: CanvasElement {
     var press: (() -> Void)?
     fileprivate var handles: [HandleSide: PathPointElement] = [:]
 

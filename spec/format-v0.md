@@ -659,6 +659,7 @@ Every node is one flat object. `type` decides which fields apply.
 | `layout` | frame | Auto layout for the children (below) |
 | `children` | frame, instance | Child nodes, painted in order. In an instance, the layers it puts in its component's [slots](#slots) |
 | `text`, `style` | text | Content and style (below). Text wraps when `width` is set |
+| `spans` | text | Links and styles for parts of the text. See [Links and styles in a text](#links-and-styles-in-a-text) |
 | `src` | image | Path relative to the project root, or a [`file` token](#images) |
 | `playback` | image | How a file that moves plays. See [Images that move](#images-that-move) |
 | `component`, `props` | instance | Component id and prop values |
@@ -666,9 +667,47 @@ Every node is one flat object. `type` decides which fields apply.
 
 Text `style`: `typography` (a typography token), then optional overrides
 `fontFamily`, `fontSize`, `fontWeight`, `fontStyle` (`normal`, `italic`),
-`lineHeight` (multiplier), `color`, `align` (`start`, `center`, `end`). DTCG
-typography tokens have no italic, so `fontStyle` is always set on the layer. A
-family with no italic has its letters slanted instead.
+`lineHeight` (multiplier), `color`, `underline` (`true` or `false`), `align`
+(`start`, `center`, `end`). DTCG typography tokens have no italic, so `fontStyle`
+is always set on the layer. A family with no italic has its letters slanted
+instead.
+
+### Links and styles in a text
+
+Some words of a text can look different or be a link. Marks around them give
+them a name, and `spans` says what each name is:
+
+```json
+{
+  "id": "legal",
+  "type": "text",
+  "text": "By continuing you agree to the <terms>Terms</terms>.",
+  "style": { "typography": "{typography.body}", "color": "{color.text.primary}" },
+  "spans": {
+    "terms": { "link": true, "style": { "color": "{color.text.link}", "underline": true } }
+  }
+}
+```
+
+- **Names** start with a letter, then have letters, digits, `-` and `_`. Only a
+  name in `spans` makes a mark. Any other `<` stays as written, so there is
+  nothing to escape.
+- **Marks** can be used more than once and inside one another; the inner look is
+  added to the outer one. One that isn't opened or closed is shown as written,
+  and is the error `span-mark`.
+- **`style`** can have `typography`, `fontWeight`, `fontStyle`, `color` and
+  `underline`. What it leaves out is as in the rest of the text. The
+  `typography` token gives the family, size and weight, but the line height and
+  alignment are always the layer's.
+- **`link: true`** makes the words a link. Its id is the layer's and the name,
+  such as `legal/terms`. [`behavior`](#behavior) says under that id what the link
+  does, and a state can put its `focus` there.
+- **At a breakpoint or in a state,** only what differs is given, such as
+  `"spans": { "terms": { "style": { "underline": false } } }`. A name set to
+  `null` is taken away there.
+- **In a [string](#strings-stringslanguagearb)** the marks are part of the words,
+  so a translation can put the link where its language needs it. The look stays
+  in the layer.
 
 ### Paths
 
@@ -992,7 +1031,8 @@ build it. Screens never runs it.
 ```
 
 `notes` are about the whole screen. `layers` is keyed by node id, which can be inside an
-instance (`garden/choose`):
+instance (`garden/choose`), or a link in a text (`legal/terms`, see
+[Links and styles in a text](#links-and-styles-in-a-text)):
 
 | Field | Meaning |
 | --- | --- |
@@ -1235,6 +1275,10 @@ The others hold translations. `source_text` is the text each was made from:
   `unknown-string`, and the reference is shown as written.
 - **Placeholders** such as `{name}` show the `example` their `placeholders`
   attribute gives, or stay as written without one.
+- **Marks** for [links and styles](#links-and-styles-in-a-text), such as
+  `<terms>…</terms>`, are part of the text. A translation without one that the
+  source text has is the warning `span-untranslated`. The test languages keep
+  them.
 - **Plurals and other ICU syntax** are kept and shown as written, with the
   warning `string-unsupported`.
 - **A regional language** such as `pt-BR` uses `pt` for what it leaves out, and
@@ -1306,6 +1350,10 @@ code see the same semantics.
 Like a rect, a path is decoration and is not announced until it has a `role`.
 Give one that means something `role: "image"` and a `label`.
 
+A [link in a text](#links-and-styles-in-a-text) is read right after its text, as a link
+of its own. It needs words, for its name, but no minimum size, as WCAG 2.5.8 exempts links
+in a sentence.
+
 Layers in a [slot](#slots) are read where they appear in the component, and get
 the same checks as any other layer.
 
@@ -1314,11 +1362,13 @@ the same checks as any other layer.
 
 | Code | Check | Standard |
 | --- | --- | --- |
-| `a11y-contrast` | Text contrast against everything painted behind it | WCAG 1.4.3 (AA 4.5:1, large 3:1) / 1.4.6 (AAA 7:1, 4.5:1) |
+| `a11y-contrast` | Text contrast against everything painted behind it, for each look a text has | WCAG 1.4.3 (AA 4.5:1, large 3:1) / 1.4.6 (AAA 7:1, 4.5:1) |
 | `a11y-contrast-unknown` | Text over an image, which needs a manual check | WCAG 1.4.3 |
 | `a11y-focus-visible` | Warning: a component with an interactive role looks the same with `focus` as without | WCAG 2.4.7 |
 | `a11y-focus-contrast` | Warning: an `outline` shown for `focus` has less than 3:1 contrast with what is around it | WCAG 1.4.11 |
 | `a11y-border-contrast` | Warning: a border whose color changes for `invalid` has less than 3:1 contrast with both sides | WCAG 1.4.11 |
+| `a11y-link-color` | Warning: a link in a text differs from the words around it only by color | WCAG 1.4.1 |
+| `a11y-link-nested` | Warning: a link in the text of a control, such as a button, which can't be reached on its own | WCAG 4.1.2 |
 | `a11y-color-only` | Warning: a component's `selected` or `invalid` changes nothing but colors and opacity | WCAG 1.4.1 |
 | `a11y-selected` | Warning: a switch, checkbox, radio button or tab has a state such as `on` or `checked` and no `selected`, so a screen reader doesn't say that it is on | WCAG 4.1.2 |
 | `a11y-image-label` | Images need a label, their own or their [token's](#images), or `hidden: true` | WCAG 1.1.1 |
@@ -1403,6 +1453,9 @@ Font code: the warning `font-missing` (a font that is neither in `assets/` nor
 installed on this computer, so the result depends on where the check runs).
 Text codes, all warnings: `text-clipped`, `text-overflow`, `text-broken-word`
 and `screen-overflow`. See [Text that does not fit](#text-that-does-not-fit).
+Codes for [parts of a text](#links-and-styles-in-a-text): `span-mark` (a mark with no
+other end), and the warnings `span-unused` (a name in `spans` that the text has no mark
+for) and `span-untranslated` (a translation without a mark that the source text has).
 Slot codes: `slot` (a component's slot that is not at a frame of its own),
 `unknown-slot` (a layer in a slot its component does not have), and the warning
 `slot-limit` (more layers, or others, than the slot is meant for).
