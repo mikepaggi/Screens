@@ -842,6 +842,7 @@ dependencies = [
  "tempfile",
  "thiserror",
  "usvg",
+ "windows-sys 0.61.2",
  "zip",
 ]
 

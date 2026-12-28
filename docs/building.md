@@ -194,6 +194,8 @@ The Rust crates build with the MSVC toolchain (install "Desktop development
 with C++" from the Visual Studio Build Tools) and are tested on Windows in CI.
 They also need [LLVM](https://releases.llvm.org) for libclang. If the build can't
 find it, set `LIBCLANG_PATH` to its `bin` folder.
+Git for Windows checks out with CRLF by default, which the git tests do not
+expect: run `git config --global core.autocrlf false`, as CI does.
 There is no Windows app yet.
 
 ## Troubleshooting

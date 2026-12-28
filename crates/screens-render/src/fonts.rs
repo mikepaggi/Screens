@@ -57,14 +57,36 @@ impl FontStyles {
     }
 }
 
-/// The name to look for an installed font by. On a Mac `system-ui`, the CSS name
-/// for the system's own font, is San Francisco, which goes by a hidden name.
+/// The name to look for an installed font by. `system-ui`, the CSS name for the
+/// system's own font, goes by a hidden name on a Mac and by another on Windows.
 pub(crate) fn installed_name(family: &str) -> &str {
-    if cfg!(target_os = "macos") && family.eq_ignore_ascii_case("system-ui") {
-        ".AppleSystemUIFont"
+    if family.eq_ignore_ascii_case("system-ui") {
+        system_ui()
     } else {
         family
     }
+}
+
+/// The system's own font, by the name its platform hides it under. Windows 11
+/// has Segoe UI Variable; Windows 10 and earlier have only the older static
+/// Segoe UI, and there `system-ui` text falls back as it does for any family
+/// that is not installed, and validation does not warn about it either way, as
+/// it is a CSS generic.
+#[cfg(target_os = "macos")]
+fn system_ui() -> &'static str {
+    ".AppleSystemUIFont"
+}
+
+#[cfg(target_os = "windows")]
+fn system_ui() -> &'static str {
+    // The family the variable font goes by for UI text; the registry calls the
+    // file "Segoe UI Variable", which no font manager matches by.
+    "Segoe UI Variable Text"
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+fn system_ui() -> &'static str {
+    "system-ui"
 }
 
 /// A font file and what tells one version of it from another.
