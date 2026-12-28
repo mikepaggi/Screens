@@ -260,9 +260,10 @@ command shows its path for you to copy.
 | 17 | VO-M, then File > Import Screens from App… | "Import Screens from App. Found 3 screens". Is it cut off? |
 | 18 | VO-Right Arrow through the sheet | For each screen a checkbox with its name and file, and whether it is checked |
 | 19 | Choose "Cart", then Tab to "Copy for Agent" and press Space | "Copied a request for 1 screen" |
-| 20 | Escape | Something in the main window |
-| 21 | Option-Command-G, then VO-Left Arrow back through the popover | "In Changes", "Commit message", then "This project has never been committed, so discarding everything would delete it" and "Discard All…", dimmed |
-| 22 | Escape | Something in the main window |
+| 20 | In "Address", type `localhost:1`, then Tab to "Open App" and press Space | "Opening the app", then "Couldn't open". With a web app of your own running, give its address instead, go into the page, and press "Capture This Page": "Captured", its name, and what was left out |
+| 21 | Escape | Something in the main window |
+| 22 | Option-Command-G, then VO-Left Arrow back through the popover | "In Changes", "Commit message", then "This project has never been committed, so discarding everything would delete it" and "Discard All…", dimmed |
+| 23 | Escape | Something in the main window |
 
 ### Local history
 

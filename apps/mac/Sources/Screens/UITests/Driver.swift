@@ -82,7 +82,10 @@ final class UITests {
             await projectSetup()
             await addPlatform()
             await connectAgent()
+        }
+        if ["", "import"].contains(only) {
             await importScreens()
+            await capturePages()
         }
         if ["", "slow"].contains(only) {
             await slowGit()

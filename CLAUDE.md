@@ -13,6 +13,7 @@ This file is only a router. Load the one row that matches the task, and nothing 
 | MCP tools | `docs/mcp.md` § Adding a tool | `crates/screens-mcp/src/lib.rs` |
 | CLI | `docs/cli.md`, that command's section | `crates/screens-cli/src/main.rs` |
 | Brands, the multi-brand example | `docs/brands.md` | `examples/multi-brand.screens` |
+| Screens captured from a running web app | `docs/cli.md` § `capture script`, § `capture import` | `crates/screens-core/src/capture/`, `apps/mac/Sources/Screens/CapturePages.swift` |
 | Drawing a native app's controls in a project | `docs/native-controls.md` | `apps/mac/tools/native-look.swift` |
 | Rendering, export | `docs/architecture.md` § screens-render | `crates/screens-render/src/` |
 | Mac app | `docs/architecture.md` § The Mac app; `CONTRIBUTING.md` § Accessibility | `apps/mac/Sources/Screens/` |

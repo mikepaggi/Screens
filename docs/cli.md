@@ -516,7 +516,7 @@ screens app-screens
 #   /orders/[id]  Orders / [id]  app/orders/[id]/page.tsx, needs a value for id
 ```
 
-JSON: `{"root", "apps": [{"file", "folder", "name"?, "madeWith", "covered",
+JSON: `{"root", "apps": [{"file", "folder", "name"?, "madeWith", "covered", "web",
 "guessed"?, "note"?, "screens": [{"name", "route", "source", "opensAs"?, "needs"?,
 "screen"?}]}], "skipped": [{"path", "reason"}], "truncated"}`. Same as the MCP
 tool `screens_app_screens`.
@@ -533,6 +533,8 @@ tool `screens_app_screens`.
   modifier of the app's own that opens the view it is given, but misses a view
   opened through a property, a coordinator or a package outside the app's folder.
   Popovers and inspectors are left out, as parts of a screen.
+- `web` says that the app runs in a browser, so that its pages can be
+  [captured](#capture-script).
 - Any other app, UIKit and AppKit ones included, has `covered: false` and a
   `note`. That doesn't mean it has no screens. Libraries are left out.
 - `route` and `source` are for the screen's
@@ -547,6 +549,61 @@ tool `screens_app_screens`.
 - Pages shown inside another one, such as a Next.js slot (`@modal`) or an
   intercepted route, are left out.
 - `truncated` says that the folder is too large to look through, so there may be more.
+
+### `capture script`
+
+Prints a script that reads the page it runs in: the body of an async JavaScript
+function, which returns text to save for [`capture import`](#capture-import-file).
+Run it with any browser tool, in a window of the size printed to stderr. It
+changes nothing in the page but where it is scrolled, which it puts back.
+
+```sh
+screens capture script > read-page.js
+# Show the page 390 wide and 844 high, and run this in it.
+```
+
+JSON: `{"script", "size": {"width", "height"}}`.
+
+**What a page shows is in the result**, with any real names and numbers of whoever
+is signed in, and from there goes in the project and to git. What was typed in a
+password field is never read, nor are the addresses of links or what comes after
+`?` in the page's own.
+
+### `capture import <file>...`
+
+Adds each captured page as a new screen in a section named Imported, linked to its
+page in the code when the project has a `codeRoot`. `-` reads stdin. A page that is
+in the project already is refused: a screen is never replaced.
+
+```sh
+screens capture import home.json
+# Added home (Home): 28 layers, 9 of 10 frames use auto layout, 25 values use tokens
+#   46 values are no token's, and stay as they are
+#   lost: Shadows (5)
+```
+
+JSON: `{"screens": [{"screen", "name", "report": {"layers", "frames", "autoLayout",
+"moved", "linked", "raw", "unclear": [{"field", "value", "tokens", "layers"}], "lost":
+[{"kind", "text", "count", "layers"?}]}, "problems", "inOtherModes"}]}`.
+
+- **Layout.** Each frame gets the auto layout that puts its layers where the browser
+  had them, checked by laying the screen out. A frame that none fits, such as one
+  with layers on top of each other, keeps their positions. `frames` counts those
+  with several layers, and `moved` the layers more than 2 points off.
+- **Tokens.** A value is linked to the one token that has it. When several do, the
+  CSS variable that the page's rules use there decides. Otherwise it stays as it
+  is, and is in `unclear`.
+- **Text, roles, labels, heading levels and alt text** are the page's.
+- **Pictures** are saved in `assets/imported/`: PNG, JPEG, GIF and SVG. The Mac app
+  also converts others, such as WebP, and gets those of other sites.
+- **`lost`** has what a screen can't show, such as shadows, gradients and what a
+  stylesheet draws with `::before`. Web fonts are named there and not copied, as
+  their license may not allow it. Layers that repeat don't become components.
+- **Problems the app has**, such as low contrast, don't stop an import. They are in
+  `problems`. Those only in a mode the page wasn't captured in, such as dark, are
+  counted in `inOtherModes`.
+- A page is captured at one width. Hover and other states, menus that are closed,
+  and frames, videos and canvases in the page aren't.
 
 ### `usages <component>`
 

@@ -2255,3 +2255,45 @@ fn looks_of_components_and_values_in_a_mode_are_set() {
     assert_eq!(code, Some(2));
     assert!(err.contains("a11y-contrast"), "{err}");
 }
+
+#[test]
+fn a_captured_page_becomes_a_screen() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("demo.screens");
+    let p = project.to_str().unwrap();
+    assert!(screens().args(["init", p]).status().unwrap().success());
+    let run = |args: &[&str]| {
+        let out = screens().args(["-C", p]).args(args).output().unwrap();
+        let text = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
+        (out.status.success(), text(&out.stdout), text(&out.stderr))
+    };
+    let (ok, script, err) = run(&["capture", "script"]);
+    assert!(ok && err.contains("390"), "{err}");
+    assert!(script.contains("getComputedStyle"));
+
+    let read = serde_json::json!({
+        "version": 1, "url": "http://localhost:3000/cart", "width": 390, "height": 844,
+        "viewHeight": 844, "fill": "rgb(255, 255, 255)", "lost": { "decoration": 2 },
+        "layers": [{
+            "kind": "text", "parent": -1, "at": [16, 16, 100, 20], "ink": 100, "lines": 1,
+            "lineHeight": 20, "align": "start",
+            "runs": [{ "text": "Your cart", "color": "rgb(20, 20, 20)", "family": "system-ui",
+                "size": 16, "weight": 400 }],
+        }],
+    });
+    // As a script's text, and as a browser tool gives that text.
+    let file = dir.path().join("cart.json");
+    let text = serde_json::Value::String(read.to_string());
+    std::fs::write(&file, text.to_string()).unwrap();
+    let file = file.to_str().unwrap();
+    let (ok, out, err) = run(&["capture", "import", file]);
+    assert!(ok, "{err}");
+    assert!(out.starts_with("Added cart (Cart)"), "{out}");
+    assert!(
+        out.contains("lost: Decoration that a stylesheet adds (2)"),
+        "{out}"
+    );
+    assert!(project.join("screens/cart.json").exists());
+    let (ok, _, err) = run(&["capture", "import", file]);
+    assert!(!ok && err.contains("already"), "{err}");
+}

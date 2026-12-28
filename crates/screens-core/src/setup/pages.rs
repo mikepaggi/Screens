@@ -4,14 +4,14 @@
 //! named with the reason their screens can't be found, so that nobody takes an
 //! empty list for an app without any.
 
-use super::SetupError;
 use super::detect::{FoundApp, file_name, parent};
 use super::scan::{Limits, Skipped, page_files, read_text};
 use super::swiftui;
+use super::{Platform, SetupError};
 use crate::model::Area;
 use crate::modes::tidy;
 use crate::project::Project;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
@@ -38,6 +38,8 @@ pub struct AppPages {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
     pub made_with: String,
+    /// A browser shows its screens, so they can be captured from it while it runs.
+    pub web: bool,
     /// Whether Screens can find the screens of apps made this way.
     pub covered: bool,
     /// The screens were worked out from the source, so some can be missing, and
@@ -52,7 +54,7 @@ pub struct AppPages {
 }
 
 /// A page of the app.
-#[derive(Serialize, Clone, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct AppScreen {
     /// A name to start with, made from the route.
@@ -63,7 +65,7 @@ pub struct AppScreen {
     /// For the screen's `code.source`.
     pub source: String,
     /// The parts of the route that need a value before the page can be opened.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub needs: Vec<String>,
     /// What the app opens it in, where the source says so.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -74,7 +76,7 @@ pub struct AppScreen {
 }
 
 /// How an app opens a screen. When it does so in several ways, the first counts.
-#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(rename_all = "camelCase")]
 pub enum OpensAs {
     Window,
@@ -222,6 +224,7 @@ fn views(app: FoundApp, files: &[(&str, String)]) -> AppPages {
         _ => None,
     };
     AppPages {
+        web: app.platforms.contains(&Platform::Web),
         file: app.file,
         folder: app.folder,
         name: app.name,
@@ -320,6 +323,7 @@ fn pages(app: FoundApp, files: &[&str]) -> AppPages {
         _ => None,
     };
     AppPages {
+        web: app.platforms.contains(&Platform::Web),
         file: app.file,
         folder: app.folder,
         name: app.name,

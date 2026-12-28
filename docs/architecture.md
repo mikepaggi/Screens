@@ -65,6 +65,7 @@ Outside the crates:
 | `strings` | Strings layers refer to, read from one ARB file per language: references, placeholders, the `en-XA` and `ar-XB` test languages, which languages are right to left, checks between languages, canonical form. |
 | `spans` | Links and styles inside a text: reads the marks in it, and checks them. `resolve` gives each part its look. |
 | `import` | Imports DTCG files (Figma variables, Tokens Studio, Style Dictionary) and CSS custom properties, with their dark values as a mode (`import/css.rs`), and Style Dictionary's older JSON (`import/older.rs`). CSS variables that refer to nothing are left out (`import/missing.rs`). JSON files for a dark theme become a mode (`import/dark_files.rs`); project setup finds them by name (`setup/themes.rs`). Importing again compares the files (`import/changes.rs`), which say where they are from (`import/source.rs`). |
+| `capture` | Pages of a running web app as screens. `page.js` reads a page in any browser; `build.rs` makes layers of it, `layout.rs` finds the auto layout by laying out and correcting, `link.rs` finds tokens, and `pictures.rs` the files. What comes from a page is never trusted. |
 | `breakpoints` | Reads breakpoints from the design system's tokens and cascades a screen's per-breakpoint overrides and layer order onto its base design. |
 | `resolve` | Turns a screen into absolute geometry: runs auto layout, resolves tokens and props, expands component instances. Takes a `TextMeasurer` so text is measured with real fonts. |
 | `slots` | Component slots: puts an instance's layers in its component's frames, which slot a layer placed in an instance goes in, and their checks. |
@@ -234,6 +235,7 @@ Rust library as a static library through a system-library target
 | `AttachLibrary.swift` | Attaching, replacing or detaching the design system in another folder: the sheet with what would change, and its part of the design system's page |
 | `ConnectAgent.swift` | The Connect an Agent sheet: how to connect an agent to the open project, from the core's `agents`, with Copy buttons |
 | `ImportScreens.swift` | The Import Screens from App sheet: the app's screens from the core's `app_screens`, and Copy for Agent with its `import_request` |
+| `CapturePages.swift` | The running web app in that sheet: opens it, runs the core's `capture_script` in it, gets the pictures the page may not read, and gives it all to `import_capture` |
 | `CanvasView.swift` | The canvas: a `CAMetalLayer` drawn by `screens_render_metal`, plus pointer, keyboard and VoiceOver handling |
 | `SpacingHandles.swift` | Changing the selected auto layout frame's gap and padding on the canvas: handles that snap to tokens (and rest between them when raw values are allowed), the Layer menu's Spacing items, and sliders for VoiceOver |
 | `PathEditing.swift` | Vector paths in the app: which path and points are being edited, the pen's draft, combining shapes, SVG files, and the Layer menu's Points items |

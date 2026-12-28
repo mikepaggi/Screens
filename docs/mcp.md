@@ -524,6 +524,11 @@ File > Import Screens from App lists them and copies a request for the ones
 chosen; paste it to an agent that is connected to the project. Without the app,
 ask the agent to use `screens_app_screens` and name the screens you want.
 
+A web app that runs can be captured instead, without an agent: in the same sheet,
+or with [`screens capture`](cli.md#capture-script) by an agent that has a browser of
+its own. That has the real layout and content. There is no MCP tool for it, as a
+whole page would have to pass through the agent.
+
 What to expect:
 
 - **The project has to be linked to the code**, by `codeRoot` in `screens.json`.
