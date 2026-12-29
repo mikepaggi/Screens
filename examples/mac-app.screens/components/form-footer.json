@@ -1,0 +1,36 @@
+{
+  "format": "screens/0",
+  "id": "form-footer",
+  "name": "Form footer",
+  "description": "The explanation under a section of a grouped form.",
+  "props": {
+    "label": {
+      "type": "string",
+      "default": "Form footer"
+    }
+  },
+  "root": {
+    "id": "row",
+    "type": "frame",
+    "width": "fill",
+    "layout": {
+      "direction": "row",
+      "padding": {
+        "right": "{space.md}",
+        "left": "{space.md}"
+      }
+    },
+    "children": [
+      {
+        "id": "label",
+        "type": "text",
+        "width": "fill",
+        "text": "{props.label}",
+        "style": {
+          "typography": "{typography.subheadline}",
+          "color": "{color.text.secondary}"
+        }
+      }
+    ]
+  }
+}

@@ -1,0 +1,89 @@
+{
+  "format": "screens/0",
+  "id": "pop-up-button",
+  "name": "Pop-up button",
+  "description": "A `Picker` in a grouped form: the value, then a round button with two arrows. It has no border there.",
+  "props": {
+    "label": {
+      "type": "string",
+      "default": "Language"
+    },
+    "value": {
+      "type": "string",
+      "default": "English"
+    }
+  },
+  "states": {
+    "focus": {
+      "overrides": {
+        "button": {
+          "outline": {
+            "color": "{color.control.accent}"
+          }
+        }
+      }
+    }
+  },
+  "code": {
+    "swiftui": {
+      "name": "Picker",
+      "import": "SwiftUI"
+    }
+  },
+  "root": {
+    "id": "button",
+    "type": "frame",
+    "layout": {
+      "direction": "row",
+      "gap": "{space.lg}",
+      "padding": {
+        "top": "{space.2xs}",
+        "right": "{space.xs}",
+        "bottom": "{space.2xs}"
+      },
+      "align": "center"
+    },
+    "a11y": {
+      "role": "button",
+      "label": "{props.label}, {props.value}"
+    },
+    "children": [
+      {
+        "id": "value",
+        "type": "text",
+        "text": "{props.value}",
+        "style": {
+          "typography": "{typography.body}",
+          "color": "{color.text.primary}"
+        }
+      },
+      {
+        "id": "arrows",
+        "type": "frame",
+        "width": 20.0,
+        "height": 20.0,
+        "fill": "{color.control.fill}",
+        "radius": "{radius.group}",
+        "layout": {
+          "direction": "row",
+          "align": "center",
+          "justify": "center"
+        },
+        "children": [
+          {
+            "id": "symbol",
+            "type": "path",
+            "stroke": "{color.text.primary}",
+            "strokeWidth": 1.25,
+            "d": "M0 3 L3 0 L6 3 M0 7 L3 10 L6 7",
+            "strokeCap": "round",
+            "strokeJoin": "round",
+            "a11y": {
+              "hidden": true
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

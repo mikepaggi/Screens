@@ -164,6 +164,8 @@ cargo run -q -p screens-cli -- -C examples/starter.screens validate
 cargo run -q -p screens-cli -- -C examples/starter.screens fmt --check
 cargo run -q -p screens-cli -- -C examples/multi-brand.screens validate
 cargo run -q -p screens-cli -- -C examples/multi-brand.screens fmt --check
+cargo run -q -p screens-cli -- -C examples/mac-app.screens validate
+cargo run -q -p screens-cli -- -C examples/mac-app.screens fmt --check
 ```
 
 It also starts the MCP server and checks it lists its tools. On Windows it runs

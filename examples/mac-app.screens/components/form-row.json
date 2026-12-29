@@ -1,0 +1,86 @@
+{
+  "format": "screens/0",
+  "id": "form-row",
+  "name": "Form row",
+  "description": "A label with its control at the other side: `LabeledContent`.",
+  "props": {
+    "kind": {
+      "type": "enum",
+      "default": "control",
+      "options": [
+        "control",
+        "text"
+      ],
+      "description": "`text` has words at the other side, which need more room above and below than a control"
+    },
+    "label": {
+      "type": "string",
+      "default": "Size"
+    }
+  },
+  "slots": {
+    "control": {
+      "node": "control"
+    }
+  },
+  "variants": {
+    "kind": {
+      "text": {
+        "row": {
+          "layout": {
+            "padding": {
+              "top": "{space.md}",
+              "bottom": "{space.md}",
+              "left": "{space.md}",
+              "right": "{space.md}"
+            }
+          }
+        }
+      }
+    }
+  },
+  "code": {
+    "swiftui": {
+      "name": "LabeledContent",
+      "import": "SwiftUI"
+    }
+  },
+  "root": {
+    "id": "row",
+    "type": "frame",
+    "width": "fill",
+    "layout": {
+      "direction": "row",
+      "wrap": true,
+      "gap": "{space.md}",
+      "padding": {
+        "top": "{space.control}",
+        "right": "{space.md}",
+        "bottom": "{space.control}",
+        "left": "{space.md}"
+      },
+      "align": "center"
+    },
+    "children": [
+      {
+        "id": "label",
+        "type": "text",
+        "width": "fill",
+        "text": "{props.label}",
+        "style": {
+          "typography": "{typography.body}",
+          "color": "{color.text.primary}"
+        }
+      },
+      {
+        "id": "control",
+        "type": "frame",
+        "layout": {
+          "direction": "row",
+          "gap": "{space.sm}",
+          "align": "center"
+        }
+      }
+    ]
+  }
+}

@@ -1,0 +1,75 @@
+{
+  "color": {
+    "$type": "color",
+    "surface": {
+      "sidebar": {
+        "$value": "#262526"
+      },
+      "canvas": {
+        "$value": "#1e1e20"
+      },
+      "toolbar": {
+        "$value": "#2b2a2a"
+      },
+      "group": {
+        "$value": "#2c2b2c"
+      },
+      "bar": {
+        "$value": "#0c0c0d"
+      },
+      "glass": {
+        "$value": "#494848"
+      },
+      "selected": {
+        "$value": "#434243"
+      }
+    },
+    "control": {
+      "track": {
+        "$value": "#403f40"
+      },
+      "segment": {
+        "$value": "#555559"
+      },
+      "fill": {
+        "$value": "#403f40"
+      }
+    },
+    "text": {
+      "primary": {
+        "$value": "#ffffff"
+      },
+      "secondary": {
+        "$value": "#ffffff8c"
+      },
+      "tertiary": {
+        "$value": "#ffffff3f"
+      },
+      "component": {
+        "$value": "#a879ff"
+      }
+    },
+    "line": {
+      "separator": {
+        "$value": "#ffffff1f"
+      },
+      "glass": {
+        "$value": "#ffffff33"
+      },
+      "segment": {
+        "$value": "#ffffff3f"
+      }
+    },
+    "window": {
+      "close": {
+        "$value": "#f25d54"
+      },
+      "minimize": {
+        "$value": "#fcc000"
+      },
+      "zoom": {
+        "$value": "#35c000"
+      }
+    }
+  }
+}

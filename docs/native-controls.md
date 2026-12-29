@@ -8,6 +8,12 @@ an agent that only reads the code gets the wording right and the controls wrong.
 [`native-look.swift`](../apps/mac/tools/native-look.swift) does the measuring. It
 needs Xcode's command line tools, and works for any Mac app that is running.
 
+[`examples/mac-app.screens`](../examples/mac-app.screens) is the main window of Screens drawn
+this way. The sidebar, toolbar, canvas and inspector are frames in one auto layout, so when
+one changes size the others make room. Its symbols are simple ones drawn for the example, not
+SF Symbols, so you can copy them. The accessibility warnings left in it are how macOS and the
+app look, such as gray section titles, and lists that scroll in the app but not in a drawing.
+
 ## 1. Capture the app
 
 Open the window as it should be drawn, in light and in dark. Take a picture of it
