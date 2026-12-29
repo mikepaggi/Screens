@@ -492,9 +492,9 @@ extension UITests {
         await letHintPass()
         await tab(to: "Reload")
         await letHintPass()
-        await checkWalk("the pages and what was left out", ["Sign in on the page", "Cart", "Added", "Left out: 1 kind of things"], first: "right")
+        await checkWalk("the pages and what was left out", ["Sign in on the page", "At every breakpoint on", "In dark appearance on", "Cart", "Added", "One screen from 3 widths", "Dark values added for 1 token", "Left out: 1 kind of things"], first: "right")
         await letHintPass()
-        await checkSpoken("the app's page, from the keyboard", ["Pay now"]) { await press(.tab, times: 3) }
+        await checkSpoken("the app's page, from the keyboard", ["Pay now"]) { await press(.tab, times: 4) }
         await press(.escape)
         await wait("the sheet to close") { sheet == nil }
     }
