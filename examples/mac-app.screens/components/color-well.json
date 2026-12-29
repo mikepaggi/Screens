@@ -1,0 +1,73 @@
+{
+  "format": "screens/0",
+  "id": "color-well",
+  "name": "Color well",
+  "description": "NSColorWell in its default style, 48 × 24.",
+  "props": {
+    "color": {
+      "type": "enum",
+      "default": "light",
+      "options": [
+        "light",
+        "dark"
+      ]
+    },
+    "label": {
+      "type": "string",
+      "default": "Canvas color"
+    }
+  },
+  "variants": {
+    "color": {
+      "dark": {
+        "color": {
+          "fill": "{color.well.dark}"
+        }
+      }
+    }
+  },
+  "states": {
+    "focus": {
+      "overrides": {
+        "well": {
+          "outline": {
+            "color": "{color.control.accent}"
+          }
+        }
+      }
+    }
+  },
+  "code": {
+    "swiftui": {
+      "name": "ColorPicker",
+      "import": "SwiftUI"
+    }
+  },
+  "root": {
+    "id": "well",
+    "type": "frame",
+    "width": 48.0,
+    "height": 24.0,
+    "fill": "{color.control.fill}",
+    "radius": "{radius.capsule}",
+    "a11y": {
+      "role": "button",
+      "label": "{props.label}"
+    },
+    "children": [
+      {
+        "id": "color",
+        "type": "rect",
+        "x": 4.0,
+        "y": 4.0,
+        "width": 40.0,
+        "height": 16.0,
+        "fill": "{color.well.light}",
+        "radius": "{radius.capsule}",
+        "a11y": {
+          "hidden": true
+        }
+      }
+    ]
+  }
+}

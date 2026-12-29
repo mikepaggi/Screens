@@ -7,17 +7,19 @@ import http.server
 import sys
 
 STYLE = """
-:root { --color-accent: #0a5fd6; --space-md: 16px }
+:root { --color-accent: #0a5fd6; --color-line: #d0d0d5; --space-md: 16px }
+@media (prefers-color-scheme: dark) { :root { --color-line: #3a3a40 } }
 * { box-sizing: border-box }
 body { margin: 0; font: 16px/24px -apple-system, sans-serif; color: #1c1c1e; background: #fff }
-header { display: flex; justify-content: space-between; padding: 12px 16px; border-bottom: 1px solid #d0d0d5 }
+header { display: flex; justify-content: space-between; padding: 12px 16px; border-bottom: 1px solid var(--color-line) }
 main { display: flex; flex-direction: column; gap: var(--space-md); padding: 16px }
 h1 { margin: 0; font-size: 28px; line-height: 34px }
 a { color: var(--color-accent) }
 label { display: block } input { font: inherit; width: 100%; padding: 10px 12px; border: 1px solid #767680; border-radius: 8px }
 button { font: inherit; font-weight: 600; color: #fff; background: var(--color-accent); border: 0; border-radius: 12px; padding: 12px 16px }
-.card { padding: 16px; border: 1px solid #d0d0d5; border-radius: 12px; box-shadow: 0 1px 3px #0003 }
+.card { padding: 16px; border: 1px solid var(--color-line); border-radius: 12px; box-shadow: 0 1px 3px #0003 }
 .pale { color: #bbb }
+@media (min-width: 768px) { main { padding: 32px } }
 """
 HEADER = "<header><strong>Shop</strong><nav aria-label=Main><a href=/cart>Cart</a> <a href=/orders/7 target=_blank>Order 7</a></nav></header>"
 SIGN_IN = """<main><h1>Sign in</h1><form method=post action=/login>

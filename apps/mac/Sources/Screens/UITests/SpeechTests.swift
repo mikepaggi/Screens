@@ -488,13 +488,13 @@ extension UITests {
         // The page asks for nothing but the form.
         _ = try? await PageCapture.open?.page.callJavaScript("document.forms[0].submit()")
         await pause(1500)
-        await checkSpoken("what came of it", ["Captured Cart. 1 thing left out, 1 accessibility problem in the app"]) { await press(.space) }
+        await checkSpoken("what came of it", ["Captured Cart. 1 thing left out, 1 accessibility problem in the app, dark values added for 1 token"]) { await press(.space) }
         await letHintPass()
         await tab(to: "Reload")
         await letHintPass()
-        await checkWalk("the pages and what was left out", ["Sign in on the page", "Cart", "Added", "Left out: 1 kind of things"], first: "right")
+        await checkWalk("the pages and what was left out", ["Sign in on the page", "At every breakpoint on", "In dark appearance on", "Cart", "Added", "One screen from 3 widths", "Dark values added for 1 token", "Left out: 1 kind of things"], first: "right")
         await letHintPass()
-        await checkSpoken("the app's page, from the keyboard", ["Pay now"]) { await press(.tab, times: 3) }
+        await checkSpoken("the app's page, from the keyboard", ["Pay now"]) { await press(.tab, times: 4) }
         await press(.escape)
         await wait("the sheet to close") { sheet == nil }
     }

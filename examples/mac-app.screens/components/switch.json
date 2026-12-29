@@ -1,0 +1,69 @@
+{
+  "format": "screens/0",
+  "id": "switch",
+  "name": "Switch",
+  "description": "NSSwitch at its normal size, 54 × 24 on macOS 26 and later.",
+  "props": {
+    "label": {
+      "type": "string",
+      "default": "Text boxes"
+    }
+  },
+  "states": {
+    "focus": {
+      "overrides": {
+        "switch": {
+          "outline": {
+            "color": "{color.control.accent}"
+          }
+        }
+      }
+    },
+    "selected": {
+      "overrides": {
+        "switch": {
+          "fill": "{color.control.accent}",
+          "layout": {
+            "justify": "end"
+          }
+        }
+      }
+    }
+  },
+  "code": {
+    "swiftui": {
+      "name": "Toggle",
+      "import": "SwiftUI"
+    }
+  },
+  "root": {
+    "id": "switch",
+    "type": "frame",
+    "width": 54.0,
+    "height": 24.0,
+    "fill": "{color.control.fill}",
+    "radius": "{radius.capsule}",
+    "layout": {
+      "direction": "row",
+      "padding": "{space.2xs}",
+      "align": "center"
+    },
+    "a11y": {
+      "role": "switch",
+      "label": "{props.label}"
+    },
+    "children": [
+      {
+        "id": "knob",
+        "type": "rect",
+        "width": 32.0,
+        "height": 20.0,
+        "fill": "{color.control.knob}",
+        "radius": "{radius.capsule}",
+        "a11y": {
+          "hidden": true
+        }
+      }
+    ]
+  }
+}

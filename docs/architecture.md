@@ -35,7 +35,7 @@ when the others (or git) change it.
 | --- | --- | --- |
 | `systems-core` | — | Token conversion, DTCG tokens, colors, resolver files, mode selection and component contracts. |
 | `systems-mcp-stdio` | serde_json | Both servers use the same JSON-RPC framing, version negotiation and tool discovery. Each owns its tool list and dispatch. |
-| `systems-cli` | systems-core, systems-mcp-stdio | The [Systems CLI and MCP server](../systems/README.md) initialize, read, validate and edit standalone token libraries. |
+| `systems-cli` | systems-core, systems-mcp-stdio | The [Systems CLI and MCP server](../systems/README.md) manage standalone token libraries, inspect components and export contracts. |
 | `screens-core` | systems-core | The format and everything that understands it. No graphics or I/O beyond the project folder. |
 | `screens-render` | core | Turns a display list into pixels with Skia. |
 | `screens-ffi` | core, render | The JSON command set, edit guard and undo history, exposed as a C library for native shells. |
@@ -51,6 +51,7 @@ Outside the crates:
 | `apps/mac` | The Mac app (SwiftUI + AppKit, canvas drawn by Skia on Metal) |
 | `examples/starter.screens` | Starter project used by `screens init`, guided setup and the tests |
 | `examples/multi-brand.screens` | Two brands that share screens and components ([how it works](brands.md)) |
+| `examples/mac-app.screens` | The Mac app's own main window, with the system's controls as components ([how to draw them](native-controls.md)) |
 
 ### systems-core
 
@@ -65,7 +66,7 @@ See the [Systems plan](decisions/design-system-package.md) for the next steps.
 
 | Module | Role |
 | --- | --- |
-| `components` | Read [component contracts](../systems/components.md) and check instance props. Screens supplies its own typed root node. |
+| `components` | Inspect library references, export [component contracts](../systems/components.md) and [compare revisions or check application calls](../systems/compatibility.md). Screens supplies its own typed root node. |
 | `build` | Plan and write [Systems CSS and JSON targets](../systems/build.md) from validated tokens. |
 | `import` | Convert CSS custom properties, DTCG and legacy Style Dictionary JSON in memory. Compare dark sources, translate Figma and Tailwind scopes and report skipped values. |
 | `tokens` | DTCG groups, type inheritance, aliases, motion values and field scopes. |
@@ -91,7 +92,7 @@ See the [Systems plan](decisions/design-system-package.md) for the next steps.
 | `strings` | Strings layers refer to, read from one ARB file per language: references, placeholders, the `en-XA` and `ar-XB` test languages, which languages are right to left, checks between languages, canonical form. |
 | `spans` | Links and styles inside a text: reads the marks in it, and checks them. `resolve` gives each part its look. |
 | `import` | Use Systems conversion with the project's existing tokens. Handle resolver updates, dark overrides, re-import checks (`import/changes.rs`) and source tracking (`import/source.rs`). Setup pairs theme files by name (`setup/themes.rs`). |
-| `capture` | Pages of a running web app as screens. `page.js` reads a page in any browser; `build.rs` makes layers of it, `layout.rs` finds the auto layout by laying out and correcting, `link.rs` finds tokens, and `pictures.rs` the files. What comes from a page is never trusted. |
+| `capture` | Pages of a running web app as screens. `page.js` reads a page in any browser; `build.rs` makes layers of it, `layout.rs` finds the auto layout by laying out and correcting, `align.rs` finds the same layers at several widths, `merge.rs` makes breakpoints of those, `dark.rs` gives tokens the colors of a dark capture, `link.rs` finds tokens, and `pictures.rs` the files. What comes from a page is never trusted. |
 | `breakpoints` | Reads breakpoints from the design system's tokens and cascades a screen's per-breakpoint overrides and layer order onto its base design. |
 | `resolve` | Turns a screen into absolute geometry: runs auto layout, resolves tokens and props, expands component instances. Takes a `TextMeasurer` so text is measured with real fonts. |
 | `slots` | Component slots: puts an instance's layers in its component's frames, which slot a layer placed in an instance goes in, and their checks. |

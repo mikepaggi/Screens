@@ -1,0 +1,8 @@
+[
+  {
+    "source": "Orders / compact summary",
+    "component": "card",
+    "framework": "react",
+    "props": { "size": "compact", "iconSrc": "assets/store.svg" }
+  }
+]

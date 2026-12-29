@@ -1,0 +1,40 @@
+{
+  "format": "screens/0",
+  "id": "form-header",
+  "name": "Form header",
+  "description": "The title over a section of a grouped form.",
+  "props": {
+    "label": {
+      "type": "string",
+      "default": "Form header"
+    }
+  },
+  "root": {
+    "id": "row",
+    "type": "frame",
+    "width": "fill",
+    "layout": {
+      "direction": "row",
+      "padding": {
+        "right": "{space.md}",
+        "left": "{space.md}"
+      }
+    },
+    "children": [
+      {
+        "id": "label",
+        "type": "text",
+        "width": "fill",
+        "text": "{props.label}",
+        "style": {
+          "typography": "{typography.section}",
+          "color": "{color.text.secondary}"
+        },
+        "a11y": {
+          "role": "heading",
+          "level": 2
+        }
+      }
+    ]
+  }
+}

@@ -1,0 +1,77 @@
+{
+  "format": "screens/0",
+  "id": "bar-button",
+  "name": "Bar button",
+  "description": "A button with words in a canvas bar.",
+  "props": {
+    "label": {
+      "type": "string",
+      "default": "Base"
+    },
+    "name": {
+      "type": "string",
+      "default": "Base design",
+      "description": "What VoiceOver reads"
+    }
+  },
+  "states": {
+    "focus": {
+      "overrides": {
+        "button": {
+          "outline": {
+            "color": "{color.control.accent}"
+          }
+        }
+      }
+    },
+    "selected": {
+      "overrides": {
+        "button": {
+          "fill": "{color.control.accent}"
+        },
+        "label": {
+          "style": {
+            "color": "{color.text.onAccent}"
+          }
+        }
+      }
+    }
+  },
+  "code": {
+    "swiftui": {
+      "name": "Button",
+      "import": "SwiftUI"
+    }
+  },
+  "root": {
+    "id": "button",
+    "type": "frame",
+    "radius": "{radius.capsule}",
+    "layout": {
+      "direction": "row",
+      "padding": {
+        "top": "{space.sm}",
+        "right": "{space.md}",
+        "bottom": "{space.sm}",
+        "left": "{space.md}"
+      },
+      "align": "center",
+      "justify": "center"
+    },
+    "a11y": {
+      "role": "button",
+      "label": "{props.name}"
+    },
+    "children": [
+      {
+        "id": "label",
+        "type": "text",
+        "text": "{props.label}",
+        "style": {
+          "typography": "{typography.body}",
+          "color": "{color.text.primary}"
+        }
+      }
+    ]
+  }
+}

@@ -1,0 +1,410 @@
+{
+  "color": {
+    "$type": "color",
+    "surface": {
+      "$extensions": {
+        "io.github.mikepaggi.screens.scopes": [
+          "fill"
+        ]
+      },
+      "sidebar": {
+        "$value": "#e8e7e8",
+        "$description": "Sidebar and inspector"
+      },
+      "canvas": {
+        "$value": "#e8e8ea",
+        "$description": "Behind the screens"
+      },
+      "toolbar": {
+        "$value": "#fcfcfd",
+        "$description": "Window toolbar"
+      },
+      "group": {
+        "$value": "#e1e0e1",
+        "$description": "A grouped form section"
+      },
+      "bar": {
+        "$value": "#ffffff",
+        "$description": "Glass bar over the canvas"
+      },
+      "glass": {
+        "$value": "#fafafb",
+        "$description": "Glass behind toolbar buttons"
+      },
+      "selected": {
+        "$value": "#d2d1d2",
+        "$description": "Selected sidebar row"
+      }
+    },
+    "control": {
+      "$extensions": {
+        "io.github.mikepaggi.screens.scopes": [
+          "fill"
+        ]
+      },
+      "track": {
+        "$value": "#d8d7d8",
+        "$description": "Segmented control"
+      },
+      "segment": {
+        "$value": "#c7c7c9",
+        "$description": "Selected segment"
+      },
+      "fill": {
+        "$value": "#cccbcc",
+        "$description": "Switch that is off, pop-up arrows, color well"
+      },
+      "accent": {
+        "$value": "#007aff",
+        "$description": "controlAccentColor"
+      },
+      "knob": {
+        "$value": "#ffffff",
+        "$description": "Switch knob"
+      }
+    },
+    "text": {
+      "$extensions": {
+        "io.github.mikepaggi.screens.scopes": [
+          "text"
+        ]
+      },
+      "primary": {
+        "$value": "#000000",
+        "$description": "Labels, as drawn on glass"
+      },
+      "secondary": {
+        "$value": "#0000007f",
+        "$description": "secondaryLabelColor"
+      },
+      "tertiary": {
+        "$value": "#00000042",
+        "$description": "tertiaryLabelColor"
+      },
+      "onAccent": {
+        "$value": "#ffffff",
+        "$description": "On the accent color"
+      },
+      "component": {
+        "$value": "#8a38f5",
+        "$description": "Palette.component"
+      }
+    },
+    "line": {
+      "$extensions": {
+        "io.github.mikepaggi.screens.scopes": [
+          "stroke",
+          "fill"
+        ]
+      },
+      "separator": {
+        "$value": "#0000001a",
+        "$description": "separatorColor"
+      },
+      "glass": {
+        "$value": "#0000001a",
+        "$description": "Edge of glass"
+      },
+      "segment": {
+        "$value": "#00000042",
+        "$description": "Between two segments"
+      }
+    },
+    "window": {
+      "$extensions": {
+        "io.github.mikepaggi.screens.scopes": [
+          "fill"
+        ]
+      },
+      "close": {
+        "$value": "#f77b73",
+        "$description": "Close"
+      },
+      "minimize": {
+        "$value": "#fdc83a",
+        "$description": "Minimize"
+      },
+      "zoom": {
+        "$value": "#84d35e",
+        "$description": "Full screen"
+      }
+    },
+    "design": {
+      "page": {
+        "$value": "#ffffff",
+        "$description": "The design on the canvas"
+      },
+      "ink": {
+        "$value": "#111827"
+      },
+      "muted": {
+        "$value": "#545b69"
+      },
+      "card": {
+        "$value": "#f5f6f8"
+      },
+      "brand": {
+        "$value": "#2457f5"
+      },
+      "border": {
+        "$value": "#dde1e7"
+      }
+    },
+    "well": {
+      "$extensions": {
+        "io.github.mikepaggi.screens.scopes": [
+          "fill"
+        ]
+      },
+      "light": {
+        "$value": "#e8e8ea",
+        "$description": "Light canvas color"
+      },
+      "dark": {
+        "$value": "#1e1e20",
+        "$description": "Dark canvas color"
+      }
+    }
+  },
+  "space": {
+    "$type": "dimension",
+    "$extensions": {
+      "io.github.mikepaggi.screens.scopes": [
+        "gap",
+        "padding"
+      ]
+    },
+    "2xs": {
+      "$value": {
+        "value": 2,
+        "unit": "px"
+      }
+    },
+    "xs": {
+      "$value": {
+        "value": 4,
+        "unit": "px"
+      }
+    },
+    "sm": {
+      "$value": {
+        "value": 6,
+        "unit": "px"
+      }
+    },
+    "md": {
+      "$value": {
+        "value": 10,
+        "unit": "px"
+      }
+    },
+    "lg": {
+      "$value": {
+        "value": 13,
+        "unit": "px"
+      }
+    },
+    "control": {
+      "$value": {
+        "value": 7,
+        "unit": "px"
+      },
+      "$description": "Above and below a control in a form row"
+    },
+    "row": {
+      "$value": {
+        "value": 8,
+        "unit": "px"
+      },
+      "$description": "Above and below the name in a list row; the edges of the toolbar"
+    },
+    "bar": {
+      "$value": {
+        "value": 12,
+        "unit": "px"
+      },
+      "$description": "Around the bars over the canvas, and beside tabs"
+    },
+    "canvas": {
+      "$value": {
+        "value": 16,
+        "unit": "px"
+      },
+      "$description": "Beside and under the bars over the canvas"
+    },
+    "section": {
+      "$value": {
+        "value": 18,
+        "unit": "px"
+      },
+      "$description": "Under the tabs of a panel"
+    },
+    "window": {
+      "$value": {
+        "value": 19,
+        "unit": "px"
+      },
+      "$description": "Before the window’s buttons"
+    },
+    "design-sm": {
+      "$value": {
+        "value": 5.7,
+        "unit": "px"
+      },
+      "$description": "8 points in the design, at 71%"
+    },
+    "design-md": {
+      "$value": {
+        "value": 11.4,
+        "unit": "px"
+      },
+      "$description": "16 points in the design, at 71%"
+    },
+    "design-lg": {
+      "$value": {
+        "value": 17,
+        "unit": "px"
+      },
+      "$description": "24 points in the design, at 71%"
+    },
+    "design-top": {
+      "$value": {
+        "value": 46,
+        "unit": "px"
+      },
+      "$description": "64 points in the design, at 71%"
+    }
+  },
+  "radius": {
+    "$type": "dimension",
+    "$extensions": {
+      "io.github.mikepaggi.screens.scopes": [
+        "radius"
+      ]
+    },
+    "control": {
+      "$value": {
+        "value": 6,
+        "unit": "px"
+      }
+    },
+    "row": {
+      "$value": {
+        "value": 8,
+        "unit": "px"
+      }
+    },
+    "group": {
+      "$value": {
+        "value": 11,
+        "unit": "px"
+      }
+    },
+    "capsule": {
+      "$value": {
+        "value": 18,
+        "unit": "px"
+      }
+    }
+  },
+  "border": {
+    "$type": "dimension",
+    "$extensions": {
+      "io.github.mikepaggi.screens.scopes": [
+        "strokeWidth"
+      ]
+    },
+    "hairline": {
+      "$value": {
+        "value": 0.5,
+        "unit": "px"
+      }
+    },
+    "thin": {
+      "$value": {
+        "value": 1,
+        "unit": "px"
+      }
+    }
+  },
+  "typography": {
+    "$type": "typography",
+    "body": {
+      "$value": {
+        "fontFamily": "system-ui",
+        "fontSize": {
+          "value": 13,
+          "unit": "px"
+        },
+        "fontWeight": 400,
+        "lineHeight": 1.2307692307692308
+      }
+    },
+    "headline": {
+      "$value": {
+        "fontFamily": "system-ui",
+        "fontSize": {
+          "value": 13,
+          "unit": "px"
+        },
+        "fontWeight": 700,
+        "lineHeight": 1.2307692307692308
+      }
+    },
+    "subheadline": {
+      "$value": {
+        "fontFamily": "system-ui",
+        "fontSize": {
+          "value": 11,
+          "unit": "px"
+        },
+        "fontWeight": 400,
+        "lineHeight": 1.2727272727272727
+      }
+    },
+    "section": {
+      "$value": {
+        "fontFamily": "system-ui",
+        "fontSize": {
+          "value": 11,
+          "unit": "px"
+        },
+        "fontWeight": 600,
+        "lineHeight": 1.2727272727272727
+      }
+    },
+    "design-title": {
+      "$value": {
+        "fontFamily": "Inter",
+        "fontSize": {
+          "value": 19.9,
+          "unit": "px"
+        },
+        "fontWeight": 700,
+        "lineHeight": 1.2
+      }
+    },
+    "design-body": {
+      "$value": {
+        "fontFamily": "Inter",
+        "fontSize": {
+          "value": 11.37,
+          "unit": "px"
+        },
+        "fontWeight": 400,
+        "lineHeight": 1.5
+      }
+    },
+    "design-label": {
+      "$value": {
+        "fontFamily": "Inter",
+        "fontSize": {
+          "value": 11.37,
+          "unit": "px"
+        },
+        "fontWeight": 600,
+        "lineHeight": 1.4
+      }
+    }
+  }
+}

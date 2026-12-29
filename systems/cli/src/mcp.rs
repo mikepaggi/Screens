@@ -1,5 +1,5 @@
 //! Bind a stdio connection to one library. Every call reloads it through Cli::run.
-use super::{BASE, Cli, Command, DARK, Tokens, imports};
+use super::{BASE, Cli, Command, Components, DARK, Tokens, imports};
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -37,7 +37,39 @@ fn tools() -> Vec<Value> {
         json!({"name":name,"description":description,
             "inputSchema":{"type":"object","properties":properties,"required":required,"additionalProperties":false}})
     };
+    let comparison = |name: &str, description: &str, field: &str, optional: &str| {
+        let mut tool = read(name, description, json!({(field):string,(optional):string}));
+        tool["inputSchema"]["required"] = json!([field]);
+        tool
+    };
     vec![
+        comparison(
+            "systems_diff_contracts",
+            "Compare a baseline contract file with an optional candidate file or the current library. All files are library-relative.",
+            "baseline",
+            "candidate",
+        ),
+        comparison(
+            "systems_check_usage",
+            "Check a library-relative usage JSON file against an optional contract file or the current library. Reports redact prop values.",
+            "usage",
+            "contract",
+        ),
+        read(
+            "systems_components",
+            "List component IDs, names and source files.",
+            json!({}),
+        ),
+        read(
+            "systems_inspect_components",
+            "Inspect all definitions or select an id. Diagnostics and fonts cover the whole library.",
+            json!({"id":string}),
+        ),
+        read(
+            "systems_contract",
+            "Export the public component contract. Set schema=true for the format schema.",
+            json!({"schema":{"type":"boolean"}}),
+        ),
         read(
             "systems_validate",
             "Validate types and aliases across modes.",
@@ -137,7 +169,7 @@ fn call(root: &Path, preview: bool, params: &Value) -> Result<Value, (i32, Strin
     });
     Ok(match result {
         Ok(reply) => {
-            json!({"isError":false,"content":[{"type":"text","text":reply.to_string()}],"structuredContent":reply})
+            json!({"isError":reply["valid"]==false,"content":[{"type":"text","text":reply.to_string()}],"structuredContent":reply})
         }
         Err(e) => json!({"isError":true,"content":[{"type":"text","text":format!("{e:#}")}]}),
     })
@@ -160,7 +192,27 @@ fn command(root: &Path, name: &str, args: &Value) -> Result<Command> {
         Ok(format!("{}={}", path(), args["value"]))
     };
     let file = optional("file");
+    let input = |field: &str| -> Result<Option<PathBuf>> {
+        optional(field)
+            .map(|s| source(&root.canonicalize()?, &s))
+            .transpose()
+    };
     Ok(match name {
+        "systems_diff_contracts" => Command::Components(Components::Diff {
+            baseline: input("baseline")?.context("missing baseline")?,
+            candidate: input("candidate")?,
+        }),
+        "systems_check_usage" => Command::Components(Components::Check {
+            usage: input("usage")?.context("missing usage")?,
+            contract: input("contract")?,
+        }),
+        "systems_components" => Command::Components(Components::List),
+        "systems_inspect_components" => {
+            Command::Components(Components::Inspect { id: optional("id") })
+        }
+        "systems_contract" => Command::Components(Components::Contract {
+            schema: args["schema"] == true,
+        }),
         "systems_build" => Command::Build {
             config: optional("config"),
             target: optional("target"),

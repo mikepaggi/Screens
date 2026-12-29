@@ -38,6 +38,22 @@ jobs:
             cargo test --locked --manifest-path "$manifest"
           done
           cargo install --locked --debug --path "$RUNNER_TEMP/systems/cli" --root "$RUNNER_TEMP/local"
+          cards="$RUNNER_TEMP/systems/examples/cards"
+          "$RUNNER_TEMP/local/bin/systems" -C "$cards" components inspect > "$RUNNER_TEMP/inspection.json"
+          "$RUNNER_TEMP/local/bin/systems" -C "$cards" components contract > "$RUNNER_TEMP/contract.json"
+          diff -u "$cards/contract.json" "$RUNNER_TEMP/contract.json"
+          cli="$RUNNER_TEMP/local/bin/systems"
+          samples="$RUNNER_TEMP/systems/examples/compatibility"
+          candidate="$samples/candidate.json"
+          "$cli" -C "$cards" components check "$samples/compact.json"
+          "$cli" components check "$samples/regular.json" --contract "$candidate"
+          expect_break() {
+            local status=0
+            "$@" || status=$?
+            test "$status" -eq 1
+          }
+          expect_break "$cli" components diff "$cards" "$candidate"
+          expect_break "$cli" components check "$samples/compact.json" --contract "$candidate"
       - name: System libraries for Skia and ThorVG
         run: sudo apt-get update && sudo apt-get install -y libfontconfig1-dev libfreetype6-dev libclang-dev
       - name: Read a Systems library in Screens
@@ -61,6 +77,15 @@ jobs:
           grep -q '"isError":false' "$RUNNER_TEMP/systems-mcp.jsonl"
           cargo run -q -p screens-cli -- -C "$app" tokens list | grep -E '^color[.]link .*#123456'
           cargo run -q -p screens-cli -- -C "$app" validate
+      - name: Check the TypeScript consumer against Systems
+        run: |
+          consumer="$RUNNER_TEMP/typescript-consumer"
+          npm install --prefix "$consumer" --ignore-scripts --no-audit --no-fund typescript@5.9.3
+          export NODE_PATH="$consumer/node_modules"
+          export SYSTEMS_BIN="$RUNNER_TEMP/local/bin/systems"
+          node --test systems/adapters/typescript/check.test.cjs
+          "$NODE_PATH/.bin/tsc" --strict --module commonjs --outDir "$consumer" systems/examples/implementation/behavior.ts
+          node "$consumer/behavior.js"
       - name: Lint
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Test
@@ -71,6 +96,8 @@ jobs:
           cargo run -q -p screens-cli -- -C examples/starter.screens fmt --check
           cargo run -q -p screens-cli -- -C examples/multi-brand.screens validate
           cargo run -q -p screens-cli -- -C examples/multi-brand.screens fmt --check
+          cargo run -q -p screens-cli -- -C examples/mac-app.screens validate
+          cargo run -q -p screens-cli -- -C examples/mac-app.screens fmt --check
       - name: MCP server answers over stdio
         run: |
           printf '%s\n' \
@@ -125,6 +152,8 @@ jobs:
           cargo run -q -p screens-cli -- -C examples/starter.screens fmt --check
           cargo run -q -p screens-cli -- -C examples/multi-brand.screens validate
           cargo run -q -p screens-cli -- -C examples/multi-brand.screens fmt --check
+          cargo run -q -p screens-cli -- -C examples/mac-app.screens validate
+          cargo run -q -p screens-cli -- -C examples/mac-app.screens fmt --check
       - name: MCP server answers over stdio
         run: |
           printf '%s\n' \

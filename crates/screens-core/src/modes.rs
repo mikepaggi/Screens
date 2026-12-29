@@ -20,22 +20,24 @@ pub(crate) fn screen_modes(
     screen: &Screen,
     breakpoint: Option<&Breakpoint>,
 ) -> Modes {
+    let mut out = at_width(project, screen.width, breakpoint);
+    apply(&project.modes, &mut out, &screen.modes);
+    out
+}
+
+/// The default modes, with that of the breakpoint collection for a width.
+pub(crate) fn at_width(project: &Project, width: f64, breakpoint: Option<&Breakpoint>) -> Modes {
     let system = &project.modes;
-    if system.collections.is_empty() {
-        return Modes::new();
-    }
     let mut out = system.defaults();
     if let Some(c) = system.collections.iter().find(|c| c.by_width) {
         let (all, _) = system_breakpoints(project);
         let widest = all.iter().filter(|b| c.modes.contains(&b.name)).rfind(|b| {
-            b.min_width <= screen.width
-                || Some(b.name.as_str()) == breakpoint.map(|b| b.name.as_str())
+            b.min_width <= width || Some(b.name.as_str()) == breakpoint.map(|b| b.name.as_str())
         });
         if let Some(b) = widest {
             out.insert(c.name.clone(), b.name.clone());
         }
     }
-    apply(system, &mut out, &screen.modes);
     out
 }
 

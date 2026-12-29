@@ -90,7 +90,7 @@ fn discovery_and_dispatch_are_systems_only() {
     );
     let list = c.request("tools/list", json!({}));
     let tools = list["result"]["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 9);
+    assert_eq!(tools.len(), 14);
     assert!(
         tools
             .iter()
@@ -295,4 +295,153 @@ fn sample_build_matches_cli_and_only_rewrites_changed_targets() {
     assert_eq!(one["outputs"].as_array().unwrap().len(), 1);
     assert_eq!(one["outputs"][0]["changed"], false);
     assert_eq!(original, snapshot());
+}
+
+#[test]
+fn components_and_contracts_reload_over_stdio_without_writes() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    cli(root, &["init"]);
+    let mut client = Client::start(root, false);
+    assert_eq!(
+        client.ok("systems_components", json!({}))["components"],
+        json!([])
+    );
+    fs::create_dir(root.join("components")).unwrap();
+    let file = root.join("components/test.json");
+    let mut doc =
+        json!({"format":"screens/0","name":"Test","id":"test","root":{"id":"box","type":"frame"}});
+    fs::write(&file, doc.to_string()).unwrap();
+    for (tool, args, cmd) in [
+        ("systems_components", json!({}), vec!["components", "list"]),
+        (
+            "systems_inspect_components",
+            json!({"id":"test"}),
+            vec!["components", "inspect", "test"],
+        ),
+        (
+            "systems_contract",
+            json!({}),
+            vec!["components", "contract"],
+        ),
+        (
+            "systems_contract",
+            json!({"schema":true}),
+            vec!["components", "contract", "--schema"],
+        ),
+    ] {
+        assert_eq!(client.ok(tool, args), cli(root, &cmd));
+    }
+    assert_eq!(fs::read_to_string(&file).unwrap(), doc.to_string());
+    doc["props"] = json!({"title":{"type":"string"}});
+    fs::write(&file, doc.to_string()).unwrap();
+    assert_eq!(
+        client.ok("systems_contract", json!({}))["components"]["test"]["props"]["title"]["required"],
+        true
+    );
+    doc["root"] = json!({"id":"picture","type":"image","src":"assets/missing.png"});
+    fs::write(&file, doc.to_string()).unwrap();
+    let error = client.call("systems_inspect_components", json!({}));
+    assert_eq!(error["result"]["isError"], true);
+    let out = Command::new(env!("CARGO_BIN_EXE_systems"))
+        .arg("-C")
+        .arg(root)
+        .args(["components", "inspect", "--json"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(
+        serde_json::from_slice::<Value>(&out.stdout).unwrap(),
+        error["result"]["structuredContent"]
+    );
+    assert_eq!(
+        client.call("systems_contract", json!({}))["result"]["isError"],
+        true
+    );
+    assert_eq!(fs::read_to_string(file).unwrap(), doc.to_string());
+    assert!(!root.join("assets").exists());
+}
+
+#[test]
+fn comparison_and_usage_match_cli_and_mcp_and_fail_closed() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples");
+    for name in ["candidate.json", "compact.json", "regular.json"] {
+        fs::copy(examples.join("compatibility").join(name), root.join(name)).unwrap();
+    }
+    fs::copy(examples.join("cards/contract.json"), root.join("old.json")).unwrap();
+    let run = |args: &[&str], code: i32| {
+        let out = Command::new(env!("CARGO_BIN_EXE_systems"))
+            .current_dir(root)
+            .args(["--json", "components"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(
+            out.status.code(),
+            Some(code),
+            "{}",
+            String::from_utf8_lossy(&out.stdout)
+        );
+        serde_json::from_slice::<Value>(&out.stdout).unwrap()
+    };
+    let mut client = Client::start(root, false);
+    for (name, args, cmd, code) in [
+        (
+            "systems_diff_contracts",
+            json!({"baseline":"old.json","candidate":"candidate.json"}),
+            vec!["diff", "old.json", "candidate.json"],
+            1,
+        ),
+        (
+            "systems_check_usage",
+            json!({"usage":"compact.json","contract":"candidate.json"}),
+            vec!["check", "compact.json", "--contract", "candidate.json"],
+            1,
+        ),
+        (
+            "systems_check_usage",
+            json!({"usage":"regular.json","contract":"candidate.json"}),
+            vec!["check", "regular.json", "--contract", "candidate.json"],
+            0,
+        ),
+        (
+            "systems_check_usage",
+            json!({"usage":"compact.json","contract":"old.json"}),
+            vec!["check", "compact.json", "--contract", "old.json"],
+            0,
+        ),
+    ] {
+        let reply = client.call(name, args);
+        assert_eq!(reply["result"]["isError"], code == 1, "{reply}");
+        assert_eq!(reply["result"]["structuredContent"], run(&cmd, code));
+    }
+    assert_eq!(
+        run(
+            &["diff", "old.json", examples.join("cards").to_str().unwrap()],
+            0
+        )["changes"],
+        json!([])
+    );
+    for data in [
+        "[]",
+        r#"[{"source":"test","component":"card","props":"do-not-print"}]"#,
+    ] {
+        fs::write(root.join("compact.json"), data).unwrap();
+        let reply = client.call(
+            "systems_check_usage",
+            json!({"usage":"compact.json","contract":"candidate.json"}),
+        );
+        assert_eq!(reply["result"]["isError"], true);
+        assert!(!reply.to_string().contains("do-not-print"));
+        let err = run(&["check", "compact.json", "--contract", "old.json"], 2);
+        assert!(!err.to_string().contains("do-not-print"));
+    }
+    let reply = client.call(
+        "systems_diff_contracts",
+        json!({"baseline":examples.join("cards/contract.json")}),
+    );
+    assert_eq!(reply["result"]["isError"], true);
+    assert_eq!(fs::read_dir(root).unwrap().count(), 4);
 }

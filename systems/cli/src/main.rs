@@ -11,6 +11,7 @@ use systems_core::edit::{Change, Plan, validate};
 use systems_core::modes::{ModeSystem, Modes, open_library};
 use systems_core::tokens::{TokenSet, token_ref};
 
+mod compatibility;
 mod imports;
 mod mcp;
 
@@ -18,9 +19,9 @@ const BASE: &str = "base.tokens.json";
 const DARK: &str = "dark.tokens.json";
 
 #[derive(Parser)]
-#[command(name = "systems", version, about = "Manage a design token library")]
+#[command(name = "systems", version, about = "Manage a design system library")]
 struct Cli {
-    /// Library folder containing tokens/.
+    /// Library folder containing tokens/ or components/.
     #[arg(short = 'C', long, global = true, default_value = ".")]
     library: PathBuf,
     /// Emit one JSON reply.
@@ -35,6 +36,20 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Read component definitions, references and consumer contracts.
+    #[command(subcommand)]
+    Components(Components),
+    /// Generate consumer prop declarations from a library or exported contract.
+    Generate {
+        #[arg(value_parser = ["typescript", "swift"])]
+        language: String,
+        /// Read a v1 JSON export relative to the library.
+        #[arg(long)]
+        contract: Option<PathBuf>,
+        /// Fail if the output is missing or stale. Never write.
+        #[arg(long)]
+        verify: bool,
+    },
     /// Generate configured CSS and JSON outputs under dist/.
     Build {
         /// JSON file in the library root (default systems.build.json).
@@ -55,6 +70,62 @@ enum Command {
     /// List, edit or import tokens.
     #[command(subcommand)]
     Tokens(Tokens),
+}
+
+#[derive(Subcommand)]
+enum Components {
+    /// Compare two contract files or library folders. Candidate defaults to -C.
+    Diff {
+        baseline: PathBuf,
+        candidate: Option<PathBuf>,
+    },
+    /// Check application records against a contract file or library (default -C).
+    Check {
+        usage: PathBuf,
+        #[arg(long)]
+        contract: Option<PathBuf>,
+    },
+    /// List library component IDs and names.
+    List,
+    /// Inspect one or all definitions with library-wide findings.
+    Inspect { id: Option<String> },
+    /// Export a versioned contract or its JSON schema.
+    Contract {
+        #[arg(long)]
+        schema: bool,
+    },
+}
+
+impl Components {
+    fn run(&self, root: &Path) -> Result<Value> {
+        use systems_core::components::{Contract, inspect};
+        match self {
+            Self::Diff {
+                baseline,
+                candidate,
+            } => compatibility::compare(baseline, candidate.as_deref().unwrap_or(root)),
+            Self::Check { usage, contract } => {
+                compatibility::check(usage, contract.as_deref().unwrap_or(root))
+            }
+            Self::Contract { schema: true } => Ok(Contract::schema()),
+            Self::Contract { schema: false } => {
+                Ok(serde_json::to_value(inspect(root)?.contract()?)?)
+            }
+            Self::List => {
+                let report = inspect(root)?;
+                let components:Vec<_>=report.components.iter().map(|(id,entry)|json!({"id":id,"name":entry.definition.name,"file":entry.file})).collect();
+                Ok(json!({"components":components}))
+            }
+            Self::Inspect { id } => {
+                let mut report = inspect(root)?;
+                if let Some(id) = id {
+                    ensure!(report.components.contains_key(id), "unknown component {id}");
+                    report.components.retain(|key, _| key == id);
+                }
+                Ok(serde_json::to_value(report)?)
+            }
+        }
+    }
 }
 
 #[derive(Subcommand)]
@@ -117,7 +188,11 @@ fn main() -> ExitCode {
             } else {
                 display(&reply);
             }
-            ExitCode::SUCCESS
+            if reply["valid"] == false {
+                ExitCode::FAILURE
+            } else {
+                ExitCode::SUCCESS
+            }
         }
         Err(e) => {
             if cli.json {
@@ -125,12 +200,27 @@ fn main() -> ExitCode {
             } else {
                 eprintln!("error: {e:#}");
             }
-            ExitCode::FAILURE
+            if matches!(
+                cli.command,
+                Command::Generate { .. }
+                    | Command::Components(Components::Check { .. } | Components::Diff { .. })
+            ) {
+                ExitCode::from(2)
+            } else {
+                ExitCode::FAILURE
+            }
         }
     }
 }
 
 fn display(reply: &Value) {
+    if compatibility::display(reply) {
+        return;
+    }
+    if reply.get("components").is_some() || reply.get("$schema").is_some() {
+        println!("{reply:#}");
+        return;
+    }
     if let Some(outputs) = reply["outputs"].as_array() {
         for output in outputs {
             let file = output["file"].as_str().unwrap();
@@ -203,6 +293,11 @@ fn display(reply: &Value) {
 
 impl Cli {
     fn run(&self) -> Result<Value> {
+        if let Command::Components(command @ (Components::Diff { .. } | Components::Check { .. })) =
+            &self.command
+        {
+            return command.run(&self.library);
+        }
         if let Command::Init { directory } = &self.command {
             let root = directory
                 .as_ref()
@@ -219,6 +314,37 @@ impl Cli {
                 self.library.display()
             )
         })?;
+        if let Command::Components(command) = &self.command {
+            return command.run(&root);
+        }
+        if let Command::Generate {
+            language,
+            contract,
+            verify,
+        } = &self.command
+        {
+            let source = match contract {
+                Some(file) => {
+                    let file = root.join(file).canonicalize()?;
+                    ensure!(
+                        file.extension().is_some_and(|ext| ext == "json"),
+                        "expected a .json contract"
+                    );
+                    file
+                }
+                None => root.clone(),
+            };
+            let check = self.check || *verify;
+            let output = systems_core::build::declarations::generate(
+                &root,
+                &compatibility::load(&source)?,
+                language,
+                check,
+            )?;
+            return Ok(
+                json!({"valid": !verify || !output.changed, "check":check,"outputs":[output]}),
+            );
+        }
         if let Command::Build { config, target } = &self.command {
             let outputs = systems_core::build::build(
                 &root,
@@ -231,7 +357,11 @@ impl Cli {
         let loaded = open_library(&root, "breakpoint").map_err(|e| anyhow!(e.join("\n")))?;
         let system = &loaded.system;
         match &self.command {
-            Command::Init { .. } | Command::Build { .. } | Command::Mcp => unreachable!(),
+            Command::Components(_)
+            | Command::Init { .. }
+            | Command::Generate { .. }
+            | Command::Build { .. }
+            | Command::Mcp => unreachable!(),
             Command::Validate => {
                 validate(system).map_err(anyhow::Error::msg)?;
                 Ok(json!({"valid":true,"warnings":loaded.unused}))

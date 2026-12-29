@@ -45,6 +45,9 @@ extension UITests {
         }
         check("Tab reaches \(name) in the page", false, seen.joined(separator: ", "))
     }
+    private func value(of name: String) -> String {
+        sheet?.all.first { ["CheckBox", "Switch"].contains($0.role) && $0.name.hasPrefix(name) }?.state ?? "none"
+    }
     private func button(_ name: String) -> Element? { sheet?.first("Button", name) }
 
     func capturePages() async {
@@ -99,7 +102,16 @@ extension UITests {
         await checkTabsThroughPage()
 
         group("Capture pages: capturing")
-        await checkSaid("what came of it", ["Captured Cart. 1 thing left out, 1 accessibility problem in the app"]) {
+        for name in ["At every breakpoint", "In dark appearance"] {
+            await tab(to: name)
+            let before = value(of: name)
+            check("\(name) is on", before, is: "1")
+            await press(.space)
+            await checkSoon("Space turns \(name) off", value(of: name), is: "0")
+            await press(.space)
+            await checkSoon("and on again", value(of: name), is: "1")
+        }
+        await checkSaid("what came of it", ["Captured Cart. 1 thing left out, 1 accessibility problem in the app, dark values added for 1 token"]) {
             await tab(to: "Capture 1 Chosen")
             await press(.space)
             await wait("the screen") { says("Added") }
@@ -108,6 +120,10 @@ extension UITests {
         check("it is in the project, linked to its code", cart.contains("\"route\": \"/cart\"") && cart.contains("app/cart/page.tsx"), cart)
         check("with auto layout", cart.contains("\"direction\": \"column\"") && cart.contains("\"hug\""))
         check("and in the section", read("capture/shop.screens/sections/imported.json").contains("\"cart\""))
+        check("with its breakpoints", cart.contains("\"breakpoints\"") && cart.contains("\"md\""), cart)
+        let dark = read("capture/shop.screens/tokens/color-mode/captured-dark.tokens.json")
+        check("and the token has the page's color in dark", dark.contains("#3a3a40"), dark)
+        check("the page is as it was", await inPage("innerWidth + ' ' + matchMedia('(prefers-color-scheme: dark)').matches"), is: "390 false")
         check("the password is nowhere", !cart.contains("secret"))
         check("what was left out is listed", says("Left out: 1 kind of things"), lines.joined(separator: "\n"))
         await checkSoon("nothing is left to capture by itself", button("Capture 1 Chosen") == nil)

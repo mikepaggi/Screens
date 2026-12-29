@@ -1,0 +1,59 @@
+{
+  "format": "screens/0",
+  "id": "icon-button",
+  "name": "Icon button",
+  "description": "A button with only a symbol: in a canvas bar or the toolbar.",
+  "props": {
+    "name": {
+      "type": "string",
+      "default": "Select",
+      "description": "What VoiceOver reads"
+    }
+  },
+  "slots": {
+    "symbol": {
+      "node": "button",
+      "max": 1
+    }
+  },
+  "states": {
+    "focus": {
+      "overrides": {
+        "button": {
+          "outline": {
+            "color": "{color.control.accent}"
+          }
+        }
+      }
+    },
+    "selected": {
+      "overrides": {
+        "button": {
+          "fill": "{color.control.accent}"
+        }
+      }
+    }
+  },
+  "code": {
+    "swiftui": {
+      "name": "Button",
+      "import": "SwiftUI"
+    }
+  },
+  "root": {
+    "id": "button",
+    "type": "frame",
+    "width": 36.0,
+    "height": 28.0,
+    "radius": "{radius.capsule}",
+    "layout": {
+      "direction": "row",
+      "align": "center",
+      "justify": "center"
+    },
+    "a11y": {
+      "role": "button",
+      "label": "{props.name}"
+    }
+  }
+}

@@ -681,6 +681,119 @@ mod tests {
         assert_eq!(call(bad)["ok"], false);
     }
 
+    /// A page with a line, in the color of a token that has no dark value, and
+    /// words that are lower on a wide one.
+    #[cfg(test)]
+    fn lined_page(width: f64, dark: bool) -> serde_json::Value {
+        let line = if dark {
+            "rgb(58, 58, 64)"
+        } else {
+            "rgb(208, 208, 213)"
+        };
+        let y = if width > 700.0 { 60 } else { 30 };
+        serde_json::json!({
+            "version": 1, "url": "http://localhost:3000/cart", "width": width, "height": 844,
+            "viewHeight": 844, "fill": "rgb(255, 255, 255)", "dark": dark,
+            "layers": [
+                { "kind": "box", "parent": -1, "tag": "div", "dom": "0", "nodes": 0,
+                    "at": [0, 0, width, 2], "fill": line },
+                { "kind": "text", "parent": -1, "dom": "1", "at": [16, y, 100, 20], "ink": 100,
+                    "lines": 1, "lineHeight": 20, "align": "start",
+                    "runs": [{ "text": "Your cart", "color": "rgb(20, 20, 20)", "family": "system-ui",
+                        "size": 16, "weight": 400 }] },
+            ],
+        })
+    }
+
+    #[test]
+    fn captures_of_one_page_are_one_screen_and_dark_values_in_one_step() {
+        use serde_json::json;
+        let dir = starter_copy();
+        let root = dir.path();
+        let base = root.join("tokens/base.tokens.json");
+        let mut tokens: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&base).unwrap()).unwrap();
+        tokens["color"]["line"] = json!({ "$type": "color", "$value": "#d0d0d5",
+            "$extensions": { "io.github.mikepaggi.screens.scopes": ["fill"] } });
+        std::fs::write(&base, tokens.to_string()).unwrap();
+        let resolver = std::fs::read(root.join("tokens/starter.resolver.json")).unwrap();
+        let mut session = Session::open(root).unwrap();
+        let mut call = |request| session.handle(&request);
+        let captures = json!([
+            lined_page(1024.0, false),
+            lined_page(390.0, true),
+            lined_page(390.0, false)
+        ]);
+        let import = json!({ "cmd": "import_capture", "captures": captures, "page": null });
+        let reply = call(import);
+        assert_eq!(reply["ok"], true, "{reply}");
+        assert_eq!(reply["report"]["widths"][1]["breakpoint"], "lg", "{reply}");
+        assert_eq!(reply["report"]["moved"], 0);
+        assert_eq!(reply["apart"], json!([]));
+        assert_eq!(
+            reply["dark"]["set"],
+            json!({ "color.line": "#3a3a40" }),
+            "{reply}"
+        );
+        assert_eq!(reply["dark"]["mode"]["mode"], "dark");
+        // The starter's page is another color in dark, so words that can't be
+        // read on it there aren't the app's problem.
+        assert_eq!(reply["dark"]["left"][0]["token"], "color.surface.default");
+        assert_eq!(reply["problems"], json!([]), "{reply}");
+        assert_eq!(reply["inOtherModes"], 1);
+        assert_eq!(reply["dark"]["problem"], json!(null));
+        let dark = root.join("tokens/color-mode/captured-dark.tokens.json");
+        assert!(dark.exists());
+
+        // The screen and the values are taken back together.
+        assert_eq!(call(json!({ "cmd": "undo" }))["ok"], true);
+        assert!(!dark.exists() && !root.join("screens/cart.json").exists());
+        assert_eq!(
+            std::fs::read(root.join("tokens/starter.resolver.json")).unwrap(),
+            resolver
+        );
+    }
+
+    #[test]
+    fn dark_values_that_break_another_screen_are_left_out() {
+        use serde_json::json;
+        let dir = starter_copy();
+        let root = dir.path();
+        let base = root.join("tokens/base.tokens.json");
+        let mut tokens: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&base).unwrap()).unwrap();
+        tokens["color"]["line"] = json!({ "$type": "color", "$value": "#d0d0d5",
+            "$extensions": { "io.github.mikepaggi.screens.scopes": ["fill"] } });
+        std::fs::write(&base, tokens.to_string()).unwrap();
+        let mut session = Session::open(root).unwrap();
+        let mut call = |request| session.handle(&request);
+        // Dark words on it, which can't be read once it is dark too.
+        let other = json!({
+            "format": "screens/0", "id": "other", "name": "Other", "width": 390, "height": 844,
+            "fill": "{color.line}",
+            "children": [{ "id": "words", "type": "text", "text": "Words", "x": 16, "y": 16,
+                "modes": {}, "style": { "typography": "{type.body}", "color": "#111111" } }],
+        });
+        std::fs::write(root.join("screens/other.json"), other.to_string()).unwrap();
+        call(json!({ "cmd": "reload" }));
+        let captures = json!([lined_page(390.0, false), lined_page(390.0, true)]);
+        let import = json!({ "cmd": "import_capture", "captures": captures, "page": null });
+        let reply = call(import);
+        assert_eq!(reply["ok"], true, "{reply}");
+        let why = reply["dark"]["problem"].as_str().unwrap_or_default();
+        assert!(why.contains("the rest of the project"), "{reply}");
+        assert_eq!(reply["dark"]["mode"], json!(null));
+        assert!(
+            !root
+                .join("tokens/color-mode/captured-dark.tokens.json")
+                .exists()
+        );
+        assert!(root.join("screens/cart.json").exists());
+        // It is still one step.
+        assert_eq!(call(json!({ "cmd": "undo" }))["ok"], true);
+        assert!(!root.join("screens/cart.json").exists());
+    }
+
     #[test]
     fn a_project_is_set_up_without_a_handle() {
         use serde_json::json;
