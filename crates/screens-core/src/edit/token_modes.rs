@@ -1,6 +1,6 @@
 //! Changing the values of tokens, in every mode or in one, such as dark.
 
-use super::{EditError, token_group, token_value_for};
+use super::{EditError, token_value_for};
 use crate::model::token_ref;
 use crate::modes::tidy;
 use crate::project::Project;
@@ -182,34 +182,6 @@ fn has(doc: &Json, path: &str) -> bool {
     token.is_some_and(|t| t.get("$value").is_some())
 }
 
-/// Puts a value in a token file, with its type unless a group gives that.
-/// Everything else the token has there stays.
-fn put<'a>(
-    doc: &'a mut Json,
-    path: &str,
-    file: &Path,
-    kind: Option<&str>,
-    value: Json,
-) -> Result<&'a mut Map<String, Json>, EditError> {
-    let parts: Vec<&str> = path.split('.').collect();
-    let (last, groups) = parts.split_last().expect("split never yields nothing");
-    let (group, inherited) = token_group(doc, groups, path, file)?;
-    let entry = group
-        .entry(last.to_string())
-        .or_insert_with(|| Json::Object(Map::new()));
-    let token = entry
-        .as_object_mut()
-        .ok_or_else(|| invalid("token", format!("`{path}` is not a token")))?;
-    if let Some(kind) = kind
-        && !token.contains_key("$type")
-        && inherited.as_deref() != Some(kind)
-    {
-        token.insert("$type".into(), Json::from(kind));
-    }
-    token.insert("$value".into(), value);
-    Ok(token)
-}
-
 /// The file that gives a token its ordinary value. Absolute.
 pub fn token_value_file(project: &Project, path: &str) -> Result<PathBuf, EditError> {
     let Some(token) = project.tokens.get(path) else {
@@ -271,7 +243,8 @@ pub fn set_tokens(
             docs.insert(file.clone(), read(&file)?);
         }
         let doc = docs.get_mut(&file).expect("it was just read");
-        let token = put(doc, path, &file, kind.as_deref(), value)?;
+        let token = systems_core::edit::put(doc, path, &file, kind.as_deref(), value)
+            .map_err(|why| invalid("token", why))?;
         if let Some(text) = new.description {
             token.insert("$description".into(), Json::from(text));
         }
@@ -349,7 +322,8 @@ pub fn set_token_modes(
             remove(doc.as_object_mut().expect("it was read as tokens"), &parts);
             continue;
         };
-        put(doc, path, file, kind.as_deref(), value.clone())?;
+        systems_core::edit::put(doc, path, file, kind.as_deref(), value.clone())
+            .map_err(|why| invalid("token", why))?;
     }
     for (file, doc) in &docs {
         project.save_token_file(file, doc)?;

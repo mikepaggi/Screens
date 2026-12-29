@@ -54,7 +54,7 @@ Outside the crates:
 
 [`systems/core/src/`](../systems/core/src) builds independently of Screens.
 Screens keeps its existing import paths, including `model::token_ref`.
-Project loading, screen overrides, validation and edits still live in Screens.
+Project loading, screen overrides, whole-project validation and undo still live in Screens.
 Both readers share resolver parsing, mode selection and file discovery.
 The [standalone reader](../systems/core/README.md) reports a broken resolver
 as an error. Screens can still open the project with diagnostics and flat
@@ -68,6 +68,7 @@ See the [Systems plan](decisions/design-system-package.md) for the next steps.
 | `colorspace` | Wide-gamut color parsing and conversion. |
 | `modes` | Read a library or a DTCG resolver and merge layers for the selected modes. |
 | `paths` | Sorted file discovery and relative paths. |
+| `edit` | DTCG names, groups, values and usability checks shared with Screens. Standalone libraries use `Plan` for previews, validation and rollback. Screens project writes still use the session guard. |
 
 ### screens-core
 
