@@ -1,11 +1,52 @@
+using System.Text.Json.Nodes;
+
 namespace Screens.Models;
 
-/// One row of the project's screen list, as the `project` command says.
-public sealed class ScreenRow {
-    public required string Id { get; init; }
-    public required string Name { get; init; }
-    /// The screen's base size in document points, for fitting the canvas to it.
-    public required double Width { get; init; }
-    public required double Height { get; init; }
+public sealed record Choice(string? Id, string Label) {
+    public override string ToString() => Label;
+}
+
+public sealed class ScreenRow(JsonNode row) {
+    public string Id => row["id"]!.ToString();
+    public string Name => row["name"]?.ToString() ?? Id;
+    public bool IsExploration => row["area"]?.ToString() == "exploration";
+    public string? Section => row["section"]?.ToString();
     public override string ToString() => Name;
+
+    public IEnumerable<Choice> Breakpoints() {
+        yield return new(null, $"Base · {row["width"]}");
+        foreach (var point in row["breakpoints"]?.AsArray() ?? []) {
+            yield return new(point!["name"]!.ToString(), $"{point["name"]} · {point["width"]}");
+        }
+    }
+
+    public static IEnumerable<Choice> States(JsonNode reply) {
+        yield return new(null, "Default");
+        foreach (var (name, progress) in reply["states"]?.AsObject() ?? new JsonObject()) {
+            var status = progress?.ToString() switch {
+                "notMentioned" => "unspecified",
+                "notNeeded" => "not needed",
+                var other => other,
+            };
+            yield return new(name, $"{name} · {status}");
+        }
+    }
+}
+
+public sealed class LayerRow(JsonNode node, int depth) {
+    public JsonNode Node => node;
+    public string Id => node["id"]!.ToString();
+    public string Kind => node["kind"]?.ToString() ?? "screen";
+    public string Name => node["name"]?.ToString() ?? Id;
+    public string Spoken => ToString();
+    public string Label => new string(' ', depth * 3) + Name;
+    public override string ToString() => $"{Name}, {Kind}, level {depth + 1}";
+
+    // Keep the resolved order, including children of component instances.
+    public static IEnumerable<LayerRow> Flatten(JsonNode node, int depth = 0) {
+        yield return new(node, depth);
+        foreach (var child in node["children"]?.AsArray() ?? []) {
+            foreach (var layer in Flatten(child!, depth + 1)) yield return layer;
+        }
+    }
 }

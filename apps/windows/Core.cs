@@ -79,6 +79,8 @@ sealed class Core : IDisposable {
     /// [Call](Call), it holds the gate: the handle is for one thread at a time.
     public (bool drew, int motion, double next) Render(
         string? screen,
+        string? breakpoint,
+        string? state,
         byte[] pixels,
         int width,
         int height,
@@ -90,7 +92,7 @@ sealed class Core : IDisposable {
             if (width <= 0 || height <= 0 || pixels.Length != checked(width * height * 4))
                 throw new ArgumentException("Invalid canvas dimensions.");
             bool drew = Native.screens_render_cpu(
-                handle, screen, null, null, null, null,
+                handle, screen, breakpoint, state, null, null,
                 pixels, width, height, view, pasteboard, time,
                 out int motion, out double next);
             return (drew, motion, next);

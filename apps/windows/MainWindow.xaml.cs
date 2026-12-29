@@ -5,9 +5,6 @@ using System.Text.Json.Nodes;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media.Imaging;
-using Screens.Models;
-using Windows.Storage.Pickers;
-using WinRT.Interop;
 
 namespace Screens;
 
@@ -62,22 +59,11 @@ public partial class MainWindow : Window {
         }
     }
 
-    async void OpenProject(object sender, RoutedEventArgs e) {
-        var picker = new FolderPicker();
-        picker.FileTypeFilter.Add("*");
-        // An unpackaged app gives the picker its window, or it cannot show.
-        InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this));
-        var folder = await picker.PickSingleFolderAsync();
-        if (folder is not null) {
-            await OpenPathAsync(folder.Path);
-        }
-    }
-
     /// Opens a project in place of the one that is open. Its files are read on
     /// a background thread, as that can take long, and the window stays usable
     /// meanwhile, the way `DocumentModel.open` does on the Mac.
     async Task OpenPathAsync(string path) {
-        OpenButton.IsEnabled = false;
+        OpenButton.IsEnabled = NewButton.IsEnabled = false;
         OpeningNote.Text = $"Opening {System.IO.Path.GetFileName(path.TrimEnd('\\', '/'))}…";
         Core opened;
         try {
@@ -87,7 +73,7 @@ public partial class MainWindow : Window {
             Status.Text = $"Couldn’t open the project: {error.Message}";
             return;
         } finally {
-            if (!closed) OpenButton.IsEnabled = true;
+            if (!closed) OpenButton.IsEnabled = NewButton.IsEnabled = true;
         }
         if (closed) {
             opened.Dispose();
@@ -97,7 +83,8 @@ public partial class MainWindow : Window {
         core?.Dispose();
         core = opened;
         OpeningNote.Text = "";
-        ScreenList.ItemsSource = null;
+        ProjectActions.Visibility = Visibility.Visible;
+        ResetSelection();
         await ShowProjectAsync();
         if (opened == core) StartPolling();
     }
@@ -118,34 +105,8 @@ public partial class MainWindow : Window {
         }
         if (current != core) return;
         ProjectName.Text = project["name"]?.GetValue<string>() ?? "Screens";
-        var rows = new List<ScreenRow>();
-        if (project["screens"] is JsonArray screens) {
-            foreach (var screen in screens) {
-                if (screen is JsonObject row && row["id"] is JsonValue id) {
-                    rows.Add(new ScreenRow {
-                        Id = id.GetValue<string>(),
-                        Name = row["name"]?.GetValue<string>() ?? id.GetValue<string>(),
-                        Width = row["width"]?.GetValue<double>() ?? 0,
-                        Height = row["height"]?.GetValue<double>() ?? 0,
-                    });
-                }
-            }
-        }
-        var selected = (ScreenList.SelectedItem as ScreenRow)?.Id;
-        ScreenList.ItemsSource = rows;
-        ScreenList.SelectedItem = rows.FirstOrDefault(row => row.Id == selected) ?? rows.FirstOrDefault();
-        CanvasNote.Text = rows.Count == 0 ? "This project has no screens." : "Select a screen.";
-        RequestCanvasDraw();
-        Status.Text = $"{rows.Count} screens";
-    }
-
-    void ScreenSelected(object sender, SelectionChangedEventArgs e) {
-        // The canvas draws the selected screen; the note only shows when there
-        // is none. The images that move start over, as Motion.swift's clock
-        // does when another screen is shown.
-        CanvasNote.Visibility = ScreenList.SelectedItem is null ? Visibility.Visible : Visibility.Collapsed;
-        motionClock.Restart();
-        RequestCanvasDraw();
+        Title = $"{ProjectName.Text} — Screens";
+        ShowSections(project);
     }
 
     void CanvasAreaSizeChanged(object sender, SizeChangedEventArgs e) => RequestCanvasDraw();
@@ -165,7 +126,7 @@ public partial class MainWindow : Window {
     void DrawCanvas() {
         var current = core;
         if (current is null) return;
-        var row = ScreenList.SelectedItem as ScreenRow;
+        var row = design;
         if (row is null) {
             ClearCanvas();
             return;
@@ -177,26 +138,29 @@ public partial class MainWindow : Window {
         int height = (int)Math.Round(CanvasArea.ActualHeight * scale);
         if (width <= 0 || height <= 0) return; // Not laid out yet.
         EnsureCanvasBitmap(width, height);
-        double zoom = Math.Min(2, Math.Min(CanvasArea.ActualWidth / row.Width, CanvasArea.ActualHeight / row.Height));
-        var view = new ViewTransform {
-            OffsetX = CanvasArea.ActualWidth / 2 - row.Width / 2 * zoom,
-            OffsetY = CanvasArea.ActualHeight / 2 - row.Height / 2 * zoom,
+        double docWidth = row["width"]!.GetValue<double>();
+        double docHeight = row["height"]!.GetValue<double>();
+        double zoom = Math.Min(2, Math.Min(CanvasArea.ActualWidth / docWidth, CanvasArea.ActualHeight / docHeight));
+        view = new ViewTransform {
+            OffsetX = CanvasArea.ActualWidth / 2 - docWidth / 2 * zoom,
+            OffsetY = CanvasArea.ActualHeight / 2 - docHeight / 2 * zoom,
             Zoom = zoom,
             PixelScale = scale,
         };
         // The pasteboard is transparent, so the canvas area's own background
         // shows through it, and the canvas matches the theme, light or dark.
         double time = settings.AnimationsEnabled ? motionClock.Elapsed.TotalSeconds : -1;
-        var (drew, motion, next) = current.Render(row.Id, canvasPixels!, width, height, view, 0, time);
+        var (drew, motion, next) = current.Render(row["id"]!.ToString(), breakpoint, state, canvasPixels!, width, height, view, 0, time);
         if (!drew) {
             ClearCanvas();
-            CanvasNote.Text = $"Couldn’t draw {row.Name}.";
+            CanvasNote.Text = $"Couldn’t draw {row["name"]?.ToString()}.";
             CanvasNote.Visibility = Visibility.Visible;
             return;
         }
         CanvasNote.Visibility = Visibility.Collapsed;
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(CanvasImage, row.Name);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(CanvasImage, row["name"]?.ToString());
         ShowCanvasPixels();
+        ShowOutline();
         // Something in view moves: draw again when the core says the canvas will
         // look different then, and no more often than that.
         motionTimer.Stop();
@@ -227,6 +191,7 @@ public partial class MainWindow : Window {
     }
 
     void ClearCanvas() {
+        Outline.Visibility = Visibility.Collapsed;
         CanvasImage.Source = null;
         canvasBitmap = null;
         canvasStream?.Dispose();
@@ -253,7 +218,7 @@ public partial class MainWindow : Window {
 
     async Task LookForChangesAsync() {
         var current = core;
-        if (current is null || reading) return;
+        if (current is null || reading || busy) return;
         reading = true;
         try {
             var reply = await Task.Run(() => current.Call(

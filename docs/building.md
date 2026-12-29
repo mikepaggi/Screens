@@ -205,11 +205,32 @@ same JSON commands the Mac app uses. It needs the .NET 8 SDK. Build it with
 and copies it beside the app; `build.ps1 run [dir]` builds and opens a project
 (default: the starter example), the way `apps/mac/build.sh` does.
 
-From the repository root, run `.\apps\windows\build.ps1 run` to check the
-CPU canvas. Home should appear automatically. Select Settings and press
-Down to see What's new. Maximize the window and check that the design stays
-centered and fits the canvas. The app follows the Windows animation setting
-and keeps the selected screen when project files change outside the app.
+After building, run `dotnet run --project apps/windows/tests` from the repository
+root. This checks the shell models and DLL together on temporary projects,
+including state rendering, edits, undo and redo, reload, libraries and agent
+instructions. The SDK writes machine-specific paths to ignored `obj` folders.
+Keep those folders and the `bin` build outputs out of git.
+
+Run `.\apps\windows\build.ps1 run` to open the starter project. Use Tab to
+reach the lists, arrows to select rows and Enter to choose a combo box item.
+
+- Home opens first. Select Settings and press Down to see What's new. The
+  Section filter also offers unsectioned screens and explorations when present.
+- Choose a layer or click the canvas. Check its outline and inspector, then
+  choose the first row in Layers to inspect the screen. At the md breakpoint
+  the starter screen should fit at 768 × 1024 points. Resize the window and
+  check that it stays centered. Motion follows the Windows animation setting.
+- On a disposable project, select a text layer, choose an unspecified state
+  and edit its text. Apply writes immediately. State edits apply at all widths.
+  In Default, breakpoint edits apply from that width up. Check Default, return
+  to the state, then try Undo and Redo. Changes from another editor reload
+  automatically and keep the selection when it still exists.
+
+New project scans the folder you pick for an app and tokens. Review the
+suggested settings, name and destination before creating. Library previews
+the effects of attaching, replacing or detaching a library. Connect agent
+shows the core's setup steps for the chosen agent. You can select and copy
+the instructions. The app leaves agent configuration to you.
 
 ## Troubleshooting
 
