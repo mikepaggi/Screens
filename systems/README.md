@@ -4,6 +4,9 @@ Manage a shared design token library from the terminal or an MCP client.
 The executable builds from the crates in this directory. It needs Rust and Cargo, with no Screens
 app or renderer.
 
+For standalone application tests, see the [component contract prototype](components.md).
+It checks consumer props through the Rust API, independently of the token commands.
+
 ## Try it
 
 From the repository root, install the executable or run it through Cargo.

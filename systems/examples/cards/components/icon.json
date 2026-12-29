@@ -1,0 +1,16 @@
+{
+  "format": "screens/0",
+  "id": "icon",
+  "name": "Icon",
+  "props": {
+    "file": { "type": "string", "default": "assets/mark.svg" }
+  },
+  "root": {
+    "id": "mark",
+    "type": "image",
+    "width": 24,
+    "height": 24,
+    "src": "{props.file}",
+    "a11y": { "label": "Brand" }
+  }
+}
