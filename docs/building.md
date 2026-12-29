@@ -234,6 +234,48 @@ the effects of attaching, replacing or detaching a library. Connect agent
 shows the core's setup steps for the chosen agent. You can select and copy
 the instructions. The app leaves agent configuration to you.
 
+### Windows packages
+
+Use the same build tools as above, including the Visual Studio x64 C++ runtime
+redistributable files. From the repository root in PowerShell, run
+
+```powershell
+./apps/windows/package.ps1 -Version 0.1.0
+./apps/windows/tests/package.ps1 -PackageDir apps/windows/bin/packages/Screens-0.1.0-win-x64-unsigned
+```
+
+The first command restores the pinned WiX tool, publishes the x64 app with
+.NET, Windows App SDK and the C++ runtime, and writes an MSI, a portable ZIP
+and SHA-256 checksums under `apps/windows/bin/packages`. Use a higher
+`major.minor.patch` for each release (maximum `255.255.65534`). The MSI installs
+in `%LOCALAPPDATA%\Programs\Screens` for the current user and adds Screens to
+Start. Remove it from Installed apps. For the portable build, extract the whole
+ZIP before running `Screens.exe`. Capture pages needs the WebView2 Runtime
+and stores its profile in `%LOCALAPPDATA%\Screens\WebView2`. Git and GitHub
+actions use the user's own `git` and `gh`.
+
+The second command checks the hashes, installer version, scope and shortcut,
+then extracts the MSI without installing it and compares every file with the
+ZIP. Add `-Interactive` on a Windows desktop to run the keyboard test against
+the ZIP and the capture and Changes test against the MSI files on temporary
+projects. Before release, also check installation, Start, upgrade and removal
+in a disposable Windows account.
+
+For a signed build, install the Windows SDK signing tools and pass
+`-CertificateThumbprint` for a code-signing certificate in Current User > Personal
+and `-TimestampUrl` for its RFC 3161 service to `package.ps1`. SignTool signs
+and verifies the executable, managed DLL, Rust DLL and installer. The ZIP
+contains the same signed binaries. Unsigned packages have `-unsigned` in their
+names. A signing error stops the build.
+
+[Windows release](../.github/workflows/windows.yml) runs manually. Enter the
+version and select signing only on `main`. For signing, restrict the
+`windows-release` environment to `main` and configure its `WINDOWS_PFX_BASE64`
+and `WINDOWS_PFX_PASSWORD` secrets and `WINDOWS_TIMESTAMP_URL` variable.
+The runner imports the certificate for this build and removes its key afterward.
+The workflow keeps the checked packages as an artifact for 14 days. Publishing
+a GitHub release is a separate step.
+
 ### Windows keyboard and Narrator
 
 Run `apps/windows/tests/keyboard-ui.ps1` from the repository root after building,

@@ -136,6 +136,32 @@ jobs:
           path: bench.json
           if-no-files-found: ignore
 
+  windows-app:
+    name: WinUI and Windows packages
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    env:
+      LIBCLANG_PATH: C:\Program Files\LLVM\bin
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 8.0.x
+      - name: Install toolchain from rust-toolchain.toml
+        shell: bash
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - name: Publish WinUI and build unsigned packages
+        run: ./apps/windows/package.ps1 -Version 0.0.0
+      - name: Test the shell with the Rust DLL
+        run: dotnet run --project apps/windows/tests
+      - name: Verify installer and portable payloads
+        run: ./apps/windows/tests/package.ps1 -PackageDir apps/windows/bin/packages/Screens-0.0.0-win-x64-unsigned
+
   windows:
     name: Rust (Windows)
     runs-on: windows-latest

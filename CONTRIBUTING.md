@@ -177,6 +177,11 @@ Systems on its own, and [updates a library that two projects
 share](examples/shared-library/README.md#check-all-of-this-at-once). On Windows
 it skips those two, formatting, Clippy and the performance budgets.
 
+The Windows app job builds WinUI, runs the shell tests and compares the
+extracted unsigned MSI and portable ZIP. For changes to `apps/windows`, also
+run the [interactive package checks](docs/building.md#windows-packages) on
+a Windows desktop.
+
 CI does not build the Mac app on pull requests, because GitHub is short of Mac
 runners. If you change `apps/mac`, `crates/screens-ffi` or
 `crates/screens-render`, run these on a Mac before you open the pull request:

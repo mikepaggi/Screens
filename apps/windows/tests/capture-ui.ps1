@@ -1,5 +1,6 @@
 # Run from the repository root after build.ps1, in an interactive Windows session.
 # Serve one loopback page, then inspect the newly imported screen through UIA.
+param([string]$Exe = 'apps/windows/bin/Release/net*/win-x64/Screens.exe')
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
 $folder=Join-Path ([System.IO.Path]::GetTempPath()) ('Screens-UI-'+[guid]::NewGuid())
@@ -18,7 +19,7 @@ if ($LASTEXITCODE) {throw 'fixture commit'}
 $listener=[Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,0)
 $listener.Start()
 $url="http://127.0.0.1:$($listener.LocalEndpoint.Port)/sample"
-$exe=(Get-Item apps/windows/bin/Release/net*/win-x64/Screens.exe).FullName
+$exe=(Get-Item $Exe).FullName
 $app=Start-Process -FilePath $exe -ArgumentList ('"{0}"' -f $folder) -PassThru
 try {
     for ($i=0; $i -lt 50 -and $app.MainWindowHandle -eq [IntPtr]::Zero; $i++) {
@@ -29,7 +30,9 @@ try {
     $window=[Windows.Automation.AutomationElement]::FromHandle($app.MainWindowHandle)
     function Find-Control([string]$name) {
         $condition=[Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty,$name)
-        for ($i=0;$i -lt 24;$i++) {
+        # WebView2 can take longer on first navigation with a new profile.
+        $attempts = if ($name -eq 'Capture') { 60 } else { 24 }
+        for ($i=0;$i -lt $attempts;$i++) {
             $control=$window.FindFirst([Windows.Automation.TreeScope]::Descendants,$condition)
             if ($control -and $control.Current.IsEnabled) {return $control}
             Start-Sleep -Milliseconds 300
