@@ -62,3 +62,5 @@ do not prove asset existence. Variant axes use their enum prop. Slots and
 states remain in the contract. Use [usage checks](compatibility.md) for those
 constraints. The declarations neither implement components nor verify that
 the application's actual components honor the contract.
+
+[Verify an independent TypeScript implementation](adapters/typescript/README.md) in consumer CI.
