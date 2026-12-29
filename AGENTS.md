@@ -13,6 +13,7 @@ This file is only a router. Load the one row that matches the task, and nothing 
 | Screens MCP tools | `docs/mcp.md` § Adding a tool | `crates/screens-mcp/src/lib.rs` |
 | Component contracts and instance props | `systems/components.md`, `spec/format-v0.md` § Components | `systems/core/src/components/`, `crates/screens-core/src/resolve.rs` |
 | Standalone Systems library, CLI and MCP | `systems/README.md`, `systems/core/README.md` | `systems/core/src/`, `systems/cli/src/`, `systems/mcp-stdio/src/` |
+| Screens projects that share a Systems library | `examples/shared-library/README.md` | `examples/shared-library/check.test.mjs`, `crates/screens-core/tests/library.rs` |
 | Screens CLI | `docs/cli.md`, that command's section | `crates/screens-cli/src/main.rs` |
 | Brands, the multi-brand example | `docs/brands.md` | `examples/multi-brand.screens` |
 | Screens captured from a running web app | `docs/cli.md` § `capture script`, § `capture import` | `crates/screens-core/src/capture/`, `apps/mac/Sources/Screens/CapturePages.swift` |

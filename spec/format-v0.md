@@ -229,7 +229,9 @@ different logo in each brand, or in light and dark:
   has none, so that one brand's logo is never read out as another's.
 - The image fills the layer's `width` and `height`. If the files have different
   shapes, make those sizes tokens too, and change them in the same modes.
-- The file is a PNG, JPEG or GIF, or a [Lottie animation](#images-that-move).
+- The file is a PNG, JPEG or GIF, or a [Lottie animation](#images-that-move). SVG and
+  WebP files can't be shown yet, and get a warning. `screens svg import` turns an SVG
+  into [path layers](#paths) instead.
 - DTCG 2025.10 names a file type as one it is likely to add, and does not define
   it. Other tools may not know `file` tokens.
 
@@ -1449,7 +1451,8 @@ string the source language does not have), and the warnings `string-locale`
 `string-stale`, `string-extra` and `string-unsupported`.
 Image codes, all warnings: `image-missing` (an image's file is not in the project),
 `image-unreadable` (a Lottie file that can't be read) and `image-unsupported` (a kind
-of file that can't be shown yet, such as Rive).
+of file that can't be shown yet: SVG, WebP, Rive or video; the message says what to
+use instead).
 Font code: the warning `font-missing` (a font that is neither in `assets/` nor
 installed on this computer, so the result depends on where the check runs).
 Text codes, all warnings: `text-clipped`, `text-overflow`, `text-broken-word`

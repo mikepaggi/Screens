@@ -1,0 +1,47 @@
+{
+  "format": "screens/0",
+  "id": "card",
+  "name": "Card",
+  "props": {
+    "size": { "type": "enum", "options": ["regular", "compact"], "default": "regular" },
+    "icon": { "type": "string", "default": "assets/mark.svg" }
+  },
+  "slots": {
+    "actions": { "node": "actions", "allow": ["icon"], "max": 2 }
+  },
+  "variants": {
+    "size": { "compact": { "surface": { "height": 56 } } }
+  },
+  "states": {
+    "hover": { "overrides": { "surface": { "radius": 12 } } }
+  },
+  "code": {
+    "react": { "name": "Card", "props": { "icon": "iconSrc" } }
+  },
+  "root": {
+    "id": "surface",
+    "type": "frame",
+    "width": 160,
+    "height": 80,
+    "fill": "{color.surface}",
+    "children": [
+      {
+        "id": "badge",
+        "type": "instance",
+        "component": "icon",
+        "x": 12,
+        "y": 12,
+        "props": { "file": "{props.icon}" }
+      },
+      {
+        "id": "actions",
+        "type": "frame",
+        "x": 88,
+        "y": 12,
+        "width": 60,
+        "height": 24,
+        "layout": { "direction": "row", "gap": 12 }
+      }
+    ]
+  }
+}

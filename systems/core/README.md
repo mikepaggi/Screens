@@ -96,6 +96,31 @@ a process crash.
 - Preview checks the resulting library across up to 256 mode combinations.
   Larger sets are rejected to bound the number of cached token sets.
 
+## Update components and images
+
+`components::UpdatePlan::prepare(root, edits)` checks whole definitions and
+images against the rest of the library in memory. `plan.report()` has the
+proposed changes, and `plan.apply(overwrite)` saves them. Replacing a file
+requires `overwrite`. Bytes are saved as given.
+
+```rust
+use std::path::Path;
+use systems_core::components::{Edit, UpdatePlan};
+
+fn replace_mark(root: &Path, svg: Vec<u8>) -> anyhow::Result<()> {
+    let edit = Edit::Image { file: "assets/mark.svg", bytes: svg };
+    let plan = UpdatePlan::prepare(root, [edit])?;
+    for change in &plan.report().changes {
+        println!("{} affects {:?}", change.file, change.affects);
+    }
+    plan.apply(true)?;
+    Ok(())
+}
+```
+
+The same limits as token edits apply to simultaneous writers and crashes.
+See [component updates](../updates.md) for the checks and the report.
+
 ## Build outputs
 
 `systems_core::build::build(root, config_name, target, check)` returns

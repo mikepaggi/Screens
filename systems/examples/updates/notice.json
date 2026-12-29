@@ -1,0 +1,21 @@
+{
+  "format": "screens/0",
+  "id": "notice",
+  "name": "Notice",
+  "root": {
+    "id": "area",
+    "type": "frame",
+    "width": 192,
+    "height": 80,
+    "children": [
+      {
+        "id": "card",
+        "type": "instance",
+        "component": "card",
+        "x": 16,
+        "y": 16,
+        "props": { "size": "compact", "icon": "assets/alert.svg" }
+      }
+    ]
+  }
+}

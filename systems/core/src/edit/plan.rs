@@ -381,7 +381,11 @@ pub(crate) fn save_files(
 }
 
 pub(crate) fn write(path: &Path, bytes: &[u8], replace: bool) -> io::Result<()> {
-    let mut temp = tempfile::NamedTempFile::new_in(path.parent().expect("file has a parent"))?;
+    let mut options = tempfile::Builder::new();
+    // Temporary files are private by default. Give new files the usual access.
+    #[cfg(unix)]
+    options.permissions(std::os::unix::fs::PermissionsExt::from_mode(0o666));
+    let mut temp = options.tempfile_in(path.parent().expect("file has a parent"))?;
     temp.write_all(bytes)?;
     if replace {
         temp.as_file()

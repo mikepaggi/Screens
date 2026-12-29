@@ -90,7 +90,7 @@ fn discovery_and_dispatch_are_systems_only() {
     );
     let list = c.request("tools/list", json!({}));
     let tools = list["result"]["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 14);
+    assert_eq!(tools.len(), 15);
     assert!(
         tools
             .iter()
@@ -444,4 +444,95 @@ fn comparison_and_usage_match_cli_and_mcp_and_fail_closed() {
     );
     assert_eq!(reply["result"]["isError"], true);
     assert_eq!(fs::read_dir(root).unwrap().count(), 4);
+}
+
+#[test]
+fn component_updates_match_the_cli_and_apply_only_the_previewed_plan() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("library");
+    let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples");
+    for (from, to) in [
+        ("cards/components", "components"),
+        ("cards/assets", "assets"),
+        ("cards/tokens", "tokens"),
+        ("updates", "drafts"),
+    ] {
+        fs::create_dir_all(root.join(to)).unwrap();
+        for file in fs::read_dir(examples.join(from)).unwrap() {
+            let file = file.unwrap();
+            fs::copy(file.path(), root.join(to).join(file.file_name())).unwrap();
+        }
+    }
+    let read = |file: &str| fs::read(root.join(file)).unwrap();
+    let original = read("components/card.json");
+    let with = |extra: Value| {
+        let mut args = json!({"definitions":["drafts/card.json","drafts/notice.json"],
+            "images":["assets/alert.svg=drafts/alert.svg"]});
+        for (key, value) in extra.as_object().unwrap() {
+            args[key] = value.clone();
+        }
+        args
+    };
+    let tool = "systems_apply_components";
+    let cli_args = |extra: &[&str], code: i32| {
+        let draft = |name: &str| root.join("drafts").join(name).display().to_string();
+        let out = Command::new(env!("CARGO_BIN_EXE_systems"))
+            .args(["--json", "-C"])
+            .arg(&root)
+            .args(["components", "apply", &draft("card.json")])
+            .args([draft("notice.json"), "--image".into()])
+            .arg(format!("assets/alert.svg={}", draft("alert.svg")))
+            .args(extra)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(code));
+        serde_json::from_slice::<Value>(&out.stdout).unwrap()
+    };
+
+    // A server started with --check never writes.
+    let mut preview = Client::start(&root, true);
+    let shown = preview.ok(tool, with(json!({"check":false,"overwrite":true})));
+    assert_eq!(shown["check"], true);
+    assert_eq!(shown, cli_args(&["--check", "--overwrite"], 0));
+    assert_eq!(read("components/card.json"), original);
+
+    let mut c = Client::start(&root, false);
+    let asked = c.ok(tool, with(json!({"check":true})));
+    assert_eq!(asked["plan"], shown["plan"]);
+    let warnings = asked["warnings"].to_string();
+    assert!(warnings.contains("applying replaces components/card.json"));
+    let refused = |reply: Value, why: &str| {
+        assert_eq!(reply["result"]["isError"], true);
+        let text = reply["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(text.contains(why), "{text}");
+    };
+    refused(c.call(tool, with(json!({}))), "already exists");
+    refused(c.call(tool, json!({})), "propose a component");
+    refused(
+        c.call(tool, with(json!({"plan":"other","overwrite":true}))),
+        "Preview it again",
+    );
+    cli_args(&["--plan", "other", "--overwrite"], 1);
+
+    // Inputs stay inside the library.
+    fs::write(dir.path().join("outside.svg"), "<svg/>").unwrap();
+    for input in ["../outside.svg", "/outside.svg"] {
+        let images = json!({"images":[format!("assets/a.svg={input}")]});
+        assert_eq!(c.call(tool, images)["result"]["isError"], true);
+        let definitions = json!({"definitions":[input]});
+        assert_eq!(c.call(tool, definitions)["result"]["isError"], true);
+    }
+    assert_eq!(read("components/card.json"), original);
+    assert!(!root.join("assets/alert.svg").exists());
+
+    let plan = shown["plan"].clone();
+    let done = c.ok(tool, with(json!({"plan":plan,"overwrite":true})));
+    assert_eq!(done["changes"], shown["changes"]);
+    assert_eq!(read("components/card.json"), read("drafts/card.json"));
+    assert_eq!(read("assets/alert.svg"), read("drafts/alert.svg"));
+    assert_eq!(cli_args(&[], 0)["changes"], json!([]));
+    refused(
+        c.call(tool, with(json!({"plan":plan,"overwrite":true}))),
+        "Preview it again",
+    );
 }

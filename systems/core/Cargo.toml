@@ -3,7 +3,7 @@ name = "systems-core"
 version = "0.1.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
-description = "Design tokens and shared component contracts for Systems"
+description = "Design tokens and shared components for Systems"
 
 [dependencies]
 schemars = "1"
@@ -12,3 +12,6 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 thiserror = "2"
 tempfile = "3"
+sha2 = "0.11"
+roxmltree = "0.21"
+imagesize = { version = "0.15", default-features = false, features = ["gif", "jpeg", "png", "webp"] }

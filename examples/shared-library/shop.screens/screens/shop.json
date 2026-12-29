@@ -1,0 +1,60 @@
+{
+  "format": "screens/0",
+  "id": "shop",
+  "name": "Shop",
+  "width": 240.0,
+  "height": 400.0,
+  "fill": "#ffffff",
+  "children": [
+    {
+      "id": "page",
+      "type": "frame",
+      "width": 240.0,
+      "height": 400.0,
+      "layout": {
+        "direction": "column",
+        "gap": 16.0,
+        "padding": 24.0
+      },
+      "children": [
+        {
+          "id": "title",
+          "type": "text",
+          "width": "fill",
+          "text": "Shop",
+          "style": {
+            "fontSize": 20.0,
+            "fontWeight": 600.0,
+            "color": "#111111"
+          },
+          "a11y": {
+            "role": "heading",
+            "level": 1
+          }
+        },
+        {
+          "id": "featured",
+          "type": "instance",
+          "component": "card",
+          "props": {
+            "size": "compact",
+            "icon": "assets/shop.png"
+          },
+          "states": [
+            "hover"
+          ]
+        },
+        {
+          "id": "product",
+          "type": "instance",
+          "component": "product"
+        },
+        {
+          "id": "plain",
+          "type": "instance",
+          "component": "card"
+        }
+      ]
+    }
+  ]
+}

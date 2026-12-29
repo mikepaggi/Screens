@@ -16,6 +16,8 @@
   project, with [JSON Schemas](../spec/schema/).
 - [Several brands in one project](brands.md): an example, how to add a brand, and
   what brands can't change yet.
+- [Updating a library that projects share](../examples/shared-library/README.md): a
+  walkthrough for maintainers and designers, from the preview to checking each project.
 - [Bringing in a design system's tokens](importing-tokens.md): what to do when it
   has no token JSON.
 - [Drawing native controls](native-controls.md): how to measure a Mac app and draw
