@@ -27,11 +27,26 @@ try {
     Check(home.Section == project["sections"]![0]!["id"]!.ToString(), "section");
     Check(home.Breakpoints().Any(b => b.Id == "md"), "breakpoint");
     var before = Screen();
+    ReadingEntry[] Order(JsonNode reply) => ReadingEntry.From(reply, LayerRow.Flatten(reply["screen"]!)).ToArray();
+    var order = Order(before);
+    Check(order.Select(e => e.Id).SequenceEqual(before["readingOrder"]!.AsArray().Select(e => e!["node"]!.ToString())), "Rust reading order");
+    Check(order[0] is { Id: "title", Role: "heading", Level: 1, Name: "Welcome back" }, "heading");
+    Check(order.Any(e => e is { Role: "button", Name: "Sign in" } && e.Bounds().Width > 0), "button bounds");
+    Check(order.All(e => e.Id != "logo"), "decorative layer");
+    var link = Order(JsonNode.Parse("""
+        {"screen":{"id":"sample","children":[{"id":"instance/text","kind":"text"}]},
+         "readingOrder":[{"node":"instance/text/more","role":"link","name":"Read more","lang":"en",
+         "states":["selected","invalid"],"announce":"Check this","hint":"More information",
+         "rects":[{"x":80,"y":10,"w":20,"h":12},{"x":10,"y":22,"w":30,"h":12}]}]}
+        """)!).Single();
+    Check(link.Layer.Id == "instance/text" && link.Bounds() == (10, 10, 90, 24), "wrapped inline link");
+    Check(link.Status == "selected, invalid, Check this" && link.Help == "More information" && link.Language == "en", "reading metadata");
     Check(Title(before).Kind == "text", "nested text");
     Check(ScreenRow.States(before).Any(s => s.Id == "empty"), "state");
     Call(new { cmd = "set", screen = "home", node = "title", field = "text", value = "Empty",
                state = "empty", breakpoint = "md", asShown = true, keepStrings = true });
     Check(Title(Screen("empty")).Node["text"]!["content"]!.ToString() == "Empty", "state edit");
+    Check(Order(Screen("empty"))[0].Name == "Empty" && Order(Screen())[0].Name == "Welcome back", "state reading order");
     Check(Title(Screen()).Node["text"]!["content"]!.ToString() != "Empty", "base unchanged");
     Call(new { cmd = "undo" });
     Check(Screen("empty")["states"]!["empty"]!.ToString() != "designed", "undo");

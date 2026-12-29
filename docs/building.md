@@ -234,6 +234,30 @@ the effects of attaching, replacing or detaching a library. Connect agent
 shows the core's setup steps for the chosen agent. You can select and copy
 the instructions. The app leaves agent configuration to you.
 
+### Windows keyboard and Narrator
+
+Run `apps/windows/tests/keyboard-ui.ps1` from the repository root after building,
+in an interactive Windows session. It opens a temporary starter copy, posts
+keys only to that app's focused window and reads its UI Automation tree.
+It checks names, roles, bounds, reading order, pane navigation, selection and
+screen changes. With a debug CLI build, add `-Cli .\target\debug\screens.exe`
+to check that an outside text edit updates the focused heading in place.
+
+- F6 moves between the toolbar, sidebar, layout controls, canvas and inspector.
+  Shift+F6 goes back. Tab and Shift+Tab move between controls.
+- The canvas is one Tab stop. Arrow keys follow the core's reading order.
+  Home and End jump to the first and last entries. Focus selects the layer
+  for inspection. Escape returns to Layers, where decorative layers are
+  available too. A button or link in the design describes what the design
+  contains. It does not perform an action in the editor.
+- For a listening check, start Narrator and turn scan mode off to send arrows
+  to the app. On Home, Tab from State to “Welcome back” and listen for a
+  level-one heading. Arrow through the text and group to “Sign in” and
+  “Create account”. Each button should be read once. The decorative logo
+  should be skipped. Check the focus indicator with a Windows contrast theme,
+  then try Shift+F6 and listen for the layout controls. The automated checks
+  do not verify spoken output.
+
 ### Windows capture, Changes and paths
 
 After building, run `apps/windows/tests/capture-ui.ps1` from the repository

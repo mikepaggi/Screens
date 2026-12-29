@@ -32,11 +32,16 @@ public partial class MainWindow : Window {
 
     public MainWindow() {
         InitializeComponent();
+        AnnounceChanges(OpeningNote);
+        AnnounceChanges(Status);
+        foreach (var text in new[] { Details, Diagnostics }) {
+            text.RegisterPropertyChangedCallback(TextBlock.TextProperty, (_, _) => text.IsTabStop = text.Text.Length > 0);
+        }
         // A Window is not a FrameworkElement: its size is the AppWindow's.
         AppWindow.Resize(new Windows.Graphics.SizeInt32(1100, 720));
         CanvasNote.Text = "Open a project to begin.";
-        canvasTimer.Tick += (_, _) => { canvasTimer.Stop(); DrawCanvas(); };
-        motionTimer.Tick += (_, _) => { motionTimer.Stop(); DrawCanvas(); };
+        canvasTimer.Tick += (_, _) => { canvasTimer.Stop(); DrawCanvas(layout: true); };
+        motionTimer.Tick += (_, _) => { motionTimer.Stop(); DrawCanvas(layout: false); };
         Closed += (_, _) => {
             closed = true;
             StopPolling();
@@ -123,7 +128,7 @@ public partial class MainWindow : Window {
     /// Draws the selected screen into the canvas, as `CanvasView.draw` does on
     /// the Mac: the screen fitted and centered in the canvas area, and a redraw
     /// kept due while anything in view moves.
-    void DrawCanvas() {
+    void DrawCanvas(bool layout) {
         var current = core;
         if (current is null) return;
         var row = design;
@@ -158,7 +163,7 @@ public partial class MainWindow : Window {
             return;
         }
         CanvasNote.Visibility = Visibility.Collapsed;
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(CanvasImage, row["name"]?.ToString());
+        if (layout) PositionReadingOrder();
         ShowCanvasPixels();
         ShowOutline();
         // Something in view moves: draw again when the core says the canvas will
@@ -191,6 +196,7 @@ public partial class MainWindow : Window {
     }
 
     void ClearCanvas() {
+        ReadingOrder.Children.Clear();
         Outline.Visibility = Visibility.Collapsed;
         CanvasImage.Source = null;
         canvasBitmap = null;

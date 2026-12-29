@@ -3,13 +3,13 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     Title="Screens">
-    <Grid RowDefinitions="Auto,*,Auto">
+    <Grid RowDefinitions="Auto,*,Auto" KeyDown="PaneKey">
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="3*" MaxWidth="240" />
             <ColumnDefinition Width="6*" />
             <ColumnDefinition Width="3*" MaxWidth="260" />
         </Grid.ColumnDefinitions>
-        <ScrollViewer Grid.ColumnSpan="3" HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Auto"
+        <ScrollViewer x:Name="Toolbar" Grid.ColumnSpan="3" HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Auto"
                       VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled">
             <StackPanel Orientation="Horizontal" Padding="12,8" Spacing="8">
                 <Button x:Name="OpenButton" Content="Open project…" Click="OpenProject" />
@@ -26,7 +26,7 @@
             </StackPanel>
         </ScrollViewer>
 
-        <Grid Grid.Row="1" RowDefinitions="Auto,Auto,Auto,2*,Auto,3*" RowSpacing="6" Padding="12,4">
+        <Grid x:Name="Sidebar" Grid.Row="1" RowDefinitions="Auto,Auto,Auto,2*,Auto,3*" RowSpacing="6" Padding="12,4">
             <TextBlock x:Name="ProjectName" Text="Screens" Style="{ThemeResource SubtitleTextBlockStyle}" TextTrimming="CharacterEllipsis" />
             <ComboBox DisplayMemberPath="Label" Grid.Row="1" Header="Section" x:Name="SectionList" HorizontalAlignment="Stretch" SelectionChanged="SectionSelected" />
             <TextBlock Grid.Row="2" Text="Screens" FontWeight="SemiBold" Margin="0,8,0,0" />
@@ -42,13 +42,20 @@
         </Grid>
 
         <Grid Grid.Row="1" Grid.Column="1" RowDefinitions="Auto,*">
-            <Grid ColumnDefinitions="2*,3*" ColumnSpacing="8" Padding="8,4,8,12">
+            <Grid x:Name="LayoutBar" ColumnDefinitions="2*,3*" ColumnSpacing="8" Padding="8,4,8,12">
                 <ComboBox DisplayMemberPath="Label" Header="Breakpoint" x:Name="Breakpoints" HorizontalAlignment="Stretch" SelectionChanged="LayoutSelected" />
                 <ComboBox DisplayMemberPath="Label" Grid.Column="1" Header="State" x:Name="States" HorizontalAlignment="Stretch" SelectionChanged="LayoutSelected" />
             </Grid>
             <Grid x:Name="CanvasArea" Grid.Row="1" Background="{ThemeResource LayerFillColorDefaultBrush}"
                   SizeChanged="CanvasAreaSizeChanged" Tapped="CanvasTapped">
-                <Image x:Name="CanvasImage" Visibility="Collapsed" Stretch="Fill" />
+                <Image x:Name="CanvasImage" Visibility="Collapsed" Stretch="Fill" AutomationProperties.AccessibilityView="Raw" />
+                <Canvas x:Name="ReadingOrder" TabFocusNavigation="Once" KeyDown="ReadingKey">
+                    <Canvas.Resources>
+                        <ControlTemplate x:Key="TargetTemplate" TargetType="Control">
+                            <Border Background="Transparent" />
+                        </ControlTemplate>
+                    </Canvas.Resources>
+                </Canvas>
                 <Canvas IsHitTestVisible="False">
                     <Border x:Name="Outline" BorderBrush="{ThemeResource SystemControlHighlightAccentBrush}" BorderThickness="2" Visibility="Collapsed" />
                 </Canvas>
@@ -57,7 +64,7 @@
             </Grid>
         </Grid>
 
-        <ScrollViewer Grid.Row="1" Grid.Column="2">
+        <ScrollViewer x:Name="Inspector" Grid.Row="1" Grid.Column="2">
             <StackPanel Padding="16,8" Spacing="12">
                 <TextBlock Text="Inspector" Style="{ThemeResource SubtitleTextBlockStyle}" />
                 <TextBlock x:Name="Details" TextWrapping="Wrap" IsTextSelectionEnabled="True" />

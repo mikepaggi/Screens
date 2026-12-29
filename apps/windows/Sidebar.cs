@@ -113,7 +113,9 @@ public partial class MainWindow {
 
     // A slow screen reply must never populate the inspector for a later selection.
     async void LoadDesign() {
+        var focused = FocusManager.GetFocusedElement(Content.XamlRoot) as ReadingTarget;
         ClearDesign();
+        var fallback = FocusManager.GetFocusedElement(Content.XamlRoot);
         var current = core;
         if (current is null || ScreenList.SelectedItem is not ScreenRow row) {
             CanvasNote.Text = "No screens in this view.";
@@ -133,8 +135,16 @@ public partial class MainWindow {
             binding = false;
             var rows = LayerRow.Flatten(design).ToList();
             Layers.ItemsSource = rows;
+            SetReadingOrder(ReadingEntry.From(reply, rows));
             Layers.SelectedItem = rows.FirstOrDefault(r => r.Kind != "screen" && r.Id == layerId) ?? rows[0];
             Layers.ScrollIntoView(Layers.SelectedItem);
+            // A reload replaces the controls. Respect any navigation during the read.
+            if (focused != null && FocusManager.GetFocusedElement(Content.XamlRoot) == fallback) {
+                var target = ReadingOrder.Children.Cast<ReadingTarget>()
+                    .FirstOrDefault(t => t.Entry.Id == focused.Entry.Id);
+                if (target != null) target.Focus(FocusState.Keyboard);
+                else Layers.Focus(FocusState.Keyboard);
+            }
             var diagnostics = reply["diagnostics"]!.AsArray();
             var count = diagnostics.Count == 1 ? "1 diagnostic" : $"{diagnostics.Count} diagnostics";
             Status.Text = $"{row.Name}    {design["width"]} × {design["height"]}    {rows.Count - 1} layers    {count}";
