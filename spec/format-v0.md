@@ -1454,6 +1454,7 @@ Font code: the warning `font-missing` (a font that is neither in `assets/` nor
 installed on this computer, so the result depends on where the check runs).
 Text codes, all warnings: `text-clipped`, `text-overflow`, `text-broken-word`
 and `screen-overflow`. See [Text that does not fit](#text-that-does-not-fit).
+Layout code: the warning `fixed-layout`. See [Layers placed by hand](#layers-placed-by-hand).
 Codes for [parts of a text](#links-and-styles-in-a-text): `span-mark` (a mark with no
 other end), and the warnings `span-unused` (a name in `spans` that the text has no mark
 for) and `span-untranslated` (a translation without a mark that the source text has).
@@ -1512,6 +1513,21 @@ warnings `section-screen` and `section-note` (see
   The core's own estimate of text widths (`EstimateMeasurer`) is too rough, so
   with it these warnings are never given. When `font-missing` is given too,
   they are about the font shown in its place.
+
+### Layers placed by hand
+
+The warning `fixed-layout` is for a frame without `layout`, or the screen itself,
+whose layers are placed by `x` and `y` though they fit in a row, a column, or
+rows and columns. They look right, but none makes room when another changes size.
+
+- Only screens with `code.source` are checked, as those stand for something that is
+  built. Placing layers freely is fine in a sketch.
+- Layers that overlap by more than 1 point are meant to be placed. Lines as thin
+  as that don't count, nor does one layer behind all the others.
+- Frames of only shapes and paths are drawings, such as an icon, and aren't
+  checked. Nor is anything in a frame with the role `image`, or a screen with
+  shapes beside its one other layer.
+- Only the base design is checked, and not the layers inside components.
 
 ## Planned for v0.x
 

@@ -107,6 +107,7 @@ See the [Systems plan](decisions/design-system-package.md) for the next steps.
 | `edit` | Edits used by every front end: set a field, move, insert, remove, write a screen, add or remove a breakpoint, in `edit/sections` group screens, in `edit/delete` delete screens, components and tokens that nothing uses, in `edit/strings` write string files and turn text into strings, in `edit/spans` mark words of a text as a link or a style, and in `edit/vector` draw, reshape, convert and combine paths. Edits write files but do not validate; the caller does. |
 | `measured` | Remembers what text measured while `validate` lays the same text out for every mode, breakpoint, state and language. |
 | `validate` | Whole-project validation: structure, sections, design-system rules, code links, accessibility and text that does not fit. |
+| `fixed_layout` | The warning for layers placed by hand that fit in rows and columns, on screens linked to code. |
 | `a11y` | WCAG 2.2 checks and the accessibility tree a screen reader would see. |
 | `diff` | Compares two resolved screens layer by layer, matched by id: added, removed and changed layers with the old and new value of each field, and which ones only moved to make room. Knows nothing about git, so it works for any two versions |
 | `merge` | Merges two versions of a project file by layer, token and field (and a section's screens and notes), and lists the clashes a person has to pick a side for. Knows nothing about git. |

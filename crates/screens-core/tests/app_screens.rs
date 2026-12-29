@@ -343,6 +343,12 @@ fn a_request_names_what_was_chosen() {
         "{text}"
     );
     assert!(!text.contains("cart"), "{text}");
+    // Pictures look the same with or without it, so it is asked for by name.
+    assert!(
+        text.contains("one frame with `layout` fills the screen"),
+        "{text}"
+    );
+    assert!(text.contains("Fix each `fixed-layout` warning"), "{text}");
     assert!(text.contains(&project.root.display().to_string()));
 
     let cart = choice("app/cart/page.tsx", "/cart");

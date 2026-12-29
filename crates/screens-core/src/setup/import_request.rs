@@ -71,14 +71,15 @@ pub fn import_request(
     }
     text += "\nUse the Screens MCP tools, starting with screens_project. If you don't have them, stop and tell me.\n\nFor each screen, one at a time:\n\n";
     text += "1. Read its source, and the views and styles it uses. Draw what someone normally sees there, with believable made-up content, not real people's data.\n";
-    text += "2. Use the project's tokens and components, and auto layout. Bring over the labels, roles and heading levels the code has. Add a token only when none fits.\n";
+    text += "2. Start with the parts it is made of, such as a sidebar, a toolbar and the content: one frame with `layout` fills the screen, and the parts are frames in it, so that when one changes size the others make room. Then give each stack in the code (`HStack`, `VStack`, flexbox) a frame with `layout`, and use `width` or `height` `fill` for what takes the space left. Keep `x` and `y` for what lies on top of something else, even when you measured where things are.\n";
+    text += "3. Use the project's tokens and components. Bring over the labels, roles and heading levels the code has. Add a token only when none fits.\n";
     text += "   Draw the platform's own controls as the platform does, such as the arrows of a pop-up button and the lines between a form's rows, even where the code doesn't mention them.\n";
-    text += "3. Save it with screens_write_screen as a new screen, with `code.route` and `code.source` exactly as listed. Never replace a screen that exists.\n";
+    text += "4. Save it with screens_write_screen as a new screen, with `code.route` and `code.source` exactly as listed. Never replace a screen that exists. Fix each `fixed-layout` warning it gives, unless the app itself places those layers freely.\n";
     let _ = writeln!(
         text,
-        "4. Put it in the section \"{IMPORTED}\". Make the section if there is none."
+        "5. Put it in the section \"{IMPORTED}\". Make the section if there is none."
     );
-    text += "5. Look at it with screens_render, and compare it with the code and with any screenshot I gave you.\n\n";
+    text += "6. Look at it with screens_render, and compare it with the code and with any screenshot I gave you.\n\n";
     text += "If a check fails because the app itself has that problem, such as low contrast or a missing label, keep what the app has: you may pass `force` for that, and only that. Fix the problems that are yours.\n\n";
     text += "Don't change the app's code. If one of these turns out to be only a part of a screen, skip it and say so.\n\n";
     text += "At the end, tell me for each screen what you guessed, what couldn't be drawn, which tokens you added, and which problems of the app you kept.\n";
