@@ -38,6 +38,10 @@ jobs:
             cargo test --locked --manifest-path "$manifest"
           done
           cargo install --locked --debug --path "$RUNNER_TEMP/systems/cli" --root "$RUNNER_TEMP/local"
+          cards="$RUNNER_TEMP/systems/examples/cards"
+          "$RUNNER_TEMP/local/bin/systems" -C "$cards" components inspect > "$RUNNER_TEMP/inspection.json"
+          "$RUNNER_TEMP/local/bin/systems" -C "$cards" components contract > "$RUNNER_TEMP/contract.json"
+          diff -u "$cards/contract.json" "$RUNNER_TEMP/contract.json"
       - name: System libraries for Skia and ThorVG
         run: sudo apt-get update && sudo apt-get install -y libfontconfig1-dev libfreetype6-dev libclang-dev
       - name: Read a Systems library in Screens
