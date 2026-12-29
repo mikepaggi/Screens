@@ -65,4 +65,19 @@ bool screens_render_metal(ScreensHandle *handle, const char *screen_id,
                           ScreensViewTransform view, uint32_t pasteboard,
                           double time, int32_t *motion, double *next);
 
+// Draws a screen, at a breakpoint unless breakpoint is NULL, and in one of its
+// designed states unless state is NULL, into `pixels`, a tightly packed
+// BGRA8888 premultiplied buffer the caller owns; a NULL screen_id draws the
+// base design of every screen. The same arguments and motion answers as
+// screens_render_metal, for a shell that blits its own pixels — the Windows
+// app does. `pixels` must be writable for width x height pixels, four bytes
+// each, and width and height must be positive. The buffer is drawn as sRGB, so
+// colors outside sRGB are gamut-mapped the way browsers do.
+bool screens_render_cpu(ScreensHandle *handle, const char *screen_id,
+                       const char *breakpoint, const char *state,
+                       const char *modes, const char *locale,
+                       uint8_t *pixels, int32_t width, int32_t height,
+                       ScreensViewTransform view, uint32_t pasteboard,
+                       double time, int32_t *motion, double *next);
+
 #endif

@@ -1,4 +1,4 @@
-//! C interface for native shells (the Mac app today). See `include/screens.h`.
+//! C interface for native shells. See `include/screens.h`.
 //!
 //! Strings in and out are UTF-8 and NUL-terminated. Every string returned must
 //! be released with `screens_string_free`.
@@ -145,13 +145,13 @@ pub unsafe extern "C" fn screens_string_free(s: *mut c_char) {
     }
 }
 
-#[cfg(all(target_os = "macos", feature = "metal"))]
 pub use screens_render::canvas::ViewTransform;
 
-/// Breakpoint name that asks [`screens_render_metal`] for every layout at once.
+/// Breakpoint name that asks `screens_render_metal` or [`screens_render_cpu`]
+/// for every layout at once.
 pub const ALL_BREAKPOINTS: &str = "*";
 
-/// No image drawn by [`screens_render_metal`] can move.
+/// No image drawn by `screens_render_metal` or [`screens_render_cpu`] can move.
 pub const MOTION_NONE: i32 = 0;
 /// Some can, but none does: they are shown still, or have come to their end.
 pub const MOTION_STOPPED: i32 = 1;
@@ -200,6 +200,131 @@ pub unsafe extern "C" fn screens_render_metal(
     next: *mut f64,
 ) -> bool {
     let handle = unsafe { &mut *handle };
+    if handle.metal.is_none() {
+        handle.metal = unsafe { screens_render::metal::MetalRenderer::new(device, queue) };
+    }
+    let Some(metal) = handle.metal.as_mut() else {
+        return false;
+    };
+    unsafe {
+        render_canvas(
+            &mut handle.session,
+            screen,
+            breakpoint,
+            state,
+            modes,
+            locale,
+            true,
+            pasteboard_rgba,
+            motion,
+            next,
+            |fonts, frames, pasteboard| {
+                metal.draw(
+                    fonts,
+                    texture,
+                    width,
+                    height,
+                    frames,
+                    view,
+                    pasteboard,
+                    (time >= 0.0).then_some(time),
+                )
+            },
+        )
+    }
+}
+
+/// Draws a screen, at a breakpoint when `breakpoint` is not NULL and in one of
+/// its designed states when `state` is not, into `pixels`, a tightly packed
+/// BGRA8888 premultiplied buffer the caller owns, or every screen of the
+/// project when `screen` is NULL. The same arguments and answers as
+/// `screens_render_metal`, for a shell that blits its own pixels — the
+/// Windows app does. The buffer is drawn as sRGB, so colors outside sRGB are
+/// gamut-mapped the way browsers do instead of being clipped.
+/// Returns false if it could not draw.
+///
+/// # Safety
+/// `handle` must be live. `pixels` must be writable for `width` x `height` pixels, four bytes each,
+/// and `width` and `height` must be positive. `screen`, `breakpoint`, `state`,
+/// `modes` and `locale` are NULL or NUL-terminated strings. `motion` and `next`
+/// are NULL or can be written to.
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn screens_render_cpu(
+    handle: *mut ScreensHandle,
+    screen: *const c_char,
+    breakpoint: *const c_char,
+    state: *const c_char,
+    modes: *const c_char,
+    locale: *const c_char,
+    pixels: *mut u8,
+    width: i32,
+    height: i32,
+    view: ViewTransform,
+    pasteboard_rgba: u32,
+    time: f64,
+    motion: *mut i32,
+    next: *mut f64,
+) -> bool {
+    if handle.is_null() || width <= 0 || height <= 0 || pixels.is_null() {
+        return false;
+    }
+    let Some(count) = (width as usize)
+        .checked_mul(height as usize)
+        .and_then(|n| n.checked_mul(4))
+        .filter(|&n| n <= isize::MAX as usize)
+    else {
+        return false;
+    };
+    let handle = unsafe { &mut *handle };
+    let pixels = unsafe { std::slice::from_raw_parts_mut(pixels, count) };
+    unsafe {
+        render_canvas(
+            &mut handle.session,
+            screen,
+            breakpoint,
+            state,
+            modes,
+            locale,
+            false,
+            pasteboard_rgba,
+            motion,
+            next,
+            |fonts, frames, pasteboard| {
+                screens_render::cpu::paint_bgra(
+                    fonts,
+                    pixels,
+                    (width, height),
+                    frames,
+                    view,
+                    pasteboard,
+                    (time >= 0.0).then_some(time),
+                )
+            },
+        )
+    }
+}
+
+// Both backends use the same preview selection, frame cache and motion clock.
+// The string and output pointers follow the public render functions' contracts.
+#[allow(clippy::too_many_arguments)]
+unsafe fn render_canvas(
+    session: &mut Session,
+    screen: *const c_char,
+    breakpoint: *const c_char,
+    state: *const c_char,
+    modes: *const c_char,
+    locale: *const c_char,
+    wide: bool,
+    pasteboard_rgba: u32,
+    motion: *mut i32,
+    next: *mut f64,
+    draw: impl FnOnce(
+        &screens_render::SkiaRasterRenderer,
+        &[screens_render::canvas::Frame],
+        screens_core::Color,
+    ) -> Option<screens_render::canvas::Painted>,
+) -> bool {
     let text = |s: *const c_char| {
         (!s.is_null()).then(|| unsafe { CStr::from_ptr(s) }.to_string_lossy().into_owned())
     };
@@ -208,28 +333,21 @@ pub unsafe extern "C" fn screens_render_metal(
     let modes = (!modes.is_null())
         .then(|| serde_json::from_slice(unsafe { CStr::from_ptr(modes) }.to_bytes()).ok())
         .flatten();
-    let Ok(modes) = handle.session.preview_modes(modes.as_ref()) else {
+    let Ok(modes) = session.preview_modes(modes.as_ref()) else {
         return false;
     };
     let locale = (!locale.is_null())
         .then(|| serde_json::json!(unsafe { CStr::from_ptr(locale) }.to_string_lossy()));
-    let Ok(locale) = handle.session.preview_locale(locale.as_ref()) else {
+    let Ok(locale) = session.preview_locale(locale.as_ref()) else {
         return false;
     };
     let locale = locale.as_deref();
-    if handle.metal.is_none() {
-        handle.metal = unsafe { screens_render::metal::MetalRenderer::new(device, queue) };
-    }
-    let Some(metal) = handle.metal.as_mut() else {
-        return false;
-    };
     let shown = match (&screen, breakpoint.as_deref()) {
         (None, _) => Shown::AllScreens,
         (Some(screen), Some(ALL_BREAKPOINTS)) => Shown::AllBreakpoints(screen, state),
         (Some(screen), breakpoint) => Shown::Screen(screen, breakpoint, state),
     };
-    // The canvas is Display P3.
-    let Ok(frames) = handle.session.frames(shown, &modes, locale, true) else {
+    let Ok(frames) = session.frames(shown, &modes, locale, wide) else {
         return false;
     };
     let c = |shift: u32| ((pasteboard_rgba >> shift) & 0xff) as f32 / 255.0;
@@ -239,18 +357,7 @@ pub unsafe extern "C" fn screens_render_metal(
         b: c(8),
         a: c(0),
     };
-    let painted = unsafe {
-        metal.draw(
-            &handle.session.fonts,
-            texture,
-            width,
-            height,
-            &frames,
-            view,
-            pasteboard,
-            (time >= 0.0).then_some(time),
-        )
-    };
+    let painted = draw(&session.fonts, &frames, pasteboard);
     let Some(painted) = painted else {
         return false;
     };
@@ -316,6 +423,79 @@ mod tests {
         let h = unsafe { screens_open(path.as_ptr(), std::ptr::null_mut()) };
         assert!(!h.is_null());
         h
+    }
+
+    /// The CPU draw goes into the caller's buffer: the screen's own pixels and
+    /// the pasteboard around it, as the Windows shell blits them.
+    #[test]
+    fn the_cpu_render_draws_a_screen_and_its_pasteboard() {
+        let dir = starter_copy();
+        let h = open(dir.path());
+        let (w, height): (i32, i32) = (512, 512);
+        let mut pixels = vec![0u8; w as usize * height as usize * 4];
+        let screen = CString::new("home").unwrap();
+        // The screen sits away from the buffer's edges, so the pasteboard shows around it.
+        let view = ViewTransform {
+            offset_x: 200.0,
+            offset_y: 200.0,
+            zoom: 1.0,
+            pixel_scale: 1.0,
+        };
+        let mut motion = 0;
+        let mut next = 0.0;
+        // An opaque red pasteboard, 0xRRGGBBAA.
+        let ok = unsafe {
+            screens_render_cpu(
+                h,
+                screen.as_ptr(),
+                std::ptr::null(),
+                std::ptr::null(),
+                std::ptr::null(),
+                std::ptr::null(),
+                pixels.as_mut_ptr(),
+                w,
+                height,
+                view,
+                0xFF0000FF,
+                -1.0,
+                &mut motion,
+                &mut next,
+            )
+        };
+        assert!(ok);
+        let pasteboard = [0u8, 0, 255, 255]; // BGRA8888
+        assert!(
+            pixels.chunks(4).any(|p| p == pasteboard),
+            "the pasteboard shows around the screen"
+        );
+        assert!(
+            pixels.chunks(4).any(|p| p != pasteboard),
+            "the screen drew something of its own"
+        );
+        assert!(motion == MOTION_NONE, "{motion}");
+
+        // An unknown screen is refused.
+        let nope = CString::new("nope").unwrap();
+        let refused = unsafe {
+            screens_render_cpu(
+                h,
+                nope.as_ptr(),
+                std::ptr::null(),
+                std::ptr::null(),
+                std::ptr::null(),
+                std::ptr::null(),
+                pixels.as_mut_ptr(),
+                w,
+                height,
+                view,
+                0,
+                -1.0,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            )
+        };
+        assert!(!refused);
+        unsafe { screens_close(h) };
     }
 
     #[test]
