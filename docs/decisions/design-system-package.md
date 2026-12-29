@@ -70,7 +70,10 @@ and documentation. Avoid depending on Screens workspace metadata, example
 paths or build scripts. Use a local Cargo path dependency in `screens-core`.
 Keep the existing module paths as re-exports where practical.
 
-The first change combines the library compatibility test with token extraction. The broader CLI and MCP fixtures are still pending. Names are provisional. Estimates are
+The [standalone tools](../../systems/README.md) share the same operations.
+CI builds them outside the workspace, checks dependencies and verifies
+that Screens sees an alias change after an MCP edit to the sample library.
+Names are provisional. Estimates are
 engineering days for one developer including tests, excluding review time.
 
 | Step | Work | Exit test | Days |
