@@ -11,6 +11,7 @@ use systems_core::edit::{Change, Plan, validate};
 use systems_core::modes::{ModeSystem, Modes, open_library};
 use systems_core::tokens::{TokenSet, token_ref};
 
+mod compatibility;
 mod imports;
 mod mcp;
 
@@ -62,6 +63,17 @@ enum Command {
 
 #[derive(Subcommand)]
 enum Components {
+    /// Compare two contract files or library folders. Candidate defaults to -C.
+    Diff {
+        baseline: PathBuf,
+        candidate: Option<PathBuf>,
+    },
+    /// Check application records against a contract file or library (default -C).
+    Check {
+        usage: PathBuf,
+        #[arg(long)]
+        contract: Option<PathBuf>,
+    },
     /// List library component IDs and names.
     List,
     /// Inspect one or all definitions with library-wide findings.
@@ -76,23 +88,32 @@ enum Components {
 impl Components {
     fn run(&self, root: &Path) -> Result<Value> {
         use systems_core::components::{Contract, inspect};
-        if matches!(self, Self::Contract { schema: true }) {
-            return Ok(Contract::schema());
-        }
-        let mut report = inspect(root)?;
-        Ok(match self {
+        match self {
+            Self::Diff {
+                baseline,
+                candidate,
+            } => compatibility::compare(baseline, candidate.as_deref().unwrap_or(root)),
+            Self::Check { usage, contract } => {
+                compatibility::check(usage, contract.as_deref().unwrap_or(root))
+            }
+            Self::Contract { schema: true } => Ok(Contract::schema()),
+            Self::Contract { schema: false } => {
+                Ok(serde_json::to_value(inspect(root)?.contract()?)?)
+            }
             Self::List => {
-                json!({"components":report.components.iter().map(|(id,entry)|json!({"id":id,"name":entry.definition.name,"file":entry.file})).collect::<Vec<_>>()})
+                let report = inspect(root)?;
+                let components:Vec<_>=report.components.iter().map(|(id,entry)|json!({"id":id,"name":entry.definition.name,"file":entry.file})).collect();
+                Ok(json!({"components":components}))
             }
             Self::Inspect { id } => {
+                let mut report = inspect(root)?;
                 if let Some(id) = id {
                     ensure!(report.components.contains_key(id), "unknown component {id}");
                     report.components.retain(|key, _| key == id);
                 }
-                serde_json::to_value(report)?
+                Ok(serde_json::to_value(report)?)
             }
-            Self::Contract { .. } => serde_json::to_value(report.contract()?)?,
-        })
+        }
     }
 }
 
@@ -168,12 +189,22 @@ fn main() -> ExitCode {
             } else {
                 eprintln!("error: {e:#}");
             }
-            ExitCode::FAILURE
+            if matches!(
+                cli.command,
+                Command::Components(Components::Check { .. } | Components::Diff { .. })
+            ) {
+                ExitCode::from(2)
+            } else {
+                ExitCode::FAILURE
+            }
         }
     }
 }
 
 fn display(reply: &Value) {
+    if compatibility::display(reply) {
+        return;
+    }
     if reply.get("components").is_some() || reply.get("$schema").is_some() {
         println!("{reply:#}");
         return;
@@ -250,6 +281,11 @@ fn display(reply: &Value) {
 
 impl Cli {
     fn run(&self) -> Result<Value> {
+        if let Command::Components(command @ (Components::Diff { .. } | Components::Check { .. })) =
+            &self.command
+        {
+            return command.run(&self.library);
+        }
         if let Command::Init { directory } = &self.command {
             let root = directory
                 .as_ref()

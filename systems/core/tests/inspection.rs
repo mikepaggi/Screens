@@ -58,6 +58,9 @@ fn stable_public_contract_does_not_publish_private_layout_or_file_locations() {
     doc["props"]["size"]["options"] = json!(["compact", "regular"]);
     write(root, "components/card.json", &doc);
     assert_eq!(contract(root), original);
+    let baseline: Contract = serde_json::from_value(original.clone()).unwrap();
+    let proposed = inspect(root).unwrap().contract().unwrap();
+    assert!(baseline.compare(&proposed).unwrap().changes.is_empty());
     for text in [
         "badge",
         "surface",

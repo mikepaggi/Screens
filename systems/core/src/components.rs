@@ -1,4 +1,8 @@
 //! Read-only component contracts. Screens supplies its own typed root node.
+mod compatibility;
+mod usage;
+pub use compatibility::{Change, Comparison};
+pub use usage::{Usage, UsageIssue, UsageReport};
 mod contract;
 mod export;
 mod inspect;
