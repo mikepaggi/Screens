@@ -57,6 +57,7 @@ fn typescript(out: &mut String, name: &str, fields: Fields<'_>) -> Result<()> {
 /// Validate all names and render before touching dist/. Preview includes exact bytes.
 pub fn generate(root: &Path, contract: &Contract, language: &str, preview: bool) -> Result<Output> {
     let (framework, file, reserved, render): (_, _, _, Renderer) = match language {
+        "swift" => ("swiftui", "dist/Components.swift", SWIFT, swift),
         "typescript" => ("react", "dist/Components.d.ts", TYPESCRIPT, typescript),
         _ => bail!("unsupported declaration language {language}"),
     };
@@ -103,4 +104,46 @@ pub fn generate(root: &Path, contract: &Contract, language: &str, preview: bool)
         content,
         changed,
     })
+}
+
+// Reject special member names too. A raw enum synthesizes rawValue.
+const SWIFT: &str = "associatedtype class deinit enum extension fileprivate func import init inout internal let open operator private precedencegroup protocol public rethrows static struct subscript typealias var break case catch continue default defer do else fallthrough for guard if in repeat return throw switch where while as Any false is nil self Self super throws true try Type Protocol actor async await borrowing consuming distributed isolated nonisolated some any package macro sending rawValue Swift";
+
+fn swift(out: &mut String, name: &str, fields: Fields<'_>) -> Result<()> {
+    writeln!(out, "public struct {name} {{")?;
+    let mut used: BTreeSet<_> = fields.iter().map(|(key, _)| key.to_string()).collect();
+    let mut parameters = Vec::new();
+    for (key, p) in &fields {
+        let mut ty = match p.kind {
+            PropType::String => "Swift.String".into(),
+            PropType::Number => "Swift.Double".into(),
+            PropType::Boolean => "Swift.Bool".into(),
+            PropType::Enum => {
+                let ty = format!("{}Value", capitalized(key));
+                ensure!(
+                    used.insert(ty.clone()),
+                    "duplicate Swift member {name}.{ty}"
+                );
+                writeln!(out, "    public enum {ty}: Swift.String {{")?;
+                for option in &p.options {
+                    identifier(option, SWIFT)?;
+                    writeln!(out, "        case {option}")?;
+                }
+                writeln!(out, "    }}")?;
+                ty
+            }
+        };
+        if !p.required {
+            ty.push('?');
+        }
+        writeln!(out, "    public let {key}: {ty}")?;
+        let default = if p.required { "" } else { " = nil" };
+        parameters.push(format!("{key}: {ty}{default}"));
+    }
+    writeln!(out, "\n    public init({}) {{", parameters.join(", "))?;
+    for (key, _) in fields {
+        writeln!(out, "        self.{key} = {key}")?;
+    }
+    writeln!(out, "    }}\n}}")?;
+    Ok(())
 }

@@ -31,6 +31,24 @@ Enum options form a literal union.
 To run the optional compiler test from the repository root with tsc 4.4+ installed,
 run `cargo test -p systems-cli --test declarations compile_typescript -- --ignored`.
 
+## Swift
+
+Run `systems generate swift --contract contract.json` in the same folder.
+Add `dist/Components.swift` to the consumer target. The swiftui binding
+changes both the component and image prop names. The [consumer](examples/declarations/consumer.swift)
+can call `ProfileCardProps(imageName: "home.png", size: .compact, title: "Home")`.
+Arguments follow source prop order sorted by key. Required inputs have no
+default. Optional inputs default to nil to signal omission.
+
+Strings map to String, numbers to Double and booleans to Bool. Each enum
+becomes a nested string-backed type. Choices must be valid supported Swift
+identifiers. A choice like `two-words` fails generation instead of being
+renamed or widened to String.
+
+Run `cargo test -p systems-cli --test declarations compile_swift -- --ignored`
+from the repository root with swiftc installed. Neither compiler is needed
+to generate declarations, inspect libraries or compare contracts.
+
 ## Scope
 
 The bound component name gets a Props suffix. Without a binding, Systems

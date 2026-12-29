@@ -124,3 +124,83 @@ fn compile_typescript() {
             .success()
     );
 }
+
+#[test]
+fn swift_props() {
+    let text = round_trip("swift", "dist/Components.swift");
+    assert!(text.contains("public struct ProfileCardProps"));
+    assert!(text.contains(
+        "public init(imageName: Swift.String? = nil, size: SizeValue? = nil, title: Swift.String)"
+    ));
+    assert!(text.contains("case compact"));
+    assert!(text.contains("case regular"));
+}
+
+#[test]
+fn invalid_swift_names() {
+    rejected(
+        "swift",
+        "/bindings/swiftui/props/icon",
+        json!("SizeValue"),
+        "duplicate",
+    );
+    rejected(
+        "swift",
+        "/props/size/options/0",
+        json!("two-words"),
+        "unsupported",
+    );
+    rejected("swift", "/props/size/options/0", json!("init"), "reserved");
+}
+
+#[test]
+#[ignore = "requires swiftc"]
+fn compile_swift() {
+    let dir = fixture();
+    generate(dir.path(), "swift", &[], 0);
+    fs::write(
+        dir.path().join("consumer.swift"),
+        include_str!("../../examples/declarations/consumer.swift"),
+    )
+    .unwrap();
+    for (flag, diagnostic) in [
+        ("VALID", ""),
+        ("MISSING_TITLE", "missing argument for parameter 'title'"),
+        ("INVALID_SIZE", "no member 'giant'"),
+    ] {
+        let out = Command::new("swiftc")
+            .current_dir(dir.path())
+            .args([
+                "-typecheck",
+                "-module-cache-path",
+                "cache",
+                "-D",
+                flag,
+                "dist/Components.swift",
+                "consumer.swift",
+            ])
+            .output()
+            .unwrap();
+        let errors = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.success(), diagnostic.is_empty(), "{errors}");
+        assert!(errors.contains(diagnostic), "{errors}");
+    }
+}
+
+#[test]
+fn library_and_its_export_generate_identical_previews() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples/cards");
+    for language in ["typescript", "swift"] {
+        let out = Command::new(env!("CARGO_BIN_EXE_systems"))
+            .arg("-C")
+            .arg(&root)
+            .args(["--json", "generate", language, "--check"])
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        assert_eq!(
+            serde_json::from_slice::<Value>(&out.stdout).unwrap(),
+            generate(&root, language, &["--check"], 0)
+        );
+    }
+}

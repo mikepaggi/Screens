@@ -41,7 +41,7 @@ enum Command {
     Components(Components),
     /// Generate consumer prop declarations from a library or exported contract.
     Generate {
-        #[arg(value_parser = ["typescript"])]
+        #[arg(value_parser = ["typescript", "swift"])]
         language: String,
         /// Read a v1 JSON export relative to the library.
         #[arg(long)]
