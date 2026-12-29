@@ -94,10 +94,11 @@ independently once step 4 has a stable interface.
 ## Configurable token builds
 
 Track [build configuration in #348](https://github.com/mikepaggi/Screens/issues/348).
-The converter returns DTCG documents and diagnostics in memory. A future build
-can use those documents to generate multiple outputs without changing the
-input library. Keep output names, filters, directories and format choices
-in the build configuration. Resolver files still define how modes combine.
+The [version 1 configuration](../../systems/build.md) selects DTCG inputs
+and named CSS or JSON targets. The CLI and MCP share validation, previews
+and writes in Systems Core. Resolver files still define how modes combine.
+Generated outputs stay under `dist/` in the library. Custom plugins and
+compatibility with other tools’ configuration formats remain separate decisions.
 The build work is separate from the extraction estimate.
 
 ## Phase 2 — move Systems to its own repository

@@ -95,3 +95,12 @@ a process crash.
   `overwrite: true`. When a resolver exists, it must already list the file.
 - Preview checks the resulting library across up to 256 mode combinations.
   Larger sets are rejected to bound the number of cached token sets.
+
+## Build outputs
+
+`systems_core::build::build(root, config_name, target, check)` returns
+the selected outputs in configuration order. Use `None` for default config
+discovery or all targets. With `check = true` each output includes the exact
+text that would be written and a flag indicating whether the bytes differ.
+With `check = false` the same planner applies the changes after validation.
+See the [configuration reference](../build.md).

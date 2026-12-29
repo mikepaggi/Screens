@@ -54,6 +54,12 @@ fn tools() -> Vec<Value> {
             json!({"modes":strings}),
         ),
         write(
+            "systems_build",
+            "Generate CSS or JSON under dist/. Optional config names a library-root JSON file and target selects one output. Use check to preview exact contents.",
+            json!({"config":string,"target":string}),
+            &[],
+        ),
+        write(
             "systems_init",
             "Initialize the configured library with light and dark modes.",
             json!({}),
@@ -155,6 +161,10 @@ fn command(root: &Path, name: &str, args: &Value) -> Result<Command> {
     };
     let file = optional("file");
     Ok(match name {
+        "systems_build" => Command::Build {
+            config: optional("config"),
+            target: optional("target"),
+        },
         "systems_init" => Command::Init { directory: None },
         "systems_validate" => Command::Validate,
         "systems_modes" => Command::Modes,

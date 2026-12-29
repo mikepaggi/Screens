@@ -90,7 +90,7 @@ fn discovery_and_dispatch_are_systems_only() {
     );
     let list = c.request("tools/list", json!({}));
     let tools = list["result"]["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 8);
+    assert_eq!(tools.len(), 9);
     assert!(
         tools
             .iter()
@@ -211,4 +211,88 @@ fn import_inputs_stay_inside_library_and_overwrite_is_explicit() {
         "systems_import_tokens",
         json!({"files":["theme.css"],"overwrite":true}),
     );
+}
+
+#[test]
+fn sample_build_matches_cli_and_only_rewrites_changed_targets() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples/acme");
+    fs::create_dir(root.join("tokens")).unwrap();
+    for file in fs::read_dir(sample.join("tokens")).unwrap() {
+        let file = file.unwrap();
+        fs::copy(file.path(), root.join("tokens").join(file.file_name())).unwrap();
+    }
+    let config = root.join("systems.build.json");
+    fs::copy(sample.join("systems.build.json"), &config).unwrap();
+    let snapshot = || {
+        let mut files = std::collections::BTreeMap::new();
+        for file in fs::read_dir(root.join("tokens")).unwrap() {
+            let path = file.unwrap().path();
+            files.insert(path.clone(), fs::read(path).unwrap());
+        }
+        files
+    };
+    let original = snapshot();
+    let mut preview = Client::start(root, true);
+    let mut c = Client::start(root, false);
+    let expected = cli(root, &["build", "--check"]);
+    assert_eq!(
+        preview.ok("systems_build", json!({"check":false})),
+        expected
+    );
+    assert_eq!(c.ok("systems_build", json!({"check":true})), expected);
+    assert!(!root.join("dist").exists());
+    let built = c.ok("systems_build", json!({}));
+    assert_eq!(expected["outputs"], built["outputs"]);
+    let outputs = built["outputs"].as_array().unwrap();
+    assert_eq!(outputs.len(), 3);
+    for output in outputs {
+        let file = output["file"].as_str().unwrap();
+        assert_eq!(
+            fs::read_to_string(root.join(file)).unwrap(),
+            output["content"]
+        );
+    }
+    assert!(
+        outputs[0]["content"]
+            .as_str()
+            .unwrap()
+            .contains("--acme-color-brand: #2457ff;")
+    );
+    let dark = outputs[1]["content"].as_str().unwrap();
+    assert!(dark.contains("--acme-color-brand: #ffffff;"));
+    assert!(dark.contains("--acme-color-link: var(--acme-color-brand);"));
+    let mut cfg: Value = serde_json::from_slice(&fs::read(&config).unwrap()).unwrap();
+    cfg["targets"][1]["prefix"] = json!("new-");
+    fs::write(&config, cfg.to_string()).unwrap();
+    let changed = cli(root, &["build"]);
+    for (i, item) in changed["outputs"].as_array().unwrap().iter().enumerate() {
+        assert_eq!(item["changed"], i == 1);
+        assert_eq!(outputs[i]["content"] != item["content"], i == 1);
+        assert_eq!(
+            fs::read_to_string(root.join(item["file"].as_str().unwrap())).unwrap(),
+            item["content"]
+        );
+    }
+    let one = c.ok(
+        "systems_build",
+        json!({"config":"systems.build.json","target":"dark"}),
+    );
+    assert_eq!(
+        one,
+        cli(
+            root,
+            &[
+                "build",
+                "--config",
+                "systems.build.json",
+                "--target",
+                "dark"
+            ]
+        )
+    );
+    assert_eq!(one["outputs"].as_array().unwrap().len(), 1);
+    assert_eq!(one["outputs"][0]["changed"], false);
+    assert_eq!(original, snapshot());
 }

@@ -65,6 +65,7 @@ See the [Systems plan](decisions/design-system-package.md) for the next steps.
 
 | Module | Role |
 | --- | --- |
+| `build` | Plan and write [Systems CSS and JSON targets](../systems/build.md) from validated tokens. |
 | `import` | Convert CSS custom properties, DTCG and legacy Style Dictionary JSON in memory. Compare dark sources, translate Figma and Tailwind scopes and report skipped values. |
 | `tokens` | DTCG groups, type inheritance, aliases, motion values and field scopes. |
 | `color` | sRGB colors, hex parsing and contrast math. |
