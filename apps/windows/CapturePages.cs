@@ -16,6 +16,7 @@ public partial class MainWindow {
         var dark = new CheckBox { Content = "Include dark colors" };
         var message = Note("Visible page content, including personal data, will go into the project and may go into Git.");
         AutomationProperties.SetLiveSetting(message, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
+        AnnounceChanges(message);
         var browser = new WebView2 { Height = Math.Max(160, Content.XamlRoot.Size.Height * .32) };
         AutomationProperties.SetName(browser, "Page to capture");
         var capture = new Button { Content = "Capture", IsEnabled = false };

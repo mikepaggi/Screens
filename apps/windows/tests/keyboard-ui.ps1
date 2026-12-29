@@ -1,0 +1,136 @@
+# Run from the repository root after build.ps1 on an interactive Windows desktop.
+using namespace System.Windows.Automation
+param([string]$Cli)
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+
+public static class ScreensKeys {
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
+    [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint thread, ref GuiInfo info);
+    [DllImport("user32.dll")] static extern bool PostMessage(IntPtr window, int message, int key, int data);
+    [DllImport("user32.dll")] static extern uint MapVirtualKey(uint key, uint type);
+    [StructLayout(LayoutKind.Sequential)]
+    struct GuiInfo {
+        public int size, flags;
+        public IntPtr active, focus, capture, menu, move, caret;
+        public int left, top, right, bottom;
+    }
+    // Never send global input. Only post to the test app's focused HWND.
+    public static void Press(IntPtr window, uint pid, int key) {
+        uint owner;
+        var info = new GuiInfo { size = Marshal.SizeOf(typeof(GuiInfo)) };
+        uint thread = GetWindowThreadProcessId(window, out owner);
+        if (thread == 0 || !GetGUIThreadInfo(thread, ref info) ||
+            GetWindowThreadProcessId(info.focus, out owner) == 0 || owner != pid)
+            throw new Exception("Test window lost focus");
+        int data = 1 | ((int)MapVirtualKey((uint)key, 0) << 16);
+        if (!PostMessage(info.focus, 0x100, key, data) ||
+            !PostMessage(info.focus, 0x101, key, data | unchecked((int)0xc0000000)))
+            throw new Exception("Could not post key");
+    }
+}
+'@
+$base = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\')
+$folder = Join-Path $base ('Screens-Keys-' + [guid]::NewGuid())
+if (Test-Path -LiteralPath $folder) { throw 'Test directory already exists' }
+Copy-Item -LiteralPath examples/starter.screens -Destination $folder -Recurse
+$exe = (Get-Item apps/windows/bin/Release/net*/win-x64/Screens.exe).FullName
+$app = Start-Process -FilePath $exe -ArgumentList ('"{0}"' -f $folder) -PassThru
+try {
+    for ($i=0; $i -lt 60 -and !$app.MainWindowHandle.ToInt64(); $i++) {
+        Start-Sleep -Milliseconds 200
+        $app.Refresh()
+    }
+    $window = [AutomationElement]::FromHandle($app.MainWindowHandle)
+    function Find-Entry($id) {
+        $condition = [PropertyCondition]::new([AutomationElement]::AutomationIdProperty,$id)
+        for ($i=0; $i -lt 40; $i++) {
+            $item = $window.FindFirst([TreeScope]::Descendants,$condition)
+            if ($item -and !$item.Current.BoundingRectangle.IsEmpty) { return $item }
+            Start-Sleep -Milliseconds 200
+        }
+        throw "Missing $id"
+    }
+    function Test-Key([ConsoleKey]$key, $expected) {
+        [ScreensKeys]::Press($app.MainWindowHandle,$app.Id,[int]$key)
+        # WinUI's host HWND can report focus as well as the actual control.
+        $condition = [PropertyCondition]::new([AutomationElement]::HasKeyboardFocusProperty,$true)
+        for ($i=0; $i -lt 40; $i++) {
+            Start-Sleep -Milliseconds 75
+            $focus = ($window.FindAll([TreeScope]::Descendants,$condition) | Select-Object -Last 1).Current
+            if ($focus.AutomationId -eq $expected -or $focus.Name -eq $expected) { return }
+        }
+        throw "After $key expected $expected, got $($focus.AutomationId) $($focus.Name)"
+    }
+    $title = Find-Entry 'Canvas.title'
+    if ($title.Current.Name -ne 'Welcome back' -or $title.Current.LocalizedControlType -ne 'heading') {
+        throw 'Missing accessible heading'
+    }
+    $entries = [PropertyCondition]::new([AutomationElement]::ClassNameProperty,'CanvasEntry')
+    $items = $window.FindAll([TreeScope]::Descendants,$entries)
+    $order = foreach ($item in $items) {
+        if (!$item.Current.IsKeyboardFocusable -or $item.Current.BoundingRectangle.IsEmpty) {
+            throw "Unreachable $($item.Current.Name)"
+        }
+        $item.Current.AutomationId
+    }
+    if (($order -join ' ') -ne 'Canvas.title Canvas.subtitle Canvas.card Canvas.card-title Canvas.card-body Canvas.sign-in Canvas.create-account') {
+        throw "Unexpected canvas order $order"
+    }
+    $button = Find-Entry 'Canvas.sign-in'
+    if ($button.Current.ControlType -ne [ControlType]::Button -or $button.Current.Name -ne 'Sign in' -or
+        $button.Current.BoundingRectangle.Top -le $title.Current.BoundingRectangle.Top) { throw 'Button semantics or bounds' }
+    (Find-Entry 'States').SetFocus()
+    Test-Key Tab Canvas.title
+    Test-Key DownArrow Canvas.subtitle
+    Test-Key RightArrow Canvas.card
+    Test-Key LeftArrow Canvas.subtitle
+    Test-Key End Canvas.create-account
+    Test-Key UpArrow Canvas.sign-in
+    Test-Key Home Canvas.title
+    Test-Key Tab Details
+    Test-Key Tab EditTextButton
+    Test-Key F6 OpenButton
+    Test-Key F6 SectionList
+    Test-Key Tab Home
+    Test-Key DownArrow Settings
+    for ($i=0; $i -lt 40; $i++) {
+        Start-Sleep -Milliseconds 100
+        $items = $window.FindAll([TreeScope]::Descendants,$entries)
+        if ($items.Count -and $items[0].Current.AutomationId -ne 'Canvas.title') { break }
+    }
+    if (!$items.Count -or ($items | Where-Object { $_.Current.AutomationId -eq 'Canvas.title' })) {
+        throw 'Screen switch left stale canvas entries'
+    }
+    Test-Key UpArrow Home
+    $null = Find-Entry 'Canvas.title'
+    Test-Key F6 Breakpoints
+    Test-Key F6 Canvas.title
+    if ($Cli) {
+        & $Cli set -C $folder home title text 'Updated heading'
+        if ($LASTEXITCODE) { throw 'Outside edit failed' }
+        for ($i=0; $i -lt 50; $i++) {
+            Start-Sleep -Milliseconds 150
+            try {
+                $current = (Find-Entry 'Canvas.title').Current
+                if ($current.Name -eq 'Updated heading' -and $current.HasKeyboardFocus) { break }
+            } catch [ElementNotAvailableException] { continue }
+        }
+        if ($i -eq 50) { throw 'Reload did not preserve the focused heading' }
+    }
+    Test-Key Escape 'title, text, level 5'
+    Write-Output 'Windows keyboard and canvas UIA checks passed.'
+} finally {
+    if (!$app.HasExited) { $null = $app.CloseMainWindow() }
+    if ($app.WaitForExit(5000)) {
+        $actual = (Resolve-Path -LiteralPath $folder).Path
+        if ($actual -eq $folder -and [IO.Path]::GetDirectoryName($actual) -eq $base) {
+            Remove-Item -LiteralPath $actual -Recurse -Force
+        }
+    } else {
+        Write-Warning "Test window still open. Kept $folder."
+    }
+}
