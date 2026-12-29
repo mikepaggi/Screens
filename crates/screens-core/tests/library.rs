@@ -213,6 +213,15 @@ fn the_librarys_modes_apply_and_the_projects_token_wins_in_each() {
     assert_eq!(p.modes.name.as_deref(), Some("System"));
     let ink = |p: &Project| p.tokens_in(&dark()).color("color.ink").unwrap().to_hex();
     assert_eq!(ink(&p), "#eeeeee");
+    let standalone = systems_core::modes::open_library(&system, "breakpoint").unwrap();
+    for modes in [dark(), p.modes.defaults()] {
+        let shared = standalone.system.tokens(&modes);
+        let consumer = p.tokens_in(&modes);
+        assert_eq!(
+            shared.color("color.card").unwrap(),
+            consumer.color("color.card").unwrap()
+        );
+    }
 
     // A first token of the project's own goes in its own folder.
     let file = add_token(&mut p, "color.brand", "color", json!("#00ff00")).unwrap();
