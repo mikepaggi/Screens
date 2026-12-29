@@ -299,6 +299,8 @@ fn files_that_cannot_be_shown_say_why() {
     for (src, bytes, code) in [
         ("assets/hero.riv", "RIVE", "image-unsupported"),
         ("assets/hero.mp4", "", "image-unsupported"),
+        ("assets/logo.svg", "<svg/>", "image-unsupported"),
+        ("assets/photo.WEBP", "RIFF", "image-unsupported"),
         ("assets/other.json", "{\"name\":\"x\"}", "image-unreadable"),
         ("assets/broken.json", "{", "image-unreadable"),
         ("assets/broken.lottie", "not a zip", "image-unreadable"),
@@ -330,6 +332,22 @@ fn playback_is_checked() {
         let project = Project::open(dir.path()).unwrap();
         let found = validate_project_with(&project, &SkiaRasterRenderer::for_project(dir.path()));
         assert!(found.iter().any(|d| d.code == code), "{found:#?}");
+    }
+}
+
+#[test]
+fn an_unsupported_file_says_what_to_use() {
+    for (src, wanted) in [
+        ("assets/logo.svg", "`screens svg import`"),
+        ("assets/photo.webp", "use a PNG, JPEG or GIF file"),
+        ("assets/hero.riv", "use a Lottie or GIF file"),
+    ] {
+        let dir = project(json!([image(src, json!({}))]));
+        std::fs::write(dir.path().join(src), "").unwrap();
+        let project = Project::open(dir.path()).unwrap();
+        let found = validate_project_with(&project, &SkiaRasterRenderer::for_project(dir.path()));
+        let problem = found.iter().find(|d| d.code == "image-unsupported");
+        assert!(problem.unwrap().message.contains(wanted), "{found:#?}");
     }
 }
 
