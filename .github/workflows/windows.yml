@@ -1,0 +1,73 @@
+name: Windows release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Installer version (major.minor.patch)'
+        required: true
+        type: string
+      sign:
+        description: Sign a release candidate on main
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: windows-latest
+    if: ${{ !inputs.sign || github.ref == 'refs/heads/main' }}
+    environment: ${{ inputs.sign && 'windows-release' || 'windows-build' }}
+    env:
+      LIBCLANG_PATH: C:\Program Files\LLVM\bin
+      VERSION: ${{ inputs.version }}
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 8.0.x
+      - name: Install toolchain from rust-toolchain.toml
+        shell: bash
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - name: Build unsigned packages
+        if: ${{ !inputs.sign }}
+        run: ./apps/windows/package.ps1 -Version $env:VERSION
+      - name: Build signed packages
+        if: inputs.sign
+        env:
+          CERTIFICATE: ${{ secrets.WINDOWS_PFX_BASE64 }}
+          PASSWORD: ${{ secrets.WINDOWS_PFX_PASSWORD }}
+          TIMESTAMP: ${{ vars.WINDOWS_TIMESTAMP_URL }}
+        run: |
+          $pfx = Join-Path $env:RUNNER_TEMP 'screens.pfx'
+          try {
+            [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:CERTIFICATE))
+            $password = ConvertTo-SecureString $env:PASSWORD -AsPlainText -Force
+            $cert = Import-PfxCertificate -FilePath $pfx -CertStoreLocation Cert:\CurrentUser\My -Password $password
+          } finally {
+            Remove-Item -LiteralPath $pfx -Force -ErrorAction SilentlyContinue
+            Remove-Item Env:CERTIFICATE, Env:PASSWORD
+          }
+          try {
+            ./apps/windows/package.ps1 -Version $env:VERSION -CertificateThumbprint $cert.Thumbprint -TimestampUrl $env:TIMESTAMP
+          } finally {
+            Remove-Item -LiteralPath $cert.PSPath -DeleteKey
+          }
+      - name: Test the shell with the Rust DLL
+        run: dotnet run --project apps/windows/tests
+      - name: Verify installer and portable payloads
+        run: |
+          $dir = Get-ChildItem apps/windows/bin/packages -Directory
+          ./apps/windows/tests/package.ps1 -PackageDir $dir.FullName
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Screens-${{ inputs.version }}-win-x64
+          path: apps/windows/bin/packages/
+          if-no-files-found: error
+          retention-days: 14

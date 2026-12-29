@@ -8,16 +8,24 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <!-- Unpackaged and self-contained: no MSIX, no runtime install to ask
-         people for. The Windows App SDK comes with the app. -->
+    <ApplicationIcon>Screens.ico</ApplicationIcon>
+    <!-- Both the portable and installed app run unpackaged. -->
     <WindowsPackageType>None</WindowsPackageType>
     <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
   </PropertyGroup>
 
   <ItemGroup>
+    <None Update="Screens.ico" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../target/release/screens_ffi.dll" Link="screens_ffi.dll" CopyToOutputDirectory="PreserveNewest" />
     <Compile Remove="tests/**/*.cs" />
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.8.260921001" />
   </ItemGroup>
+
+  <!-- The WinUI targets leave compiled XAML and the resource index in the build output. -->
+  <Target Name="PublishWinUIResources" AfterTargets="Publish">
+    <Copy SourceFiles="$(TargetDir)App.xbf;$(TargetDir)MainWindow.xbf;$(TargetDir)Screens.pri"
+          DestinationFolder="$(PublishDir)" />
+  </Target>
 
 </Project>

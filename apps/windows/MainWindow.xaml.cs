@@ -32,6 +32,7 @@ public partial class MainWindow : Window {
 
     public MainWindow() {
         InitializeComponent();
+        AppWindow.SetIcon(System.IO.Path.Combine(AppContext.BaseDirectory, "Screens.ico"));
         AnnounceChanges(OpeningNote);
         AnnounceChanges(Status);
         foreach (var text in new[] { Details, Diagnostics }) {

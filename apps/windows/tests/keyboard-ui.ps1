@@ -1,6 +1,6 @@
 # Run from the repository root after build.ps1 on an interactive Windows desktop.
 using namespace System.Windows.Automation
-param([string]$Cli)
+param([string]$Cli, [string]$Exe = 'apps/windows/bin/Release/net*/win-x64/Screens.exe')
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
 Add-Type -TypeDefinition @'
@@ -37,7 +37,7 @@ $base = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\')
 $folder = Join-Path $base ('Screens-Keys-' + [guid]::NewGuid())
 if (Test-Path -LiteralPath $folder) { throw 'Test directory already exists' }
 Copy-Item -LiteralPath examples/starter.screens -Destination $folder -Recurse
-$exe = (Get-Item apps/windows/bin/Release/net*/win-x64/Screens.exe).FullName
+$exe = (Get-Item $Exe).FullName
 $app = Start-Process -FilePath $exe -ArgumentList ('"{0}"' -f $folder) -PassThru
 try {
     for ($i=0; $i -lt 60 -and !$app.MainWindowHandle.ToInt64(); $i++) {

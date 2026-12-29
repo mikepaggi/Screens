@@ -25,7 +25,11 @@ public partial class MainWindow {
             Content = new ScrollViewer { Content = Panel(address, go, widths, dark, message, capture, browser) },
         };
         try {
-            await browser.EnsureCoreWebView2Async();
+            // Keep browsing data out of the install folder, including on portable drives.
+            var profile = System.IO.Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Screens", "WebView2");
+            var environment = await CoreWebView2Environment.CreateWithOptionsAsync("", profile, new CoreWebView2EnvironmentOptions());
+            await browser.EnsureCoreWebView2Async(environment);
             var web = browser.CoreWebView2;
             int navigation = 0;
             bool capturing = false;

@@ -1,0 +1,27 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="Screens" Manufacturer="Screens" Version="$(var.Version)"
+           UpgradeCode="66BE634F-616D-4169-8255-F6DB746E5243" Scope="perUser">
+    <MajorUpgrade DowngradeErrorMessage="A newer version of Screens is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+    <Icon Id="Screens.ico" SourceFile="Screens.ico" />
+    <Property Id="ARPPRODUCTICON" Value="Screens.ico" />
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="Programs" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="Screens" />
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Component Id="StartMenu">
+        <Shortcut Id="Screens" Name="Screens" Target="[INSTALLFOLDER]Screens.exe"
+                  WorkingDirectory="INSTALLFOLDER" Icon="Screens.ico" />
+        <RegistryValue Root="HKCU" Key="Software\Screens" Name="Installed"
+                       Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
+    <Feature Id="App">
+      <Files Directory="INSTALLFOLDER" Include="$(var.Payload)\**" />
+      <ComponentRef Id="StartMenu" />
+    </Feature>
+  </Package>
+</Wix>

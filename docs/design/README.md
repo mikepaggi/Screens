@@ -13,6 +13,10 @@ Screenshots kept next to the code as visual references for the Mac app.
 
 ## App icon
 
+Windows uses `apps/windows/Screens.ico` for the executable, window and MSI.
+When the preview changes, regenerate the icon from `app-icon-preview.png`
+with transparent PNG frames at 16, 20, 24, 32, 40, 48, 64, 96, 128 and 256 px.
+
 ![The Screens app icon: a white screen with a header block and two rows, a translucent screen behind it, and an orange pointer, on violet.](app-icon-preview.png)
 
 The source is the Icon Composer file `apps/mac/Resources/AppIcon.icon`: three SVG layers in `Assets/` (back screen, front screen, pointer) on a violet background fill, each in its own group so macOS 26 gives them Liquid Glass depth. Open it in Icon Composer (Xcode > Open Developer Tool > Icon Composer) to adjust the glass, dark, clear and tinted appearances. `apps/mac/build.sh` compiles it with `actool` into the app bundle. `app-icon-preview.png` is a flat 512 px render, also shown at the top of the main README and the docs landing page. When the artwork changes, export it again from Icon Composer (File > Export) over the same file.
