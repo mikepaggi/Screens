@@ -10,14 +10,14 @@ first time.
 
 ## Who checks for now
 
-Until Screens has stable releases, Claude is the main VoiceOver check. For a
-change that needs one ([when](#when-to-do-it)), Claude:
+Until the first stable release, a contributor or coding agent can run the
+automated speech check for [changes that need it](#when-to-do-it).
 
-1. Runs [`test-ui.sh speech`](#checking-the-words-by-machine) for that part, and
-   adds steps for it when there are none.
-2. Fixes what is silent, wrong or cut off.
-3. Turns VoiceOver off again, and says in the pull request what was run and that
-   no person listened.
+1. Run [`apps/mac/test-ui.sh speech`](#checking-the-words-by-machine) for the
+   affected part. Add steps if there are none.
+2. Fix anything silent, wrong or cut off and rerun the affected steps.
+3. Turn VoiceOver off if you turned it on for the test. In the pull request,
+   report which steps ran, the results and whether a person listened.
 
 That is enough to merge and to close an issue. It checks VoiceOver's words, not
 its sound or whether the app is good to use with it, so a person following a
