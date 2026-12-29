@@ -1,0 +1,51 @@
+{
+  "format": "screens/0",
+  "id": "orders",
+  "name": "Orders",
+  "width": 240.0,
+  "height": 400.0,
+  "fill": "#ffffff",
+  "children": [
+    {
+      "id": "page",
+      "type": "frame",
+      "width": 240.0,
+      "height": 400.0,
+      "layout": {
+        "direction": "column",
+        "gap": 16.0,
+        "padding": 24.0
+      },
+      "children": [
+        {
+          "id": "title",
+          "type": "text",
+          "width": "fill",
+          "text": "Orders",
+          "style": {
+            "fontSize": 20.0,
+            "fontWeight": 600.0,
+            "color": "#111111"
+          },
+          "a11y": {
+            "role": "heading",
+            "level": 1
+          }
+        },
+        {
+          "id": "summary",
+          "type": "instance",
+          "component": "card"
+        },
+        {
+          "id": "selected",
+          "type": "instance",
+          "component": "card",
+          "states": [
+            "hover"
+          ]
+        }
+      ]
+    }
+  ]
+}

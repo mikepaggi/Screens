@@ -1,0 +1,29 @@
+{
+  "format": "screens/0",
+  "id": "product",
+  "name": "Product",
+  "props": {
+    "photo": {
+      "type": "string",
+      "default": "assets/shop.png"
+    }
+  },
+  "root": {
+    "id": "area",
+    "type": "frame",
+    "layout": {
+      "direction": "column"
+    },
+    "children": [
+      {
+        "id": "card",
+        "type": "instance",
+        "component": "card",
+        "props": {
+          "size": "compact",
+          "icon": "{props.photo}"
+        }
+      }
+    ]
+  }
+}

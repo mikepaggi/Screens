@@ -89,6 +89,10 @@ by Screens. After applying, for each project you know of:
 3. Look at the affected screens with `screens -C app.screens export`. Values and
    images that the project sets itself stay as they were.
 
+[Update a library that two projects share](../examples/shared-library/README.md)
+goes through this with two sample projects, from the preview to adopting the
+update, and shows one that breaks a project.
+
 Screens doesn't draw SVG or WebP images yet, so the preview warns about them.
 Use PNG, JPEG or GIF for images that designers need to see there.
 

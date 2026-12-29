@@ -1801,6 +1801,95 @@ mod tests {
         assert!(!app.join("tokens/tokens.tokens.json").exists());
     }
 
+    /// Every file under `root`, with its contents.
+    fn contents(root: &Path) -> std::collections::BTreeMap<std::path::PathBuf, Vec<u8>> {
+        let mut found = std::collections::BTreeMap::new();
+        let mut folders = vec![root.to_path_buf()];
+        while let Some(folder) = folders.pop() {
+            for entry in std::fs::read_dir(folder).unwrap().flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    folders.push(path);
+                } else {
+                    let bytes = std::fs::read(&path).unwrap();
+                    found.insert(path, bytes);
+                }
+            }
+        }
+        found
+    }
+
+    #[test]
+    fn undo_and_redo_change_the_project_and_never_its_library() {
+        use serde_json::json;
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let dir = tempfile::tempdir().unwrap();
+        // The project names its library by this path.
+        let library = dir.path().join("systems/examples/cards");
+        let app = dir.path().join("examples/shared-library/shop.screens");
+        for (from, to) in [
+            ("systems/examples/cards", &library),
+            ("examples/shared-library/shop.screens", &app),
+        ] {
+            let from = repo.join(from);
+            for (path, bytes) in contents(&from) {
+                let to = to.join(path.strip_prefix(&from).unwrap());
+                std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+                std::fs::write(to, bytes).unwrap();
+            }
+        }
+        let height = |s: &mut Session| {
+            let shown = s.handle(&json!({ "cmd": "screen", "screen": "shop" }));
+            let layers = shown["screen"]["children"][0]["children"].as_array();
+            let card = layers.unwrap().iter().find(|n| n["id"] == "featured");
+            card.unwrap()["rect"]["h"].as_f64().unwrap()
+        };
+
+        let (start, shared) = (contents(&app), contents(&library));
+        let mut s = Session::open(&app).unwrap();
+        let edits = [
+            json!({ "cmd": "set", "screen": "shop", "node": "featured", "field": "props.size", "value": "regular" }),
+            json!({ "cmd": "set_tokens", "tokens": { "color.brand": "#7c2d12" } }),
+        ];
+        for edit in &edits {
+            let r = s.handle(edit);
+            assert_eq!(r["ok"], true, "{r}");
+        }
+        let edited = contents(&app);
+        assert_ne!(edited, start);
+        assert_eq!(height(&mut s), 80.0);
+        assert_eq!(contents(&library), shared);
+
+        // The library is updated while the project has steps to undo.
+        for file in ["card.json", "mark.svg"] {
+            let folder = if file == "card.json" {
+                "components"
+            } else {
+                "assets"
+            };
+            let from = repo.join("systems/examples/updates").join(file);
+            std::fs::copy(from, library.join(folder).join(file)).unwrap();
+        }
+        let updated = contents(&library);
+        assert_ne!(updated, shared);
+        let r = s.handle(&json!({ "cmd": "reload_if_changed" }));
+        assert_eq!(r["changed"], true, "{r}");
+
+        for _ in &edits {
+            assert_eq!(s.handle(&json!({ "cmd": "undo" }))["ok"], true);
+            assert_eq!(contents(&library), updated);
+        }
+        assert_eq!(contents(&app), start);
+        // Compact again, at the height the update gave it.
+        assert_eq!(height(&mut s), 56.0);
+        assert_eq!(s.handle(&json!({ "cmd": "undo" }))["ok"], false);
+        for _ in &edits {
+            assert_eq!(s.handle(&json!({ "cmd": "redo" }))["ok"], true);
+        }
+        assert_eq!(contents(&app), edited);
+        assert_eq!(contents(&library), updated);
+    }
+
     #[test]
     fn a_string_changed_outside_shows_and_can_be_undone() {
         use serde_json::json;
