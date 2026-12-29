@@ -6,7 +6,9 @@ edition.workspace = true
 license.workspace = true
 
 [lib]
-crate-type = ["staticlib", "rlib"]
+# The staticlib links into the Mac app; the cdylib is the DLL the Windows
+# shell P/Invokes.
+crate-type = ["staticlib", "rlib", "cdylib"]
 
 [dependencies]
 screens-core = { path = "../screens-core" }

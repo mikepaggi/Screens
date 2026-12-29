@@ -196,7 +196,13 @@ They also need [LLVM](https://releases.llvm.org) for libclang. If the build can'
 find it, set `LIBCLANG_PATH` to its `bin` folder.
 Git for Windows checks out with CRLF by default, which the git tests do not
 expect: run `git config --global core.autocrlf false`, as CI does.
-There is no Windows app yet.
+
+The app shell is WinUI 3 (Windows App SDK, C#) in `apps/windows`, thin over the
+same JSON commands the Mac app uses. It needs the .NET 8 SDK. Build it with
+`apps/windows/build.ps1`, which builds the core as a DLL (`screens_ffi.dll`)
+and copies it beside the app; `build.ps1 run [dir]` builds and opens a project
+(default: the starter example), the way `apps/mac/build.sh` does.
+
 
 ## Troubleshooting
 
