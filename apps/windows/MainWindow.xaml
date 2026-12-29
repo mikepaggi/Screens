@@ -19,6 +19,8 @@
                     <Button Content="Connect agent…" Click="ConnectAgent" />
                     <Button Content="Undo" Click="Undo" />
                     <Button Content="Redo" Click="Redo" />
+                    <Button Content="Capture pages…" Click="CapturePages" />
+                    <Button Content="Changes…" Click="Changes" />
                 </StackPanel>
                 <TextBlock x:Name="OpeningNote" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
             </StackPanel>
@@ -60,6 +62,7 @@
                 <TextBlock Text="Inspector" Style="{ThemeResource SubtitleTextBlockStyle}" />
                 <TextBlock x:Name="Details" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
                 <Button x:Name="EditTextButton" Content="Edit text…" Click="EditText" Visibility="Collapsed" />
+                <Button x:Name="PathButton" Click="EditPath" Visibility="Collapsed" />
                 <Button x:Name="OpacityButton" Content="Edit opacity…" Click="EditOpacity" Visibility="Collapsed" />
                 <TextBlock x:Name="Diagnostics" TextWrapping="Wrap" IsTextSelectionEnabled="True"
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />

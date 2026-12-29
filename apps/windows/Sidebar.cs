@@ -170,6 +170,7 @@ public partial class MainWindow {
         try {
             var hit = core.Call(JsonSerializer.Serialize(new {
                 cmd = "hit", screen = design["id"]!.ToString(), breakpoint, state, asShown = true,
+                slack = Math.Max(3, 3 / view.Zoom),
                 x = (point.X - view.OffsetX) / view.Zoom, y = (point.Y - view.OffsetY) / view.Zoom,
             }));
             var id = hit["node"]?.ToString();
