@@ -341,6 +341,7 @@ pub fn referenced_files(resolver: &Json) -> Vec<String> {
 }
 
 struct Reader {
+    snapshot_only: bool,
     docs: HashMap<PathBuf, Json>,
     /// References being followed, to catch one that leads back to itself.
     following: Vec<(PathBuf, String)>,
@@ -409,7 +410,7 @@ pub fn open_library(root: &Path, group: &str) -> Result<Loaded, Vec<String>> {
 /// On an error nothing is returned, as half a design system would draw
 /// something nobody chose.
 pub fn load(path: &Path, group: &str) -> Result<Loaded, Vec<String>> {
-    load_with(path, group, HashMap::new())
+    load_with(path, group, HashMap::new(), false)
 }
 
 /// Token paths supplied by this mode after omitting one source file.
@@ -421,7 +422,7 @@ pub fn changed_without(
     file: &Path,
 ) -> Result<BTreeSet<String>, Vec<String>> {
     let empty = HashMap::from([(tidy(file), Json::Object(Map::new()))]);
-    let system = load_with(resolver, group, empty)?.system;
+    let system = load_with(resolver, group, empty, false)?.system;
     let of_mode = system.layers.iter().find_map(|layer| {
         let Layer::Collection(i, modes) = layer else {
             return None;
@@ -433,13 +434,15 @@ pub fn changed_without(
 }
 
 /// Like [`load`], with the content of some files given.
-fn load_with(
+pub(crate) fn load_with(
     path: &Path,
     group: &str,
     docs: HashMap<PathBuf, Json>,
+    snapshot_only: bool,
 ) -> Result<Loaded, Vec<String>> {
     let path = tidy(path);
     let mut reader = Reader {
+        snapshot_only,
         docs,
         following: Vec::new(),
         files: BTreeSet::new(),
@@ -492,6 +495,12 @@ impl Reader {
     fn doc(&mut self, path: &Path) -> Result<Json, String> {
         if let Some(doc) = self.docs.get(path) {
             return Ok(doc.clone());
+        }
+        if self.snapshot_only {
+            return Err(format!(
+                "{} is missing or outside the editable library",
+                path.display()
+            ));
         }
         let shown = path.file_name().unwrap_or_default().to_string_lossy();
         let text = std::fs::read_to_string(path).map_err(|e| format!("{shown}: {e}"))?;

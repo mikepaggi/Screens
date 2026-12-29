@@ -2607,18 +2607,7 @@ fn add_described_token(
         reason,
     };
     let parts: Vec<&str> = path.split('.').collect();
-    // A group's own token, `color.text.$root`, is the one name with a `$`.
-    let named = match parts.split_last() {
-        Some((&ROOT, groups)) if !groups.is_empty() => groups,
-        _ => &parts[..],
-    };
-    if named.iter().any(|p| {
-        p.trim().is_empty() || p.starts_with('$') || p.contains(['{', '}']) || p.trim() != *p
-    }) {
-        return Err(invalid(format!(
-            "`{path}` is not a token name; use dot-separated parts like `color.brand.primary`"
-        )));
-    }
+    systems_core::edit::validate_name(path).map_err(invalid)?;
     if project.tokens.get(path).is_some() {
         return Err(invalid(format!("the token `{path}` already exists")));
     }
@@ -2662,7 +2651,8 @@ fn add_described_token(
         Err(_) => Json::Object(Default::default()),
     };
     let (last, groups) = parts.split_last().expect("split never yields nothing");
-    let (group, inherited) = token_group(&mut doc, groups, path, &file)?;
+    let (group, inherited) =
+        systems_core::edit::token_group(&mut doc, groups, path, &file).map_err(invalid)?;
     let mut token = serde_json::Map::new();
     if inherited.as_deref() != Some(kind) {
         token.insert("$type".into(), Json::from(kind));
@@ -2695,39 +2685,6 @@ fn add_described_token(
         .tokens
         .insert(path.to_owned(), token);
     Ok(file)
-}
-
-/// The group a token goes in, which is made if needed, and the type tokens in
-/// it have unless they say otherwise.
-fn token_group<'a>(
-    doc: &'a mut Json,
-    groups: &[&str],
-    path: &str,
-    file: &std::path::Path,
-) -> Result<(&'a mut serde_json::Map<String, Json>, Option<String>), EditError> {
-    let invalid = |reason: String| EditError::Invalid {
-        field: "token".into(),
-        reason,
-    };
-    let mut group = doc
-        .as_object_mut()
-        .ok_or_else(|| invalid(format!("{}: top level must be an object", file.display())))?;
-    let kind = |group: &serde_json::Map<String, Json>| {
-        let kind = group.get("$type").and_then(Json::as_str);
-        kind.map(str::to_owned)
-    };
-    let mut inherited = kind(group);
-    for part in groups {
-        let entry = group
-            .entry(part.to_string())
-            .or_insert_with(|| Json::Object(Default::default()));
-        group = entry
-            .as_object_mut()
-            .filter(|o| !o.contains_key("$value"))
-            .ok_or_else(|| invalid(format!("`{part}` in `{path}` is a token, not a group")))?;
-        inherited = kind(group).or(inherited);
-    }
-    Ok((group, inherited))
 }
 
 /// A layer's stored value for a field, null when it has none, and whether it
