@@ -1,5 +1,5 @@
 //! Bind a stdio connection to one library. Every call reloads it through Cli::run.
-use super::{BASE, Cli, Command, Components, DARK, Tokens, imports};
+use super::{BASE, Cli, Command, Components, DARK, Tokens, imports, updates};
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -8,7 +8,7 @@ pub fn run(root: &Path, preview: bool) -> Result<(), String> {
     let instructions = if preview {
         "Standalone Systems library. All writes are previews, even with check=false."
     } else {
-        "Standalone Systems library. Inspect modes and tokens first. Use check=true to preview writes. Imports replace whole files."
+        "Standalone Systems library. Inspect modes and tokens first. Use check=true to preview writes. Imports and component updates replace whole files."
     };
     systems_mcp_stdio::run(|msg| {
         systems_mcp_stdio::handle(
@@ -84,6 +84,12 @@ fn tools() -> Vec<Value> {
             "systems_tokens",
             "List resolved tokens. Pass modes as collection=mode strings.",
             json!({"modes":strings}),
+        ),
+        write(
+            "systems_apply_components",
+            "Add or replace component definitions and local images. definitions lists library-relative JSON files, kept in a separate folder such as drafts/. images lists assets/NAME=SOURCE strings with library-relative sources. Preview with check=true and review the changes, contract and warnings. Then pass its plan ID to apply exactly that, with overwrite=true if it replaces files.",
+            json!({"definitions":strings,"images":strings,"overwrite":{"type":"boolean"},"plan":string}),
+            &[],
         ),
         write(
             "systems_build",
@@ -213,6 +219,27 @@ fn command(root: &Path, name: &str, args: &Value) -> Result<Command> {
         "systems_contract" => Command::Components(Components::Contract {
             schema: args["schema"] == true,
         }),
+        "systems_apply_components" => {
+            let root = root.canonicalize()?;
+            let definitions = strings("definitions")
+                .iter()
+                .map(|name| source(&root, name))
+                .collect::<Result<Vec<_>>>()?;
+            let images = strings("images")
+                .iter()
+                .map(|arg| {
+                    let (file, from) = updates::image(arg)?;
+                    let from = from.to_str().context("invalid image source")?;
+                    Ok((file, source(&root, from)?))
+                })
+                .collect::<Result<Vec<_>>>()?;
+            Command::Components(Components::Apply(updates::Args {
+                definitions,
+                images,
+                overwrite: args["overwrite"] == true,
+                plan: optional("plan"),
+            }))
+        }
         "systems_build" => Command::Build {
             config: optional("config"),
             target: optional("target"),
