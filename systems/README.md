@@ -14,7 +14,17 @@ cargo install --path systems/cli
 cargo run -p systems-cli -- --help
 ```
 
-Create a library, edit a color and check how an alias resolves in dark mode.
+Explore the [sample library](examples/acme/tokens) without writing files.
+The `color.link` alias follows `color.brand` from `#2457ff` in light mode
+to `#ffffff` in dark mode. The gutter stays at 16 pixels.
+
+```sh
+systems -C systems/examples/acme validate
+systems -C systems/examples/acme tokens list
+systems -C systems/examples/acme tokens list -m theme=dark
+```
+
+To start your own library, create a new folder with the CLI.
 
 ```sh
 systems init acme
