@@ -134,6 +134,11 @@ pub fn imported_files(project: &Project, name: &str) -> Vec<PathBuf> {
     files
 }
 
+/// The file that dark values saved under `stem` go in, whether or not it is there.
+pub(crate) fn dark_file(project: &Project, stem: &str) -> Result<PathBuf, &'static str> {
+    DarkPlace::find(project, stem).map(|place| place.file)
+}
+
 /// The file with the tokens of one called `name`, replacing what is there.
 pub fn imported_file(name: &str, project_root: &Path) -> PathBuf {
     let file = format!("{}.tokens.json", stem(name));
@@ -332,15 +337,8 @@ impl DarkPlace {
         if !project.is_own(&resolver) {
             return Err("the resolver file is the library's, which is read-only");
         }
-        let named = |modes: &[String], name: &str| {
-            let mut modes = modes.iter();
-            modes.find(|m| m.eq_ignore_ascii_case(name)).cloned()
-        };
         let collections = &project.modes.collections;
-        let there = collections.iter().filter(|c| !c.by_width).find_map(|c| {
-            named(&c.modes, "light")?;
-            Some((c.name.clone(), named(&c.modes, "dark")?))
-        });
+        let there = dark_mode(project);
         let new = there.is_none();
         let (collection, mode) = match there {
             Some(found) => found,
@@ -364,6 +362,18 @@ impl DarkPlace {
             new,
         })
     }
+}
+
+/// The project's collection with a light and a dark mode, and that dark mode.
+pub(crate) fn dark_mode(project: &Project) -> Option<(String, String)> {
+    let named = |modes: &[String], name: &str| {
+        let mut modes = modes.iter();
+        modes.find(|m| m.eq_ignore_ascii_case(name)).cloned()
+    };
+    project.modes.settable().find_map(|c| {
+        named(&c.modes, "light")?;
+        Some((c.name.clone(), named(&c.modes, "dark")?))
+    })
 }
 
 fn has_resolver(dir: &Path) -> bool {

@@ -554,15 +554,19 @@ tool `screens_app_screens`.
 
 Prints a script that reads the page it runs in: the body of an async JavaScript
 function, which returns text to save for [`capture import`](#capture-import-file).
-Run it with any browser tool, in a window of the size printed to stderr. It
-changes nothing in the page but where it is scrolled, which it puts back.
+Run it with any browser tool, in a window of the size printed to stderr. For a
+screen with breakpoints, run it again at each of the other sizes, and for tokens'
+dark values, once more in the page's dark appearance. Save each result in a file.
+It changes nothing in the page but where it is scrolled, which it puts back.
 
 ```sh
 screens capture script > read-page.js
 # Show the page 390 wide and 844 high, and run this in it.
 ```
 
-JSON: `{"script", "size": {"width", "height"}}`.
+JSON: `{"script", "size": {"width", "height"}, "sizes": [{"breakpoint", "width",
+"height"}]}`. `sizes` has one for each of the project's breakpoints, narrowest first.
+The first is `size`, for the base design, with `breakpoint` null.
 
 **What a page shows is in the result**, with any real names and numbers of whoever
 is signed in, and from there goes in the project and to git. What was typed in a
@@ -572,24 +576,55 @@ password field is never read, nor are the addresses of links or what comes after
 ### `capture import <file>...`
 
 Adds each captured page as a new screen in a section named Imported, linked to its
-page in the code when the project has a `codeRoot`. `-` reads stdin. A page that is
-in the project already is refused: a screen is never replaced.
+page in the code when the project has a `codeRoot`. `-` reads stdin. Files with the
+same address are one page: at several widths, and in dark. A page that is in the
+project already is refused: a screen is never replaced.
 
 ```sh
 screens capture import home.json
 # Added home (Home): 28 layers, 9 of 10 frames use auto layout, 25 values use tokens
 #   46 values are no token's, and stay as they are
 #   lost: Shadows (5)
+
+screens capture import home-390.json home-1280.json home-390-dark.json
+# Added home (Home): 41 layers, 9 of 10 frames use auto layout, 31 values use tokens
+#   390 wide (base): 9 of 10 frames use auto layout
+#   1280 wide (xl): 12 of 12 frames use auto layout
+# Added values in dark (color-mode) for 4 tokens:
+#   color.accent: #7db2ff
 ```
 
 JSON: `{"screens": [{"screen", "name", "report": {"layers", "frames", "autoLayout",
 "moved", "linked", "raw", "unclear": [{"field", "value", "tokens", "layers"}], "lost":
-[{"kind", "text", "count", "layers"?}]}, "problems", "inOtherModes"}]}`.
+[{"kind", "text", "count", "layers"?}], "widths": [{"width", "breakpoint", "frames",
+"autoLayout", "moved"}]}, "problems", "inOtherModes", "apart", "dark"}]}`. `apart` has
+more screens like it, and `dark` is null or `{"mode": {"collection", "mode"}, "set":
+{token: color}, "left": [{"token", "why", "values", "text"}], "problem"}`.
 
 - **Layout.** Each frame gets the auto layout that puts its layers where the browser
   had them, checked by laying the screen out. A frame that none fits, such as one
   with layers on top of each other, keeps their positions. `frames` counts those
   with several layers, and `moved` the layers more than 2 points off.
+- **Widths.** The narrowest is the base design. Each wider one is what is different
+  from its breakpoint up, which is the widest that starts at or below it, so two
+  widths can't be for the same one. Layers are matched by where they are in the
+  page. One that the page has only at some widths is hidden with `visible` at the
+  others. Where auto layout fits a frame at one width and not at another, each keeps
+  its own. `frames` and `autoLayout` are the base design's, and `moved` is the total.
+- **`apart`.** A width that has less than half of its layers in common with the
+  narrower ones, or they with it, gets a screen of its own, such as "Home, 1280 wide".
+- **Dark.** A capture in dark never changes the screen. Where a token is used, the
+  color the page has there becomes the token's value in the project's dark mode, in
+  `tokens/<collection>/captured-dark.tokens.json`. A project without a dark mode gets
+  one. A capture is in dark when its `dark` is true: the browser asks for a dark
+  scheme, or the page says so, such as with `class="dark"`. It needs one in light of
+  the same width. Not added, and listed:
+  - A token that has another value in dark already, or several colors on the page
+    (`left`, with `why` as `different` or `several`).
+  - Colors with no token, and those that dark takes from another variable, such as
+    with Tailwind's `dark:` (`darkRaw` and `darkSwapped` in `lost`).
+  - All of them when they would add errors to other screens, or the project can't have
+    a mode of its own (`problem` says why).
 - **Tokens.** A value is linked to the one token that has it. When several do, the
   CSS variable that the page's rules use there decides. Otherwise it stays as it
   is, and is in `unclear`.
@@ -600,10 +635,11 @@ JSON: `{"screens": [{"screen", "name", "report": {"layers", "frames", "autoLayou
   stylesheet draws with `::before`. Web fonts are named there and not copied, as
   their license may not allow it. Layers that repeat don't become components.
 - **Problems the app has**, such as low contrast, don't stop an import. They are in
-  `problems`. Those only in a mode the page wasn't captured in, such as dark, are
-  counted in `inOtherModes`.
-- A page is captured at one width. Hover and other states, menus that are closed,
-  and frames, videos and canvases in the page aren't.
+  `problems`. Those only in another mode, such as dark, are counted in
+  `inOtherModes`, as colors with no token stay the same there. They are in `problems`
+  when the page was captured in dark and dark mode has all the colors it has there.
+- Hover and other states, menus that are closed, and frames, videos and canvases in
+  the page aren't captured.
 
 ### `usages <component>`
 

@@ -29,12 +29,18 @@ pub(super) struct Pictures<'a> {
 }
 
 impl<'a> Pictures<'a> {
-    pub fn new(project: &'a Project, capture: &'a Capture, screen: &str) -> Self {
+    /// `files` are those of the page's other widths.
+    pub fn new(
+        project: &'a Project,
+        capture: &'a Capture,
+        screen: &str,
+        files: BTreeMap<String, Vec<u8>>,
+    ) -> Self {
         Pictures {
             project,
             capture,
             screen: screen.to_owned(),
-            files: BTreeMap::new(),
+            files,
             known: BTreeMap::new(),
         }
     }
@@ -76,6 +82,9 @@ impl<'a> Pictures<'a> {
             if same && let Some(name) = entry.file_name().to_str() {
                 return format!("{FOLDER}/{name}");
             }
+        }
+        if let Some((path, _)) = self.files.iter().find(|(_, b)| *b == bytes) {
+            return path.clone();
         }
         let names = (1..).map(|n| format!("{FOLDER}/{}-{n}.{kind}", self.screen));
         let free = |p: &String| !self.files.contains_key(p) && !self.project.root.join(p).exists();

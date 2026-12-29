@@ -89,6 +89,16 @@ make_native_app native
 make_themed_app themed
 make_import import
 make_import capture
+# A token with no dark value, which the running app has one for.
+python3 - "$work/capture/shop.screens/tokens/base.tokens.json" <<'PY'
+import json, sys
+path = sys.argv[1]
+tokens = json.load(open(path))
+tokens["color"]["line"] = {
+    "$type": "color", "$value": "#d0d0d5", "$extensions": {"io.github.mikepaggi.screens.scopes": ["fill", "stroke"]}}
+json.dump(tokens, open(path, "w"), indent=2)
+PY
+commit "$work/capture" "Add a token"
 make_project files
 make_project platform
 make_states states

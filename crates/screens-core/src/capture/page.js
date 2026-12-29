@@ -289,9 +289,24 @@ let cut = false;
 const place = (r) => [round(r.x + scrollX), round(r.y + scrollY), round(r.w ?? r.width), round(r.h ?? r.height)];
 const say = (kind) => { lost[kind] = (lost[kind] ?? 0) + 1; };
 
-function add(layer) {
+// The element of each layer, and where each node is in the one around it.
+const elements = [];
+const placeCache = new Map();
+function indexOf(node) {
+  if (!placeCache.has(node)) [...node.parentNode.childNodes].forEach((n, i) => placeCache.set(n, i));
+  return placeCache.get(node);
+}
+// Tells the same part of the page at another width, or in dark.
+function domPath(node, parent) {
+  const top = elements[parent], path = [];
+  for (let at = node; at.parentNode && at !== top; at = at.parentNode) path.unshift(indexOf(at));
+  return path.join(".");
+}
+
+function add(layer, el) {
   if (layers.length >= MAX_LAYERS) { cut = true; return -1; }
   layers.push(layer);
+  elements.push(el);
   return layers.length - 1;
 }
 
@@ -317,7 +332,7 @@ function addText(el, nodes, parent, whole) {
   }
   const cutOff = style.textOverflow === "ellipsis" && el.scrollWidth > el.clientWidth + 1 || Number(style.webkitLineClamp) > 0 && el.scrollHeight > el.clientHeight + 1;
   if (cutOff) say("ellipsis");
-  add({ kind: "text", parent, at: place(at), ink: round(ink.w), lines: ink.lines, lineHeight: round(tall / ink.lines), align: style.textAlign, rtl: style.direction === "rtl" || undefined, runs });
+  add({ kind: "text", parent, dom: domPath(nodes[0], parent), at: place(at), ink: round(ink.w), lines: ink.lines, lineHeight: round(tall / ink.lines), align: style.textAlign, rtl: style.direction === "rtl" || undefined, runs });
 }
 
 const CORNERS = ["TopLeft", "TopRight", "BottomRight", "BottomLeft"];
@@ -325,7 +340,9 @@ const SIDES = ["Top", "Right", "Bottom", "Left"];
 const isClear = (color) => color === "transparent" || /[,/]\s*0\)$/.test(color) && /^rgba|\//.test(color);
 
 function boxOf(el, style, rect, parent) {
-  const layer = { kind: "box", parent, tag: el.tagName.toLowerCase(), at: place(rect) };
+  const layer = {
+    kind: "box", parent, dom: domPath(el, parent), nodes: (el.shadowRoot ?? el).childNodes.length, tag: el.tagName.toLowerCase(), at: place(rect),
+  };
   const role = words(el.getAttribute("role")).split(" ")[0];
   if (role) layer.role = role;
   const label = nameOf(el);
@@ -488,7 +505,7 @@ function addField(el, style, rect, parent) {
     return;
   }
   if (el.matches("select")) layer.lost = [...(layer.lost ?? []), "menuArrow"];
-  const index = add(layer);
+  const index = add(layer, el);
   if (index < 0) return;
   // A password is never read.
   const typed = el.type === "password" ? (el.value ? "••••••••" : "") : el.matches("select") ? el.selectedOptions[0]?.text ?? "" : el.value;
@@ -503,7 +520,7 @@ function addField(el, style, rect, parent) {
   const lines = el.matches("textarea") ? text.split("\n").length : 1;
   const top = el.matches("textarea") ? inside.y : inside.y + (inside.h - lineHeight) / 2;
   add({
-    kind: "text", parent: index, at: place({ ...inside, y: top, h: lines * lineHeight }), ink: round(inside.w), lines, lineHeight: round(lineHeight), align: style.textAlign,
+    kind: "text", parent: index, dom: "", at: place({ ...inside, y: top, h: lines * lineHeight }), ink: round(inside.w), lines, lineHeight: round(lineHeight), align: style.textAlign,
     runs: [{ text: el.matches("textarea") ? text : words(text), ...lookOf(style), color: look.color || style.color, links: isEmpty ? {} : inheritedLinks(el), lost: [] }],
   });
 }
@@ -530,7 +547,7 @@ function visit(el, parent) {
     return;
   }
   if (el.matches("input,select,textarea,meter,progress")) { addField(el, style, rect, parent); return; }
-  const index = add(boxOf(el, style, rect, parent));
+  const index = add(boxOf(el, style, rect, parent), el);
   if (index >= 0) children(el, index, style);
 }
 
@@ -566,6 +583,9 @@ function children(el, index) {
   flush();
 }
 
+// How apps with a switch of their own say that they are dark.
+const DARK = ".dark,[data-theme=dark],[data-mode=dark],[data-color-mode=dark],[data-bs-theme=dark]";
+
 const back = await settle();
 try {
   [...document.styleSheets, ...(document.adoptedStyleSheets ?? [])].forEach(readSheet);
@@ -583,6 +603,7 @@ try {
     height: Math.max(innerHeight, Math.ceil(document.body.getBoundingClientRect().bottom + scrollY), root.scrollHeight),
     fill: isClear(page[1].backgroundColor) ? "#ffffff" : page[1].backgroundColor,
     fillLinks: links(page[0]).background ?? [],
+    dark: matchMedia("(prefers-color-scheme: dark)").matches || root.matches(DARK) || document.body.matches(DARK),
     webFonts: [...new Set([...(document.fonts ?? [])].filter((f) => f.status === "loaded").map((f) => f.family.replace(/^["']|["']$/g, "")))],
     layers, images, missing, lost, cut,
   });

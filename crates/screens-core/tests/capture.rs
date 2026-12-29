@@ -5,7 +5,7 @@
 use screens_core::Project;
 use screens_core::capture::{self, Capture, CaptureError, Drawn, page_at, path_of};
 use screens_core::model::{Node, NodeType, NumValue};
-use screens_core::resolve::EstimateMeasurer;
+use screens_core::resolve::{EstimateMeasurer, View, resolve_view};
 use screens_core::setup::{app_screens, find_app_screens};
 use screens_core::validate::validate_screen;
 use serde_json::{Value, json};
@@ -358,4 +358,387 @@ fn an_address_finds_the_page_of_the_app() {
 
     let (_dir, project) = project();
     assert!(app_screens(&project).is_err(), "it has no app");
+}
+
+// MARK: Several widths, and dark
+
+/// Where a layer's element is on the page, as `page.js` says it.
+fn at(mut layer: Value, dom: &str, nodes: u32) -> Value {
+    layer["dom"] = json!(dom);
+    layer["nodes"] = json!(nodes);
+    layer
+}
+
+fn read_at(width: f64, dark: bool, layers: Value) -> Capture {
+    let mut value = capture("http://localhost:3000/cart", layers);
+    value["width"] = json!(width);
+    value["dark"] = json!(dark);
+    Capture::read(value).unwrap()
+}
+
+/// A header with one of two menus, over two cards: in a column on a phone, and
+/// in a row on a desktop.
+fn shop(width: f64) -> Value {
+    let wide = width > 700.0;
+    let row = json!({ "display": "flex", "direction": "row", "wrap": false, "justify": "normal", "align": "normal" });
+    let card = (width - if wide { 48.0 } else { 32.0 }) / if wide { 2.0 } else { 1.0 };
+    let second = if wide {
+        [32.0 + card, 60.0]
+    } else {
+        [16.0, 136.0]
+    };
+    let blue = |id| json!({ "id": id, "fill": "rgb(10, 95, 214)" });
+    let (menu, says, long) = if wide {
+        ("1", "All the chairs", 123.2)
+    } else {
+        ("0", "Menu", 35.2)
+    };
+    let height = if wide { 136.0 } else { 212.0 };
+    json!([
+        at(
+            boxed(
+                -1,
+                [0.0, 0.0, width, height],
+                json!({ "tag": "main", "role": "main" })
+            ),
+            "0",
+            2
+        ),
+        at(
+            boxed(
+                0,
+                [16.0, 16.0, long, 20.0],
+                json!({ "tag": "nav", "role": "navigation" })
+            ),
+            &format!("0.{menu}"),
+            1
+        ),
+        at(words(1, [16.0, 16.0, long, 20.0], says), "0", 0),
+        at(
+            boxed(
+                0,
+                [0.0, 60.0, width, height - 60.0],
+                json!({ "id": "cards", "fill": "rgb(1, 2, 3)", "flow": if wide { row } else { column() }, "inside": [0, 16, 16, 16] })
+            ),
+            "1",
+            2
+        ),
+        at(
+            boxed(3, [16.0, 60.0, card, 60.0], blue("first-card")),
+            "0",
+            1
+        ),
+        at(words(4, [16.0, 60.0, 70.4, 20.0], "Armchair"), "0", 0),
+        at(
+            boxed(3, [second[0], second[1], card, 60.0], blue("second-card")),
+            "1",
+            1
+        ),
+        at(
+            words(6, [second[0], second[1], 44.0, 20.0], "Stool"),
+            "0",
+            0
+        ),
+    ])
+}
+
+/// Where a layer is, in the screen as it is shown at a breakpoint.
+fn shown(project: &Project, breakpoint: Option<&str>) -> Vec<(String, [f64; 4])> {
+    let view = View {
+        breakpoint,
+        ..View::default()
+    };
+    let (screen, _) = resolve_view(project, "cart", &view, &EstimateMeasurer).unwrap();
+    let all = screen.walk().into_iter();
+    all.map(|(n, _)| (n.id.clone(), [n.rect.x, n.rect.y, n.rect.w, n.rect.h]))
+        .collect()
+}
+
+#[test]
+fn two_widths_are_one_screen_that_matches_both() {
+    let (_dir, mut project) = project();
+    // Given in any order.
+    let both = vec![
+        read_at(1024.0, false, shop(1024.0)),
+        read_at(390.0, false, shop(390.0)),
+    ];
+    let page = capture::draw_all(&project, both, None, &EstimateMeasurer).unwrap();
+    assert_eq!(page.screens.len(), 1);
+    assert!(page.dark.is_none());
+    let drawn = &page.screens[0];
+    let report = &drawn.report;
+    assert_eq!(report.moved, 0, "{report:#?}");
+    let widths: Vec<_> = report
+        .widths
+        .iter()
+        .map(|w| (w.width, w.breakpoint.as_deref()))
+        .collect();
+    assert_eq!(widths, [(390.0, None), (1024.0, Some("lg"))]);
+    let changes = serde_json::to_value(&drawn.screen.breakpoints["lg"]).unwrap();
+    assert_eq!(
+        changes["overrides"]["cards"]["layout"]["direction"], "row",
+        "{changes:#}"
+    );
+    // The start of the breakpoint is its width, which needs no saying.
+    assert_eq!(changes["width"], Value::Null);
+
+    capture::add(&mut project, drawn).unwrap();
+    let place = |breakpoint, id: &str| {
+        let all = shown(&project, breakpoint);
+        all.into_iter().find(|(i, _)| i == id).map(|(_, r)| r)
+    };
+    assert_eq!(place(None, "second-card").unwrap()[..2], [16.0, 136.0]);
+    assert_eq!(
+        place(Some("lg"), "second-card").unwrap(),
+        [520.0, 60.0, 488.0, 60.0]
+    );
+    // Each menu is only where the page had it.
+    assert!(place(None, "menu").is_some() && place(None, "all-the-chairs").is_none());
+    assert!(place(Some("lg"), "menu").is_none() && place(Some("lg"), "all-the-chairs").is_some());
+    let problems = validate_screen(&project, "cart");
+    let mistakes: Vec<_> = problems
+        .iter()
+        .filter(|d| !capture::is_the_apps(d))
+        .collect();
+    assert!(mistakes.is_empty(), "{mistakes:#?}");
+}
+
+#[test]
+fn a_width_with_an_order_of_its_own_is_read_in_that_order() {
+    let (_dir, mut project) = project();
+    // The page itself puts the button first when it is wide.
+    let mut wide = shop(1024.0);
+    let all = wide.as_array_mut().unwrap();
+    for layer in all.iter_mut() {
+        layer.as_object_mut().unwrap().remove("dom");
+        layer.as_object_mut().unwrap().remove("nodes");
+    }
+    let (narrow, both) = (
+        read_at(390.0, false, shop(390.0)),
+        read_at(1024.0, false, wide),
+    );
+    let page = capture::draw_all(&project, vec![narrow, both], None, &EstimateMeasurer).unwrap();
+    capture::add(&mut project, &page.screens[0]).unwrap();
+    let ids: Vec<_> = shown(&project, Some("lg"))
+        .into_iter()
+        .map(|(id, _)| id)
+        .collect();
+    let index = |id: &str| ids.iter().position(|i| i == id).unwrap();
+    assert!(index("armchair") < index("stool"), "{ids:?}");
+    assert_eq!(page.screens[0].report.moved, 0);
+}
+
+#[test]
+fn auto_layout_at_one_width_and_positions_at_another_are_both_kept() {
+    let (_dir, project) = project();
+    let mut wide = shop(1024.0);
+    // One card is over the other, which no layout explains.
+    wide[6]["at"] = json!([200, 80, 488, 40]);
+    wide[7]["at"] = json!([200, 80, 44, 20]);
+    let both = vec![
+        read_at(390.0, false, shop(390.0)),
+        read_at(1024.0, false, wide),
+    ];
+    let page = capture::draw_all(&project, both, None, &EstimateMeasurer).unwrap();
+    let drawn = &page.screens[0];
+    assert!(node(drawn, "cards").layout.is_some());
+    let changes = &drawn.screen.breakpoints["lg"].overrides["cards"];
+    assert_eq!(changes["layout"], Value::Null, "{changes:?}");
+    assert!(changes.contains_key("layout"));
+    assert_eq!(drawn.report.moved, 0);
+}
+
+#[test]
+fn a_width_with_little_in_common_gets_a_screen_of_its_own() {
+    let (_dir, mut project) = project();
+    let other = json!([
+        at(
+            boxed(
+                -1,
+                [0.0, 0.0, 1024.0, 400.0],
+                json!({ "tag": "main", "role": "main" })
+            ),
+            "0",
+            5
+        ),
+        at(
+            boxed(
+                0,
+                [0.0, 0.0, 1024.0, 100.0],
+                json!({ "tag": "table", "fill": "rgb(1, 2, 3)" })
+            ),
+            "3",
+            9
+        ),
+        at(words(1, [0.0, 0.0, 44.0, 20.0], "Chair"), "8", 0),
+        at(words(1, [0.0, 40.0, 44.0, 20.0], "Price"), "7", 0),
+    ]);
+    let both = vec![
+        read_at(390.0, false, shop(390.0)),
+        read_at(1024.0, false, other),
+    ];
+    let page = capture::draw_all(&project, both, None, &EstimateMeasurer).unwrap();
+    let names: Vec<_> = page
+        .screens
+        .iter()
+        .map(|s| s.screen.name.as_str())
+        .collect();
+    assert_eq!(names, ["Cart", "Cart, 1024 wide"]);
+    assert_eq!(page.screens[1].report.widths[0].width, 1024.0);
+    for drawn in &page.screens {
+        assert!(drawn.screen.breakpoints.is_empty());
+        capture::add(&mut project, drawn).unwrap();
+    }
+    assert_eq!(project.screens.len(), 2);
+}
+
+#[test]
+fn captures_that_are_not_one_page_at_several_widths_are_refused() {
+    let (_dir, project) = project();
+    let refused = |all: Vec<Capture>| {
+        let error = capture::draw_all(&project, all, None, &EstimateMeasurer).unwrap_err();
+        assert!(matches!(error, CaptureError::Apart(_)), "{error}");
+        error.to_string()
+    };
+    let light = |width| read_at(width, false, shop(width));
+    assert!(refused(vec![light(390.0), light(390.0)]).contains("two have the width 390"));
+    assert!(refused(vec![light(390.0), light(500.0)]).contains("no breakpoint starts between"));
+    assert!(
+        refused(vec![light(390.0), light(1024.0), light(1100.0)])
+            .contains("both for the breakpoint `lg`")
+    );
+    let dark = read_at(1024.0, true, shop(1024.0));
+    assert!(refused(vec![light(390.0), dark]).contains("none in light"));
+    let mut other = capture("http://localhost:3000/orders", shop(1024.0));
+    other["width"] = json!(1024);
+    assert!(refused(vec![light(390.0), Capture::read(other).unwrap()]).contains("/orders"));
+    // An app that is always dark is just what it looks like.
+    let only = vec![read_at(390.0, true, shop(390.0))];
+    let page = capture::draw_all(&project, only, None, &EstimateMeasurer).unwrap();
+    assert!(page.dark.is_none());
+}
+
+/// The page with other colors for its button and the words on it.
+fn in_dark(button: &str) -> Value {
+    let mut layers = page();
+    layers[3]["fill"] = json!(button);
+    layers[1]["runs"][0]["color"] = json!("rgb(240, 240, 240)");
+    layers
+}
+
+#[test]
+fn dark_gives_tokens_their_values_and_leaves_the_screen_alone() {
+    let (dir, mut project) = project();
+    let light = draw(&project, page());
+    let both = |button| {
+        vec![
+            read_at(390.0, false, page()),
+            read_at(390.0, true, in_dark(button)),
+        ]
+    };
+    let found = capture::draw_all(
+        &project,
+        both("rgb(100, 160, 255)"),
+        None,
+        &EstimateMeasurer,
+    )
+    .unwrap();
+    let drawn = &found.screens[0];
+    assert_eq!(drawn.screen, light.screen);
+    // The words have no token to change.
+    assert_eq!(lost(drawn, "darkRaw"), 1);
+    let dark = found.dark.unwrap();
+    assert_eq!(
+        dark.set,
+        [("color.accent".to_owned(), "#64a0ff".to_owned())].into()
+    );
+    assert!(dark.left.is_empty());
+
+    let place = capture::set_dark(&mut project, &dark.set).unwrap().unwrap();
+    assert_eq!(
+        (place.collection.as_str(), place.mode.as_str()),
+        ("color-mode", "dark")
+    );
+    let modes = [(place.collection, place.mode)].into();
+    let hex = |p: &Project| p.tokens_in(&modes).color("color.accent").unwrap().to_hex();
+    assert_eq!(hex(&project), "#64a0ff");
+    assert_eq!(
+        project.tokens.color("color.accent").unwrap().to_hex(),
+        "#0a5fd6"
+    );
+
+    // It has a value now, which another page never replaces.
+    let found = capture::draw_all(&project, both("rgb(1, 1, 1)"), None, &EstimateMeasurer).unwrap();
+    let dark = found.dark.unwrap();
+    assert!(dark.set.is_empty());
+    assert_eq!(
+        (dark.left[0].token.as_str(), dark.left[0].why),
+        ("color.accent", "different")
+    );
+
+    // What a page adds stays when the next one adds more.
+    let more = [("color.page".to_owned(), "#000000".to_owned())].into();
+    capture::set_dark(&mut project, &more).unwrap().unwrap();
+    assert_eq!(hex(&project), "#64a0ff");
+    assert!(
+        dir.path()
+            .join("tokens/color-mode/captured-dark.tokens.json")
+            .exists()
+    );
+}
+
+#[test]
+fn a_color_that_dark_takes_from_another_token_changes_no_token() {
+    let (_dir, project) = project();
+    let (mut light, mut dark) = (page(), in_dark("rgb(0, 0, 0)"));
+    light[3]["links"] = json!({ "background": ["color-accent"] });
+    dark[3]["links"] = json!({ "background": ["color-accent", "color-night"] });
+    let both = vec![read_at(390.0, false, light), read_at(390.0, true, dark)];
+    let found = capture::draw_all(&project, both, None, &EstimateMeasurer).unwrap();
+    assert!(found.dark.unwrap().set.is_empty());
+    assert_eq!(lost(&found.screens[0], "darkSwapped"), 1);
+}
+
+#[test]
+fn a_token_with_several_colors_in_dark_is_left_and_listed() {
+    let (_dir, project) = project();
+    let two = |second: &str| {
+        let mut layers = page();
+        let all = layers.as_array_mut().unwrap();
+        all.push(boxed(
+            0,
+            [16.0, 140.0, 358.0, 10.0],
+            json!({ "fill": second }),
+        ));
+        layers
+    };
+    let light = two("rgb(10, 95, 214)");
+    let mut dark = two("rgb(9, 9, 9)");
+    dark[3]["fill"] = json!("rgb(8, 8, 8)");
+    let both = vec![read_at(390.0, false, light), read_at(390.0, true, dark)];
+    let found = capture::draw_all(&project, both, None, &EstimateMeasurer).unwrap();
+    let dark = found.dark.unwrap();
+    assert!(dark.set.is_empty());
+    assert_eq!(dark.left[0].why, "several");
+    assert_eq!(dark.left[0].values, ["#080808", "#090909"]);
+}
+
+#[test]
+fn pages_are_shown_at_each_breakpoint() {
+    let (_dir, project) = project();
+    let sizes = capture::page_sizes(&project);
+    let names: Vec<_> = sizes
+        .iter()
+        .map(|s| (s.breakpoint.as_deref(), s.size.width))
+        .collect();
+    assert_eq!(
+        names,
+        [
+            (None, 390.0),
+            (Some("sm"), 640.0),
+            (Some("md"), 768.0),
+            (Some("lg"), 1024.0),
+            (Some("xl"), 1280.0)
+        ]
+    );
 }

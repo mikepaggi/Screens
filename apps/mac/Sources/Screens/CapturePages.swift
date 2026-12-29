@@ -38,8 +38,13 @@ final class PageCapture: ObservableObject {
     /// Why the page couldn't be opened.
     @Published private(set) var problem: String?
     @Published private(set) var isCapturing = false
-    /// How large the project's screens are, from the core.
-    private(set) var size = CGSize(width: 390, height: 844)
+    /// Whether to capture each page at the project's breakpoints too, and in dark.
+    @Published var everyWidth = true
+    @Published var darkToo = true
+    /// The sizes of the project's screens, narrowest first, from the core.
+    private(set) var sizes = [Size(breakpoint: nil, width: 390, height: 844)]
+    /// How the page is shown. Only a capture changes it.
+    @Published private(set) var view = Look(size: Size(breakpoint: nil, width: 390, height: 844), isDark: false)
     private var script = ""
     private let decider: Decider
     private var work: Task<Void, Never>?
@@ -56,16 +61,39 @@ final class PageCapture: ObservableObject {
         decider.openHere = { [weak self] request in self?.follow(request) }
         if let reply = try? model.core?.call(["cmd": "capture_script"], as: ScriptReply.self) {
             script = reply.script
-            size = CGSize(width: reply.size.width, height: reply.size.height)
+            if let first = reply.sizes.first {
+                sizes = reply.sizes
+                view = Look(size: first, isDark: false)
+            }
         }
         Self.open = self
         go()
     }
 
-    private struct ScriptReply: Decodable {
-        struct Size: Decodable { let width, height: Double }
-        let script: String
+    struct Size: Decodable, Equatable {
+        /// Nil for the base design.
+        let breakpoint: String?
+        let width, height: Double
+    }
+
+    /// One way to show the page.
+    struct Look: Equatable {
         let size: Size
+        let isDark: Bool
+        var name: String { "\(Int(size.width)) wide\(isDark ? ", dark" : "")" }
+    }
+
+    private struct ScriptReply: Decodable {
+        let script: String
+        let sizes: [Size]
+    }
+
+    /// How each page is captured. In dark only the narrowest and the widest, as
+    /// that is just for the colors.
+    var looks: [Look] {
+        let all = everyWidth ? sizes : Array(sizes.prefix(1))
+        let dark = all.count > 1 ? [all[0], all[all.count - 1]] : all
+        return all.map { Look(size: $0, isDark: false) } + (darkToo ? dark.map { Look(size: $0, isDark: true) } : [])
     }
 
     /// What a person types as an address. Without a scheme it is a local one.
@@ -224,16 +252,11 @@ final class PageCapture: ObservableObject {
     private func capture(_ index: Int, as found: JSONValue?) async {
         items[index].state = .capturing
         do {
-            // The page gets its full height now, and draws itself again.
-            try await Task.sleep(for: .milliseconds(150))
-            let text = try await page.callJavaScript(script, contentWorld: .world(name: "Screens")) as? String
-            guard let read = try JSONSerialization.jsonObject(with: Data((text ?? "").utf8)) as? [String: Any] else {
-                throw CoreError.message("the page couldn’t be read")
-            }
-            let complete = await PagePictures.complete(read)
-            try Task.checkCancellation()
+            defer { view = Look(size: sizes[0], isDark: false) }
+            var captures: [[String: Any]] = []
+            for look in looks { captures.append(try await read(as: look)) }
             guard let core = model.core else { return }
-            let request: [String: Any] = ["cmd": "import_capture", "capture": complete, "page": (found ?? .null).any]
+            let request: [String: Any] = ["cmd": "import_capture", "captures": captures, "page": (found ?? .null).any]
             let imported = try core.call(request, as: Imported.self)
             items[index].name = imported.name
             items[index].state = .added(imported)
@@ -241,6 +264,35 @@ final class PageCapture: ObservableObject {
         } catch {
             if !Task.isCancelled { fail(index, sentence(error.localizedDescription)) }
         }
+    }
+
+    /// Shows the page in one way and reads it.
+    private func read(as look: Look) async throws -> [String: Any] {
+        view = look
+        // The page gets its full height now too, and draws itself again.
+        try await Task.sleep(for: .milliseconds(150))
+        let isShown = "return innerWidth === width && matchMedia('(prefers-color-scheme: dark)').matches === dark"
+        let wanted: [String: Any] = ["width": Int(look.size.width), "dark": look.isDark]
+        var tries = 0
+        while try await page.callJavaScript(isShown, arguments: wanted) as? Bool != true {
+            tries += 1
+            guard tries < 40 else { throw CoreError.message("the page couldn’t be shown \(look.name)") }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        let text = try await page.callJavaScript(script, contentWorld: .world(name: "Screens")) as? String
+        guard var read = try JSONSerialization.jsonObject(with: Data((text ?? "").utf8)) as? [String: Any] else {
+            throw CoreError.message("the page couldn’t be read")
+        }
+        // Whatever the page says itself: an app can always be dark.
+        read["dark"] = look.isDark
+        if look.isDark {
+            // Only its colors count.
+            read["images"] = [String: String]()
+        } else {
+            read = await PagePictures.complete(read)
+        }
+        try Task.checkCancellation()
+        return read
     }
 
     private func fail(_ index: Int, _ why: String) { items[index].state = .failed(why) }
@@ -316,6 +368,25 @@ struct Imported: Decodable {
         let raw: Int
         let unclear: [Unclear]
         let lost: [Lost]
+        let widths: [Width]
+    }
+    struct Width: Decodable {
+        let width: Double
+        let breakpoint: String?
+    }
+    /// What the page's dark appearance changed in the tokens.
+    struct Dark: Decodable {
+        struct Left: Decodable { let text: String }
+        let set: [String: String]
+        let left: [Left]
+        /// Why the values weren't added.
+        let problem: String?
+
+        var summary: String? {
+            guard !set.isEmpty else { return nil }
+            let tokens = "\(set.count) token\(set.count == 1 ? "" : "s")"
+            return problem == nil ? "dark values added for \(tokens)" : "dark values left out for \(tokens)"
+        }
     }
     struct Problem: Decodable { let message: String }
 
@@ -324,6 +395,9 @@ struct Imported: Decodable {
     let report: Report
     let problems: [Problem]
     let inOtherModes: Int
+    /// Screens for the widths where the page is too different to be this one.
+    let apart: [Imported]?
+    let dark: Dark?
 
     /// The counts, such as "Left out: 2 kinds of things. 1 problem the app has."
     var summary: String {
@@ -331,7 +405,10 @@ struct Imported: Decodable {
         let left = report.lost.map(\.count).reduce(0, +)
         if left > 0 { parts.append("\(left) thing\(left == 1 ? "" : "s") left out") }
         if !problems.isEmpty { parts.append("\(problems.count) accessibility problem\(problems.count == 1 ? "" : "s") in the app") }
-        return parts.isEmpty ? "Nothing was left out" : parts.joined(separator: ", ")
+        if parts.isEmpty { parts = ["Nothing was left out"] }
+        if let text = dark?.summary { parts.append(text) }
+        if let apart, !apart.isEmpty { parts.append("\(apart.count) more screen\(apart.count == 1 ? "" : "s") for widths that are too different") }
+        return parts.joined(separator: ", ")
     }
 }
 
@@ -406,6 +483,16 @@ struct CapturePagesView: View {
                     }
                     note("Sign in on the page if the app asks. Screens forgets it when this closes. What a page shows, with any real names and numbers, goes in the project’s files and to git, so use made-up data where you can.")
                 }
+                Section("Each Page") {
+                    if capture.sizes.count > 1 {
+                        Toggle("At every breakpoint", isOn: $capture.everyWidth)
+                        note("One screen, from \(capture.sizes.map { "\(Int($0.width))" }.formatted(.list(type: .and))) wide.")
+                    }
+                    Toggle("In dark appearance", isOn: $capture.darkToo)
+                    note("Gives tokens with no dark value the one the page has. The screen stays the same.")
+                }
+                .font(.ui())
+                .disabled(capture.isCapturing)
                 if !capture.items.isEmpty {
                     Section("Pages") { ForEach(capture.items) { row($0) } }
                 }
@@ -423,18 +510,19 @@ struct CapturePagesView: View {
             ScrollView(.horizontal) {
                 WebView(capture.page)
                     // As light as the design is by default, whatever the app is in.
-                    .environment(\.colorScheme, .light)
+                    .environment(\.colorScheme, capture.view.isDark ? .dark : .light)
                     // A page is captured in the whole height of a screen. What
                     // doesn't fit in the sheet is out of sight for a moment.
-                    .frame(width: capture.size.width, height: capture.isCapturing ? max(capture.size.height, space.size.height) : space.size.height)
+                    .frame(width: capture.view.size.width, height: capture.isCapturing ? max(capture.view.size.height, space.size.height) : space.size.height)
                     .frame(height: space.size.height, alignment: .top)
                     .clipped()
                     .allowsHitTesting(!capture.isCapturing)
                     .accessibilityLabel("The app’s page")
             }
-            .scrollDisabled(capture.size.width <= space.size.width)
+            .scrollDisabled(capture.view.size.width <= space.size.width)
         }
-        .frame(width: min(capture.size.width, 800))
+        // It keeps its place while a capture shows the page wider.
+        .frame(width: min(capture.sizes[0].width, 800))
         .focusSection()
     }
 
@@ -453,7 +541,7 @@ struct CapturePagesView: View {
             switch item.state {
             case .waiting:
                 note(item.needsValue ? "\(item.screen?.route ?? "") needs a value. Open such a page, then choose Capture This Page." : item.screen?.route ?? "")
-            case .capturing: EmptyView()
+            case .capturing: note("Now \(capture.view.name)")
             case .failed(let why): note(why)
             case .added(let imported): details(imported)
             }
@@ -462,6 +550,17 @@ struct CapturePagesView: View {
 
     @ViewBuilder private func details(_ imported: Imported) -> some View {
         let report = imported.report
+        if report.widths.count > 1 { note("One screen from \(report.widths.count) widths.") }
+        if let text = imported.dark?.summary { note(text.prefix(1).uppercased() + text.dropFirst() + ".") }
+        if let why = imported.dark?.problem { note(why.prefix(1).uppercased() + why.dropFirst()) }
+        if let left = imported.dark?.left, !left.isEmpty {
+            DisclosureGroup {
+                ForEach(Array(left.enumerated()), id: \.offset) { _, token in note(token.text) }
+            } label: { note("Tokens with another color in dark: \(left.count)") }
+        }
+        ForEach(imported.apart ?? [], id: \.screen) { other in
+            note("Too different at \(other.report.widths.map { "\(Int($0.width))" }.formatted(.list(type: .and))) wide to be the same screen, so that is “\(other.name)”.")
+        }
         if report.lost.isEmpty { note("Nothing was left out.") }
         else {
             DisclosureGroup {
@@ -481,7 +580,7 @@ struct CapturePagesView: View {
             } label: { note("Accessibility problems the app has: \(imported.problems.count)") }
         }
         if report.raw > 0 { note("\(report.raw) value\(report.raw == 1 ? " has" : "s have") no token.") }
-        if imported.inOtherModes > 0 { note("\(imported.inOtherModes) more problem\(imported.inOtherModes == 1 ? "" : "s") in modes the page wasn’t captured in, such as dark.") }
+        if imported.inOtherModes > 0 { note("\(imported.inOtherModes) more problem\(imported.inOtherModes == 1 ? "" : "s") in other modes, such as dark. Colors with no token stay the same there.") }
     }
 
     private func note(_ text: String) -> some View {
