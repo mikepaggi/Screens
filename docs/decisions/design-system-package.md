@@ -3,7 +3,7 @@
 Status — accepted for [#343](https://github.com/mikepaggi/Screens/issues/343).
 Phase 1 is done. Systems now lives in
 [its own repository](https://github.com/mikepaggi/Systems), and Screens pins a
-commit of it in `Cargo.toml`. Open Systems issues still have to move.
+commit of it in `Cargo.toml`. Its issues are tracked there too.
 The end goal is two independently maintained projects with separate
 repositories and issue trackers. Start in the Screens workspace so the core
 and its first consumer can change in one pull request. Neither project
