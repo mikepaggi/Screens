@@ -839,6 +839,7 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+ "systems-core",
  "tempfile",
  "thiserror",
  "usvg",
@@ -1067,6 +1068,15 @@ dependencies = [
  "proc-macro2",
  "quote",
  "unicode-ident",
+]
+
+[[package]]
+name = "systems-core"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror",
 ]
 
 [[package]]

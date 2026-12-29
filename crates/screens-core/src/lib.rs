@@ -8,8 +8,6 @@ pub mod agents;
 pub mod all_screens;
 pub mod breakpoints;
 pub mod capture;
-pub mod color;
-pub mod colorspace;
 pub mod component_states;
 pub mod design_system;
 pub mod diagnostic;
@@ -36,7 +34,6 @@ pub mod spans;
 pub mod states;
 pub mod strings;
 pub mod svg;
-pub mod tokens;
 pub mod usages;
 pub mod validate;
 
@@ -45,6 +42,7 @@ pub use colorspace::{ColorSpace, SpaceColor};
 pub use diagnostic::Diagnostic;
 pub use model::*;
 pub use project::Project;
+pub use systems_core::{color, colorspace, tokens};
 
 /// JSON Schemas for each file kind, for editors, agents and CI.
 pub fn json_schema(kind: SchemaKind) -> serde_json::Value {
