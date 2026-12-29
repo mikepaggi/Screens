@@ -1,0 +1,29 @@
+{
+  "format": "screens/0",
+  "id": "toolbar-group",
+  "name": "Toolbar group",
+  "description": "Buttons that share one glass capsule in the window's toolbar.",
+  "slots": {
+    "items": {
+      "node": "group"
+    }
+  },
+  "code": {
+    "swiftui": {
+      "name": "ToolbarItemGroup",
+      "import": "SwiftUI"
+    }
+  },
+  "root": {
+    "id": "group",
+    "type": "frame",
+    "fill": "{color.surface.glass}",
+    "stroke": "{color.line.glass}",
+    "strokeWidth": "{border.hairline}",
+    "radius": "{radius.capsule}",
+    "layout": {
+      "direction": "row",
+      "align": "center"
+    }
+  }
+}

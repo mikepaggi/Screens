@@ -1,0 +1,59 @@
+{
+  "format": "screens/0",
+  "id": "segment",
+  "name": "Segment",
+  "description": "One choice in a segmented control. `selected` is the one shown.",
+  "props": {
+    "label": {
+      "type": "string",
+      "default": "Design"
+    }
+  },
+  "states": {
+    "focus": {
+      "overrides": {
+        "segment": {
+          "outline": {
+            "color": "{color.control.accent}"
+          }
+        }
+      }
+    },
+    "selected": {
+      "overrides": {
+        "segment": {
+          "fill": "{color.control.segment}"
+        }
+      }
+    }
+  },
+  "root": {
+    "id": "segment",
+    "type": "frame",
+    "width": "fill",
+    "radius": "{radius.control}",
+    "layout": {
+      "direction": "row",
+      "padding": {
+        "top": "{space.xs}",
+        "bottom": "{space.xs}"
+      },
+      "align": "center",
+      "justify": "center"
+    },
+    "a11y": {
+      "role": "tab"
+    },
+    "children": [
+      {
+        "id": "label",
+        "type": "text",
+        "text": "{props.label}",
+        "style": {
+          "typography": "{typography.body}",
+          "color": "{color.text.primary}"
+        }
+      }
+    ]
+  }
+}

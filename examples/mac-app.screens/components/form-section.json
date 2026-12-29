@@ -1,0 +1,35 @@
+{
+  "format": "screens/0",
+  "id": "form-section",
+  "name": "Form section",
+  "description": "A section of a grouped form: `Form { Section }` with `.formStyle(.grouped)`. Put rows and separators in it.",
+  "slots": {
+    "rows": {
+      "node": "section",
+      "allow": [
+        "form-row",
+        "separator"
+      ]
+    }
+  },
+  "code": {
+    "swiftui": {
+      "name": "Section",
+      "import": "SwiftUI"
+    }
+  },
+  "root": {
+    "id": "section",
+    "type": "frame",
+    "width": "fill",
+    "height": "hug",
+    "fill": "{color.surface.group}",
+    "radius": "{radius.group}",
+    "layout": {
+      "direction": "column"
+    },
+    "a11y": {
+      "role": "group"
+    }
+  }
+}

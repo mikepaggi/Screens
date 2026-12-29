@@ -1,0 +1,15 @@
+{
+  "format": "screens/0",
+  "name": "Screens for Mac",
+  "codeRoot": "../../apps/mac",
+  "screens": [
+    "main-window"
+  ],
+  "rules": {
+    "strictTokens": true,
+    "contrastLevel": "AA",
+    "a11ySeverity": "warning",
+    "minTouchTarget": 24,
+    "minFontSize": 10
+  }
+}

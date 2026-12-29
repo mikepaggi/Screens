@@ -1,0 +1,16 @@
+{
+  "format": "screens/0",
+  "id": "segment-line",
+  "name": "Segment line",
+  "description": "The line between two segments when neither is selected.",
+  "root": {
+    "id": "line",
+    "type": "rect",
+    "width": 0.5,
+    "height": 14.0,
+    "fill": "{color.line.segment}",
+    "a11y": {
+      "hidden": true
+    }
+  }
+}

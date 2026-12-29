@@ -1,0 +1,35 @@
+{
+  "format": "screens/0",
+  "id": "canvas-bar",
+  "name": "Canvas bar",
+  "description": "A glass capsule that floats over the canvas. Its shadow and blur can't be drawn here yet.",
+  "props": {
+    "label": {
+      "type": "string",
+      "default": "Tools"
+    }
+  },
+  "slots": {
+    "items": {
+      "node": "bar"
+    }
+  },
+  "root": {
+    "id": "bar",
+    "type": "frame",
+    "fill": "{color.surface.bar}",
+    "stroke": "{color.line.glass}",
+    "strokeWidth": "{border.hairline}",
+    "radius": "{radius.capsule}",
+    "layout": {
+      "direction": "row",
+      "gap": "{space.2xs}",
+      "padding": "{space.xs}",
+      "align": "center"
+    },
+    "a11y": {
+      "role": "group",
+      "label": "{props.label}"
+    }
+  }
+}

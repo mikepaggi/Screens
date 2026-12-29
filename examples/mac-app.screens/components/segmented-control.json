@@ -1,0 +1,26 @@
+{
+  "format": "screens/0",
+  "id": "segmented-control",
+  "name": "Segmented control",
+  "description": "NSSegmentedControl, as tabs at the top of a panel. Put segments in it.",
+  "slots": {
+    "segments": {
+      "node": "control",
+      "allow": [
+        "segment",
+        "segment-line"
+      ]
+    }
+  },
+  "root": {
+    "id": "control",
+    "type": "frame",
+    "width": "fill",
+    "fill": "{color.control.track}",
+    "radius": "{radius.control}",
+    "layout": {
+      "direction": "row",
+      "align": "center"
+    }
+  }
+}

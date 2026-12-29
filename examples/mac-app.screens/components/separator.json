@@ -1,0 +1,32 @@
+{
+  "format": "screens/0",
+  "id": "separator",
+  "name": "Separator",
+  "description": "The line between two rows of a form, inset 10 pt.",
+  "root": {
+    "id": "separator",
+    "type": "frame",
+    "width": "fill",
+    "height": 0.5,
+    "layout": {
+      "direction": "row",
+      "padding": {
+        "right": "{space.md}",
+        "left": "{space.md}"
+      },
+      "align": "end"
+    },
+    "a11y": {
+      "hidden": true
+    },
+    "children": [
+      {
+        "id": "line",
+        "type": "rect",
+        "width": "fill",
+        "height": 0.5,
+        "fill": "{color.line.separator}"
+      }
+    ]
+  }
+}

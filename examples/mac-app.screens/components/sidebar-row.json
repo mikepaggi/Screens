@@ -1,0 +1,77 @@
+{
+  "format": "screens/0",
+  "id": "sidebar-row",
+  "name": "Sidebar row",
+  "description": "A row of a source list: 32 pt high, with a symbol in a column 36 pt wide.",
+  "props": {
+    "label": {
+      "type": "string",
+      "default": "Home"
+    }
+  },
+  "slots": {
+    "icon": {
+      "node": "icon",
+      "max": 1
+    }
+  },
+  "states": {
+    "selected": {
+      "overrides": {
+        "row": {
+          "fill": "{color.surface.selected}"
+        }
+      }
+    }
+  },
+  "root": {
+    "id": "row",
+    "type": "frame",
+    "width": "fill",
+    "radius": "{radius.row}",
+    "layout": {
+      "direction": "row",
+      "align": "center"
+    },
+    "a11y": {
+      "role": "listitem"
+    },
+    "children": [
+      {
+        "id": "icon",
+        "type": "frame",
+        "width": 36.0,
+        "height": "fill",
+        "layout": {
+          "direction": "row",
+          "align": "center",
+          "justify": "center"
+        }
+      },
+      {
+        "id": "name",
+        "type": "frame",
+        "width": "fill",
+        "layout": {
+          "direction": "row",
+          "padding": {
+            "top": "{space.row}",
+            "bottom": "{space.row}"
+          }
+        },
+        "children": [
+          {
+            "id": "label",
+            "type": "text",
+            "width": "fill",
+            "text": "{props.label}",
+            "style": {
+              "typography": "{typography.body}",
+              "color": "{color.text.primary}"
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

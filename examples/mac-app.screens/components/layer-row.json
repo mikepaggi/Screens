@@ -1,0 +1,269 @@
+{
+  "format": "screens/0",
+  "id": "layer-row",
+  "name": "Layer row",
+  "description": "A row of an outline: a disclosure arrow, a symbol and a name. `level` says how deep it is, and draws the lines of the rows above.",
+  "props": {
+    "kind": {
+      "type": "enum",
+      "default": "open",
+      "options": [
+        "open",
+        "leaf"
+      ]
+    },
+    "label": {
+      "type": "string",
+      "default": "Page"
+    },
+    "level": {
+      "type": "enum",
+      "default": "0",
+      "options": [
+        "0",
+        "1",
+        "2",
+        "3",
+        "4"
+      ],
+      "description": "How many layers it is in"
+    }
+  },
+  "slots": {
+    "icon": {
+      "node": "icon",
+      "max": 1
+    }
+  },
+  "variants": {
+    "kind": {
+      "leaf": {
+        "arrow": {
+          "opacity": 0
+        }
+      }
+    },
+    "level": {
+      "1": {
+        "indent-1": {
+          "visible": true
+        }
+      },
+      "2": {
+        "indent-1": {
+          "visible": true
+        },
+        "indent-2": {
+          "visible": true
+        }
+      },
+      "3": {
+        "indent-1": {
+          "visible": true
+        },
+        "indent-2": {
+          "visible": true
+        },
+        "indent-3": {
+          "visible": true
+        }
+      },
+      "4": {
+        "indent-1": {
+          "visible": true
+        },
+        "indent-2": {
+          "visible": true
+        },
+        "indent-3": {
+          "visible": true
+        },
+        "indent-4": {
+          "visible": true
+        }
+      }
+    }
+  },
+  "root": {
+    "id": "row",
+    "type": "frame",
+    "width": "fill",
+    "radius": "{radius.row}",
+    "layout": {
+      "direction": "row",
+      "padding": {
+        "left": "{space.sm}"
+      },
+      "align": "center"
+    },
+    "a11y": {
+      "role": "listitem"
+    },
+    "children": [
+      {
+        "id": "indent-1",
+        "type": "frame",
+        "width": 14.0,
+        "height": "fill",
+        "visible": false,
+        "layout": {
+          "direction": "row",
+          "justify": "center"
+        },
+        "a11y": {
+          "hidden": true
+        },
+        "children": [
+          {
+            "id": "guide-1",
+            "type": "rect",
+            "width": 0.5,
+            "height": "fill",
+            "fill": "{color.line.separator}",
+            "a11y": {
+              "hidden": true
+            }
+          }
+        ]
+      },
+      {
+        "id": "indent-2",
+        "type": "frame",
+        "width": 14.0,
+        "height": "fill",
+        "visible": false,
+        "layout": {
+          "direction": "row",
+          "justify": "center"
+        },
+        "a11y": {
+          "hidden": true
+        },
+        "children": [
+          {
+            "id": "guide-2",
+            "type": "rect",
+            "width": 0.5,
+            "height": "fill",
+            "fill": "{color.line.separator}",
+            "a11y": {
+              "hidden": true
+            }
+          }
+        ]
+      },
+      {
+        "id": "indent-3",
+        "type": "frame",
+        "width": 14.0,
+        "height": "fill",
+        "visible": false,
+        "layout": {
+          "direction": "row",
+          "justify": "center"
+        },
+        "a11y": {
+          "hidden": true
+        },
+        "children": [
+          {
+            "id": "guide-3",
+            "type": "rect",
+            "width": 0.5,
+            "height": "fill",
+            "fill": "{color.line.separator}",
+            "a11y": {
+              "hidden": true
+            }
+          }
+        ]
+      },
+      {
+        "id": "indent-4",
+        "type": "frame",
+        "width": 14.0,
+        "height": "fill",
+        "visible": false,
+        "layout": {
+          "direction": "row",
+          "justify": "center"
+        },
+        "a11y": {
+          "hidden": true
+        },
+        "children": [
+          {
+            "id": "guide-4",
+            "type": "rect",
+            "width": 0.5,
+            "height": "fill",
+            "fill": "{color.line.separator}",
+            "a11y": {
+              "hidden": true
+            }
+          }
+        ]
+      },
+      {
+        "id": "disclosure",
+        "type": "frame",
+        "width": 14.0,
+        "height": "fill",
+        "layout": {
+          "direction": "row",
+          "align": "center",
+          "justify": "center"
+        },
+        "children": [
+          {
+            "id": "arrow",
+            "type": "path",
+            "stroke": "{color.text.secondary}",
+            "strokeWidth": 1.25,
+            "d": "M0 0 L3 3 L6 0",
+            "strokeCap": "round",
+            "strokeJoin": "round",
+            "a11y": {
+              "hidden": true
+            }
+          }
+        ]
+      },
+      {
+        "id": "icon",
+        "type": "frame",
+        "width": 34.0,
+        "height": "fill",
+        "layout": {
+          "direction": "row",
+          "align": "center",
+          "justify": "center"
+        }
+      },
+      {
+        "id": "name",
+        "type": "frame",
+        "width": "fill",
+        "layout": {
+          "direction": "row",
+          "padding": {
+            "top": "{space.row}",
+            "bottom": "{space.row}"
+          }
+        },
+        "children": [
+          {
+            "id": "label",
+            "type": "text",
+            "width": "fill",
+            "text": "{props.label}",
+            "style": {
+              "typography": "{typography.body}",
+              "color": "{color.text.primary}"
+            }
+          }
+        ]
+      }
+    ]
+  }
+}
