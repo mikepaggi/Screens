@@ -906,6 +906,7 @@ fn stroke_paint(s: &PathStroke, wide: bool) -> Paint {
 }
 
 pub mod canvas;
+pub mod cpu;
 pub mod export;
 mod fonts;
 mod motion;

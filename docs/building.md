@@ -205,6 +205,11 @@ same JSON commands the Mac app uses. It needs the .NET 8 SDK. Build it with
 and copies it beside the app; `build.ps1 run [dir]` builds and opens a project
 (default: the starter example), the way `apps/mac/build.sh` does.
 
+From the repository root, run `.\apps\windows\build.ps1 run` to check the
+CPU canvas. Home should appear automatically. Select Settings and press
+Down to see What's new. Maximize the window and check that the design stays
+centered and fits the canvas. The app follows the Windows animation setting
+and keeps the selected screen when project files change outside the app.
 
 ## Troubleshooting
 

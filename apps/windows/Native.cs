@@ -2,6 +2,17 @@ using System.Runtime.InteropServices;
 
 namespace Screens;
 
+/// The canvas view transform, as the core's `ScreensViewTransform`: view point
+/// = document point * Zoom + offset, drawn at `PixelScale` the window's backing
+/// scale.
+[StructLayout(LayoutKind.Sequential)]
+public struct ViewTransform {
+    public double OffsetX;
+    public double OffsetY;
+    public double Zoom;
+    public double PixelScale;
+}
+
 /// The C interface of the Rust core, as declared in
 /// crates/screens-ffi/include/screens.h. Strings in and out are UTF-8 and
 /// NUL-terminated; every string the core returns is freed with
@@ -43,13 +54,38 @@ static class Native {
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     public static extern IntPtr screens_read(
         [MarshalAs(UnmanagedType.LPUTF8Str)] string path,
-        [MarshalAs(UnmanagedType.Bool)] bool fonts);
+        [MarshalAs(UnmanagedType.I1)] bool fonts);
 
     /// Gives the session what [screens_read](Native.screens_read) read, and
     /// frees that. Replies like `reload_if_changed`. With IntPtr.Zero for
     /// `handle` it only frees. Free the reply.
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     public static extern IntPtr screens_take(IntPtr handle, IntPtr reading);
+
+    /// Draws a screen into `pixels`, the `width` x `height` tightly packed
+    /// BGRA8888 premultiplied pixels the pointer says, which the caller owns and
+    /// keeps alive; a null `screen` draws the base design of every screen. The
+    /// same arguments and motion answers as `screens_render_metal`, for a shell
+    /// that blits its own pixels. `motion` receives one of the core's MOTION_
+    /// values; with 3 (in view), `next` is the time from which the canvas looks
+    /// different. Returns false when it could not draw.
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    [return: MarshalAs(UnmanagedType.I1)]
+    public static extern bool screens_render_cpu(
+        IntPtr handle,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string? screen,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string? breakpoint,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string? state,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string? modes,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string? locale,
+        [Out] byte[] pixels,
+        int width,
+        int height,
+        ViewTransform view,
+        uint pasteboard,
+        double time,
+        out int motion,
+        out double next);
 
     /// Frees a string the core made.
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
