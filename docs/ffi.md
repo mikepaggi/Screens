@@ -23,8 +23,19 @@ The C interface is declared in
 - `screens_render_cpu(...)` draws the same canvas into a writable buffer
   supplied by the caller. It uses tightly packed premultiplied BGRA pixels
   in sRGB, four bytes per pixel. The Windows app passes the view in logical
-  points and the bitmap dimensions in physical pixels. Both renderers use
+  points and the bitmap dimensions in physical pixels. All renderers use
   the same preview options and return the same motion information.
+- On Windows, `screens_has_d3d()` reports whether the DLL exports the
+  Direct3D functions. Draw on CPU first. On a worker, call `screens_d3d_record`
+  with exclusive access to the handle, then pass the recording once to
+  `screens_d3d_prepare` without holding the session lock. Pass that result
+  once to `screens_d3d_take` under the lock. A null handle discards the
+  result if the project closed. A false return keeps the app on CPU.
+- After preparation, call `screens_render_d3d(...)` on the UI thread with
+  the CPU renderer's arguments except the pixel buffer. It presents the frame and
+  returns a borrowed `IDXGISwapChain3` valid until the next D3D draw, take or
+  handle close. The panel retains its own reference. A null result tells
+  the shell to draw the frame on the CPU.
 - `screens_close(handle)` releases it.
 
 ## Commands

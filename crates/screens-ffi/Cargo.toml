@@ -25,6 +25,7 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_
 
 [features]
 metal = ["screens-render/metal"]
+d3d = ["screens-render/d3d"]
 
 [dev-dependencies]
 tempfile = "3"

@@ -48,6 +48,7 @@
             </Grid>
             <Grid x:Name="CanvasArea" Grid.Row="1" Background="{ThemeResource LayerFillColorDefaultBrush}"
                   SizeChanged="CanvasAreaSizeChanged" Tapped="CanvasTapped">
+                <SwapChainPanel x:Name="GpuCanvas" Visibility="Collapsed" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" />
                 <Image x:Name="CanvasImage" Visibility="Collapsed" Stretch="Fill" AutomationProperties.AccessibilityView="Raw" />
                 <Canvas x:Name="ReadingOrder" TabFocusNavigation="Once" KeyDown="ReadingKey">
                     <Canvas.Resources>

@@ -1,6 +1,7 @@
 # Run from the repository root after build.ps1 on an interactive Windows desktop.
 using namespace System.Windows.Automation
-param([string]$Cli, [string]$Exe = 'apps/windows/bin/Release/net*/win-x64/Screens.exe')
+param([string]$Cli, [string]$Exe = 'apps/windows/bin/Release/net*/win-x64/Screens.exe',
+      [ValidateSet('cpu','d3d')][string]$Renderer)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
 Add-Type -TypeDefinition @'
@@ -38,7 +39,13 @@ $folder = Join-Path $base ('Screens-Keys-' + [guid]::NewGuid())
 if (Test-Path -LiteralPath $folder) { throw 'Test directory already exists' }
 Copy-Item -LiteralPath examples/starter.screens -Destination $folder -Recurse
 $exe = (Get-Item $Exe).FullName
-$app = Start-Process -FilePath $exe -ArgumentList ('"{0}"' -f $folder) -PassThru
+$previous = $env:SCREENS_SHOW_RENDERER
+try {
+    if ($Renderer) { $env:SCREENS_SHOW_RENDERER = '1' }
+    $app = Start-Process -FilePath $exe -ArgumentList ('"{0}"' -f $folder) -PassThru
+} finally {
+    $env:SCREENS_SHOW_RENDERER = $previous
+}
 try {
     for ($i=0; $i -lt 60 -and !$app.MainWindowHandle.ToInt64(); $i++) {
         Start-Sleep -Milliseconds 200
@@ -66,6 +73,29 @@ try {
         throw "After $key expected $expected, got $($focus.AutomationId) $($focus.Name)"
     }
     $title = Find-Entry 'Canvas.title'
+    if ($Renderer) {
+        # A GPU build shows a CPU frame while it prepares Direct3D.
+        for ($i=0; $i -lt 80; $i++) {
+            $app.Refresh()
+            if ($app.MainWindowTitle -match "\[$Renderer \d+x\d+\]$") { break }
+            Start-Sleep -Milliseconds 100
+        }
+        if ($app.MainWindowTitle -notmatch "\[$Renderer \d+x\d+\]$") {
+            throw "Expected $Renderer, got $($app.MainWindowTitle)"
+        }
+        Write-Output $app.MainWindowTitle
+        $before = $app.MainWindowTitle
+        $bounds = $window.Current.BoundingRectangle
+        $window.GetCurrentPattern([TransformPattern]::Pattern).Resize($bounds.Width - 64, $bounds.Height - 32)
+        for ($i=0; $i -lt 40; $i++) {
+            Start-Sleep -Milliseconds 100
+            $app.Refresh()
+            if ($app.MainWindowTitle -ne $before -and $app.MainWindowTitle -match "\[$Renderer \d+x\d+\]$") { break }
+        }
+        if ($i -eq 40) { throw "Resize failed: $($app.MainWindowTitle)" }
+        Write-Output $app.MainWindowTitle
+        $title = Find-Entry 'Canvas.title'
+    }
     if ($title.Current.Name -ne 'Welcome back' -or $title.Current.LocalizedControlType -ne 'heading') {
         throw 'Missing accessible heading'
     }

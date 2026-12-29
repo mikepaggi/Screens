@@ -1,16 +1,20 @@
 # Builds the Rust core as a DLL, then the Windows app. Mirrors apps/mac/build.sh.
 #   ./build.ps1            build
 #   ./build.ps1 run [dir]  build and open a project (default: the starter example)
+#   ./build.ps1 -Gpu:$false  build without the optional Direct3D backend
 param(
     [ValidateSet('build','run','publish')]$Action = 'build',
     [string]$Project = (Join-Path $PSScriptRoot '..\..\examples\starter.screens'),
     [string]$PublishDir,
-    [string]$Version
+    [string]$Version,
+    [switch]$Gpu = $true
 )
 $ErrorActionPreference = 'Stop'
 
 # The core, without the metal feature: that is macOS only.
-cargo build --locked --release -p screens-ffi --manifest-path (Join-Path $PSScriptRoot '..\..\Cargo.toml')
+$features = @()
+if ($Gpu) { $features = @('--features', 'screens-ffi/d3d') }
+cargo build --locked --release -p screens-ffi @features --manifest-path (Join-Path $PSScriptRoot '..\..\Cargo.toml')
 
 if ($LASTEXITCODE -ne 0) { throw 'Rust build failed' }
 

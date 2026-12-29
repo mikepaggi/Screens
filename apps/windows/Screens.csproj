@@ -13,11 +13,13 @@
     <WindowsPackageType>None</WindowsPackageType>
     <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <DefineConstants Condition="'$(CanvasBenchmark)' == 'true'">$(DefineConstants);CANVAS_BENCHMARK</DefineConstants>
   </PropertyGroup>
 
   <ItemGroup>
     <None Update="Screens.ico" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="../../target/release/screens_ffi.dll" Link="screens_ffi.dll" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Switching Cargo features can restore a cached DLL with an older timestamp. -->
+    <None Include="../../target/release/screens_ffi.dll" Link="screens_ffi.dll" CopyToOutputDirectory="Always" />
     <Compile Remove="tests/**/*.cs" />
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.8.260921001" />
   </ItemGroup>

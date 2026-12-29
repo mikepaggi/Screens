@@ -175,7 +175,7 @@ public partial class MainWindow {
     }
 
     void CanvasTapped(object sender, TappedRoutedEventArgs e) {
-        if (core is null || design is null || canvasBitmap is null) return;
+        if (core is null || design is null || !HasCanvas) return;
         var point = e.GetPosition(CanvasArea);
         try {
             var hit = core.Call(JsonSerializer.Serialize(new {
@@ -194,7 +194,7 @@ public partial class MainWindow {
 
     void ShowOutline() {
         Outline.Visibility = Visibility.Collapsed;
-        if (canvasBitmap is null || Layers.SelectedItem is not LayerRow layer || layer.Node["rect"] is not JsonNode rect) return;
+        if (!HasCanvas || Layers.SelectedItem is not LayerRow layer || layer.Node["rect"] is not JsonNode rect) return;
         double Scaled(string key) => rect[key]!.GetValue<double>() * view.Zoom;
         Canvas.SetLeft(Outline, view.OffsetX + Scaled("x"));
         Canvas.SetTop(Outline, view.OffsetY + Scaled("y"));

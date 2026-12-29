@@ -80,4 +80,27 @@ bool screens_render_cpu(ScreensHandle *handle, const char *screen_id,
                        ScreensViewTransform view, uint32_t pasteboard,
                        double time, int32_t *motion, double *next);
 
+#ifdef _WIN32
+bool screens_has_d3d(void);
+// Record under the session lock, prepare on a worker without the lock,
+// then take under the lock. Each call consumes the previous result, including
+// NULL. Pass a NULL handle to take to discard after a project closes.
+typedef struct ScreensD3dWarmup ScreensD3dWarmup;
+typedef struct ScreensD3dRenderer ScreensD3dRenderer;
+ScreensD3dWarmup *screens_d3d_record(ScreensHandle *handle, const char *screen_id,
+                                    const char *breakpoint, const char *state,
+                                    int32_t width, int32_t height, ScreensViewTransform view);
+ScreensD3dRenderer *screens_d3d_prepare(ScreensD3dWarmup *recording);
+bool screens_d3d_take(ScreensHandle *handle, ScreensD3dRenderer *renderer);
+// Only exported with d3d. Same selection and timing as screens_render_cpu.
+// Call on the UI thread. Returns a borrowed IDXGISwapChain3 until the next
+// D3D call or handle close, or NULL to fall back to screens_render_cpu.
+void *screens_render_d3d(ScreensHandle *handle, const char *screen_id,
+                         const char *breakpoint, const char *state,
+                         const char *modes, const char *locale,
+                         int32_t width, int32_t height,
+                         ScreensViewTransform view, uint32_t pasteboard,
+                         double time, int32_t *motion, double *next);
+#endif
+
 #endif
