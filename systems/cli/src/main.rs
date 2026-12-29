@@ -18,9 +18,9 @@ const BASE: &str = "base.tokens.json";
 const DARK: &str = "dark.tokens.json";
 
 #[derive(Parser)]
-#[command(name = "systems", version, about = "Manage a design token library")]
+#[command(name = "systems", version, about = "Manage a design system library")]
 struct Cli {
-    /// Library folder containing tokens/.
+    /// Library folder containing tokens/ or components/.
     #[arg(short = 'C', long, global = true, default_value = ".")]
     library: PathBuf,
     /// Emit one JSON reply.
@@ -35,6 +35,9 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Read component definitions, references and consumer contracts.
+    #[command(subcommand)]
+    Components(Components),
     /// Generate configured CSS and JSON outputs under dist/.
     Build {
         /// JSON file in the library root (default systems.build.json).
@@ -55,6 +58,42 @@ enum Command {
     /// List, edit or import tokens.
     #[command(subcommand)]
     Tokens(Tokens),
+}
+
+#[derive(Subcommand)]
+enum Components {
+    /// List library component IDs and names.
+    List,
+    /// Inspect one or all definitions with library-wide findings.
+    Inspect { id: Option<String> },
+    /// Export a versioned contract or its JSON schema.
+    Contract {
+        #[arg(long)]
+        schema: bool,
+    },
+}
+
+impl Components {
+    fn run(&self, root: &Path) -> Result<Value> {
+        use systems_core::components::{Contract, inspect};
+        if matches!(self, Self::Contract { schema: true }) {
+            return Ok(Contract::schema());
+        }
+        let mut report = inspect(root)?;
+        Ok(match self {
+            Self::List => {
+                json!({"components":report.components.iter().map(|(id,entry)|json!({"id":id,"name":entry.definition.name,"file":entry.file})).collect::<Vec<_>>()})
+            }
+            Self::Inspect { id } => {
+                if let Some(id) = id {
+                    ensure!(report.components.contains_key(id), "unknown component {id}");
+                    report.components.retain(|key, _| key == id);
+                }
+                serde_json::to_value(report)?
+            }
+            Self::Contract { .. } => serde_json::to_value(report.contract()?)?,
+        })
+    }
 }
 
 #[derive(Subcommand)]
@@ -117,7 +156,11 @@ fn main() -> ExitCode {
             } else {
                 display(&reply);
             }
-            ExitCode::SUCCESS
+            if reply["valid"] == false {
+                ExitCode::FAILURE
+            } else {
+                ExitCode::SUCCESS
+            }
         }
         Err(e) => {
             if cli.json {
@@ -131,6 +174,10 @@ fn main() -> ExitCode {
 }
 
 fn display(reply: &Value) {
+    if reply.get("components").is_some() || reply.get("$schema").is_some() {
+        println!("{reply:#}");
+        return;
+    }
     if let Some(outputs) = reply["outputs"].as_array() {
         for output in outputs {
             let file = output["file"].as_str().unwrap();
@@ -219,6 +266,9 @@ impl Cli {
                 self.library.display()
             )
         })?;
+        if let Command::Components(command) = &self.command {
+            return command.run(&root);
+        }
         if let Command::Build { config, target } = &self.command {
             let outputs = systems_core::build::build(
                 &root,
@@ -231,7 +281,10 @@ impl Cli {
         let loaded = open_library(&root, "breakpoint").map_err(|e| anyhow!(e.join("\n")))?;
         let system = &loaded.system;
         match &self.command {
-            Command::Init { .. } | Command::Build { .. } | Command::Mcp => unreachable!(),
+            Command::Components(_)
+            | Command::Init { .. }
+            | Command::Build { .. }
+            | Command::Mcp => unreachable!(),
             Command::Validate => {
                 validate(system).map_err(anyhow::Error::msg)?;
                 Ok(json!({"valid":true,"warnings":loaded.unused}))

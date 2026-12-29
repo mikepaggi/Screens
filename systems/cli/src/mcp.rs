@@ -1,5 +1,5 @@
 //! Bind a stdio connection to one library. Every call reloads it through Cli::run.
-use super::{BASE, Cli, Command, DARK, Tokens, imports};
+use super::{BASE, Cli, Command, Components, DARK, Tokens, imports};
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -38,6 +38,21 @@ fn tools() -> Vec<Value> {
             "inputSchema":{"type":"object","properties":properties,"required":required,"additionalProperties":false}})
     };
     vec![
+        read(
+            "systems_components",
+            "List component IDs, names and source files.",
+            json!({}),
+        ),
+        read(
+            "systems_inspect_components",
+            "Inspect all definitions or select an id. Diagnostics and fonts cover the whole library.",
+            json!({"id":string}),
+        ),
+        read(
+            "systems_contract",
+            "Export the public component contract. Set schema=true for the format schema.",
+            json!({"schema":{"type":"boolean"}}),
+        ),
         read(
             "systems_validate",
             "Validate types and aliases across modes.",
@@ -137,7 +152,7 @@ fn call(root: &Path, preview: bool, params: &Value) -> Result<Value, (i32, Strin
     });
     Ok(match result {
         Ok(reply) => {
-            json!({"isError":false,"content":[{"type":"text","text":reply.to_string()}],"structuredContent":reply})
+            json!({"isError":reply["valid"]==false,"content":[{"type":"text","text":reply.to_string()}],"structuredContent":reply})
         }
         Err(e) => json!({"isError":true,"content":[{"type":"text","text":format!("{e:#}")}]}),
     })
@@ -161,6 +176,13 @@ fn command(root: &Path, name: &str, args: &Value) -> Result<Command> {
     };
     let file = optional("file");
     Ok(match name {
+        "systems_components" => Command::Components(Components::List),
+        "systems_inspect_components" => {
+            Command::Components(Components::Inspect { id: optional("id") })
+        }
+        "systems_contract" => Command::Components(Components::Contract {
+            schema: args["schema"] == true,
+        }),
         "systems_build" => Command::Build {
             config: optional("config"),
             target: optional("target"),

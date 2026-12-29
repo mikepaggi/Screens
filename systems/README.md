@@ -4,8 +4,9 @@ Manage a shared design token library from the terminal or an MCP client.
 The executable builds from the crates in this directory. It needs Rust and Cargo, with no Screens
 app or renderer.
 
-For standalone application tests, see the [component contract prototype](components.md).
-It checks consumer props through the Rust API, independently of the token commands.
+[Inspect components and export a versioned contract](components.md) with
+`systems components inspect` and `systems components contract`. These
+read-only commands also work in libraries with no tokens.
 
 ## Try it
 
@@ -139,6 +140,9 @@ changes. In a writable session, pass `"check": true` to preview any write.
 
 | Tool | Arguments |
 | --- | --- |
+| `systems_components` | List component IDs, names and source files. |
+| `systems_inspect_components` | Optional `id`. Inspect definitions, dependencies, images and library diagnostics. |
+| `systems_contract` | Export the public contract or pass `schema: true` for its JSON Schema. |
 | `systems_build` | Optional `config` and `target`. Use `check: true` to preview exact contents. |
 | `systems_init` | Initialize the configured folder only. |
 | `systems_modes` | None. |

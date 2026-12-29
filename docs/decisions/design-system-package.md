@@ -118,8 +118,12 @@ checks inherited and local images and colors, the compact variant, hover
 state and matching prop diagnostics. A missing image still leaves a
 readable standalone contract. Screens reports `image-missing` at use.
 
-Next, estimate 4–7 engineering days for [#356](https://github.com/mikepaggi/Screens/issues/356),
-including reference traversal, diagnostics and CLI/MCP parity. Allow 5–8
+[Inspection](../../systems/components.md) keeps the private component tree
+and originating fields available to maintainers. The versioned consumer
+contract includes only public declarations. Compare proposed declarations
+with [#362](https://github.com/mikepaggi/Screens/issues/362) before editing.
+
+Allow 5–8 engineering days
 for [#357](https://github.com/mikepaggi/Screens/issues/357) and 2–4 for
 [#358](https://github.com/mikepaggi/Screens/issues/358). These estimates
 assume local files and whole-document edits. Revisit them after checking

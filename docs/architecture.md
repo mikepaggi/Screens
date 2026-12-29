@@ -35,7 +35,7 @@ when the others (or git) change it.
 | --- | --- | --- |
 | `systems-core` | — | Token conversion, DTCG tokens, colors, resolver files, mode selection and component contracts. |
 | `systems-mcp-stdio` | serde_json | Both servers use the same JSON-RPC framing, version negotiation and tool discovery. Each owns its tool list and dispatch. |
-| `systems-cli` | systems-core, systems-mcp-stdio | The [Systems CLI and MCP server](../systems/README.md) initialize, read, validate and edit standalone token libraries. |
+| `systems-cli` | systems-core, systems-mcp-stdio | The [Systems CLI and MCP server](../systems/README.md) manage standalone token libraries, inspect components and export contracts. |
 | `screens-core` | systems-core | The format and everything that understands it. No graphics or I/O beyond the project folder. |
 | `screens-render` | core | Turns a display list into pixels with Skia. |
 | `screens-ffi` | core, render | The JSON command set, edit guard and undo history, exposed as a C library for native shells. |
@@ -65,7 +65,7 @@ See the [Systems plan](decisions/design-system-package.md) for the next steps.
 
 | Module | Role |
 | --- | --- |
-| `components` | Read [component contracts](../systems/components.md) and check instance props. Screens supplies its own typed root node. |
+| `components` | Inspect library references, export [component contracts](../systems/components.md) and check instance props. Screens supplies its own typed root node. |
 | `build` | Plan and write [Systems CSS and JSON targets](../systems/build.md) from validated tokens. |
 | `import` | Convert CSS custom properties, DTCG and legacy Style Dictionary JSON in memory. Compare dark sources, translate Figma and Tailwind scopes and report skipped values. |
 | `tokens` | DTCG groups, type inheritance, aliases, motion values and field scopes. |

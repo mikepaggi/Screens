@@ -239,8 +239,7 @@ pub(crate) fn resolve(docs: &Documents, changed: &BTreeSet<PathBuf>) -> Result<M
     Ok(system)
 }
 
-/// Check token values, aliases and types across all supported mode combinations.
-pub fn validate(system: &ModeSystem) -> Result<(), String> {
+pub(crate) fn combinations(system: &ModeSystem) -> Result<Vec<Modes>, String> {
     let mut choices = vec![Modes::new()];
     for c in &system.collections {
         // Do not silently skip cross-collection interactions in large libraries.
@@ -257,6 +256,12 @@ pub fn validate(system: &ModeSystem) -> Result<(), String> {
         }
         choices = next;
     }
+    Ok(choices)
+}
+
+/// Check token values, aliases and types across all supported mode combinations.
+pub fn validate(system: &ModeSystem) -> Result<(), String> {
+    let choices = combinations(system)?;
     let mut kinds = BTreeMap::new();
     for choice in choices {
         let tokens = system.tokens(&choice);

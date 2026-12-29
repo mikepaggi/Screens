@@ -1,6 +1,10 @@
 //! Read-only component contracts. Screens supplies its own typed root node.
 mod contract;
+mod export;
+mod inspect;
 pub use contract::*;
+pub use export::*;
+pub use inspect::{Inspection, inspect};
 
 use anyhow::{Context, Result, ensure};
 use std::{
