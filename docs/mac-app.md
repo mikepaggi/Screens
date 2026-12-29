@@ -305,6 +305,11 @@ follows Reduce Transparency, Increase Contrast and Reduce Motion.
     as `/orders/[id]` has to be opened by hand. Beside the page is a list of what was
     left out of each screen, values that fit several tokens, and accessibility
     problems the app has. Each screen is one undo step, and none is ever replaced.
+    With At every breakpoint, each page is also shown as wide as the project's other
+    breakpoints, and becomes one screen that has them. A width that is too different
+    gets a screen of its own, which the list names. With In dark appearance, tokens
+    that have no dark value get the page's. Both are on at first, and the page is
+    seen changing size and color while it is captured.
     What a page shows goes in the project's files, with any real names and numbers,
     so use made-up data where you can. In the page, Option-Tab also stops at links,
     as in Safari. See [what comes across](cli.md#capture-script).

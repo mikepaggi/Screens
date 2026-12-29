@@ -2,9 +2,12 @@
 //! that has the value, or of several, the one whose CSS variable the page's own
 //! rules use there.
 
+use super::dark::Seen;
 use super::{Links, Unclear, css_color};
 use crate::color::Color;
-use crate::model::{ColorValue, Modes, NumValue};
+use crate::import;
+use crate::model::{ColorValue, NumValue};
+use crate::modes;
 use crate::project::Project;
 use crate::tokens::{ROOT, TokenSet, Typography};
 use std::collections::{BTreeMap, HashMap};
@@ -16,8 +19,12 @@ pub(super) struct Linker {
     colors: HashMap<&'static str, Vec<(String, [u8; 4])>>,
     sizes: HashMap<&'static str, Vec<(String, f64)>>,
     typography: Vec<(String, Typography)>,
-    pub linked: usize,
-    pub raw: usize,
+    /// The tokens as they are in the project's dark mode, if it has one.
+    dark_tokens: Option<Arc<TokenSet>>,
+    /// By layer, how many values refer to a token, and how many no token has.
+    pub counts: BTreeMap<String, (usize, usize)>,
+    /// What the page has in dark where a token is used.
+    pub dark: Seen,
     /// By field, value and tokens.
     unclear: BTreeMap<(String, String, Vec<String>), Vec<String>>,
 }
@@ -28,11 +35,28 @@ pub(super) struct Place<'a> {
     pub field: &'static str,
     /// The CSS variables that rules for it use.
     pub variables: &'a [String],
+    /// The same place in the page's dark appearance, if that was captured.
+    pub dark: Option<InDark<'a>>,
+}
+
+/// A color as it is in the page's dark appearance.
+#[derive(Clone, Copy)]
+pub(super) struct InDark<'a> {
+    /// None when it has no color there.
+    pub color: Option<&'a str>,
+    pub variables: &'a [String],
 }
 
 impl Linker {
-    pub fn new(project: &Project) -> Linker {
-        let tokens = project.tokens_in(&Modes::new());
+    /// For a page of this width, as some tokens can change with it.
+    pub fn new(project: &Project, width: f64) -> Linker {
+        let modes = modes::at_width(project, width, None);
+        let tokens = project.tokens_in(&modes);
+        let dark_tokens = import::dark_mode(project).map(|(collection, mode)| {
+            let mut modes = modes.clone();
+            modes.insert(collection, mode);
+            project.tokens_in(&modes)
+        });
         let mut colors = HashMap::new();
         for field in ["fill", "stroke", "style.color"] {
             let found = candidates(&tokens, field, |path| tokens.color(path).ok().map(bytes));
@@ -60,8 +84,9 @@ impl Linker {
             colors,
             sizes,
             typography,
-            linked: 0,
-            raw: 0,
+            dark_tokens,
+            counts: BTreeMap::new(),
+            dark: Seen::default(),
             unclear: BTreeMap::new(),
         }
     }
@@ -79,7 +104,18 @@ impl Linker {
             .filter(|(_, c)| *c == wanted)
             .map(|(p, _)| p.clone())
             .collect();
-        let token = self.choose(found, &text, place);
+        let in_dark = place.dark.and_then(|d| Some(bytes(css_color(d.color?)?.1)));
+        // Of several, the one that has the page's dark color too.
+        let dark_tokens = self.dark_tokens.clone();
+        let fits = |path: &str| {
+            let value = dark_tokens.as_ref().and_then(|t| t.color(path).ok());
+            in_dark.is_some() && value.map(bytes) == in_dark
+        };
+        let token = self.choose(found, &text, place, fits);
+        if let Some(dark) = &place.dark {
+            self.dark
+                .note(token.as_deref(), wanted, dark, in_dark, place);
+        }
         Some(ColorValue(token.unwrap_or(text)))
     }
 
@@ -94,7 +130,7 @@ impl Linker {
             .filter(|(_, v)| (v - value).abs() < 0.05)
             .map(|(p, _)| p.clone())
             .collect();
-        match self.choose(found, &value.to_string(), place) {
+        match self.choose(found, &value.to_string(), place, |_| false) {
             Some(token) => NumValue::Ref(token),
             None => NumValue::Num(value),
         }
@@ -126,27 +162,40 @@ impl Linker {
             layer,
             field: "style.typography",
             variables: &[],
+            dark: None,
         };
         let size = look.font_size.unwrap_or_default();
         let family = look.font_family.as_deref().unwrap_or_default();
-        self.choose(found, &format!("{family} {size}"), &place)
+        self.choose(found, &format!("{family} {size}"), &place, |_| false)
     }
 
-    fn choose(&mut self, mut found: Vec<String>, value: &str, place: &Place) -> Option<String> {
+    /// The token for a value, of those that have it. `fits` says whether one is
+    /// right in another way too, for when its name doesn't settle it.
+    fn choose(
+        &mut self,
+        mut found: Vec<String>,
+        value: &str,
+        place: &Place,
+        fits: impl Fn(&str) -> bool,
+    ) -> Option<String> {
         if found.len() > 1 {
             let named = |path: &&String| place.variables.iter().any(|v| is_variable(path, v));
             let by_rule: Vec<String> = found.iter().filter(named).cloned().collect();
+            let fitting: Vec<String> = found.iter().filter(|p| fits(p)).cloned().collect();
             if by_rule.len() == 1 {
                 found = by_rule;
+            } else if fitting.len() == 1 {
+                found = fitting;
             }
         }
+        let counts = self.counts.entry(place.layer.to_owned()).or_default();
         match found.as_slice() {
             [] => {
-                self.raw += 1;
+                counts.1 += 1;
                 None
             }
             [path] => {
-                self.linked += 1;
+                counts.0 += 1;
                 Some(format!("{{{path}}}"))
             }
             _ => {
@@ -202,7 +251,7 @@ fn is_variable(path: &str, variable: &str) -> bool {
     plain(path) == plain(variable)
 }
 
-fn bytes(c: Color) -> [u8; 4] {
+pub(super) fn bytes(c: Color) -> [u8; 4] {
     [c.r, c.g, c.b, c.a].map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8)
 }
 

@@ -473,6 +473,7 @@ fn remote_reply(repo: &Repo, request: &Json) -> Result<Json, GitError> {
 #[derive(Clone, Copy)]
 enum Reach<'a> {
     Screen(&'a str),
+    Screens(&'a [&'a str]),
     Sections,
     Project,
 }
@@ -1085,6 +1086,7 @@ impl Session {
     fn errors_for(&self, reach: Reach) -> Vec<Diagnostic> {
         let mut found = match reach {
             Reach::Screen(screen) => return self.errors_on(screen),
+            Reach::Screens(all) => return all.iter().flat_map(|s| self.errors_on(s)).collect(),
             Reach::Sections => validate_sections(&self.project),
             Reach::Project => validate_project_in_source(&self.project, &self.fonts),
         };
@@ -1179,43 +1181,128 @@ impl Session {
         Ok(added)
     }
 
+    /// Adds the captures of one page as one screen, or more when it is too
+    /// different at some widths, as one undo step.
+    ///
     /// Problems that the app has itself don't stop it, as they are what the
     /// page looks like: they are in the reply as `problems`. Any other error does.
     /// Those in a mode the page wasn't captured in say little about the app, as
     /// its colors that are no tokens stay the same there: `inOtherModes` counts them.
-    fn import_capture(&mut self, read: Json, page: Option<&AppScreen>) -> Result<Json, String> {
-        let read = Capture::read(read).map_err(|e| e.to_string())?;
-        let drawn =
-            capture::draw(&self.project, &read, page, &self.fonts).map_err(|e| e.to_string())?;
-        let id = drawn.screen.id.clone();
+    fn import_captures(
+        &mut self,
+        read: Vec<Json>,
+        page: Option<&AppScreen>,
+    ) -> Result<Json, String> {
+        let read = read.into_iter().map(Capture::read);
+        let read: Vec<Capture> = read.collect::<Result<_, _>>().map_err(|e| e.to_string())?;
+        let drawn = capture::draw_all(&self.project, read, page, &self.fonts);
+        let drawn = drawn.map_err(|e| e.to_string())?;
         let mut trial = self.project.detached();
-        let files = capture::add(&mut trial, &drawn).map_err(|e| e.to_string())?;
-        let mut wrong = errors_in(&trial, &id, &self.fonts);
-        wrong.retain(|d| !capture::is_the_apps(d));
-        if let Some(first) = wrong.first() {
-            return Err(format!("the page can't be drawn as a screen: {first}"));
+        let mut files = Vec::new();
+        for screen in &drawn.screens {
+            let written = capture::add(&mut trial, screen).map_err(|e| e.to_string())?;
+            files.extend(
+                written
+                    .into_iter()
+                    .filter(|f| !files.contains(f))
+                    .collect::<Vec<_>>(),
+            );
+            let mut wrong = errors_in(&trial, &screen.screen.id, &self.fonts);
+            wrong.retain(|d| !capture::is_the_apps(d));
+            if let Some(first) = wrong.first() {
+                return Err(format!("the page can't be drawn as a screen: {first}"));
+            }
         }
-        let mut problems = self.guarded_paths(Reach::Screen(&id), files, true, |p| {
-            capture::add(p, &drawn).map(drop).map_err(|e| e.to_string())
-        })?;
-        problems.retain(|d| d.code != "raw-value");
-        let all = problems.len();
-        let modes = &self.project.modes.collections;
-        problems.retain(|d| {
-            let other = |(c, m): (&String, &String)| {
-                let collection = modes.iter().find(|x| x.name == *c);
-                collection.is_some_and(|x| x.default != *m)
+        let add = |p: &mut Project| {
+            let mut screens = drawn.screens.iter();
+            let added = screens.try_for_each(|s| capture::add(p, s).map(drop));
+            added.map_err(|e| e.to_string())
+        };
+        let ids: Vec<&str> = drawn.screens.iter().map(|s| s.screen.id.as_str()).collect();
+        let mut place = None;
+        // Why the dark values weren't added.
+        let mut problem = None;
+        let mut problems = None;
+        let values = drawn.dark.as_ref().map(|d| &d.set);
+        if let Some(values) = values.filter(|v| !v.is_empty()) {
+            let mut paths = files.clone();
+            paths.extend(capture::dark_files(&self.project));
+            let added = self.guarded_paths(Reach::Project, paths, true, |p| {
+                add(p)?;
+                match capture::set_dark(p, values).map_err(|e| e.to_string())? {
+                    Ok(found) => place = Some(found),
+                    Err(why) => problem = Some(why),
+                }
+                Ok(())
+            })?;
+            let is_here = |d: &Diagnostic| {
+                let file = d.file.as_deref();
+                let mut own = ids.iter().filter_map(|id| self.project.screens.get(*id));
+                own.any(|s| Some(s.path.as_str()) == file)
             };
-            !d.modes.iter().any(other)
+            let (here, others): (Vec<_>, Vec<_>) = added.into_iter().partition(is_here);
+            match others.first() {
+                None => problems = Some(here),
+                // What was fine before stays so.
+                Some(first) => {
+                    problem = Some(format!(
+                        "they would add {} to the rest of the project, such as: {first}",
+                        match others.len() {
+                            1 => "an error".to_owned(),
+                            n => format!("{n} errors"),
+                        }
+                    ));
+                    place = None;
+                    self.step_history(true)?;
+                }
+            }
+        }
+        let problems = match problems {
+            Some(found) => found,
+            None => self.guarded_paths(Reach::Screens(&ids), files, true, add)?,
+        };
+        // Where dark mode has just the page's colors, its problems are the app's too.
+        let dark_mode = capture::dark_place(&self.project).filter(|_| {
+            let matches = drawn.dark.as_ref().is_some_and(|d| d.left.is_empty());
+            matches && problem.is_none()
         });
-        let mut reply = json!({
-            "screen": id,
-            "name": drawn.screen.name,
-            "report": drawn.report,
-            "problems": problems,
-            "inOtherModes": all - problems.len(),
-        });
-        self.add_area(&id, &mut reply);
+        let faithful = |report: &capture::Report| {
+            let mut lost = report.lost.iter();
+            !lost.any(|l| l.kind.starts_with("dark"))
+        };
+        let mut replies = Vec::new();
+        for one in &drawn.screens {
+            let id = &one.screen.id;
+            let path = self.project.screens.get(id).map(|s| s.path.clone());
+            let mut own: Vec<Diagnostic> = problems.clone();
+            own.retain(|d| d.file == path && d.code != "raw-value");
+            let all = own.len();
+            let modes = &self.project.modes.collections;
+            let captured = dark_mode.as_ref().filter(|_| faithful(&one.report));
+            own.retain(|d| {
+                let other = |(c, m): (&String, &String)| {
+                    let collection = modes.iter().find(|x| x.name == *c);
+                    let captured = captured.is_some_and(|p| p.collection == *c && p.mode == *m);
+                    !captured && collection.is_some_and(|x| x.default != *m)
+                };
+                !d.modes.iter().any(other)
+            });
+            let mut reply = json!({
+                "screen": id,
+                "name": one.screen.name,
+                "report": one.report,
+                "problems": own,
+                "inOtherModes": all - own.len(),
+            });
+            self.add_area(id, &mut reply);
+            replies.push(reply);
+        }
+        let mut reply = replies.remove(0);
+        reply["apart"] = Json::from(replies);
+        reply["dark"] = drawn.dark.as_ref().map_or(
+            Json::Null,
+            |d| json!({ "mode": place, "set": d.set, "left": d.left, "problem": problem }),
+        );
         Ok(reply)
     }
 
@@ -3254,6 +3341,7 @@ impl Session {
             "capture_script" => Ok(json!({
                 "script": capture::SCRIPT,
                 "size": capture::page_size(&self.project),
+                "sizes": capture::page_sizes(&self.project),
             })),
             // The app's page that a `capture` or an address (`url`) shows, or null.
             "captured_page" => {
@@ -3265,11 +3353,16 @@ impl Session {
                 }
             }
             // Adds what the script read as a new screen in the section
-            // "Imported". `page` is what `captured_page` found.
+            // "Imported". `page` is what `captured_page` found. `captures` are
+            // several of one page: at other widths, and in dark.
             "import_capture" => {
                 let page: Option<AppScreen> = serde_json::from_value(req["page"].clone())
                     .map_err(|e| format!("page: {e}"))?;
-                self.import_capture(req["capture"].clone(), page.as_ref())
+                let read = match req["captures"].as_array() {
+                    Some(all) => all.clone(),
+                    None => vec![req["capture"].clone()],
+                };
+                self.import_captures(read, page.as_ref())
             }
             "component_usages" => {
                 let uses = component_usages(&self.project, s("component")?);

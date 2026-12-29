@@ -1,15 +1,18 @@
 //! The layers of a page as layers of a screen, each with the place the browser
 //! gave it. `layout` then finds the auto layout that puts them there.
 
-use super::link::{Linker, Place, variables};
+use super::dark::Seen;
+use super::link::{InDark, Linker, Place, variables};
 use super::pictures::{Picture, Pictures};
-use super::{Capture, Flow, Layer, LayerKind, Links, Lost, Report, Run, css_color, layout};
+use super::{
+    Capture, Flow, Layer, LayerKind, Links, Lost, Report, Run, Unclear, Width, css_color, layout,
+};
 use crate::model::*;
 use crate::project::Project;
 use crate::resolve::{Rect, TextMeasurer};
 use crate::svg;
 use crate::tokens::Typography;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 /// Frames in frames, at most. A file's JSON can only nest so deep, and no design
 /// needs this many.
@@ -21,10 +24,42 @@ const SAME: f64 = 1.0;
 /// Stands in for what can't be drawn.
 const PLACEHOLDER: &str = "#e5e5e5";
 
+/// What the widths of a page have in common, so that a part of it is the same
+/// layer in each: `Layer::number` says which part one is.
+#[derive(Default)]
+pub(super) struct Shared {
+    /// Boxes that are a frame at some width, and so at every one.
+    keep: HashSet<usize>,
+    /// Pictures that have a box around them at some width.
+    boxed: HashSet<usize>,
+    /// Outermost boxes that aren't only what is around everything.
+    stays: HashSet<usize>,
+    /// The ids of a part's layers, by what each is for.
+    ids: HashMap<(usize, String), String>,
+    /// Those in a drawing.
+    drawings: HashMap<usize, BTreeSet<String>>,
+    taken: BTreeSet<String>,
+    pub files: BTreeMap<String, Vec<u8>>,
+}
+
+impl Shared {
+    /// Forgets the layers and keeps what each part turned out to be, to go
+    /// through every width again. Says how much that is: it only grows.
+    pub fn again(&mut self) -> usize {
+        self.ids.clear();
+        self.drawings.clear();
+        self.taken.clear();
+        self.files.clear();
+        self.keep.len() + self.boxed.len() + self.stays.len()
+    }
+}
+
 /// A layer with its place on the page.
 pub(super) struct Plan {
     /// Everything but where it is and how big.
     pub node: Node,
+    /// The part of the page it is.
+    pub number: Option<usize>,
     pub at: Rect,
     pub kids: Vec<Plan>,
     /// Out of the flow, where it is.
@@ -54,7 +89,7 @@ pub(super) struct Maker<'a> {
     capture: &'a Capture,
     kids: Vec<Vec<usize>>,
     measurer: &'a dyn TextMeasurer,
-    ids: BTreeSet<String>,
+    pub shared: Shared,
     pub linker: Linker,
     pictures: Pictures<'a>,
     lost: BTreeMap<String, (usize, Vec<String>)>,
@@ -69,21 +104,19 @@ impl<'a> Maker<'a> {
         capture: &'a Capture,
         screen: &str,
         measurer: &'a dyn TextMeasurer,
+        mut shared: Shared,
     ) -> Self {
-        let mut kids = vec![Vec::new(); capture.layers.len()];
-        for (i, layer) in capture.layers.iter().enumerate() {
-            if let Ok(parent) = usize::try_from(layer.parent) {
-                kids[parent].push(i);
-            }
-        }
+        let (kids, _) = super::align::tree(capture);
+        shared.taken.insert("page".into());
+        let files = std::mem::take(&mut shared.files);
         let lost = capture.lost.iter().map(|(k, n)| (k.clone(), (*n, vec![])));
         let mut maker = Maker {
             capture,
             kids,
             measurer,
-            ids: BTreeSet::new(),
-            linker: Linker::new(project),
-            pictures: Pictures::new(project, capture, screen),
+            shared,
+            linker: Linker::new(project, capture.width),
+            pictures: Pictures::new(project, capture, screen, files),
             lost: lost.collect(),
             fonts: BTreeMap::new(),
             notes: Vec::new(),
@@ -99,6 +132,14 @@ impl<'a> Maker<'a> {
             layer: "",
             field: "fill",
             variables: &self.capture.fill_links,
+            dark: self
+                .capture
+                .in_dark
+                .as_ref()
+                .map(|(color, variables)| InDark {
+                    color: Some(color),
+                    variables,
+                }),
         };
         let fill = self.linker.color(&self.capture.fill, &place);
         fill.unwrap_or_else(|| ColorValue("#ffffff".into()))
@@ -112,7 +153,6 @@ impl<'a> Maker<'a> {
             w: self.capture.width,
             h: self.capture.height,
         };
-        self.ids.insert("page".into());
         let tops: Vec<usize> = (0..self.capture.layers.len())
             .filter(|&i| self.capture.layers[i].parent < 0)
             .collect();
@@ -131,10 +171,15 @@ impl<'a> Maker<'a> {
             && body.at.x.abs() <= SAME
             && body.at.y.abs() <= SAME
             && !body.kids.is_empty()
+            && body.number.is_none_or(|n| !self.shared.stays.contains(&n))
         {
             inside = body.inside;
             flow = body.flow.take();
             kids = std::mem::take(&mut kids[0].kids);
+        } else {
+            self.shared
+                .stays
+                .extend(kids.iter().filter_map(|k| k.number));
         }
         if kids.is_empty() {
             return None;
@@ -154,14 +199,20 @@ impl<'a> Maker<'a> {
         }
     }
 
-    /// An id from words, that nothing has yet.
-    fn id(&mut self, words: &str, or: &str) -> String {
+    /// The id of a layer for `part` of what is on the page, such as `text`. It
+    /// has one from another width, or gets one from words that nothing has yet.
+    fn id(&mut self, layer: &Layer, part: &str, words: &str, or: &str) -> String {
+        let key = (layer.number, part.to_owned());
+        if let Some(id) = self.shared.ids.get(&key) {
+            return id.clone();
+        }
         let base = slug(words, or);
         let more = (2..).map(|n| format!("{base}-{n}"));
         let mut all = std::iter::once(base.clone()).chain(more);
-        let id = all.find(|id| !self.ids.contains(id));
+        let id = all.find(|id| !self.shared.taken.contains(id));
         let id = id.expect("numbers never run out");
-        self.ids.insert(id.clone());
+        self.shared.taken.insert(id.clone());
+        self.shared.ids.insert(key, id.clone());
         id
     }
 
@@ -202,11 +253,12 @@ impl<'a> Maker<'a> {
         let painted = layer.fill.is_some() || layer.borders.is_some();
         let has_size = at.w >= 0.5 && at.h >= 0.5;
         let says = !layer.lost.is_empty() || layer.opacity.is_some();
-        if kids.is_empty() && (!has_size || !(painted || acts || says)) {
+        let keep = self.shared.keep.contains(&layer.number) && depth <= MAX_DEPTH;
+        if kids.is_empty() && (!has_size || !(painted || acts || says || keep)) {
             return kids;
         }
         let deep = depth > MAX_DEPTH;
-        if !has_size || deep {
+        if (!has_size && !keep) || deep {
             for kind in &layer.lost {
                 self.lose(kind, None);
             }
@@ -217,7 +269,10 @@ impl<'a> Maker<'a> {
         }
         // A box around one thing of the same size only says what that is.
         let plain = !painted && layer.opacity.is_none();
-        if plain && let [kid] = &mut kids[..] {
+        if plain
+            && !keep
+            && let [kid] = &mut kids[..]
+        {
             let same = near(&kid.at, &at);
             let words = kid.words.is_some() && kid.node.a11y.is_none();
             if same && (a11y.is_none() || words) {
@@ -234,6 +289,7 @@ impl<'a> Maker<'a> {
                 return kids;
             }
         }
+        self.shared.keep.insert(layer.number);
         let id = self.box_id(layer, role, &kids);
         let mut node = Node::new(id, NodeType::Frame);
         node.a11y = a11y;
@@ -249,6 +305,7 @@ impl<'a> Maker<'a> {
             layer.flow.clone(),
             layer.links.clone(),
         );
+        plan.number = Some(layer.number);
         plan.apart = is_apart(layer);
         plan.z = layer.z.unwrap_or(0.0);
         vec![plan]
@@ -304,6 +361,7 @@ impl<'a> Maker<'a> {
         }
         Plan {
             node,
+            number: None,
             at,
             kids,
             apart: false,
@@ -319,6 +377,7 @@ impl<'a> Maker<'a> {
     fn leaf(&self, node: Node, layer: &Layer) -> Plan {
         Plan {
             node,
+            number: Some(layer.number),
             at: rect(layer),
             kids: Vec::new(),
             apart: is_apart(layer),
@@ -360,39 +419,53 @@ impl<'a> Maker<'a> {
             "select" => "menu",
             _ => "frame",
         };
-        self.id(words.unwrap_or(or), or)
+        self.id(layer, "frame", words.unwrap_or(or), or)
     }
 
     /// Sets the fill, border and corners. Sides that differ become lines.
-    fn paint(&mut self, node: &mut Node, layer: &Layer) -> Vec<Plan> {
+    fn paint<'l>(&mut self, node: &mut Node, layer: &'l Layer) -> Vec<Plan> {
         let id = node.id.clone();
-        let place = |field, from| Place {
+        let dark = layer.in_dark.as_deref();
+        let place = |field, from, color: Option<&'l str>| Place {
             layer: &id,
             field,
             variables: variables(&layer.links, from),
+            dark: dark.map(|d| InDark {
+                color,
+                variables: variables(&d.links, from),
+            }),
         };
+        let dark_fill = dark.and_then(|d| d.fill.as_deref());
         if let Some(fill) = &layer.fill {
-            node.fill = self.linker.color(fill, &place("fill", "background"));
+            let place = place("fill", "background", dark_fill);
+            node.fill = self.linker.color(fill, &place);
+        } else if dark_fill.is_some() {
+            self.linker.dark.raw.insert(id.clone());
         }
         node.opacity = layer.opacity.map(|o| o.clamp(0.0, 1.0));
         if let Some(radii) = &layer.radii {
             let largest = radii.iter().copied().fold(0.0, f64::max);
             // A square has no other corners than a circle's then.
-            node.radius = Some(self.linker.size(largest, &place("radius", "radius")));
+            node.radius = Some(self.linker.size(largest, &place("radius", "radius", None)));
             if radii.iter().any(|r| (r - largest).abs() > SAME) {
                 self.lose("corners", Some(&id));
             }
         }
+        let dark_borders = dark.and_then(|d| d.borders.as_ref());
         let Some(borders) = &layer.borders else {
+            if dark_borders.is_some() {
+                self.linker.dark.raw.insert(id.clone());
+            }
             return Vec::new();
         };
+        let dark_border = |side: usize| Some(dark_borders?[side].as_ref()?.1.as_str());
         if let [Some(first), ..] = borders
             && borders.iter().all(|b| b.as_ref() == Some(first))
         {
-            node.stroke = self.linker.color(&first.1, &place("stroke", "border"));
-            let width = self
-                .linker
-                .size(first.0, &place("strokeWidth", "borderWidth"));
+            let stroke = place("stroke", "border", dark_border(0));
+            node.stroke = self.linker.color(&first.1, &stroke);
+            let place = place("strokeWidth", "borderWidth", None);
+            let width = self.linker.size(first.0, &place);
             node.stroke_width = Some(width);
             return Vec::new();
         }
@@ -404,10 +477,11 @@ impl<'a> Maker<'a> {
             };
             let side = ["top", "right", "bottom", "left"][i];
             let mut line = Node::new(
-                self.id(&format!("{id}-{side}-line"), "line"),
+                self.id(layer, side, &format!("{id}-{side}-line"), "line"),
                 NodeType::Rect,
             );
-            line.fill = self.linker.color(color, &place("fill", "border"));
+            let place = place("fill", "border", dark_border(i));
+            line.fill = self.linker.color(color, &place);
             let across = Rect { h: *width, ..at };
             let down = Rect { w: *width, ..at };
             let at = match i {
@@ -423,6 +497,7 @@ impl<'a> Maker<'a> {
                 _ => down,
             };
             let mut plan = self.leaf(line, layer);
+            plan.number = None;
             plan.at = at;
             plan.apart = true;
             plan.z = 0.0;
@@ -440,7 +515,7 @@ impl<'a> Maker<'a> {
         if all.trim().is_empty() {
             return None;
         }
-        let id = self.id(&all, "text");
+        let id = self.id(layer, "text", &all, "text");
         let mut node = Node::new(id.clone(), NodeType::Text);
         let family = self.family(&base.family, &id);
         let size = base.size.clamp(1.0, 1000.0);
@@ -459,6 +534,7 @@ impl<'a> Maker<'a> {
                     layer: &id,
                     field: "style.fontSize",
                     variables: variables(&base.links, "fontSize"),
+                    dark: None,
                 };
                 style.font_family = Some(family);
                 style.font_size = Some(self.linker.size(size, &place));
@@ -503,6 +579,10 @@ impl<'a> Maker<'a> {
             layer: id,
             field: "style.color",
             variables: variables(&run.links, "color"),
+            dark: run.in_dark.as_ref().map(|(color, links)| InDark {
+                color: Some(color),
+                variables: variables(links, "color"),
+            }),
         };
         self.linker.color(&run.color, &place)
     }
@@ -651,12 +731,17 @@ impl<'a> Maker<'a> {
             Picture::Unsupported => return self.stand_in(layer, "imageKind"),
             Picture::Missing => return self.stand_in(layer, "image"),
         };
-        let id = self.id(layer.label.as_deref().unwrap_or("image"), "image");
+        let words = layer.label.as_deref().unwrap_or("image");
+        let id = self.id(layer, "image", words, "image");
         let mut node = Node::new(id.clone(), NodeType::Image);
         node.src = Some(path);
         node.a11y = picture_a11y(layer);
         let at = rect(layer);
         let shown = shown_size(layer, &at);
+        let shown = shown.or_else(|| {
+            let boxed = self.shared.boxed.contains(&layer.number);
+            boxed.then_some((at.w, at.h))
+        });
         let lines = self.paint(&mut node, layer);
         self.lose_all(layer, &id);
         let Some((w, h)) = shown else {
@@ -666,7 +751,9 @@ impl<'a> Maker<'a> {
             return self.leaf(node, layer);
         };
         // Another shape than its box: larger and cropped, or smaller inside.
-        let mut frame = Node::new(self.id(&format!("{id}-box"), "box"), NodeType::Frame);
+        self.shared.boxed.insert(layer.number);
+        let around = self.id(layer, "box", &format!("{id}-box"), "box");
+        let mut frame = Node::new(around, NodeType::Frame);
         frame.fill = node.fill.take();
         frame.radius = node.radius.take();
         frame.stroke = node.stroke.take();
@@ -688,22 +775,31 @@ impl<'a> Maker<'a> {
     }
 
     fn svg(&mut self, layer: &Layer, text: &str) -> Plan {
-        let id = self.id(layer.label.as_deref().unwrap_or("icon"), "icon");
+        let words = layer.label.as_deref().unwrap_or("icon");
+        let id = self.id(layer, "drawing", words, "icon");
         let ink = layer.color.as_ref().and_then(|color| {
             let place = Place {
                 layer: &id,
                 field: "fill",
                 variables: variables(&layer.links, "color"),
+                dark: layer.in_dark.as_ref().map(|d| InDark {
+                    color: d.color.as_deref(),
+                    variables: variables(&d.links, "color"),
+                }),
             };
             Some(self.linker.color(color, &place)?.0)
         });
+        // The same at another width has the same ids.
+        let own = self.shared.drawings.get(&layer.number);
+        let taken =
+            |id: &str| self.shared.taken.contains(id) && own.is_none_or(|own| !own.contains(id));
         let options = svg::ImportOptions {
             id: id.clone(),
             name: None,
             label: layer.label.clone().filter(|_| !layer.hidden),
             ink,
             tokens: self.linker.tokens(),
-            taken: &|id| self.ids.contains(id),
+            taken: &taken,
         };
         let Ok(imported) = svg::import(text, &options) else {
             return self.stand_in(layer, "drawing");
@@ -713,7 +809,11 @@ impl<'a> Maker<'a> {
             all.insert(node.id.clone());
             node.children.iter().for_each(|c| ids(c, all));
         }
-        ids(&node, &mut self.ids);
+        let mut inside = BTreeSet::new();
+        ids(&node, &mut inside);
+        self.shared.taken.extend(inside.iter().cloned());
+        let known = self.shared.drawings.entry(layer.number).or_default();
+        known.extend(inside);
         node.opacity = layer.opacity;
         if !imported.warnings.is_empty() {
             self.lose("drawingDetail", Some(&id));
@@ -729,7 +829,8 @@ impl<'a> Maker<'a> {
             "iframe" | "object" | "embed" => "embedded page",
             _ => "image",
         };
-        let id = self.id(layer.label.as_deref().unwrap_or(what), "image");
+        let words = layer.label.as_deref().unwrap_or(what);
+        let id = self.id(layer, "stand-in", words, "image");
         let mut node = Node::new(id.clone(), NodeType::Rect);
         self.paint(&mut node, layer);
         node.fill = Some(ColorValue(PLACEHOLDER.into()));
@@ -741,7 +842,8 @@ impl<'a> Maker<'a> {
     /// A control the browser draws, as a simple shape of its size.
     fn control(&mut self, layer: &Layer) -> Plan {
         let input = layer.input.as_deref().unwrap_or(&layer.tag);
-        let id = self.id(layer.label.as_deref().unwrap_or(input), "control");
+        let words = layer.label.as_deref().unwrap_or(input);
+        let id = self.id(layer, "control", words, "control");
         let at = rect(layer);
         let round = input == "radio";
         let mut node = Node::new(id.clone(), NodeType::Frame);
@@ -764,43 +866,113 @@ impl<'a> Maker<'a> {
 
     // MARK: The report
 
-    pub fn finish(
-        self,
-        screen: &Screen,
-        shape: layout::Shape,
-    ) -> (BTreeMap<String, Vec<u8>>, Report) {
-        fn count(nodes: &[Node]) -> usize {
-            nodes.iter().map(|n| 1 + count(&n.children)).sum()
+    /// What is known about the page once it is laid out, and what the widths
+    /// share, for the next one.
+    pub fn finish(self) -> (Made, Shared) {
+        let mut lost = self.lost;
+        let dark = self.linker.dark.clone();
+        for (kind, layers) in [("darkRaw", &dark.raw), ("darkSwapped", &dark.swapped)] {
+            if !layers.is_empty() {
+                let ids = layers.iter().filter(|l| !l.is_empty()).cloned();
+                lost.insert(kind.into(), (layers.len(), ids.collect()));
+            }
         }
-        let mut lost: Vec<Lost> = self
-            .fonts
-            .into_iter()
-            .map(|(font, layers)| Lost {
-                kind: "webFont".into(),
-                text: format!(
-                    "The web font {font}. Add its file to assets/ if its license lets you, and the text uses it."
-                ),
-                count: layers.len(),
-                layers,
-            })
-            .collect();
-        lost.extend(self.lost.into_iter().map(|(kind, (count, layers))| Lost {
+        let fonts = self.fonts.into_iter().map(|(font, layers)| Lost {
+            kind: "webFont".into(),
+            text: format!(
+                "The web font {font}. Add its file to assets/ if its license lets you, and the text uses it."
+            ),
+            count: layers.len(),
+            layers,
+        });
+        let lost = lost.into_iter().map(|(kind, (count, layers))| Lost {
             text: sentence(&kind).to_owned(),
             kind,
             count,
             layers,
-        }));
-        let report = Report {
-            layers: count(&screen.children),
-            frames: shape.frames,
-            auto_layout: shape.auto_layout,
-            moved: shape.moved,
-            linked: self.linker.linked,
-            raw: self.linker.raw,
+        });
+        let made = Made {
+            lost: fonts.chain(lost).collect(),
+            counts: self.linker.counts.clone(),
             unclear: self.linker.unclear(),
-            lost,
+            dark,
+            notes: self.notes,
         };
-        (self.pictures.files, report)
+        let mut shared = self.shared;
+        shared.files = self.pictures.files;
+        (made, shared)
+    }
+}
+
+/// What came of one width of a page.
+pub(super) struct Made {
+    lost: Vec<Lost>,
+    counts: BTreeMap<String, (usize, usize)>,
+    unclear: Vec<Unclear>,
+    pub dark: Seen,
+    pub notes: Vec<String>,
+}
+
+impl Made {
+    /// Adds what a wider one has more of.
+    pub fn add(&mut self, wider: Made) {
+        for theirs in wider.lost {
+            let same = |l: &&mut Lost| l.kind == theirs.kind && l.text == theirs.text;
+            let Some(ours) = self.lost.iter_mut().find(same) else {
+                self.lost.push(theirs);
+                continue;
+            };
+            if theirs.layers.is_empty() {
+                ours.count = ours.count.max(theirs.count);
+            }
+            for layer in theirs.layers {
+                if !ours.layers.contains(&layer) {
+                    ours.count += 1;
+                    ours.layers.push(layer);
+                }
+            }
+        }
+        for theirs in wider.unclear {
+            let same = |u: &&mut Unclear| {
+                u.field == theirs.field && u.value == theirs.value && u.tokens == theirs.tokens
+            };
+            let Some(ours) = self.unclear.iter_mut().find(same) else {
+                self.unclear.push(theirs);
+                continue;
+            };
+            for layer in theirs.layers {
+                if !ours.layers.contains(&layer) {
+                    ours.layers.push(layer);
+                }
+            }
+        }
+        for (layer, counts) in wider.counts {
+            self.counts.entry(layer).or_insert(counts);
+        }
+        self.dark.add(&wider.dark);
+        for note in wider.notes {
+            if !self.notes.contains(&note) {
+                self.notes.push(note);
+            }
+        }
+    }
+
+    pub fn report(self, screen: &Screen, widths: Vec<Width>) -> Report {
+        fn count(nodes: &[Node]) -> usize {
+            nodes.iter().map(|n| 1 + count(&n.children)).sum()
+        }
+        let first = widths.first();
+        Report {
+            layers: count(&screen.children),
+            frames: first.map_or(0, |w| w.frames),
+            auto_layout: first.map_or(0, |w| w.auto_layout),
+            moved: widths.iter().map(|w| w.moved).sum(),
+            linked: self.counts.values().map(|c| c.0).sum(),
+            raw: self.counts.values().map(|c| c.1).sum(),
+            unclear: self.unclear,
+            lost: self.lost,
+            widths,
+        }
     }
 }
 
@@ -837,6 +1009,8 @@ fn sentence(kind: &str) -> &'static str {
         "scrolledAway" => "What is scrolled out of view inside a box",
         "order" => "The reading order of layers in front of others, which now come last",
         "flattened" => "Some boxes, as the page has too many inside each other",
+        "darkRaw" => "Colors with no token that are others in dark mode, and stay the same here",
+        "darkSwapped" => "Colors that dark mode takes from another token, which stay the same here",
         "cut" => "The rest of the page, as it has too many layers",
         _ => "Something Screens has no name for",
     }

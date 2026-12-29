@@ -43,7 +43,7 @@ const ROUNDS: usize = 60;
 pub(super) fn fit(
     project: &Project,
     screen: &mut Screen,
-    mut page: Plan,
+    page: &mut Plan,
     linker: &mut Linker,
     measurer: &dyn TextMeasurer,
 ) -> Shape {
@@ -63,20 +63,20 @@ pub(super) fn fit(
         let all = resolved.walk().into_iter();
         all.map(|(n, _)| (n.id.clone(), n.rect)).collect()
     };
-    let mut places = lay_out(&page, screen);
+    let mut places = lay_out(page, screen);
     for round in 0..ROUNDS {
-        if !correct(&mut page, &places) {
+        if !correct(page, &places) {
             break;
         }
         if round == ROUNDS - 2 {
-            place_all(&mut page);
+            place_all(page);
         }
-        places = lay_out(&page, screen);
+        places = lay_out(page, screen);
     }
     let mut shape = Shape::default();
     if let [root] = &mut screen.children[..] {
-        measure(&page, root, &places, &mut shape);
-        link(&page, root, linker);
+        measure(page, root, &places, &mut shape);
+        link(page, root, linker);
     }
     shape
 }
@@ -169,12 +169,24 @@ fn place_all(plan: &mut Plan) {
     plan.kids.iter_mut().for_each(place_all);
 }
 
+fn is_off(plan: &Plan, found: Option<&Rect>) -> bool {
+    found.is_some_and(|r| (r.x - plan.at.x).abs() > SLACK || (r.y - plan.at.y).abs() > SLACK)
+}
+
+/// How many layers aren't where the browser had them. `name` gives the id that a
+/// layer has in the screen. One that isn't shown at all counts too.
+pub(super) fn off(
+    plan: &Plan,
+    places: &HashMap<String, Rect>,
+    name: &dyn Fn(&str) -> String,
+) -> usize {
+    let found = places.get(&name(&plan.node.id));
+    let kids = plan.kids.iter().map(|kid| off(kid, places, name));
+    usize::from(found.is_none() || is_off(plan, found)) + kids.sum::<usize>()
+}
+
 fn measure(plan: &Plan, node: &Node, places: &HashMap<String, Rect>, shape: &mut Shape) {
-    if let Some(r) = places.get(&plan.node.id)
-        && ((r.x - plan.at.x).abs() > SLACK || (r.y - plan.at.y).abs() > SLACK)
-    {
-        shape.moved += 1;
-    }
+    shape.moved += usize::from(is_off(plan, places.get(&plan.node.id)));
     if plan.kids.iter().filter(|k| !k.apart).count() > 1 {
         shape.frames += 1;
         shape.auto_layout += usize::from(node.layout.is_some());
@@ -575,6 +587,7 @@ fn link(plan: &Plan, node: &mut Node, linker: &mut Linker) {
                     layer: &plan.node.id,
                     field,
                     variables: variables(&plan.links, from),
+                    dark: None,
                 };
                 linker.size(*n, &place)
             }

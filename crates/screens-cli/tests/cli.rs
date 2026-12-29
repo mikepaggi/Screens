@@ -2296,4 +2296,25 @@ fn a_captured_page_becomes_a_screen() {
     assert!(project.join("screens/cart.json").exists());
     let (ok, _, err) = run(&["capture", "import", file]);
     assert!(!ok && err.contains("already"), "{err}");
+
+    // Files of one page are its breakpoints, whatever comes after `?`.
+    let mut files = Vec::new();
+    for (width, y) in [(390, 16), (1280, 40)] {
+        let mut wide = read.clone();
+        wide["url"] = serde_json::json!(format!("http://localhost:3000/orders?w={width}"));
+        wide["width"] = serde_json::json!(width);
+        wide["layers"][0]["at"][1] = serde_json::json!(y);
+        let file = dir.path().join(format!("orders-{width}.json"));
+        std::fs::write(&file, wide.to_string()).unwrap();
+        files.push(file.to_str().unwrap().to_owned());
+    }
+    let (ok, out, err) = run(&["capture", "import", &files[1], &files[0]]);
+    assert!(ok, "{err}");
+    assert_eq!(out.matches("Added ").count(), 1, "{out}");
+    assert!(
+        out.contains("390 wide (base)") || out.contains("390.0 wide (base)"),
+        "{out}"
+    );
+    let orders = std::fs::read_to_string(project.join("screens/orders.json")).unwrap();
+    assert!(orders.contains("\"breakpoints\""), "{orders}");
 }
