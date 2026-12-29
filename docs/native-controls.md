@@ -61,6 +61,13 @@ Read it before you publish a project that has them.
 
 ## 4. Draw it
 
+- **Layout:** the places you measured are for checking, not for copying. Start with one frame with
+  `layout` that fills the window, and make the sidebar, toolbar, content and inspector frames in
+  it. Inside those, each `HStack`, `VStack` or form in the code is a frame with `layout` too. Take
+  gaps, padding and fixed widths from the measurements, and let the rest `fill`. Keep `x` and `y`
+  for what lies on top of something else. `screens validate` gives `fixed-layout` for the rest.
+  Bars that float over the edges of the content are better as rows of its layout, as in the
+  example: a layer over it needs a fixed size, and is cut off when there is less room.
 - **Font:** use the family `system-ui`. On a Mac it is San Francisco, on Windows Segoe UI Variable,
   and neither needs installing. On other systems it is another font, with no warning, so export
   pictures on the platform whose app you are drawing.

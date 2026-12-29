@@ -545,6 +545,12 @@ What to expect:
   the accent color was the project's. The tab bar was missing, as another view
   draws it. Try one screen first, as each uses some of the agent's plan or
   credits.
+- **It is made of auto layout.** The request asks for the screen's parts as frames that make
+  room for each other, and for a frame for each stack in the code. The warning
+  [`fixed-layout`](../spec/format-v0.md#layers-placed-by-hand) tells the agent which layers it
+  placed by hand and didn't need to. In one trial, Claude Code drew the main window of Screens'
+  own Mac app this way in nine minutes, with no such warnings. Bars that float over the content
+  still had a fixed width.
 - **It looks like the project's design system.** With the starter tokens and
   components, a Mac or iPhone app gets their font, corners and buttons. The agent
   may add a token that is missing, and lists the ones it added.

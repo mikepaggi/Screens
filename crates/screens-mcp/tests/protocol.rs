@@ -2439,6 +2439,27 @@ fn agents_can_create_tokens() {
     assert_eq!(r["isError"], false, "{r}");
 }
 
+/// An agent that draws an app's screen by coordinates is told so when it saves,
+/// and the screen is saved all the same.
+#[test]
+fn write_screen_names_layers_placed_by_hand() {
+    let (_tmp, dir) = starter();
+    std::fs::write(dir.join("App.swift"), "").unwrap();
+    let manifest = dir.join("screens.json");
+    let mut project: Json = serde_json::from_slice(&std::fs::read(&manifest).unwrap()).unwrap();
+    project["codeRoot"] = json!(".");
+    std::fs::write(&manifest, project.to_string()).unwrap();
+    let mut s = Server::open(&dir).unwrap();
+    let panel = |id: &str, x: f64| json!({ "id": id, "type": "frame", "x": x, "width": 100, "height": 300 });
+    let doc = json!({ "format": "screens/0", "id": "window", "name": "Window", "width": 200, "height": 300,
+        "code": { "source": "App.swift" }, "children": [panel("sidebar", 0.0), panel("canvas", 100.0)] });
+    let r = call(&mut s, "screens_write_screen", json!({ "document": doc }));
+    assert_eq!(r["isError"], false, "{r}");
+    let found = r["structuredContent"]["diagnostics"].as_array().unwrap();
+    assert!(found.iter().any(|d| d["code"] == "fixed-layout"), "{r}");
+    assert!(dir.join("screens/window.json").exists());
+}
+
 /// Replies say which area a screen is in, so agents put it in the documents
 /// they write. An idea may not end up as a production screen for that.
 #[test]

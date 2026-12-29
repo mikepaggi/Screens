@@ -722,7 +722,7 @@ pub fn tools() -> Vec<Json> {
         ),
         tool(
             "screens_write_screen",
-            "Create a new production screen, or replace a screen or exploration, from a full screen document (format, id, name, width, height, fill, children). To try an idea as a new exploration, give the document `area` `exploration`, an id of its own, and the screen it is an idea for as `explores`. The rules for nodes in screens_add_node apply.",
+            "Create a new production screen, or replace a screen or exploration, from a full screen document (format, id, name, width, height, fill, children). To try an idea as a new exploration, give the document `area` `exploration`, an id of its own, and the screen it is an idea for as `explores`. The rules for nodes in screens_add_node apply. When drawing a screen the app has, let one frame with `layout` fill the screen, with its parts (sidebar, toolbar, content) as frames in it, and make each stack in the code a frame with `layout`. The warning `fixed-layout` names frames that place layers by hand and don't need to.",
             json!({ "document": { "type": "object" }, "force": force }),
             &["document"],
             false,

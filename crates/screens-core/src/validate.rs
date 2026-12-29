@@ -7,6 +7,7 @@ use crate::breakpoints;
 use crate::component_states;
 use crate::diagnostic::Diagnostic;
 use crate::edit::{self, EditError};
+use crate::fixed_layout;
 use crate::measured::Measured;
 use crate::model::*;
 use crate::modes;
@@ -327,6 +328,7 @@ fn check_screen(project: &Project, screen_id: &str, measurer: &Measured) -> Vec<
         }
     }
     diags.extend(check_layout(project, screen_id, None, None, measurer).unwrap_or_default());
+    diags.extend(fixed_layout::check(project, screen_id, measurer));
     diags.extend(breakpoints::check_screen(project, screen, file));
 
     // Each breakpoint is a layout of its own: check it the same way, and
