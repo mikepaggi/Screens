@@ -194,6 +194,14 @@ The `Renderer` trait is the seam between the format and graphics.
 `SkiaRasterRenderer` draws on the CPU and is used by the CLI, the MCP server and
 the tests. With the `metal` feature on macOS, `MetalRenderer` draws the same
 display list straight into a Metal texture for the canvas.
+On Windows the optional `d3d` feature lets `D3dRenderer` draw into a
+Direct3D 12 composition swap chain. The CPU draws immediately. A worker
+records the view under the session lock, then releases the lock before
+creating the device and warming shaders from the immutable Skia picture.
+Rust owns the Skia context and wraps the two back buffers. WinUI redraws
+the latest view and attaches the chain to a `SwapChainPanel`
+under the same selection outline and accessibility controls as the CPU
+bitmap. The canvas uses premultiplied BGRA in sRGB on both Windows paths.
 `canvas.rs` has what the canvas adds: `ScreenCache` keeps each screen laid out
 and recorded, and compares documents to find which ones an edit changed. A
 change to a component, token or string drops them all, as does another mode,

@@ -87,6 +87,35 @@ static class Native {
         out int motion,
         out double next);
 
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    [return: MarshalAs(UnmanagedType.I1)]
+    public static extern bool screens_has_d3d();
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    public static extern IntPtr screens_d3d_record(IntPtr handle,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string screen,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string? breakpoint,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string? state,
+        int width, int height, ViewTransform view);
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    public static extern IntPtr screens_d3d_prepare(IntPtr recording);
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    [return: MarshalAs(UnmanagedType.I1)]
+    public static extern bool screens_d3d_take(IntPtr handle, IntPtr renderer);
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    public static extern IntPtr screens_render_d3d(
+        IntPtr handle,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string? screen,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string? breakpoint,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string? state,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string? modes,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string? locale,
+        int width, int height, ViewTransform view, uint pasteboard, double time,
+        out int motion, out double next);
+
     /// Frees a string the core made.
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     public static extern void screens_string_free(IntPtr s);

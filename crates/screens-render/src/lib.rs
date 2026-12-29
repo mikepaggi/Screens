@@ -907,6 +907,8 @@ fn stroke_paint(s: &PathStroke, wide: bool) -> Paint {
 
 pub mod canvas;
 pub mod cpu;
+#[cfg(all(windows, feature = "d3d"))]
+pub mod d3d;
 pub mod export;
 mod fonts;
 mod motion;

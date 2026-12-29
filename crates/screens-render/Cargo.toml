@@ -1,6 +1,6 @@
 [package]
 name = "screens-render"
-description = "Renderers for Screens display lists: Skia raster for the CLI, Skia on Metal for the Mac canvas"
+description = "Skia renderers for Screens display lists: raster, Metal and Direct3D 12"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -13,6 +13,9 @@ serde.workspace = true
 serde_json.workspace = true
 thorvg-sys = { version = "0.4.0", default-features = false, features = ["vendored", "lottie", "png", "fonts", "threads"] }
 
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.101", optional = true, features = ["Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D12", "Win32_Graphics_Dxgi_Common"] }
+
 [dev-dependencies]
 tempfile = "3"
 zip = { version = "9.10.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
@@ -20,3 +23,5 @@ zip = { version = "9.10.1", default-features = false, features = ["deflate-flate
 [features]
 # Skia on Metal for the Mac canvas (macOS only).
 metal = ["skia-safe/metal", "skia-safe/ganesh"]
+# Skia on Direct3D 12 for the Windows canvas.
+d3d = ["skia-safe/d3d", "dep:windows"]

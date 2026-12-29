@@ -148,6 +148,8 @@ jobs:
       - name: Where libclang is
         run: echo 'LIBCLANG_PATH=C:\Program Files\LLVM\bin' >> "$GITHUB_ENV"
       - uses: Swatinem/rust-cache@v2
+      - name: Compile the optional Direct3D canvas and hardware tests
+        run: cargo check --locked -p screens-render -p screens-ffi --tests --features screens-ffi/d3d
       - name: Test
         run: cargo test --workspace
       - name: Example projects are valid and canonical

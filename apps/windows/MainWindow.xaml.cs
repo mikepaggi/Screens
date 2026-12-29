@@ -1,14 +1,29 @@
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.WindowsRuntime;
 using System.Text.Json.Nodes;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media.Imaging;
+using WinRT;
 
 namespace Screens;
 
 public partial class MainWindow : Window {
+    // Microsoft.UI.Xaml.Media.DXInterop.h, ISwapChainPanelNative.
+    [ComImport, Guid("63AAD0B8-7C24-40FF-85A8-640D944CC325"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface ISwapChainPanelNative {
+        void SetSwapChain(IntPtr chain);
+    }
+
+    enum GpuState { Disabled, WaitingForFrame, Preparing, Ready }
+    GpuState gpu = Native.screens_has_d3d() && Environment.GetEnvironmentVariable("SCREENS_RENDERER") != "cpu"
+        ? GpuState.WaitingForFrame : GpuState.Disabled;
+    readonly bool showRenderer = Environment.GetEnvironmentVariable("SCREENS_SHOW_RENDERER") == "1";
+    IntPtr attachedChain;
+    bool HasCanvas => attachedChain != IntPtr.Zero || canvasBitmap != null;
+
     /// The open project, if any. Replaced when another is opened; the poll
     /// timer checks its identity so a slow reply from an old project is dropped.
     Core? core;
@@ -40,6 +55,10 @@ public partial class MainWindow : Window {
         }
         // A Window is not a FrameworkElement: its size is the AppWindow's.
         AppWindow.Resize(new Windows.Graphics.SizeInt32(1100, 720));
+#if CANVAS_BENCHMARK
+        if (Environment.GetEnvironmentVariable("SCREENS_BENCH_SIZE") == "large")
+            AppWindow.Resize(new Windows.Graphics.SizeInt32(2400, 1400));
+#endif
         CanvasNote.Text = "Open a project to begin.";
         canvasTimer.Tick += (_, _) => { canvasTimer.Stop(); DrawCanvas(layout: true); };
         motionTimer.Tick += (_, _) => { motionTimer.Stop(); DrawCanvas(layout: false); };
@@ -86,8 +105,10 @@ public partial class MainWindow : Window {
             return;
         }
         StopPolling();
+        ClearCanvas();
         core?.Dispose();
         core = opened;
+        if (gpu != GpuState.Disabled) gpu = GpuState.WaitingForFrame;
         OpeningNote.Text = "";
         ProjectActions.Visibility = Visibility.Visible;
         ResetSelection();
@@ -137,13 +158,12 @@ public partial class MainWindow : Window {
             ClearCanvas();
             return;
         }
-        // The bitmap is in physical pixels: the canvas area's size at the
+        // Both targets use physical pixels: the canvas area's size at the
         // window's DPI, which is the core's `pixel_scale` from document points.
         double scale = CanvasArea.XamlRoot.RasterizationScale;
         int width = (int)Math.Round(CanvasArea.ActualWidth * scale);
         int height = (int)Math.Round(CanvasArea.ActualHeight * scale);
         if (width <= 0 || height <= 0) return; // Not laid out yet.
-        EnsureCanvasBitmap(width, height);
         double docWidth = row["width"]!.GetValue<double>();
         double docHeight = row["height"]!.GetValue<double>();
         double zoom = Math.Min(2, Math.Min(CanvasArea.ActualWidth / docWidth, CanvasArea.ActualHeight / docHeight));
@@ -156,7 +176,13 @@ public partial class MainWindow : Window {
         // The pasteboard is transparent, so the canvas area's own background
         // shows through it, and the canvas matches the theme, light or dark.
         double time = settings.AnimationsEnabled ? motionClock.Elapsed.TotalSeconds : -1;
-        var (drew, motion, next) = current.Render(row["id"]!.ToString(), breakpoint, state, canvasPixels!, width, height, view, 0, time);
+#if CANVAS_BENCHMARK
+        long started = Stopwatch.GetTimestamp();
+#endif
+        var (drew, motion, next) = DrawFrame(current, row["id"]!.ToString(), width, height, time);
+#if CANVAS_BENCHMARK
+        if (drew) BenchmarkFrame(started, width, height);
+#endif
         if (!drew) {
             ClearCanvas();
             CanvasNote.Text = $"Couldn’t draw {row["name"]?.ToString()}.";
@@ -164,8 +190,12 @@ public partial class MainWindow : Window {
             return;
         }
         CanvasNote.Visibility = Visibility.Collapsed;
+        if (showRenderer) {
+            string renderer = attachedChain == IntPtr.Zero ? "CPU" : "D3D";
+            string title = $"{ProjectName.Text} — Screens [{renderer} {width}x{height}]";
+            if (Title != title) Title = title;
+        }
         if (layout) PositionReadingOrder();
-        ShowCanvasPixels();
         ShowOutline();
         // Something in view moves: draw again when the core says the canvas will
         // look different then, and no more often than that.
@@ -175,6 +205,59 @@ public partial class MainWindow : Window {
             motionTimer.Interval = TimeSpan.FromSeconds(Math.Max(delay, 0.001));
             motionTimer.Start();
         }
+        if (gpu == GpuState.WaitingForFrame) {
+            gpu = GpuState.Preparing;
+            _ = PrepareGpuAsync(current, row["id"]!.ToString(), breakpoint, state, width, height, view);
+        }
+    }
+
+    async Task PrepareGpuAsync(Core current, string screen, string? bp, string? selectedState,
+        int width, int height, ViewTransform initialView) {
+        bool ready = await Task.Run(() => current.PrepareGpu(screen, bp, selectedState, width, height, initialView));
+        if (closed || core != current) return;
+        if (!ready) {
+            gpu = GpuState.Disabled;
+            return;
+        }
+        gpu = GpuState.Ready;
+        // The user may have edited, switched screens or resized during setup.
+        // Only present the current design, keeping the bitmap until attachment.
+        if (design != null) DrawCanvas(layout: true);
+    }
+
+    void AttachChain(IntPtr chain) {
+        if (chain == attachedChain) return;
+#if CANVAS_BENCHMARK
+        if (rejectAttachment && chain != IntPtr.Zero) throw new COMException("Simulated panel failure");
+#endif
+        try {
+            GpuCanvas.As<ISwapChainPanelNative>().SetSwapChain(chain);
+        } catch (COMException) when (chain == IntPtr.Zero) {
+            // A lost device can also refuse detachment. Still hide the panel.
+        }
+        attachedChain = chain;
+        GpuCanvas.Visibility = chain == IntPtr.Zero ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    (bool drew, int motion, double next) DrawFrame(Core current, string screen, int width, int height, double time) {
+        if (gpu == GpuState.Ready) {
+            try {
+                var frame = current.RenderGpu(screen, breakpoint, state, width, height, view, time, AttachChain);
+                if (frame.drew) {
+                    if (canvasBitmap != null) ClearBitmap();
+                    return frame;
+                }
+            } catch (Exception error) when (error is COMException or InvalidCastException) {
+                Debug.WriteLine(error);
+            }
+            // A missing adapter or lost device should not interrupt editing.
+            gpu = GpuState.Disabled;
+            AttachChain(IntPtr.Zero);
+        }
+        EnsureCanvasBitmap(width, height);
+        var result = current.Render(screen, breakpoint, state, canvasPixels!, width, height, view, 0, time);
+        if (result.drew) ShowCanvasPixels();
+        return result;
     }
 
     // Reuse both buffers between animation frames.
@@ -197,15 +280,20 @@ public partial class MainWindow : Window {
     }
 
     void ClearCanvas() {
+        AttachChain(IntPtr.Zero);
         ReadingOrder.Children.Clear();
         Outline.Visibility = Visibility.Collapsed;
+        ClearBitmap();
+        motionTimer.Stop();
+    }
+
+    void ClearBitmap() {
         CanvasImage.Source = null;
         canvasBitmap = null;
         canvasStream?.Dispose();
         canvasStream = null;
         canvasPixels = null;
         CanvasImage.Visibility = Visibility.Collapsed;
-        motionTimer.Stop();
     }
 
     /// Asks the core what changed in the project's files, every half second,

@@ -99,6 +99,34 @@ sealed class Core : IDisposable {
         }
     }
 
+    // Only the recording and handoff need the session. The expensive device
+    // setup and shader compilation can run while the UI still draws on CPU.
+    public bool PrepareGpu(string screen, string? breakpoint, string? state,
+        int width, int height, ViewTransform view) {
+        IntPtr recording;
+        lock (gate) {
+            if (handle == IntPtr.Zero) return false;
+            recording = Native.screens_d3d_record(handle, screen, breakpoint, state, width, height, view);
+        }
+        var renderer = Native.screens_d3d_prepare(recording);
+        // A null handle releases the prepared renderer after a close or switch.
+        lock (gate) return Native.screens_d3d_take(handle, renderer);
+    }
+
+    // Attach the borrowed swap chain while the handle is still locked.
+    public (bool drew, int motion, double next) RenderGpu(
+        string screen, string? breakpoint, string? state, int width, int height,
+        ViewTransform view, double time, Action<IntPtr> attach) {
+        lock (gate) {
+            if (handle == IntPtr.Zero) throw new ObjectDisposedException(nameof(Core));
+            var chain = Native.screens_render_d3d(handle, screen, breakpoint, state, null, null,
+                width, height, view, 0, time, out int motion, out double next);
+            if (chain == IntPtr.Zero) return (false, 0, 0);
+            attach(chain);
+            return (true, motion, next);
+        }
+    }
+
     public void Dispose() {
         lock (gate) {
             if (handle != IntPtr.Zero) {

@@ -14,6 +14,8 @@ use std::path::Path;
 
 pub struct ScreensHandle {
     session: Session,
+    #[cfg(all(windows, feature = "d3d"))]
+    d3d: Option<screens_render::d3d::D3dRenderer>,
     #[cfg(all(target_os = "macos", feature = "metal"))]
     metal: Option<screens_render::metal::MetalRenderer>,
 }
@@ -43,6 +45,8 @@ pub unsafe extern "C" fn screens_open(
             commands::fetch_assets(Path::new(&path));
             Box::into_raw(Box::new(ScreensHandle {
                 session,
+                #[cfg(all(windows, feature = "d3d"))]
+                d3d: None,
                 #[cfg(all(target_os = "macos", feature = "metal"))]
                 metal: None,
             }))
@@ -305,7 +309,158 @@ pub unsafe extern "C" fn screens_render_cpu(
     }
 }
 
-// Both backends use the same preview selection, frame cache and motion clock.
+/// Whether this Windows DLL includes the optional Direct3D entry point.
+#[cfg(windows)]
+#[unsafe(no_mangle)]
+pub extern "C" fn screens_has_d3d() -> bool {
+    cfg!(feature = "d3d")
+}
+
+#[cfg(all(windows, feature = "d3d"))]
+use screens_render::d3d::{D3dRenderer, Warmup};
+
+/// Record the current Windows view for a background warmup.
+/// # Safety
+/// The handle and strings follow the CPU draw contract. Pass the result
+/// exactly once to `screens_d3d_prepare`.
+#[cfg(all(windows, feature = "d3d"))]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn screens_d3d_record(
+    handle: *mut ScreensHandle,
+    screen: *const c_char,
+    breakpoint: *const c_char,
+    state: *const c_char,
+    width: i32,
+    height: i32,
+    view: ViewTransform,
+) -> *mut Warmup {
+    if handle.is_null() || width <= 0 || height <= 0 {
+        return std::ptr::null_mut();
+    }
+    let mut recording = None;
+    unsafe {
+        render_canvas(
+            &mut (*handle).session,
+            screen,
+            breakpoint,
+            state,
+            std::ptr::null(),
+            std::ptr::null(),
+            false,
+            0,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            |fonts, frames, _| {
+                recording = Warmup::record(fonts, (width, height), frames, view);
+                Some(Default::default())
+            },
+        )
+    };
+    recording.map_or(std::ptr::null_mut(), |value| Box::into_raw(Box::new(value)))
+}
+
+/// Build the independent Direct3D context on a worker without locking the session.
+/// # Safety
+/// Consumes one recording or NULL. Pass the result once to `screens_d3d_take`.
+#[cfg(all(windows, feature = "d3d"))]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn screens_d3d_prepare(recording: *mut Warmup) -> *mut D3dRenderer {
+    if recording.is_null() {
+        return std::ptr::null_mut();
+    }
+    let recording = unsafe { Box::from_raw(recording) };
+    recording
+        .run()
+        .map_or(std::ptr::null_mut(), |value| Box::into_raw(Box::new(value)))
+}
+
+/// Install the prepared renderer or discard it if the project has closed.
+/// # Safety
+/// Consumes one prepare result. The handle must be live and exclusively
+/// held, or NULL. Do not retain a borrowed swap chain across this call.
+#[cfg(all(windows, feature = "d3d"))]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn screens_d3d_take(
+    handle: *mut ScreensHandle,
+    renderer: *mut D3dRenderer,
+) -> bool {
+    if renderer.is_null() {
+        return false;
+    }
+    let renderer = unsafe { Box::from_raw(renderer) };
+    let Some(handle) = (unsafe { handle.as_mut() }) else {
+        return false;
+    };
+    handle.d3d = Some(*renderer);
+    true
+}
+
+/// Present a frame and return a borrowed IDXGISwapChain3. Null means use raster.
+///
+/// # Safety
+/// As for [`screens_render_cpu`] except there is no pixel buffer. Call on the
+/// UI thread. The chain lives until the next D3D call or handle close. WinUI
+/// takes its own reference when the shell attaches it to the panel.
+#[cfg(all(windows, feature = "d3d"))]
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn screens_render_d3d(
+    handle: *mut ScreensHandle,
+    screen: *const c_char,
+    breakpoint: *const c_char,
+    state: *const c_char,
+    modes: *const c_char,
+    locale: *const c_char,
+    width: i32,
+    height: i32,
+    view: ViewTransform,
+    pasteboard_rgba: u32,
+    time: f64,
+    motion: *mut i32,
+    next: *mut f64,
+) -> *mut std::ffi::c_void {
+    let null = std::ptr::null_mut();
+    if handle.is_null() || width <= 0 || height <= 0 {
+        return null;
+    }
+    let handle = unsafe { &mut *handle };
+    let size = (width, height);
+    let Some(renderer) = &mut handle.d3d else {
+        return null;
+    };
+    let drew = unsafe {
+        render_canvas(
+            &mut handle.session,
+            screen,
+            breakpoint,
+            state,
+            modes,
+            locale,
+            false,
+            pasteboard_rgba,
+            motion,
+            next,
+            |fonts, frames, pasteboard| {
+                renderer.draw(
+                    fonts,
+                    size,
+                    frames,
+                    view,
+                    pasteboard,
+                    (time >= 0.).then_some(time),
+                )
+            },
+        )
+    };
+    if drew {
+        renderer.swap_chain()
+    } else {
+        handle.d3d = None;
+        null
+    }
+}
+
+// All backends use the same preview selection, frame cache and motion clock.
 // The string and output pointers follow the public render functions' contracts.
 #[allow(clippy::too_many_arguments)]
 unsafe fn render_canvas(
@@ -496,6 +651,77 @@ mod tests {
         };
         assert!(!refused);
         unsafe { screens_close(h) };
+    }
+
+    #[cfg(all(windows, feature = "d3d"))]
+    #[test]
+    #[ignore = "requires a hardware Direct3D 12 adapter"]
+    fn d3d_presents_and_resizes_the_same_swap_chain() {
+        let dir = starter_copy();
+        let h = open(dir.path());
+        let draw = |width, pixel_scale| {
+            let view = ViewTransform {
+                offset_x: 10.,
+                offset_y: 10.,
+                zoom: 0.5,
+                pixel_scale,
+            };
+            let mut motion = -1;
+            let chain = unsafe {
+                screens_render_d3d(
+                    h,
+                    c"home".as_ptr(),
+                    std::ptr::null(),
+                    std::ptr::null(),
+                    std::ptr::null(),
+                    std::ptr::null(),
+                    width,
+                    512,
+                    view,
+                    0,
+                    -1.0,
+                    &mut motion,
+                    std::ptr::null_mut(),
+                )
+            };
+            if width > 0 {
+                assert!(!chain.is_null());
+                assert_eq!(motion, MOTION_NONE);
+            }
+            chain
+        };
+        assert!(draw(0, 1.).is_null());
+        let record = || unsafe {
+            screens_d3d_record(
+                h,
+                c"home".as_ptr(),
+                std::ptr::null(),
+                std::ptr::null(),
+                512,
+                512,
+                ViewTransform {
+                    offset_x: 10.,
+                    offset_y: 10.,
+                    zoom: 0.5,
+                    pixel_scale: 1.,
+                },
+            )
+        };
+        let recording = record();
+        assert!(!recording.is_null());
+        let prepared = unsafe { screens_d3d_prepare(recording) };
+        assert!(unsafe { screens_d3d_take(h, prepared) });
+        let chain = draw(512, 1.);
+        for (width, scale) in [(512, 1.), (512, 1.5), (768, 1.5), (512, 1.)] {
+            assert_eq!(draw(width, scale), chain);
+        }
+        // Closing during setup must not leave a worker borrowing the session.
+        let pending = record();
+        assert!(!pending.is_null());
+        unsafe { screens_close(h) };
+        let unused = unsafe { screens_d3d_prepare(pending) };
+        assert!(!unused.is_null());
+        assert!(!unsafe { screens_d3d_take(std::ptr::null_mut(), unused) });
     }
 
     #[test]

@@ -234,6 +234,63 @@ the effects of attaching, replacing or detaching a library. Connect agent
 shows the core's setup steps for the chosen agent. You can select and copy
 the instructions. The app leaves agent configuration to you.
 
+### Windows GPU canvas
+
+The Windows build script enables `screens-ffi/d3d` by default and
+downloads a separate prebuilt Skia on first build. The first frame draws
+on the CPU. While Direct3D starts in the background the CPU keeps drawing.
+Once ready, the app redraws the latest view into a WinUI swap chain on
+a hardware adapter. If initialization or drawing fails, the CPU handles
+the rest of that window's lifetime.
+Exports and comparisons still use the raster renderer.
+
+Set `$env:SCREENS_SHOW_RENDERER = '1'` before launch to see the active
+renderer and canvas size in physical pixels in the title bar. Set
+`$env:SCREENS_RENDERER = 'cpu'` to force raster drawing with the same DLL.
+Remove those variables to return to normal behavior. Use
+`./apps/windows/build.ps1 -Gpu:$false` to omit Direct3D from the build.
+
+Windows CI compiles the GPU tests. On a machine with Direct3D 12 hardware,
+run these from the repository root in an interactive session with the
+renderer override unset.
+
+```powershell
+cargo test -p screens-render -p screens-ffi --features screens-ffi/d3d --lib d3d_ -- --ignored
+./apps/windows/build.ps1
+./apps/windows/tests/keyboard-ui.ps1 -Renderer d3d
+./apps/windows/build.ps1 -Gpu:$false
+./apps/windows/tests/keyboard-ui.ps1 -Renderer cpu
+```
+
+The hardware tests compare a GPU frame to the CPU rendering and check
+presentation across size and scale changes. The keyboard test checks the
+active renderer before and after resizing the window when given `-Renderer`.
+
+To compare renderers, run `./apps/windows/tests/benchmark.ps1` on an
+interactive desktop. Keep the test windows visible and leave their size
+alone. The script builds a separate Release executable with timing enabled.
+It opens copies of the starter and Mac app examples at two window sizes,
+alternating CPU and Direct3D launch order over four rounds. Use `-Runs 1`
+for a quick check. On multi-adapter systems, `-Adapter Radeon` selects a
+hardware adapter by a case-sensitive substring of its DXGI name for the
+test process only. An unmatched filter fails the GPU measurement.
+Each launch moves the cached design slightly on each
+WinUI composition callback, warms up for 24 redraws and measures 120.
+After timing, the Direct3D runs simulate a rejected panel attachment and
+check that two consecutive frames draw on the CPU.
+
+Look in the printed `bin/measurements` folder for raw JSON, `runs.csv`
+and `summary.csv` (medians across launches). Startup ends when the first
+CPU draw returns. For GPU runs, `GPUReadyMs` counts from that point through
+the first GPU draw. `HandoffDrawMs` times that draw including panel attachment.
+`PendingDraws` counts CPU redraws during setup and `MaxGapMs` records the
+longest gap between composition callbacks through the switch. The timed
+GPU samples start after the switch and warmup. Draw times cover UI thread
+work through bitmap invalidation or swap chain presentation. Redraw
+intervals measure callback cadence.
+Neither metric tells you when a frame reached the display. CPU time covers
+the whole process and can include work on multiple threads.
+
 ### Windows packages
 
 Use the same build tools as above, including the Visual Studio x64 C++ runtime
