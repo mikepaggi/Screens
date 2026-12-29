@@ -448,3 +448,90 @@ fn a_library_can_be_inside_the_project_or_around_it() {
     assert!(p.is_own(&app.join("tokens/a.tokens.json")));
     assert!(!p.is_own(&dir.path().join("tokens/base.tokens.json")));
 }
+
+#[test]
+fn standalone_card_contract_matches_two_consumers() {
+    let temp = tempfile::tempdir().unwrap();
+    let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../systems/examples/cards");
+    let system = temp.path().join("system");
+    for name in [
+        "components/card.json",
+        "components/icon.json",
+        "tokens/base.tokens.json",
+        "assets/mark.svg",
+    ] {
+        let to = system.join(name);
+        std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+        std::fs::copy(sample.join(name), to).unwrap();
+    }
+    let definitions = systems_core::components::read(&system).unwrap();
+    let card = &definitions["card"].component;
+    let bad = json!({"size":"giant"});
+    let issues = card.check_props(bad.as_object());
+    assert_eq!(issues.len(), 1);
+    assert_eq!(issues[0].code, "bad-prop");
+    for local in [false, true] {
+        let app = temp.path().join(if local { "custom" } else { "default" });
+        write(
+            &app,
+            "screens.json",
+            &json!({"format":"screens/0","name":"Consumer","libraries":[{"path":"../system"}]}),
+        );
+        let mut instance = json!({"id":"demo","type":"instance","component":"card","x":0,"y":0});
+        if local {
+            write(&app, "tokens/brand.tokens.json", &color("brand", "#123456"));
+            std::fs::create_dir_all(app.join("assets")).unwrap();
+            std::fs::write(app.join("assets/mark.svg"),r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><circle cx="12" cy="12" r="8"/></svg>"#).unwrap();
+            instance["props"] = json!({"size":"compact","icon":"assets/mark.svg"});
+            instance["states"] = json!(["hover"]);
+        }
+        assert!(card.check_props(instance["props"].as_object()).is_empty());
+        let mut home = json!({"format":"screens/0","id":"home","name":"Home","width":400,"height":400,"children":[instance]});
+        write(&app, "screens/home.json", &home);
+        let project = Project::open(&app).unwrap();
+        assert_eq!(errors(&project), Vec::<String>::new());
+        let (screen, _) = resolve_screen(&project, "home").unwrap();
+        let nodes = screen.walk();
+        let surface = nodes.iter().find(|(n, _)| n.fill.is_some()).unwrap().0;
+        assert_eq!(
+            surface.fill.unwrap().to_hex(),
+            if local { "#123456" } else { "#14532d" }
+        );
+        assert_eq!(surface.rect.h, if local { 48.0 } else { 80.0 });
+        assert_eq!(surface.radius, if local { 12.0 } else { 0.0 });
+        let src = nodes.iter().find_map(|(n, _)| n.src.as_deref()).unwrap();
+        assert_eq!(
+            src,
+            if local {
+                "assets/mark.svg"
+            } else {
+                "../system/assets/mark.svg"
+            }
+        );
+        assert!(app.join(src).is_file());
+
+        home["children"][0]["props"] = bad.clone();
+        write(&app, "screens/home.json", &home);
+        let (_, diagnostics) = resolve_screen(&Project::open(&app).unwrap(), "home").unwrap();
+        assert!(
+            diagnostics
+                .iter()
+                .any(|d| d.code == issues[0].code && d.message == issues[0].message)
+        );
+    }
+    // The reader doesn't follow image paths. Screens checks the rendered use.
+    std::fs::remove_file(system.join("assets/mark.svg")).unwrap();
+    assert_eq!(
+        systems_core::components::read(&system).unwrap()["card"].component,
+        *card
+    );
+    let app = temp.path().join("default");
+    let mut home = read(&app, "screens/home.json");
+    home["children"][0]["props"] = json!({});
+    write(&app, "screens/home.json", &home);
+    assert!(
+        validate_project(&Project::open(&app).unwrap())
+            .iter()
+            .any(|d| d.code == "image-missing")
+    );
+}

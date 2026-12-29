@@ -1,0 +1,7 @@
+{
+  "color": {
+    "$type": "color",
+    "brand": { "$value": "#14532d" },
+    "surface": { "$value": "{color.brand}" }
+  }
+}
