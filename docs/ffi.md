@@ -1,11 +1,11 @@
 # The C interface and its commands
 
-`screens-ffi` is the JSON command set the Mac app and the MCP server use. See
+`screens-ffi` provides JSON commands for the Mac and Windows apps and the MCP server. See
 [architecture.md](architecture.md) for where it fits.
 
 ## C interface
 
-The C interface is seven functions, declared in
+The C interface is declared in
 [`include/screens.h`](../crates/screens-ffi/include/screens.h):
 
 - `screens_open(path, &error)` opens a project and returns a handle. It may run
@@ -20,6 +20,11 @@ The C interface is seven functions, declared in
   into a Metal texture. What it laid out is kept, so a redraw lays out only the
   screens that changed. While images in view move, `next` says from which `time` the
   canvas looks different.
+- `screens_render_cpu(...)` draws the same canvas into a writable buffer
+  supplied by the caller. It uses tightly packed premultiplied BGRA pixels
+  in sRGB, four bytes per pixel. The Windows app passes the view in logical
+  points and the bitmap dimensions in physical pixels. Both renderers use
+  the same preview options and return the same motion information.
 - `screens_close(handle)` releases it.
 
 ## Commands

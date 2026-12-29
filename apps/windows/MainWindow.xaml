@@ -23,7 +23,7 @@
         </StackPanel>
 
         <!-- The screens, in reading order, as the project command lists them. -->
-        <ListView x:Name="ScreenList" Grid.Row="1" Grid.Column="0" SelectionChanged="ScreenSelected">
+        <ListView x:Name="ScreenList" AutomationProperties.Name="Screens" Grid.Row="1" Grid.Column="0" SelectionChanged="ScreenSelected">
             <ListView.ItemTemplate>
                 <DataTemplate>
                     <StackPanel>
@@ -34,13 +34,15 @@
             </ListView.ItemTemplate>
         </ListView>
 
-        <!-- The canvas goes here; for now it says what is selected. -->
-        <Grid Grid.Row="1" Grid.Column="1" Background="{ThemeResource LayerFillColorDefaultBrush}">
+        <!-- The canvas: the selected screen, drawn by the core into a bitmap the
+             window blits. -->
+        <Grid x:Name="CanvasArea" Grid.Row="1" Grid.Column="1" Background="{ThemeResource LayerFillColorDefaultBrush}" SizeChanged="CanvasAreaSizeChanged">
+            <Image x:Name="CanvasImage" Visibility="Collapsed" Stretch="Fill" />
             <TextBlock x:Name="CanvasNote" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center"
                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
         </Grid>
 
-        <TextBlock x:Name="Status" Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="2" Padding="12,4"
+        <TextBlock x:Name="Status" AutomationProperties.LiveSetting="Polite" Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="2" Padding="12,4"
                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
     </Grid>
 </Window>

@@ -72,6 +72,31 @@ sealed class Core : IDisposable {
     /// thread this is called from; hand the reading to [Take](Take).
     public static IntPtr Read(string root, bool fonts) => Native.screens_read(root, fonts);
 
+    /// Draws a screen into `pixels`, the `width` x `height` BGRA8888 pixels of
+    /// a buffer pinned for the P/Invoke call, and says what the core
+    /// painted: whether it drew, its motion value, and the time from which the
+    /// canvas looks different when something in view moves. Like
+    /// [Call](Call), it holds the gate: the handle is for one thread at a time.
+    public (bool drew, int motion, double next) Render(
+        string? screen,
+        byte[] pixels,
+        int width,
+        int height,
+        ViewTransform view,
+        uint pasteboard,
+        double time) {
+        lock (gate) {
+            if (handle == IntPtr.Zero) throw new ObjectDisposedException(nameof(Core));
+            if (width <= 0 || height <= 0 || pixels.Length != checked(width * height * 4))
+                throw new ArgumentException("Invalid canvas dimensions.");
+            bool drew = Native.screens_render_cpu(
+                handle, screen, null, null, null, null,
+                pixels, width, height, view, pasteboard, time,
+                out int motion, out double next);
+            return (drew, motion, next);
+        }
+    }
+
     public void Dispose() {
         lock (gate) {
             if (handle != IntPtr.Zero) {
