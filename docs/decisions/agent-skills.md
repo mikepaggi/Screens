@@ -101,7 +101,7 @@ now. If there is one later, the `screens` program should write it, as `screens m
 prints a client's setup, so that it comes from the installed version. Nothing essential
 should be only in a skill.
 
-**Do contributors to this repository need one?** No. `CLAUDE.md` already does what a skill
+**Do contributors to this repository need one?** No. [`AGENTS.md`](../../AGENTS.md) already does what a skill
 would: it is short, and sends an agent to the one document a task needs.
 
 ## Accessibility
