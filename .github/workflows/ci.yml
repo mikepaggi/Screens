@@ -77,6 +77,15 @@ jobs:
           grep -q '"isError":false' "$RUNNER_TEMP/systems-mcp.jsonl"
           cargo run -q -p screens-cli -- -C "$app" tokens list | grep -E '^color[.]link .*#123456'
           cargo run -q -p screens-cli -- -C "$app" validate
+      - name: Check the TypeScript consumer against Systems
+        run: |
+          consumer="$RUNNER_TEMP/typescript-consumer"
+          npm install --prefix "$consumer" --ignore-scripts --no-audit --no-fund typescript@5.9.3
+          export NODE_PATH="$consumer/node_modules"
+          export SYSTEMS_BIN="$RUNNER_TEMP/local/bin/systems"
+          node --test systems/adapters/typescript/check.test.cjs
+          "$NODE_PATH/.bin/tsc" --strict --module commonjs --outDir "$consumer" systems/examples/implementation/behavior.ts
+          node "$consumer/behavior.js"
       - name: Lint
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Test

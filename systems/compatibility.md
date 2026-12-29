@@ -120,3 +120,5 @@ start the server in a folder containing copies of the relevant inputs.
 The server reloads on each call. Read `structuredContent` for the CLI JSON
 report even when `isError` is true. A malformed file returns a tool error
 without a report. Use the CLI for paths outside the server root.
+
+[Check a TypeScript implementation](adapters/typescript/README.md) against the full set of permitted props, including values missing from example calls.
