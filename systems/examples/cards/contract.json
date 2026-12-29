@@ -1,0 +1,56 @@
+{
+  "version": "1",
+  "components": {
+    "card": {
+      "props": {
+        "icon": {
+          "type": "string",
+          "required": false,
+          "image": true,
+          "options": []
+        },
+        "size": {
+          "type": "enum",
+          "required": false,
+          "image": false,
+          "options": [
+            "compact",
+            "regular"
+          ],
+          "default": "regular"
+        }
+      },
+      "variants": [
+        "size"
+      ],
+      "slots": {},
+      "states": [
+        "hover"
+      ],
+      "bindings": {
+        "react": {
+          "name": "Card",
+          "props": {
+            "icon": "iconSrc"
+          },
+          "slots": {},
+          "states": {}
+        }
+      }
+    },
+    "icon": {
+      "props": {
+        "file": {
+          "type": "string",
+          "required": false,
+          "image": true,
+          "options": []
+        }
+      },
+      "variants": [],
+      "slots": {},
+      "states": [],
+      "bindings": {}
+    }
+  }
+}

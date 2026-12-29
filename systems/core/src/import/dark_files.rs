@@ -1,7 +1,7 @@
 //! A dark theme in JSON files of its own.
 
 use super::{
-    Converted, ImportError, Source, convert_together, finish, merged, take_out, token_set,
+    ConversionError, Converted, Source, convert_together, finish, merged, take_out, token_set,
 };
 use crate::tokens::TokenSet;
 use serde_json::{Map, Value as Json};
@@ -11,9 +11,12 @@ use std::path::Path;
 /// The tokens of several files, with those of the `dark` ones as the values
 /// they have in a dark theme. What is the same in both themes is only in the
 /// light one, and listed.
-pub(super) fn convert_themes(light: &[Source], dark: &[Source]) -> Result<Converted, ImportError> {
+pub(super) fn convert_themes(
+    light: &[Source],
+    dark: &[Source],
+) -> Result<Converted, ConversionError> {
     if let Some(css) = light.iter().chain(dark).find(|s| super::is_css(&s.name)) {
-        return Err(ImportError::Invalid(format!(
+        return Err(ConversionError(format!(
             "{}: only JSON files can be given as dark; CSS says in its selectors what is",
             css.name
         )));
@@ -29,7 +32,7 @@ pub(super) fn convert_themes(light: &[Source], dark: &[Source]) -> Result<Conver
 
 /// What dark files change in the tokens of others.
 #[derive(Default)]
-pub(crate) struct DarkValues {
+pub struct DarkValues {
     pub doc: Option<Json>,
     /// The files, as people know them.
     pub from: Vec<String>,
@@ -39,14 +42,11 @@ pub(crate) struct DarkValues {
     same: BTreeSet<String>,
 }
 
-pub(super) const NO_CHANGE: &str = "the dark files: change none of the tokens";
+pub const NO_CHANGE: &str = "the dark files: change none of the tokens";
 
 /// The values that `dark` files give the tokens of the `light` ones, without
 /// those that are the same.
-pub(crate) fn dark_values(
-    light: &[&Converted],
-    dark: &[Source],
-) -> Result<DarkValues, ImportError> {
+pub fn dark_values(light: &[&Converted], dark: &[Source]) -> Result<DarkValues, ConversionError> {
     let mut found = compare(light, dark)?;
     if found.doc.is_none() {
         found.skipped.push(NO_CHANGE.into());
@@ -54,12 +54,12 @@ pub(crate) fn dark_values(
     Ok(found)
 }
 
-fn compare(light: &[&Converted], dark: &[Source]) -> Result<DarkValues, ImportError> {
+fn compare(light: &[&Converted], dark: &[Source]) -> Result<DarkValues, ConversionError> {
     let (mut doc, mut gone, twice) = merged(dark)?;
     let mut base = TokenSet::default();
     for light in light {
         base.add_document(&light.doc, Path::new("the light files"))
-            .map_err(|e| ImportError::Invalid(e.to_string()))?;
+            .map_err(|e| ConversionError(e.to_string()))?;
     }
     let mut left_out = |doc: &mut Json, path: &str, why: String| {
         take_out(doc, path);

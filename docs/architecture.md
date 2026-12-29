@@ -18,7 +18,8 @@ matter who makes it.
    │            (Skia: CPU raster, Metal)
    ▼                       ▲
  screens-core ─────────────┘
- (format, tokens, layout, validation, accessibility)
+ (format, layout, validation, accessibility)
+   ├──────────► systems-core (tokens, colors and modes)
    │
    ▼
  project folder on disk: JSON files in git
@@ -32,10 +33,13 @@ when the others (or git) change it.
 
 | Crate | Depends on | Role |
 | --- | --- | --- |
-| `screens-core` | — | The format and everything that understands it. No graphics or I/O beyond the project folder. |
+| `systems-core` | — | Token conversion, DTCG tokens, colors, resolver files, mode selection and component contracts. |
+| `systems-mcp-stdio` | serde_json | Both servers use the same JSON-RPC framing, version negotiation and tool discovery. Each owns its tool list and dispatch. |
+| `systems-cli` | systems-core, systems-mcp-stdio | The [Systems CLI and MCP server](../systems/README.md) manage standalone token libraries, inspect components and export contracts. |
+| `screens-core` | systems-core | The format and everything that understands it. No graphics or I/O beyond the project folder. |
 | `screens-render` | core | Turns a display list into pixels with Skia. |
 | `screens-ffi` | core, render | The JSON command set, edit guard and undo history, exposed as a C library for native shells. |
-| `screens-mcp` | core, ffi | MCP server that maps tools onto the ffi command set. |
+| `screens-mcp` | core, ffi, systems-mcp-stdio | MCP server that maps tools onto the ffi command set. |
 | `screens-cli` | core, render, mcp | The `screens` binary. `screens mcp` runs the MCP server. |
 
 Outside the crates:
@@ -48,6 +52,29 @@ Outside the crates:
 | `examples/starter.screens` | Starter project used by `screens init`, guided setup and the tests |
 | `examples/multi-brand.screens` | Two brands that share screens and components ([how it works](brands.md)) |
 
+### systems-core
+
+[`systems/core/src/`](../systems/core/src) builds independently of Screens.
+Screens keeps its existing import paths, including `model::token_ref`.
+Project loading, screen overrides, whole-project validation and undo still live in Screens.
+Both readers share resolver parsing, mode selection and file discovery.
+The [standalone reader](../systems/core/README.md) reports a broken resolver
+as an error. Screens can still open the project with diagnostics and flat
+tokens so its owner can fix it.
+See the [Systems plan](decisions/design-system-package.md) for the next steps.
+
+| Module | Role |
+| --- | --- |
+| `components` | Inspect library references, export [component contracts](../systems/components.md) and [compare revisions or check application calls](../systems/compatibility.md). Screens supplies its own typed root node. |
+| `build` | Plan and write [Systems CSS and JSON targets](../systems/build.md) from validated tokens. |
+| `import` | Convert CSS custom properties, DTCG and legacy Style Dictionary JSON in memory. Compare dark sources, translate Figma and Tailwind scopes and report skipped values. |
+| `tokens` | DTCG groups, type inheritance, aliases, motion values and field scopes. |
+| `color` | sRGB colors, hex parsing and contrast math. |
+| `colorspace` | Wide-gamut color parsing and conversion. |
+| `modes` | Read a library or a DTCG resolver and merge layers for the selected modes. |
+| `paths` | Sorted file discovery and relative paths. |
+| `edit` | DTCG names, groups, values and usability checks shared with Screens. Standalone libraries use `Plan` for previews, validation and rollback. Screens project writes still use the session guard. |
+
 ### screens-core
 
 `crates/screens-core/src/`:
@@ -59,12 +86,11 @@ Outside the crates:
 | `library` | The design system in another folder that a project uses: finds it, makes its image paths relative to the project, says which files are the project's own to write (`Project::is_own`), and attaches or detaches one, with a plan to show first. |
 | `sections` | Sections as they are shown: which one a screen is in, and the order of sections, their screens and notes, from the project's screen order. |
 | `all_screens` | Where every screen, section and note sits on a canvas that shows them all, in rows, from the screen order and the sections. |
-| `tokens` | W3C DTCG tokens: groups, `$type` inheritance, `{alias}` references, motion values, and scopes (which fields a token is meant for, from Screens' `$extensions` key). |
-| `modes` | Token collections and modes, read from a DTCG resolver file: merges the token layers of one combination of modes, and checks them. |
+| `modes` | Apply screen and breakpoint choices to Systems collections. Report project diagnostics across modes. |
 | `design_system` | What the design system is made of (its name and token files), and one token's value in each mode, the layers that use it and the tokens that refer to it. |
 | `strings` | Strings layers refer to, read from one ARB file per language: references, placeholders, the `en-XA` and `ar-XB` test languages, which languages are right to left, checks between languages, canonical form. |
 | `spans` | Links and styles inside a text: reads the marks in it, and checks them. `resolve` gives each part its look. |
-| `import` | Imports DTCG files (Figma variables, Tokens Studio, Style Dictionary) and CSS custom properties, with their dark values as a mode (`import/css.rs`), and Style Dictionary's older JSON (`import/older.rs`). CSS variables that refer to nothing are left out (`import/missing.rs`). JSON files for a dark theme become a mode (`import/dark_files.rs`); project setup finds them by name (`setup/themes.rs`). Importing again compares the files (`import/changes.rs`), which say where they are from (`import/source.rs`). |
+| `import` | Use Systems conversion with the project's existing tokens. Handle resolver updates, dark overrides, re-import checks (`import/changes.rs`) and source tracking (`import/source.rs`). Setup pairs theme files by name (`setup/themes.rs`). |
 | `capture` | Pages of a running web app as screens. `page.js` reads a page in any browser; `build.rs` makes layers of it, `layout.rs` finds the auto layout by laying out and correcting, `align.rs` finds the same layers at several widths, `merge.rs` makes breakpoints of those, `dark.rs` gives tokens the colors of a dark capture, `link.rs` finds tokens, and `pictures.rs` the files. What comes from a page is never trusted. |
 | `breakpoints` | Reads breakpoints from the design system's tokens and cascades a screen's per-breakpoint overrides and layer order onto its base design. |
 | `resolve` | Turns a screen into absolute geometry: runs auto layout, resolves tokens and props, expands component instances. Takes a `TextMeasurer` so text is measured with real fonts. |
@@ -81,7 +107,6 @@ Outside the crates:
 | `measured` | Remembers what text measured while `validate` lays the same text out for every mode, breakpoint, state and language. |
 | `validate` | Whole-project validation: structure, sections, design-system rules, code links, accessibility and text that does not fit. |
 | `a11y` | WCAG 2.2 checks and the accessibility tree a screen reader would see. |
-| `color` | sRGB colors, hex parsing and contrast math. |
 | `diff` | Compares two resolved screens layer by layer, matched by id: added, removed and changed layers with the old and new value of each field, and which ones only moved to make room. Knows nothing about git, so it works for any two versions |
 | `merge` | Merges two versions of a project file by layer, token and field (and a section's screens and notes), and lists the clashes a person has to pick a side for. Knows nothing about git. |
 | `git` | Runs the person's own `git`: status, diffs, commits, branches, remotes, pulls with conflicts (through `merge`), and a temporary checkout of the project at a commit. `git::local` gives a project outside any repository one of its own, and switches it to a repository it is moved into; `git::synced` spots folders that a service such as iCloud Drive syncs. `git::pulls` runs `gh` for pull requests, and `git::process` starts both and makes sure they end. |

@@ -1,7 +1,11 @@
 /target
+/.worktrees/
+/.claude/worktrees/
 *.png
 !examples/**/assets/**/*.png
 .DS_Store
 /apps/mac/.build
+/apps/windows/bin
+/apps/windows/obj
 !docs/design/*.png
 !docs/images/*.png

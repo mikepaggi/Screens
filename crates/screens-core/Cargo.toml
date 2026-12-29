@@ -6,6 +6,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+systems-core = { path = "../../systems/core" }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
@@ -23,3 +24,12 @@ zip = { version = "9.10.1", default-features = false, features = ["deflate-flate
 # Signals for the `git` and `gh` commands it runs.
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+
+# Job objects, so the `git` and `gh` commands it runs end with the app.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_JobObjects",
+    "Win32_System_Threading",
+] }

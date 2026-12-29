@@ -1,0 +1,29 @@
+{
+  "color": {
+    "brand": {
+      "$type": "color",
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.1412,
+          0.3412,
+          1.0
+        ],
+        "hex": "#2457ff"
+      }
+    },
+    "link": {
+      "$type": "color",
+      "$value": "{color.brand}"
+    }
+  },
+  "space": {
+    "gutter": {
+      "$type": "dimension",
+      "$value": {
+        "value": 16,
+        "unit": "px"
+      }
+    }
+  }
+}

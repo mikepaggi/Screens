@@ -138,15 +138,7 @@ pub(super) fn check_usable<'a>(
     paths: impl Iterator<Item = &'a String>,
 ) -> Result<(), EditError> {
     for path in paths {
-        let set = &project.tokens;
-        let style = || match set.kind_of(path) {
-            Ok(Some(kind)) if kind == "typography" => set.typography(path).err(),
-            _ => set.motion(path).err(),
-        };
-        // `unusable` leaves out aliases: what they lead to is checked here.
-        let why = set.resolve(path).err().map(|e| e.to_string());
-        let why = why.or_else(|| set.unusable(path));
-        if let Some(why) = why.or_else(|| style().map(|e| e.to_string())) {
+        if let Some(why) = systems_core::edit::problem(&project.tokens, path) {
             return Err(invalid(path, why));
         }
     }

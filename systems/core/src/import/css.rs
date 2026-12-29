@@ -619,7 +619,7 @@ fn put(doc: &mut Map<String, Json>, path: &[&str], mut token: Json, names: &Json
     path.join(".")
 }
 
-pub(crate) fn strip_css_comments(s: &str) -> String {
+pub fn strip_css_comments(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut rest = s;
     while let Some(start) = rest.find("/*") {

@@ -87,7 +87,8 @@ Edits made through MCP are outlined on your canvas, with a note to undo them:
 - **Design tokens:** colors, spacing, type and more come from token files in the
   [DTCG](https://www.designtokens.org) format. You can import them from Figma
   variables or CSS, and switch modes such as light and dark, or
-  [brand](docs/brands.md).
+  [brand](docs/brands.md). Maintain a shared token library independently
+  with the [Systems CLI and MCP server](systems/README.md).
 - **Components:** reusable pieces with typed props, which can point to the
   matching component in your code.
 - **Breakpoints:** one screen adapts from narrow to wide. Changes at a
@@ -134,8 +135,9 @@ Yes. The Mac app and the command line tool work on their own.
 
 ### Does it run on Windows or Linux?
 
-The Mac app is the only app so far. The command line tool and MCP server are
-tested on Linux and Windows.
+The Mac app is the most complete app so far; a Windows app shell is beginning
+in `apps/windows`. The command line tool and MCP server are tested on Linux and
+Windows.
 
 ## Contributing
 

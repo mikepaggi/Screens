@@ -1,0 +1,46 @@
+<Window
+    x:Class="Screens.MainWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="Screens">
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="280" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+
+        <!-- The project's name and how to open another. -->
+        <StackPanel Grid.Row="0" Grid.Column="0" Grid.ColumnSpan="2" Orientation="Horizontal" Padding="12,8" Spacing="8">
+            <TextBlock x:Name="ProjectName" Text="Screens" FontWeight="SemiBold" VerticalAlignment="Center" />
+            <Button x:Name="OpenButton" Content="Open project…" Click="OpenProject" />
+            <TextBlock x:Name="OpeningNote" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+        </StackPanel>
+
+        <!-- The screens, in reading order, as the project command lists them. -->
+        <ListView x:Name="ScreenList" Grid.Row="1" Grid.Column="0" SelectionChanged="ScreenSelected">
+            <ListView.ItemTemplate>
+                <DataTemplate>
+                    <StackPanel>
+                        <TextBlock Text="{Binding Name}" />
+                        <TextBlock Text="{Binding Id}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="12" />
+                    </StackPanel>
+                </DataTemplate>
+            </ListView.ItemTemplate>
+        </ListView>
+
+        <!-- The canvas goes here; for now it says what is selected. -->
+        <Grid Grid.Row="1" Grid.Column="1" Background="{ThemeResource LayerFillColorDefaultBrush}">
+            <TextBlock x:Name="CanvasNote" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+        </Grid>
+
+        <TextBlock x:Name="Status" Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="2" Padding="12,4"
+                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+    </Grid>
+</Window>

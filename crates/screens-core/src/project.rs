@@ -27,6 +27,8 @@ use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use systems_core::paths::list_files;
+pub use systems_core::paths::rel;
 
 pub const MANIFEST_FILE: &str = "screens.json";
 pub const SECTIONS_DIR: &str = "sections";
@@ -560,51 +562,6 @@ fn load_own_tokens(
     };
     let (tokens, system) = load_flat(root, &files, diags);
     Ok((Arc::new(tokens), system))
-}
-
-fn list_files(dir: &Path, suffix: &str) -> Result<Vec<PathBuf>, std::io::Error> {
-    if !dir.is_dir() {
-        return Ok(Vec::new());
-    }
-    let mut files: Vec<PathBuf> = std::fs::read_dir(dir)?
-        .filter_map(|e| e.ok().map(|e| e.path()))
-        .filter(|p| {
-            p.is_file()
-                && p.file_name()
-                    .and_then(|n| n.to_str())
-                    .is_some_and(|n| n.ends_with(suffix))
-        })
-        .collect();
-    files.sort();
-    Ok(files)
-}
-
-/// `path` from the project folder, going up with `../` when it is outside.
-pub fn rel(root: &Path, path: &Path) -> String {
-    let inside = path.strip_prefix(root).map(Path::to_path_buf);
-    inside
-        .unwrap_or_else(|_| from_outside(root, path).unwrap_or_else(|| path.to_path_buf()))
-        .to_string_lossy()
-        .replace('\\', "/")
-}
-
-fn from_outside(root: &Path, path: &Path) -> Option<PathBuf> {
-    let (root, path) = (modes::tidy(root), modes::tidy(path));
-    let same = root.components().zip(path.components());
-    let same = same.take_while(|(a, b)| a == b).count();
-    // Nothing in common, such as another drive, can't be reached this way.
-    if root.is_absolute() != path.is_absolute() || (same == 0 && root.is_absolute()) {
-        return None;
-    }
-    let mut out = PathBuf::new();
-    for part in root.components().skip(same) {
-        if part == std::path::Component::ParentDir {
-            return None;
-        }
-        out.push("..");
-    }
-    out.extend(path.components().skip(same));
-    Some(out)
 }
 
 fn duplicate_id(id: &str, first: &str, path: &str) -> Diagnostic {

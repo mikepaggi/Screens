@@ -9,8 +9,11 @@ By taking part you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Where things are
 
-Start with the [architecture overview](docs/architecture.md). The other
-references:
+Start with the [architecture overview](docs/architecture.md). The
+[agent guide](AGENTS.md) maps tasks to the relevant docs and code. Keep
+shared agent instructions there. `CLAUDE.md` imports it.
+
+Other references:
 
 | Doc | What it covers |
 | --- | --- |
@@ -50,6 +53,28 @@ references:
 
 Keep pull requests to one change. Several small ones are easier to review than
 one large one.
+
+### Worktrees
+
+When another task is using your checkout, leave its branch and changes in
+place. Run these commands from the main checkout, replacing `token-modes`
+and the branch name with names for your task.
+
+```sh
+git worktree list
+git fetch origin main
+git worktree add -b feature/token-modes .worktrees/token-modes origin/main
+cd .worktrees/token-modes
+```
+
+Use one branch and directory per task. Run edits, checks and commits from
+the new worktree. If a tool already created an isolated checkout, use it.
+Git ignores both `.worktrees/` and Claude Code’s `.claude/worktrees/` at the
+repository root. Keep searches and formatting scoped to your own checkout.
+
+When you are finished, check for uncommitted files with `git status` and
+make sure your work is saved. From the main checkout, run
+`git worktree remove .worktrees/token-modes` for your own clean worktree.
 
 ### Commits
 
@@ -189,9 +214,9 @@ cut off at the edges, and in some parts the announcements the app sends. These s
 - Listening to VoiceOver. The tests read what VoiceOver is given, not whether
   it makes sense when spoken, or whether one message cuts off another. You don't
   need to know VoiceOver: follow [a script](docs/voiceover-testing.md). To have
-  its words checked for you, turn it on and run `test-ui.sh speech`. Until there
-  are stable releases, Claude doing that
-  [is enough](docs/voiceover-testing.md#who-checks-for-now).
+  its words checked automatically, turn it on and run `apps/mac/test-ui.sh speech`.
+  Until the first stable release, [the automated check is enough](docs/voiceover-testing.md#who-checks-for-now).
+  Report the steps covered, results and whether a person listened.
 - Watching anything that moves with Reduce Motion on.
 - Opening, reviewing and merging a real pull request on GitHub.
 

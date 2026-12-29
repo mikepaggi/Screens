@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "resolver": "tokens/theme.resolver.json",
+  "targets": [
+    {
+      "name": "light",
+      "format": "css",
+      "file": "dist/web/light.css",
+      "modes": { "theme": "light" },
+      "prefix": "acme-",
+      "include": ["color", "space"],
+      "aliases": "preserve"
+    },
+    {
+      "name": "dark",
+      "format": "css",
+      "file": "dist/web/dark.css",
+      "modes": { "theme": "dark" },
+      "prefix": "acme-",
+      "aliases": "preserve"
+    },
+    {
+      "name": "data",
+      "format": "json",
+      "file": "dist/data/tokens.json"
+    }
+  ]
+}
