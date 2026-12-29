@@ -452,7 +452,7 @@ fn a_library_can_be_inside_the_project_or_around_it() {
 #[test]
 fn standalone_card_contract_matches_two_consumers() {
     let temp = tempfile::tempdir().unwrap();
-    let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../systems/examples/cards");
+    let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/shared-library/cards");
     let system = temp.path().join("system");
     for name in [
         "components/card.json",

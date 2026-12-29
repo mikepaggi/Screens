@@ -11,15 +11,19 @@ import path from "node:path"
 import { after, test } from "node:test"
 
 const here = import.meta.dirname
-const samples = path.resolve(here, "../../systems/examples")
 const work = mkdtempSync(path.join(tmpdir(), "shared-library-"))
 after(() => rmSync(work, { recursive: true }))
-cpSync(path.join(samples, "cards"), path.join(work, "cards"), { recursive: true })
-cpSync(path.join(samples, "updates"), path.join(work, "drafts"), { recursive: true })
+cpSync(path.join(here, "cards"), path.join(work, "cards"), { recursive: true })
+cpSync(path.join(here, "updates"), path.join(work, "drafts"), { recursive: true })
 cpSync(path.join(here, "breaking"), path.join(work, "drafts/breaking"), { recursive: true })
 const projects = ["orders", "shop"]
 for (const name of projects) {
   cpSync(path.join(here, `${name}.screens`), path.join(work, `${name}.screens`), { recursive: true })
+  // Without its library, so that the first test can attach it.
+  const manifest = path.join(work, `${name}.screens/screens.json`)
+  const { libraries, ...rest } = JSON.parse(readFileSync(manifest, "utf8"))
+  assert.deepEqual(libraries, [{ path: "../cards" }])
+  writeFileSync(manifest, JSON.stringify(rest, null, 2))
 }
 
 const at = (file) => path.join(work, file)

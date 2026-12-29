@@ -24,36 +24,10 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Format
         run: cargo fmt --all --check
-      - name: Test Systems without the Screens workspace
+      - name: Install the Systems CLI at the pinned commit
         run: |
-          cp -R systems "$RUNNER_TEMP/systems"
-          for crate in core mcp-stdio cli; do
-            cp Cargo.lock "$RUNNER_TEMP/systems/$crate/"
-            manifest="$RUNNER_TEMP/systems/$crate/Cargo.toml"
-            cargo tree --manifest-path "$manifest" --target all --prefix none > "$RUNNER_TEMP/$crate.tree"
-            if grep -Ei '^(screens|skia|thorvg)([-_ ]|$)' "$RUNNER_TEMP/$crate.tree"; then
-              echo "Unexpected Screens or rendering dependency in $crate" >&2
-              exit 1
-            fi
-            cargo test --locked --manifest-path "$manifest"
-          done
-          cargo install --locked --debug --path "$RUNNER_TEMP/systems/cli" --root "$RUNNER_TEMP/local"
-          cards="$RUNNER_TEMP/systems/examples/cards"
-          "$RUNNER_TEMP/local/bin/systems" -C "$cards" components inspect > "$RUNNER_TEMP/inspection.json"
-          "$RUNNER_TEMP/local/bin/systems" -C "$cards" components contract > "$RUNNER_TEMP/contract.json"
-          diff -u "$cards/contract.json" "$RUNNER_TEMP/contract.json"
-          cli="$RUNNER_TEMP/local/bin/systems"
-          samples="$RUNNER_TEMP/systems/examples/compatibility"
-          candidate="$samples/candidate.json"
-          "$cli" -C "$cards" components check "$samples/compact.json"
-          "$cli" components check "$samples/regular.json" --contract "$candidate"
-          expect_break() {
-            local status=0
-            "$@" || status=$?
-            test "$status" -eq 1
-          }
-          expect_break "$cli" components diff "$cards" "$candidate"
-          expect_break "$cli" components check "$samples/compact.json" --contract "$candidate"
+          rev=$(sed -n 's/^systems-core = .*rev = "\([0-9a-f]*\)".*/\1/p' Cargo.toml)
+          cargo install --locked --debug --git https://github.com/mikepaggi/Systems --rev "$rev" --root "$RUNNER_TEMP/local" systems-cli
       - name: System libraries for Skia and ThorVG
         run: sudo apt-get update && sudo apt-get install -y libfontconfig1-dev libfreetype6-dev libclang-dev
       - name: Read a Systems library in Screens
@@ -61,7 +35,10 @@ jobs:
           cli="$RUNNER_TEMP/local/bin/systems"
           library="$RUNNER_TEMP/library"
           app="$RUNNER_TEMP/consumer"
-          cp -R "$RUNNER_TEMP/systems/examples/acme" "$library"
+          "$cli" init "$library"
+          "$cli" -C "$library" tokens create 'color.brand=#2457ff'
+          "$cli" -C "$library" tokens create 'color.link={color.brand}'
+          "$cli" -C "$library" tokens set-mode color.brand theme=dark '#ffffff'
           "$cli" -C "$library" validate
           "$cli" -C "$library" tokens list -m theme=dark | grep -E '^color[.]link .*#ffffff'
           mkdir "$app"
@@ -83,15 +60,6 @@ jobs:
           export SYSTEMS_BIN="$RUNNER_TEMP/local/bin/systems"
           export SCREENS_BIN="$PWD/target/debug/screens"
           node --test examples/shared-library/check.test.mjs
-      - name: Check the TypeScript consumer against Systems
-        run: |
-          consumer="$RUNNER_TEMP/typescript-consumer"
-          npm install --prefix "$consumer" --ignore-scripts --no-audit --no-fund typescript@5.9.3
-          export NODE_PATH="$consumer/node_modules"
-          export SYSTEMS_BIN="$RUNNER_TEMP/local/bin/systems"
-          node --test systems/adapters/typescript/check.test.cjs
-          "$NODE_PATH/.bin/tsc" --strict --module commonjs --outDir "$consumer" systems/examples/implementation/behavior.ts
-          node "$consumer/behavior.js"
       - name: Lint
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Test

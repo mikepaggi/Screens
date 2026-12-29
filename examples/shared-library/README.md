@@ -1,7 +1,7 @@
 # Update a library that two projects share
 
-One [Systems](../../systems/README.md) library, the
-[Card sample](../../systems/examples/cards), and two Screens projects that
+One [Systems](https://github.com/mikepaggi/Systems) library, the
+[Card sample](cards), and two Screens projects that
 attach it:
 
 - `orders.screens` uses the Card as the library has it.
@@ -19,15 +19,13 @@ folder gets its own Git repository, as it would have in a team. You need Git set
 up with your name and email.
 
 ```sh
-cargo install --path systems/cli
+cargo install --git https://github.com/mikepaggi/Systems systems-cli
 cargo install --path crates/screens-cli
 work=$(mktemp -d)
-cp -R systems/examples/cards examples/shared-library/*.screens "$work"
-cp -R systems/examples/updates "$work/drafts"
+cp -R examples/shared-library/cards examples/shared-library/*.screens "$work"
+cp -R examples/shared-library/updates "$work/drafts"
 cp -R examples/shared-library/breaking "$work/drafts/breaking"
 cd "$work"
-screens -C orders.screens library attach cards
-screens -C shop.screens library attach cards
 for repo in cards orders.screens shop.screens; do
   git -C "$repo" init -q -b main
   git -C "$repo" add .
@@ -63,7 +61,7 @@ git -C cards status --short
 The preview lists two new files and two replaced ones, the compact height going
 from 48 to 56, the new `actions` slot, and everything in the library that uses
 each file. `git status` prints nothing. [What each part of the preview
-means](../../systems/updates.md#read-the-preview).
+means](https://github.com/mikepaggi/Systems/blob/main/updates.md#read-the-preview).
 
 Apply it. To be sure that you apply exactly what you previewed, add `--plan`
 with the ID at the end of the preview.
@@ -183,12 +181,12 @@ screens -C shop.screens validate
 ```
 
 To find such a problem before Screens is involved, [check an application's
-calls](../../systems/compatibility.md#application-ci) against the update.
+calls](https://github.com/mikepaggi/Systems/blob/main/compatibility.md#application-ci) against the update.
 
 ## Check all of this at once
 
-CI runs the same steps, with `systems` built outside this repository's
-workspace, and prints the resolved values before and after the update. Run it
+CI runs the same steps, with the `systems` that `Cargo.toml` pins,
+and prints the resolved values before and after the update. Run it
 from the repository root, with Node 22 or later. It uses the two commands
 installed above, or the ones that `SYSTEMS_BIN` and `SCREENS_BIN` name.
 
