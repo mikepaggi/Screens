@@ -10,8 +10,10 @@ This file is only a router. Load the one row that matches the task, and nothing 
 | Add a field, node type, edit or check | `docs/architecture.md` § Adding something | `crates/screens-core/src/` |
 | File format | `spec/format-v0.md`, matching section only; `CONTRIBUTING.md` § Changing the file format | `crates/screens-core/src/model.rs`, `spec/schema/` |
 | JSON commands, undo, outside changes, git | `docs/ffi.md`, matching section only | `crates/screens-ffi/src/` |
-| MCP tools | `docs/mcp.md` § Adding a tool | `crates/screens-mcp/src/lib.rs` |
-| CLI | `docs/cli.md`, that command's section | `crates/screens-cli/src/main.rs` |
+| Screens MCP tools | `docs/mcp.md` § Adding a tool | `crates/screens-mcp/src/lib.rs` |
+| Component contracts and instance props | `systems/components.md`, `spec/format-v0.md` § Components | `systems/core/src/components/`, `crates/screens-core/src/resolve.rs` |
+| Standalone Systems library, CLI and MCP | `systems/README.md`, `systems/core/README.md` | `systems/core/src/`, `systems/cli/src/`, `systems/mcp-stdio/src/` |
+| Screens CLI | `docs/cli.md`, that command's section | `crates/screens-cli/src/main.rs` |
 | Brands, the multi-brand example | `docs/brands.md` | `examples/multi-brand.screens` |
 | Screens captured from a running web app | `docs/cli.md` § `capture script`, § `capture import` | `crates/screens-core/src/capture/`, `apps/mac/Sources/Screens/CapturePages.swift` |
 | Drawing a native app's controls in a project | `docs/native-controls.md` | `apps/mac/tools/native-look.swift` |

@@ -21,16 +21,46 @@ jobs:
       - uses: actions/checkout@v7
       - name: Install toolchain from rust-toolchain.toml
         run: rustup show active-toolchain || rustup toolchain install
-      - name: System libraries for Skia and ThorVG
-        run: sudo apt-get update && sudo apt-get install -y libfontconfig1-dev libfreetype6-dev libclang-dev
       - uses: Swatinem/rust-cache@v2
       - name: Format
         run: cargo fmt --all --check
       - name: Test Systems without the Screens workspace
         run: |
-          cp -R systems/core "$RUNNER_TEMP/systems-core"
-          cp Cargo.lock "$RUNNER_TEMP/systems-core/"
-          cargo test --manifest-path "$RUNNER_TEMP/systems-core/Cargo.toml"
+          cp -R systems "$RUNNER_TEMP/systems"
+          for crate in core mcp-stdio cli; do
+            cp Cargo.lock "$RUNNER_TEMP/systems/$crate/"
+            manifest="$RUNNER_TEMP/systems/$crate/Cargo.toml"
+            cargo tree --manifest-path "$manifest" --target all --prefix none > "$RUNNER_TEMP/$crate.tree"
+            if grep -Ei '^(screens|skia|thorvg)([-_ ]|$)' "$RUNNER_TEMP/$crate.tree"; then
+              echo "Unexpected Screens or rendering dependency in $crate" >&2
+              exit 1
+            fi
+            cargo test --locked --manifest-path "$manifest"
+          done
+          cargo install --locked --debug --path "$RUNNER_TEMP/systems/cli" --root "$RUNNER_TEMP/local"
+      - name: System libraries for Skia and ThorVG
+        run: sudo apt-get update && sudo apt-get install -y libfontconfig1-dev libfreetype6-dev libclang-dev
+      - name: Read a Systems library in Screens
+        run: |
+          cli="$RUNNER_TEMP/local/bin/systems"
+          library="$RUNNER_TEMP/library"
+          app="$RUNNER_TEMP/consumer"
+          cp -R "$RUNNER_TEMP/systems/examples/acme" "$library"
+          "$cli" -C "$library" validate
+          "$cli" -C "$library" tokens list -m theme=dark | grep -E '^color[.]link .*#ffffff'
+          mkdir "$app"
+          echo '{"format":"screens/0","name":"Consumer"}' > "$app/screens.json"
+          cargo run -q -p screens-cli -- -C "$app" library attach "$library"
+          cargo run -q -p screens-cli -- -C "$app" tokens list -m theme=dark | grep -E '^color[.]link .*#ffffff'
+          echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}
+          {"jsonrpc":"2.0","id":2,"method":"tools/list"}
+          {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"systems_set_token","arguments":{"path":"color.brand","value":"#123456"}}}' |
+            "$cli" mcp -C "$library" > "$RUNNER_TEMP/systems-mcp.jsonl"
+          grep -q '"name":"systems"' "$RUNNER_TEMP/systems-mcp.jsonl"
+          grep -q '"name":"systems_tokens"' "$RUNNER_TEMP/systems-mcp.jsonl"
+          grep -q '"isError":false' "$RUNNER_TEMP/systems-mcp.jsonl"
+          cargo run -q -p screens-cli -- -C "$app" tokens list | grep -E '^color[.]link .*#123456'
+          cargo run -q -p screens-cli -- -C "$app" validate
       - name: Lint
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Test

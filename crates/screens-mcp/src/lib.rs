@@ -13,13 +13,9 @@ use screens_core::setup::projects_near;
 use screens_core::strings::{StringFile, string_ids};
 use screens_ffi::{Session, remote_command};
 use serde_json::{Value as Json, json};
-use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 
-pub const MODERN_VERSIONS: &[&str] = &["2026-07-28"];
-pub const LEGACY_VERSIONS: &[&str] = &["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
-
-const PROTOCOL_VERSION_KEY: &str = "io.modelcontextprotocol/protocolVersion";
+pub use systems_mcp_stdio::{LEGACY_VERSIONS, MODERN_VERSIONS};
 
 /// What an agent should know before its first call. Some clients cut this at about
 /// 2,000 characters, so keep it shorter (a test checks) and put anything about one
@@ -948,81 +944,20 @@ impl Server {
 
     /// Handles one JSON-RPC message. Returns the response, or `None` for notifications.
     pub fn handle(&mut self, msg: &Json) -> Option<Json> {
-        let id = msg.get("id").cloned();
-        let method = msg.get("method").and_then(Json::as_str).unwrap_or_default();
-        let params = msg.get("params").cloned().unwrap_or(json!({}));
-        let id = id?; // notifications (initialized, cancelled...) need no reply
-
-        // Modern requests name their version on every call.
-        let requested = params
-            .get("_meta")
-            .and_then(|m| m.get(PROTOCOL_VERSION_KEY))
-            .and_then(Json::as_str);
-        if let Some(v) = requested
-            && !MODERN_VERSIONS.contains(&v)
-            && !LEGACY_VERSIONS.contains(&v)
-        {
-            let supported: Vec<&str> = MODERN_VERSIONS
-                .iter()
-                .chain(LEGACY_VERSIONS)
-                .copied()
-                .collect();
-            return Some(json!({ "jsonrpc": "2.0", "id": id, "error": {
-                "code": -32022, "message": "Unsupported protocol version",
-                "data": { "supported": supported, "requested": v } } }));
-        }
-
-        let result = match method {
-            "initialize" => {
-                let asked = params
-                    .get("protocolVersion")
-                    .and_then(Json::as_str)
-                    .unwrap_or(LEGACY_VERSIONS[0]);
-                let version = if LEGACY_VERSIONS.contains(&asked) {
-                    asked
-                } else {
-                    LEGACY_VERSIONS[0]
-                };
-                Ok(json!({
-                    "protocolVersion": version,
-                    "capabilities": { "tools": { "listChanged": false } },
-                    "serverInfo": Self::server_info(),
-                    "instructions": self.instructions(),
-                }))
-            }
-            "server/discover" => Ok(cacheable(json!({
-                "supportedVersions": MODERN_VERSIONS.iter().chain(LEGACY_VERSIONS).collect::<Vec<_>>(),
-                "capabilities": { "tools": {} },
-                "instructions": self.instructions(),
-            }))),
-            "ping" => Ok(json!({})),
-            "tools/list" => Ok(cacheable(json!({ "tools": tools() }))),
-            "tools/call" => {
-                let mut reply = self.call_tool(&params);
+        systems_mcp_stdio::handle(
+            msg,
+            Self::server_info(),
+            self.instructions(),
+            tools,
+            |params| {
+                let mut reply = self.call_tool(params);
                 if self.owes_instructions && self.session.is_some() && reply["isError"] == false {
                     self.owes_instructions = false;
                     also_instruct(&mut reply);
                 }
                 Ok(reply)
-            }
-            other => Err((-32601, format!("Method not found: {other}"))),
-        };
-
-        Some(match result {
-            Ok(mut r) => {
-                if let Some(obj) = r.as_object_mut() {
-                    obj.insert("resultType".into(), json!("complete"));
-                    obj.insert(
-                        "_meta".into(),
-                        json!({ "io.modelcontextprotocol/serverInfo": Self::server_info() }),
-                    );
-                }
-                json!({ "jsonrpc": "2.0", "id": id, "result": r })
-            }
-            Err((code, message)) => {
-                json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message } })
-            }
-        })
+            },
+        )
     }
 
     fn call_tool(&mut self, params: &Json) -> Json {
@@ -1252,16 +1187,6 @@ fn also_instruct(reply: &mut Json) {
     }
 }
 
-/// Adds the caching hints that 2026-07-28 requires on `server/discover` and list
-/// results; strict clients such as Codex refuse to connect without them. The
-/// reply is the same for everyone, but goes stale at once, so that updating
-/// Screens never leaves a client with the old tools.
-fn cacheable(mut result: Json) -> Json {
-    result["ttlMs"] = json!(0);
-    result["cacheScope"] = json!("public");
-    result
-}
-
 /// Collects the source text of every string a document refers to.
 fn strings_in(doc: &Json, source: &StringFile, out: &mut serde_json::Map<String, Json>) {
     match doc {
@@ -1350,27 +1275,5 @@ pub fn run_stdio(project: &Path) -> Result<(), String> {
             project.display()
         ),
     }
-    let stdin = std::io::stdin();
-    let mut stdout = std::io::stdout().lock();
-    for line in stdin.lock().lines() {
-        let line = line.map_err(|e| e.to_string())?;
-        if line.trim().is_empty() {
-            continue;
-        }
-        let reply = match serde_json::from_str::<Json>(&line) {
-            Ok(Json::Array(batch)) => {
-                let replies: Vec<Json> = batch.iter().filter_map(|m| server.handle(m)).collect();
-                (!replies.is_empty()).then(|| Json::Array(replies))
-            }
-            Ok(msg) => server.handle(&msg),
-            Err(e) => Some(
-                json!({ "jsonrpc": "2.0", "id": null, "error": { "code": -32700, "message": format!("Parse error: {e}") } }),
-            ),
-        };
-        if let Some(reply) = reply {
-            writeln!(stdout, "{reply}").map_err(|e| e.to_string())?;
-            stdout.flush().map_err(|e| e.to_string())?;
-        }
-    }
-    Ok(())
+    systems_mcp_stdio::run(|msg| server.handle(msg))
 }

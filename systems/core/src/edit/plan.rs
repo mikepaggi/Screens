@@ -40,7 +40,7 @@ pub enum Change<'a> {
     },
 }
 
-type Snapshot = BTreeMap<PathBuf, Vec<u8>>;
+pub(crate) type Snapshot = BTreeMap<PathBuf, Vec<u8>>;
 type Documents = BTreeMap<PathBuf, Json>;
 
 /// An immutable preview. Applying consumes the plan and checks for other edits.
@@ -51,7 +51,7 @@ pub struct Plan {
     writes: Snapshot,
 }
 
-fn snapshot(root: &Path) -> io::Result<Snapshot> {
+pub(crate) fn snapshot(root: &Path) -> io::Result<Snapshot> {
     match fs::symlink_metadata(root.join("screens.json")) {
         Ok(_) => return Err(io::Error::other("use Screens to edit a Screens project")),
         Err(e) if e.kind() == io::ErrorKind::NotFound => {}
@@ -212,7 +212,7 @@ fn mode_target(
         .ok_or_else(|| format!("`{path}` has no type"))
 }
 
-fn resolve(docs: &Documents, changed: &BTreeSet<PathBuf>) -> Result<ModeSystem, String> {
+pub(crate) fn resolve(docs: &Documents, changed: &BTreeSet<PathBuf>) -> Result<ModeSystem, String> {
     let mut resolvers = docs
         .keys()
         .filter(|f| f.to_string_lossy().ends_with(RESOLVER_SUFFIX));
@@ -239,7 +239,8 @@ fn resolve(docs: &Documents, changed: &BTreeSet<PathBuf>) -> Result<ModeSystem, 
     Ok(system)
 }
 
-fn validate(system: &ModeSystem) -> Result<(), String> {
+/// Check token values, aliases and types across all supported mode combinations.
+pub fn validate(system: &ModeSystem) -> Result<(), String> {
     let mut choices = vec![Modes::new()];
     for c in &system.collections {
         // Do not silently skip cross-collection interactions in large libraries.
@@ -342,31 +343,40 @@ impl Plan {
                 "library changed since preview; prepare the edit again",
             ));
         }
-        let dir = self.root.join("tokens");
-        let mut saved = Vec::new();
-        for (file, bytes) in &self.writes {
-            if let Err(e) = save(&dir.join(file), bytes, self.before.contains_key(file)) {
-                let mut errors = vec![format!("{}: {e}", file.display())];
-                for prior in saved.into_iter().rev() {
-                    let path = dir.join(prior);
-                    let restore = match self.before.get(prior) {
-                        Some(old) => write(&path, old, true),
-                        None => fs::remove_file(&path),
-                    };
-                    if let Err(e) = restore {
-                        errors.push(format!("could not restore {}: {e}", path.display()));
-                    }
-                }
-                return Err(io::Error::other(errors.join("\n")));
-            }
-            saved.push(file);
-        }
-        Ok(())
+        save_files(&self.root.join("tokens"), &self.before, &self.writes, save)
     }
 }
 
-fn write(path: &Path, bytes: &[u8], replace: bool) -> io::Result<()> {
-    let mut temp = tempfile::NamedTempFile::new_in(path.parent().expect("in tokens/"))?;
+/// Replace a batch and attempt to restore the original files on failure.
+pub(crate) fn save_files(
+    dir: &Path,
+    before: &Snapshot,
+    writes: &Snapshot,
+    save: impl Fn(&Path, &[u8], bool) -> io::Result<()>,
+) -> io::Result<()> {
+    let mut saved = Vec::new();
+    for (file, bytes) in writes {
+        if let Err(e) = save(&dir.join(file), bytes, before.contains_key(file)) {
+            let mut errors = vec![format!("{}: {e}", file.display())];
+            for prior in saved.into_iter().rev() {
+                let path = dir.join(prior);
+                let restore = match before.get(prior) {
+                    Some(old) => write(&path, old, true),
+                    None => fs::remove_file(&path),
+                };
+                if let Err(e) = restore {
+                    errors.push(format!("could not restore {}: {e}", path.display()));
+                }
+            }
+            return Err(io::Error::other(errors.join("\n")));
+        }
+        saved.push(file);
+    }
+    Ok(())
+}
+
+pub(crate) fn write(path: &Path, bytes: &[u8], replace: bool) -> io::Result<()> {
+    let mut temp = tempfile::NamedTempFile::new_in(path.parent().expect("file has a parent"))?;
     temp.write_all(bytes)?;
     if replace {
         temp.as_file()

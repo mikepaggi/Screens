@@ -70,7 +70,10 @@ and documentation. Avoid depending on Screens workspace metadata, example
 paths or build scripts. Use a local Cargo path dependency in `screens-core`.
 Keep the existing module paths as re-exports where practical.
 
-The first change combines the library compatibility test with token extraction. The broader CLI and MCP fixtures are still pending. Names are provisional. Estimates are
+The [standalone tools](../../systems/README.md) share the same operations.
+CI builds them outside the workspace, checks dependencies and verifies
+that Screens sees an alias change after an MCP edit to the sample library.
+Names are provisional. Estimates are
 engineering days for one developer including tests, excluding review time.
 
 | Step | Work | Exit test | Days |
@@ -91,11 +94,38 @@ independently once step 4 has a stable interface.
 ## Configurable token builds
 
 Track [build configuration in #348](https://github.com/mikepaggi/Screens/issues/348).
-The converter returns DTCG documents and diagnostics in memory. A future build
-can use those documents to generate multiple outputs without changing the
-input library. Keep output names, filters, directories and format choices
-in the build configuration. Resolver files still define how modes combine.
+The [version 1 configuration](../../systems/build.md) selects DTCG inputs
+and named CSS or JSON targets. The CLI and MCP share validation, previews
+and writes in Systems Core. Resolver files still define how modes combine.
+Generated outputs stay under `dist/` in the library. Custom plugins and
+compatibility with other tools’ configuration formats remain separate decisions.
 The build work is separate from the extraction estimate.
+
+## Read-only component prototype
+
+[#355](https://github.com/mikepaggi/Screens/issues/355) tests a narrow shared
+[contract](../../systems/components.md). Keep one definition for props,
+slots, variants, states, code bindings and node overrides. The generic root
+lets Systems read a JSON object and Screens use its existing `Node` through
+a type alias. Both consumers check supplied props with the same function.
+The additional dependency is `schemars`, already used by Screens, so
+the existing document schemas can still be generated.
+
+The full node also depends on layout, color and numeric values, text styles,
+spans, paths, playback, modes and accessibility metadata. Keep those types
+in Screens for now. The [two-consumer test](../../crates/screens-core/tests/library.rs)
+checks inherited and local images and colors, the compact variant, hover
+state and matching prop diagnostics. A missing image still leaves a
+readable standalone contract. Screens reports `image-missing` at use.
+
+Next, estimate 4–7 engineering days for [#356](https://github.com/mikepaggi/Screens/issues/356),
+including reference traversal, diagnostics and CLI/MCP parity. Allow 5–8
+for [#357](https://github.com/mikepaggi/Screens/issues/357) and 2–4 for
+[#358](https://github.com/mikepaggi/Screens/issues/358). These estimates
+assume local files and whole-document edits. Revisit them after checking
+how image props flow through nested variants and states. Before allowing
+writes, require validation of the entire node tree. A readable contract
+alone cannot establish that a proposed component is safe to save.
 
 ## Phase 2 — move Systems to its own repository
 
@@ -133,19 +163,17 @@ later without delaying use of the standalone tools.
   layer usage, promote-to-token, library attachment and project overrides.
   A valid library can still break a consumer's contrast or layout. Run
   `screens validate` in each consuming project before adopting an update.
-- Preserve component and asset files unchanged. Component authoring needs
-  a follow-up decision about shared node types, variants, states, slots,
-  asset resolution and validation. Test a library containing existing
-  components even in the initial token-only scope.
+- Component contracts are read-only in the prototype. Track library
+  validation, editing and consumer integration in
+  [#354](https://github.com/mikepaggi/Screens/issues/354).
 - A dedicated GUI, removing existing Screens commands, migrating embedded
   projects and release automation are outside these estimates.
 
 ## Open scope decisions
 
-1. Is token and mode maintenance enough for the first milestone? If component
-   editing is required, first prototype loading and validating one component
-   without a screen or renderer, then revise the estimate.
+1. Decide how to share node validation before component writes. Keep
+   rendering and project-specific checks in Screens.
 2. Check discoverability and naming conflicts before finalizing Systems
    and its public package and command names.
-   Confirm whether existing embedded projects need an export workflow
+3. Confirm whether existing embedded projects need an export workflow
    before widening write access.

@@ -1880,47 +1880,8 @@ fn expand_instance(ctx: &mut Ctx, inst: &Node, id: &str, depth: usize) -> Option
     let comp = comp.doc.clone();
 
     let props = given_props(&comp, inst.props.as_ref());
-    for (name, value) in inst.props.iter().flatten() {
-        match comp.props.get(name) {
-            None => ctx.push(
-                Diagnostic::error("unknown-prop", format!("`{comp_id}` has no prop `{name}`")),
-                id,
-            ),
-            Some(def) => {
-                let ok = match def.kind {
-                    PropType::String => value.is_string(),
-                    PropType::Number => value.is_number(),
-                    PropType::Boolean => value.is_boolean(),
-                    PropType::Enum => value
-                        .as_str()
-                        .is_some_and(|v| def.options.iter().any(|o| o == v)),
-                };
-                if !ok {
-                    let expected = match def.kind {
-                        PropType::Enum => format!("one of {}", def.options.join(", ")),
-                        k => format!("a {k:?}").to_lowercase(),
-                    };
-                    ctx.push(
-                        Diagnostic::error(
-                            "bad-prop",
-                            format!("prop `{name}` must be {expected}, found {value}"),
-                        ),
-                        id,
-                    );
-                }
-            }
-        }
-    }
-    for (name, def) in &comp.props {
-        if !props.contains_key(name) {
-            ctx.push(
-                Diagnostic::error(
-                    "missing-prop",
-                    format!("`{comp_id}` needs prop `{name}` ({:?})", def.kind).to_lowercase(),
-                ),
-                id,
-            );
-        }
+    for issue in comp.check_props(inst.props.as_ref()) {
+        ctx.push(Diagnostic::error(issue.code, issue.message), id);
     }
 
     for d in component_states::check_instance(&comp, &inst.states) {
@@ -2010,16 +1971,7 @@ fn expand_instance(ctx: &mut Ctx, inst: &Node, id: &str, depth: usize) -> Option
 
 /// The props an instance has: the component's defaults, then its own.
 pub(crate) fn given_props(comp: &Component, own: Option<&Map<String, Json>>) -> Map<String, Json> {
-    let mut props = Map::new();
-    for (name, def) in &comp.props {
-        if let Some(d) = &def.default {
-            props.insert(name.clone(), d.clone());
-        }
-    }
-    for (name, value) in own.into_iter().flatten() {
-        props.insert(name.clone(), value.clone());
-    }
-    props
+    comp.given_props(own)
 }
 
 /// A component's layers with these props and states: variant overrides, then
