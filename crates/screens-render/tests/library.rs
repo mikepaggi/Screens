@@ -59,11 +59,9 @@ fn pictures(root: &Path, screen: &str) -> Vec<(String, String)> {
 fn a_new_library_picture_is_drawn_except_where_the_project_has_its_own() {
     let dir = tempfile::tempdir().unwrap();
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    // The projects name their library by this path.
-    let library = dir.path().join("systems/examples/cards");
-    copy(&repo.join("systems/examples/cards"), &library);
     let examples = dir.path().join("examples/shared-library");
     copy(&repo.join("examples/shared-library"), &examples);
+    let library = examples.join("cards");
     for file in ["components/card.json", "components/icon.json"] {
         let text = std::fs::read_to_string(library.join(file)).unwrap();
         std::fs::write(library.join(file), text.replace("mark.svg", "mark.png")).unwrap();

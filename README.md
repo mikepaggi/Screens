@@ -88,7 +88,7 @@ Edits made through MCP are outlined on your canvas, with a note to undo them:
   [DTCG](https://www.designtokens.org) format. You can import them from Figma
   variables or CSS, and switch modes such as light and dark, or
   [brand](docs/brands.md). Maintain a shared token library independently
-  with the [Systems CLI and MCP server](systems/README.md).
+  with the [Systems CLI and MCP server](https://github.com/mikepaggi/Systems).
 - **Components:** reusable pieces with typed props, which can point to the
   matching component in your code.
 - **Breakpoints:** one screen adapts from narrow to wide. Changes at a

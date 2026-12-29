@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["systems/core", "systems/cli", "systems/mcp-stdio", "crates/screens-core", "crates/screens-render", "crates/screens-cli", "crates/screens-ffi", "crates/screens-mcp"]
+members = ["crates/screens-core", "crates/screens-render", "crates/screens-cli", "crates/screens-ffi", "crates/screens-mcp"]
 
 [workspace.package]
 version = "0.1.0"
@@ -8,6 +8,9 @@ edition = "2024"
 license = "MIT OR Apache-2.0"
 
 [workspace.dependencies]
+# Both from one commit. To update, change both revs and run the workspace tests.
+systems-core = { git = "https://github.com/mikepaggi/Systems", rev = "6f3f7ce9191b12cc3fd2c2e3a3270b07e8846dea" }
+systems-mcp-stdio = { git = "https://github.com/mikepaggi/Systems", rev = "6f3f7ce9191b12cc3fd2c2e3a3270b07e8846dea" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 thiserror = "2"

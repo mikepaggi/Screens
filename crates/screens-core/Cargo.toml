@@ -6,7 +6,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
-systems-core = { path = "../../systems/core" }
+systems-core.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

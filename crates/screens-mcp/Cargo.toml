@@ -6,7 +6,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
-systems-mcp-stdio = { path = "../../systems/mcp-stdio" }
+systems-mcp-stdio.workspace = true
 screens-core = { path = "../screens-core" }
 screens-ffi = { path = "../screens-ffi" }
 serde_json.workspace = true

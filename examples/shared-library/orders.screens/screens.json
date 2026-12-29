@@ -3,7 +3,7 @@
   "name": "Orders",
   "libraries": [
     {
-      "path": "../../../systems/examples/cards"
+      "path": "../cards"
     }
   ],
   "rules": {

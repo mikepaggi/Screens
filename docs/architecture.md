@@ -31,11 +31,13 @@ when the others (or git) change it.
 
 ## Crates
 
+The two `systems-` crates come from the [Systems repository](https://github.com/mikepaggi/Systems), at the
+commit that `Cargo.toml` pins. Change them there first, then update the pin.
+
 | Crate | Depends on | Role |
 | --- | --- | --- |
 | `systems-core` | — | Token conversion, DTCG tokens, colors, resolver files, mode selection, component contracts and component updates. |
 | `systems-mcp-stdio` | serde_json | Both servers use the same JSON-RPC framing, version negotiation and tool discovery. Each owns its tool list and dispatch. |
-| `systems-cli` | systems-core, systems-mcp-stdio | The [Systems CLI and MCP server](../systems/README.md) manage standalone token libraries, inspect and update components, and export contracts. |
 | `screens-core` | systems-core | The format and everything that understands it. No graphics or I/O beyond the project folder. |
 | `screens-render` | core | Turns a display list into pixels with Skia. |
 | `screens-ffi` | core, render | The JSON command set, edit guard and undo history, exposed as a C library for native shells. |
@@ -55,19 +57,19 @@ Outside the crates:
 
 ### systems-core
 
-[`systems/core/src/`](../systems/core/src) builds independently of Screens.
+[`systems-core`](https://github.com/mikepaggi/Systems/tree/main/core/src) builds independently of Screens.
 Screens keeps its existing import paths, including `model::token_ref`.
 Project loading, screen overrides, whole-project validation and undo still live in Screens.
 Both readers share resolver parsing, mode selection and file discovery.
-The [standalone reader](../systems/core/README.md) reports a broken resolver
+The [standalone reader](https://github.com/mikepaggi/Systems/blob/main/core/README.md) reports a broken resolver
 as an error. Screens can still open the project with diagnostics and flat
 tokens so its owner can fix it.
 See the [Systems plan](decisions/design-system-package.md) for the next steps.
 
 | Module | Role |
 | --- | --- |
-| `components` | Inspect library references, export [component contracts](../systems/components.md) and [compare revisions or check application calls](../systems/compatibility.md). [Preview and apply definitions and images](../systems/updates.md). Screens supplies its own typed root node. |
-| `build` | Plan and write [Systems CSS and JSON targets](../systems/build.md) from validated tokens. |
+| `components` | Inspect library references, export [component contracts](https://github.com/mikepaggi/Systems/blob/main/components.md) and [compare revisions or check application calls](https://github.com/mikepaggi/Systems/blob/main/compatibility.md). [Preview and apply definitions and images](https://github.com/mikepaggi/Systems/blob/main/updates.md). Screens supplies its own typed root node. |
+| `build` | Plan and write [Systems CSS and JSON targets](https://github.com/mikepaggi/Systems/blob/main/build.md) from validated tokens. |
 | `import` | Convert CSS custom properties, DTCG and legacy Style Dictionary JSON in memory. Compare dark sources, translate Figma and Tailwind scopes and report skipped values. |
 | `tokens` | DTCG groups, type inheritance, aliases, motion values and field scopes. |
 | `color` | sRGB colors, hex parsing and contrast math. |

@@ -2005,10 +2005,10 @@ mod tests {
         let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let dir = tempfile::tempdir().unwrap();
         // The project names its library by this path.
-        let library = dir.path().join("systems/examples/cards");
+        let library = dir.path().join("examples/shared-library/cards");
         let app = dir.path().join("examples/shared-library/shop.screens");
         for (from, to) in [
-            ("systems/examples/cards", &library),
+            ("examples/shared-library/cards", &library),
             ("examples/shared-library/shop.screens", &app),
         ] {
             let from = repo.join(from);
@@ -2047,7 +2047,7 @@ mod tests {
             } else {
                 "assets"
             };
-            let from = repo.join("systems/examples/updates").join(file);
+            let from = repo.join("examples/shared-library/updates").join(file);
             std::fs::copy(from, library.join(folder).join(file)).unwrap();
         }
         let updated = contents(&library);

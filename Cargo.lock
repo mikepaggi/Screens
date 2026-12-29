@@ -1136,20 +1136,9 @@ dependencies = [
 ]
 
 [[package]]
-name = "systems-cli"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "clap",
- "serde_json",
- "systems-core",
- "systems-mcp-stdio",
- "tempfile",
-]
-
-[[package]]
 name = "systems-core"
 version = "0.1.0"
+source = "git+https://github.com/mikepaggi/Systems?rev=6f3f7ce9191b12cc3fd2c2e3a3270b07e8846dea#6f3f7ce9191b12cc3fd2c2e3a3270b07e8846dea"
 dependencies = [
  "anyhow",
  "imagesize",
@@ -1165,6 +1154,7 @@ dependencies = [
 [[package]]
 name = "systems-mcp-stdio"
 version = "0.1.0"
+source = "git+https://github.com/mikepaggi/Systems?rev=6f3f7ce9191b12cc3fd2c2e3a3270b07e8846dea#6f3f7ce9191b12cc3fd2c2e3a3270b07e8846dea"
 dependencies = [
  "serde_json",
 ]

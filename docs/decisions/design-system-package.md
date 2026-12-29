@@ -1,6 +1,9 @@
 # Systems — a standalone design system toolkit
 
-Status — proposed for [#343](https://github.com/mikepaggi/Screens/issues/343).
+Status — accepted for [#343](https://github.com/mikepaggi/Screens/issues/343).
+Phase 1 is done. Systems now lives in
+[its own repository](https://github.com/mikepaggi/Systems), and Screens pins a
+commit of it in `Cargo.toml`. Open Systems issues still have to move.
 The end goal is two independently maintained projects with separate
 repositories and issue trackers. Start in the Screens workspace so the core
 and its first consumer can change in one pull request. Neither project
@@ -56,7 +59,7 @@ No new file format is proposed. Keep [DTCG as the stored token format](token-sou
 | Code today | Implication |
 | --- | --- |
 | [Project loading](../../crates/screens-core/src/project.rs) and [libraries](../../crates/screens-core/src/library.rs) | Separate opening a library from opening a project. Preserve read-only attachment and local overrides. |
-| [Tokens](../../systems/core/src/tokens.rs), color and colorspace | Systems owns token references, resolution and colors. Screens re-exports them for existing callers. |
+| [Tokens](https://github.com/mikepaggi/Systems/blob/main/core/src/tokens.rs), color and colorspace | Systems owns token references, resolution and colors. Screens re-exports them for existing callers. |
 | [Modes](../../crates/screens-core/src/modes.rs) and [import](../../crates/screens-core/src/import.rs) | Separate resolver file handling, source parsing and change planning from screen overrides, manifest updates and project paths. |
 | [Design system reporting](../../crates/screens-core/src/design_system.rs) | Split token values and references from layer usage. The latter needs screens and components. |
 | [CLI](../../crates/screens-cli/src/main.rs) and [session](../../crates/screens-ffi/src/commands.rs) | CLI import calls the importer directly. MCP import uses the session guard for writes. Test overwrite protection, path handling and rollback before sharing code. |
@@ -70,7 +73,7 @@ and documentation. Avoid depending on Screens workspace metadata, example
 paths or build scripts. Use a local Cargo path dependency in `screens-core`.
 Keep the existing module paths as re-exports where practical.
 
-The [standalone tools](../../systems/README.md) share the same operations.
+The [standalone tools](https://github.com/mikepaggi/Systems/blob/main/README.md) share the same operations.
 CI builds them outside the workspace, checks dependencies and verifies
 that Screens sees an alias change after an MCP edit to the sample library.
 Names are provisional. Estimates are
@@ -94,7 +97,7 @@ independently once step 4 has a stable interface.
 ## Configurable token builds
 
 Track [build configuration in #348](https://github.com/mikepaggi/Screens/issues/348).
-The [version 1 configuration](../../systems/build.md) selects DTCG inputs
+The [version 1 configuration](https://github.com/mikepaggi/Systems/blob/main/build.md) selects DTCG inputs
 and named CSS or JSON targets. The CLI and MCP share validation, previews
 and writes in Systems Core. Resolver files still define how modes combine.
 Generated outputs stay under `dist/` in the library. Custom plugins and
@@ -104,7 +107,7 @@ The build work is separate from the extraction estimate.
 ## Read-only component prototype
 
 [#355](https://github.com/mikepaggi/Screens/issues/355) tests a narrow shared
-[contract](../../systems/components.md). Keep one definition for props,
+[contract](https://github.com/mikepaggi/Systems/blob/main/components.md). Keep one definition for props,
 slots, variants, states, code bindings and node overrides. The generic root
 lets Systems read a JSON object and Screens use its existing `Node` through
 a type alias. Both consumers check supplied props with the same function.
@@ -118,9 +121,9 @@ checks inherited and local images and colors, the compact variant, hover
 state and matching prop diagnostics. A missing image still leaves a
 readable standalone contract. Screens reports `image-missing` at use.
 
-[Inspection](../../systems/components.md) keeps the private component tree
+[Inspection](https://github.com/mikepaggi/Systems/blob/main/components.md) keeps the private component tree
 and originating fields available to maintainers. The versioned consumer
-contract includes only public declarations. [Compatibility checks](../../systems/compatibility.md) compare declarations
+contract includes only public declarations. [Compatibility checks](https://github.com/mikepaggi/Systems/blob/main/compatibility.md) compare declarations
 in memory for previews and test usage records independently. Future
 component edits should reuse `Contract::compare` before writing.
 
@@ -146,6 +149,8 @@ crate, binary release or stable 1.0 API is unnecessary.
    the moved workspace members and run the consumer fixture and workspace
    checks from a fresh checkout. Verify CI can fetch the dependency before
    merging. Keep the local packages until the switch passes.
+   A Git dependency doesn't include sample files, so Screens keeps its own copy
+   of the Card sample in `examples/shared-library/`.
 3. Move open core, CLI and MCP issues to the new tracker, linking back to
    #338 and #343. Keep Screens integration issues in Screens. For changes
    affecting both, link two issues with separate acceptance tests. Close
