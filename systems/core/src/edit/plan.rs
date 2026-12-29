@@ -239,7 +239,8 @@ fn resolve(docs: &Documents, changed: &BTreeSet<PathBuf>) -> Result<ModeSystem, 
     Ok(system)
 }
 
-fn validate(system: &ModeSystem) -> Result<(), String> {
+/// Check token values, aliases and types across all supported mode combinations.
+pub fn validate(system: &ModeSystem) -> Result<(), String> {
     let mut choices = vec![Modes::new()];
     for c in &system.collections {
         // Do not silently skip cross-collection interactions in large libraries.

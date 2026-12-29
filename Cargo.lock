@@ -1071,6 +1071,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "systems-cli"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "serde_json",
+ "systems-core",
+ "tempfile",
+]
+
+[[package]]
 name = "systems-core"
 version = "0.1.0"
 dependencies = [

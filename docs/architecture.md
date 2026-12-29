@@ -34,6 +34,7 @@ when the others (or git) change it.
 | Crate | Depends on | Role |
 | --- | --- | --- |
 | `systems-core` | — | Token conversion, DTCG tokens, colors, resolver files and mode selection. |
+| `systems-cli` | systems-core | The [standalone Systems CLI](../systems/README.md) initializes, reads, validates and edits token libraries. |
 | `screens-core` | systems-core | The format and everything that understands it. No graphics or I/O beyond the project folder. |
 | `screens-render` | core | Turns a display list into pixels with Skia. |
 | `screens-ffi` | core, render | The JSON command set, edit guard and undo history, exposed as a C library for native shells. |
