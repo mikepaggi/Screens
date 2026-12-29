@@ -34,11 +34,12 @@ when the others (or git) change it.
 | Crate | Depends on | Role |
 | --- | --- | --- |
 | `systems-core` | — | Token conversion, DTCG tokens, colors, resolver files and mode selection. |
-| `systems-cli` | systems-core | The [standalone Systems CLI](../systems/README.md) initializes, reads, validates and edits token libraries. |
+| `systems-mcp-stdio` | serde_json | Both servers use the same JSON-RPC framing, version negotiation and tool discovery. Each owns its tool list and dispatch. |
+| `systems-cli` | systems-core, systems-mcp-stdio | The [Systems CLI and MCP server](../systems/README.md) initialize, read, validate and edit standalone token libraries. |
 | `screens-core` | systems-core | The format and everything that understands it. No graphics or I/O beyond the project folder. |
 | `screens-render` | core | Turns a display list into pixels with Skia. |
 | `screens-ffi` | core, render | The JSON command set, edit guard and undo history, exposed as a C library for native shells. |
-| `screens-mcp` | core, ffi | MCP server that maps tools onto the ffi command set. |
+| `screens-mcp` | core, ffi, systems-mcp-stdio | MCP server that maps tools onto the ffi command set. |
 | `screens-cli` | core, render, mcp | The `screens` binary. `screens mcp` runs the MCP server. |
 
 Outside the crates:
