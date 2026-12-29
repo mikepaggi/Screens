@@ -4,7 +4,7 @@
 
 use super::dtcg_space_color;
 use crate::colorspace::SpaceColor;
-use crate::model::token_ref;
+use crate::tokens::token_ref;
 use serde_json::{Map, Value as Json, json};
 
 /// The document as DTCG, and what could not be converted, with the reason.
@@ -114,7 +114,7 @@ fn token(obj: &Map<String, Json>, path: &[&str]) -> Result<Json, String> {
 /// Whether a JSON file whose name doesn't say so has design tokens: DTCG ones,
 /// or mostly entries that are tokens in the older format. Other files have a
 /// `value` too, with a `type` such as `string` or `number`.
-pub(crate) fn looks_like_tokens(doc: &Json) -> bool {
+pub fn looks_like_tokens(doc: &Json) -> bool {
     if super::has_key(doc, "$value") {
         return true;
     }

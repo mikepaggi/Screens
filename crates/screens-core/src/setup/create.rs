@@ -327,7 +327,7 @@ struct Import {
 /// JSON files are parts of one design system unless their names say that each is
 /// a token file of its own (`*.tokens.json`), so they are saved as one.
 fn to_import(read: Vec<Read>) -> Result<Vec<Import>, SetupError> {
-    let invalid = |e: import::ImportError| SetupError::invalid("tokens", e.to_string());
+    let invalid = |e: import::ConversionError| SetupError::invalid("tokens", e.to_string());
     let paths: Vec<BTreeSet<String>> = read.iter().map(|(_, c)| import::paths(c)).collect();
     let name = |s: &import::Source| {
         let path = s.path.as_deref().unwrap_or(Path::new(&s.name));

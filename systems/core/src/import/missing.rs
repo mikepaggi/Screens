@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 /// The paths of the tokens in an import, with those that only its dark theme has.
-pub(crate) fn paths(converted: &Converted) -> BTreeSet<String> {
+pub fn paths(converted: &Converted) -> BTreeSet<String> {
     let docs = std::iter::once(&converted.doc).chain(&converted.dark);
     docs.flat_map(|doc| tokens(doc).tokens.into_keys())
         .collect()
@@ -19,7 +19,7 @@ pub(crate) fn paths(converted: &Converted) -> BTreeSet<String> {
 /// `known`, those that refer to themselves, directly or through others, and
 /// those that refer to any of these, and says why. A stylesheet often counts on
 /// another file for a variable, or on one that can't be a token.
-pub(crate) fn drop_missing(imports: &mut [&mut Converted], known: &BTreeSet<String>) {
+pub fn drop_missing(imports: &mut [&mut Converted], known: &BTreeSet<String>) {
     // By import, path and theme.
     let mut lost: BTreeMap<(usize, String, &str), String> = BTreeMap::new();
     // Until no token refers to one that is gone.

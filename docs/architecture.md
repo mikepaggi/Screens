@@ -33,7 +33,7 @@ when the others (or git) change it.
 
 | Crate | Depends on | Role |
 | --- | --- | --- |
-| `systems-core` | — | DTCG tokens, colors, resolver files and mode selection. |
+| `systems-core` | — | Token conversion, DTCG tokens, colors, resolver files and mode selection. |
 | `screens-core` | systems-core | The format and everything that understands it. No graphics or I/O beyond the project folder. |
 | `screens-render` | core | Turns a display list into pixels with Skia. |
 | `screens-ffi` | core, render | The JSON command set, edit guard and undo history, exposed as a C library for native shells. |
@@ -63,6 +63,7 @@ See the [Systems plan](decisions/design-system-package.md) for the next steps.
 
 | Module | Role |
 | --- | --- |
+| `import` | Convert CSS custom properties, DTCG and legacy Style Dictionary JSON in memory. Compare dark sources, translate Figma and Tailwind scopes and report skipped values. |
 | `tokens` | DTCG groups, type inheritance, aliases, motion values and field scopes. |
 | `color` | sRGB colors, hex parsing and contrast math. |
 | `colorspace` | Wide-gamut color parsing and conversion. |
@@ -85,7 +86,7 @@ See the [Systems plan](decisions/design-system-package.md) for the next steps.
 | `design_system` | What the design system is made of (its name and token files), and one token's value in each mode, the layers that use it and the tokens that refer to it. |
 | `strings` | Strings layers refer to, read from one ARB file per language: references, placeholders, the `en-XA` and `ar-XB` test languages, which languages are right to left, checks between languages, canonical form. |
 | `spans` | Links and styles inside a text: reads the marks in it, and checks them. `resolve` gives each part its look. |
-| `import` | Imports DTCG files (Figma variables, Tokens Studio, Style Dictionary) and CSS custom properties, with their dark values as a mode (`import/css.rs`), and Style Dictionary's older JSON (`import/older.rs`). CSS variables that refer to nothing are left out (`import/missing.rs`). JSON files for a dark theme become a mode (`import/dark_files.rs`); project setup finds them by name (`setup/themes.rs`). Importing again compares the files (`import/changes.rs`), which say where they are from (`import/source.rs`). |
+| `import` | Use Systems conversion with the project's existing tokens. Handle resolver updates, dark overrides, re-import checks (`import/changes.rs`) and source tracking (`import/source.rs`). Setup pairs theme files by name (`setup/themes.rs`). |
 | `capture` | Pages of a running web app as screens. `page.js` reads a page in any browser; `build.rs` makes layers of it, `layout.rs` finds the auto layout by laying out and correcting, `link.rs` finds tokens, and `pictures.rs` the files. What comes from a page is never trusted. |
 | `breakpoints` | Reads breakpoints from the design system's tokens and cascades a screen's per-breakpoint overrides and layer order onto its base design. |
 | `resolve` | Turns a screen into absolute geometry: runs auto layout, resolves tokens and props, expands component instances. Takes a `TextMeasurer` so text is measured with real fonts. |

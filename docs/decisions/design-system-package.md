@@ -88,6 +88,15 @@ The largest uncertainty is separating multi-file edits from project validation.
 Steps 1–3 give a useful read-only milestone. CLI and MCP can proceed
 independently once step 4 has a stable interface.
 
+## Configurable token builds
+
+Track [build configuration in #348](https://github.com/mikepaggi/Screens/issues/348).
+The converter returns DTCG documents and diagnostics in memory. A future build
+can use those documents to generate multiple outputs without changing the
+input library. Keep output names, filters, directories and format choices
+in the build configuration. Resolver files still define how modes combine.
+The build work is separate from the extraction estimate.
+
 ## Phase 2 — move Systems to its own repository
 
 Move when the isolated build passes, Screens uses the package for the

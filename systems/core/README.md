@@ -1,5 +1,33 @@
 # Systems Core
 
+## Convert token sources
+
+Pass file names and text to `import::convert_sources`. It returns a base
+DTCG document, optional dark overrides and the reasons for skipped values.
+It does not read source paths or choose where to save output.
+
+```rust
+use systems_core::import::{Source, convert_sources};
+
+let css = Source {
+    name: "theme.css".into(),
+    text: ":root { --space-md: 16px }".into(),
+    path: None,
+    dark: false,
+};
+let result = convert_sources(&[css], &Default::default()).unwrap();
+assert_eq!(result.doc["space"]["md"]["$value"]["value"], 16.0);
+```
+
+Use CSS files together or combine DTCG and older Style Dictionary JSON.
+For CSS, pass existing destination token paths as the second argument so
+references to those tokens survive. CSS selectors supply dark values.
+For JSON, mark separate dark inputs with `dark: true`. When JSON sources
+disagree within a theme, the first definition wins and the report identifies
+the conflict.
+
+## Read a library
+
 Read a design system from a library folder containing `tokens/`. No Screens
 manifest, app or renderer is required. Run `cargo test -p systems-core` from
 the workspace to exercise the reader.
