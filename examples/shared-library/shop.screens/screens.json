@@ -1,0 +1,16 @@
+{
+  "format": "screens/0",
+  "name": "Shop",
+  "libraries": [
+    {
+      "path": "../../../systems/examples/cards"
+    }
+  ],
+  "rules": {
+    "strictTokens": false,
+    "contrastLevel": "AA",
+    "a11ySeverity": "error",
+    "minTouchTarget": 44.0,
+    "minFontSize": 12.0
+  }
+}

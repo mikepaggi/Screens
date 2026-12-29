@@ -77,6 +77,12 @@ jobs:
           grep -q '"isError":false' "$RUNNER_TEMP/systems-mcp.jsonl"
           cargo run -q -p screens-cli -- -C "$app" tokens list | grep -E '^color[.]link .*#123456'
           cargo run -q -p screens-cli -- -C "$app" validate
+      - name: Update a Systems library that two Screens projects share
+        run: |
+          cargo build -q -p screens-cli
+          export SYSTEMS_BIN="$RUNNER_TEMP/local/bin/systems"
+          export SCREENS_BIN="$PWD/target/debug/screens"
+          node --test examples/shared-library/check.test.mjs
       - name: Check the TypeScript consumer against Systems
         run: |
           consumer="$RUNNER_TEMP/typescript-consumer"
@@ -98,6 +104,10 @@ jobs:
           cargo run -q -p screens-cli -- -C examples/multi-brand.screens fmt --check
           cargo run -q -p screens-cli -- -C examples/mac-app.screens validate
           cargo run -q -p screens-cli -- -C examples/mac-app.screens fmt --check
+          for name in orders shop; do
+            cargo run -q -p screens-cli -- -C "examples/shared-library/$name.screens" validate
+            cargo run -q -p screens-cli -- -C "examples/shared-library/$name.screens" fmt --check
+          done
       - name: MCP server answers over stdio
         run: |
           printf '%s\n' \
@@ -154,6 +164,10 @@ jobs:
           cargo run -q -p screens-cli -- -C examples/multi-brand.screens fmt --check
           cargo run -q -p screens-cli -- -C examples/mac-app.screens validate
           cargo run -q -p screens-cli -- -C examples/mac-app.screens fmt --check
+          for name in orders shop; do
+            cargo run -q -p screens-cli -- -C "examples/shared-library/$name.screens" validate
+            cargo run -q -p screens-cli -- -C "examples/shared-library/$name.screens" fmt --check
+          done
       - name: MCP server answers over stdio
         run: |
           printf '%s\n' \

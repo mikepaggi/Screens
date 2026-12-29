@@ -13,7 +13,9 @@ review proposed updates. Try `systems components diff BASELINE CANDIDATE`
 and `systems components check USAGE.json --contract CANDIDATE`.
 
 [Add and replace components and images](updates.md) with
-`systems components apply`, starting with a `--check` preview.
+`systems components apply`, starting with a `--check` preview. A
+[walkthrough with two Screens projects](../examples/shared-library/README.md)
+shows how to review an update and check who it affects.
 
 [Generate consumer types](declarations.md) and verify committed declarations in CI.
 

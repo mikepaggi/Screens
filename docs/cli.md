@@ -380,6 +380,9 @@ pass `--force`. `--check` never writes, and exits `1` for errors too.
 JSON: `{"path", "replaces", "tokens", "components": [...], "collections": [...],
 "overrides": [...], "problems": [...], "applied"}`. `path` is null for `detach`.
 
+To update a library that projects use, follow [this
+walkthrough](../examples/shared-library/README.md).
+
 ### `library detach [--check | --force]`
 
 Stops using the library, and leaves its folder as it is. Whatever uses its tokens
