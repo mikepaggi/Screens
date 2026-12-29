@@ -26,6 +26,11 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Format
         run: cargo fmt --all --check
+      - name: Test Systems without the Screens workspace
+        run: |
+          cp -R systems/core "$RUNNER_TEMP/systems-core"
+          cp Cargo.lock "$RUNNER_TEMP/systems-core/"
+          cargo test --manifest-path "$RUNNER_TEMP/systems-core/Cargo.toml"
       - name: Lint
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Test

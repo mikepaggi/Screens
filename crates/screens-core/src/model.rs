@@ -8,11 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub const FORMAT_VERSION: &str = "screens/0";
 
-/// Returns the token path inside a `{token.path}` reference, if `s` is one.
-pub fn token_ref(s: &str) -> Option<&str> {
-    let inner = s.strip_prefix('{')?.strip_suffix('}')?;
-    (!inner.is_empty() && !inner.contains(['{', '}'])).then_some(inner)
-}
+pub use systems_core::tokens::token_ref;
 
 /// Collection name to mode name, such as `color-mode` to `dark`.
 pub type Modes = BTreeMap<String, String>;

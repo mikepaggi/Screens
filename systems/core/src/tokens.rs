@@ -8,11 +8,16 @@
 
 use crate::color::Color;
 use crate::colorspace::{ColorSpace, SpaceColor};
-use crate::model::token_ref;
 use serde::Serialize;
 use serde_json::{Map, Value as Json, json};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+
+/// Returns the token path inside a `{token.path}` reference, if `s` is one.
+pub fn token_ref(s: &str) -> Option<&str> {
+    let inner = s.strip_prefix('{')?.strip_suffix('}')?;
+    (!inner.is_empty() && !inner.contains(['{', '}'])).then_some(inner)
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Token {
@@ -229,7 +234,7 @@ const VALUE_KEYS: &[&str] = &[
 
 /// The types DTCG defines, and `file`. What another one looks like is up to
 /// whoever made it.
-pub(crate) const KINDS: &[&str] = &[
+pub const KINDS: &[&str] = &[
     "color",
     "dimension",
     "fontFamily",

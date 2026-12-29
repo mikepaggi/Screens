@@ -72,6 +72,40 @@ fn hex(p: &Project, token: &str) -> String {
 }
 
 #[test]
+fn screens_and_systems_resolve_the_same_library_without_a_screen() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = dir.path().join("app");
+    let library = dir.path().join("system");
+    write(
+        &app,
+        "screens.json",
+        &json!({ "format": "screens/0", "name": "App", "libraries": [{ "path": "../system" }] }),
+    );
+    let file = "tokens/base.tokens.json";
+    write(
+        &library,
+        file,
+        &json!({ "color": { "$type": "color",
+            "brand": { "$value": "#14532d" },
+            "link": { "$value": "{color.brand}" } } }),
+    );
+    let mut tokens = systems_core::tokens::TokenSet::default();
+    tokens.load_file(&library.join(file)).unwrap();
+    let link = tokens.color("color.link").unwrap();
+    assert_eq!(link.to_hex(), "#14532d");
+
+    let project = Project::open(&app).unwrap();
+    assert_eq!(errors(&project), Vec::<String>::new());
+    assert_eq!(project.tokens.color("color.link").unwrap(), link);
+
+    // A consumer override changes the alias in Screens only.
+    write(&app, "tokens/own.tokens.json", &color("brand", "#123456"));
+    let project = Project::open(&app).unwrap();
+    assert_eq!(hex(&project, "color.link"), "#123456");
+    assert_eq!(read(&library, file)["color"]["brand"]["$value"], "#14532d");
+}
+
+#[test]
 fn tokens_and_components_come_from_the_library() {
     let (_dir, app, _) = folders();
     let p = Project::open(&app).unwrap();
