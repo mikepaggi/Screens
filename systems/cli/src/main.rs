@@ -14,6 +14,7 @@ use systems_core::tokens::{TokenSet, token_ref};
 mod compatibility;
 mod imports;
 mod mcp;
+mod updates;
 
 const BASE: &str = "base.tokens.json";
 const DARK: &str = "dark.tokens.json";
@@ -36,7 +37,7 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Read component definitions, references and consumer contracts.
+    /// Read, compare or update component definitions and their images.
     #[command(subcommand)]
     Components(Components),
     /// Generate consumer prop declarations from a library or exported contract.
@@ -74,6 +75,8 @@ enum Command {
 
 #[derive(Subcommand)]
 enum Components {
+    /// Add or replace definitions and local images. Use --check to preview.
+    Apply(updates::Args),
     /// Compare two contract files or library folders. Candidate defaults to -C.
     Diff {
         baseline: PathBuf,
@@ -97,9 +100,10 @@ enum Components {
 }
 
 impl Components {
-    fn run(&self, root: &Path) -> Result<Value> {
+    fn run(&self, root: &Path, check: bool) -> Result<Value> {
         use systems_core::components::{Contract, inspect};
         match self {
+            Self::Apply(args) => args.run(root, check),
             Self::Diff {
                 baseline,
                 candidate,
@@ -214,7 +218,7 @@ fn main() -> ExitCode {
 }
 
 fn display(reply: &Value) {
-    if compatibility::display(reply) {
+    if compatibility::display(reply) || updates::display(reply) {
         return;
     }
     if reply.get("components").is_some() || reply.get("$schema").is_some() {
@@ -296,7 +300,7 @@ impl Cli {
         if let Command::Components(command @ (Components::Diff { .. } | Components::Check { .. })) =
             &self.command
         {
-            return command.run(&self.library);
+            return command.run(&self.library, self.check);
         }
         if let Command::Init { directory } = &self.command {
             let root = directory
@@ -315,7 +319,7 @@ impl Cli {
             )
         })?;
         if let Command::Components(command) = &self.command {
-            return command.run(&root);
+            return command.run(&root, self.check);
         }
         if let Command::Generate {
             language,

@@ -22,7 +22,7 @@ diff -u examples/cards/contract.json candidate.json
 ```
 
 All three commands print JSON. Add `--json` for compact output and machine-readable
-errors. The shell redirection saves a copy. Systems never edits the library.
+errors. The shell redirection saves a copy. These commands never edit the library.
 For an installed binary use `systems -C examples/cards components contract`.
 A token-only library returns an empty component map.
 
@@ -156,7 +156,7 @@ keeps the test connected to real usage.
 | Visual results | No rendering | Checks the consuming design |
 
 [Compare contracts and check application calls](compatibility.md) before
-adopting an update. Component authoring and framework generation
-are separate work. See the [consumer roadmap](https://github.com/mikepaggi/Screens/issues/360).
+adopting an update. [Add or replace definitions and images](updates.md) with a
+preview first. Framework generation is separate work. See the [consumer roadmap](https://github.com/mikepaggi/Screens/issues/360).
 
 [Generate consumer types](declarations.md) from the library or its exported JSON contract.
