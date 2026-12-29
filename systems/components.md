@@ -155,5 +155,6 @@ keeps the test connected to real usage.
 | Images | Checks library-local files and reports their origins | Resolves paths from the supplying file and warns on missing images |
 | Visual results | No rendering | Checks the consuming design |
 
-Component authoring, compatibility classification and framework generation
+[Compare contracts and check application calls](compatibility.md) before
+adopting an update. Component authoring and framework generation
 are separate work. See the [consumer roadmap](https://github.com/mikepaggi/Screens/issues/360).

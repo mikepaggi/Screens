@@ -120,8 +120,9 @@ readable standalone contract. Screens reports `image-missing` at use.
 
 [Inspection](../../systems/components.md) keeps the private component tree
 and originating fields available to maintainers. The versioned consumer
-contract includes only public declarations. Compare proposed declarations
-with [#362](https://github.com/mikepaggi/Screens/issues/362) before editing.
+contract includes only public declarations. [Compatibility checks](../../systems/compatibility.md) compare declarations
+in memory for previews and test usage records independently. Future
+component edits should reuse `Contract::compare` before writing.
 
 Allow 5–8 engineering days
 for [#357](https://github.com/mikepaggi/Screens/issues/357) and 2–4 for

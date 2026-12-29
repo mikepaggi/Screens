@@ -104,3 +104,11 @@ discovery or all targets. With `check = true` each output includes the exact
 text that would be written and a flag indicating whether the bytes differ.
 With `check = false` the same planner applies the changes after validation.
 See the [configuration reference](../build.md).
+
+## Test component compatibility
+
+Call `components::inspect(root)?.contract()?` for a library, or deserialize
+a version 1 `components::Contract`. Use `baseline.compare(&candidate)?` for
+a proposed update and `candidate.check_usage(&records)?` for a slice of
+`components::Usage`. Both check semantic contract constraints and return
+a report even when its `valid` flag is false. See the [Card walkthrough](../compatibility.md).

@@ -8,6 +8,10 @@ app or renderer.
 `systems components inspect` and `systems components contract`. These
 read-only commands also work in libraries with no tokens.
 
+Use [contract comparisons and application checks](compatibility.md) to
+review proposed updates. Try `systems components diff BASELINE CANDIDATE`
+and `systems components check USAGE.json --contract CANDIDATE`.
+
 ## Try it
 
 From the repository root, install the executable or run it through Cargo.
@@ -113,7 +117,9 @@ libraries accept imports without dark overrides.
 - `--json` emits one JSON object. Lists use `tokens` or `collections`.
   Previews include `changes` with the file and proposed document. Edits also
   include the previous document. Check `warnings` for skipped values.
-- Exit 0 means success, 1 means a library or operation failed, and 2 means
+- Exit 0 means success. For [component compatibility checks](compatibility.md#automation),
+  exit 1 means a failed report and 2 means invalid input. For other commands,
+  exit 1 means a library or operation failed, and 2 means
   invalid command syntax. JSON errors have an `error` string.
 
 See [Systems Core](core/README.md) for the Rust API and write safeguards.
@@ -140,6 +146,8 @@ changes. In a writable session, pass `"check": true` to preview any write.
 
 | Tool | Arguments |
 | --- | --- |
+| `systems_diff_contracts` | Required `baseline` file, optional `candidate` file. |
+| `systems_check_usage` | Required `usage` file, optional `contract` file. |
 | `systems_components` | List component IDs, names and source files. |
 | `systems_inspect_components` | Optional `id`. Inspect definitions, dependencies, images and library diagnostics. |
 | `systems_contract` | Export the public contract or pass `schema: true` for its JSON Schema. |
