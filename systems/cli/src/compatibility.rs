@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 use std::{fs, path::Path};
 use systems_core::components::{Contract, Usage, inspect};
 
-fn load(path: &Path) -> Result<Contract> {
+pub(super) fn load(path: &Path) -> Result<Contract> {
     if path.is_dir() {
         ensure!(
             !path.join("screens.json").try_exists()?,
