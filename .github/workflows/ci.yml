@@ -28,9 +28,27 @@ jobs:
         run: cargo fmt --all --check
       - name: Test Systems without the Screens workspace
         run: |
-          cp -R systems/core "$RUNNER_TEMP/systems-core"
-          cp Cargo.lock "$RUNNER_TEMP/systems-core/"
-          cargo test --manifest-path "$RUNNER_TEMP/systems-core/Cargo.toml"
+          cp -R systems "$RUNNER_TEMP/systems"
+          for crate in core cli; do
+            cp Cargo.lock "$RUNNER_TEMP/systems/$crate/"
+            cargo test --manifest-path "$RUNNER_TEMP/systems/$crate/Cargo.toml"
+          done
+          cargo install --debug --path "$RUNNER_TEMP/systems/cli" --root "$RUNNER_TEMP/local"
+      - name: Read a Systems library in Screens
+        run: |
+          cli="$RUNNER_TEMP/local/bin/systems"
+          library="$RUNNER_TEMP/library"
+          app="$RUNNER_TEMP/consumer"
+          "$cli" init "$library"
+          "$cli" -C "$library" tokens create 'color.brand=#2457ff'
+          "$cli" -C "$library" tokens set-mode color.brand theme=dark '#ffffff'
+          mkdir "$app"
+          echo '{"format":"screens/0","name":"Consumer"}' > "$app/screens.json"
+          cargo run -q -p screens-cli -- -C "$app" library attach "$library"
+          cargo run -q -p screens-cli -- -C "$app" tokens list -m theme=dark | grep -F '#ffffff'
+          "$cli" -C "$library" tokens set 'color.brand=#123456'
+          cargo run -q -p screens-cli -- -C "$app" tokens list | grep -F '#123456'
+          cargo run -q -p screens-cli -- -C "$app" validate
       - name: Lint
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Test

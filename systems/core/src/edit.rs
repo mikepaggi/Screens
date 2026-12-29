@@ -4,7 +4,7 @@ use serde_json::{Map, Value as Json};
 use std::path::Path;
 
 mod plan;
-pub use plan::{Change, Plan};
+pub use plan::{Change, Plan, validate};
 
 /// Check the dot-separated path before creating a new token.
 pub fn validate_name(path: &str) -> Result<(), String> {
