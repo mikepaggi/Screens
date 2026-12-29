@@ -35,6 +35,15 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Generate configured CSS and JSON outputs under dist/.
+    Build {
+        /// JSON file in the library root (default systems.build.json).
+        #[arg(long)]
+        config: Option<String>,
+        /// Only emit this named target.
+        #[arg(long)]
+        target: Option<String>,
+    },
     /// Serve this library over MCP on stdio.
     Mcp,
     /// Create a library with a light base and a dark override file.
@@ -122,7 +131,33 @@ fn main() -> ExitCode {
 }
 
 fn display(reply: &Value) {
-    if let Some(tokens) = reply["tokens"].as_array() {
+    if let Some(outputs) = reply["outputs"].as_array() {
+        for output in outputs {
+            let file = output["file"].as_str().unwrap();
+            if reply["check"] == true {
+                println!(
+                    "{} {}",
+                    if output["changed"] == true {
+                        "Would write"
+                    } else {
+                        "Unchanged"
+                    },
+                    file
+                );
+                print!("{}", output["content"].as_str().unwrap());
+            } else {
+                println!(
+                    "{} {}",
+                    if output["changed"] == true {
+                        "Wrote"
+                    } else {
+                        "Unchanged"
+                    },
+                    file
+                );
+            }
+        }
+    } else if let Some(tokens) = reply["tokens"].as_array() {
         if tokens.is_empty() {
             println!("No tokens.");
         }
@@ -184,10 +219,19 @@ impl Cli {
                 self.library.display()
             )
         })?;
+        if let Command::Build { config, target } = &self.command {
+            let outputs = systems_core::build::build(
+                &root,
+                config.as_deref(),
+                target.as_deref(),
+                self.check,
+            )?;
+            return Ok(json!({"check":self.check,"outputs":outputs}));
+        }
         let loaded = open_library(&root, "breakpoint").map_err(|e| anyhow!(e.join("\n")))?;
         let system = &loaded.system;
         match &self.command {
-            Command::Init { .. } | Command::Mcp => unreachable!(),
+            Command::Init { .. } | Command::Build { .. } | Command::Mcp => unreachable!(),
             Command::Validate => {
                 validate(system).map_err(anyhow::Error::msg)?;
                 Ok(json!({"valid":true,"warnings":loaded.unused}))

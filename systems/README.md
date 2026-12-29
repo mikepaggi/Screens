@@ -65,6 +65,25 @@ shared value, run `screens -C app.screens validate` to check the designs too.
 - `validate` checks types, values and aliases across mode combinations.
   Validation and edit previews support up to 256 combinations.
 
+## Build
+
+Run `systems build --check` in a library to preview every output. Run
+`systems build` to write changed files. With no config the single target
+`default` writes resolved JSON to `dist/tokens.json` using the default modes.
+Keep `dist/` for generated files. Builds can replace existing outputs there.
+
+Try the [version 1 example](examples/acme/systems.build.json) from the repo root.
+
+```sh
+systems -C systems/examples/acme build --check
+systems -C systems/examples/acme build --target dark --check
+```
+
+The example emits light and dark CSS with `--acme-` variables and a JSON
+file for data consumers. In CSS, `--acme-color-link` refers to
+`var(--acme-color-brand)`. JSON contains the actual color object for both.
+See [Build configuration](build.md) for input selection and target options.
+
 ## Import
 
 Use CSS files together or combine DTCG and older Style Dictionary JSON.
@@ -117,6 +136,7 @@ changes. In a writable session, pass `"check": true` to preview any write.
 
 | Tool | Arguments |
 | --- | --- |
+| `systems_build` | Optional `config` and `target`. Use `check: true` to preview exact contents. |
 | `systems_init` | Initialize the configured folder only. |
 | `systems_modes` | None. |
 | `systems_tokens` | Optional `modes`, for example `["theme=dark"]`. |

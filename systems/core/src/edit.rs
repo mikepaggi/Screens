@@ -3,7 +3,7 @@ use crate::tokens::{ROOT, TokenSet};
 use serde_json::{Map, Value as Json};
 use std::path::Path;
 
-mod plan;
+pub(crate) mod plan;
 pub use plan::{Change, Plan, validate};
 
 /// Check the dot-separated path before creating a new token.
