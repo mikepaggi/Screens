@@ -14,6 +14,7 @@ pub mod diagnostic;
 pub mod diff;
 pub mod display;
 pub mod edit;
+pub mod fixed_layout;
 pub mod git;
 pub mod import;
 pub mod library;
