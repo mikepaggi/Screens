@@ -19,7 +19,7 @@ matter who makes it.
    ▼                       ▲
  screens-core ─────────────┘
  (format, layout, validation, accessibility)
-   ├──────────► systems-core (tokens and colors)
+   ├──────────► systems-core (tokens, colors and modes)
    │
    ▼
  project folder on disk: JSON files in git
@@ -33,7 +33,7 @@ when the others (or git) change it.
 
 | Crate | Depends on | Role |
 | --- | --- | --- |
-| `systems-core` | — | DTCG tokens, alias resolution and color conversion. |
+| `systems-core` | — | DTCG tokens, colors, resolver files and mode selection. |
 | `screens-core` | systems-core | The format and everything that understands it. No graphics or I/O beyond the project folder. |
 | `screens-render` | core | Turns a display list into pixels with Skia. |
 | `screens-ffi` | core, render | The JSON command set, edit guard and undo history, exposed as a C library for native shells. |
@@ -53,8 +53,12 @@ Outside the crates:
 ### systems-core
 
 [`systems/core/src/`](../systems/core/src) builds independently of Screens.
-Screens re-exports the modules below and keeps `model::token_ref` available.
-Project loading, resolver files, modes and edits still live in Screens.
+Screens keeps its existing import paths, including `model::token_ref`.
+Project loading, screen overrides, validation and edits still live in Screens.
+Both readers share resolver parsing, mode selection and file discovery.
+The [standalone reader](../systems/core/README.md) reports a broken resolver
+as an error. Screens can still open the project with diagnostics and flat
+tokens so its owner can fix it.
 See the [Systems plan](decisions/design-system-package.md) for the next steps.
 
 | Module | Role |
@@ -62,6 +66,8 @@ See the [Systems plan](decisions/design-system-package.md) for the next steps.
 | `tokens` | DTCG groups, type inheritance, aliases, motion values and field scopes. |
 | `color` | sRGB colors, hex parsing and contrast math. |
 | `colorspace` | Wide-gamut color parsing and conversion. |
+| `modes` | Read a library or a DTCG resolver and merge layers for the selected modes. |
+| `paths` | Sorted file discovery and relative paths. |
 
 ### screens-core
 
@@ -74,7 +80,7 @@ See the [Systems plan](decisions/design-system-package.md) for the next steps.
 | `library` | The design system in another folder that a project uses: finds it, makes its image paths relative to the project, says which files are the project's own to write (`Project::is_own`), and attaches or detaches one, with a plan to show first. |
 | `sections` | Sections as they are shown: which one a screen is in, and the order of sections, their screens and notes, from the project's screen order. |
 | `all_screens` | Where every screen, section and note sits on a canvas that shows them all, in rows, from the screen order and the sections. |
-| `modes` | Token collections and modes, read from a DTCG resolver file: merges the token layers of one combination of modes, and checks them. |
+| `modes` | Apply screen and breakpoint choices to Systems collections. Report project diagnostics across modes. |
 | `design_system` | What the design system is made of (its name and token files), and one token's value in each mode, the layers that use it and the tokens that refer to it. |
 | `strings` | Strings layers refer to, read from one ARB file per language: references, placeholders, the `en-XA` and `ar-XB` test languages, which languages are right to left, checks between languages, canonical form. |
 | `spans` | Links and styles inside a text: reads the marks in it, and checks them. `resolve` gives each part its look. |

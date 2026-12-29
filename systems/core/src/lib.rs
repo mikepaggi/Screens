@@ -1,5 +1,7 @@
-//! Design tokens and colors shared by Systems and its consumers.
+#![doc = include_str!("../README.md")]
 
 pub mod color;
 pub mod colorspace;
+pub mod modes;
+pub mod paths;
 pub mod tokens;

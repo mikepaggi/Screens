@@ -8,10 +8,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub const FORMAT_VERSION: &str = "screens/0";
 
+pub use systems_core::modes::Modes;
 pub use systems_core::tokens::token_ref;
-
-/// Collection name to mode name, such as `color-mode` to `dark`.
-pub type Modes = BTreeMap<String, String>;
 
 /// Reads modes, where `null` (which a breakpoint uses to clear one) is the
 /// same as leaving the collection out.
