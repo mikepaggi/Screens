@@ -1,0 +1,74 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Screens;
+using Screens.Models;
+
+// Run against the same DLL as the app, without starting WinUI.
+static void Check(bool condition, string message) {
+    if (!condition) throw new Exception(message);
+}
+
+var root = Directory.CreateTempSubdirectory("screens-shell-");
+try {
+    JsonNode Remote(object request) => Core.RemoteCall(root.FullName, JsonSerializer.Serialize(request));
+    var setup = Remote(new { cmd = "setup_suggest" })["suggestion"]!["setup"]!;
+    setup["name"] = "Sample";
+    setup["folder"] = Path.Combine(root.FullName, "Sample.screens");
+    var folder = Remote(new { cmd = "setup_create", setup })["folder"]!.ToString();
+    using var core = Core.Open(folder);
+    JsonNode Call(object request) => core.Call(JsonSerializer.Serialize(request));
+    JsonNode Project() => Call(new { cmd = "project" });
+    JsonNode Screen(string? state = null) => Call(new { cmd = "screen", screen = "home", breakpoint = "md", state, asShown = true });
+    LayerRow Title(JsonNode reply) => LayerRow.Flatten(reply["screen"]!).Single(layer => layer.Id == "title");
+
+    Call(new { cmd = "new_section", name = "Main", screens = new[] { "home" } });
+    var project = Project();
+    var home = new ScreenRow(project["screens"]![0]!);
+    Check(home.Section == project["sections"]![0]!["id"]!.ToString(), "section");
+    Check(home.Breakpoints().Any(b => b.Id == "md"), "breakpoint");
+    var before = Screen();
+    Check(Title(before).Kind == "text", "nested text");
+    Check(ScreenRow.States(before).Any(s => s.Id == "empty"), "state");
+    Call(new { cmd = "set", screen = "home", node = "title", field = "text", value = "Empty",
+               state = "empty", breakpoint = "md", asShown = true, keepStrings = true });
+    Check(Title(Screen("empty")).Node["text"]!["content"]!.ToString() == "Empty", "state edit");
+    Check(Title(Screen()).Node["text"]!["content"]!.ToString() != "Empty", "base unchanged");
+    Call(new { cmd = "undo" });
+    Check(Screen("empty")["states"]!["empty"]!.ToString() != "designed", "undo");
+    Call(new { cmd = "redo" });
+    Check(Screen("empty")["states"]!["empty"]!.ToString() == "designed", "redo");
+
+    byte[] Render(string? state) {
+        var pixels = new byte[384 * 512 * 4];
+        var view = new ViewTransform { Zoom = 0.5, PixelScale = 1 };
+        Check(core.Render("home", "md", state, pixels, 384, 512, view, 0, -1).drew, "render");
+        return pixels;
+    }
+    Check(!Render(null).SequenceEqual(Render("empty")), "state pixels");
+    using var outside = Core.Open(folder);
+    outside.Call("""{"cmd":"set","screen":"home","node":"title","field":"opacity","value":0.5}""");
+    Call(new { cmd = "reload_if_changed", track = true });
+    Check(Title(Screen()).Node["opacity"]!.GetValue<double>() == 0.5, "outside edit");
+    var agents = Core.RemoteCall(folder, """{"cmd":"agents"}""");
+    foreach (var agent in agents["agents"]!.AsArray()) {
+        var steps = Core.RemoteCall(folder, JsonSerializer.Serialize(new { cmd = "agent_setup", agent = agent!["id"] }));
+        Check(steps["steps"]![0]!["text"] != null, "agent steps");
+    }
+    setup["name"] = "Blank";
+    setup["tokens"] = new JsonObject { ["kind"] = "none" };
+    setup["content"] = new JsonObject { ["kind"] = "blank" };
+    var place = Remote(new { cmd = "setup_place", name = "Blank", parent = root.FullName });
+    setup["folder"] = place["folder"]!.ToString();
+    setup["codeRoot"] = place["codeRoot"]?.ToString();
+    var blank = Remote(new { cmd = "setup_create", setup })["folder"]!.ToString();
+    using var consumer = Core.Open(blank);
+    JsonNode Library(string cmd, string? path = null) => consumer.Call(JsonSerializer.Serialize(new { cmd, path }));
+    Check(Library("plan_library", folder)["tokens"]!.GetValue<int>() > 0, "library preview");
+    Library("attach_library", folder);
+    Check(Library("project")["designSystem"]!["library"]!["path"]!.ToString() == "../Sample.screens", "relative library");
+    Library("detach_library");
+    Check(Library("project")["designSystem"]!["library"] == null, "detach");
+    Console.WriteLine("Windows shell checks passed.");
+} finally {
+    root.Delete(recursive: true);
+}

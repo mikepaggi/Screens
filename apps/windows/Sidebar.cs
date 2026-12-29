@@ -1,0 +1,194 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Screens.Models;
+
+namespace Screens;
+
+public partial class MainWindow {
+    List<ScreenRow> screens = [];
+    JsonNode? design;
+    string? breakpoint, state, layerId;
+    ViewTransform view;
+    bool binding;
+    int revision;
+    const string Ideas = ":explorations";
+    const string Unfiled = ":unfiled";
+    string? libraryPath;
+
+    static string? Selected(ComboBox box) => (box.SelectedItem as Choice)?.Id;
+
+    static void Choose(ComboBox box, IEnumerable<Choice> source, string? id) {
+        var choices = source.ToList();
+        box.ItemsSource = choices;
+        box.SelectedItem = choices.FirstOrDefault(item => item.Id == id) ?? choices.FirstOrDefault();
+    }
+
+    void ResetSelection() {
+        binding = true;
+        SectionList.ItemsSource = ScreenList.ItemsSource = null;
+        binding = false;
+        ClearDesign();
+    }
+
+    void ShowSections(JsonNode project) {
+        libraryPath = project["designSystem"]?["library"]?["path"]?.ToString();
+        screens = project["screens"]!.AsArray().Select(row => new ScreenRow(row!)).ToList();
+        var choices = new List<Choice> { new(null, "All screens") };
+        foreach (var section in project["sections"]!.AsArray()) {
+            choices.Add(new(section!["id"]!.ToString(), section["name"]!.ToString()));
+        }
+        if (choices.Count > 1 && screens.Any(row => row.Section is null)) choices.Add(new(Unfiled, "Unsectioned"));
+        var ideas = project["explorations"]!.AsArray();
+        if (ideas.Count > 0) {
+            choices.Add(new(Ideas, "Explorations"));
+            screens.AddRange(ideas.Select(row => new ScreenRow(row!)));
+        }
+        binding = true;
+        Choose(SectionList, choices, Selected(SectionList));
+        binding = false;
+        ShowScreens();
+    }
+
+    void SectionSelected(object sender, SelectionChangedEventArgs e) {
+        if (!binding) ShowScreens();
+    }
+
+    void ShowScreens() {
+        var filter = Selected(SectionList);
+        var previous = (ScreenList.SelectedItem as ScreenRow)?.Id;
+        var rows = screens.Where(row => filter switch {
+            null => true,
+            Ideas => row.IsExploration,
+            Unfiled => !row.IsExploration && row.Section is null,
+            var section => row.Section == section,
+        }).ToList();
+        binding = true;
+        ScreenList.ItemsSource = rows;
+        ScreenList.SelectedItem = rows.FirstOrDefault(row => row.Id == previous) ?? rows.FirstOrDefault();
+        binding = false;
+        ShowScreen(previous != (ScreenList.SelectedItem as ScreenRow)?.Id);
+    }
+
+    void ScreenSelected(object sender, SelectionChangedEventArgs e) {
+        if (!binding) ShowScreen(true);
+    }
+
+    void ShowScreen(bool changed) {
+        if (changed) {
+            breakpoint = state = layerId = null;
+            motionClock.Restart();
+        }
+        binding = true;
+        States.ItemsSource = null;
+        if (ScreenList.SelectedItem is ScreenRow row) {
+            Choose(Breakpoints, row.Breakpoints(), breakpoint);
+            breakpoint = Selected(Breakpoints);
+        } else {
+            Breakpoints.ItemsSource = null;
+        }
+        binding = false;
+        LoadDesign();
+    }
+
+    void LayoutSelected(object sender, SelectionChangedEventArgs e) {
+        if (binding) return;
+        breakpoint = Selected(Breakpoints);
+        state = Selected(States);
+        motionClock.Restart();
+        LoadDesign();
+    }
+
+    void ClearDesign() {
+        revision++;
+        design = null;
+        Layers.ItemsSource = null;
+        Inspect(null);
+        Diagnostics.Text = "";
+        ClearCanvas();
+        CanvasNote.Visibility = Visibility.Visible;
+    }
+
+    // A slow screen reply must never populate the inspector for a later selection.
+    async void LoadDesign() {
+        ClearDesign();
+        var current = core;
+        if (current is null || ScreenList.SelectedItem is not ScreenRow row) {
+            CanvasNote.Text = "No screens in this view.";
+            Status.Text = "";
+            return;
+        }
+        CanvasNote.Text = "Loading…";
+        var request = JsonSerializer.Serialize(new { cmd = "screen", screen = row.Id, breakpoint, state, asShown = true });
+        int pending = revision;
+        try {
+            var reply = await Task.Run(() => current.Call(request));
+            if (pending != revision || current != core) return;
+            design = reply["screen"]!;
+            binding = true;
+            Choose(States, ScreenRow.States(reply), state);
+            state = Selected(States);
+            binding = false;
+            var rows = LayerRow.Flatten(design).ToList();
+            Layers.ItemsSource = rows;
+            Layers.SelectedItem = rows.FirstOrDefault(r => r.Kind != "screen" && r.Id == layerId) ?? rows[0];
+            Layers.ScrollIntoView(Layers.SelectedItem);
+            var diagnostics = reply["diagnostics"]!.AsArray();
+            var count = diagnostics.Count == 1 ? "1 diagnostic" : $"{diagnostics.Count} diagnostics";
+            Status.Text = $"{row.Name}    {design["width"]} × {design["height"]}    {rows.Count - 1} layers    {count}";
+            Diagnostics.Text = string.Join("\n\n", diagnostics.Select(d => $"{d?["severity"]} · {d?["message"]}"));
+            RequestCanvasDraw();
+        } catch (Exception error) {
+            binding = false;
+            if (pending != revision || current != core) return;
+            ClearDesign();
+            CanvasNote.Text = "Couldn’t load the screen.";
+            Status.Text = error.Message;
+        }
+    }
+
+    void LayerSelected(object sender, SelectionChangedEventArgs e) {
+        if (Layers.SelectedItem is not LayerRow layer) return;
+        layerId = layer.Kind == "screen" ? null : layer.Id;
+        Inspect(layer);
+        ShowOutline();
+        try {
+            core?.Call(JsonSerializer.Serialize(new {
+                cmd = "publish_state", screen = design?["id"]?.ToString(), breakpoint, state,
+                selection = layerId is null ? Array.Empty<string>() : new[] { layerId }, active = true,
+            }));
+        } catch (CoreException error) {
+            Status.Text = error.Message;
+        }
+    }
+
+    void CanvasTapped(object sender, TappedRoutedEventArgs e) {
+        if (core is null || design is null || canvasBitmap is null) return;
+        var point = e.GetPosition(CanvasArea);
+        try {
+            var hit = core.Call(JsonSerializer.Serialize(new {
+                cmd = "hit", screen = design["id"]!.ToString(), breakpoint, state, asShown = true,
+                x = (point.X - view.OffsetX) / view.Zoom, y = (point.Y - view.OffsetY) / view.Zoom,
+            }));
+            var id = hit["node"]?.ToString();
+            Layers.SelectedItem = Layers.Items.Cast<LayerRow>()
+                .FirstOrDefault(r => r.Id == id && r.Kind != "screen") ?? Layers.Items[0];
+            Layers.ScrollIntoView(Layers.SelectedItem);
+        } catch (CoreException error) {
+            Status.Text = error.Message;
+        }
+    }
+
+    void ShowOutline() {
+        Outline.Visibility = Visibility.Collapsed;
+        if (canvasBitmap is null || Layers.SelectedItem is not LayerRow layer || layer.Node["rect"] is not JsonNode rect) return;
+        double Scaled(string key) => rect[key]!.GetValue<double>() * view.Zoom;
+        Canvas.SetLeft(Outline, view.OffsetX + Scaled("x"));
+        Canvas.SetTop(Outline, view.OffsetY + Scaled("y"));
+        Outline.Width = Math.Max(2, Scaled("w"));
+        Outline.Height = Math.Max(2, Scaled("h"));
+        Outline.Visibility = Visibility.Visible;
+    }
+}

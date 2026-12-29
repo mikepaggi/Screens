@@ -3,46 +3,69 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     Title="Screens">
-
-    <Grid>
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="*" />
-            <RowDefinition Height="Auto" />
-        </Grid.RowDefinitions>
+    <Grid RowDefinitions="Auto,*,Auto">
         <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="280" />
-            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="3*" MaxWidth="240" />
+            <ColumnDefinition Width="6*" />
+            <ColumnDefinition Width="3*" MaxWidth="260" />
         </Grid.ColumnDefinitions>
+        <ScrollViewer Grid.ColumnSpan="3" HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Auto"
+                      VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled">
+            <StackPanel Orientation="Horizontal" Padding="12,8" Spacing="8">
+                <Button x:Name="OpenButton" Content="Open project…" Click="OpenProject" />
+                <Button x:Name="NewButton" Content="New project…" Click="NewProject" />
+                <StackPanel x:Name="ProjectActions" Orientation="Horizontal" Spacing="8" Visibility="Collapsed">
+                    <Button Content="Library…" Click="Library" />
+                    <Button Content="Connect agent…" Click="ConnectAgent" />
+                    <Button Content="Undo" Click="Undo" />
+                    <Button Content="Redo" Click="Redo" />
+                </StackPanel>
+                <TextBlock x:Name="OpeningNote" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
+            </StackPanel>
+        </ScrollViewer>
 
-        <!-- The project's name and how to open another. -->
-        <StackPanel Grid.Row="0" Grid.Column="0" Grid.ColumnSpan="2" Orientation="Horizontal" Padding="12,8" Spacing="8">
-            <TextBlock x:Name="ProjectName" Text="Screens" FontWeight="SemiBold" VerticalAlignment="Center" />
-            <Button x:Name="OpenButton" Content="Open project…" Click="OpenProject" />
-            <TextBlock x:Name="OpeningNote" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-        </StackPanel>
-
-        <!-- The screens, in reading order, as the project command lists them. -->
-        <ListView x:Name="ScreenList" AutomationProperties.Name="Screens" Grid.Row="1" Grid.Column="0" SelectionChanged="ScreenSelected">
-            <ListView.ItemTemplate>
-                <DataTemplate>
-                    <StackPanel>
-                        <TextBlock Text="{Binding Name}" />
-                        <TextBlock Text="{Binding Id}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="12" />
-                    </StackPanel>
-                </DataTemplate>
-            </ListView.ItemTemplate>
-        </ListView>
-
-        <!-- The canvas: the selected screen, drawn by the core into a bitmap the
-             window blits. -->
-        <Grid x:Name="CanvasArea" Grid.Row="1" Grid.Column="1" Background="{ThemeResource LayerFillColorDefaultBrush}" SizeChanged="CanvasAreaSizeChanged">
-            <Image x:Name="CanvasImage" Visibility="Collapsed" Stretch="Fill" />
-            <TextBlock x:Name="CanvasNote" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center"
-                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+        <Grid Grid.Row="1" RowDefinitions="Auto,Auto,Auto,2*,Auto,3*" RowSpacing="6" Padding="12,4">
+            <TextBlock x:Name="ProjectName" Text="Screens" Style="{ThemeResource SubtitleTextBlockStyle}" TextTrimming="CharacterEllipsis" />
+            <ComboBox DisplayMemberPath="Label" Grid.Row="1" Header="Section" x:Name="SectionList" HorizontalAlignment="Stretch" SelectionChanged="SectionSelected" />
+            <TextBlock Grid.Row="2" Text="Screens" FontWeight="SemiBold" Margin="0,8,0,0" />
+            <ListView Grid.Row="3" DisplayMemberPath="Name" x:Name="ScreenList" AutomationProperties.Name="Screens" SelectionChanged="ScreenSelected" />
+            <TextBlock Grid.Row="4" Text="Layers" FontWeight="SemiBold" />
+            <ListView Grid.Row="5" x:Name="Layers" AutomationProperties.Name="Layers" SelectionChanged="LayerSelected">
+                <ListView.ItemTemplate>
+                    <DataTemplate>
+                        <TextBlock Text="{Binding Label}" AutomationProperties.Name="{Binding Spoken}" TextTrimming="CharacterEllipsis" />
+                    </DataTemplate>
+                </ListView.ItemTemplate>
+            </ListView>
         </Grid>
 
-        <TextBlock x:Name="Status" AutomationProperties.LiveSetting="Polite" Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="2" Padding="12,4"
-                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+        <Grid Grid.Row="1" Grid.Column="1" RowDefinitions="Auto,*">
+            <Grid ColumnDefinitions="2*,3*" ColumnSpacing="8" Padding="8,4,8,12">
+                <ComboBox DisplayMemberPath="Label" Header="Breakpoint" x:Name="Breakpoints" HorizontalAlignment="Stretch" SelectionChanged="LayoutSelected" />
+                <ComboBox DisplayMemberPath="Label" Grid.Column="1" Header="State" x:Name="States" HorizontalAlignment="Stretch" SelectionChanged="LayoutSelected" />
+            </Grid>
+            <Grid x:Name="CanvasArea" Grid.Row="1" Background="{ThemeResource LayerFillColorDefaultBrush}"
+                  SizeChanged="CanvasAreaSizeChanged" Tapped="CanvasTapped">
+                <Image x:Name="CanvasImage" Visibility="Collapsed" Stretch="Fill" />
+                <Canvas IsHitTestVisible="False">
+                    <Border x:Name="Outline" BorderBrush="{ThemeResource SystemControlHighlightAccentBrush}" BorderThickness="2" Visibility="Collapsed" />
+                </Canvas>
+                <TextBlock x:Name="CanvasNote" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            </Grid>
+        </Grid>
+
+        <ScrollViewer Grid.Row="1" Grid.Column="2">
+            <StackPanel Padding="16,8" Spacing="12">
+                <TextBlock Text="Inspector" Style="{ThemeResource SubtitleTextBlockStyle}" />
+                <TextBlock x:Name="Details" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+                <Button x:Name="EditTextButton" Content="Edit text…" Click="EditText" Visibility="Collapsed" />
+                <Button x:Name="OpacityButton" Content="Edit opacity…" Click="EditOpacity" Visibility="Collapsed" />
+                <TextBlock x:Name="Diagnostics" TextWrapping="Wrap" IsTextSelectionEnabled="True"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            </StackPanel>
+        </ScrollViewer>
+        <TextBlock x:Name="Status" AutomationProperties.LiveSetting="Polite" Grid.Row="2" Grid.ColumnSpan="3" Padding="12,4"
+                   TextWrapping="Wrap" MaxLines="3" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
     </Grid>
 </Window>
