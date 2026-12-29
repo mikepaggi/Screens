@@ -718,10 +718,7 @@ fn image_problems(
         let message = format!("there is no image `{src}` in the project");
         return vec![("image-missing", message)];
     }
-    if let Some(kind) = motion::unsupported(src) {
-        let message = format!(
-            "`{src}` is a {kind} file, which Screens can't show yet; use a Lottie or GIF file"
-        );
+    if let Some(message) = motion::unsupported(src) {
         return vec![("image-unsupported", message)];
     }
     if MotionFormat::of(src) != Some(MotionFormat::Lottie) {

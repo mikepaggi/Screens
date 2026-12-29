@@ -1,5 +1,5 @@
 //! Image files that move: which ones they are, and reading a Lottie file. The
-//! renderer plays them.
+//! renderer plays them. Also which kinds of image file can't be shown.
 
 use base64::Engine;
 use serde_json::Value as Json;
@@ -31,13 +31,22 @@ impl MotionFormat {
     }
 }
 
-/// What a file is, if it moves in a way that can't be shown yet.
-pub fn unsupported(src: &str) -> Option<&'static str> {
-    match extension(src).as_str() {
-        "riv" => Some("Rive"),
-        "mp4" | "m4v" | "mov" | "webm" => Some("video"),
-        _ => None,
-    }
+/// Why a file can't be shown and what to use instead, if it is of a kind that
+/// an image layer can't show yet.
+pub fn unsupported(src: &str) -> Option<String> {
+    let (kind, instead) = match extension(src).as_str() {
+        "riv" => ("a Rive", "use a Lottie or GIF file"),
+        "mp4" | "m4v" | "mov" | "webm" => ("a video", "use a Lottie or GIF file"),
+        "svg" => (
+            "an SVG",
+            "use a PNG, JPEG or GIF file, or add its shapes as layers with `screens svg import`",
+        ),
+        "webp" => ("a WebP", "use a PNG, JPEG or GIF file"),
+        _ => return None,
+    };
+    Some(format!(
+        "`{src}` is {kind} file, which an image layer can't show yet; {instead}"
+    ))
 }
 
 /// The most that is read of one file, so a small zip file can't fill the memory.
