@@ -39,6 +39,17 @@ enum Command {
     /// Read component definitions, references and consumer contracts.
     #[command(subcommand)]
     Components(Components),
+    /// Generate consumer prop declarations from a library or exported contract.
+    Generate {
+        #[arg(value_parser = ["typescript"])]
+        language: String,
+        /// Read a v1 JSON export relative to the library.
+        #[arg(long)]
+        contract: Option<PathBuf>,
+        /// Fail if the output is missing or stale. Never write.
+        #[arg(long)]
+        verify: bool,
+    },
     /// Generate configured CSS and JSON outputs under dist/.
     Build {
         /// JSON file in the library root (default systems.build.json).
@@ -191,7 +202,8 @@ fn main() -> ExitCode {
             }
             if matches!(
                 cli.command,
-                Command::Components(Components::Check { .. } | Components::Diff { .. })
+                Command::Generate { .. }
+                    | Command::Components(Components::Check { .. } | Components::Diff { .. })
             ) {
                 ExitCode::from(2)
             } else {
@@ -305,6 +317,34 @@ impl Cli {
         if let Command::Components(command) = &self.command {
             return command.run(&root);
         }
+        if let Command::Generate {
+            language,
+            contract,
+            verify,
+        } = &self.command
+        {
+            let source = match contract {
+                Some(file) => {
+                    let file = root.join(file).canonicalize()?;
+                    ensure!(
+                        file.extension().is_some_and(|ext| ext == "json"),
+                        "expected a .json contract"
+                    );
+                    file
+                }
+                None => root.clone(),
+            };
+            let check = self.check || *verify;
+            let output = systems_core::build::declarations::generate(
+                &root,
+                &compatibility::load(&source)?,
+                language,
+                check,
+            )?;
+            return Ok(
+                json!({"valid": !verify || !output.changed, "check":check,"outputs":[output]}),
+            );
+        }
         if let Command::Build { config, target } = &self.command {
             let outputs = systems_core::build::build(
                 &root,
@@ -319,6 +359,7 @@ impl Cli {
         match &self.command {
             Command::Components(_)
             | Command::Init { .. }
+            | Command::Generate { .. }
             | Command::Build { .. }
             | Command::Mcp => unreachable!(),
             Command::Validate => {

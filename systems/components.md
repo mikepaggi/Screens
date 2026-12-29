@@ -158,3 +158,5 @@ keeps the test connected to real usage.
 [Compare contracts and check application calls](compatibility.md) before
 adopting an update. Component authoring and framework generation
 are separate work. See the [consumer roadmap](https://github.com/mikepaggi/Screens/issues/360).
+
+[Generate consumer types](declarations.md) from the library or its exported JSON contract.

@@ -12,6 +12,8 @@ Use [contract comparisons and application checks](compatibility.md) to
 review proposed updates. Try `systems components diff BASELINE CANDIDATE`
 and `systems components check USAGE.json --contract CANDIDATE`.
 
+[Generate consumer types](declarations.md) and verify committed declarations in CI.
+
 ## Try it
 
 From the repository root, install the executable or run it through Cargo.

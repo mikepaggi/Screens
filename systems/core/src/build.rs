@@ -13,6 +13,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+pub mod declarations;
 mod render;
 
 const DEFAULT: &str = "systems.build.json";
