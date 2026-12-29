@@ -68,7 +68,12 @@ try {
     Check(Library("project")["designSystem"]!["library"]!["path"]!.ToString() == "../Sample.screens", "relative library");
     Library("detach_library");
     Check(Library("project")["designSystem"]!["library"] == null, "detach");
+    PhaseThree.CheckProject(folder, core);
     Console.WriteLine("Windows shell checks passed.");
 } finally {
+    // Git writes read-only loose objects even in a disposable repository.
+    var objects = new DirectoryInfo(Path.Combine(root.FullName, "Sample.screens", ".git", "objects"));
+    if (objects.Exists)
+        foreach (var file in objects.EnumerateFiles("*", SearchOption.AllDirectories)) file.IsReadOnly = false;
     root.Delete(recursive: true);
 }

@@ -208,7 +208,9 @@ and copies it beside the app; `build.ps1 run [dir]` builds and opens a project
 After building, run `dotnet run --project apps/windows/tests` from the repository
 root. This checks the shell models and DLL together on temporary projects,
 including state rendering, edits, undo and redo, reload, libraries and agent
-instructions. The SDK writes machine-specific paths to ignored `obj` folders.
+instructions. It also imports a captured page, edits a path, compares renders
+and resolves a conflict between two temporary local Git branches.
+The SDK writes machine-specific paths to ignored `obj` folders.
 Keep those folders and the `bin` build outputs out of git.
 
 Run `.\apps\windows\build.ps1 run` to open the starter project. Use Tab to
@@ -231,6 +233,35 @@ suggested settings, name and destination before creating. Library previews
 the effects of attaching, replacing or detaching a library. Connect agent
 shows the core's setup steps for the chosen agent. You can select and copy
 the instructions. The app leaves agent configuration to you.
+
+### Windows capture, Changes and paths
+
+After building, run `apps/windows/tests/capture-ui.ps1` from the repository
+root in an interactive desktop session. It opens a disposable starter copy,
+serves a page on loopback and uses UI Automation to import and compare it.
+
+- Capture pages needs the WebView2 Runtime. Enter an HTTP or HTTPS address,
+  choose Go and navigate in the preview. Choose Capture for the current page,
+  optionally including every project breakpoint and a dark color pass. Review
+  the address before choosing Add screen. Visible personal data can end up in
+  Git. Each import adds a screen under Imported and is one undo step. Repeat
+  for each page. Sign-in flows that require popups are unsupported.
+- Changes uses Git for Windows. Start local history if the project is outside
+  a repository. Choose a file to read its diff or discard its changes. Commit
+  project includes all changed files in the project folder. Compare screens
+  shows before and after images and field changes at a chosen layout and state.
+  Branches switches or creates a branch. Fetch, Pull and Push use the configured
+  remote. Pull asks which side to keep for each conflict before merging.
+- Pull requests uses the signed-in GitHub CLI. Select a request to compare
+  its commits, submit a review or merge if allowed. New pull request pushes
+  the current branch when you confirm. For offline testing use the DLL tests
+  above and avoid these network actions.
+- Select a path in Layers or on the canvas. Edit path lists anchors by subpath
+  and position. Tab through the controls to move a point, edit its incoming
+  or outgoing handle, insert near a coordinate, delete, smooth, make a corner,
+  or toggle the subpath closed. Coordinates use screen points. Apply changes
+  the displayed design. Convert to path changes a rectangle or ellipse at all
+  widths. Use Undo to reverse either edit.
 
 ## Troubleshooting
 

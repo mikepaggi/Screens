@@ -53,6 +53,11 @@ public partial class MainWindow {
     static Task<JsonNode> RemoteAsync(string root, object command) =>
         Task.Run(() => Core.RemoteCall(root, JsonSerializer.Serialize(command)));
 
+    Task<JsonNode> SessionAsync(object command) => CallAsync(core!, command);
+
+    static Task<JsonNode> CallAsync(Core session, object command) =>
+        Task.Run(() => session.Call(JsonSerializer.Serialize(command)));
+
     void OpenProject(object sender, RoutedEventArgs e) => RunAction(async () => {
         if (await PickFolderAsync("Open project") is string folder) await OpenPathAsync(folder);
     });

@@ -8,7 +8,7 @@ namespace Screens;
 
 public partial class MainWindow {
     void Inspect(LayerRow? layer) {
-        EditTextButton.Visibility = OpacityButton.Visibility = Visibility.Collapsed;
+        PathButton.Visibility = EditTextButton.Visibility = OpacityButton.Visibility = Visibility.Collapsed;
         Details.Text = "";
         if (layer is null) return;
         var node = layer.Node;
@@ -34,6 +34,10 @@ public partial class MainWindow {
         if (layer.Kind == "screen" || layer.Id.Contains('/')) return;
         OpacityButton.Visibility = Visibility.Visible;
         if (layer.Kind == "text") EditTextButton.Visibility = Visibility.Visible;
+        if (layer.Kind is "path" or "rect" or "ellipse") {
+            PathButton.Content = layer.Kind == "path" ? "Edit path…" : "Convert to path…";
+            PathButton.Visibility = Visibility.Visible;
+        }
     }
 
     void EditText(object sender, RoutedEventArgs e) => RunAction(() => EditAsync("text"));
@@ -59,19 +63,20 @@ public partial class MainWindow {
         });
     }
 
-    async Task WriteAsync(object command) {
+    async Task<JsonNode?> WriteAsync(object command) {
         var current = core!;
         var request = JsonSerializer.Serialize(command);
         // A picker or edit dialog can stay open through an outside change.
         // Refresh first so an old preview never silently replaces the new work.
         var changes = await Task.Run(() => current.Call("""{"cmd":"reload_if_changed","track":true}"""));
-        if (current != core) return;
+        if (current != core) return null;
         if (changes["changed"]?.GetValue<bool>() == true) {
             await ShowProjectAsync();
             await ConfirmAsync("Project changed", Note("Review the latest design and try again. Your action wasn’t applied."));
-            return;
+            return null;
         }
-        await Task.Run(() => current.Call(request));
+        var reply = await Task.Run(() => current.Call(request));
         if (current == core) await ShowProjectAsync();
+        return reply;
     }
 }
