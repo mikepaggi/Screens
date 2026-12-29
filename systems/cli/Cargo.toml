@@ -10,6 +10,7 @@ name = "systems"
 path = "src/main.rs"
 
 [dependencies]
+systems-mcp-stdio = { path = "../mcp-stdio" }
 systems-core = { path = "../core" }
 clap = { version = "4", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }

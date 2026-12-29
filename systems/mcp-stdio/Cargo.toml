@@ -1,0 +1,9 @@
+[package]
+name = "systems-mcp-stdio"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+description = "Shared MCP transport and tool negotiation for Systems and Screens"
+
+[dependencies]
+serde_json = "1"

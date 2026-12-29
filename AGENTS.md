@@ -10,8 +10,8 @@ This file is only a router. Load the one row that matches the task, and nothing 
 | Add a field, node type, edit or check | `docs/architecture.md` § Adding something | `crates/screens-core/src/` |
 | File format | `spec/format-v0.md`, matching section only; `CONTRIBUTING.md` § Changing the file format | `crates/screens-core/src/model.rs`, `spec/schema/` |
 | JSON commands, undo, outside changes, git | `docs/ffi.md`, matching section only | `crates/screens-ffi/src/` |
-| MCP tools | `docs/mcp.md` § Adding a tool | `crates/screens-mcp/src/lib.rs` |
-| Standalone Systems library and CLI | `systems/README.md`, `systems/core/README.md` | `systems/core/src/`, `systems/cli/src/` |
+| Screens MCP tools | `docs/mcp.md` § Adding a tool | `crates/screens-mcp/src/lib.rs` |
+| Standalone Systems library, CLI and MCP | `systems/README.md`, `systems/core/README.md` | `systems/core/src/`, `systems/cli/src/`, `systems/mcp-stdio/src/` |
 | Screens CLI | `docs/cli.md`, that command's section | `crates/screens-cli/src/main.rs` |
 | Brands, the multi-brand example | `docs/brands.md` | `examples/multi-brand.screens` |
 | Screens captured from a running web app | `docs/cli.md` § `capture script`, § `capture import` | `crates/screens-core/src/capture/`, `apps/mac/Sources/Screens/CapturePages.swift` |

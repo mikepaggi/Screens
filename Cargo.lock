@@ -868,6 +868,7 @@ dependencies = [
  "screens-core",
  "screens-ffi",
  "serde_json",
+ "systems-mcp-stdio",
  "tempfile",
 ]
 
@@ -1078,6 +1079,7 @@ dependencies = [
  "clap",
  "serde_json",
  "systems-core",
+ "systems-mcp-stdio",
  "tempfile",
 ]
 
@@ -1089,6 +1091,13 @@ dependencies = [
  "serde_json",
  "tempfile",
  "thiserror",
+]
+
+[[package]]
+name = "systems-mcp-stdio"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
 ]
 
 [[package]]

@@ -46,7 +46,13 @@ jobs:
           echo '{"format":"screens/0","name":"Consumer"}' > "$app/screens.json"
           cargo run -q -p screens-cli -- -C "$app" library attach "$library"
           cargo run -q -p screens-cli -- -C "$app" tokens list -m theme=dark | grep -F '#ffffff'
-          "$cli" -C "$library" tokens set 'color.brand=#123456'
+          echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}
+          {"jsonrpc":"2.0","id":2,"method":"tools/list"}
+          {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"systems_set_token","arguments":{"path":"color.brand","value":"#123456"}}}' |
+            "$cli" mcp -C "$library" > "$RUNNER_TEMP/systems-mcp.jsonl"
+          grep -q '"name":"systems"' "$RUNNER_TEMP/systems-mcp.jsonl"
+          grep -q '"name":"systems_tokens"' "$RUNNER_TEMP/systems-mcp.jsonl"
+          grep -q '"isError":false' "$RUNNER_TEMP/systems-mcp.jsonl"
           cargo run -q -p screens-cli -- -C "$app" tokens list | grep -F '#123456'
           cargo run -q -p screens-cli -- -C "$app" validate
       - name: Lint

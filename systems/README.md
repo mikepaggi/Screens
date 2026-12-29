@@ -1,7 +1,7 @@
 # Systems
 
-Manage a shared design token library from the terminal. The CLI builds from
-the two crates in this directory. It needs Rust and Cargo, with no Screens
+Manage a shared design token library from the terminal or an MCP client.
+The executable builds from the crates in this directory. It needs Rust and Cargo, with no Screens
 app or renderer.
 
 ## Try it
@@ -84,3 +84,43 @@ libraries accept imports without dark overrides.
   invalid command syntax. JSON errors have an `error` string.
 
 See [Systems Core](core/README.md) for the Rust API and write safeguards.
+
+## MCP server
+
+Run `systems mcp -C /absolute/path/to/acme` over stdio. For a client that
+uses `mcpServers`, start with previews enabled.
+
+```json
+{
+  "mcpServers": {
+    "systems": {
+      "command": "systems",
+      "args": ["mcp", "-C", "/absolute/path/to/acme", "--check"]
+    }
+  }
+}
+```
+
+Replace the path with your library folder. Remove `--check` and restart the
+server to allow edits. While it is present, even `check: false` only previews
+changes. In a writable session, pass `"check": true` to preview any write.
+
+| Tool | Arguments |
+| --- | --- |
+| `systems_init` | Initialize the configured folder only. |
+| `systems_modes` | None. |
+| `systems_tokens` | Optional `modes`, for example `["theme=dark"]`. |
+| `systems_validate` | None. |
+| `systems_create_token` | `path`, `value` and optionally `type`, `file`. |
+| `systems_set_token` | `path` and `value`. |
+| `systems_set_token_mode` | `path`, `mode` such as `"theme=dark"`, `value` and optionally `file`. |
+| `systems_import_tokens` | `files` and optionally `dark` are lists of input paths. Optional destination names are `file` and `dark_file`. Set `overwrite` to true to replace nonempty documents. |
+
+For example, call `systems_set_token` with
+`{"path":"color.brand","value":"#123456","check":true}`. Pass values as
+JSON, including numbers and objects. MCP imports take paths relative to the
+library and reject inputs that resolve outside it.
+
+Each call reloads the library. Successful results include the CLI JSON in
+both `structuredContent` and text. Library failures return `isError: true`.
+Use `screens mcp` separately for Screens projects and rendering.

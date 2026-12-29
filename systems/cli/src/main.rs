@@ -12,6 +12,7 @@ use systems_core::modes::{ModeSystem, Modes, open_library};
 use systems_core::tokens::{TokenSet, token_ref};
 
 mod imports;
+mod mcp;
 
 const BASE: &str = "base.tokens.json";
 const DARK: &str = "dark.tokens.json";
@@ -34,6 +35,8 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Serve this library over MCP on stdio.
+    Mcp,
     /// Create a library with a light base and a dark override file.
     Init { directory: Option<PathBuf> },
     /// Check all mode combinations, token types and aliases.
@@ -89,6 +92,15 @@ fn main() -> ExitCode {
         }
         Err(e) => e.exit(),
     };
+    if matches!(cli.command, Command::Mcp) {
+        return match mcp::run(&cli.library, cli.check) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("MCP: {error}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     match cli.run() {
         Ok(reply) => {
             if cli.json {
@@ -175,7 +187,7 @@ impl Cli {
         let loaded = open_library(&root, "breakpoint").map_err(|e| anyhow!(e.join("\n")))?;
         let system = &loaded.system;
         match &self.command {
-            Command::Init { .. } => unreachable!(),
+            Command::Init { .. } | Command::Mcp => unreachable!(),
             Command::Validate => {
                 validate(system).map_err(anyhow::Error::msg)?;
                 Ok(json!({"valid":true,"warnings":loaded.unused}))

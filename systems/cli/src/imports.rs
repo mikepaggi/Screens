@@ -15,19 +15,19 @@ use systems_core::paths::tidy;
 pub struct Args {
     /// CSS files or JSON files to combine.
     #[arg(required = true)]
-    files: Vec<PathBuf>,
+    pub(super) files: Vec<PathBuf>,
     /// Separate dark JSON source. Repeat for multiple files.
     #[arg(long)]
-    dark: Vec<PathBuf>,
+    pub(super) dark: Vec<PathBuf>,
     /// Base destination name in tokens/.
     #[arg(long,default_value=BASE)]
-    file: String,
+    pub(super) file: String,
     /// Dark destination name in tokens/.
     #[arg(long,default_value=DARK)]
-    dark_file: String,
+    pub(super) dark_file: String,
     /// Allow replacing nonempty destination documents.
     #[arg(long)]
-    overwrite: bool,
+    pub(super) overwrite: bool,
 }
 
 impl Args {
