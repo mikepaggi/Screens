@@ -1,7 +1,7 @@
 //! Library-local inspection. Collect references before following forwarded image props.
 use super::{
-    Component, Contract, Definition, NodeOverrides, PropType, PublicComponent, Variants, Version,
-    read,
+    Component, Contract, Definition, Files, NodeOverrides, PropType, PublicComponent, Variants,
+    Version, parse, read_files,
 };
 use crate::{
     edit::plan,
@@ -376,16 +376,55 @@ fn directory(path: &Path) -> Result<bool> {
     }
 }
 
-fn library_tokens(root: &Path) -> Result<ModeSystem> {
-    if !directory(&root.join("tokens"))? {
-        return Ok(ModeSystem::default());
+/// What inspection reads from a library, so that a proposed library can be
+/// checked in memory before it is written.
+#[derive(Clone)]
+pub(super) struct Sources {
+    pub components: Files,
+    /// Files directly in tokens/, or none without that folder.
+    pub tokens: Option<Files>,
+    /// Paths of the files below assets/.
+    pub assets: Names,
+}
+
+impl Sources {
+    pub fn load(root: &Path) -> Result<Self> {
+        let has_components = directory(&root.join("components"))?;
+        let has_tokens = directory(&root.join("tokens"))?;
+        ensure!(
+            has_components || has_tokens,
+            "expected components/ or tokens/"
+        );
+        let components = if has_components {
+            read_files(root)?
+        } else {
+            Files::new()
+        };
+        let mut assets = Names::new();
+        let dir = root.join("assets");
+        if directory(&dir)? {
+            inventory(root, &dir, &mut assets)?;
+        }
+        let tokens = has_tokens.then(|| plan::snapshot(root)).transpose()?;
+        Ok(Self {
+            components,
+            tokens,
+            assets,
+        })
     }
-    let mut docs = BTreeMap::new();
-    for (file, bytes) in plan::snapshot(root)? {
-        let value = serde_json::from_slice(&bytes).with_context(|| file.display().to_string())?;
-        docs.insert(file, value);
+
+    pub fn system(&self) -> Result<ModeSystem> {
+        let Some(tokens) = &self.tokens else {
+            return Ok(ModeSystem::default());
+        };
+        let mut docs = BTreeMap::new();
+        for (file, bytes) in tokens {
+            let value =
+                serde_json::from_slice(bytes).with_context(|| file.display().to_string())?;
+            docs.insert(file.clone(), value);
+        }
+        plan::resolve(&docs, &BTreeSet::new()).map_err(anyhow::Error::msg)
     }
-    plan::resolve(&docs, &BTreeSet::new()).map_err(anyhow::Error::msg)
 }
 
 fn reachable(scans: &BTreeMap<String, Scan>, id: &str) -> Names {
@@ -505,21 +544,12 @@ fn check_references(
 /// Inspect the library only. Project strings and unresolved project tokens are
 /// reported as consumer inputs and never looked up in a sibling directory.
 pub fn inspect(root: &Path) -> Result<Inspection> {
-    let has_components = directory(&root.join("components"))?;
-    ensure!(
-        has_components || directory(&root.join("tokens"))?,
-        "expected components/ or tokens/"
-    );
-    let defs = if has_components {
-        read(root)?
-    } else {
-        BTreeMap::new()
-    };
-    let mut files = Names::new();
-    let assets = root.join("assets");
-    if directory(&assets)? {
-        inventory(root, &assets, &mut files)?;
-    }
+    examine(&Sources::load(root)?)
+}
+
+pub(super) fn examine(sources: &Sources) -> Result<Inspection> {
+    let defs = parse(&sources.components)?;
+    let files = &sources.assets;
     let fonts = files
         .iter()
         .filter(|p| {
@@ -532,7 +562,7 @@ pub fn inspect(root: &Path) -> Result<Inspection> {
         })
         .cloned()
         .collect();
-    let system = library_tokens(root)?;
+    let system = sources.system()?;
     let modes = plan::combinations(&system).map_err(anyhow::Error::msg)?;
     let scans: BTreeMap<_, _> = defs
         .iter()
@@ -593,7 +623,7 @@ pub fn inspect(root: &Path) -> Result<Inspection> {
                 scan.tokens(&field, v)
             }
         }
-        check_references(&mut scan, &defs, c, &files, &system, &modes);
+        check_references(&mut scan, &defs, c, files, &system, &modes);
         if let Err(e) = PublicComponent::project(c, image_props) {
             scan.issue("code", "code-binding", e.to_string())
         }
@@ -609,7 +639,7 @@ pub fn inspect(root: &Path) -> Result<Inspection> {
         components.insert(
             id.clone(),
             Entry {
-                file: crate::paths::rel(root, &root.join(&d.file)),
+                file: crate::paths::rel(Path::new(""), &d.file),
                 definition: c.clone(),
                 uses: scan.uses,
                 dependencies: dependencies[&id].clone(),

@@ -1,14 +1,18 @@
-//! Read-only component contracts. Screens supplies its own typed root node.
+//! Component contracts, inspection and updates. Screens supplies its own typed root node.
 mod compatibility;
 mod usage;
 pub use compatibility::{Change, Comparison};
 pub use usage::{Usage, UsageIssue, UsageReport};
 mod contract;
 mod export;
+mod image;
 mod inspect;
+mod update;
 pub use contract::*;
 pub use export::*;
+pub use image::ImageInfo;
 pub use inspect::{Inspection, inspect};
+pub use update::{Content, Edit, FieldChange, FileChange, Report, UpdatePlan, Use};
 
 use anyhow::{Context, Result, ensure};
 use std::{
@@ -27,9 +31,16 @@ pub struct Definition {
 /// Current shared document version.
 pub const FORMAT_VERSION: &str = "screens/0";
 
+/// Source documents by path relative to the library.
+type Files = BTreeMap<PathBuf, Vec<u8>>;
+
 /// Read components directly from a library. No manifest or token set required.
 /// This checks the envelope and identity, not layout or project references.
 pub fn read(root: &Path) -> Result<BTreeMap<String, Definition>> {
+    parse(&read_files(root)?)
+}
+
+fn read_files(root: &Path) -> Result<Files> {
     let dir = root.join("components");
     ensure!(
         fs::symlink_metadata(&dir)
@@ -37,7 +48,7 @@ pub fn read(root: &Path) -> Result<BTreeMap<String, Definition>> {
             .is_dir(),
         "expected a local components directory"
     );
-    let mut files = Vec::new();
+    let mut files = Files::new();
     for entry in fs::read_dir(&dir)? {
         let entry = entry?;
         if entry.path().extension().is_some_and(|ext| ext == "json") {
@@ -46,16 +57,20 @@ pub fn read(root: &Path) -> Result<BTreeMap<String, Definition>> {
                 "{} must be a regular file",
                 entry.path().display()
             );
-            files.push(Path::new("components").join(entry.file_name()));
+            let file = Path::new("components").join(entry.file_name());
+            let bytes = fs::read(entry.path()).with_context(|| file.display().to_string())?;
+            files.insert(file, bytes);
         }
     }
-    files.sort();
+    Ok(files)
+}
+
+fn parse(files: &Files) -> Result<BTreeMap<String, Definition>> {
     let mut definitions = BTreeMap::<String, Definition>::new();
-    for file in files {
+    for (file, bytes) in files {
         let path = file.display();
-        let bytes = fs::read(root.join(&file)).with_context(|| path.to_string())?;
         let component: Component =
-            serde_json::from_slice(&bytes).with_context(|| path.to_string())?;
+            serde_json::from_slice(bytes).with_context(|| path.to_string())?;
         ensure!(
             component.format == FORMAT_VERSION,
             "{path}: unsupported format {}",
@@ -94,7 +109,13 @@ pub fn read(root: &Path) -> Result<BTreeMap<String, Definition>> {
                 first.file.display()
             );
         }
-        definitions.insert(component.id.clone(), Definition { file, component });
+        definitions.insert(
+            component.id.clone(),
+            Definition {
+                file: file.clone(),
+                component,
+            },
+        );
     }
     Ok(definitions)
 }
