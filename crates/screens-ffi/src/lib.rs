@@ -875,6 +875,7 @@ mod tests {
         let script = call(json!({ "cmd": "capture_script" }));
         assert_eq!(script["size"]["width"], 390.0, "{script}");
         assert!(script["script"].as_str().unwrap().contains("return"));
+        assert!(script["watch"].as_str().unwrap().contains("__screensQuiet"));
 
         // Pale words, which any other edit would be refused for.
         let read = json!({
@@ -1706,6 +1707,29 @@ mod tests {
         assert_eq!(open_(h), 1);
         call(h, serde_json::json!({ "cmd": "undo" }));
         assert_eq!(open_(h), 0);
+        unsafe { screens_close(h) };
+    }
+
+    #[test]
+    fn a_comment_keeps_an_edit_made_outside_just_before() {
+        let dir = starter_copy();
+        let h = open(dir.path());
+        // Nothing has looked for changes since, as `reload_if_changed` would.
+        let file = dir.path().join("screens/home.json");
+        let edited = std::fs::read_to_string(&file)
+            .unwrap()
+            .replace("Welcome back", "Good to see you");
+        std::fs::write(&file, edited).unwrap();
+        let r = call(
+            h,
+            serde_json::json!({ "cmd": "add_comment", "screen": "home", "node": "title", "text": "Shorter?", "author": "Sam" }),
+        );
+        assert_eq!(r["ok"], true, "{r}");
+        let after = std::fs::read_to_string(&file).unwrap();
+        assert!(
+            after.contains("Good to see you") && after.contains("Shorter?"),
+            "{after}"
+        );
         unsafe { screens_close(h) };
     }
 

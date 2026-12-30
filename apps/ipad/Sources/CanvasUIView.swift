@@ -1,0 +1,615 @@
+import CScreens
+import Metal
+import QuartzCore
+import UIKit
+
+/// The canvas: the design drawn by the core with Metal, outlines and names over
+/// it, touch, trackpad and keyboard, and an element for each layer.
+final class CanvasUIView: UIView {
+    override class var layerClass: AnyClass { CAMetalLayer.self }
+
+    let model: DocumentModel
+    weak var comments: CommentPanel?
+    var onZoomChange: ((CGFloat) -> Void)?
+
+    private let device = MTLCreateSystemDefaultDevice()!
+    private lazy var queue = device.makeCommandQueue()!
+    private var metalLayer: CAMetalLayer { layer as! CAMetalLayer }
+    private let selectionLayer = CAShapeLayer()
+    private let overlay = AllScreensOverlay()
+    private let boardNames = BoardNames()
+    private let pinsLayer = CAShapeLayer(), commentAreasLayer = CAShapeLayer(), draftLayer = CAShapeLayer()
+    /// Where a drag that outlines an area for a comment began and is.
+    private var drawn: (from: CGPoint, to: CGPoint)?
+    /// What the new comment being written is for, once it has been brought into view.
+    private var revealed: CommentTarget?
+    /// The keyboard's frame on the display, while it is up.
+    private var keyboard = CGRect.null
+
+    // View point = document point * zoom + offset.
+    private(set) var zoom: CGFloat = 1
+    private var offset = CGPoint.zero
+    /// True until the person pans or zooms, so the design stays fitted while the
+    /// canvas changes size.
+    private var fitted = true
+    /// True while a fitted design is moved only to show what a comment is about.
+    private var fitsAgain = false
+
+    private var elements: [String: CanvasElement] = [:]
+    private var shown: (revision: Int, screen: String?, all: Bool)?
+
+    init(_ model: DocumentModel) {
+        self.model = model
+        super.init(frame: .zero)
+        metalLayer.device = device
+        metalLayer.pixelFormat = .bgra8Unorm
+        metalLayer.colorspace = CGColorSpace(name: CGColorSpace.displayP3)
+        metalLayer.framebufferOnly = false
+        // Keeps the outlines on the design while it moves.
+        metalLayer.presentsWithTransaction = true
+        selectionLayer.fillColor = nil
+        layer.addSublayer(overlay)
+        layer.addSublayer(boardNames)
+        layer.addSublayer(selectionLayer)
+        for l in [commentAreasLayer, draftLayer, pinsLayer] { layer.addSublayer(l) }
+        for l in [commentAreasLayer, draftLayer] {
+            l.fillColor = nil
+            l.lineDashPattern = [6, 4]
+        }
+
+        let pan = UIPanGestureRecognizer(target: self, action: #selector(panned))
+        pan.allowedScrollTypesMask = .all
+        pan.delegate = self
+        let pinch = UIPinchGestureRecognizer(target: self, action: #selector(pinched))
+        pinch.delegate = self
+        [pan, pinch, UITapGestureRecognizer(target: self, action: #selector(tapped))].forEach(addGestureRecognizer)
+
+        accessibilityContainerType = .semanticGroup
+        for name in [UIAccessibility.darkerSystemColorsStatusDidChangeNotification, UIContentSizeCategory.didChangeNotification] {
+            NotificationCenter.default.addObserver(self, selector: #selector(settingsChanged), name: name, object: nil)
+        }
+        NotificationCenter.default.addObserver(self, selector: #selector(keyboardMoved), name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
+        registerForTraitChanges([UITraitUserInterfaceStyle.self, UITraitDisplayScale.self]) { (view: CanvasUIView, _) in view.setNeedsLayout() }
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    @objc private func settingsChanged() { setNeedsLayout() }
+
+    private var allScreens: AllScreensReply? { model.showAllScreens ? model.allScreens : nil }
+
+    /// The canvas without what the sidebar and toolbar cover.
+    private var clear: CGRect { bounds.inset(by: safeAreaInsets) }
+
+    // MARK: Drawing
+
+    /// Draws again, once, however often this is called before the next frame.
+    func documentChanged() {
+        setNeedsLayout()
+        updateElements()
+        if revealed != comments?.target {
+            revealed = comments?.target
+            if revealed == nil, fitsAgain { fit() } else { revealTarget() }
+        }
+    }
+
+    /// It turns gray while a panel is open over the canvas.
+    override func tintColorDidChange() {
+        super.tintColorDidChange()
+        setNeedsLayout()
+    }
+
+    override func safeAreaInsetsDidChange() {
+        super.safeAreaInsetsDidChange()
+        setNeedsLayout()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard bounds.width > 0, bounds.height > 0 else { return }
+        if fitted { fitNow() }
+        let scale = traitCollection.displayScale
+        metalLayer.contentsScale = scale
+        metalLayer.drawableSize = CGSize(width: bounds.width * scale, height: bounds.height * scale)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        draw(scale)
+        drawOutlines(scale)
+        CATransaction.commit()
+    }
+
+    private func draw(_ scale: CGFloat) {
+        guard let core = model.core, let screen = model.screenID, let drawable = metalLayer.nextDrawable() else { return }
+        let view = ScreensViewTransform(offset_x: offset.x, offset_y: offset.y, zoom: zoom, pixel_scale: scale)
+        let pasteboard = model.canvasBackground(dark: traitCollection.userInterfaceStyle == .dark)
+        // Without a time, images that move show their still frame.
+        guard core.render(screen: allScreens == nil ? screen : nil, breakpoint: model.showAll ? "*" : model.breakpoint, state: model.state, modes: model.viewModes,
+                          locale: model.viewLocale, device: device, queue: queue, texture: drawable.texture, view: view,
+                          pasteboard: pasteboard, time: nil) != nil else { return }
+        let buffer = queue.makeCommandBuffer()!
+        buffer.commit()
+        buffer.waitUntilScheduled()
+        drawable.present()
+    }
+
+    private func drawOutlines(_ scale: CGFloat) {
+        overlay.isHidden = allScreens == nil
+        if let all = allScreens { overlay.update(all, model: model, view: self, scale: scale) }
+        boardNames.isHidden = !model.showAll
+        if model.showAll { boardNames.update(model, view: self, scale: scale) }
+        let node = allScreens == nil ? model.selectedNode : nil
+        selectionLayer.path = node.map { CGPath(rect: viewRect($0.rect.cgRect).insetBy(dx: -1, dy: -1), transform: nil) }
+        selectionLayer.strokeColor = tintColor.resolvedColor(with: traitCollection).cgColor
+        selectionLayer.lineWidth = traitCollection.accessibilityContrast == .high ? 4 : 2
+        drawComments()
+    }
+
+    /// A pin for each open comment, dashes around areas they are about, and
+    /// around what a new one is being written for.
+    private func drawComments() {
+        let pins = CGMutablePath(), areas = CGMutablePath(), wide = traitCollection.accessibilityContrast == .high
+        for place in allScreens == nil ? model.commentPlaces : [] {
+            let p = viewPoint(place.pin)
+            pins.addEllipse(in: CGRect(x: p.x - 9, y: p.y - 9, width: 18, height: 18))
+            if let area = place.area { areas.addRect(viewRect(area)) }
+        }
+        let yellow = UIColor.systemYellow.resolvedColor(with: traitCollection).cgColor
+        pinsLayer.path = pins
+        pinsLayer.fillColor = yellow
+        pinsLayer.strokeColor = UIColor.black.withAlphaComponent(wide ? 1 : 0.6).cgColor
+        pinsLayer.lineWidth = wide ? 2.5 : 1.5
+        commentAreasLayer.path = areas
+        draftLayer.path = (drawnArea ?? (allScreens == nil ? comments?.target?.rect : nil)).map { rect in
+            let r = viewRect(rect)
+            // A point shows as a ring where the pin will go.
+            return r.width < 1 && r.height < 1 ? CGPath(ellipseIn: r.insetBy(dx: -12, dy: -12), transform: nil) : CGPath(rect: r, transform: nil)
+        }
+        for (l, width) in [(commentAreasLayer, 2.0), (draftLayer, 3.0)] {
+            l.strokeColor = yellow
+            l.lineWidth = wide ? width + 1.5 : width
+        }
+    }
+
+    private var drawnArea: CGRect? {
+        drawn.map { CGRect(x: min($0.from.x, $0.to.x), y: min($0.from.y, $0.to.y), width: abs($0.from.x - $0.to.x), height: abs($0.from.y - $0.to.y)) }
+    }
+
+    private func viewPoint(_ p: CGPoint) -> CGPoint { viewRect(CGRect(origin: p, size: .zero)).origin }
+
+    private var isPlacing: Bool { model.tool == .comment && allScreens == nil }
+
+    /// A rect in the layout that is picked, in view points.
+    func viewRect(_ r: CGRect) -> CGRect {
+        let o = model.activeOrigin
+        return boardRect(r.offsetBy(dx: o.x, dy: o.y))
+    }
+
+    /// A rect where every breakpoint has a place, in view points.
+    func boardRect(_ r: CGRect) -> CGRect {
+        CGRect(x: r.minX * zoom + offset.x, y: r.minY * zoom + offset.y, width: r.width * zoom, height: r.height * zoom)
+    }
+
+    /// A view point in the layout that is picked.
+    private func localPoint(_ p: CGPoint) -> CGPoint {
+        let d = docPoint(p), o = model.activeOrigin
+        return CGPoint(x: d.x - o.x, y: d.y - o.y)
+    }
+
+    /// With every breakpoint shown, picks the one at a point.
+    private func pickLayout(at p: CGPoint) {
+        guard model.showAll, let frame = model.boardFrame(at: docPoint(p)), frame.breakpoint != model.breakpoint else { return }
+        model.breakpoint = frame.breakpoint
+    }
+
+    private func docPoint(_ p: CGPoint) -> CGPoint { CGPoint(x: (p.x - offset.x) / zoom, y: (p.y - offset.y) / zoom) }
+
+    // MARK: Moving around
+
+    func fit() {
+        fitted = true
+        fitsAgain = false
+        setNeedsLayout()
+    }
+
+    private func fitNow() {
+        if let all = allScreens {
+            show(all.bounds, below: 48, atMost: 2)
+        } else if model.showAll, !model.board.isEmpty {
+            show(model.board.map(\.rect).reduce(CGRect.null) { $0.union($1) }, below: 60, atMost: 2)
+        } else if let screen = model.reply?.screen {
+            show(CGRect(x: 0, y: 0, width: screen.width, height: screen.height), below: 24, atMost: 2)
+        }
+    }
+
+    private func show(_ content: CGRect, below top: CGFloat, atMost most: CGFloat) {
+        // Room at the bottom for the buttons, and above for names.
+        var area = clear.insetBy(dx: 40, dy: 0)
+        area.origin.y += top
+        area.size.height -= top + 84
+        guard area.width > 0, area.height > 0, content.width > 0, content.height > 0 else { return }
+        zoom = max(min(area.width / content.width, area.height / content.height, most), 0.05)
+        offset = CGPoint(x: area.midX - content.midX * zoom, y: area.midY - content.midY * zoom)
+        onZoomChange?(zoom)
+    }
+
+    /// Fits a section or note in view.
+    func show(_ row: SectionRow) {
+        guard let item = allScreens?.items.first(where: { item in
+            switch (item, row) {
+            case (.section(let s), .section(let id)): s.id == id
+            case (.note(let n), _): n.row == row
+            default: false
+            }
+        }) else { return }
+        fitted = false
+        show(item.rect, below: 60, atMost: 1)
+        setNeedsLayout()
+    }
+
+    func zoom(by factor: CGFloat, around p: CGPoint? = nil) {
+        let anchor = p ?? CGPoint(x: clear.midX, y: clear.midY), doc = docPoint(anchor)
+        zoom = min(max(zoom * factor, 0.05), 32)
+        offset = CGPoint(x: anchor.x - doc.x * zoom, y: anchor.y - doc.y * zoom)
+        moved()
+        onZoomChange?(zoom)
+    }
+
+    func setZoom(_ z: CGFloat) { zoom(by: z / zoom) }
+
+    private func pan(dx: CGFloat, dy: CGFloat) {
+        offset.x += dx
+        offset.y += dy
+        moved()
+    }
+
+    private func moved() {
+        fitted = false
+        fitsAgain = false
+        setNeedsLayout()
+    }
+
+    /// Looks further in a direction, by half of what is in view.
+    func page(dx: CGFloat, dy: CGFloat) { pan(dx: -dx * clear.width / 2, dy: -dy * clear.height / 2) }
+
+    /// Moves just enough to show something, from its start when it doesn't fit.
+    func reveal(_ r: CGRect) {
+        var area = clear.insetBy(dx: 12, dy: 12)
+        if let window, !keyboard.isNull {
+            let top = convert(window.convert(keyboard, from: window.screen.coordinateSpace), from: window).minY
+            area.size.height = min(area.maxY, top) - area.minY
+        }
+        // The buttons at the bottom, and the ring around a point.
+        area.size.height -= 84
+        guard !area.contains(r), !r.contains(area) else { return }
+        func shift(_ from: CGFloat, _ to: CGFloat, _ low: CGFloat, _ high: CGFloat) -> CGFloat {
+            if from < low || to - from > high - low { return low - from }
+            return to > high ? high - to : 0
+        }
+        pan(dx: shift(r.minX, r.maxX, area.minX, area.maxX), dy: shift(r.minY, r.maxY, area.minY, area.maxY))
+    }
+
+    @objc private func keyboardMoved(_ n: Notification) {
+        guard let window, let frame = n.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
+        // It leaves by moving below the display.
+        keyboard = frame.intersects(window.screen.bounds) ? frame : .null
+        if !keyboard.isNull { revealTarget() }
+    }
+
+    /// Keeps what a new comment is about in view beside the panel and above the
+    /// keyboard, after they have taken their places.
+    private func revealTarget() {
+        guard comments?.target != nil else { return }
+        DispatchQueue.main.async { [self] in
+            layoutIfNeeded()
+            guard let rect = comments?.target?.rect else { return }
+            let fits = fitted || fitsAgain
+            reveal(viewRect(rect))
+            fitsAgain = fits && !fitted
+        }
+    }
+
+    @objc private func panned(_ g: UIPanGestureRecognizer) {
+        // One finger outlines an area for a comment. Two still move the canvas,
+        // as does a trackpad, which has no touches.
+        if g.state == .began, isPlacing, g.numberOfTouches == 1 {
+            let at = g.location(in: self), d = g.translation(in: self), start = CGPoint(x: at.x - d.x, y: at.y - d.y)
+            pickLayout(at: start)
+            drawn = (localPoint(start), localPoint(at))
+        }
+        if let from = drawn?.from {
+            if g.numberOfTouches == 1 { drawn = (from, localPoint(g.location(in: self))) }
+            setNeedsLayout()
+            guard [.ended, .cancelled, .failed].contains(g.state) else { return }
+            let area = drawnArea
+            drawn = nil
+            if g.state == .ended, let area { comments?.write(at: .area(area)) }
+            return
+        }
+        let d = g.translation(in: self)
+        g.setTranslation(.zero, in: self)
+        if d != .zero { pan(dx: d.x, dy: d.y) }
+    }
+
+    @objc private func pinched(_ g: UIPinchGestureRecognizer) {
+        guard g.state == .changed else { return }
+        zoom(by: g.scale, around: g.location(in: self))
+        g.scale = 1
+    }
+
+    @objc private func tapped(_ g: UITapGestureRecognizer) {
+        becomeFirstResponder()
+        let p = g.location(in: self)
+        guard let all = allScreens else {
+            if isPlacing {
+                pickLayout(at: p)
+                comments?.write(at: .point(localPoint(p)))
+                return
+            }
+            // The nearest pin within what a finger covers.
+            let near = model.commentPlaces.map { place in (place.comment.id, hypot(viewPoint(place.pin).x - p.x, viewPoint(place.pin).y - p.y)) }
+            if let pin = near.min(by: { $0.1 < $1.1 }), pin.1 <= 22 {
+                comments?.open(pin.0)
+                return
+            }
+            pickLayout(at: p)
+            // A finger is less exact than a pointer.
+            return model.select(at: localPoint(p), slack: max(3, 12 / zoom))
+        }
+        let at = docPoint(p)
+        if let n = all.notes.first(where: { $0.rect.contains(at) }) { return model.pick(.note(n)) }
+        if let s = all.screens.first(where: { $0.rect.contains(at) }) { return model.openScreen(s.id) }
+        // A section by its name too, which is above it.
+        if let s = all.sections.first(where: { viewRect($0.rect).insetBy(dx: 0, dy: -22).contains(p) }) { model.pick(.section(s)) }
+    }
+
+    // MARK: Keyboard
+
+    override var canBecomeFirstResponder: Bool { true }
+    override var canBecomeFocused: Bool { true }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil { DispatchQueue.main.async { self.becomeFirstResponder() } }
+    }
+
+    override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
+        super.didUpdateFocus(in: context, with: coordinator)
+        // The keys below are the list's while that has the keyboard.
+        if context.nextFocusedView === self { becomeFirstResponder() } else if context.nextFocusedView != nil { resignFirstResponder() }
+    }
+
+    override var keyCommands: [UIKeyCommand]? {
+        var keys = [UIKeyCommand.inputLeftArrow, UIKeyCommand.inputRightArrow, UIKeyCommand.inputUpArrow, UIKeyCommand.inputDownArrow].map { ($0, UIKeyModifierFlags()) }
+        // Tab goes through the layers, or screens, then on to the next control.
+        if hasNext(backwards: false) { keys.append(("\t", [])) }
+        if hasNext(backwards: true) { keys.append(("\t", .shift)) }
+        if allScreens != nil || isPlacing { keys.append(("\r", [])) }
+        if allScreens == nil {
+            if model.selection != nil || isPlacing { keys.append((UIKeyCommand.inputEscape, [])) }
+            keys.append(("c", []))
+        }
+        return keys.map { input, modifiers in
+            let key = UIKeyCommand(input: input, modifierFlags: modifiers, action: #selector(pressed))
+            key.wantsPriorityOverSystemBehavior = true
+            return key
+        }
+    }
+
+    private func hasNext(backwards: Bool) -> Bool {
+        allScreens == nil ? model.hasNext(backwards: backwards) : itemBeside(backwards: backwards) != nil
+    }
+
+    /// Skips the handles on sections' edges, which only the Mac app has.
+    private func itemBeside(backwards: Bool) -> AllScreensReply.Item? {
+        guard let items = allScreens?.items.filter({ if case .edge = $0 { false } else { true } }),
+              let at = items.firstIndex(where: model.isPicked) else { return nil }
+        let next = at + (backwards ? -1 : 1)
+        return items.indices.contains(next) ? items[next] : nil
+    }
+
+    @objc private func pressed(_ key: UIKeyCommand) {
+        let arrows: [String: (dx: Double, dy: Double)] = [
+            UIKeyCommand.inputLeftArrow: (-1, 0), UIKeyCommand.inputRightArrow: (1, 0),
+            UIKeyCommand.inputUpArrow: (0, -1), UIKeyCommand.inputDownArrow: (0, 1),
+        ]
+        let input = key.input ?? "", backwards = key.modifierFlags.contains(.shift)
+        guard allScreens != nil else {
+            if let (dx, dy) = arrows[input] { return pan(dx: -dx * 60, dy: -dy * 60) }
+            if input == "\t" {
+                model.selectNext(backwards: backwards)
+                if let node = model.selectedNode { reveal(viewRect(node.rect.cgRect)) }
+            } else if input == "c" {
+                comments?.choosePlace()
+            } else if input == "\r" {
+                // Without pointing: on the selected layer, or the screen.
+                comments?.write(on: model.selection)
+            } else if isPlacing {
+                model.tool = .select
+            } else {
+                model.selection = nil
+            }
+            return
+        }
+        if input == "\r" {
+            if model.pickedRow == nil { model.showAllScreens = false }
+            return
+        }
+        let next = arrows[input].map { model.itemBeside(dx: $0.dx, dy: $0.dy) } ?? itemBeside(backwards: backwards)
+        guard let next else { return }
+        model.pick(next)
+        reveal(viewRect(next.rect))
+    }
+
+    // MARK: Elements for assistive technology
+
+    /// Not what is under the sidebar and toolbar, where a touch is for those.
+    override var accessibilityFrame: CGRect {
+        get { UIAccessibility.convertToScreenCoordinates(clear, in: self) }
+        set {}
+    }
+
+    override func accessibilityHitTest(_ point: CGPoint, event: UIEvent?) -> Any? {
+        clear.contains(point) ? super.accessibilityHitTest(point, event: event) : nil
+    }
+
+    /// Makes an element for each layer, in reading order. One that is still
+    /// there is kept, so that VoiceOver stays on it.
+    private func updateElements() {
+        accessibilityLabel = model.canvasName(editing: false)
+        var kept: [String: CanvasElement] = [:], order: [CanvasElement] = []
+        func element(_ key: String, _ rect: CGRect) -> CanvasElement {
+            let el = elements[key] ?? CanvasElement(accessibilityContainer: self)
+            el.rect = rect
+            el.canvas = self
+            kept[key] = el
+            order.append(el)
+            return el
+        }
+        if let all = allScreens {
+            for item in all.items {
+                guard let words = model.words(for: item, in: all) else { continue }
+                let el = element("all/\(words.id)", item.rect)
+                el.accessibilityLabel = words.label
+                el.accessibilityTraits = words.isPicked ? [.button, .selected] : .button
+                el.accessibilityIdentifier = words.id
+                el.press = { [weak self] in self?.activate(item) }
+                switch item {
+                case .screen: el.accessibilityHint = "Opens the screen"
+                case .section(let s):
+                    el.accessibilityHint = "Fits the section in view"
+                    // Only where its name is, as the screens are inside it.
+                    el.isName = s.rect.minY
+                default: el.accessibilityHint = "Fits the note in view"
+                }
+            }
+        } else {
+            let places = model.commentPlaces
+            var read: Set<String> = []
+            // Each layout's name picks it, and its layers follow.
+            for f in model.showAll ? model.board : [] {
+                let o = model.activeOrigin, el = element("layout/\(f.id)", f.rect.offsetBy(dx: -o.x, dy: -o.y))
+                el.isName = f.rect.minY
+                el.accessibilityLabel = f.breakpoint.map { "Breakpoint \(model.breakpointChoiceTitle($0))" } ?? "Base design"
+                el.accessibilityTraits = f.breakpoint == model.breakpoint ? [.button, .selected] : .button
+                el.accessibilityHint = "Goes through this layout’s layers"
+                el.accessibilityIdentifier = "layout/\(f.id)"
+                el.press = { [weak self] in self?.model.breakpoint = f.breakpoint }
+            }
+            for layer in model.canvasLayers() {
+                let el = element("\(model.screenID ?? "")/\(layer.node)", layer.rect)
+                let (traits, kind) = Self.traits(layer.role)
+                el.accessibilityTraits = layer.layer == model.selection ? traits.union(.selected) : traits
+                el.accessibilityValue = layer.role == "heading" ? layer.level.map { "level \($0)" } : kind
+                el.accessibilityLabel = layer.label
+                let on = places.map(\.comment).filter { $0.node != nil && $0.node == layer.layer }
+                read.formUnion(on.map(\.id))
+                let hint = [on.isEmpty ? nil : counted(on.count, "open comment"), layer.help].compactMap { $0 }
+                el.accessibilityHint = hint.isEmpty ? nil : hint.joined(separator: ". ")
+                el.accessibilityCustomActions = on.map { c in
+                    UIAccessibilityCustomAction(name: "Open comment: \(c.text)") { [weak self] _ in self?.comments?.open(c.id); return true }
+                } + [UIAccessibilityCustomAction(name: "Add comment") { [weak self] _ in self?.comments?.write(on: layer.layer); return true }]
+                el.accessibilityLanguage = layer.language
+                el.accessibilityIdentifier = layer.node
+                el.press = { [weak self] in self?.model.selection = layer.layer }
+            }
+            // Those on a place, an area, or a layer that isn't read itself.
+            for place in places where !read.contains(place.comment.id) {
+                let c = place.comment
+                let el = element("\(model.screenID ?? "")/comment/\(c.id)", place.area ?? CGRect(origin: place.pin, size: .zero))
+                el.isPin = place.area == nil
+                el.accessibilityTraits = .button
+                el.accessibilityLabel = "Comment, \(c.text)"
+                el.accessibilityValue = model.details(of: c)
+                el.accessibilityHint = "Opens the thread"
+                el.accessibilityIdentifier = "comment/\(c.id)"
+                el.press = { [weak self] in self?.comments?.open(c.id) }
+            }
+        }
+        elements = kept
+        accessibilityElements = order
+        let now = (model.revision, model.screenID, allScreens != nil)
+        if let shown, shown != now { UIAccessibility.post(notification: .layoutChanged, argument: nil) }
+        shown = now
+    }
+
+    private func activate(_ item: AllScreensReply.Item) {
+        switch item {
+        case .screen(let s): model.openScreen(s.id)
+        case .section(let s):
+            model.pick(item)
+            show(.section(s.id))
+        case .note(let n):
+            model.pick(item)
+            show(n.row)
+        case .edge: break
+        }
+    }
+
+    /// Traits for a role, and its name where there is no trait for it.
+    private static func traits(_ role: String) -> (UIAccessibilityTraits, String?) {
+        switch role {
+        case "button": (.button, nil)
+        case "link": (.link, nil)
+        case "heading": (.header, nil)
+        case "image": (.image, nil)
+        case "switch": (.toggleButton, nil)
+        case "text", "group", "listitem": (.staticText, nil)
+        case "textfield": (.staticText, "text field")
+        case "radio": (.staticText, "radio button")
+        default: (.staticText, role)
+        }
+    }
+
+    override func accessibilityScroll(_ direction: UIAccessibilityScrollDirection) -> Bool {
+        switch direction {
+        case .up: page(dx: 0, dy: -1)
+        case .down: page(dx: 0, dy: 1)
+        case .left: page(dx: -1, dy: 0)
+        case .right: page(dx: 1, dy: 0)
+        default: return false
+        }
+        return true
+    }
+}
+
+extension CanvasUIView: UIGestureRecognizerDelegate {
+    /// Two fingers can move and pinch at once.
+    func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+        g.view === self && other.view === self && !(other is UITapGestureRecognizer)
+    }
+}
+
+/// A layer, screen, section or note as assistive technology sees it.
+final class CanvasElement: UIAccessibilityElement {
+    weak var canvas: CanvasUIView?
+    var press: (() -> Void)?
+    /// In canvas points, so that it follows as the canvas moves.
+    var rect = CGRect.zero
+    /// Where a section starts, for the element of its name above that.
+    var isName: CGFloat?
+    /// A point, which has no size of its own.
+    var isPin = false
+
+    private var place: CGRect {
+        guard let r = canvas?.viewRect(rect) else { return .zero }
+        if isPin { return r.insetBy(dx: -22, dy: -22) }
+        return isName == nil ? r : CGRect(x: r.minX, y: r.minY - 22, width: r.width, height: 22)
+    }
+
+    override var accessibilityFrame: CGRect {
+        get { canvas.map { UIAccessibility.convertToScreenCoordinates(place, in: $0) } ?? .zero }
+        set {}
+    }
+
+    override func accessibilityActivate() -> Bool {
+        press?()
+        return press != nil
+    }
+
+    /// What VoiceOver goes to comes into view.
+    override func accessibilityElementDidBecomeFocused() { canvas?.reveal(place) }
+
+    override func accessibilityScroll(_ direction: UIAccessibilityScrollDirection) -> Bool {
+        canvas?.accessibilityScroll(direction) ?? false
+    }
+}

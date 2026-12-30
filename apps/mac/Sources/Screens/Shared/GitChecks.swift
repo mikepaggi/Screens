@@ -1,4 +1,4 @@
-import AppKit
+import Foundation
 
 /// Reads the project's git state in the background and hands it to the model,
 /// so the window never waits for git. A check can take long, such as when the

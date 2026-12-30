@@ -7,7 +7,7 @@
 #                             VoiceOver (docs/voiceover-testing.md); the script there says which
 #   ./test-ui.sh session      all of those one after another, with their steps, and saves how each went
 #   ./test-ui.sh speech       checks what VoiceOver really says; turn it on first (docs/voiceover-testing.md)
-#   ./test-ui.sh speech pulls    one part of that: sections, languages, conflicts, pulls, setup, import, capture, history, synced, component, images, slow or sheets
+#   ./test-ui.sh speech pulls    one part of that: sections, languages, conflicts, pulls, setup, import, capture, history, synced, component, images, slow, sheets or comments
 # Takes about two minutes. The app comes to the front and needs the keyboard, so
 # leave the Mac alone meanwhile.
 #
@@ -99,6 +99,12 @@ tokens["color"]["line"] = {
 json.dump(tokens, open(path, "w"), indent=2)
 PY
 commit "$work/capture" "Add a token"
+make_import late
+for page in stock account; do
+    mkdir -p "$work/late/app/$page"
+    echo 'export default () => null' >"$work/late/app/$page/page.tsx"
+done
+commit "$work/late" "Add pages"
 make_project files
 make_project platform
 make_states states

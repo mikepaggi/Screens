@@ -301,7 +301,12 @@ follows Reduce Transparency, Increase Contrast and Reduce Motion.
   - **From the running app.** Start the app yourself and give its address. It opens
     in the sheet, as wide as the project's screens, where you can sign in; Screens
     forgets the sign-in when the sheet closes. Capture This Page adds the page that
-    is open, and Capture Chosen opens and adds each one that was chosen. A page such
+    is open, and Capture Chosen opens and adds each one that was chosen. Each waits,
+    for up to 10 seconds, until what the page asked for has come. If the app goes to
+    another page meanwhile, such as to sign in, nothing is added and the list says so.
+    Signing in through another site works in the same page. One that opens a window
+    of its own opens in the page too; if it ends on an empty page, choose Open to
+    go back to the app. Passkeys don't work here. A page such
     as `/orders/[id]` has to be opened by hand. Beside the page is a list of what was
     left out of each screen, values that fit several tokens, and accessibility
     problems the app has. Each screen is one undo step, and none is ever replaced.

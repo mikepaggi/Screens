@@ -51,6 +51,7 @@ Outside the crates:
 | `spec/format-v0.md` | The file format |
 | `spec/schema/` | JSON Schemas for each file kind |
 | `apps/mac` | The Mac app (SwiftUI + AppKit, canvas drawn by Skia on Metal) |
+| `apps/ipad` | The iPad app, for looking at a project (SwiftUI + UIKit, the same canvas renderer) |
 | `apps/ipad-spike` | Tests a project in a folder picked in Files on an iPad ([how](../apps/ipad-spike/README.md)), for the [iPad decision](decisions/ipad.md). Not the app |
 | `examples/starter.screens` | Starter project used by `screens init`, guided setup and the tests |
 | `examples/multi-brand.screens` | Two brands that share screens and components ([how it works](brands.md)) |
@@ -95,7 +96,7 @@ See the [Systems plan](decisions/design-system-package.md) for the next steps.
 | `strings` | Strings layers refer to, read from one ARB file per language: references, placeholders, the `en-XA` and `ar-XB` test languages, which languages are right to left, checks between languages, canonical form. |
 | `spans` | Links and styles inside a text: reads the marks in it, and checks them. `resolve` gives each part its look. |
 | `import` | Use Systems conversion with the project's existing tokens. Handle resolver updates, dark overrides, re-import checks (`import/changes.rs`) and source tracking (`import/source.rs`). Setup pairs theme files by name (`setup/themes.rs`). |
-| `capture` | Pages of a running web app as screens. `page.js` reads a page in any browser; `build.rs` makes layers of it, `layout.rs` finds the auto layout by laying out and correcting, `align.rs` finds the same layers at several widths, `merge.rs` makes breakpoints of those, `dark.rs` gives tokens the colors of a dark capture, `link.rs` finds tokens, and `pictures.rs` the files. What comes from a page is never trusted. |
+| `capture` | Pages of a running web app as screens. `page.js` reads a page in any browser; `watch.js` tells when a page is done; `build.rs` makes layers of it, `layout.rs` finds the auto layout by laying out and correcting, `align.rs` finds the same layers at several widths, `merge.rs` makes breakpoints of those, `dark.rs` gives tokens the colors of a dark capture, `link.rs` finds tokens, and `pictures.rs` the files. What comes from a page is never trusted. |
 | `breakpoints` | Reads breakpoints from the design system's tokens and cascades a screen's per-breakpoint overrides and layer order onto its base design. |
 | `resolve` | Turns a screen into absolute geometry: runs auto layout, resolves tokens and props, expands component instances. Takes a `TextMeasurer` so text is measured with real fonts. |
 | `slots` | Component slots: puts an instance's layers in its component's frames, which slot a layer placed in an instance goes in, and their checks. |
@@ -264,10 +265,30 @@ an edit that adds errors is refused), and `screens-mcp` for `screens mcp`. See [
 Rust library as a static library through a system-library target
 (`Sources/CScreens`).
 
+`Sources/Screens/Shared` is the code the [iPad app](#the-ipad-app) uses
+too. It is a folder rather than a module: each app compiles it into its own
+target, so nothing in it has to be `public`. The rules for it:
+
+- State, replies from the core, edits, and words for people and VoiceOver go in
+  `Shared`. Views, the canvas, menus, panels and colors stay outside.
+- It can't use AppKit, UIKit or SwiftUI, or anything outside the folder except
+  `Host`. For something only the system can do, add it to `HostApp`, which each
+  app provides as an enum named `Host`.
+- `apps/mac/check-shared.sh` builds the folder alone for iPad, which fails when
+  one of these is broken. Run it when you change the folder.
+
 | File | Role |
 | --- | --- |
-| `Core.swift` | Wraps the C interface: opens the project, sends commands, decodes replies |
-| `DocumentModel.swift` | App state: the open screen, selection, breakpoint, state, tools. Opens projects in the background. Polls `reload_if_changed` every half second to show outside edits, and has changed files read in the background |
+| `Shared/Core.swift` | Wraps the C interface: opens the project, sends commands, decodes replies |
+| `Shared/DocumentModel.swift` | App state: the open screen, selection, breakpoint, state, tools. Opens projects in the background. Polls `reload_if_changed` every half second to show outside edits, and has changed files read in the background |
+| `Shared/FlowSlot.swift` | Where a layer dragged over an auto layout frame drops, including between the lines of a wrapping one |
+| `Shared/GitReader.swift` | Compares the project with its history in the background, in a session of its own |
+| `Shared/GitChecks.swift` | Reads the git state in the background, one check at a time, and drops answers that are out of date |
+| `Shared/HostApp.swift` | What the shared code needs from the app it is in, such as the alert sound, the clipboard and VoiceOver announcements |
+| `Shared/CanvasWords.swift` | What VoiceOver reads on the canvas, in both apps: each layer, screen, section and note, in reading order |
+| `Shared/…Model.swift` | The part of a file below, such as `States.swift`, that has no interface: replies from the core, edits, and the words VoiceOver says |
+| `Shared/AppSettings.swift`, `Shared/LayerSymbols.swift`, `Shared/Text.swift` | What is kept in Settings, the symbol for each kind of layer, and small helpers for wording |
+| `MacHost.swift` | The Mac app's answer to `HostApp`, and its panels for choosing files and folders |
 | `NewProject.swift` | The welcome screen, and the New Project sheet: what the core found in a folder, the setup it suggests, and what the person changed |
 | `AddPlatform.swift` | The Add Platform sheet: what another platform would change in the project, and which of it to leave out |
 | `AttachLibrary.swift` | Attaching, replacing or detaching the design system in another folder: the sheet with what would change, and its part of the design system's page |
@@ -280,7 +301,6 @@ Rust library as a static library through a system-library target
 | `PathCanvas.swift` | The pen and pencil on the canvas, dragging points and handles, their keys, overlay and VoiceOver elements |
 | `NestingCues.swift` | How deep the selection is nested: broken outlines around the frames it is in on the canvas, indent guides in the layers panel, and the level and frame VoiceOver reads |
 | `Slots.swift` | Component slots: a row in the layers panel and an outline on the canvas for each, which slot a layer is in, and what the inspector says about one |
-| `FlowSlot.swift` | Where a layer dragged over an auto layout frame drops, including between the lines of a wrapping one |
 | `Announcements.swift` | The one place that has VoiceOver say something that isn't on the screen; the UI tests listen there. Also `spokenRow`, how a list row reads |
 | `States.swift` | Screen states: the menu beside the breakpoints and in the menu bar, the sheet that names one, its inspector section, and what a layer does |
 | `Looks.swift` | How a component looks in each of its states, edited in the inspector on its page |
@@ -304,8 +324,6 @@ Rust library as a static library through a system-library target
 | `Modes.swift` | Previewing token modes over the canvas, and setting them in the inspector |
 | `Tokens.swift` | Token swatches and labels used by the pickers |
 | `Repository.swift` | Which repository the project uses: starting a local history, the row in the Changes popover, and the sheet that asks when the project was moved into another repository |
-| `GitReader.swift` | Compares the project with its history in the background, in a session of its own |
-| `GitChecks.swift` | Reads the git state in the background, one check at a time, and drops answers that are out of date |
 | `Git.swift` | The window toolbar's Changes button (branch, lines added and removed) and popover: switch or create a branch, push and pull, changed files with line counts, screens they affect, commit and discard |
 | `Compare.swift` | The comparison opened from the Changes popover: a screen before and after, outlines and a list of the layers that differ, and the JSON diff |
 | `Conflicts.swift` | The sheet a conflicting pull opens: both versions side by side, and a choice for each layer, token or setting both sides changed |
@@ -316,6 +334,42 @@ Rust library as a static library through a system-library target
 
 The app holds no design logic of its own. If a feature could also be useful to
 an agent or the CLI, it goes in Rust and the app calls it.
+
+## The iPad app
+
+`apps/ipad` is an Xcode project that compiles `apps/mac/Sources/Screens/Shared`
+and its own `Sources`, and links the Rust library built for iPad. It shows a
+project and handles its comments. It has no other commands that change one, and no
+git. [The decision](decisions/ipad.md) says why, and what comes next.
+
+- Reading a project goes through `ProjectFolder.swift` and `Host.read`, and saving a
+  comment through `Host.write`, so that there is one place to change if Files on an
+  iPad behaves differently from the simulator. Both coordinate with other apps that
+  use the files.
+- The View button chooses the breakpoint (or all of them side by side), state,
+  modes and language to show, and several can be combined. As on the Mac, these
+  are ways of looking: none is saved in the project. The modes and language are
+  kept by the app for each project.
+- A comment is saved in its screen's file. The core takes in what changed on disk
+  before it writes, so a comment keeps an edit made to that screen on the computer.
+  Two copies of the file that both changed, such as on two git branches, still have
+  to be merged.
+- iPadOS gives permission for the folder that was picked and what is in it. A
+  project whose design system is in a folder beside it needs the folder around
+  both to be picked. The app then offers the projects in that folder.
+
+| File | Role |
+| --- | --- |
+| `ScreensApp.swift` | The app and its menu commands, with the Mac app's keys |
+| `ContentView.swift` | The window: opening, the note about outside changes, and buttons for zooming and moving |
+| `ScreenList.swift` | The sidebar: screens, sections with their notes, and explorations |
+| `ProjectFolder.swift` | The folder picked in Files, permission for it, and opening it again at the next launch |
+| `CanvasUIView.swift` | The canvas: drawing with `screens_render_metal`, comment pins and areas, touch, trackpad, keyboard and VoiceOver elements |
+| `Comments.swift` | The comments panel, writing a comment, and the name put on comments. The logic it shares with the Mac app is in `Shared/CommentsModel.swift` |
+| `ViewPanel.swift` | The View button and its panel, and the line under the title that says what is shown |
+| `BoardNames.swift` | Names over the layouts when every breakpoint is shown |
+| `AllScreensOverlay.swift` | Names, outlines and notes over All Screens |
+| `IPadHost.swift` | The iPad app's answer to `HostApp` |
 
 ## Adding something
 

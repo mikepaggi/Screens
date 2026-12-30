@@ -4,27 +4,6 @@ import SwiftUI
 // How deep the selected layer is nested: broken outlines around the frames it
 // is inside on the canvas, and indent guides in the layers panel.
 
-extension DocumentModel {
-    /// The frames a layer is inside, innermost first.
-    func ancestors(of id: String) -> [String] {
-        var out: [String] = []
-        var next = parents[id]
-        while let frame = next {
-            out.append(frame)
-            next = parents[frame]
-        }
-        return out
-    }
-
-    /// Where a layer is nested, for VoiceOver: "Level 3, in Card". Nil at the
-    /// top level.
-    func nesting(of id: String) -> String? {
-        let frames = ancestors(of: id)
-        guard let frame = frames.first else { return nil }
-        return "Level \(frames.count + 1), in \(layerName(frame))"
-    }
-}
-
 /// Outlines the frames around the selection: dashes for the frame it is in,
 /// and lighter dots for the ones around that. Thin, broken and gray, they
 /// differ from the solid accent selection outline by more than color. White

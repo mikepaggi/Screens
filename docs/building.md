@@ -176,6 +176,34 @@ Check the rest by hand when you change the app:
 - Reduce Transparency, Increase Contrast and Reduce Motion, in System Settings >
   Accessibility > Display, in light and dark appearance
 
+## iPad
+
+The [iPad app](architecture.md#the-ipad-app) opens a project from Files to look at
+it and comment on it. You need Xcode 26 or newer and Rust's targets for the iPad:
+
+```sh
+rustup target add aarch64-apple-ios-sim   # the simulator
+rustup target add aarch64-apple-ios       # an iPad
+```
+
+For the simulator, build it and install it in the one that is open:
+
+```sh
+apps/ipad/build.sh
+xcrun simctl install booted target/ipad/Build/Products/Release-iphonesimulator/Screens.app
+xcrun simctl launch booted io.github.mikepaggi.Screens.iPad
+```
+
+The project's folder has to be in the simulator's Files app before you can open it.
+
+For an iPad with iPadOS 26 or newer, run `apps/ipad/build.sh device`, open
+`apps/ipad/Screens.xcodeproj`, choose your team under Signing & Capabilities, and run
+it. Leave the team out of what you commit. It has not been tried on an iPad yet
+([issue 396](https://github.com/mikepaggi/Screens/issues/396)).
+
+There are no automated tests for it. When you change it, check VoiceOver, a hardware
+keyboard, Dynamic Type at its largest, Increase Contrast, and dark appearance.
+
 ## Linux
 
 Skia needs fontconfig and FreeType headers, and ThorVG needs a C++ compiler and

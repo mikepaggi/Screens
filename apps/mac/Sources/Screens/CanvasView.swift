@@ -285,7 +285,7 @@ final class CanvasNSView: NSView {
     }
 
     private func updateCommentPins() {
-        guard let model, let screen = model.reply?.screen else {
+        guard let model, model.reply != nil else {
             commentsLayer.path = nil
             commentAreasLayer.path = nil
             commentDraftLayer.path = nil
@@ -294,22 +294,11 @@ final class CanvasNSView: NSView {
         let path = CGMutablePath()
         let areas = CGMutablePath()
         pins = []
-        for c in model.comments where !c.resolved {
-            let p: CGPoint
-            if let id = c.node, let node = screen.node(id) {
-                let r = viewRect(node.rect.cgRect)
-                p = CGPoint(x: r.maxX, y: r.minY)
-            } else if let x = c.x, let y = c.y, let w = c.w, let h = c.h {
-                let r = viewRect(CGRect(x: x, y: y, width: w, height: h))
-                areas.addRect(r)
-                p = CGPoint(x: r.maxX, y: r.minY)
-            } else if let x = c.x, let y = c.y {
-                p = viewRect(CGRect(x: x, y: y, width: 0, height: 0)).origin
-            } else {
-                continue
-            }
+        for place in model.commentPlaces {
+            let p = viewRect(CGRect(origin: place.pin, size: .zero)).origin
+            if let area = place.area { areas.addRect(viewRect(area)) }
             path.addEllipse(in: CGRect(x: p.x - 6, y: p.y - 6, width: 12, height: 12))
-            pins.append((c.id, p))
+            pins.append((place.comment.id, p))
         }
         commentsLayer.path = path
         commentAreasLayer.path = areas
@@ -1043,12 +1032,7 @@ final class CanvasNSView: NSView {
         guard let model else { return }
         commentPopover?.close()
         commentDraft = target
-        let place: String
-        switch target {
-        case .layer(let id, _): place = "On \(model.reply?.screen.node(id)?.displayName ?? id)"
-        case .point: place = "On the screen"
-        case .area(let r): place = "On an area, \(formatted(r.width.rounded())) × \(formatted(r.height.rounded())) pt"
-        }
+        let place = model.words(for: target)
         let popover = NSPopover()
         popover.behavior = .transient
         popover.delegate = self
@@ -1070,13 +1054,9 @@ final class CanvasNSView: NSView {
     /// Opens the box for a new comment on a layer, from Add Comment in a menu.
     /// With no layer, the comment goes in the middle of the screen.
     func beginComment(on id: String?) {
-        guard let model, let screen = model.reply?.screen else { return }
-        if let id, let node = screen.node(id) {
-            model.selection = id
-            beginComment(.layer(id, node.rect.cgRect))
-        } else {
-            beginComment(.point(CGPoint(x: screen.width / 2, y: screen.height / 2)))
-        }
+        guard let model, let target = model.commentTarget(on: id) else { return }
+        if case .layer(let id, _) = target { model.selection = id }
+        beginComment(target)
     }
 
     /// Opens a comment's thread in a popover over its pin.
@@ -1261,16 +1241,13 @@ final class CanvasNSView: NSView {
     // MARK: VoiceOver: each accessible layer is an element in reading order
 
     private func rebuildAccessibility() {
-        guard let model, let reply = model.reply, let window else { a11yElements = []; return }
+        guard let model, model.reply != nil, let window else { a11yElements = []; return }
         if let all = shownScreens {
-            setAccessibilityLabel("Canvas, all screens")
+            setAccessibilityLabel(model.canvasName)
             a11yElements = allScreensAccessibility(all, in: window)
             return
         }
-        let name = [reply.screen.name, model.openExploration?.lowercasedFirst, model.state.map { "\(stateTitle($0)) state" }].compactMap { $0 }.joined(separator: ", ")
-        setAccessibilityLabel(model.showAll
-            ? "Canvas, \(name), all breakpoints, editing \(model.breakpointTitle)"
-            : "Canvas, \(name)")
+        setAccessibilityLabel(model.canvasName)
         // With every breakpoint shown, each frame is an element that picks it for editing.
         let frames: [CanvasElement] = (model.showAll ? model.board : []).map { f in
             let el = LayerElement()
@@ -1283,33 +1260,24 @@ final class CanvasNSView: NSView {
             el.setAccessibilityFrame(window.convertToScreen(convert(boardRect(f.rect), to: nil)))
             return el
         }
-        let unfit = model.textProblems(among: reply.readingOrder.map(\.node))
-        a11yElements = frames + reply.readingOrder.compactMap { entry -> CanvasElement? in
-            // A link in a text is no layer; its text is.
-            let places = entry.rects ?? []
-            let layer = places.isEmpty ? entry.node : entry.node.components(separatedBy: "/").dropLast().joined(separator: "/")
-            guard let node = reply.screen.node(layer) else { return nil }
+        a11yElements = frames + model.canvasLayers().map { layer in
             let el = LayerElement()
-            let id = entry.node.components(separatedBy: "/").first
-            el.press = { [weak self] in self?.model?.selection = id }
-            el.showMenu = { [weak self] in self?.showMenu(for: id) }
+            el.press = { [weak self] in self?.model?.selection = layer.layer }
+            el.showMenu = { [weak self] in self?.showMenu(for: layer.layer) }
             el.setAccessibilityParent(self)
             el.setAccessibilityEnabled(true)
-            let (role, subrole) = Self.accessibilityRole(entry.role)
+            let (role, subrole) = Self.accessibilityRole(layer.role)
             el.setAccessibilityRole(role)
             if let subrole { el.setAccessibilitySubrole(subrole) }
-            if entry.role == "heading", let level = entry.level {
+            if layer.role == "heading", let level = layer.level {
                 el.setAccessibilityRoleDescription("heading level \(level)")
             }
-            el.language = entry.lang
-            el.setAccessibilityLabel(entry.name.isEmpty ? "Unlabeled \(entry.role)" : entry.name)
-            let outside = id.flatMap { model.outside.state(ofLayer: $0) }.map { "\($0.rawValue.capitalized) outside the app" }
-            let help = [entry.hint, unfit[entry.node]?.joined(separator: ". "), id.flatMap(model.nesting), outside].compactMap { $0 }
-            if !help.isEmpty { el.setAccessibilityHelp(help.joined(separator: ". ")) }
-            let place = places.dropFirst().reduce(places.first?.cgRect ?? node.rect.cgRect) { $0.union($1.cgRect) }
-            let inWindow = convert(viewRect(place), to: nil)
+            el.language = layer.language
+            el.setAccessibilityLabel(layer.label)
+            if let help = layer.help { el.setAccessibilityHelp(help) }
+            let inWindow = convert(viewRect(layer.rect), to: nil)
             el.setAccessibilityFrame(window.convertToScreen(inWindow))
-            el.setAccessibilityIdentifier(entry.node)
+            el.setAccessibilityIdentifier(layer.node)
             return el
         }
         a11yElements += slotsAccessibility(in: window) + spacingAccessibility(in: window) + pathAccessibility(in: window)

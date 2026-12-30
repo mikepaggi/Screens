@@ -393,7 +393,7 @@ If the part is likely to change again, add a script for it here.
 ### Checking the words by machine
 
 `test-ui.sh speech` goes through the main steps of every script but the one for
-typing, and of a few more sheets. It moves VoiceOver's own cursor and Tab
+typing, and of comments and a few more sheets. It moves VoiceOver's own cursor and Tab
 through them too. It reads VoiceOver's last phrase as it changes, and fails when
 the words are missing or were replaced at once. Run it before a release, or
 after a change to how rows or announcements are spoken. It takes about five
