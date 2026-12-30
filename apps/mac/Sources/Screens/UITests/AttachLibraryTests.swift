@@ -36,6 +36,7 @@ extension UITests {
         }
         await screenshots("attach-library")
         await largeText("attach-library")
+        await checkTabRounds(in: "attach-library")
         check("nothing is written yet", read(manifest), is: before)
         await checkSaid("what was attached", ["Attached ../system. Checks: All checks pass"]) {
             await press(.enter)
@@ -68,6 +69,7 @@ extension UITests {
         if let sheet { checkBasics(sheet, in: "detach") }
         await screenshots("detach-library")
         await largeText("detach-library")
+        await checkTabRounds(in: "detach-library")
         await press(.escape)
         await closed()
         check("Escape leaves it", read(manifest), is: attached)

@@ -334,6 +334,34 @@ final class UITests {
         check("Shift-Tab \(what)", await tabStops(backwards: true).map(\.title), are: wanted.prefix(1) + wanted.dropFirst().reversed())
     }
 
+    /// Tab reaches every control of the open sheet each time around, not only
+    /// the first, both ways, in standard and in the largest text. New Project's
+    /// form passed over what was out of view on macOS 26, once around.
+    func checkTabRounds(in place: String) async {
+        for step in [TextSize.Step.standard, .largest] {
+            TextSize.shared.step = step
+            await pause(700)
+            let controls = sheet?.reading.filter { $0.isControl && $0.enabled && !["Table", "Outline", "List"].contains($0.role) }.map(\.title) ?? []
+            check("\(place), \(step): there are controls", !controls.isEmpty)
+            for backwards in [false, true] {
+                // Enough for two times around, with some to spare.
+                var stops: [String] = []
+                for _ in 0..<(controls.count * 2 + 4) {
+                    let last = focused
+                    await press(.tab, backwards ? .shift : [])
+                    await settle { focused != nil && focused != last }
+                    stops.append(focused?.title ?? "nothing")
+                }
+                let second = stops.suffix(controls.count + 2)
+                let missed = controls.filter { !second.contains($0) }
+                check("\(place), \(step): \(backwards ? "Shift-Tab" : "Tab") reaches every control the second time too", missed.isEmpty,
+                      "missed \(missed.joined(separator: ", "))\nwent to \(stops.joined(separator: ", "))")
+            }
+        }
+        TextSize.shared.step = .standard
+        await pause(500)
+    }
+
     /// What holds for any sheet: every control has a name, everything says what
     /// it is, and nothing is cut off at the edges.
     /// `place` tells the checks apart where there are several.

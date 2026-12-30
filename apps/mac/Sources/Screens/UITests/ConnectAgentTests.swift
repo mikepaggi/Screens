@@ -75,6 +75,7 @@ extension UITests {
         await pick("grok", shows: "grok mcp add screens")
         check("an agent with two parts can copy each", sheet?.first("Button", "Copy JSON") != nil && sheet?.first("Button", "Copy Command") != nil)
         await screenshot("connect-agent-two")
+        await checkTabRounds(in: "connect-agent")
         await press(.escape)
         await wait("the sheet closing") { sheet == nil && NSApp.keyWindow === mainWindow }
         check("nothing was written", git("platform/mine", "status", "--porcelain"), is: before)

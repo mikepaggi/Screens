@@ -96,7 +96,7 @@ struct ImportScreensSheet: View {
                 }
                 if capturable { browserSection }
                 Section("With an Agent") {
-                    note("Copy the request, then it to an agent that is connected to this project. If none is, choose File > Connect an Agent first. The agent reads the app’s code. Each screen uses some of its plan or credits, so try one first.")
+                    note("Copy the request, then paste it to an agent that is connected to this project. If none is, choose File > Connect an Agent first. The agent reads the app’s code. Each screen uses some of its plan or credits, so try one first.")
                 }
                 switch found {
                 case .success(let found):
