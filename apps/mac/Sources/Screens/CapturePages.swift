@@ -320,12 +320,13 @@ final class PageCapture: ObservableObject {
     }
 
     /// Runs a script in the page. WebKit never answers when the page is left
-    /// meanwhile, so this ends by itself then, if `path` says where it was.
-    private func ask(_ script: String, _ arguments: [String: Any] = [:], in world: WKContentWorld = .page, at path: String?, seconds: Double = 5) async throws -> Any? {
+    /// meanwhile, so this ends by itself then, if `path` says where it was. It runs
+    /// among the page's own scripts, unless `world` is another.
+    private func ask(_ script: String, _ arguments: [String: Any] = [:], in world: WKContentWorld? = nil, at path: String?, seconds: Double = 5) async throws -> Any? {
         let (answers, answer) = AsyncThrowingStream<Answer, any Error>.makeStream()
         let call = Task {
             do {
-                answer.yield(Answer(value: try await page.callJavaScript(script, arguments: arguments, contentWorld: world)))
+                answer.yield(Answer(value: try await page.callJavaScript(script, arguments: arguments, contentWorld: world ?? .page)))
             } catch { answer.finish(throwing: error) }
         }
         let watch = Task {
