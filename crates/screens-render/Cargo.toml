@@ -21,7 +21,7 @@ tempfile = "3"
 zip = { version = "9.10.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [features]
-# Skia on Metal for the Mac canvas (macOS only).
+# Skia on Metal for the Mac canvas and the iPad spike (macOS and iOS only).
 metal = ["skia-safe/metal", "skia-safe/ganesh"]
 # Skia on Direct3D 12 for the Windows canvas.
 d3d = ["skia-safe/d3d", "dep:windows"]

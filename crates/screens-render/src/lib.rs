@@ -913,7 +913,7 @@ pub mod export;
 mod fonts;
 mod motion;
 
-#[cfg(all(target_os = "macos", feature = "metal"))]
+#[cfg(all(any(target_os = "macos", target_os = "ios"), feature = "metal"))]
 pub mod metal;
 
 /// The color to draw on a canvas: as authored when the canvas is wide-gamut,

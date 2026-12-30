@@ -51,6 +51,7 @@ Outside the crates:
 | `spec/format-v0.md` | The file format |
 | `spec/schema/` | JSON Schemas for each file kind |
 | `apps/mac` | The Mac app (SwiftUI + AppKit, canvas drawn by Skia on Metal) |
+| `apps/ipad-spike` | Draws one screen in an iPad simulator, for the [iPad decision](decisions/ipad.md). Not an app |
 | `examples/starter.screens` | Starter project used by `screens init`, guided setup and the tests |
 | `examples/multi-brand.screens` | Two brands that share screens and components ([how it works](brands.md)) |
 | `examples/mac-app.screens` | The Mac app's own main window, with the system's controls as components ([how to draw them](native-controls.md)) |
@@ -192,7 +193,7 @@ breakpoints, touch target and screens. `docs/cli.md` has the rules.
 
 The `Renderer` trait is the seam between the format and graphics.
 `SkiaRasterRenderer` draws on the CPU and is used by the CLI, the MCP server and
-the tests. With the `metal` feature on macOS, `MetalRenderer` draws the same
+the tests. With the `metal` feature on macOS and iOS, `MetalRenderer` draws the same
 display list straight into a Metal texture for the canvas.
 On Windows the optional `d3d` feature lets `D3dRenderer` draw into a
 Direct3D 12 composition swap chain. The CPU draws immediately. A worker
