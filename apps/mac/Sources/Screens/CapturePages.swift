@@ -57,9 +57,14 @@ final class PageCapture: ObservableObject {
         var configuration = WebPage.Configuration()
         // Nobody stays signed in after the sheet closes.
         configuration.websiteDataStore = .nonPersistent()
+        let reply = try? model.core?.call(["cmd": "capture_script"], as: ScriptReply.self)
+        if let reply {
+            configuration.userContentController.addUserScript(
+                WKUserScript(source: reply.watch, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .page))
+        }
         page = WebPage(configuration: configuration, navigationDecider: decider)
         decider.openHere = { [weak self] request in self?.follow(request) }
-        if let reply = try? model.core?.call(["cmd": "capture_script"], as: ScriptReply.self) {
+        if let reply {
             script = reply.script
             if let first = reply.sizes.first {
                 sizes = reply.sizes
@@ -84,7 +89,7 @@ final class PageCapture: ObservableObject {
     }
 
     private struct ScriptReply: Decodable {
-        let script: String
+        let script, watch: String
         let sizes: [Size]
     }
 
@@ -211,12 +216,12 @@ final class PageCapture: ObservableObject {
             return fail(index, "The app answered with error \(status).")
         }
         // An app can go elsewhere once it runs, such as to a page to sign in.
-        try? await Task.sleep(for: .milliseconds(500))
+        await settle()
         guard !Task.isCancelled else { return }
         do {
             let found = try await appPage()
             guard matches(screen, found) else {
-                return fail(index, "The app went to \(page.url?.path() ?? "another page") instead. If that is to sign in, do so in the page, then capture again.")
+                return fail(index, went)
             }
             await capture(index, as: found)
         } catch {
@@ -253,8 +258,10 @@ final class PageCapture: ObservableObject {
         items[index].state = .capturing
         do {
             defer { view = Look(size: sizes[0], isDark: false) }
+            await settle()
+            let path = page.url?.path()
             var captures: [[String: Any]] = []
-            for look in looks { captures.append(try await read(as: look)) }
+            for look in looks { captures.append(try await read(as: look, at: path)) }
             guard let core = model.core else { return }
             let request: [String: Any] = ["cmd": "import_capture", "captures": captures, "page": (found ?? .null).any]
             let imported = try core.call(request, as: Imported.self)
@@ -267,19 +274,21 @@ final class PageCapture: ObservableObject {
     }
 
     /// Shows the page in one way and reads it.
-    private func read(as look: Look) async throws -> [String: Any] {
+    private func read(as look: Look, at path: String?) async throws -> [String: Any] {
         view = look
         // The page gets its full height now too, and draws itself again.
         try await Task.sleep(for: .milliseconds(150))
         let isShown = "return innerWidth === width && matchMedia('(prefers-color-scheme: dark)').matches === dark"
         let wanted: [String: Any] = ["width": Int(look.size.width), "dark": look.isDark]
         var tries = 0
-        while try await page.callJavaScript(isShown, arguments: wanted) as? Bool != true {
+        while try await ask(isShown, wanted, at: path) as? Bool != true {
             tries += 1
             guard tries < 40 else { throw CoreError.message("the page couldn’t be shown \(look.name)") }
             try await Task.sleep(for: .milliseconds(50))
         }
-        let text = try await page.callJavaScript(script, contentWorld: .world(name: "Screens")) as? String
+        // Another size can make it ask for more.
+        await settle()
+        let text = try await ask(script, in: .world(name: "Screens"), at: path, seconds: 60) as? String
         guard var read = try JSONSerialization.jsonObject(with: Data((text ?? "").utf8)) as? [String: Any] else {
             throw CoreError.message("the page couldn’t be read")
         }
@@ -294,6 +303,53 @@ final class PageCapture: ObservableObject {
         try Task.checkCancellation()
         return read
     }
+
+    private var went: String {
+        "The app went to \(page.url?.path() ?? "another page") instead. If that is to sign in, do so in the page, then capture again."
+    }
+
+    /// Waits until what the page asked for has come and nothing changes, but not
+    /// for one that is never done.
+    private func settle() async {
+        let end = ContinuousClock.now + .seconds(10)
+        while !Task.isCancelled, ContinuousClock.now < end {
+            let quiet = try? await ask("return window.__screensQuiet?.() ?? 400", at: nil, seconds: 2) as? Double
+            if !page.isLoading, let quiet, quiet >= 400 { return }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+    }
+
+    /// Runs a script in the page. WebKit never answers when the page is left
+    /// meanwhile, so this ends by itself then, if `path` says where it was.
+    private func ask(_ script: String, _ arguments: [String: Any] = [:], in world: WKContentWorld = .page, at path: String?, seconds: Double = 5) async throws -> Any? {
+        let (answers, answer) = AsyncThrowingStream<Answer, any Error>.makeStream()
+        let call = Task {
+            do {
+                answer.yield(Answer(value: try await page.callJavaScript(script, arguments: arguments, contentWorld: world)))
+            } catch { answer.finish(throwing: error) }
+        }
+        let watch = Task {
+            let end = ContinuousClock.now + .seconds(seconds)
+            while !Task.isCancelled {
+                if let path, page.url?.path() != path { return answer.finish(throwing: CoreError.message(went)) }
+                if ContinuousClock.now > end { return answer.finish(throwing: CoreError.message("the page didn’t answer")) }
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+        }
+        defer {
+            call.cancel()
+            watch.cancel()
+        }
+        for try await first in answers {
+            // It can be the answer of the page it went to.
+            if let path, page.url?.path() != path { throw CoreError.message(went) }
+            return first.value
+        }
+        throw CancellationError()
+    }
+
+    /// Only passed within the main actor.
+    private struct Answer: @unchecked Sendable { let value: Any? }
 
     private func fail(_ index: Int, _ why: String) { items[index].state = .failed(why) }
 

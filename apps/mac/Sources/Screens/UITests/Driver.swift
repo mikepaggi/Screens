@@ -86,6 +86,7 @@ final class UITests {
         if ["", "import"].contains(only) {
             await importScreens()
             await capturePages()
+            await captureLatePages()
         }
         if ["", "slow"].contains(only) {
             await slowGit()

@@ -99,6 +99,12 @@ tokens["color"]["line"] = {
 json.dump(tokens, open(path, "w"), indent=2)
 PY
 commit "$work/capture" "Add a token"
+make_import late
+for page in stock account; do
+    mkdir -p "$work/late/app/$page"
+    echo 'export default () => null' >"$work/late/app/$page/page.tsx"
+done
+commit "$work/late" "Add pages"
 make_project files
 make_project platform
 make_states states

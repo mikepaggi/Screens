@@ -35,6 +35,8 @@ pub use dark::{Dark, DarkPlace, LeftInDark, dark_files, dark_place, set_dark};
 /// The body of an async JavaScript function that reads the page it runs in and
 /// returns a [`Capture`] as JSON text.
 pub const SCRIPT: &str = include_str!("capture/page.js");
+/// Runs before a page's own scripts, and tells when what it asked for has come.
+pub const WATCH: &str = include_str!("capture/watch.js");
 
 /// The version of [`SCRIPT`]'s reply this reads.
 const VERSION: u32 = 1;
