@@ -351,6 +351,8 @@ Select the screen in Base and Default to add a project breakpoint.
   and reading order with the canvas. The inspector text and canvas appearance
   controls default to Windows settings and last for this window.
 
+![The Intro frame selected on Windows, with blue spacing handles on the canvas and the Gap and Padding controls in extra-large inspector text.](images/windows-inspector.jpg)
+
 Run `dotnet run --project apps/windows/tests -- --inspector` for the temporary
 layout, spacing, type, appearance, image source, accessibility, rejection,
 history and reopen checks. Run the keyboard script below with `-Cli` for a
