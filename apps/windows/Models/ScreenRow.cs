@@ -11,6 +11,10 @@ public sealed class ScreenRow(JsonNode row) {
     public string Name => row["name"]?.ToString() ?? Id;
     public bool IsExploration => row["area"]?.ToString() == "exploration";
     public string? Section => row["section"]?.ToString();
+    public string? Production => row["explores"]?.ToString();
+    public bool Outside { get; init; }
+    public string Label => Name + (IsExploration ? $" · Exploration of {Production ?? "no production screen"}"
+        : row["explorations"] is JsonArray { Count: > 0 } ? " · Production" : "") + (Outside ? " · Changed outside" : "");
     public override string ToString() => Name;
 
     public IEnumerable<Choice> Breakpoints() {

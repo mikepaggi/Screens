@@ -233,12 +233,14 @@ public partial class MainWindow {
     async Task<JsonNode?> WriteAsync(object command, string? select = null, bool selectAdded = false) {
         int pending = revision;
         var current = core!;
-        var request = JsonSerializer.Serialize(command);
+        var edit = JsonSerializer.SerializeToNode(command)!;
+        edit["ifUnchanged"] = true;
+        var request = edit.ToJsonString();
         // A picker or edit dialog can stay open through an outside change.
         // Refresh first so an old preview never silently replaces the new work.
         var changes = await Task.Run(() => current.Call("""{"cmd":"reload_if_changed","track":true}"""));
         if (current != core) return null;
-        if (changes["changed"]?.GetValue<bool>() == true) {
+        if (changes["changed"]?.GetValue<bool>() == true || (busy && actionVersion != outsideVersion)) {
             await ShowProjectAsync();
             await ConfirmAsync("Project changed", Note("Review the latest design and try again. Your action wasn’t applied."));
             return null;

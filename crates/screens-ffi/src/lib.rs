@@ -2063,6 +2063,31 @@ mod tests {
         std::fs::write(path, text.replace(from, to)).unwrap();
     }
 
+    #[test]
+    fn a_dialog_refuses_changes_between_its_poll_and_write() {
+        use serde_json::json;
+        let dir = starter_copy();
+        let h = open(dir.path());
+        let edit = json!({
+            "cmd": "add_comment", "screen": "home", "node": "title",
+            "text": "Check the heading", "ifUnchanged": true
+        });
+        poll(h);
+        outside(
+            dir.path(),
+            "screens/home.json",
+            "Welcome back",
+            "Welcome again",
+        );
+        let refused = call(h, edit.clone());
+        assert_eq!(refused["ok"], false, "{refused}");
+        assert_eq!(poll(h)["group"]["steps"], 1);
+        assert_eq!(call(h, edit)["ok"], true);
+        assert_eq!(call(h, json!({ "cmd": "undo" }))["outside"], false);
+        assert_eq!(call(h, json!({ "cmd": "undo" }))["outside"], true);
+        unsafe { screens_close(h) };
+    }
+
     /// Polls, and returns the outside changes a person has not seen.
     fn poll(h: *mut ScreensHandle) -> serde_json::Value {
         use serde_json::json;

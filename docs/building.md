@@ -411,6 +411,46 @@ disabled. Listen for the collection and selected mode, the slot name, the
 state and variant, and the refusal reason. Check the focus indicator after
 following a usage and after undo. Record these observations separately.
 
+### Windows project organization and review
+
+- In **New project**, scan a folder and select detected apps, the first
+  platform and any other targets. Choose token files to import or use the
+  starter tokens for the sample screens, form or list. Review the destination,
+  content, size and optional code link before creating the project.
+- Open **Organize → Add platform** to preview changes. Uncheck changes to
+  exclude them and review the remaining set. Cancel leaves the project alone.
+- **Organize** creates sections and lets you change their name, position and
+  screens per row. Move a screen by choosing a section or Unsectioned, then
+  its position. Place notes before the first screen or after a named screen.
+  **All Screens** shows the spatial layout. Tab to a section, note or screen
+  and press Enter to arrange it, edit the note or return to the screen list.
+- Use **Organize → Explore a copy** to try a design. The sidebar identifies
+  production and its explorations. On a copy, open production or review
+  promotion. Compare the two previews, sizes and states, and check for a
+  warning that production has changed. Promote separately to keep both.
+- In **States and behavior**, create and rename states, explain why one
+  isn't needed or remove it. Review changed and hidden layers in the current
+  layout, reset a layer or follow a control's screen or state target.
+- Use **Comments** to comment on the selected layer or enter a point in
+  screen coordinates. Give both width and height to mark an area. Open a
+  thread to reply, copy the request for an agent, resolve, reopen or remove
+  it. Resolved threads stay in the list and their pins disappear.
+- **Outside changes** announces a batch and marks affected screens and
+  layers. Choose a screen to inspect it. Undo the batch while it is still
+  last in history or dismiss it to keep the edits. If a dialog reports
+  newer work, review that version before trying again.
+
+Run `dotnet run --project apps/windows/tests -- --organization` after
+building. The test uses disposable projects and a second editor session.
+Run `apps/windows/tests/keyboard-ui.ps1 -Organization` for keyboard and
+UI Automation checks on a temporary Starter copy. Add `-TestClipboard`
+only when it is OK to replace the clipboard with the test thread.
+
+Record manual results separately. With Narrator, check the name and status
+of a thread, the outside-change announcement and focus after opening a
+screen from All Screens. Repeat with a contrast theme and animations off.
+Check pin and outline visibility, keyboard focus and toolbar scrolling.
+
 ### Windows GPU canvas
 
 The Windows build script enables `screens-ffi/d3d` by default and
@@ -491,7 +531,7 @@ actions use the user's own `git` and `gh`.
 The second command checks the hashes, installer version, scope and shortcut,
 then extracts the MSI without installing it and compares every file with the
 ZIP. Add `-Interactive` on a Windows desktop to run the keyboard test against
-the ZIP and the capture and Changes test against the MSI files on temporary
+the ZIP, including project organization, and the capture and Changes test against the MSI files on temporary
 projects. Before release, also check installation, Start, upgrade and removal
 in a disposable Windows account.
 
