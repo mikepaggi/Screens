@@ -172,19 +172,25 @@ struct NewProjectSheet: View {
     // MARK: Settings
 
     private var settingsStep: some View {
-        Form {
-            Section {
-                found
-            } header: {
-                heading("Found in “\(setup.root?.lastPathComponent ?? "")”")
+        ScrollView {
+            Form {
+                Section {
+                    found
+                } header: {
+                    heading("Found in “\(setup.root?.lastPathComponent ?? "")”")
+                }
+                Section("Project") { place }
+                Section("Platforms") { platforms }
+                Section("Design System") { designSystem }
+                Section("Start With") { content }
             }
-            Section("Project") { place }
-            Section("Platforms") { platforms }
-            Section("Design System") { designSystem }
-            Section("Start With") { content }
+            .formStyle(.grouped)
+            // On macOS 26, Tab passes over what a form that scrolls by itself has
+            // out of view, once it has been around. This one is always whole.
+            .scrollDisabled(true)
+            .fixedSize(horizontal: false, vertical: true)
         }
-        .formStyle(.grouped)
-        // Or Tab goes back and forth between the form, once it scrolls, and the buttons below.
+        // Or Tab goes back and forth between the form and the buttons below.
         .focusSection()
         .frame(height: 480)
     }
