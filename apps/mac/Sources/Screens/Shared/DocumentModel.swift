@@ -337,6 +337,8 @@ final class DocumentModel: ObservableObject {
     /// Whether files that changed on disk are being read.
     var readingFiles: Bool { reading != nil }
     private var reading: Task<Void, Never>?
+    /// Waits for files that changed outside the app, as none of those can be written until then.
+    func waitForFiles() async { await reading?.value }
     /// Whether git is working on the project's files, so they can't be edited.
     private(set) var filesHeld = false
 

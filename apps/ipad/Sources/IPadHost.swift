@@ -27,8 +27,8 @@ enum Host: HostApp {
     static var copiedText: String? { UIPasteboard.general.string }
     static func copy(_ text: String) { UIPasteboard.general.string = text }
 
-    /// iPadOS doesn't say who is using it. Nothing here writes comments yet.
-    static let personName = ""
+    /// Asked for with the first comment.
+    static var personName: String { PersonName.saved }
     /// The app opens the last project again by itself; see `ProjectFolder`.
     static func noteOpened(_ project: URL) {}
 
@@ -43,9 +43,24 @@ enum Host: HostApp {
     /// finish writing a file or download it first.
     nonisolated static func read<T>(_ project: URL, _ work: () throws -> T) throws -> T {
         var refused: NSError?, result: Result<T, Error>?
-        NSFileCoordinator().coordinate(readingItemAt: project, options: [], error: &refused) { _ in result = Result(catching: work) }
+        coordinator().coordinate(readingItemAt: project, options: [], error: &refused) { _ in result = Result(catching: work) }
         if let refused { throw refused }
         return try result!.get()
+    }
+
+    /// Merging, as the screen's file is read again and gets the comment added.
+    static func write<T>(_ project: URL, _ work: () throws -> T) throws -> T {
+        var refused: NSError?, result: Result<T, Error>?
+        coordinator().coordinate(writingItemAt: project, options: .forMerging, error: &refused) { _ in result = Result(catching: work) }
+        if let refused { throw refused }
+        return try result!.get()
+    }
+
+    /// With one purpose, so that a comment never waits for this app's own reading.
+    nonisolated private static func coordinator() -> NSFileCoordinator {
+        let coordinator = NSFileCoordinator()
+        coordinator.purposeIdentifier = "io.github.mikepaggi.Screens.iPad"
+        return coordinator
     }
 
     static func announce(_ message: String, priority: AnnouncementPriority, follows: Bool, afterSheet: Bool, movesFocus: Bool) {

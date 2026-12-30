@@ -2,6 +2,7 @@ import SwiftUI
 
 struct CanvasView: UIViewRepresentable {
     @ObservedObject var model: DocumentModel
+    @ObservedObject var comments: CommentPanel
     let canvas: CanvasRef
 
     func makeUIView(context: Context) -> CanvasUIView {
@@ -10,6 +11,7 @@ struct CanvasView: UIViewRepresentable {
             // Layout can cause this during a SwiftUI update, so publish afterwards.
             DispatchQueue.main.async { if canvas?.zoom != zoom { canvas?.zoom = zoom } }
         }
+        view.comments = comments
         canvas.view = view
         return view
     }

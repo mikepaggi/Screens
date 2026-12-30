@@ -338,13 +338,18 @@ an agent or the CLI, it goes in Rust and the app calls it.
 ## The iPad app
 
 `apps/ipad` is an Xcode project that compiles `apps/mac/Sources/Screens/Shared`
-and its own `Sources`, and links the Rust library built for iPad. It only shows a
-project: it has no commands that change one, and no git. [The
-decision](decisions/ipad.md) says why, and what comes next.
+and its own `Sources`, and links the Rust library built for iPad. It shows a
+project and handles its comments. It has no other commands that change one, and no
+git. [The decision](decisions/ipad.md) says why, and what comes next.
 
-- Reading a project goes through `ProjectFolder.swift` and `Host.read`, so that
-  there is one place to change if Files on an iPad behaves differently from the
-  simulator.
+- Reading a project goes through `ProjectFolder.swift` and `Host.read`, and saving a
+  comment through `Host.write`, so that there is one place to change if Files on an
+  iPad behaves differently from the simulator. Both coordinate with other apps that
+  use the files.
+- A comment is saved in its screen's file. The core takes in what changed on disk
+  before it writes, so a comment keeps an edit made to that screen on the computer.
+  Two copies of the file that both changed, such as on two git branches, still have
+  to be merged.
 - iPadOS gives permission for the folder that was picked and what is in it. A
   project whose design system is in a folder beside it needs the folder around
   both to be picked. The app then offers the projects in that folder.
@@ -355,7 +360,8 @@ decision](decisions/ipad.md) says why, and what comes next.
 | `ContentView.swift` | The window: opening, the note about outside changes, and buttons for zooming and moving |
 | `ScreenList.swift` | The sidebar: screens, sections with their notes, and explorations |
 | `ProjectFolder.swift` | The folder picked in Files, permission for it, and opening it again at the next launch |
-| `CanvasUIView.swift` | The canvas: drawing with `screens_render_metal`, touch, trackpad, keyboard and VoiceOver elements |
+| `CanvasUIView.swift` | The canvas: drawing with `screens_render_metal`, comment pins and areas, touch, trackpad, keyboard and VoiceOver elements |
+| `Comments.swift` | The comments panel, writing a comment, and the name put on comments. The logic it shares with the Mac app is in `Shared/CommentsModel.swift` |
 | `AllScreensOverlay.swift` | Names, outlines and notes over All Screens |
 | `IPadHost.swift` | The iPad app's answer to `HostApp` |
 
