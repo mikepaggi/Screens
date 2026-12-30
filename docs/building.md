@@ -268,7 +268,8 @@ Open a disposable project and press Ctrl+N. Enter a name and an unused ID
 using letters, digits, underscores or hyphens. Choose Blank or a project
 template. The built-in Blank uses the project's `color.surface.default`
 fill token when available so text and background change modes together.
-Create opens the new screen. Changes save immediately.
+Create opens and focuses the new screen in the sidebar. Press F and Enter
+to place a frame immediately. Changes save immediately.
 
 - Use Base and Default for drawing, resizing and structural edits. Press F
   for Frame, T for Text or V for Select. Click or drag to draw. For keyboard
@@ -297,12 +298,17 @@ Create opens the new screen. Changes save immediately.
 - Files exports the screen to PNG or SVG, exports the selected layer to
   SVG, or imports SVG paths into a new frame. Import can be undone. The
   project still checks colors, text contrast and other rules. Review any
-  import warnings. Embedded images are tracked separately in #382.
+  import warnings. If writing a PNG or SVG fails, the status message includes
+  the destination and the system error. Embedded images are tracked separately in #382.
 
 Run `dotnet run --project apps/windows/tests -- --canvas` for the disposable
 card, history, rejection, hit testing, export and import checks. The keyboard
 script below also creates a screen, frame and heading, checks UI Automation
-bounds at fit and actual size, cancels an edit and exercises layer history.
+bounds at fit and actual size, resizes by keyboard, cancels an edit and checks
+layer history, grouping, reparenting and disabled menu explanations. Add
+`-TestClipboard` with an empty clipboard to exercise copy, cut and paste.
+The shell tests lock existing PNG and SVG files to verify that failed exports
+identify the destination and leave the files and project unchanged.
 
 For a manual pass, repeat the card workflow once with the pointer and once
 using only the keyboard. At both zoom levels click the heading and compare

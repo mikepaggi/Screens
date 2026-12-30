@@ -32,9 +32,15 @@ public partial class MainWindow {
                 if (await WriteAsync(new { cmd = "new_screen", name = name.Text.Trim(), id = key, template = Selected(template) }) != null
                     && current == core) {
                     SectionList.SelectedIndex = 0;
-                    ScreenList.SelectedItem = screens.First(row => row.Id == key);
-                    ScreenList.ScrollIntoView(ScreenList.SelectedItem);
-                    ScreenList.Focus(FocusState.Keyboard);
+                    var created = screens.First(row => row.Id == key);
+                    ScreenList.SelectedItem = created;
+                    ScreenList.ScrollIntoView(created);
+                    // The list has just been rebound. Focus the realized row so
+                    // Enter after F doesn't activate a toolbar button instead.
+                    ScreenList.UpdateLayout();
+                    if (ScreenList.ContainerFromItem(created) is ListViewItem item)
+                        item.Focus(FocusState.Keyboard);
+                    else ScreenList.Focus(FocusState.Keyboard);
                 }
                 return;
             }

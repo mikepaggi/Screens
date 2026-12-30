@@ -107,6 +107,21 @@ static class CanvasTests {
         var full = Svg(null).Root!.Value;
         var selected = Svg("card").Root!.Value;
         Check(full.Contains("Sibling") && selected.Contains("Welcome") && !selected.Contains("Sibling"), "isolated SVG");
+        // Windows rejects writes while another program has the export open exclusively.
+        foreach (var (cmd, file) in new[] { ("export_png", png), ("export_svg", Path.Combine(output, "screen.svg")) }) {
+            var exported = File.ReadAllBytes(file);
+            var design = File.ReadAllBytes(path);
+            using (File.Open(file, FileMode.Open, FileAccess.Read, FileShare.None)) {
+                try {
+                    Call(new { cmd, screen, path = file });
+                    throw new Exception("Overwrote locked export");
+                } catch (CoreException error) {
+                    Check(error.Message.Contains(file), $"{cmd} error omitted the destination: {error.Message}");
+                }
+            }
+            Check(exported.SequenceEqual(File.ReadAllBytes(file)), "failed export preserved original");
+            Check(design.SequenceEqual(File.ReadAllBytes(path)), "failed export preserved design");
+        }
         var beforeImport = Read()["document"];
         Call(new { cmd = "import_svg", screen, id = "icon", label = "Icon", ink = "{color.accent.default}",
             svg = """<svg width="20" height="20" xmlns="http://www.w3.org/2000/svg"><path d="M0 0H20V20Z"/></svg>""" });

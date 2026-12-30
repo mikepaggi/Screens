@@ -4016,8 +4016,8 @@ impl Session {
                     .fonts
                     .render_png(&list, &opts)
                     .map_err(|e| e.to_string())?;
-                let out = PathBuf::from(s("path")?);
-                std::fs::write(&out, png).map_err(|e| e.to_string())?;
+                let out = s("path")?;
+                std::fs::write(out, png).map_err(|e| format!("writing {out}: {e}"))?;
                 Ok(json!({ "written": out }))
             }
             other => Err(format!("unknown command `{other}`")),
