@@ -1,4 +1,3 @@
-import AppKit
 import Combine
 import Foundation
 
@@ -167,7 +166,7 @@ final class DocumentModel: ObservableObject {
     @Published var showTextBoxes = UserDefaults.standard.bool(forKey: DocumentModel.textBoxesKey)
     /// The project folder, which the app keeps view choices under.
     var viewModesKey: String?
-    private var appearanceWatch: NSKeyValueObservation?
+    private var appearanceWatch: AnyObject?
     /// The modes `tokens` has the values of.
     private(set) var tokenModes: [String: String] = [:]
     /// The spacing last read for the canvas's handles, and what it was read for.
@@ -451,7 +450,7 @@ final class DocumentModel: ObservableObject {
         let names: [String?] = [nil] + screenBreakpoints.map(\.name)
         guard let i = names.firstIndex(of: breakpoint) else { return }
         let j = i + (wider ? 1 : -1)
-        if names.indices.contains(j) { breakpoint = names[j] } else { NSSound.beep() }
+        if names.indices.contains(j) { breakpoint = names[j] } else { Host.beep() }
     }
 
     /// Clears what the state or breakpoint shown changes on a layer, so it
@@ -603,9 +602,7 @@ final class DocumentModel: ObservableObject {
             localeChoice = nil
             project = try core.call(["cmd": "project"], as: ProjectInfo.self)
             // "System" follows the Mac into and out of dark mode.
-            appearanceWatch = NSApp.observe(\.effectiveAppearance) { [weak self] _, _ in
-                Task { @MainActor in self?.showViewModes() }
-            }
+            appearanceWatch = Host.watchAppearance { [weak self] in self?.showViewModes() }
             loadTokens()
             loadFonts()
             outside.reset()
@@ -624,7 +621,7 @@ final class DocumentModel: ObservableObject {
             componentizing = nil
             renaming = nil
             UserDefaults.standard.set(url.path, forKey: "lastProject")
-            NSDocumentController.shared.noteNewRecentDocumentURL(url)
+            Host.noteOpened(url)
             screenID = project?.allScreens.first?.id
             loadViewModes()
             loadViewLocale()
@@ -873,7 +870,7 @@ final class DocumentModel: ObservableObject {
         guard let core, let selection, sources[selection] != nil, dx != 0 || dy != 0,
               let request = command("move", ["node": selection, "dx": dx, "dy": dy]) else { return }
         if isPlacedByLayout(selection) {
-            NSSound.beep()
+            Host.beep()
             announce("Placed by auto layout")
             return
         }
@@ -882,7 +879,7 @@ final class DocumentModel: ObservableObject {
             reload()
         } catch {
             report(error, "Change not applied")
-            NSSound.beep()
+            Host.beep()
         }
     }
 
@@ -964,7 +961,7 @@ final class DocumentModel: ObservableObject {
         let new = Refusal(node: node, field: field, reasons: reasons, pending: pending)
         guard new != refusal else { return }
         refusal = new
-        if !pending { NSSound.beep() }
+        if !pending { Host.beep() }
         announce("\(new.title). \(reasons.joined(separator: " "))")
     }
 
@@ -1076,7 +1073,7 @@ final class DocumentModel: ObservableObject {
 
     func deleteSelection() {
         guard let selection else {
-            NSSound.beep()
+            Host.beep()
             return
         }
         delete(selection)
@@ -1084,7 +1081,7 @@ final class DocumentModel: ObservableObject {
 
     func delete(_ id: String) {
         guard let core, sources[id] != nil, let request = command("remove_node", ["node": id]) else {
-            NSSound.beep()
+            Host.beep()
             return
         }
         let name = reply?.screen.node(id)?.displayName ?? id
@@ -1123,7 +1120,7 @@ final class DocumentModel: ObservableObject {
                 announce(done)
             }
         } catch {
-            NSSound.beep()
+            Host.beep()
             announce(error.localizedDescription)
         }
     }
@@ -1217,8 +1214,8 @@ final class DocumentModel: ObservableObject {
         announce("Selected \(name), \(role)\(frame)")
     }
 
-    func announce(_ message: String, priority: NSAccessibilityPriorityLevel = .high, follows: Bool = false, afterSheet: Bool = false, movesFocus: Bool = false) {
-        postAnnouncement(message, priority: priority, follows: follows, afterSheet: afterSheet, movesFocus: movesFocus)
+    func announce(_ message: String, priority: AnnouncementPriority = .high, follows: Bool = false, afterSheet: Bool = false, movesFocus: Bool = false) {
+        Host.announce(message, priority: priority, follows: follows, afterSheet: afterSheet, movesFocus: movesFocus)
     }
 }
 

@@ -29,6 +29,8 @@ jobs:
         run: cargo test --workspace --features screens-ffi/metal
       - name: Build the app
         run: apps/mac/build.sh
+      - name: Build the shared code for iPad
+        run: apps/mac/check-shared.sh
       - name: Check the app bundle has its icon
         run: |
           cat apps/mac/.build/actool.log

@@ -126,3 +126,7 @@ struct NoteCard {
         frame = CGRect(x: slot.minX, y: slot.minY, width: width, height: fits ? height : min(slot.height, slot.width))
     }
 }
+
+extension DocumentModel {
+    func noteText(_ n: AllScreensReply.Note) -> NoteText { .of(noteMarkdown(n)) }
+}
