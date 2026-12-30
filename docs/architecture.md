@@ -264,10 +264,29 @@ an edit that adds errors is refused), and `screens-mcp` for `screens mcp`. See [
 Rust library as a static library through a system-library target
 (`Sources/CScreens`).
 
+`Sources/Screens/Shared` is the code the [iPad app](decisions/ipad.md) will use
+too. It is a folder rather than a module: each app compiles it into its own
+target, so nothing in it has to be `public`. The rules for it:
+
+- State, replies from the core, edits, and words for people and VoiceOver go in
+  `Shared`. Views, the canvas, menus, panels and colors stay outside.
+- It can't use AppKit, UIKit or SwiftUI, or anything outside the folder except
+  `Host`. For something only the system can do, add it to `HostApp`, which each
+  app provides as an enum named `Host`.
+- `apps/mac/check-shared.sh` builds the folder alone for iPad, which fails when
+  one of these is broken. Run it when you change the folder.
+
 | File | Role |
 | --- | --- |
-| `Core.swift` | Wraps the C interface: opens the project, sends commands, decodes replies |
-| `DocumentModel.swift` | App state: the open screen, selection, breakpoint, state, tools. Opens projects in the background. Polls `reload_if_changed` every half second to show outside edits, and has changed files read in the background |
+| `Shared/Core.swift` | Wraps the C interface: opens the project, sends commands, decodes replies |
+| `Shared/DocumentModel.swift` | App state: the open screen, selection, breakpoint, state, tools. Opens projects in the background. Polls `reload_if_changed` every half second to show outside edits, and has changed files read in the background |
+| `Shared/FlowSlot.swift` | Where a layer dragged over an auto layout frame drops, including between the lines of a wrapping one |
+| `Shared/GitReader.swift` | Compares the project with its history in the background, in a session of its own |
+| `Shared/GitChecks.swift` | Reads the git state in the background, one check at a time, and drops answers that are out of date |
+| `Shared/HostApp.swift` | What the shared code needs from the app it is in, such as the alert sound, the clipboard and VoiceOver announcements |
+| `Shared/…Model.swift` | The part of a file below, such as `States.swift`, that has no interface: replies from the core, edits, and the words VoiceOver says |
+| `Shared/AppSettings.swift`, `Shared/LayerSymbols.swift`, `Shared/Text.swift` | What is kept in Settings, the symbol for each kind of layer, and small helpers for wording |
+| `MacHost.swift` | The Mac app's answer to `HostApp`, and its panels for choosing files and folders |
 | `NewProject.swift` | The welcome screen, and the New Project sheet: what the core found in a folder, the setup it suggests, and what the person changed |
 | `AddPlatform.swift` | The Add Platform sheet: what another platform would change in the project, and which of it to leave out |
 | `AttachLibrary.swift` | Attaching, replacing or detaching the design system in another folder: the sheet with what would change, and its part of the design system's page |
@@ -280,7 +299,6 @@ Rust library as a static library through a system-library target
 | `PathCanvas.swift` | The pen and pencil on the canvas, dragging points and handles, their keys, overlay and VoiceOver elements |
 | `NestingCues.swift` | How deep the selection is nested: broken outlines around the frames it is in on the canvas, indent guides in the layers panel, and the level and frame VoiceOver reads |
 | `Slots.swift` | Component slots: a row in the layers panel and an outline on the canvas for each, which slot a layer is in, and what the inspector says about one |
-| `FlowSlot.swift` | Where a layer dragged over an auto layout frame drops, including between the lines of a wrapping one |
 | `Announcements.swift` | The one place that has VoiceOver say something that isn't on the screen; the UI tests listen there. Also `spokenRow`, how a list row reads |
 | `States.swift` | Screen states: the menu beside the breakpoints and in the menu bar, the sheet that names one, its inspector section, and what a layer does |
 | `Looks.swift` | How a component looks in each of its states, edited in the inspector on its page |
@@ -304,8 +322,6 @@ Rust library as a static library through a system-library target
 | `Modes.swift` | Previewing token modes over the canvas, and setting them in the inspector |
 | `Tokens.swift` | Token swatches and labels used by the pickers |
 | `Repository.swift` | Which repository the project uses: starting a local history, the row in the Changes popover, and the sheet that asks when the project was moved into another repository |
-| `GitReader.swift` | Compares the project with its history in the background, in a session of its own |
-| `GitChecks.swift` | Reads the git state in the background, one check at a time, and drops answers that are out of date |
 | `Git.swift` | The window toolbar's Changes button (branch, lines added and removed) and popover: switch or create a branch, push and pull, changed files with line counts, screens they affect, commit and discard |
 | `Compare.swift` | The comparison opened from the Changes popover: a screen before and after, outlines and a list of the layers that differ, and the JSON diff |
 | `Conflicts.swift` | The sheet a conflicting pull opens: both versions side by side, and a choice for each layer, token or setting both sides changed |

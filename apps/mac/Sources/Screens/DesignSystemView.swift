@@ -1,58 +1,5 @@
 import SwiftUI
 
-/// What the sidebar's Library tab can show in place of the screen.
-enum LibraryItem: Hashable {
-    case designSystem
-    case component(String)
-    /// By path, such as `color.text.primary`.
-    case token(String)
-}
-
-/// Where the project's tokens come from, from `project`.
-struct DesignSystemInfo: Decodable, Equatable {
-    struct File: Decodable, Equatable, Identifiable {
-        let file: String
-        let tokens: Int
-        var id: String { file }
-    }
-    /// The folder it comes from, when the project shares it with others.
-    struct Library: Decodable, Equatable {
-        let path: String
-        let missing: Bool?
-        /// The tokens the project has its own value for.
-        let overrides: [String]
-
-        var isMissing: Bool { missing == true }
-        var about: String {
-            if isMissing { return "This folder can’t be found, so what comes from it is missing on your screens" }
-            guard !overrides.isEmpty else { return "Read-only, and shared with other projects" }
-            return "Read-only. The project has its own value for \(counted(overrides.count, "token"))"
-        }
-    }
-    let name: String?
-    let description: String?
-    let resolver: String?
-    let library: Library?
-    let files: [File]
-    let tokens: Int
-
-    /// Its own name, which it only has with a resolver file that gives one.
-    var title: String { name ?? "Design system" }
-
-    /// The same where nothing around it says what it is.
-    var fullTitle: String { name.map { "\($0) design system" } ?? title }
-
-    /// The file that stands for it: the resolver, or the only token file.
-    var source: String {
-        if let library { return library.isMissing ? "Can’t find \(library.path)" : library.path }
-        if let resolver { return resolver }
-        return files.count == 1 ? files[0].file : files.isEmpty ? "No token files" : "\(files.count) token files"
-    }
-}
-
-/// "1 token", "3 tokens".
-func counted(_ n: Int, _ noun: String) -> String { "\(n) \(noun)\(n == 1 ? "" : "s")" }
-
 /// Everything about one token, from `token`.
 struct TokenReply: Decodable {
     /// What the token is in the modes in view.
@@ -121,35 +68,6 @@ struct TokenReply: Decodable {
         if !tokens.isEmpty { parts.append(counted(tokens.count, "token")) }
         if !parts.isEmpty { return "Used in \(parts.joined(separator: ", "))" }
         return breakpoint.map { "Sets the \($0) breakpoint" } ?? "Not used anywhere"
-    }
-}
-
-extension DocumentModel {
-    /// The token picked in the library, if the modes in view have it.
-    var selectedToken: TokenInfo? {
-        guard case .token(let path)? = libraryItem else { return nil }
-        return tokens.first { $0.path == path }
-    }
-
-    /// Whether something from the library covers the canvas. False for a
-    /// component or token that is gone, as the screen shows again then.
-    var showsLibraryItem: Bool {
-        switch libraryItem {
-        case .designSystem?: project != nil
-        case .component?: selectedComponent != nil
-        case .token?: selectedToken != nil
-        case nil: false
-        }
-    }
-
-    /// The name of what is shown from the library.
-    var libraryTitle: String? {
-        switch libraryItem {
-        case .designSystem?: project?.designSystem.fullTitle
-        case .component?: selectedComponent?.name
-        case .token?: selectedToken?.name
-        case nil: nil
-        }
     }
 }
 
@@ -430,7 +348,7 @@ struct TokenView: View {
     private func place(_ id: String) -> TokenReply.Place? { reply?.uses.first { $0.id == id } }
 
     private func open(_ item: Item?) {
-        guard let item, let destination = destination(item) else { return NSSound.beep() }
+        guard let item, let destination = destination(item) else { return Host.beep() }
         guard case .use(let id, let use) = item, let place = place(id) else {
             model.libraryItem = .token(destination)
             return
@@ -498,12 +416,5 @@ struct DesignSystemSection: View {
             LabeledContent("Components", value: "\(project.components.count)")
             LabeledContent("Raw colors and sizes", value: project.strictTokens == true ? "Not allowed" : "Allowed")
         }
-    }
-}
-
-extension TokenInfo {
-    func copyReference() {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(reference, forType: .string)
     }
 }

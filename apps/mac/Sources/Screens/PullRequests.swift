@@ -76,18 +76,9 @@ private struct PullList: Decodable {
 
 private struct FetchedPull: Decodable { let pull: PullRequest; let before: String; let after: String }
 private struct CreatedPull: Decodable { let url: String }
-struct DoneReply: Decodable {}
 private struct MergeReply: Decodable {
     enum Result: String, Decodable { case merged, queued }
     let result: Result
-}
-
-extension DocumentModel {
-    func openPulls() {
-        showingGit = false
-        showingPulls = true
-        gitChecks.start()
-    }
 }
 
 // MARK: - Sheet

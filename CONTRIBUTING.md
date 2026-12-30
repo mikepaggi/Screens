@@ -189,9 +189,10 @@ runners. If you change `apps/mac`, `crates/screens-ffi` or
 ```sh
 cargo test --workspace --features screens-ffi/metal
 apps/mac/build.sh
+apps/mac/check-shared.sh   # the code the iPad app will share
 ```
 
-[mac.yml](.github/workflows/mac.yml) runs both every night on `main`, then
+[mac.yml](.github/workflows/mac.yml) runs these every night on `main`, then
 `apps/mac/test-ui.sh`, and keeps its report and screenshots for 14 days. A
 maintainer can also run it on a branch: `gh workflow run mac.yml --ref BRANCH`.
 If GitHub never finds a Mac for a run,
