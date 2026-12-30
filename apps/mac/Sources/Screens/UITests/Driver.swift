@@ -164,7 +164,12 @@ final class UITests {
     /// Waits up to 5 seconds, and leaves it to a check to say if it was in vain.
     func settle(seconds: Double = 5, _ condition: () -> Bool) async {
         let end = Date().addingTimeInterval(seconds)
-        while !condition(), Date() < end { await pause(50) }
+        while !condition() {
+            // Also after the last look: one that took long kept the app from
+            // showing what it had by then, and the check looks again.
+            await pause(50)
+            if Date() >= end { return }
+        }
     }
 
     // MARK: Waiting
