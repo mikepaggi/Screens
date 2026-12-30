@@ -590,7 +590,7 @@ final class DocumentModel: ObservableObject {
             filesHeld = false
             gitSync = nil
             gitSyncSlow = false
-            gitReader = GitReader(core.root)
+            gitReader = Host.hasGit ? GitReader(core.root) : nil
             git = nil
             gitBranches = []
             historyError = nil
@@ -626,7 +626,7 @@ final class DocumentModel: ObservableObject {
             loadViewModes()
             loadViewLocale()
             reload(fit: true)
-            gitChecks.open()
+            if Host.hasGit { gitChecks.open() }
             startWatching()
             shareStateWithAgents()
         } catch {
@@ -742,7 +742,7 @@ final class DocumentModel: ObservableObject {
         ticks += 1
         // Git: after edits, and every 10 seconds for commits made elsewhere.
         // While a slow check runs, the next one waits for a later tick.
-        if (revision != gitRevision && ticks % 4 == 0) || ticks % 20 == 0, !gitChecks.running {
+        if Host.hasGit, (revision != gitRevision && ticks % 4 == 0) || ticks % 20 == 0, !gitChecks.running {
             gitRevision = revision
             gitChecks.start()
         }

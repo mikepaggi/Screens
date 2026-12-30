@@ -26,8 +26,11 @@ protocol HostApp {
     static var needsUnlimitedTime: Bool { get }
     /// Whether getting around by keyboard is on, so a note has to stay longer.
     static var needsMoreTime: Bool { get }
-    /// A section note's Markdown as words.
-    static func spoken(note: String) -> String
+    /// Whether it can run `git`. Without it, nothing asks about the project's history.
+    static var hasGit: Bool { get }
+    /// Runs `work`, which reads the project's files, on whichever thread this is.
+    /// The one place for what a system wants around that.
+    nonisolated static func read<T>(_ project: URL, _ work: () throws -> T) throws -> T
     /// Has the screen reader say something. `DocumentModel.announce` says what
     /// the rest is for.
     static func announce(_ message: String, priority: AnnouncementPriority, follows: Bool, afterSheet: Bool, movesFocus: Bool)

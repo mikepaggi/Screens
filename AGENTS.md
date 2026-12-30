@@ -20,6 +20,7 @@ This file is only a router. Load the one row that matches the task, and nothing 
 | Drawing a native app's controls in a project | `docs/native-controls.md` | `apps/mac/tools/native-look.swift` |
 | Rendering, export | `docs/architecture.md` § screens-render | `crates/screens-render/src/` |
 | Mac app | `docs/architecture.md` § The Mac app; `CONTRIBUTING.md` § Accessibility | `apps/mac/Sources/Screens/` |
+| iPad app | `docs/architecture.md` § The iPad app; `docs/building.md` § iPad | `apps/ipad/Sources/`, `apps/mac/Sources/Screens/Shared/` |
 | What the Mac app does for users (update when it changes) | `docs/mac-app.md`, matching bullet only | |
 | App colors, icon, screenshots | `docs/design/README.md` | `apps/mac/Sources/Screens/Palette.swift` |
 | Build or platform setup | `docs/building.md` | `apps/mac/build.sh` |

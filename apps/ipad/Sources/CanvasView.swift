@@ -1,0 +1,39 @@
+import SwiftUI
+
+struct CanvasView: UIViewRepresentable {
+    @ObservedObject var model: DocumentModel
+    let canvas: CanvasRef
+
+    func makeUIView(context: Context) -> CanvasUIView {
+        let view = CanvasUIView(model)
+        view.onZoomChange = { [weak canvas] zoom in
+            // Layout can cause this during a SwiftUI update, so publish afterwards.
+            DispatchQueue.main.async { if canvas?.zoom != zoom { canvas?.zoom = zoom } }
+        }
+        canvas.view = view
+        return view
+    }
+
+    func updateUIView(_ view: CanvasUIView, context: Context) {
+        if context.coordinator.fitRequest != model.fitRequest {
+            context.coordinator.fitRequest = model.fitRequest
+            view.fit()
+        }
+        view.documentChanged()
+        if let row = canvas.wanted {
+            canvas.wanted = nil
+            view.show(row)
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+    final class Coordinator { var fitRequest = -1 }
+}
+
+/// Lets the commands and the buttons over the canvas reach it.
+final class CanvasRef: ObservableObject {
+    weak var view: CanvasUIView?
+    @Published var zoom: CGFloat = 1
+    /// A section or note to bring into view the next time the canvas updates.
+    var wanted: SectionRow?
+}

@@ -1261,16 +1261,13 @@ final class CanvasNSView: NSView {
     // MARK: VoiceOver: each accessible layer is an element in reading order
 
     private func rebuildAccessibility() {
-        guard let model, let reply = model.reply, let window else { a11yElements = []; return }
+        guard let model, model.reply != nil, let window else { a11yElements = []; return }
         if let all = shownScreens {
-            setAccessibilityLabel("Canvas, all screens")
+            setAccessibilityLabel(model.canvasName)
             a11yElements = allScreensAccessibility(all, in: window)
             return
         }
-        let name = [reply.screen.name, model.openExploration?.lowercasedFirst, model.state.map { "\(stateTitle($0)) state" }].compactMap { $0 }.joined(separator: ", ")
-        setAccessibilityLabel(model.showAll
-            ? "Canvas, \(name), all breakpoints, editing \(model.breakpointTitle)"
-            : "Canvas, \(name)")
+        setAccessibilityLabel(model.canvasName)
         // With every breakpoint shown, each frame is an element that picks it for editing.
         let frames: [CanvasElement] = (model.showAll ? model.board : []).map { f in
             let el = LayerElement()
@@ -1283,33 +1280,24 @@ final class CanvasNSView: NSView {
             el.setAccessibilityFrame(window.convertToScreen(convert(boardRect(f.rect), to: nil)))
             return el
         }
-        let unfit = model.textProblems(among: reply.readingOrder.map(\.node))
-        a11yElements = frames + reply.readingOrder.compactMap { entry -> CanvasElement? in
-            // A link in a text is no layer; its text is.
-            let places = entry.rects ?? []
-            let layer = places.isEmpty ? entry.node : entry.node.components(separatedBy: "/").dropLast().joined(separator: "/")
-            guard let node = reply.screen.node(layer) else { return nil }
+        a11yElements = frames + model.canvasLayers().map { layer in
             let el = LayerElement()
-            let id = entry.node.components(separatedBy: "/").first
-            el.press = { [weak self] in self?.model?.selection = id }
-            el.showMenu = { [weak self] in self?.showMenu(for: id) }
+            el.press = { [weak self] in self?.model?.selection = layer.layer }
+            el.showMenu = { [weak self] in self?.showMenu(for: layer.layer) }
             el.setAccessibilityParent(self)
             el.setAccessibilityEnabled(true)
-            let (role, subrole) = Self.accessibilityRole(entry.role)
+            let (role, subrole) = Self.accessibilityRole(layer.role)
             el.setAccessibilityRole(role)
             if let subrole { el.setAccessibilitySubrole(subrole) }
-            if entry.role == "heading", let level = entry.level {
+            if layer.role == "heading", let level = layer.level {
                 el.setAccessibilityRoleDescription("heading level \(level)")
             }
-            el.language = entry.lang
-            el.setAccessibilityLabel(entry.name.isEmpty ? "Unlabeled \(entry.role)" : entry.name)
-            let outside = id.flatMap { model.outside.state(ofLayer: $0) }.map { "\($0.rawValue.capitalized) outside the app" }
-            let help = [entry.hint, unfit[entry.node]?.joined(separator: ". "), id.flatMap(model.nesting), outside].compactMap { $0 }
-            if !help.isEmpty { el.setAccessibilityHelp(help.joined(separator: ". ")) }
-            let place = places.dropFirst().reduce(places.first?.cgRect ?? node.rect.cgRect) { $0.union($1.cgRect) }
-            let inWindow = convert(viewRect(place), to: nil)
+            el.language = layer.language
+            el.setAccessibilityLabel(layer.label)
+            if let help = layer.help { el.setAccessibilityHelp(help) }
+            let inWindow = convert(viewRect(layer.rect), to: nil)
             el.setAccessibilityFrame(window.convertToScreen(inWindow))
-            el.setAccessibilityIdentifier(entry.node)
+            el.setAccessibilityIdentifier(layer.node)
             return el
         }
         a11yElements += slotsAccessibility(in: window) + spacingAccessibility(in: window) + pathAccessibility(in: window)

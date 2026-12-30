@@ -9,3 +9,4 @@
 /apps/windows/obj
 !docs/design/*.png
 !docs/images/*.png
+xcuserdata/
