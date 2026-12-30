@@ -17,6 +17,11 @@ try {
     var folder = Remote(new { cmd = "setup_create", setup })["folder"]!.ToString();
     using var core = Core.Open(folder);
     JsonNode Call(object request) => core.Call(JsonSerializer.Serialize(request));
+    if (args.Contains("--system")) {
+        SystemTests.Run(root.FullName);
+        Console.WriteLine("Windows design system checks passed.");
+        return;
+    }
     if (args.Contains("--inspector")) {
         InspectorTests.Run(core);
         Console.WriteLine("Windows inspector checks passed.");
@@ -93,6 +98,7 @@ try {
     Check(Library("project")["designSystem"]!["library"]!["path"]!.ToString() == "../Sample.screens", "relative library");
     Library("detach_library");
     Check(Library("project")["designSystem"]!["library"] == null, "detach");
+    SystemTests.Run(root.FullName);
     PhaseThree.CheckProject(folder, core);
     CanvasTests.Run(core, root.FullName);
     InspectorTests.Run(core);

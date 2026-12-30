@@ -37,7 +37,8 @@ public sealed class LayerRow(JsonNode node, int depth) {
     public JsonNode Node => node;
     public string Id => node["id"]!.ToString();
     public string Kind => node["kind"]?.ToString() ?? "screen";
-    public string Name => node["name"]?.ToString() ?? Id;
+    public string Name => node["slot"] is JsonObject slot ? $"{slot["name"]} slot · {node["name"] ?? node["id"]}"
+        : node["name"]?.ToString() ?? Id;
     public string Spoken => ToString();
     public string Label => new string(' ', depth * 3) + Name;
     public override string ToString() => $"{Name}, {Kind}, level {depth + 1}";

@@ -16,6 +16,7 @@
                 <Button x:Name="NewButton" Content="New project…" Click="NewProject" />
                 <StackPanel x:Name="ProjectActions" Orientation="Horizontal" Spacing="8" Visibility="Collapsed">
                     <Button x:Name="NewScreenButton" Content="New screen…" Click="NewScreen" />
+                    <Button x:Name="SystemButton" Content="Design system…" Click="OpenSystem" />
                     <Button Content="Library…" Click="Library" />
                     <Button Content="Connect agent…" Click="ConnectAgent" />
                     <Button x:Name="UndoButton" Content="Undo" Click="Undo" />

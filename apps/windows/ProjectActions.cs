@@ -96,7 +96,9 @@ public partial class MainWindow {
         await OpenPathAsync(created["folder"]!.ToString());
     });
 
-    void Library(object sender, RoutedEventArgs e) => RunAction(async () => {
+    void Library(object sender, RoutedEventArgs e) => RunAction(ManageLibrary);
+
+    async Task ManageLibrary() {
         var current = core!;
         var options = new ComboBox { Header = "Action", HorizontalAlignment = HorizontalAlignment.Stretch };
         options.Items.Add(libraryPath == null ? "Attach library" : "Replace library");
@@ -108,10 +110,11 @@ public partial class MainWindow {
         if (!detach && path == null) return;
         var plan = await Task.Run(() => current.Call(JsonSerializer.Serialize(new { cmd = "plan_library", path })));
         var panel = Panel(Note($"{plan["path"] ?? plan["replaces"]}\n{plan["tokens"]} tokens · {plan["components"]?.AsArray().Count} components · {plan["collections"]?.AsArray().Count} collections\n{plan["overrides"]?.AsArray().Count} project overrides"));
+        panel.Children.Add(Note($"Replacing · {plan["replaces"] ?? "None"}\nComponents · {DesignSystem.List(plan["components"])}\nCollections · {DesignSystem.List(plan["collections"])}\nOverrides · {DesignSystem.List(plan["overrides"])}"));
         foreach (var issue in plan["problems"]!.AsArray()) panel.Children.Add(Note($"{issue!["severity"]} · {issue["message"]}"));
         if (await ConfirmAsync("Review library changes", panel, detach ? "Detach" : "Attach"))
             await WriteAsync(new { cmd = detach ? "detach_library" : "attach_library", path });
-    });
+    }
 
     void ConnectAgent(object sender, RoutedEventArgs e) => RunAction(async () => {
         string root = core!.Root;

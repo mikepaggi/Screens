@@ -30,7 +30,7 @@ sealed class CanvasDocument(JsonNode document, JsonNode resolved) {
 
     public string? FrameAt(double x, double y, string? except = null) {
         var frames = Frames(except).Select(n => n["id"]!.ToString()).ToHashSet();
-        return LayerRow.Flatten(resolved).Reverse().FirstOrDefault(row => frames.Contains(row.Id)
+        return LayerRow.Flatten(resolved).Reverse().FirstOrDefault(row => (frames.Contains(row.Id) || row.Node["slot"] is JsonObject && !Inside(Source(row.Id.Split('/')[0]), except))
             && row.Node["rect"] is JsonNode r && x >= Number(r, "x") && y >= Number(r, "y")
             && x < Number(r, "x") + Number(r, "w") && y < Number(r, "y") + Number(r, "h"))?.Id;
     }
@@ -43,7 +43,10 @@ sealed class CanvasDocument(JsonNode document, JsonNode resolved) {
             .Where(t => t!["type"]?.ToString() == type && t["path"]!.ToString().Contains(part))
             .OrderByDescending(t => t!["path"]!.ToString().Contains(preferred))
             .FirstOrDefault()?["path"] is JsonNode path ? "{" + path + "}" : null;
-        var frame = parent == null ? null : LayerRow.Flatten(resolved).First(r => r.Id == parent).Node["rect"];
+        var target = parent == null ? null : LayerRow.Flatten(resolved).First(r => r.Id == parent).Node;
+        var frame = target?["rect"];
+        var slot = target?["slot"]?["name"]?.ToString();
+        if (slot != null) parent = parent!.Split('/')[0];
         var node = new JsonObject {
             ["id"] = id, ["type"] = text == null ? "frame" : "text",
             ["x"] = Math.Round(x - (frame == null ? 0 : Number(frame, "x"))),
@@ -64,6 +67,6 @@ sealed class CanvasDocument(JsonNode document, JsonNode resolved) {
             node["style"] = style;
             if (heading) node["a11y"] = new JsonObject { ["role"] = "heading", ["level"] = 1 };
         }
-        return new { cmd = "add_node", screen = Screen, parent, node };
+        return new { cmd = "add_node", screen = Screen, parent, slot, node };
     }
 }
