@@ -3,7 +3,7 @@
 Status: accepted, 2026-12-29. For
 [issue 183](https://github.com/mikepaggi/Screens/issues/183). A
 [spike](#what-the-spike-showed) drew one screen in an iPad simulator. [The app](../architecture.md#the-ipad-app) opens
-and shows projects; it has no comments yet.
+and shows projects, and handles comments.
 
 ## Decision
 

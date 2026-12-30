@@ -285,7 +285,7 @@ final class CanvasNSView: NSView {
     }
 
     private func updateCommentPins() {
-        guard let model, let screen = model.reply?.screen else {
+        guard let model, model.reply != nil else {
             commentsLayer.path = nil
             commentAreasLayer.path = nil
             commentDraftLayer.path = nil
@@ -294,22 +294,11 @@ final class CanvasNSView: NSView {
         let path = CGMutablePath()
         let areas = CGMutablePath()
         pins = []
-        for c in model.comments where !c.resolved {
-            let p: CGPoint
-            if let id = c.node, let node = screen.node(id) {
-                let r = viewRect(node.rect.cgRect)
-                p = CGPoint(x: r.maxX, y: r.minY)
-            } else if let x = c.x, let y = c.y, let w = c.w, let h = c.h {
-                let r = viewRect(CGRect(x: x, y: y, width: w, height: h))
-                areas.addRect(r)
-                p = CGPoint(x: r.maxX, y: r.minY)
-            } else if let x = c.x, let y = c.y {
-                p = viewRect(CGRect(x: x, y: y, width: 0, height: 0)).origin
-            } else {
-                continue
-            }
+        for place in model.commentPlaces {
+            let p = viewRect(CGRect(origin: place.pin, size: .zero)).origin
+            if let area = place.area { areas.addRect(viewRect(area)) }
             path.addEllipse(in: CGRect(x: p.x - 6, y: p.y - 6, width: 12, height: 12))
-            pins.append((c.id, p))
+            pins.append((place.comment.id, p))
         }
         commentsLayer.path = path
         commentAreasLayer.path = areas
@@ -1043,12 +1032,7 @@ final class CanvasNSView: NSView {
         guard let model else { return }
         commentPopover?.close()
         commentDraft = target
-        let place: String
-        switch target {
-        case .layer(let id, _): place = "On \(model.reply?.screen.node(id)?.displayName ?? id)"
-        case .point: place = "On the screen"
-        case .area(let r): place = "On an area, \(formatted(r.width.rounded())) × \(formatted(r.height.rounded())) pt"
-        }
+        let place = model.words(for: target)
         let popover = NSPopover()
         popover.behavior = .transient
         popover.delegate = self
@@ -1070,13 +1054,9 @@ final class CanvasNSView: NSView {
     /// Opens the box for a new comment on a layer, from Add Comment in a menu.
     /// With no layer, the comment goes in the middle of the screen.
     func beginComment(on id: String?) {
-        guard let model, let screen = model.reply?.screen else { return }
-        if let id, let node = screen.node(id) {
-            model.selection = id
-            beginComment(.layer(id, node.rect.cgRect))
-        } else {
-            beginComment(.point(CGPoint(x: screen.width / 2, y: screen.height / 2)))
-        }
+        guard let model, let target = model.commentTarget(on: id) else { return }
+        if case .layer(let id, _) = target { model.selection = id }
+        beginComment(target)
     }
 
     /// Opens a comment's thread in a popover over its pin.

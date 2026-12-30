@@ -162,6 +162,7 @@ extension UITests {
             ("sections", sectionSpeech), ("languages", languageSpeech), ("conflicts", conflictSpeech), ("pulls", pullSpeech),
             ("component", componentSpeech), ("history", historySpeech), ("synced", syncedSpeech), ("slow", slowSpeech),
             ("setup", setupSpeech), ("import", importSpeech), ("capture", captureSpeech), ("sheets", sheetSpeech), ("images", imageSpeech),
+            ("comments", commentSpeech),
         ]
         check("there is a part called \(part)", part.isEmpty || parts.contains { $0.0 == part })
         for (name, run) in parts where part.isEmpty || part == name { await run() }
@@ -559,5 +560,57 @@ extension UITests {
             await press(.enter)
             await wait("the sheet to close") { sheet == nil }
         }
+    }
+
+    /// Comments on a design: writing one on a layer, the list, a thread, and
+    /// resolving, reopening and deleting.
+    private func commentSpeech() async {
+        group("Speech: comments")
+        await open(work.appendingPathComponent("main/mine"))
+        await wait("the screen") { model.reply != nil }
+        await pause(1500)
+        await checkSpoken("where the comment goes", ["On “Hello again”. Write a comment."]) {
+            model.commentRequest = "title"
+            await wait("the box") { focused?.role == "TextField" && front?.role == "Popover" }
+        }
+        await letHintPass()
+        await type("Too long")
+        await pause(1500)
+        await checkSpoken("that it was added", ["Comment added"]) { await press(.enter, .command) }
+        await wait("the box to close") { front?.role != "Popover" }
+        await pause(1500)
+        model.showingComments = true
+        await wait("the list") { front?.first("Button", "Copy for Agent") != nil }
+        await letHintPass()
+        await checkWalk("how many comments there are", ["1 open comment", "scroll area"], first: "to first item", moves: 6)
+        await checkWalk("a comment in the list", ["Too long", "Resolve", "Delete"], first: "into item", moves: 6)
+        model.threadRequest = model.comments.first?.id
+        await wait("the thread") { front?.first("Button", "Delete thread") != nil }
+        await letHintPass()
+        await checkWalk("a thread", ["Resolve", "Delete thread", "Too long", "Reply to comment"], first: "to first item", moves: 6)
+        await tab(to: "Reply to comment")
+        await letHintPass()
+        await type("Agreed")
+        await pause(1500)
+        await checkSpoken("that the reply was added", ["Reply added"]) { await press(.enter, .command) }
+        await letHintPass()
+        // VoiceOver passes over a first reply until the thread is opened again,
+        // though the app lists it: it keeps what the scroll area held before.
+        await press(.escape)
+        await wait("the thread to close") { front?.role != "Popover" }
+        await pause(1500)
+        model.threadRequest = model.comments.first?.id
+        await wait("the thread again") { front?.first("Button", "Delete thread") != nil }
+        await letHintPass()
+        await checkWalk("where the thread's words are", ["scroll area"], first: "to first item", moves: 6)
+        await checkWalk("the comment, then its reply", ["Too long", "Agreed"], first: "into item", moves: 4)
+        await tab(to: "Resolve")
+        await pause(1500)
+        await checkSpoken("that it was resolved", ["Resolved"]) { await press(.space) }
+        await wait("the thread to close") { front?.role != "Popover" }
+        await pause(1500)
+        guard let id = model.comments.first?.id else { return check("the comment is still there", false) }
+        await checkSpoken("that it was reopened", ["Reopened"]) { model.resolveComment(id, false) }
+        await checkSpoken("that it was deleted", ["Comment deleted"]) { model.removeComment(id) }
     }
 }

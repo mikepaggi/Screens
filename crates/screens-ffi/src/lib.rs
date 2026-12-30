@@ -1711,6 +1711,29 @@ mod tests {
     }
 
     #[test]
+    fn a_comment_keeps_an_edit_made_outside_just_before() {
+        let dir = starter_copy();
+        let h = open(dir.path());
+        // Nothing has looked for changes since, as `reload_if_changed` would.
+        let file = dir.path().join("screens/home.json");
+        let edited = std::fs::read_to_string(&file)
+            .unwrap()
+            .replace("Welcome back", "Good to see you");
+        std::fs::write(&file, edited).unwrap();
+        let r = call(
+            h,
+            serde_json::json!({ "cmd": "add_comment", "screen": "home", "node": "title", "text": "Shorter?", "author": "Sam" }),
+        );
+        assert_eq!(r["ok"], true, "{r}");
+        let after = std::fs::read_to_string(&file).unwrap();
+        assert!(
+            after.contains("Good to see you") && after.contains("Shorter?"),
+            "{after}"
+        );
+        unsafe { screens_close(h) };
+    }
+
+    #[test]
     fn new_screen_from_a_template_is_one_undo_step() {
         let dir = starter_copy();
         // starter_copy only copies the folders it knows; add the templates.

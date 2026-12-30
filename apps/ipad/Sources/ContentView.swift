@@ -6,8 +6,10 @@ struct ContentView: View {
     @ObservedObject var outside: OutsideChanges
     @ObservedObject var folder: ProjectFolder
     let canvas: CanvasRef
+    let comments: CommentPanel
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.scenePhase) private var phase
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         NavigationSplitView {
@@ -52,7 +54,7 @@ struct ContentView: View {
 
     @ViewBuilder private var detail: some View {
         if model.reply != nil {
-            CanvasView(model: model, canvas: canvas)
+            CanvasView(model: model, comments: comments, canvas: canvas)
                 .ignoresSafeArea()
                 // The design is read before the buttons over it.
                 .accessibilitySortPriority(1)
@@ -61,8 +63,20 @@ struct ContentView: View {
                 .overlay(alignment: .top) { Color.clear.frame(height: 0).background(.bar, ignoresSafeAreaEdges: .top) }
                 .overlay(alignment: .bottom) { bars }
                 .accessibilityElement(children: .contain)
+                .toolbar {
+                    ToolbarItemGroup(placement: .primaryAction) {
+                        AddCommentMenu(model: model, panel: comments)
+                        CommentsButton(model: model)
+                    }
+                }
+                .inspector(isPresented: $model.showingComments) {
+                    CommentsView(model: model, panel: comments)
+                        .inspectorColumnWidth(textSize.isAccessibilitySize ? 440 : 320)
+                }
                 .navigationTitle(model.showAllScreens ? "All Screens" : model.currentScreen?.name ?? "")
                 .navigationBarTitleDisplayMode(.inline)
+                .onChange(of: model.screenID) { comments.reset() }
+                .onChange(of: model.core?.root) { comments.reset() }
         } else if let name = model.openingName {
             VStack(spacing: 16) {
                 ProgressView("Opening \(name)…")
@@ -83,6 +97,7 @@ struct ContentView: View {
 
     private var bars: some View {
         VStack(alignment: .trailing, spacing: 12) {
+            if model.tool == .comment { PlaceNote(model: model) }
             if let report = outside.report { OutsideNote(report: report, dismiss: outside.dismiss) }
             ZoomBar(canvas: canvas)
         }

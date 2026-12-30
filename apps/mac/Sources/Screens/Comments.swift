@@ -148,9 +148,7 @@ struct CommentsPopover: View {
         VStack(alignment: .leading, spacing: 2) {
             Text(c.text).foregroundStyle(c.resolved ? .secondary : .primary)
                 .fixedSize(horizontal: false, vertical: true)
-            Text([c.node.map { model.reply?.screen.node($0)?.displayName ?? $0 } ?? (c.w != nil ? "Area" : nil), c.author,
-                  c.replies.isEmpty ? nil : c.replies.count == 1 ? "1 reply" : "\(c.replies.count) replies"]
-                .compactMap { $0 }.joined(separator: " · "))
+            Text(model.details(of: c))
                 .font(.ui(.caption1)).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)

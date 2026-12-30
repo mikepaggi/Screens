@@ -179,7 +179,7 @@ Check the rest by hand when you change the app:
 ## iPad
 
 The [iPad app](architecture.md#the-ipad-app) opens a project from Files to look at
-it. You need Xcode 26 or newer and Rust's targets for the iPad:
+it and comment on it. You need Xcode 26 or newer and Rust's targets for the iPad:
 
 ```sh
 rustup target add aarch64-apple-ios-sim   # the simulator
