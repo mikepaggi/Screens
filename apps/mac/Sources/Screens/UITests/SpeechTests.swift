@@ -569,7 +569,8 @@ extension UITests {
         await open(work.appendingPathComponent("main/mine"))
         await wait("the screen") { model.reply != nil }
         await pause(1500)
-        await checkSpoken("where the comment goes", ["On “Hello again”. Write a comment."]) {
+        // The announcement before it says the same, and is at times cut off by this.
+        await checkSpoken("where the comment goes", ["Comment on “Hello again”"]) {
             model.commentRequest = "title"
             await wait("the box") { focused?.role == "TextField" && front?.role == "Popover" }
         }
@@ -584,8 +585,10 @@ extension UITests {
         await letHintPass()
         await checkWalk("how many comments there are", ["1 open comment", "scroll area"], first: "to first item", moves: 6)
         await checkWalk("a comment in the list", ["Too long", "Resolve", "Delete"], first: "into item", moves: 6)
-        model.threadRequest = model.comments.first?.id
-        await wait("the thread") { front?.first("Button", "Delete thread") != nil }
+        await checkSpoken("the reply field when a thread opens", ["popover 6 items Reply to comment"]) {
+            model.threadRequest = model.comments.first?.id
+            await wait("the thread") { front?.first("Button", "Delete thread") != nil }
+        }
         await letHintPass()
         await checkWalk("a thread", ["Resolve", "Delete thread", "Too long", "Reply to comment"], first: "to first item", moves: 6)
         await tab(to: "Reply to comment")
@@ -594,16 +597,15 @@ extension UITests {
         await pause(1500)
         await checkSpoken("that the reply was added", ["Reply added"]) { await press(.enter, .command) }
         await letHintPass()
-        // VoiceOver passes over a first reply until the thread is opened again,
-        // though the app lists it: it keeps what the scroll area held before.
-        await press(.escape)
-        await wait("the thread to close") { front?.role != "Popover" }
-        await pause(1500)
-        model.threadRequest = model.comments.first?.id
-        await wait("the thread again") { front?.first("Button", "Delete thread") != nil }
-        await letHintPass()
         await checkWalk("where the thread's words are", ["scroll area"], first: "to first item", moves: 6)
         await checkWalk("the comment, then its reply", ["Too long", "Agreed"], first: "into item", moves: 4)
+        await tab(to: "Reply to comment")
+        await type("Shorter")
+        await pause(1500)
+        await checkSpoken("that a second reply was added", ["Reply added"]) { await press(.enter, .command) }
+        await letHintPass()
+        await checkWalk("where the words are now", ["scroll area"], first: "to first item", moves: 6)
+        await checkWalk("the second reply", ["Too long", "Agreed", "Shorter"], first: "into item", moves: 6)
         await tab(to: "Resolve")
         await pause(1500)
         await checkSpoken("that it was resolved", ["Resolved"]) { await press(.space) }

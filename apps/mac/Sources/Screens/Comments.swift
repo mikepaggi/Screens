@@ -16,7 +16,7 @@ struct CommentComposer: View {
                 .textFieldStyle(.plain)
                 .focused($focused)
                 .onSubmit { done(text) }
-                .accessibilityLabel("Comment on \(place)")
+                .accessibilityLabel("Comment \(place.prefix(1).lowercased() + place.dropFirst())")
             HStack {
                 Spacer()
                 Button("Cancel") { done(nil) }
@@ -199,6 +199,9 @@ struct CommentThread: View {
                 }
                 .frame(maxHeight: 260)
                 .fixedSize(horizontal: false, vertical: true)
+                // VoiceOver takes an area with one text in it for that text, and
+                // would pass over a first reply. A new area is read afresh.
+                .id(c.replies.isEmpty)
                 TextField("Reply", text: $draft, prompt: Text("Reply"), axis: .vertical)
                     .lineLimit(1...6)
                     .textFieldStyle(.roundedBorder)
@@ -216,7 +219,9 @@ struct CommentThread: View {
             .padding(12)
             .followsTextSize()
             .frame(width: TextSize.panel(300, growth: 0.6))
-            .onAppear { focused = true }
+            // The popover gives the keyboard to its first button as it opens, so
+            // this has to come after.
+            .task { focused = true }
         } else {
             Text("This comment was deleted.").padding(12)
         }
