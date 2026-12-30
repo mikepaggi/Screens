@@ -1,0 +1,103 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+		5C2EE4500000000000000001 = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+			};
+			buildConfigurationList = 5C2EE4500000000000000009;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (en, Base);
+			mainGroup = 5C2EE4500000000000000002;
+			productRefGroup = 5C2EE4500000000000000004;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (5C2EE4500000000000000006);
+		};
+		5C2EE4500000000000000002 = {
+			isa = PBXGroup;
+			children = (5C2EE4500000000000000003, 5C2EE4500000000000000004);
+			sourceTree = "<group>";
+		};
+		5C2EE4500000000000000003 = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Sources;
+			sourceTree = "<group>";
+		};
+		5C2EE4500000000000000004 = {
+			isa = PBXGroup;
+			children = (5C2EE4500000000000000005);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		5C2EE4500000000000000005 = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.application;
+			includeInIndex = 0;
+			path = ScreensSpike.app;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		5C2EE4500000000000000006 = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 5C2EE450000000000000000A;
+			buildPhases = (5C2EE4500000000000000007);
+			buildRules = ();
+			dependencies = ();
+			fileSystemSynchronizedGroups = (5C2EE4500000000000000003);
+			name = ScreensSpike;
+			productName = ScreensSpike;
+			productReference = 5C2EE4500000000000000005;
+			productType = "com.apple.product-type.application";
+		};
+		5C2EE4500000000000000007 = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5C2EE450000000000000000B = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+			};
+			name = Release;
+		};
+		5C2EE450000000000000000C = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				"LIBRARY_SEARCH_PATHS[sdk=iphoneos*]" = "$(SRCROOT)/../../target/aarch64-apple-ios/release";
+				"LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]" = "$(SRCROOT)/../../target/aarch64-apple-ios-sim/release";
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ARCHS = arm64;
+				OTHER_LDFLAGS = ("-lscreens_ffi", "-lc++", "-framework", Metal, "-framework", QuartzCore, "-framework", CoreText, "-framework", CoreGraphics, "-framework", ImageIO, "-framework", UIKit);
+				PRODUCT_BUNDLE_IDENTIFIER = "app.screens.ipad-spike";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_INCLUDE_PATHS = "$(SRCROOT)/../mac/Sources/CScreens";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 2;
+			};
+			name = Release;
+		};
+		5C2EE4500000000000000009 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (5C2EE450000000000000000B);
+			defaultConfigurationName = Release;
+		};
+		5C2EE450000000000000000A = {
+			isa = XCConfigurationList;
+			buildConfigurations = (5C2EE450000000000000000C);
+			defaultConfigurationName = Release;
+		};
+	};
+	rootObject = 5C2EE4500000000000000001;
+}
