@@ -16,8 +16,8 @@ Status: accepted, 2026-12-29. For
   files reach the project there.
 - **The file format doesn't change.**
 
-One thing has to work before any of this is built:
-[opening and saving through Files](#test-this-first).
+Opening and saving through Files [works in a simulator](#files-access). Nobody has tried
+it on an iPad, and the work goes ahead with that risk.
 
 ## What the first version does
 
@@ -53,7 +53,7 @@ With A, there are two ways to keep a project where both can reach it:
 
 - **A git app for iPad** that offers its repositories in Files. The person commits and
   pushes there. This keeps history in one place, so it is the one to recommend, if
-  the test below shows that it works.
+  a [test on an iPad](#files-access) shows that it works.
 - **A synced folder,** such as iCloud Drive, with the commit made on the Mac. The Mac
   app already warns about this: a sync service copies a repository file by file, and
   can damage it. Suggest it only for a copy of the project without its `.git` folder.
@@ -84,19 +84,34 @@ The spike had no touch, editing or accessibility. It has since become the
 [Files test](../../apps/ipad-spike/README.md), and is not the start of the app.
 Remove it when the real target draws a screen.
 
-## Test this first
+## Files access
 
-On a real iPad, with a project in iCloud Drive and one in a git app:
+Tried on 2026-12-29 with the [Files test](../../apps/ipad-spike/README.md), in the same
+simulator, on copies of the examples in On My iPad:
 
-1. Pick the project's folder in Files, and open it.
-2. Add a comment, and see it in the file on the computer or in the git app.
-3. Change a file from outside, and see it in the app.
-4. Quit, open the app again, and reach the same folder without picking it.
-5. Open a project whose files are not downloaded yet, and one with its library in
-   another folder. Permission for one folder doesn't cover another.
+| | Simulator | iPad |
+| --- | --- | --- |
+| Pick a project's folder and open it | Works | Not tried |
+| Add a comment, and find it in the file | Works, with and without file coordination | Not tried |
+| Show a change made outside the app | Works | Not tried |
+| Quit, and reach the folder again without picking it | Works | Not tried |
+| Use a library in another folder | Opens, but a simulator doesn't limit file access | Not tried |
+| Open files that are not downloaded yet | Can't be tried | Not tried |
+| Get a comment from the iPad to iCloud Drive or a git app | Can't be tried | Not tried |
 
-If saving from step 2 isn't dependable, a review app isn't either, and option B or C
-has to be decided first.
+**We go ahead on the simulator's results,** as there is no iPad to test with for now. The
+app builds for one, unsigned. What could still go wrong there:
+
+- **Changes may not reach a git app or iCloud Drive.** Then a review app without git
+  isn't enough, and option B or C has to be decided again.
+- **A library outside the picked folder may be out of reach,** as permission is for one
+  folder. The app would have to ask for the library's folder too, or for one that holds
+  both.
+- **Opening may wait for downloads.** The app has to read files in the background, as the
+  Files test does.
+
+So keep file access in one place in the app, use file coordination, and run the Files test
+on an iPad before the app is released.
 
 ## Accessibility
 
@@ -116,18 +131,18 @@ To open once this is merged:
 
 | | Issue | Needs |
 | --- | --- | --- |
-| 1 | Test opening and saving a project through Files, on an iPad | |
+| 1 | Test opening and saving a project through Files, on an iPad. Before release | An iPad |
 | 2 | Try the rest of a font list when the first isn't installed. Helps every platform | |
-| 3 | Move the Swift code both apps need into a shared target, starting with `Core.swift` and `DocumentModel.swift` | 1 |
-| 4 | iPad app: open a project and move around its screens, with accessibility | 1, 3 |
+| 3 | Move the Swift code both apps need into a shared target, starting with `Core.swift` and `DocumentModel.swift` | |
+| 4 | iPad app: open a project and move around its screens, with accessibility | 3 |
 | 5 | iPad app: breakpoints, states, modes and languages | 4 |
 | 6 | iPad app: comments | 4 |
 | 7 | Build the iPad app in CI | 4 |
 
 ## Not checked
 
-- A real iPad: the build for one, its speed and its memory use.
-- Anything through Files. The spike's project is inside the app.
+- Running on a real iPad: signing, speed and memory use.
+- Files on an iPad, with iCloud Drive or a git app. See [Files access](#files-access).
 - Playing Lottie images, large projects, and more than one screen at a time.
 - Whether a git app shares its folders in a way that works here.
 - How much of the Swift code can be shared. About 6,700 of 21,700 lines, without the UI
