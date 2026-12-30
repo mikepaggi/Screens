@@ -89,6 +89,7 @@
                         <Border BorderBrush="{ThemeResource SystemControlHighlightAccentBrush}" BorderThickness="3"/>
                     </Grid>
                 </Canvas>
+                <Canvas x:Name="SpacingHandles" />
                 <Canvas>
                     <StackPanel x:Name="InlinePanel" Visibility="Collapsed" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}">
                         <TextBox x:Name="InlineText" AutomationProperties.Name="Layer text" PlaceholderText="Enter text"/>
@@ -110,9 +111,21 @@
                 <TextBlock x:Name="Details" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
                 <Button x:Name="EditTextButton" Content="Edit text…" Click="EditText" Visibility="Collapsed" />
                 <Button x:Name="PathButton" Click="EditPath" Visibility="Collapsed" />
-                <Button x:Name="OpacityButton" Content="Edit opacity…" Click="EditOpacity" Visibility="Collapsed" />
+                <StackPanel x:Name="Fields" Spacing="5"/>
                 <TextBlock x:Name="Diagnostics" TextWrapping="Wrap" IsTextSelectionEnabled="True"
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                <StackPanel x:Name="Checks" Spacing="5"/>
+                <TextBlock x:Name="OrderSummary" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
+                <ComboBox Header="Inspector text" x:Name="InspectorText" SelectedIndex="0" SelectionChanged="ChangeInspectorText" HorizontalAlignment="Stretch">
+                    <x:String>Windows default</x:String>
+                    <x:String>Large</x:String>
+                    <x:String>Extra large</x:String>
+                </ComboBox>
+                <ComboBox Header="Canvas appearance" x:Name="CanvasTheme" SelectedIndex="0" SelectionChanged="ChangeCanvasTheme" HorizontalAlignment="Stretch">
+                    <x:String>Windows default</x:String>
+                    <x:String>Light</x:String>
+                    <x:String>Dark</x:String>
+                </ComboBox>
             </StackPanel>
         </ScrollViewer>
         <TextBlock x:Name="Status" AutomationProperties.LiveSetting="Polite" Grid.Row="2" Grid.ColumnSpan="3" Padding="12,4"

@@ -82,6 +82,8 @@ commands are in
 | `combine` | yes | Combine sibling shapes (`nodes`) by `op`: `union`, `subtract`, `intersect` or `exclude`. The bottom one becomes the result, named in the reply's `node`. Layers are shared, so this changes every layout |
 | `import_svg` | yes | Add an SVG file's text (`svg`) as a frame (`id`, `name`, `label`) of paths, with `ink` in place of black and `currentColor`. Takes `parent`, `slot` and `index` as `add_node` does. Replies with `warnings` about what it left out |
 | `set_mode` | yes | Set the `mode` of a token `collection` on a screen, or on a frame or instance (`node`); a null `mode` inherits again |
+| `reset_layer` | yes | Clear all overrides on one `node` at this breakpoint or in this state, including its child order, as one undo step. Refused on the base design. |
+| `add_auto_layout` | yes | Turn a frame (`node`) into a `column` or `row` using `direction`. With flow children, fixed sizes change to hug. |
 | `reorder_node` | yes | Move a layer to `index` among its siblings; at a `breakpoint`, stored as its `childOrder`, and a null `index` removes that |
 | `move_into` | yes | Move a layer into another frame (`parent`; null for the top level), or an instance's `slot` as `add_node` does, at `index` among the layers there, read in the order shown at `breakpoint`. The layer tree is shared. Auto layout places flow children. Free layers keep their screen position and a `fill` size becomes fixed. Supply both `dx` and `dy` in screen points for a pointer drop, which offsets the layer and makes it absolute in auto layout. Within the same parent this only reorders. |
 | `templates` | | Templates for new screens |
@@ -152,6 +154,8 @@ commands are in
 
 Screen commands take an optional `breakpoint`. Edits at a breakpoint are stored
 as overrides that apply from that breakpoint up.
+For numeric text edits, `preview` and `set` require a positive `style.fontSize`
+and a `style.fontWeight` from 1 through 1000.
 
 Commands that show or edit one design of a screen also take an optional `state`. Reads
 show it on top of the `breakpoint`; edits store overrides in the state, and refuse a

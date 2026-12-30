@@ -1,6 +1,6 @@
 namespace Screens.Models;
 
-enum Operation { Pan, Move, Resize, Frame, Text }
+enum Operation { Pan, Move, Resize, Frame, Text, Spacing }
 
 readonly record struct CanvasBox(double X, double Y, double Width, double Height);
 

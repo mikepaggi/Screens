@@ -160,6 +160,7 @@ const TAKES_STATE: &[&str] = &[
     "add_node",
     "remove_node",
     "reorder_node",
+    "reset_layer",
     "add_auto_layout",
     "promote_to_token",
     "add_span",
@@ -2311,6 +2312,12 @@ impl Session {
                 };
                 self.guarded(screen, force, |p| {
                     edit::reorder_node_at(p, screen, node, index, at?).map_err(|e| e.to_string())
+                })
+            }
+            "reset_layer" => {
+                let (screen, node) = (s("screen")?, s("node")?);
+                self.guarded(screen, force, |p| {
+                    edit::reset_layer(p, screen, node, at?).map_err(|e| e.to_string())
                 })
             }
             "add_auto_layout" => {

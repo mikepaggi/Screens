@@ -60,6 +60,7 @@ public partial class MainWindow {
 
     CanvasGesture? drag;
     void CancelGesture() {
+        activeGrip = null;
         if (drag is { Mode: Operation.Pan } g) {
             panX = g.PanX;
             panY = g.PanY;
@@ -85,6 +86,13 @@ public partial class MainWindow {
         Operation mode;
         if (buttons.IsMiddleButtonPressed || Down(VirtualKey.Space)) mode = Operation.Pan;
         else if (SelectTool.IsChecked != true) mode = FrameTool.IsChecked == true ? Operation.Frame : Operation.Text;
+        else if (e.OriginalSource is Border { Tag: Grip grip }) {
+            if (CanvasArea.CapturePointer(e.Pointer)) {
+                activeGrip = grip;
+                drag = new(e.Pointer.PointerId, Operation.Spacing, start.X, start.Y, box, layerId, panX, panY);
+            }
+            return;
+        }
         else {
             bool resize = Handle.Visibility == Visibility.Visible &&
                 Math.Abs(start.X - Canvas.GetLeft(Handle) - 5) <= 9 && Math.Abs(start.Y - Canvas.GetTop(Handle) - 5) <= 9;
@@ -100,6 +108,16 @@ public partial class MainWindow {
     void CanvasMove(object sender, PointerRoutedEventArgs e) {
         if (drag is not CanvasGesture g || g.Pointer != e.Pointer.PointerId) return;
         var end = e.GetCurrentPoint(CanvasArea).Position;
+        if (activeGrip is Grip grip) {
+            try {
+                var snap = InspectorScope.Snap(core!, grip.Field, SpacingValue(grip, g, end), strictTokens);
+                Status.Text = $"{grip.Field} · {snap.Value} · {snap.Points} pt · Escape cancels";
+            } catch (CoreException error) {
+                CancelGesture();
+                Status.Text = error.Message;
+            }
+            return;
+        }
         if (g.Mode == Operation.Pan) {
             panX = g.PanX + end.X - g.StartX;
             panY = g.PanY + end.Y - g.StartY;
@@ -120,6 +138,16 @@ public partial class MainWindow {
         drag = null;
         CanvasArea.ReleasePointerCapture(e.Pointer);
         Preview.Visibility = Visibility.Collapsed;
+        if (activeGrip is Grip grip) {
+            activeGrip = null;
+            double value = SpacingValue(grip, g, end);
+            if (g.Id == layerId && value != grip.Start) RunAction(async () => {
+                var snap = InspectorScope.Snap(core!, grip.Field, value, strictTokens);
+                if (snap.Points != grip.Start) await WriteAsync(Scope.Edit(g.Id!, grip.Field, snap.Value));
+            });
+            ShowOutline();
+            return;
+        }
         if (g.Mode == Operation.Pan || g.Id != layerId) return;
         if (g.Mode is Operation.Frame or Operation.Text) {
             var box = g.Preview(end.X, end.Y);
