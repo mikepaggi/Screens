@@ -30,7 +30,8 @@ async function settle() {
     await sleep(40);
   }
   scrollTo({ left: 0, top: 0, behavior: "instant" });
-  const waits = [...document.images].filter((i) => !i.complete)
+  // A lazy one that is hidden never loads.
+  const waits = [...document.images].filter((i) => !i.complete && i.getClientRects().length)
     .map((i) => new Promise((done) => { i.addEventListener("load", done); i.addEventListener("error", done); }));
   if (document.fonts) waits.push(document.fonts.ready);
   await Promise.race([Promise.all(waits), sleep(3000)]);
@@ -111,11 +112,11 @@ function links(el) {
 function inheritedLinks(el) {
   const out = {};
   for (const field of ["color", "fontSize"]) {
-    for (let at = el; at; at = at.parentElement) {
+    for (let at = el; at; at = around(at)) {
       if (links(at)[field]) { out[field] = links(at)[field]; break; }
       // Its value is another one, so what is further out didn't set it.
       const property = field === "color" ? "color" : "fontSize";
-      if (at.parentElement && getComputedStyle(at.parentElement)[property] !== getComputedStyle(at)[property]) break;
+      if (around(at) && getComputedStyle(around(at))[property] !== getComputedStyle(at)[property]) break;
     }
   }
   return out;
@@ -126,6 +127,15 @@ function inheritedLinks(el) {
 const INTERACTIVE = "button,a[href],input,select,textarea,summary,[role=button],[role=link],[role=checkbox],[role=switch],[role=radio],[role=tab],[role=slider],[role=textbox],[role=combobox],[role=menuitem]";
 const FIELD_NAMES = "input,select,textarea,[role=textbox],[role=combobox]";
 const words = (text) => (text ?? "").replace(/\s+/g, " ").trim();
+
+// What is drawn in an element: a web component's own nodes, with those put in
+// its slots, and only the summary of `details` that are closed.
+function inner(el) {
+  const nodes = [...(el.shadowRoot ?? el).childNodes].flatMap((n) => (n.tagName === "SLOT" ? n.assignedNodes({ flatten: true }) : [n]));
+  if (!el.matches("details:not([open])")) return nodes;
+  return nodes.filter((n) => n === el.querySelector(":scope > summary"));
+}
+const around = (node) => node.parentElement ?? node.parentNode?.host;
 
 function isShown(el, style) {
   return style.display !== "none" && style.visibility === "visible" && Number(style.opacity) > 0 && el.getClientRects().length > 0;
@@ -160,12 +170,13 @@ function nameOf(el) {
 
 // MARK: Text
 
+const hasWords = (node) => Boolean(words(node.textContent)) || (node.nodeType === Node.ELEMENT_NODE && inner(node).some(hasWords));
 const isInline = (style) => style.display === "inline" || style.display === "contents";
 const isPicture = (el) => el.matches("img,svg,video,canvas,iframe,object,embed,picture,input,select,textarea,button,meter,progress,audio");
 
 // Whether an element only has words, with inline elements around some of them.
 function isWords(el) {
-  for (const child of el.childNodes) {
+  for (const child of inner(el)) {
     if (child.nodeType === Node.TEXT_NODE || child.nodeType === Node.COMMENT_NODE) continue;
     if (child.nodeType !== Node.ELEMENT_NODE) return false;
     if (child.tagName === "BR" || child.tagName === "WBR") continue;
@@ -204,7 +215,7 @@ function runsOf(nodes) {
   const runs = [];
   const visit = (node, link, underline) => {
     if (node.nodeType === Node.TEXT_NODE) {
-      const el = node.parentElement, style = getComputedStyle(el);
+      const el = around(node), style = getComputedStyle(el);
       if (style.visibility !== "visible") return;
       let text = node.data.replace(/\u00ad|\u200b/g, "");
       if (/^(pre|pre-wrap|break-spaces)$/.test(style.whiteSpace)) text = text.replace(/\t/g, "    ");
@@ -228,7 +239,7 @@ function runsOf(nodes) {
     const style = getComputedStyle(node);
     if (style.display === "none" || isOnlyRead(style, node.getBoundingClientRect())) return;
     const inside = node.matches("a[href],[role=link]") ? node : link;
-    for (const child of node.childNodes) visit(child, inside, underline || style.textDecorationLine.includes("underline"));
+    for (const child of inner(node)) visit(child, inside, underline || style.textDecorationLine.includes("underline"));
   };
   for (const node of nodes) visit(node, null, underlinedAround(node));
   // One space between runs, and none at the ends or beside a line break.
@@ -254,7 +265,7 @@ function runsOf(nodes) {
 }
 
 function underlinedAround(node) {
-  for (let el = node.parentElement; el && el !== document.body; el = el.parentElement) {
+  for (let el = around(node); el && el !== document.body; el = around(el)) {
     const style = getComputedStyle(el);
     if (style.textDecorationLine.includes("underline")) return true;
     if (!isInline(style)) return false;
@@ -299,7 +310,7 @@ function indexOf(node) {
 // Tells the same part of the page at another width, or in dark.
 function domPath(node, parent) {
   const top = elements[parent], path = [];
-  for (let at = node; at.parentNode && at !== top; at = at.parentNode) path.unshift(indexOf(at));
+  for (let at = node; at && at !== top; at = at.parentNode ?? at.host) if (at.parentNode) path.unshift(indexOf(at));
   return path.join(".");
 }
 
@@ -553,32 +564,27 @@ function visit(el, parent) {
 
 function children(el, index) {
   if (isWords(el)) {
-    const nodes = [...el.childNodes].filter((n) => n.nodeType !== Node.COMMENT_NODE);
+    const nodes = inner(el).filter((n) => n.nodeType !== Node.COMMENT_NODE);
     if (nodes.length) addText(el, nodes, index, true);
     return;
   }
-  const from = el.shadowRoot ?? el;
   let line = [];
   const flush = () => {
-    if (line.some((n) => words(n.textContent))) {
+    if (line.some(hasWords)) {
       // An element alone, such as a badge or a link, keeps its own box.
-      const alone = line.filter((n) => n.nodeType === Node.ELEMENT_NODE || words(n.textContent));
+      const alone = line.filter((n) => n.nodeType === Node.ELEMENT_NODE || hasWords(n));
       if (alone.length && alone.every((n) => n.nodeType === Node.ELEMENT_NODE)) alone.forEach((n) => visit(n, index));
       else addText(el, line, index, false);
     }
     line = [];
   };
-  for (const child of from.childNodes) {
-    if (child.nodeType === Node.TEXT_NODE) { line.push(child); continue; }
-    if (child.nodeType !== Node.ELEMENT_NODE) continue;
-    const nodes = child.tagName === "SLOT" ? child.assignedNodes({ flatten: true }) : [child];
-    for (const node of nodes) {
-      if (node.nodeType !== Node.ELEMENT_NODE) { line.push(node); continue; }
-      const style = getComputedStyle(node);
-      if (style.display === "none") continue;
-      if (node.tagName === "BR" || (isInline(style) && !isPicture(node) && isWords(node))) line.push(node);
-      else { flush(); visit(node, index); }
-    }
+  for (const node of inner(el)) {
+    if (node.nodeType === Node.TEXT_NODE) { line.push(node); continue; }
+    if (node.nodeType !== Node.ELEMENT_NODE) continue;
+    const style = getComputedStyle(node);
+    if (style.display === "none") continue;
+    if (node.tagName === "BR" || (isInline(style) && !isPicture(node) && isWords(node))) line.push(node);
+    else { flush(); visit(node, index); }
   }
   flush();
 }

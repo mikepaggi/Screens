@@ -875,6 +875,7 @@ mod tests {
         let script = call(json!({ "cmd": "capture_script" }));
         assert_eq!(script["size"]["width"], 390.0, "{script}");
         assert!(script["script"].as_str().unwrap().contains("return"));
+        assert!(script["watch"].as_str().unwrap().contains("__screensQuiet"));
 
         // Pale words, which any other edit would be refused for.
         let read = json!({

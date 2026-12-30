@@ -3336,10 +3336,11 @@ impl Session {
                 let text = setup::import_request(&self.project, &found, &chosen);
                 Ok(json!({ "text": text.map_err(|e| e.to_string())? }))
             }
-            // The script that reads a page in a browser, and how large to show
-            // the page.
+            // The script that reads a page in a browser, the one that runs in
+            // the page from its start, and how large to show the page.
             "capture_script" => Ok(json!({
                 "script": capture::SCRIPT,
+                "watch": capture::WATCH,
                 "size": capture::page_size(&self.project),
                 "sizes": capture::page_sizes(&self.project),
             })),

@@ -164,6 +164,65 @@ extension UITests {
         await wait("the sheet closing") { sheet == nil }
     }
 
+    /// An app that signs in through another site, and one whose pages aren't done
+    /// when they have loaded.
+    func captureLatePages() async {
+        let shop = work.appendingPathComponent("late/shop.screens")
+        let port = read("capture/port")
+        await open(shop)
+
+        for (group, control) in [("in the same window", "Sign in with Badge"), ("in a window of its own", "Badge in a window")] {
+            self.group("Capture pages: signing in through another site, \(group)")
+            model.importingScreens = true
+            await wait("the screens") { sheet?.all.contains { $0.role == "CheckBox" && $0.name.hasPrefix("Stock") } == true }
+            for name in ["Stock", "Account"] {
+                if let box = sheet?.all.first(where: { $0.role == "CheckBox" && $0.name.hasPrefix(name) }) {
+                    await tab(to: box.name)
+                    await press(.space)
+                }
+            }
+            await tab(to: "Address")
+            await press(.text("a"), [.command])
+            await type("localhost:\(port)")
+            await press(.enter)
+            await wait("the page to sign in on") { button("Capture This Page")?.enabled == true }
+            await pageSays("Password")
+            await tabIntoPage(to: control, .option)
+            await press(control.hasPrefix("Sign") ? .enter : .space)
+            await pageSays("Allow Shop")
+            check("the other site is open", await inPage("location.hostname"), is: "127.0.0.1")
+            await tabIntoPage(to: "Allow Shop", .option)
+            await press(.space)
+            if !control.hasPrefix("Sign") {
+                // Its window would close now, so the page is empty.
+                await waitInPage("the end of signing in", "location.pathname == '/sso/back' && document.readyState == 'complete'")
+                await tab(to: "Open")
+                await press(.space)
+            }
+            await pageSays("Home")
+            check("the app is open again, signed in", await inPage("location.hostname + location.pathname"), is: "localhost/")
+            if control.hasPrefix("Sign") {
+                await press(.escape)
+                await wait("the sheet closing") { sheet == nil }
+            }
+        }
+
+        group("Capture pages: what comes after the page has loaded")
+        await tab(to: "Capture 2 Chosen")
+        await press(.space)
+        // Each page is read once for each width and appearance.
+        for _ in 0..<600 where button("Capture This Page")?.enabled != true || !(says("Added") || says("Not captured")) { await pause(100) }
+        let stock = read("late/shop.screens/screens/stock.json")
+        check("the data is in the screen", stock.contains("Twelve oak chairs"), stock)
+        check("and what was there before it isn't", !stock.contains("Loading stock"), stock)
+        check("a web component has the words it shows", stock.contains("two days ago") && !stock.contains("2026-12-29"), stock)
+        check("what is closed isn't in it", stock.contains("Filter") && !stock.contains("kind of wood"), stock)
+        check("a page that goes to the sign-in late isn't captured", !FileManager.default.fileExists(atPath: shop.appendingPathComponent("screens/account.json").path))
+        check("and it says where the app went", says("The app went to /login instead"), lines.joined(separator: "\n"))
+        await press(.escape)
+        await wait("the sheet closing") { sheet == nil }
+    }
+
     /// The focus goes into the page, through it, and out again, both ways.
     private func checkTabsThroughPage() async {
         for (key, modifiers) in [("Tab", NSEvent.ModifierFlags()), ("Shift-Tab", .shift)] {
