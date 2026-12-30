@@ -182,17 +182,20 @@ extracted unsigned MSI and portable ZIP. For changes to `apps/windows`, also
 run the [interactive package checks](docs/building.md#windows-packages) on
 a Windows desktop.
 
-CI does not build the Mac app on pull requests, because GitHub is short of Mac
-runners. If you change `apps/mac`, `crates/screens-ffi` or
-`crates/screens-render`, run these on a Mac before you open the pull request:
+CI does not build the Mac or iPad app on pull requests, because GitHub is short of
+Mac runners. If you change `apps/mac`, `apps/ipad`,
+`crates/screens-ffi` or `crates/screens-render`, run these on a Mac before you
+open the pull request:
 
 ```sh
 cargo test --workspace --features screens-ffi/metal
 apps/mac/build.sh
 apps/mac/check-shared.sh   # the code the iPad app shares
+rustup target add aarch64-apple-ios-sim   # once, for the next line
+apps/ipad/build.sh         # the iPad app, for the simulator
 ```
 
-[mac.yml](.github/workflows/mac.yml) runs these every night on `main`, then
+[mac.yml](.github/workflows/mac.yml) runs these every night on `main`, and
 `apps/mac/test-ui.sh`, and keeps its report and screenshots for 14 days. A
 maintainer can also run it on a branch: `gh workflow run mac.yml --ref BRANCH`.
 If GitHub never finds a Mac for a run,
