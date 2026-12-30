@@ -51,7 +51,7 @@ Outside the crates:
 | `spec/format-v0.md` | The file format |
 | `spec/schema/` | JSON Schemas for each file kind |
 | `apps/mac` | The Mac app (SwiftUI + AppKit, canvas drawn by Skia on Metal) |
-| `apps/ipad-spike` | Draws one screen in an iPad simulator, for the [iPad decision](decisions/ipad.md). Not an app |
+| `apps/ipad-spike` | Tests a project in a folder picked in Files on an iPad ([how](../apps/ipad-spike/README.md)), for the [iPad decision](decisions/ipad.md). Not the app |
 | `examples/starter.screens` | Starter project used by `screens init`, guided setup and the tests |
 | `examples/multi-brand.screens` | Two brands that share screens and components ([how it works](brands.md)) |
 | `examples/mac-app.screens` | The Mac app's own main window, with the system's controls as components ([how to draw them](native-controls.md)) |

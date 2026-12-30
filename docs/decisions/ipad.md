@@ -66,7 +66,7 @@ Look at B again if people using the first version ask to commit from it.
 
 ## What the spike showed
 
-[`apps/ipad-spike`](../../apps/ipad-spike) opens the starter example and draws its Home
+[`apps/ipad-spike`](../../apps/ipad-spike) opened the starter example and drew its Home
 screen with Skia on Metal, in an iPad Pro 11-inch (M5) simulator with iOS 26.1.
 
 - **The core builds for the simulator** with seven lines changed, in the platform
@@ -80,7 +80,8 @@ screen with Skia on Metal, in an iPad Pro 11-inch (M5) simulator with iOS 26.1.
   another font. Asking for `system-ui` directly works. A font in the project's `assets/`
   should too, which the spike didn't try.
 
-The spike has no touch, editing or accessibility, and is not the start of the app.
+The spike had no touch, editing or accessibility. It has since become the
+[Files test](../../apps/ipad-spike/README.md), and is not the start of the app.
 Remove it when the real target draws a screen.
 
 ## Test this first
