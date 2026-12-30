@@ -24,6 +24,7 @@ extension UITests {
         await tokenPicker()
         await textSize()
         await canvasText()
+        await commentKeyboard()
         await newScreenKeyboard()
     }
 
@@ -178,6 +179,25 @@ extension UITests {
             await pause(300)
             check(made ? "Return makes the screen" : "Escape makes nothing", model.project?.screens.contains { $0.id == "checkout" } == true, is: made)
         }
+    }
+
+    private func commentKeyboard() async {
+        group("Comments: keyboard")
+        model.commentRequest = "title"
+        await wait("the box") { front?.role == "Popover" }
+        await checkSoon("a new comment starts in its field", focused?.name ?? "", is: "Comment on “Hello again”")
+        await press(.escape)
+        await wait("the box to close") { front?.role != "Popover" }
+        await pause(500)
+        model.threadRequest = model.comments.first?.id
+        await wait("the thread") { front?.first("Button", "Delete thread") != nil }
+        await checkSoon("a thread starts in the reply field", focused?.name ?? "", is: "Reply to comment")
+        await type("Yes")
+        await press(.enter, .command)
+        await checkSoon("the reply is added", model.comments.first?.replies.map(\.text) ?? [], is: ["Yes"])
+        await press(.escape)
+        await wait("the thread to close") { front?.role != "Popover" }
+        await pause(500)
     }
 
     var canvas: CanvasNSView? {
