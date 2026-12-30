@@ -346,6 +346,10 @@ git. [The decision](decisions/ipad.md) says why, and what comes next.
   comment through `Host.write`, so that there is one place to change if Files on an
   iPad behaves differently from the simulator. Both coordinate with other apps that
   use the files.
+- The View button chooses the breakpoint (or all of them side by side), state,
+  modes and language to show, and several can be combined. As on the Mac, these
+  are ways of looking: none is saved in the project. The modes and language are
+  kept by the app for each project.
 - A comment is saved in its screen's file. The core takes in what changed on disk
   before it writes, so a comment keeps an edit made to that screen on the computer.
   Two copies of the file that both changed, such as on two git branches, still have
@@ -362,6 +366,8 @@ git. [The decision](decisions/ipad.md) says why, and what comes next.
 | `ProjectFolder.swift` | The folder picked in Files, permission for it, and opening it again at the next launch |
 | `CanvasUIView.swift` | The canvas: drawing with `screens_render_metal`, comment pins and areas, touch, trackpad, keyboard and VoiceOver elements |
 | `Comments.swift` | The comments panel, writing a comment, and the name put on comments. The logic it shares with the Mac app is in `Shared/CommentsModel.swift` |
+| `ViewPanel.swift` | The View button and its panel, and the line under the title that says what is shown |
+| `BoardNames.swift` | Names over the layouts when every breakpoint is shown |
 | `AllScreensOverlay.swift` | Names, outlines and notes over All Screens |
 | `IPadHost.swift` | The iPad app's answer to `HostApp` |
 

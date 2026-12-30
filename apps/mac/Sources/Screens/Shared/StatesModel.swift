@@ -40,6 +40,18 @@ extension DocumentModel {
         return order.flatMap { p in (reply?.states ?? [:]).filter { $0.value == p }.keys.sorted() }
     }
 
+    /// A state in the list to choose from: "Error (not designed)".
+    func stateChoiceTitle(_ name: String) -> String {
+        if let shown = screenStates[name]?["screen"]?.string {
+            return "\(stateTitle(name)) (opens \(project?.screen(shown)?.name ?? shown))"
+        }
+        return switch progress(of: name) {
+        case .designed, nil: stateTitle(name)
+        case .described, .notMentioned: "\(stateTitle(name)) (not designed)"
+        case .notNeeded: "\(stateTitle(name)) (not needed)"
+        }
+    }
+
     /// Whether edits go to a breakpoint or a state, where leaving a field out
     /// means what the design has without it.
     var overriding: Bool { breakpoint != nil || state != nil }

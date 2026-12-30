@@ -265,13 +265,13 @@ struct BreakpointBar: View {
         .fixedSize()
         .help("Choose the base design, a breakpoint, or all of them side by side")
         .accessibilityLabel("Breakpoint")
-        .accessibilityValue(model.showAll ? "All breakpoints" : model.breakpoint.map(label) ?? "Base design")
+        .accessibilityValue(model.showAll ? "All breakpoints" : model.breakpoint.map(model.breakpointChoiceTitle) ?? "Base design")
     }
 
     @ViewBuilder private var options: some View {
         Text("Base design").tag(DocumentModel.CanvasBreakpoint.one(nil))
         ForEach(model.screenBreakpoints, id: \.name) { bp in
-            Text(label(for: bp.name)).tag(DocumentModel.CanvasBreakpoint.one(bp.name))
+            Text(model.breakpointChoiceTitle(bp.name)).tag(DocumentModel.CanvasBreakpoint.one(bp.name))
         }
         if !model.screenBreakpoints.isEmpty {
             Text("All breakpoints").tag(DocumentModel.CanvasBreakpoint.all)
@@ -329,10 +329,6 @@ struct BreakpointBar: View {
             toolFace(title, nil, active: model.canvasBreakpoint == choice)
         }
         .help(help)
-    }
-
-    private func label(for name: String) -> String {
-        model.systemBreakpoints.first { $0.name == name }.map { "\(name), \(formatted($0.minWidth)) points and wider" } ?? name
     }
 
     private func help(for bp: ProjectInfo.ScreenInfo.Breakpoint) -> String {

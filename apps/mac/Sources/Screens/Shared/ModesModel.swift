@@ -69,6 +69,15 @@ extension DocumentModel {
         return choice == systemModeChoice ? "System" : modeTitle(choice)
     }
 
+    /// A choice in the list to choose from: "Default (Light)".
+    func modeChoiceTitle(_ choice: String?, _ c: TokenCollection) -> String {
+        switch choice {
+        case nil: "Default (\(modeTitle(c.default)))"
+        case systemModeChoice?: "System (\(systemMode(of: c).map(modeTitle) ?? "None"))"
+        case let mode?: modeTitle(mode)
+        }
+    }
+
     // MARK: Setting
 
     /// The modes set where `node` is, by collection: the nearest of its own,

@@ -31,11 +31,14 @@ struct CanvasItemWords {
 
 extension DocumentModel {
     /// "Canvas, Home, error state".
-    var canvasName: String {
+    var canvasName: String { canvasName(editing: true) }
+
+    /// Without what is being edited, for an app that only shows designs.
+    func canvasName(editing: Bool) -> String {
         guard let reply else { return "Canvas" }
         if showAllScreens, allScreens != nil { return "Canvas, all screens" }
         let name = [reply.screen.name, openExploration?.lowercasedFirst, state.map { "\(stateTitle($0)) state" }].compactMap { $0 }.joined(separator: ", ")
-        return showAll ? "Canvas, \(name), all breakpoints, editing \(breakpointTitle)" : "Canvas, \(name)"
+        return showAll ? "Canvas, \(name), all breakpoints\(editing ? ", editing \(breakpointTitle)" : "")" : "Canvas, \(name)"
     }
 
     /// The open screen's layers, in reading order.
