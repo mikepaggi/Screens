@@ -29,6 +29,7 @@ extension UITests {
         }
         await screenshots("add-platform")
         await largeText("add-platform")
+        await checkTabRounds(in: "add-platform")
 
         await checkSaid("what is left, when a change is left out", ["0 changes"]) { sheet?.first("CheckBox", raise)?.press() }
         await checkSoon("its warnings go", !says("48x48pt is recommended"))

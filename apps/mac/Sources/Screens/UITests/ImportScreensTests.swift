@@ -60,6 +60,7 @@ extension UITests {
         await checkSoon("another choice hasn't been copied yet", !says("Copied. Paste it"))
         await checkSaid("that it copied both", ["Copied a request for 2 screens"]) { await press(.enter) }
         check("Return copies the rest", copied.contains("app/cart/page.tsx") && copied.contains("app/orders/[id]/page.tsx") && !copied.contains("`app/page.tsx`"), copied)
+        await checkTabRounds(in: "import-screens")
         await press(.escape)
         await wait("the sheet closing") { sheet == nil && NSApp.keyWindow === mainWindow }
         check("nothing was written", git("import", "status", "--porcelain"), is: before)
