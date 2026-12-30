@@ -262,6 +262,57 @@ the effects of attaching, replacing or detaching a library. Connect agent
 shows the core's setup steps for the chosen agent. You can select and copy
 the instructions. The app leaves agent configuration to you.
 
+### Windows canvas authoring
+
+Open a disposable project and press Ctrl+N. Enter a name and an unused ID
+using letters, digits, underscores or hyphens. Choose Blank or a project
+template. The built-in Blank uses the project's `color.surface.default`
+fill token when available so text and background change modes together.
+Create opens the new screen. Changes save immediately.
+
+- Use Base and Default for drawing, resizing and structural edits. Press F
+  for Frame, T for Text or V for Select. Click or drag to draw. For keyboard
+  placement select the screen or a frame in Layers, then press F and Enter.
+  With the new frame selected, press T and Enter, type the title, check
+  Heading and choose Apply. Double-click text or press Enter on a text layer
+  to edit it. Enter applies the text and Escape cancels.
+- Drag a layer to move it, including into another frame. Drag the selection's
+  bottom right handle to resize. Dropping into an auto-layout frame keeps
+  the previewed position using absolute placement. Use Move into frame
+  for normal layout placement of flow children. Release the pointer to
+  save one step or press Escape before releasing to cancel. Ctrl+R opens
+  width and height. Ctrl+arrow nudges one point, Ctrl+Shift+arrow ten.
+  Plain arrows on the canvas follow reading order. F6 travels between panes.
+- Turn the wheel to zoom around the pointer. Ctrl+plus and Ctrl+minus zoom
+  around the selection. Ctrl+1 shows actual size and Ctrl+0 fits the page.
+  Middle-drag, Space-drag or Alt+arrows pan. Fit resets the pan. Selecting
+  a layer from Layers or reading order brings it into view at the current zoom.
+- Right-click a layer in either view, choose Layer or press Shift+F10.
+  Ctrl+X/C/V cut, copy and paste one layer as JSON. Select a frame to paste
+  inside it. Ctrl+D duplicates, Delete removes, F2 renames, Ctrl+G wraps
+  the selection in a frame and Ctrl+Shift+G ungroups. Ctrl+[ and Ctrl+]
+  send back or bring forward one place. Add Shift for backmost or frontmost.
+  Use Move into frame or Move out to change the parent. Undo with Ctrl+Z,
+  redo with Ctrl+Y or Ctrl+Shift+Z.
+- Files exports the screen to PNG or SVG, exports the selected layer to
+  SVG, or imports SVG paths into a new frame. Import can be undone. The
+  project still checks colors, text contrast and other rules. Review any
+  import warnings. Embedded images are tracked separately in #382.
+
+Run `dotnet run --project apps/windows/tests -- --canvas` for the disposable
+card, history, rejection, hit testing, export and import checks. The keyboard
+script below also creates a screen, frame and heading, checks UI Automation
+bounds at fit and actual size, cancels an edit and exercises layer history.
+
+For a manual pass, repeat the card workflow once with the pointer and once
+using only the keyboard. At both zoom levels click the heading and compare
+the outline with keyboard focus after resizing the window and moving it
+between displays. Check that Escape during a drag leaves the file unchanged.
+Reopen after redo and check the positions, order, parent and text. Cancel
+each picker, then open the three exports and check that the layer SVG omits
+its siblings. Import an SVG and undo. Repeat with Narrator, a contrast theme
+and animations off. Record these observations separately from script results.
+
 ### Windows GPU canvas
 
 The Windows build script enables `screens-ffi/d3d` by default and
@@ -371,6 +422,7 @@ screen changes. With a debug CLI build, add `-Cli .\target\debug\screens.exe`
 to check that an outside text edit updates the focused heading in place.
 
 - F6 moves between the toolbar, sidebar, layout controls, canvas and inspector.
+  The tools row above the layout controls belongs to the same pane.
   Shift+F6 goes back. Tab and Shift+Tab move between controls.
 - The canvas is one Tab stop. Arrow keys follow the core's reading order.
   Home and End jump to the first and last entries. Focus selects the layer

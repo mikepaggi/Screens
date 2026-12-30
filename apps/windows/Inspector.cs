@@ -63,7 +63,8 @@ public partial class MainWindow {
         });
     }
 
-    async Task<JsonNode?> WriteAsync(object command) {
+    async Task<JsonNode?> WriteAsync(object command, string? select = null, bool selectAdded = false) {
+        int pending = revision;
         var current = core!;
         var request = JsonSerializer.Serialize(command);
         // A picker or edit dialog can stay open through an outside change.
@@ -75,8 +76,13 @@ public partial class MainWindow {
             await ConfirmAsync("Project changed", Note("Review the latest design and try again. Your action wasn’t applied."));
             return null;
         }
+        if (pending != revision) return null;
         var reply = await Task.Run(() => current.Call(request));
-        if (current == core) await ShowProjectAsync();
+        if (current == core) {
+            if (pending == revision)
+                layerId = selectAdded ? reply["node"]?.ToString() : select ?? layerId;
+            await ShowProjectAsync();
+        }
         return reply;
     }
 }

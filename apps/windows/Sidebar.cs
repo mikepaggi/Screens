@@ -78,6 +78,7 @@ public partial class MainWindow {
 
     void ShowScreen(bool changed) {
         if (changed) {
+            ResetView();
             breakpoint = state = layerId = null;
             motionClock.Restart();
         }
@@ -95,6 +96,7 @@ public partial class MainWindow {
 
     void LayoutSelected(object sender, SelectionChangedEventArgs e) {
         if (binding) return;
+        ResetView();
         breakpoint = Selected(Breakpoints);
         state = Selected(States);
         motionClock.Restart();
@@ -102,6 +104,10 @@ public partial class MainWindow {
     }
 
     void ClearDesign() {
+        CancelGesture();
+        InlinePanel.Visibility = Visibility.Collapsed;
+        Tools.IsEnabled = false;
+        document = null;
         revision++;
         design = null;
         Layers.ItemsSource = null;
@@ -129,6 +135,8 @@ public partial class MainWindow {
             var reply = await Task.Run(() => current.Call(request));
             if (pending != revision || current != core) return;
             design = reply["screen"]!;
+            document = new CanvasDocument(reply["document"]!, design);
+            Tools.IsEnabled = true;
             binding = true;
             Choose(States, ScreenRow.States(reply), state);
             state = Selected(States);
@@ -140,8 +148,8 @@ public partial class MainWindow {
             Layers.ScrollIntoView(Layers.SelectedItem);
             // A reload replaces the controls. Respect any navigation during the read.
             if (focused != null && FocusManager.GetFocusedElement(Content.XamlRoot) == fallback) {
-                var target = ReadingOrder.Children.Cast<ReadingTarget>()
-                    .FirstOrDefault(t => t.Entry.Id == focused.Entry.Id);
+                var targets = ReadingOrder.Children.Cast<ReadingTarget>().Where(t => t.Entry.Layer.Id == layerId);
+                var target = targets.FirstOrDefault(t => t.Entry.Id == focused.Entry.Id) ?? targets.FirstOrDefault();
                 if (target != null) target.Focus(FocusState.Keyboard);
                 else Layers.Focus(FocusState.Keyboard);
             }
@@ -163,7 +171,9 @@ public partial class MainWindow {
         if (Layers.SelectedItem is not LayerRow layer) return;
         layerId = layer.Kind == "screen" ? null : layer.Id;
         Inspect(layer);
-        ShowOutline();
+        revealSelection = !selectingAtPoint && layerId != null;
+        if (revealSelection && HasCanvas) DrawCanvas(true);
+        else ShowOutline();
         try {
             core?.Call(JsonSerializer.Serialize(new {
                 cmd = "publish_state", screen = design?["id"]?.ToString(), breakpoint, state,
@@ -174,32 +184,41 @@ public partial class MainWindow {
         }
     }
 
-    void CanvasTapped(object sender, TappedRoutedEventArgs e) {
+    void SelectAt(Windows.Foundation.Point point) {
         if (core is null || design is null || !HasCanvas) return;
-        var point = e.GetPosition(CanvasArea);
+        var (x, y) = view.Document(point.X, point.Y);
         try {
             var hit = core.Call(JsonSerializer.Serialize(new {
                 cmd = "hit", screen = design["id"]!.ToString(), breakpoint, state, asShown = true,
                 slack = Math.Max(3, 3 / view.Zoom),
-                x = (point.X - view.OffsetX) / view.Zoom, y = (point.Y - view.OffsetY) / view.Zoom,
+                x, y,
             }));
             var id = hit["node"]?.ToString();
+            selectingAtPoint = true;
             Layers.SelectedItem = Layers.Items.Cast<LayerRow>()
                 .FirstOrDefault(r => r.Id == id && r.Kind != "screen") ?? Layers.Items[0];
             Layers.ScrollIntoView(Layers.SelectedItem);
         } catch (CoreException error) {
             Status.Text = error.Message;
+        } finally {
+            selectingAtPoint = false;
         }
     }
 
     void ShowOutline() {
-        Outline.Visibility = Visibility.Collapsed;
+        Handle.Visibility = Outline.Visibility = Visibility.Collapsed;
         if (!HasCanvas || Layers.SelectedItem is not LayerRow layer || layer.Node["rect"] is not JsonNode rect) return;
         double Scaled(string key) => rect[key]!.GetValue<double>() * view.Zoom;
-        Canvas.SetLeft(Outline, view.OffsetX + Scaled("x"));
-        Canvas.SetTop(Outline, view.OffsetY + Scaled("y"));
+        var at = view.CanvasPoint(CanvasDocument.Number(rect, "x"), CanvasDocument.Number(rect, "y"));
+        Canvas.SetLeft(Outline, at.X);
+        Canvas.SetTop(Outline, at.Y);
         Outline.Width = Math.Max(2, Scaled("w"));
         Outline.Height = Math.Max(2, Scaled("h"));
         Outline.Visibility = Visibility.Visible;
+        if (Editable && BaseDesign) {
+            Canvas.SetLeft(Handle, Canvas.GetLeft(Outline) + Outline.Width - 5);
+            Canvas.SetTop(Handle, Canvas.GetTop(Outline) + Outline.Height - 5);
+            Handle.Visibility = Visibility.Visible;
+        }
     }
 }

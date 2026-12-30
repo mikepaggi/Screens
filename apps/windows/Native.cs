@@ -11,6 +11,23 @@ public struct ViewTransform {
     public double OffsetY;
     public double Zoom;
     public double PixelScale;
+
+    // WinUI input and automation bounds are in DIPs. Only the renderer
+    // multiplies by PixelScale when allocating and drawing physical pixels.
+    public readonly (double X, double Y) Document(double x, double y) =>
+        ((x - OffsetX) / Zoom, (y - OffsetY) / Zoom);
+
+    public readonly (double X, double Y) CanvasPoint(double x, double y) =>
+        (OffsetX + x * Zoom, OffsetY + y * Zoom);
+
+    // Leave room for the focus ring and resize handle. For oversized layers
+    // keep the visible portion stable, or show the leading edge if fully hidden.
+    public static double Reveal(double start, double size, double viewport) {
+        double inset = Math.Min(8, viewport / 2);
+        if (size > viewport - 2 * inset)
+            return start < viewport && start + size > 0 ? 0 : inset - start;
+        return Math.Clamp(start, inset, Math.Max(inset, viewport - inset - size)) - start;
+    }
 }
 
 /// The C interface of the Rust core, as declared in

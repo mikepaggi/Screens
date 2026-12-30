@@ -152,6 +152,89 @@ try {
         if ($i -eq 50) { throw 'Reload did not preserve the focused heading' }
     }
     Test-Key Escape 'title, text, level 5'
+    function Send-AppKey([ConsoleKey]$key) {
+        [ScreensKeys]::Press($app.MainWindowHandle,$app.Id,[int]$key)
+    }
+    function Set-Field($id, $value) {
+        $field = Find-Entry $id
+        $field.GetCurrentPattern([ValuePattern]::Pattern).SetValue($value)
+    }
+    function Wait-Design([scriptblock]$ready) {
+        for ($i=0; $i -lt 60; $i++) {
+            Start-Sleep -Milliseconds 120
+            if (Test-Path -LiteralPath $draft) {
+                $doc = Get-Content -LiteralPath $draft -Raw | ConvertFrom-Json
+                if (& $ready $doc) { return }
+            }
+        }
+        throw "Did not observe $ready"
+    }
+    $draft = Join-Path $folder 'screens\keyboard.json'
+    (Find-Entry 'NewScreenButton').GetCurrentPattern([InvokePattern]::Pattern).Invoke()
+    Set-Field 'ScreenName' 'Keyboard'
+    Set-Field 'ScreenId' 'keyboard'
+    (Find-Entry 'PrimaryButton').GetCurrentPattern([InvokePattern]::Pattern).Invoke()
+    Wait-Design { param($d) $d.name -eq 'Keyboard' }
+    (Find-Entry 'FrameTool').SetFocus()
+    Send-AppKey F
+    Send-AppKey Enter
+    Wait-Design { param($d) $d.children.id -contains 'frame' }
+    (Find-Entry 'TextTool').SetFocus()
+    Send-AppKey T
+    Send-AppKey Enter
+    Set-Field 'InlineText' 'Keyboard card'
+    (Find-Entry 'Heading').GetCurrentPattern([TogglePattern]::Pattern).Toggle()
+    (Find-Entry 'InlineText').SetFocus()
+    Send-AppKey Enter
+    Wait-Design { param($d) ($d.children | Where-Object id -eq frame).children[0].text -eq 'Keyboard card' }
+    $heading = Find-Entry 'Canvas.text'
+    if ($heading.Current.LocalizedControlType -ne 'heading') { throw 'Expected an accessible heading' }
+    $before = $heading.Current.BoundingRectangle
+    Write-Output "Heading at fit: $before"
+    (Find-Entry 'ZoomLabel').GetCurrentPattern([InvokePattern]::Pattern).Invoke()
+    Start-Sleep -Milliseconds 500
+    $heading = Find-Entry 'Canvas.text'
+    Write-Output "Heading at actual size: $($heading.Current.BoundingRectangle)"
+    if ($heading.Current.BoundingRectangle.Height -le $before.Height) { throw 'Zoom did not enlarge heading bounds' }
+    $heading.SetFocus()
+    Send-AppKey Enter
+    Set-Field 'InlineText' 'Discard'
+    $hash = (Get-FileHash -LiteralPath $draft).Hash
+    Send-AppKey Escape
+    Start-Sleep -Milliseconds 300
+    if ($hash -ne (Get-FileHash -LiteralPath $draft).Hash) { throw 'Cancelled edit changed disk' }
+    # F6 leaves the tools row for the canvas, as from the layout controls below it.
+    (Find-Entry 'SelectTool').SetFocus()
+    Test-Key F6 Canvas.text
+    # Enter presses a focused button even while a drawing tool is active.
+    (Find-Entry 'FrameTool').SetFocus()
+    Send-AppKey F
+    (Find-Entry 'FitButton').SetFocus()
+    Send-AppKey Enter
+    Start-Sleep -Milliseconds 500
+    if ($hash -ne (Get-FileHash -LiteralPath $draft).Hash) { throw 'Enter on Fit placed a layer' }
+    if ((Find-Entry 'Canvas.text').Current.BoundingRectangle.Height -gt $before.Height + 1) { throw 'Enter did not press Fit' }
+    Send-AppKey Escape
+    function Invoke-Control($id) {
+        (Find-Entry $id).GetCurrentPattern([InvokePattern]::Pattern).Invoke()
+    }
+    function Invoke-LayerAction($id) {
+        Invoke-Control LayerButton
+        Invoke-Control "Action.$id"
+    }
+    Invoke-LayerAction Duplicate
+    Wait-Design { param($d) ($d.children | Where-Object id -eq frame).children.Count -eq 2 }
+    $null = Find-Entry 'Canvas.text-2'
+    Invoke-LayerAction Sendbackward
+    Wait-Design { param($d) ($d.children | Where-Object id -eq frame).children[0].id -eq 'text-2' }
+    $null = Find-Entry 'Canvas.text-2'
+    Invoke-Control UndoButton
+    Wait-Design { param($d) ($d.children | Where-Object id -eq frame).children[0].id -eq 'text' }
+    $null = Find-Entry 'Canvas.text-2'
+    Invoke-Control RedoButton
+    Wait-Design { param($d) ($d.children | Where-Object id -eq frame).children[0].id -eq 'text-2' }
+    Write-Output 'Layer duplicate, reorder and history checks passed.'
+    Write-Output 'Windows screen, frame, inline heading, zoom and cancel checks passed.'
     Write-Output 'Windows keyboard and canvas UIA checks passed.'
 } finally {
     if (!$app.HasExited) { $null = $app.CloseMainWindow() }

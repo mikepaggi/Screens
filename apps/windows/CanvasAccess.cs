@@ -62,7 +62,8 @@ public partial class MainWindow {
         int step = shift.HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down) ? -1 : 1;
         UIElement[] panes = [Toolbar, Sidebar, LayoutBar, ReadingOrder, Inspector];
         for (var node = e.OriginalSource as DependencyObject; node != null; node = VisualTreeHelper.GetParent(node)) {
-            int index = Array.IndexOf(panes, node);
+            // The tools row shares a pane with the layout controls below it.
+            int index = Array.IndexOf(panes, node == Tools ? LayoutBar : node);
             if (index < 0) continue;
             for (int i = 1; i < panes.Length; i++) {
                 var pane = panes[(index + step * i + panes.Length) % panes.Length];
@@ -105,8 +106,9 @@ public partial class MainWindow {
         };
         foreach (ReadingTarget target in ReadingOrder.Children) {
             var rect = target.Entry.Bounds();
-            Canvas.SetLeft(target, view.OffsetX + rect.X * view.Zoom);
-            Canvas.SetTop(target, view.OffsetY + rect.Y * view.Zoom);
+            var at = view.CanvasPoint(rect.X, rect.Y);
+            Canvas.SetLeft(target, at.X);
+            Canvas.SetTop(target, at.Y);
             target.Width = Math.Max(2, rect.Width * view.Zoom);
             target.Height = Math.Max(2, rect.Height * view.Zoom);
         }
