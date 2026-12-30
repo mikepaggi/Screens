@@ -16,7 +16,7 @@ pub struct ScreensHandle {
     session: Session,
     #[cfg(all(windows, feature = "d3d"))]
     d3d: Option<screens_render::d3d::D3dRenderer>,
-    #[cfg(all(target_os = "macos", feature = "metal"))]
+    #[cfg(all(any(target_os = "macos", target_os = "ios"), feature = "metal"))]
     metal: Option<screens_render::metal::MetalRenderer>,
 }
 
@@ -47,7 +47,7 @@ pub unsafe extern "C" fn screens_open(
                 session,
                 #[cfg(all(windows, feature = "d3d"))]
                 d3d: None,
-                #[cfg(all(target_os = "macos", feature = "metal"))]
+                #[cfg(all(any(target_os = "macos", target_os = "ios"), feature = "metal"))]
                 metal: None,
             }))
         }
@@ -182,7 +182,7 @@ pub const MOTION_IN_VIEW: i32 = 3;
 /// must be BGRA8 and `width` x `height` pixels. `screen`, `breakpoint`, `state`,
 /// `modes` and `locale` are NULL or NUL-terminated strings. `motion` and `next`
 /// are NULL or can be written to.
-#[cfg(all(target_os = "macos", feature = "metal"))]
+#[cfg(all(any(target_os = "macos", target_os = "ios"), feature = "metal"))]
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn screens_render_metal(

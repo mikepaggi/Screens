@@ -36,6 +36,8 @@
   loading, empty and error states, and what its controls do, will be stored. Proposed.
 - [Decision: agent skills](decisions/agent-skills.md): why Screens teaches agents through
   its MCP server and ships no skill, with the trial behind it.
+- [Decision: Screens on iPad](decisions/ipad.md): what a first iPad app does, how
+  changes get back to git, and what the spike showed.
 - [Images for the docs](images/README.md): where the README's pictures come from and how to regenerate them.
 - [Design references](design/): screenshots of the Mac app kept next to the code.
 

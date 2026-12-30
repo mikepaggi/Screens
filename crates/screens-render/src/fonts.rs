@@ -72,7 +72,7 @@ pub(crate) fn installed_name(family: &str) -> &str {
 /// Segoe UI, and there `system-ui` text falls back as it does for any family
 /// that is not installed, and validation does not warn about it either way, as
 /// it is a CSS generic.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 fn system_ui() -> &'static str {
     ".AppleSystemUIFont"
 }
@@ -84,7 +84,7 @@ fn system_ui() -> &'static str {
     "Segoe UI Variable Text"
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+#[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "windows")))]
 fn system_ui() -> &'static str {
     "system-ui"
 }
