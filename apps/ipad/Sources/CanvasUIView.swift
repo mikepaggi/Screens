@@ -17,6 +17,7 @@ final class CanvasUIView: UIView {
     private var metalLayer: CAMetalLayer { layer as! CAMetalLayer }
     private let selectionLayer = CAShapeLayer()
     private let overlay = AllScreensOverlay()
+    private let boardNames = BoardNames()
     private let pinsLayer = CAShapeLayer(), commentAreasLayer = CAShapeLayer(), draftLayer = CAShapeLayer()
     /// Where a drag that outlines an area for a comment began and is.
     private var drawn: (from: CGPoint, to: CGPoint)?
@@ -48,6 +49,7 @@ final class CanvasUIView: UIView {
         metalLayer.presentsWithTransaction = true
         selectionLayer.fillColor = nil
         layer.addSublayer(overlay)
+        layer.addSublayer(boardNames)
         layer.addSublayer(selectionLayer)
         for l in [commentAreasLayer, draftLayer, pinsLayer] { layer.addSublayer(l) }
         for l in [commentAreasLayer, draftLayer] {
@@ -91,6 +93,12 @@ final class CanvasUIView: UIView {
         }
     }
 
+    /// It turns gray while a panel is open over the canvas.
+    override func tintColorDidChange() {
+        super.tintColorDidChange()
+        setNeedsLayout()
+    }
+
     override func safeAreaInsetsDidChange() {
         super.safeAreaInsetsDidChange()
         setNeedsLayout()
@@ -115,7 +123,7 @@ final class CanvasUIView: UIView {
         let view = ScreensViewTransform(offset_x: offset.x, offset_y: offset.y, zoom: zoom, pixel_scale: scale)
         let pasteboard = model.canvasBackground(dark: traitCollection.userInterfaceStyle == .dark)
         // Without a time, images that move show their still frame.
-        guard core.render(screen: allScreens == nil ? screen : nil, breakpoint: model.breakpoint, state: model.state, modes: model.viewModes,
+        guard core.render(screen: allScreens == nil ? screen : nil, breakpoint: model.showAll ? "*" : model.breakpoint, state: model.state, modes: model.viewModes,
                           locale: model.viewLocale, device: device, queue: queue, texture: drawable.texture, view: view,
                           pasteboard: pasteboard, time: nil) != nil else { return }
         let buffer = queue.makeCommandBuffer()!
@@ -127,6 +135,8 @@ final class CanvasUIView: UIView {
     private func drawOutlines(_ scale: CGFloat) {
         overlay.isHidden = allScreens == nil
         if let all = allScreens { overlay.update(all, model: model, view: self, scale: scale) }
+        boardNames.isHidden = !model.showAll
+        if model.showAll { boardNames.update(model, view: self, scale: scale) }
         let node = allScreens == nil ? model.selectedNode : nil
         selectionLayer.path = node.map { CGPath(rect: viewRect($0.rect.cgRect).insetBy(dx: -1, dy: -1), transform: nil) }
         selectionLayer.strokeColor = tintColor.resolvedColor(with: traitCollection).cgColor
@@ -168,8 +178,27 @@ final class CanvasUIView: UIView {
 
     private var isPlacing: Bool { model.tool == .comment && allScreens == nil }
 
+    /// A rect in the layout that is picked, in view points.
     func viewRect(_ r: CGRect) -> CGRect {
+        let o = model.activeOrigin
+        return boardRect(r.offsetBy(dx: o.x, dy: o.y))
+    }
+
+    /// A rect where every breakpoint has a place, in view points.
+    func boardRect(_ r: CGRect) -> CGRect {
         CGRect(x: r.minX * zoom + offset.x, y: r.minY * zoom + offset.y, width: r.width * zoom, height: r.height * zoom)
+    }
+
+    /// A view point in the layout that is picked.
+    private func localPoint(_ p: CGPoint) -> CGPoint {
+        let d = docPoint(p), o = model.activeOrigin
+        return CGPoint(x: d.x - o.x, y: d.y - o.y)
+    }
+
+    /// With every breakpoint shown, picks the one at a point.
+    private func pickLayout(at p: CGPoint) {
+        guard model.showAll, let frame = model.boardFrame(at: docPoint(p)), frame.breakpoint != model.breakpoint else { return }
+        model.breakpoint = frame.breakpoint
     }
 
     private func docPoint(_ p: CGPoint) -> CGPoint { CGPoint(x: (p.x - offset.x) / zoom, y: (p.y - offset.y) / zoom) }
@@ -185,6 +214,8 @@ final class CanvasUIView: UIView {
     private func fitNow() {
         if let all = allScreens {
             show(all.bounds, below: 48, atMost: 2)
+        } else if model.showAll, !model.board.isEmpty {
+            show(model.board.map(\.rect).reduce(CGRect.null) { $0.union($1) }, below: 60, atMost: 2)
         } else if let screen = model.reply?.screen {
             show(CGRect(x: 0, y: 0, width: screen.width, height: screen.height), below: 24, atMost: 2)
         }
@@ -247,7 +278,8 @@ final class CanvasUIView: UIView {
             let top = convert(window.convert(keyboard, from: window.screen.coordinateSpace), from: window).minY
             area.size.height = min(area.maxY, top) - area.minY
         }
-        area.size.height -= 60
+        // The buttons at the bottom, and the ring around a point.
+        area.size.height -= 84
         guard !area.contains(r), !r.contains(area) else { return }
         func shift(_ from: CGFloat, _ to: CGFloat, _ low: CGFloat, _ high: CGFloat) -> CGFloat {
             if from < low || to - from > high - low { return low - from }
@@ -280,11 +312,12 @@ final class CanvasUIView: UIView {
         // One finger outlines an area for a comment. Two still move the canvas,
         // as does a trackpad, which has no touches.
         if g.state == .began, isPlacing, g.numberOfTouches == 1 {
-            let at = g.location(in: self), d = g.translation(in: self), from = docPoint(CGPoint(x: at.x - d.x, y: at.y - d.y))
-            drawn = (from, docPoint(at))
+            let at = g.location(in: self), d = g.translation(in: self), start = CGPoint(x: at.x - d.x, y: at.y - d.y)
+            pickLayout(at: start)
+            drawn = (localPoint(start), localPoint(at))
         }
         if let from = drawn?.from {
-            if g.numberOfTouches == 1 { drawn = (from, docPoint(g.location(in: self))) }
+            if g.numberOfTouches == 1 { drawn = (from, localPoint(g.location(in: self))) }
             setNeedsLayout()
             guard [.ended, .cancelled, .failed].contains(g.state) else { return }
             let area = drawnArea
@@ -308,7 +341,8 @@ final class CanvasUIView: UIView {
         let p = g.location(in: self)
         guard let all = allScreens else {
             if isPlacing {
-                comments?.write(at: .point(docPoint(p)))
+                pickLayout(at: p)
+                comments?.write(at: .point(localPoint(p)))
                 return
             }
             // The nearest pin within what a finger covers.
@@ -317,8 +351,9 @@ final class CanvasUIView: UIView {
                 comments?.open(pin.0)
                 return
             }
+            pickLayout(at: p)
             // A finger is less exact than a pointer.
-            return model.select(at: docPoint(p), slack: max(3, 12 / zoom))
+            return model.select(at: localPoint(p), slack: max(3, 12 / zoom))
         }
         let at = docPoint(p)
         if let n = all.notes.first(where: { $0.rect.contains(at) }) { return model.pick(.note(n)) }
@@ -420,7 +455,7 @@ final class CanvasUIView: UIView {
     /// Makes an element for each layer, in reading order. One that is still
     /// there is kept, so that VoiceOver stays on it.
     private func updateElements() {
-        accessibilityLabel = model.canvasName
+        accessibilityLabel = model.canvasName(editing: false)
         var kept: [String: CanvasElement] = [:], order: [CanvasElement] = []
         func element(_ key: String, _ rect: CGRect) -> CanvasElement {
             let el = elements[key] ?? CanvasElement(accessibilityContainer: self)
@@ -450,6 +485,16 @@ final class CanvasUIView: UIView {
         } else {
             let places = model.commentPlaces
             var read: Set<String> = []
+            // Each layout's name picks it, and its layers follow.
+            for f in model.showAll ? model.board : [] {
+                let o = model.activeOrigin, el = element("layout/\(f.id)", f.rect.offsetBy(dx: -o.x, dy: -o.y))
+                el.isName = f.rect.minY
+                el.accessibilityLabel = f.breakpoint.map { "Breakpoint \(model.breakpointChoiceTitle($0))" } ?? "Base design"
+                el.accessibilityTraits = f.breakpoint == model.breakpoint ? [.button, .selected] : .button
+                el.accessibilityHint = "Goes through this layout’s layers"
+                el.accessibilityIdentifier = "layout/\(f.id)"
+                el.press = { [weak self] in self?.model.breakpoint = f.breakpoint }
+            }
             for layer in model.canvasLayers() {
                 let el = element("\(model.screenID ?? "")/\(layer.node)", layer.rect)
                 let (traits, kind) = Self.traits(layer.role)

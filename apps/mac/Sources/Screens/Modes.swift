@@ -63,15 +63,7 @@ struct ViewModesSection: View {
     @ObservedObject var model: DocumentModel
 
     /// What is chosen, by its name in the list.
-    private func shown(_ c: TokenCollection) -> String { title(model.viewChoices[c.name], c) }
-
-    private func title(_ choice: String?, _ c: TokenCollection) -> String {
-        switch choice {
-        case nil: "Default (\(modeTitle(c.default)))"
-        case systemModeChoice?: "System (\(model.systemMode(of: c).map(modeTitle) ?? "None"))"
-        case let mode?: modeTitle(mode)
-        }
-    }
+    private func shown(_ c: TokenCollection) -> String { model.modeChoiceTitle(model.viewChoices[c.name], c) }
 
     var body: some View {
         if model.project != nil {
@@ -84,8 +76,8 @@ struct ViewModesSection: View {
                     SizedPicker(c.title, selection: Binding(
                         get: { model.viewChoices[c.name] ?? "" },
                         set: { model.setViewMode($0.isEmpty ? nil : $0, of: c.name) }), value: shown(c)) {
-                        if model.followsSystem(c) { Text(title(systemModeChoice, c)).tag(systemModeChoice) }
-                        Text(title(nil, c)).tag("")
+                        if model.followsSystem(c) { Text(model.modeChoiceTitle(systemModeChoice, c)).tag(systemModeChoice) }
+                        Text(model.modeChoiceTitle(nil, c)).tag("")
                         Divider()
                         ForEach(c.modes, id: \.self) { Text(modeTitle($0)).tag($0) }
                     }

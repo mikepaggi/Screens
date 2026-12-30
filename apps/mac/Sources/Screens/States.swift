@@ -44,7 +44,7 @@ struct StateItems: View {
     var body: some View {
         Picker("State", selection: Binding(get: { model.state }, set: { model.showState($0) })) {
             Text("Normal design").tag(String?.none)
-            ForEach(model.stateNames, id: \.self) { Text(title($0)).tag(String?.some($0)) }
+            ForEach(model.stateNames, id: \.self) { Text(model.stateChoiceTitle($0)).tag(String?.some($0)) }
         }
         .pickerStyle(.inline)
         .labelsHidden()
@@ -59,17 +59,6 @@ struct StateItems: View {
             if progress != .notMentioned {
                 Button("Remove \(title) and Its Changes", role: .destructive) { model.removeState(state) }
             }
-        }
-    }
-
-    private func title(_ name: String) -> String {
-        if let shown = model.screenStates[name]?["screen"]?.string {
-            return "\(stateTitle(name)) (opens \(model.project?.screen(shown)?.name ?? shown))"
-        }
-        return switch model.progress(of: name) {
-        case .designed, nil: stateTitle(name)
-        case .described, .notMentioned: "\(stateTitle(name)) (not designed)"
-        case .notNeeded: "\(stateTitle(name)) (not needed)"
         }
     }
 }

@@ -414,6 +414,10 @@ final class DocumentModel: ObservableObject {
     var addableBreakpoints: [BreakpointInfo] {
         systemBreakpoints.filter { bp in !screenBreakpoints.contains { $0.name == bp.name } }
     }
+    /// A breakpoint in the list to choose from: "md, 768 points and wider".
+    func breakpointChoiceTitle(_ name: String) -> String {
+        systemBreakpoints.first { $0.name == name }.map { "\(name), \(formatted($0.minWidth)) points and wider" } ?? name
+    }
     var breakpointTitle: String {
         guard let bp = breakpoint, let info = systemBreakpoints.first(where: { $0.name == bp }) else {
             return "Base design"

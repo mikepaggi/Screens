@@ -65,6 +65,7 @@ struct ContentView: View {
                 .accessibilityElement(children: .contain)
                 .toolbar {
                     ToolbarItemGroup(placement: .primaryAction) {
+                        ViewButton(model: model)
                         AddCommentMenu(model: model, panel: comments)
                         CommentsButton(model: model)
                     }
@@ -74,6 +75,7 @@ struct ContentView: View {
                         .inspectorColumnWidth(textSize.isAccessibilitySize ? 440 : 320)
                 }
                 .navigationTitle(model.showAllScreens ? "All Screens" : model.currentScreen?.name ?? "")
+                .navigationSubtitle(model.viewSummary ?? "")
                 .navigationBarTitleDisplayMode(.inline)
                 .onChange(of: model.screenID) { comments.reset() }
                 .onChange(of: model.core?.root) { comments.reset() }
