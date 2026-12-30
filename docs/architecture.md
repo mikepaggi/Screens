@@ -51,6 +51,7 @@ Outside the crates:
 | `spec/format-v0.md` | The file format |
 | `spec/schema/` | JSON Schemas for each file kind |
 | `apps/mac` | The Mac app (SwiftUI + AppKit, canvas drawn by Skia on Metal) |
+| `apps/ipad` | The iPad app, for looking at a project (SwiftUI + UIKit, the same canvas renderer) |
 | `apps/ipad-spike` | Draws one screen in an iPad simulator, for the [iPad decision](decisions/ipad.md). Not an app |
 | `examples/starter.screens` | Starter project used by `screens init`, guided setup and the tests |
 | `examples/multi-brand.screens` | Two brands that share screens and components ([how it works](brands.md)) |
@@ -264,7 +265,7 @@ an edit that adds errors is refused), and `screens-mcp` for `screens mcp`. See [
 Rust library as a static library through a system-library target
 (`Sources/CScreens`).
 
-`Sources/Screens/Shared` is the code the [iPad app](decisions/ipad.md) will use
+`Sources/Screens/Shared` is the code the [iPad app](#the-ipad-app) uses
 too. It is a folder rather than a module: each app compiles it into its own
 target, so nothing in it has to be `public`. The rules for it:
 
@@ -284,6 +285,7 @@ target, so nothing in it has to be `public`. The rules for it:
 | `Shared/GitReader.swift` | Compares the project with its history in the background, in a session of its own |
 | `Shared/GitChecks.swift` | Reads the git state in the background, one check at a time, and drops answers that are out of date |
 | `Shared/HostApp.swift` | What the shared code needs from the app it is in, such as the alert sound, the clipboard and VoiceOver announcements |
+| `Shared/CanvasWords.swift` | What VoiceOver reads on the canvas, in both apps: each layer, screen, section and note, in reading order |
 | `Shared/…Model.swift` | The part of a file below, such as `States.swift`, that has no interface: replies from the core, edits, and the words VoiceOver says |
 | `Shared/AppSettings.swift`, `Shared/LayerSymbols.swift`, `Shared/Text.swift` | What is kept in Settings, the symbol for each kind of layer, and small helpers for wording |
 | `MacHost.swift` | The Mac app's answer to `HostApp`, and its panels for choosing files and folders |
@@ -332,6 +334,30 @@ target, so nothing in it has to be `public`. The rules for it:
 
 The app holds no design logic of its own. If a feature could also be useful to
 an agent or the CLI, it goes in Rust and the app calls it.
+
+## The iPad app
+
+`apps/ipad` is an Xcode project that compiles `apps/mac/Sources/Screens/Shared`
+and its own `Sources`, and links the Rust library built for iPad. It only shows a
+project: it has no commands that change one, and no git. [The
+decision](decisions/ipad.md) says why, and what comes next.
+
+- Reading a project goes through `ProjectFolder.swift` and `Host.read`, so that
+  there is one place to change if Files on an iPad behaves differently from the
+  simulator.
+- iPadOS gives permission for the folder that was picked and what is in it. A
+  project whose design system is in a folder beside it needs the folder around
+  both to be picked. The app then offers the projects in that folder.
+
+| File | Role |
+| --- | --- |
+| `ScreensApp.swift` | The app and its menu commands, with the Mac app's keys |
+| `ContentView.swift` | The window: opening, the note about outside changes, and buttons for zooming and moving |
+| `ScreenList.swift` | The sidebar: screens, sections with their notes, and explorations |
+| `ProjectFolder.swift` | The folder picked in Files, permission for it, and opening it again at the next launch |
+| `CanvasUIView.swift` | The canvas: drawing with `screens_render_metal`, touch, trackpad, keyboard and VoiceOver elements |
+| `AllScreensOverlay.swift` | Names, outlines and notes over All Screens |
+| `IPadHost.swift` | The iPad app's answer to `HostApp` |
 
 ## Adding something
 

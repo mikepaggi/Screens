@@ -165,7 +165,7 @@ extension DocumentModel {
     func pickNote(_ n: AllScreensReply.Note) {
         guard sectionRow != n.row else { return }
         pick(n.row)
-        announce("Picked note, \(Host.spoken(note: noteMarkdown(n)))")
+        announce("Picked note, \(NoteText.of(noteMarkdown(n)).spoken)")
     }
 
     func pick(_ item: AllScreensReply.Item) {

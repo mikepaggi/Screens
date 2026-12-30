@@ -189,7 +189,7 @@ runners. If you change `apps/mac`, `crates/screens-ffi` or
 ```sh
 cargo test --workspace --features screens-ffi/metal
 apps/mac/build.sh
-apps/mac/check-shared.sh   # the code the iPad app will share
+apps/mac/check-shared.sh   # the code the iPad app shares
 ```
 
 [mac.yml](.github/workflows/mac.yml) runs these every night on `main`, then

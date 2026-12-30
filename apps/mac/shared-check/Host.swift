@@ -12,6 +12,7 @@ enum Host: HostApp {
     static let isInUse = false
     static let needsUnlimitedTime = false
     static let needsMoreTime = false
-    static func spoken(note: String) -> String { note }
+    static let hasGit = false
+    nonisolated static func read<T>(_ project: URL, _ work: () throws -> T) throws -> T { try work() }
     static func announce(_ message: String, priority: AnnouncementPriority, follows: Bool, afterSheet: Bool, movesFocus: Bool) {}
 }

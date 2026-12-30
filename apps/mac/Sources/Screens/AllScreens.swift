@@ -331,45 +331,44 @@ extension CanvasNSView {
     /// Each section, then its screens and notes, in reading order.
     func allScreensAccessibility(_ all: AllScreensReply, in window: NSWindow) -> [CanvasElement] {
         guard let model else { return [] }
-        func element(_ role: NSAccessibility.Role, _ label: String, _ frame: CGRect) -> LayerElement {
+        func element(_ words: CanvasItemWords, _ frame: CGRect) -> LayerElement {
             let el = LayerElement()
             el.setAccessibilityParent(self)
             el.setAccessibilityEnabled(true)
-            el.setAccessibilityRole(role)
-            el.setAccessibilityLabel(label)
+            el.setAccessibilityRole(.button)
+            el.setAccessibilityLabel(words.label)
+            el.setAccessibilityIdentifier(words.id)
+            el.setAccessibilityValue(words.isPicked ? "picked" : nil)
             el.setAccessibilityFrame(window.convertToScreen(convert(frame, to: nil)))
             return el
         }
         var out: [CanvasElement] = []
         for item in all.items {
+            guard let words = model.words(for: item, in: all) else {
+                if case .edge(let s) = item { out.append(edgeElement(s, in: window)) }
+                continue
+            }
             let el: LayerElement
             switch item {
             case .screen(let s):
-                el = element(.button, model.screenTitle(s.id), boardRect(s.rect))
+                el = element(words, boardRect(s.rect))
                 el.press = { [weak model] in model?.openScreen(s.id) }
                 el.setAccessibilityHelp("Opens the screen")
-                el.setAccessibilityIdentifier(s.id)
             case .note(let n):
-                el = element(.button, "\(model.noteText(n).spoken), note", noteFrame(n))
+                el = element(words, noteFrame(n))
                 el.press = { [weak model] in model?.editNote(n) }
                 el.setAccessibilityHelp("Edits the note")
-                el.setAccessibilityIdentifier("\(n.section)/\(n.id)")
             case .section(let s):
-                let count = all.screens.filter { $0.section == s.id }.count
-                let name = model.project?.section(s.id)?.name ?? s.id, r = boardRect(s.rect)
+                let r = boardRect(s.rect)
                 // Only where its name is, so what is at a point is a screen
                 // and not the section around it.
-                el = element(.button, "\(name), section, \(count) screen\(count == 1 ? "" : "s")",
-                             CGRect(x: r.minX, y: r.minY - 21, width: r.width, height: 21))
+                el = element(words, CGRect(x: r.minX, y: r.minY - 21, width: r.width, height: 21))
                 el.press = { [weak model] in model?.sectionSheet = .rename(s.id) }
                 el.setAccessibilityHelp("Renames the section")
-                el.setAccessibilityIdentifier("section/\(s.id)")
-            case .edge(let s):
-                out.append(edgeElement(s, in: window))
+            case .edge:
                 continue
             }
             el.showMenu = { [weak self] in self?.showAllScreensMenu(for: item) }
-            el.setAccessibilityValue(model.isPicked(item) ? "picked" : nil)
             out.append(el)
         }
         return out

@@ -25,7 +25,7 @@ final class Core {
     static func open(_ root: URL) async throws -> Core {
         let passed: Passed = try await withCheckedThrowingContinuation { done in
             DispatchQueue.global(qos: .userInitiated).async {
-                done.resume(with: Result { Passed(pointer: try openHandle(root)) })
+                done.resume(with: Result { try Host.read(root) { Passed(pointer: try openHandle(root)) } })
             }
         }
         return Core(passed.pointer, root: root)
@@ -45,10 +45,10 @@ final class Core {
     /// Nil when `wanted` says that nobody needs them anymore.
     @MainActor
     func readAgain(fonts: Bool, wanted: () -> Bool) async throws -> ChangedReply? {
-        let path = root.path
-        let passed: Passed = await withCheckedContinuation { done in
+        let root = root
+        let passed: Passed = try await withCheckedThrowingContinuation { done in
             DispatchQueue.global(qos: .userInitiated).async {
-                done.resume(returning: Passed(pointer: screens_read(path, fonts)))
+                done.resume(with: Result { try Host.read(root) { Passed(pointer: screens_read(root.path, fonts)) } })
             }
         }
         guard wanted() else {

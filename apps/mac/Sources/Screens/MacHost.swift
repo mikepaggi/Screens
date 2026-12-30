@@ -36,7 +36,9 @@ enum Host: HostApp {
 
     static var needsMoreTime: Bool { NSApp.isFullKeyboardAccessEnabled }
 
-    static func spoken(note: String) -> String { NoteText.of(note).spoken }
+    static var hasGit: Bool { true }
+
+    nonisolated static func read<T>(_ project: URL, _ work: () throws -> T) throws -> T { try work() }
 
     static func announce(_ message: String, priority: AnnouncementPriority, follows: Bool, afterSheet: Bool, movesFocus: Bool) {
         postAnnouncement(message, priority: priority == .high ? .high : .medium, follows: follows, afterSheet: afterSheet, movesFocus: movesFocus)

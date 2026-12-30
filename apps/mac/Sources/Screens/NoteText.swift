@@ -1,66 +1,29 @@
 import AppKit
 
-/// A section note's text, with the Markdown a short note needs: bold, italics,
-/// inline code, links and lists. Anything else shows as it was written.
-@MainActor
-struct NoteText {
-    /// With bullets in place of the marks of a list.
-    let styled: AttributedString
-    /// The words alone, for VoiceOver.
-    let spoken: String
-    /// Only those that open a web page or start an email, as anyone who can
-    /// change the project's files can write one.
-    let links: [URL]
-
-    private static var made: [String: NoteText] = [:]
-
-    /// Kept, as the canvas asks for every note each time it moves.
-    static func of(_ markdown: String) -> NoteText {
-        if let text = made[markdown] { return text }
-        if made.count > 500 { made = [:] }
-        let text = NoteText(markdown)
-        made[markdown] = text
-        return text
-    }
-
-    private init(_ markdown: String) {
-        let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
-        var styled = AttributedString(), spoken: [String] = [], links: [URL] = []
-        for (n, line) in markdown.components(separatedBy: .newlines).enumerated() {
-            var words = line[...], bullet = ""
-            if let mark = line.prefixMatch(of: #/(\s*)[-*+]\s+/#) {
-                bullet = "\(mark.1)• "
-                words = line[mark.range.upperBound...]
-            }
-            var part = (try? AttributedString(markdown: String(words), options: options)) ?? AttributedString(String(words))
-            for run in part.runs {
-                guard let url = run.link else { continue }
-                // Opened from the note's menu, so that a click can pick it.
-                part[run.range].link = nil
-                guard ["http", "https", "mailto"].contains(url.scheme?.lowercased()) else { continue }
-                part[run.range].underlineStyle = .single
-                if !links.contains(url) { links.append(url) }
-            }
-            spoken.append(String(part.characters))
-            styled += AttributedString((n == 0 ? "" : "\n") + bullet) + part
+extension NoteText {
+    /// For a list. Its links are underlined, but opened from the note's menu, so
+    /// that a click can pick it.
+    var styled: AttributedString {
+        var out = text
+        for run in text.runs where run.link != nil {
+            out[run.range].link = nil
+            out[run.range].underlineStyle = .single
         }
-        self.styled = styled
-        self.spoken = spoken.joined(separator: "\n")
-        self.links = links
+        return out
     }
 
     /// For drawing on the canvas.
     func drawn(size: CGFloat, color: NSColor) -> NSAttributedString {
         let out = NSMutableAttributedString()
-        for run in styled.runs {
+        for run in text.runs {
             let intent = run.inlinePresentationIntent ?? []
             let weight: NSFont.Weight = intent.contains(.stronglyEmphasized) ? .bold : .regular
             var font = intent.contains(.code) ? NSFont.monospacedSystemFont(ofSize: size, weight: weight) : .systemFont(ofSize: size, weight: weight)
             if intent.contains(.emphasized) { font = NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask) }
             var attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color]
-            if run.underlineStyle != nil { attributes[.underlineStyle] = NSUnderlineStyle.single.rawValue }
+            if run.link != nil { attributes[.underlineStyle] = NSUnderlineStyle.single.rawValue }
             if intent.contains(.strikethrough) { attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
-            out.append(NSAttributedString(string: String(styled[run.range].characters), attributes: attributes))
+            out.append(NSAttributedString(string: String(text[run.range].characters), attributes: attributes))
         }
         return out
     }
