@@ -230,6 +230,8 @@ try {
         Set-Field NoteText 'Check flow'
         Save-ReviewDialog
         Open-ReviewAction OverviewButton
+        # On a smaller window the note starts below the viewport.
+        Focus-Property Read.journey.note
         if ((Find-Entry Read.journey.note).Current.Name -ne 'Check flow') { throw 'Missing note' }
         Open-ReviewAction Open.home
         $focused = [PropertyCondition]::new([AutomationElement]::HasKeyboardFocusProperty,$true)

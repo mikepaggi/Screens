@@ -44,8 +44,10 @@ public partial class MainWindow {
                         layout?["breakpoint"]?.ToString()));
                 } else panel.Children.Add(Note(label));
             }
-            if (info["undoable"]!.GetValue<bool>())
-                add("UndoOutside", $"Undo outside changes · {steps} steps", () => WriteAsync(new { cmd = "undo_outside", group, steps }));
+            if (info["undoable"]!.GetValue<bool>()) {
+                var count = steps == 1 ? "1 step" : $"{steps} steps";
+                add("UndoOutside", $"Undo outside changes · {count}", () => WriteAsync(new { cmd = "undo_outside", group, steps }));
+            }
             add("DismissOutside", "Dismiss and keep edits", async () => {
                 await SessionAsync(new { cmd = "close_outside", group });
                 dismissed = group;
