@@ -155,10 +155,16 @@ struct CommentsPopover: View {
     }
 }
 
+/// Says when a popover that AppKit shows has finished opening.
+@MainActor final class PopoverState: ObservableObject {
+    @Published var isOpen = false
+}
+
 /// A comment's thread, in a popover over its pin: the comment, its replies,
 /// a field to reply, and Resolve.
 struct CommentThread: View {
     @ObservedObject var model: DocumentModel
+    @ObservedObject var popover: PopoverState
     let id: String
     let close: () -> Void
     @State private var draft = ""
@@ -219,9 +225,10 @@ struct CommentThread: View {
             .padding(12)
             .followsTextSize()
             .frame(width: TextSize.panel(300, growth: 0.6))
-            // The popover gives the keyboard to its first button as it opens, so
-            // this has to come after.
+            // The popover gives the keyboard to its first button as it opens. On
+            // macOS 26 that is after this view has appeared, so this asks again.
             .task { focused = true }
+            .onChange(of: popover.isOpen) { _, isOpen in if isOpen { focused = true } }
         } else {
             Text("This comment was deleted.").padding(12)
         }

@@ -42,6 +42,7 @@ final class CanvasNSView: NSView {
     /// Where each open comment's pin is, in view points, for clicks.
     private var pins: [(id: String, center: CGPoint)] = []
     private var threadPopover: NSPopover?
+    private var threadState: PopoverState?
 
     // View point = document point * zoom + offset.
     private(set) var zoom: CGFloat = 1
@@ -1072,7 +1073,9 @@ final class CanvasNSView: NSView {
         let popover = NSPopover()
         popover.behavior = .transient
         popover.delegate = self
-        popover.contentViewController = NSHostingController(rootView: CommentThread(model: model, id: id) { [weak self] in
+        let state = PopoverState()
+        threadState = state
+        popover.contentViewController = NSHostingController(rootView: CommentThread(model: model, popover: state, id: id) { [weak self] in
             self?.threadPopover?.close()
         })
         threadPopover = popover
@@ -1482,6 +1485,10 @@ final class CanvasRef: ObservableObject {
 }
 
 extension CanvasNSView: NSPopoverDelegate {
+    func popoverDidShow(_ notification: Notification) {
+        if (notification.object as? NSPopover) === threadPopover { threadState?.isOpen = true }
+    }
+
     /// However the comment box closes, the draft outline goes with it.
     func popoverDidClose(_ notification: Notification) {
         if (notification.object as? NSPopover) === threadPopover { threadPopover = nil }
