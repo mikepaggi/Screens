@@ -1,4 +1,4 @@
-# The Mac app is built in mac.yml, not here: GitHub is short of Mac runners.
+# The Mac and iPad apps are built in mac.yml, not here: GitHub is short of Mac runners.
 name: CI
 
 on:

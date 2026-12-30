@@ -55,3 +55,11 @@ jobs:
           include-hidden-files: true # .build is one
           if-no-files-found: ignore
           retention-days: 14
+      # In this job, not one of its own, which would need a second Mac. Last, and
+      # even after a failure, so that neither app hides a problem in the other.
+      - name: Build the iPad app for the simulator
+        if: ${{ !cancelled() }}
+        run: |
+          rustup target add aarch64-apple-ios-sim
+          apps/ipad/build.sh
+          test -x target/ipad/Build/Products/Release-iphonesimulator/Screens.app/Screens
