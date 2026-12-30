@@ -159,6 +159,10 @@ extension UITests {
         await press(.text("a"), [.command])
         await type("localhost:59998")
         await press(.enter)
+        // Reading the window just as the page fails to open can hang for 15
+        // seconds or more, so this waits for that without looking.
+        await wait("the page failing to open") { PageCapture.open?.problem != nil }
+        await pause(500)
         await checkSoon("it asks whether the app runs", says("Is the app running?"), lines.joined(separator: "\n"))
         await press(.escape)
         await wait("the sheet closing") { sheet == nil }
