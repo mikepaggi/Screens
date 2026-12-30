@@ -45,13 +45,13 @@ extension DocumentModel {
     func canvasLayers() -> [CanvasLayerWords] {
         guard let reply else { return [] }
         let unfit = textProblems(among: reply.readingOrder.map(\.node))
-        return reply.readingOrder.compactMap { entry in
+        return reply.readingOrder.compactMap { entry -> CanvasLayerWords? in
             // A link in a text is no layer; its text is.
             let places = entry.rects ?? []
             let layer = places.isEmpty ? entry.node : entry.node.components(separatedBy: "/").dropLast().joined(separator: "/")
             guard let node = reply.screen.node(layer) else { return nil }
             let id = entry.node.components(separatedBy: "/").first
-            let outside = id.flatMap { outside.state(ofLayer: $0) }.map { "\($0.rawValue.capitalized) outside the app" }
+            let outside = id.flatMap { self.outside.state(ofLayer: $0) }.map { "\($0.rawValue.capitalized) outside the app" }
             let help = [entry.hint, unfit[entry.node]?.joined(separator: ". "), id.flatMap(nesting), outside].compactMap { $0 }
             return CanvasLayerWords(
                 node: entry.node, layer: id, role: entry.role, level: entry.level, language: entry.lang,
