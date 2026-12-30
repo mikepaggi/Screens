@@ -398,6 +398,8 @@ first project override of a shared token is tracked in [#383](https://github.com
   The frame and text tools also accept a slot as their destination.
   Slot content belongs to this instance, including for library components.
 
+![The Windows Design system dialog shows Starter’s tokens, components and mode collections. The inspector shows props and states for the selected Sign in instance.](images/windows-design-system.png)
+
 Run `dotnet run --project apps/windows/tests -- --system` for disposable
 Shop and Starter checks. Shop tests attachment, overrides, usages, promotion
 and refusals. Starter supplies the mode collections, component states and
