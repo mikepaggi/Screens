@@ -40,7 +40,9 @@ public partial class MainWindow {
             Content = new ScrollViewer { Content = content, MaxHeight = Content.XamlRoot.Size.Height * 0.55 },
             PrimaryButtonText = primary ?? "", CloseButtonText = primary == null ? "Close" : "Cancel",
         };
-        return await dialog.ShowAsync() == ContentDialogResult.Primary && !closed;
+        var result = await dialog.ShowAsync();
+        ((ScrollViewer)dialog.Content).Content = null;
+        return result == ContentDialogResult.Primary && !closed;
     }
 
     async Task<string?> PickFolderAsync(string label) {

@@ -17,6 +17,11 @@ try {
     var folder = Remote(new { cmd = "setup_create", setup })["folder"]!.ToString();
     using var core = Core.Open(folder);
     JsonNode Call(object request) => core.Call(JsonSerializer.Serialize(request));
+    if (args.Contains("--canvas")) {
+        CanvasTests.Run(core, root.FullName);
+        Console.WriteLine("Windows canvas checks passed.");
+        return;
+    }
     JsonNode Project() => Call(new { cmd = "project" });
     JsonNode Screen(string? state = null) => Call(new { cmd = "screen", screen = "home", breakpoint = "md", state, asShown = true });
     LayerRow Title(JsonNode reply) => LayerRow.Flatten(reply["screen"]!).Single(layer => layer.Id == "title");
@@ -84,6 +89,7 @@ try {
     Library("detach_library");
     Check(Library("project")["designSystem"]!["library"] == null, "detach");
     PhaseThree.CheckProject(folder, core);
+    CanvasTests.Run(core, root.FullName);
     Console.WriteLine("Windows shell checks passed.");
 } finally {
     // Git writes read-only loose objects even in a disposable repository.

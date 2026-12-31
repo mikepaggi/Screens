@@ -1,7 +1,7 @@
 # Run from the repository root after build.ps1 on an interactive Windows desktop.
 using namespace System.Windows.Automation
 param([string]$Cli, [string]$Exe = 'apps/windows/bin/Release/net*/win-x64/Screens.exe',
-      [ValidateSet('cpu','d3d')][string]$Renderer)
+      [ValidateSet('cpu','d3d')][string]$Renderer, [switch]$TestClipboard)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
 Add-Type -TypeDefinition @'
@@ -152,6 +152,174 @@ try {
         if ($i -eq 50) { throw 'Reload did not preserve the focused heading' }
     }
     Test-Key Escape 'title, text, level 5'
+    function Send-AppKey([ConsoleKey]$key) {
+        [ScreensKeys]::Press($app.MainWindowHandle,$app.Id,[int]$key)
+    }
+    function Set-Field($id, $value) {
+        $field = Find-Entry $id
+        $field.GetCurrentPattern([ValuePattern]::Pattern).SetValue($value)
+    }
+    function Wait-Design([scriptblock]$ready) {
+        for ($i=0; $i -lt 60; $i++) {
+            Start-Sleep -Milliseconds 120
+            if (Test-Path -LiteralPath $draft) {
+                $doc = Get-Content -LiteralPath $draft -Raw | ConvertFrom-Json
+                if (& $ready $doc) { return }
+            }
+        }
+        throw "Did not observe $ready"
+    }
+    $draft = Join-Path $folder 'screens\keyboard.json'
+    (Find-Entry 'NewScreenButton').GetCurrentPattern([InvokePattern]::Pattern).Invoke()
+    Set-Field 'ScreenName' 'Keyboard'
+    Set-Field 'ScreenId' 'keyboard'
+    (Find-Entry 'PrimaryButton').GetCurrentPattern([InvokePattern]::Pattern).Invoke()
+    Wait-Design { param($d) $d.name -eq 'Keyboard' }
+    # Keep the focus established by creating the screen. Enter on a toolbar
+    # button would activate that button instead of placing the first frame.
+    $focused = [PropertyCondition]::new([AutomationElement]::HasKeyboardFocusProperty,$true)
+    for ($i=0; $i -lt 40; $i++) {
+        Start-Sleep -Milliseconds 100
+        $focus = ($window.FindAll([TreeScope]::Descendants,$focused) | Select-Object -Last 1).Current
+        if ($focus.Name -eq 'Keyboard' -and (Find-Entry 'FrameTool').Current.IsEnabled) { break }
+    }
+    if ($i -eq 40) { throw "New screen did not receive focus. Focused $($focus.Name)" }
+    Send-AppKey F
+    Send-AppKey Enter
+    Wait-Design { param($d) $d.children.id -contains 'frame' }
+    # Use the keyboard through the menu and dialog. Paste availability depends
+    # on the desktop clipboard, so follow focus instead of counting arrows.
+    (Find-Entry 'LayerButton').SetFocus()
+    Send-AppKey Enter
+    $resize = Find-Entry 'Action.Resize'
+    for ($i=0; $i -lt 16 -and !$resize.Current.HasKeyboardFocus; $i++) {
+        Send-AppKey DownArrow
+        Start-Sleep -Milliseconds 100
+    }
+    if (!$resize.Current.HasKeyboardFocus) { throw 'Cannot reach Resize by keyboard' }
+    Send-AppKey Enter
+    $null = Find-Entry PrimaryButton
+    Send-AppKey UpArrow
+    Send-AppKey Tab
+    Send-AppKey UpArrow
+    Test-Key Tab PrimaryButton
+    Send-AppKey Enter
+    Wait-Design { param($d) $frame = $d.children | Where-Object id -eq frame
+        $frame.width -eq 201 -and $frame.height -eq 121 }
+    Write-Output 'Keyboard resize passed.'
+    (Find-Entry 'TextTool').SetFocus()
+    Send-AppKey T
+    Send-AppKey Enter
+    Set-Field 'InlineText' 'Keyboard card'
+    (Find-Entry 'Heading').GetCurrentPattern([TogglePattern]::Pattern).Toggle()
+    (Find-Entry 'InlineText').SetFocus()
+    Send-AppKey Enter
+    Wait-Design { param($d) ($d.children | Where-Object id -eq frame).children[0].text -eq 'Keyboard card' }
+    $heading = Find-Entry 'Canvas.text'
+    if ($heading.Current.LocalizedControlType -ne 'heading') { throw 'Expected an accessible heading' }
+    $before = $heading.Current.BoundingRectangle
+    Write-Output "Heading at fit: $before"
+    (Find-Entry 'ZoomLabel').GetCurrentPattern([InvokePattern]::Pattern).Invoke()
+    Start-Sleep -Milliseconds 500
+    $heading = Find-Entry 'Canvas.text'
+    Write-Output "Heading at actual size: $($heading.Current.BoundingRectangle)"
+    if ($heading.Current.BoundingRectangle.Height -le $before.Height) { throw 'Zoom did not enlarge heading bounds' }
+    $heading.SetFocus()
+    Send-AppKey Enter
+    Set-Field 'InlineText' 'Discard'
+    $hash = (Get-FileHash -LiteralPath $draft).Hash
+    Send-AppKey Escape
+    Start-Sleep -Milliseconds 300
+    if ($hash -ne (Get-FileHash -LiteralPath $draft).Hash) { throw 'Cancelled edit changed disk' }
+    # F6 leaves the tools row for the canvas, as from the layout controls below it.
+    (Find-Entry 'SelectTool').SetFocus()
+    Test-Key F6 Canvas.text
+    # Enter presses a focused button even while a drawing tool is active.
+    (Find-Entry 'FrameTool').SetFocus()
+    Send-AppKey F
+    (Find-Entry 'FitButton').SetFocus()
+    Send-AppKey Enter
+    Start-Sleep -Milliseconds 500
+    if ($hash -ne (Get-FileHash -LiteralPath $draft).Hash) { throw 'Enter on Fit placed a layer' }
+    if ((Find-Entry 'Canvas.text').Current.BoundingRectangle.Height -gt $before.Height + 1) { throw 'Enter did not press Fit' }
+    Send-AppKey Escape
+    function Invoke-Control($id) {
+        (Find-Entry $id).GetCurrentPattern([InvokePattern]::Pattern).Invoke()
+    }
+    function Invoke-LayerAction($id) {
+        Invoke-Control LayerButton
+        Invoke-Control "Action.$id"
+    }
+    Invoke-LayerAction Duplicate
+    Wait-Design { param($d) ($d.children | Where-Object id -eq frame).children.Count -eq 2 }
+    $null = Find-Entry 'Canvas.text-2'
+    Invoke-LayerAction Sendbackward
+    Wait-Design { param($d) ($d.children | Where-Object id -eq frame).children[0].id -eq 'text-2' }
+    $null = Find-Entry 'Canvas.text-2'
+    Invoke-Control UndoButton
+    Wait-Design { param($d) ($d.children | Where-Object id -eq frame).children[0].id -eq 'text' }
+    $null = Find-Entry 'Canvas.text-2'
+    Invoke-Control RedoButton
+    Wait-Design { param($d) ($d.children | Where-Object id -eq frame).children[0].id -eq 'text-2' }
+    Write-Output 'Layer duplicate, reorder and history checks passed.'
+    (Find-Entry 'Canvas.text-2').SetFocus()
+    Invoke-Control LayerButton
+    foreach ($pair in @(@('Ungroup','Select a frame'), @('Sendbackward','Already at back'))) {
+        $item = (Find-Entry "Action.$($pair[0])").Current
+        if ($item.IsEnabled -or $item.HelpText -ne $pair[1] -or !$item.Name.Contains($pair[1])) {
+            throw "Missing disabled reason for $($pair[0]): $($item.Name) $($item.HelpText)"
+        }
+    }
+    Invoke-Control Action.Group
+    Wait-Design { param($d) ($d.children | Where-Object id -eq frame).children[0].children.id -eq 'text-2' }
+    Invoke-LayerAction Ungroup
+    Wait-Design { param($d) ($d.children | Where-Object id -eq frame).children[0].id -eq 'text-2' }
+    (Find-Entry 'Canvas.text-2').SetFocus()
+    Invoke-LayerAction Moveout
+    Wait-Design { param($d) $d.children.id -contains 'text-2' }
+    (Find-Entry 'Canvas.text-2').SetFocus()
+    Invoke-LayerAction Moveintoframe
+    Invoke-Control PrimaryButton
+    Wait-Design { param($d) ($d.children | Where-Object id -eq page).children.id -contains 'text-2' }
+    Invoke-Control UndoButton
+    Wait-Design { param($d) $d.children.id -contains 'text-2' }
+    Invoke-Control UndoButton
+    Wait-Design { param($d) ($d.children | Where-Object id -eq frame).children.Count -eq 2 }
+    Write-Output 'Layer grouping, parenting and disabled reasons passed.'
+    (Find-Entry 'Canvas.text-2').SetFocus()
+    Send-AppKey F2
+    $null = Find-Entry PrimaryButton
+    Send-AppKey End
+    Send-AppKey Backspace
+    Test-Key Tab PrimaryButton
+    Send-AppKey Enter
+    Wait-Design { param($d) ($d.children | Where-Object id -eq frame).children[0].name -eq 'text-' }
+    (Find-Entry 'Canvas.text-2').SetFocus()
+    Send-AppKey Delete
+    Wait-Design { param($d) ($d.children | Where-Object id -eq frame).children.Count -eq 1 }
+    Invoke-Control UndoButton
+    Wait-Design { param($d) ($d.children | Where-Object id -eq frame).children[0].name -eq 'text-' }
+    Write-Output 'Rename, delete and undo passed.'
+    if ($TestClipboard) {
+        Add-Type -AssemblyName System.Windows.Forms
+        if ([Windows.Forms.Clipboard]::GetDataObject().GetFormats().Length) {
+            throw 'Clipboard test needs an empty clipboard.'
+        }
+        (Find-Entry 'Canvas.text-2').SetFocus()
+        Invoke-LayerAction Copy
+        Invoke-LayerAction Paste
+        Wait-Design { param($d) ($d.children | Where-Object id -eq frame).children.Count -eq 3 }
+        $copy = (Get-Content -LiteralPath $draft -Raw | ConvertFrom-Json).children | Where-Object id -eq frame
+        $copy = $copy.children | Where-Object { $_.id -notin 'text','text-2' }
+        if (!$copy -or $copy.text -ne 'Keyboard card') { throw 'Paste lost text' }
+        (Find-Entry "Canvas.$($copy.id)").SetFocus()
+        Invoke-LayerAction Cut
+        Wait-Design { param($d) ($d.children | Where-Object id -eq frame).children.Count -eq 2 }
+        Invoke-LayerAction Paste
+        Wait-Design { param($d) ($d.children | Where-Object id -eq frame).children.Count -eq 3 }
+        Write-Output 'Copy, paste, cut and paste passed.'
+    }
+    Write-Output 'Windows screen, frame, inline heading, zoom and cancel checks passed.'
     Write-Output 'Windows keyboard and canvas UIA checks passed.'
 } finally {
     if (!$app.HasExited) { $null = $app.CloseMainWindow() }

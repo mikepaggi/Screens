@@ -4106,6 +4106,68 @@ mod tests {
     }
 
     #[test]
+    fn canvas_gestures_have_one_undo_step() {
+        use serde_json::json;
+        let dir = starter_copy();
+        let h = open(dir.path());
+        add_shape(
+            h,
+            json!({"id":"box","type":"frame","x":20,"y":10,"width":100,"height":80}),
+        );
+        add_shape(
+            h,
+            json!({"id":"mark","type":"rect","x":24,"y":15,"width":20,"height":20}),
+        );
+        let before = stored_layer(h, "mark");
+        let resize = |height| {
+            call(
+                h,
+                json!({"cmd":"resize_node","screen":"home","node":"mark",
+            "width":32,"height":height}),
+            )
+        };
+        assert_eq!(resize(-1)["ok"], false);
+        assert_eq!(stored_layer(h, "mark"), before);
+        assert_eq!(resize(28)["ok"], true);
+        assert_eq!(stored_layer(h, "mark")["height"], 28.0);
+        call(h, json!({"cmd":"undo"}));
+        assert_eq!(stored_layer(h, "mark"), before);
+
+        let r = call(
+            h,
+            json!({"cmd":"move_into","screen":"home","node":"mark",
+            "parent":"box","dx":10,"dy":12}),
+        );
+        assert_eq!(r["ok"], true, "{r}");
+        let frame = stored_layer(h, "box");
+        assert_eq!(frame["children"][0]["x"], 14.0);
+        assert_eq!(frame["children"][0]["y"], 17.0);
+        let dropped = call(
+            h,
+            json!({"cmd":"move_into","screen":"home","node":"mark",
+                "parent":"page","dx":12,"dy":20}),
+        );
+        assert_eq!(dropped["ok"], true, "{dropped}");
+        let page = stored_layer(h, "page");
+        let mark = page["children"].as_array().unwrap().last().unwrap();
+        assert_eq!(mark["absolute"], true);
+        assert_eq!(mark["x"], 46.0);
+        assert_eq!(mark["y"], 47.0);
+        call(h, json!({"cmd":"undo"}));
+        assert_eq!(stored_layer(h, "box"), frame);
+        let copy = call(
+            h,
+            json!({"cmd":"add_node","screen":"home","node":frame,"copy":true}),
+        );
+        assert_eq!(copy["node"], "box-2", "{copy}");
+        assert_eq!(stored_layer(h, "box-2")["children"][0]["id"], "mark-2");
+        call(h, json!({"cmd":"undo"}));
+        call(h, json!({"cmd":"undo"}));
+        assert_eq!(stored_layer(h, "mark"), before);
+        unsafe { screens_close(h) };
+    }
+
+    #[test]
     fn paths_are_drawn_and_their_points_edited() {
         use serde_json::json;
         let dir = starter_copy();

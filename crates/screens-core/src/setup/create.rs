@@ -8,7 +8,7 @@ use super::{Content, Limits, Setup, SetupError, TokenSource, starter};
 use crate::breakpoints::{self, Breakpoint, DEFAULT_GROUP, system_breakpoints};
 use crate::diagnostic::Diagnostic;
 use crate::edit;
-use crate::model::{ColorValue, FORMAT_VERSION, Manifest, Node, NumValue, Role, Rules, Severity};
+use crate::model::{FORMAT_VERSION, Manifest, Node, NumValue, Role, Rules, Severity};
 use crate::project::{
     ASSETS_DIR, DESIGN_DIRS, MANIFEST_FILE, Project, ProjectError, to_canonical_json,
 };
@@ -222,7 +222,7 @@ fn write(setup: &Setup, root: &Path) -> Result<Vec<String>, SetupError> {
             Content::Template { id } => Some(id.as_str()),
             _ => None,
         };
-        let mut screen = edit::screen_from_template(
+        let screen = edit::screen_from_template(
             &project,
             template,
             FIRST_SCREEN,
@@ -231,9 +231,6 @@ fn write(setup: &Setup, root: &Path) -> Result<Vec<String>, SetupError> {
             Some(setup.screen.height),
         )
         .map_err(editing)?;
-        if template.is_none() && setup.tokens == TokenSource::Starter {
-            screen.fill = Some(ColorValue("{color.surface.default}".to_owned()));
-        }
         edit::write_screen(&mut project, screen).map_err(editing)?;
     }
     set_breakpoints(setup, root)?;

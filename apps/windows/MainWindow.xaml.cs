@@ -166,13 +166,18 @@ public partial class MainWindow : Window {
         if (width <= 0 || height <= 0) return; // Not laid out yet.
         double docWidth = row["width"]!.GetValue<double>();
         double docHeight = row["height"]!.GetValue<double>();
-        double zoom = Math.Min(2, Math.Min(CanvasArea.ActualWidth / docWidth, CanvasArea.ActualHeight / docHeight));
+        double zoom = manualZoom ?? Math.Min(2, Math.Min(CanvasArea.ActualWidth / docWidth, CanvasArea.ActualHeight / docHeight));
+        ZoomLabel.Content = $"{zoom:P0}";
+        CanvasArea.Clip = new Microsoft.UI.Xaml.Media.RectangleGeometry {
+            Rect = new Windows.Foundation.Rect(0, 0, CanvasArea.ActualWidth, CanvasArea.ActualHeight),
+        };
         view = new ViewTransform {
-            OffsetX = CanvasArea.ActualWidth / 2 - docWidth / 2 * zoom,
-            OffsetY = CanvasArea.ActualHeight / 2 - docHeight / 2 * zoom,
+            OffsetX = (CanvasArea.ActualWidth - docWidth * zoom) / 2 + panX,
+            OffsetY = (CanvasArea.ActualHeight - docHeight * zoom) / 2 + panY,
             Zoom = zoom,
             PixelScale = scale,
         };
+        if (revealSelection) RevealLayer();
         // The pasteboard is transparent, so the canvas area's own background
         // shows through it, and the canvas matches the theme, light or dark.
         double time = settings.AnimationsEnabled ? motionClock.Elapsed.TotalSeconds : -1;
@@ -282,7 +287,7 @@ public partial class MainWindow : Window {
     void ClearCanvas() {
         AttachChain(IntPtr.Zero);
         ReadingOrder.Children.Clear();
-        Outline.Visibility = Visibility.Collapsed;
+        Handle.Visibility = Outline.Visibility = Visibility.Collapsed;
         ClearBitmap();
         motionTimer.Stop();
     }
