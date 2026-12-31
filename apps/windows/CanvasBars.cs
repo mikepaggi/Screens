@@ -86,6 +86,12 @@ public partial class MainWindow {
         }
         // Leave space for the state, design system and optional add button.
         double reserved = 184 + (AddWidthButton.Visibility == Visibility.Visible ? 34 : 0);
+        bool wrapPreview = width < reserved + 328;
+        Grid.SetRow(PreviewStrip, wrapPreview ? 1 : 0);
+        Grid.SetColumn(PreviewStrip, wrapPreview ? 0 : 2);
+        Grid.SetColumnSpan(PreviewStrip, wrapPreview ? 2 : 1);
+        PreviewStrip.Margin = new Thickness(0, wrapPreview ? 4 : 0, 0, 0);
+        reserved += wrapPreview ? 8 : 213;
         bool direct = segments > 0 && segments + reserved <= width;
         var focused = FocusManager.GetFocusedElement(Content.XamlRoot);
         bool wasSegment = focused is RadioButton { GroupName: "Breakpoints" };

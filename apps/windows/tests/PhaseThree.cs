@@ -73,7 +73,8 @@ static class PhaseThree {
         string path = status["changes"]![0]!["path"]!.ToString();
         Check(Call(GitReview.Comparison("git_diff", null, path))["diff"]!.ToString().Contains("Peer"), "diff");
         var comparison = Call(GitReview.Comparison("git_compare", null, path));
-        Check(comparison["layers"]!.AsArray().Count > 0, "compare");
+        var title = comparison["layers"]!.AsArray().Single(l => l!["id"]!.ToString() == "title")!;
+        Check(title["before"]!["w"] != null && title["after"]!["w"] != null, "both outline bounds");
         foreach (var side in new[] { "before", "after" }) {
             var render = GitReview.Comparison("git_render", null, path, comparison["layouts"]![0]);
             render["version"] = side;
@@ -87,6 +88,13 @@ static class PhaseThree {
         Commit("Mine");
         Git("branch", "--set-upstream-to=peer");
         var conflicts = Call(new { cmd = "git_pull" })["conflicts"]!;
+        Check(conflicts["files"]![0]!["kind"]!.ToString() == "screen", "screen conflict");
+        var versions = new JsonObject { ["before"] = conflicts["mine"]!.ToString(), ["after"] = conflicts["theirs"]!.ToString() };
+        foreach (string side in new[] { "before", "after" }) {
+            var render = GitReview.Comparison("git_render", versions, path);
+            render["version"] = side;
+            Check(Call(render)["png"]!.ToString().StartsWith("iVBOR"), "conflict preview " + side);
+        }
         var picks = conflicts["files"]!.AsArray().SelectMany(f => f!["clashes"]!.AsArray()
             .Select(c => (f["path"]!.ToString(), c!["key"]!.ToString(), 1)));
         var merged = Call(GitReview.Resolution(conflicts, picks));

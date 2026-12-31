@@ -233,7 +233,7 @@
                     <Setter Property="CornerRadius" Value="14"/>
                 </Style>
                 <Style x:Key="DrawingTool" TargetType="RadioButton">
-                    <Setter Property="MinWidth" Value="38"/>
+                    <Setter Property="MinWidth" Value="34"/>
                     <Setter Property="UseSystemFocusVisuals" Value="True"/>
                     <Setter Property="Template">
                         <Setter.Value>
@@ -284,6 +284,12 @@
                             <RadioButton x:Name="TextTool" Style="{StaticResource DrawingTool}" AutomationProperties.Name="Text" ToolTipService.ToolTip="Text (T)" Checked="ToolChanged">
                                 <FontIcon Glyph="&#xE8D2;" FontSize="16"/>
                             </RadioButton>
+                            <RadioButton x:Name="PenTool" Style="{StaticResource DrawingTool}" AutomationProperties.Name="Pen" ToolTipService.ToolTip="Pen (P)" Checked="ToolChanged">
+                                <FontIcon Glyph="&#xEDFB;" FontSize="16"/>
+                            </RadioButton>
+                            <RadioButton x:Name="PencilTool" Style="{StaticResource DrawingTool}" AutomationProperties.Name="Pencil" ToolTipService.ToolTip="Pencil" Checked="ToolChanged">
+                                <FontIcon Glyph="&#xE70F;" FontSize="16"/>
+                            </RadioButton>
                             <Button x:Name="CommentTool" Click="CommentOnSelection" Style="{StaticResource CanvasButton}"
                                     AutomationProperties.Name="Add comment" ToolTipService.ToolTip="Add comment (C)">
                                 <FontIcon Glyph="&#xE90A;" FontSize="16"/>
@@ -311,7 +317,7 @@
                     </Border>
                 </Grid>
             </ContentControl>
-            <Grid x:Name="LayoutBar" Visibility="Collapsed" HorizontalAlignment="Center" ColumnDefinitions="Auto,Auto" ColumnSpacing="8" Margin="8,10,8,6">
+            <Grid x:Name="LayoutBar" Visibility="Collapsed" HorizontalAlignment="Center" ColumnDefinitions="Auto,Auto,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="8" Margin="8,10,8,6">
                 <Border Grid.Column="1" Style="{StaticResource Island}">
                     <StackPanel Orientation="Horizontal" Spacing="2">
                         <StackPanel x:Name="BreakpointStrip" Orientation="Horizontal" Spacing="2" AutomationProperties.Name="Breakpoints"/>
@@ -336,6 +342,14 @@
                 </Border>
                 <ComboBox VerticalAlignment="Center" x:Name="States" DisplayMemberPath="Label" AutomationProperties.Name="State"
                           ToolTipService.ToolTip="State" Width="110" MinHeight="40" CornerRadius="20" SelectionChanged="LayoutSelected"/>
+                <Border x:Name="PreviewStrip" Grid.Column="2" Style="{StaticResource Island}" HorizontalAlignment="Center">
+                    <StackPanel Orientation="Horizontal" Spacing="2">
+                        <ComboBox x:Name="Languages" Width="154" CornerRadius="14" DisplayMemberPath="Label" AutomationProperties.Name="Preview language" ToolTipService.ToolTip="Preview language" SelectionChanged="LanguageChanged"/>
+                        <Button x:Name="PlaybackButton" Style="{StaticResource CanvasButton}" AutomationProperties.Name="Playback" ToolTipService.ToolTip="Playback" Click="Playback">
+                            <FontIcon Glyph="&#xE768;" FontSize="14"/>
+                        </Button>
+                    </StackPanel>
+                </Border>
             </Grid>
             <Grid x:Name="CanvasArea" Grid.Row="1" Background="Transparent"
                   SizeChanged="CanvasAreaSizeChanged" PointerWheelChanged="CanvasWheel"
@@ -375,6 +389,7 @@
                     </Grid>
                 </Canvas>
                 <Canvas x:Name="SpacingHandles" />
+                <Canvas x:Name="PathMarks" IsHitTestVisible="False"/>
                 <Canvas>
                     <StackPanel x:Name="InlinePanel" Visibility="Collapsed" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}">
                         <TextBox x:Name="InlineText" AutomationProperties.Name="Layer text" PlaceholderText="Enter text"/>

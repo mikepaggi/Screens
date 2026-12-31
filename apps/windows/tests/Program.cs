@@ -9,6 +9,7 @@ static void Check(bool condition, string message) {
 }
 
 var root = Directory.CreateTempSubdirectory("screens-shell-");
+Environment.SetEnvironmentVariable("SCREENS_STATE_DIR", Path.Combine(root.FullName, "state"));
 try {
     JsonNode Remote(object request) => Core.RemoteCall(root.FullName, JsonSerializer.Serialize(request));
     var setup = Remote(new { cmd = "setup_suggest" })["suggestion"]!["setup"]!;
@@ -17,6 +18,11 @@ try {
     var folder = Remote(new { cmd = "setup_create", setup })["folder"]!.ToString();
     using var core = Core.Open(folder);
     JsonNode Call(object request) => core.Call(JsonSerializer.Serialize(request));
+    if (args.Contains("--phase10") || args.Length == 0) {
+        PhaseTen.Run(folder, core, root.FullName);
+        Console.WriteLine("Windows Phase 10 checks passed.");
+        if (args.Contains("--phase10")) return;
+    }
     if (args.Contains("--organization") || args.Length == 0) {
         OrganizationTests.Run(root.FullName, Remote);
         Console.WriteLine("Windows project organization checks passed.");

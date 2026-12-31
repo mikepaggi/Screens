@@ -78,7 +78,7 @@ public partial class MainWindow {
         if (!file.FileType.Equals(extension, StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("Choose a file ending in " + extension);
         var request = System.Text.Json.JsonSerializer.Serialize(new {
-            cmd = extension == ".png" ? "export_png" : "export_svg", screen = doc.Screen, node, breakpoint, state, modes, path = file.Path,
+            cmd = extension == ".png" ? "export_png" : "export_svg", screen = doc.Screen, node, breakpoint, state, modes, locale, path = file.Path,
         });
         await Task.Run(() => current.Call(request));
         Status.Text = "Exported " + file.Path;

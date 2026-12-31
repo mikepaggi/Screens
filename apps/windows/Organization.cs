@@ -33,7 +33,7 @@ public partial class MainWindow {
         layerId = layer;
         binding = false;
         ResetView();
-        motionClock.Restart();
+        ResetPlayback();
         ScreenList.UpdateLayout();
         if (ScreenList.ContainerFromItem(row) is ListViewItem item) item.Focus(FocusState.Keyboard);
         else ScreenList.Focus(FocusState.Keyboard);

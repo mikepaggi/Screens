@@ -80,6 +80,11 @@ public partial class MainWindow {
             Canvas.SetTop(badge, point.Y);
             ReviewMarks.Children.Add(badge);
         }
+        foreach (var issue in inspection["textProblems"]!.AsArray()) {
+            var id = issue!["node"]?.ToString();
+            if (Layers.Items.Cast<LayerRow>().FirstOrDefault(r => r.Id == id)?.Node["rect"] is JsonNode box)
+                Mark(box, "!");
+        }
         foreach (var changed in marks) Mark(changed!["rect"]!);
         foreach (var thread in Threads) {
             if (thread!["resolved"]?.GetValue<bool>() == true) continue;

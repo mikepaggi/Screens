@@ -38,6 +38,7 @@ public partial class MainWindow {
         }
         if (Ancestor<TextBox>(e.OriginalSource) != null || Ancestor<ComboBox>(e.OriginalSource)?.IsDropDownOpen == true) return;
         bool ctrl = Down(VirtualKey.Control), shift = Down(VirtualKey.Shift), alt = Down(VirtualKey.Menu);
+        if (Drawing && !ctrl && !alt && DrawingKey(key, shift)) { e.Handled = true; return; }
         if (drag != null || (key == VirtualKey.Escape && SelectTool.IsChecked != true)) {
             if (key == VirtualKey.Escape) { CancelGesture(); SelectTool.IsChecked = true; }
             e.Handled = true;
@@ -82,12 +83,13 @@ public partial class MainWindow {
         if (ctrl || alt) return;
         switch (key) {
             case VirtualKey.C: CommentOnSelection(sender, e); break;
+            case VirtualKey.P: PenTool.IsChecked = true; break;
             case VirtualKey.F: FrameTool.IsChecked = true; break;
             case VirtualKey.T: TextTool.IsChecked = true; break;
             case VirtualKey.V: SelectTool.IsChecked = true; break;
             case VirtualKey.Enter when Ancestor<Microsoft.UI.Xaml.Controls.Primitives.ButtonBase>(e.OriginalSource)
                     is { } button && button is not RadioButton: return;
-            case VirtualKey.Enter when SelectTool.IsChecked != true: Place(); break;
+            case VirtualKey.Enter when FrameTool.IsChecked == true || TextTool.IsChecked == true: Place(); break;
             case VirtualKey.Enter when Ancestor<ListView>(e.OriginalSource) == Layers ||
                                         e.OriginalSource is ReadingTarget: EditSelectedText(); break;
             case VirtualKey.Application:
