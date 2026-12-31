@@ -638,6 +638,8 @@ serves a page on loopback and uses UI Automation to import and compare it.
   image and choose Duration, loop and still to set looping or a time in seconds.
   Files → Export PNG uses the still even while the canvas plays.
 
+![The Windows text style dialog with just “Welcome” selected in the starter heading.](images/windows-text-range.png)
+
 Run `dotnet run --project apps/windows/tests -- --phase10` for disposable
 drawing, translation, still export, discovery and history checks. The full
 shell suite also compares local commits and renders both sides of a conflict.
