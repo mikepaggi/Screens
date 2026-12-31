@@ -7,6 +7,7 @@ This file is only a router. Load the one row that matches the task, and nothing 
 | Task | Read | Code |
 | --- | --- | --- |
 | Which crate or file owns something | `docs/architecture.md` | |
+| What works on Mac, iPad, Windows or Linux, and what is missing (update when it changes) | `docs/platform-support.md`, matching section only | |
 | Add a field, node type, edit or check | `docs/architecture.md` § Adding something | `crates/screens-core/src/` |
 | File format | `spec/format-v0.md`, matching section only; `CONTRIBUTING.md` § Changing the file format | `crates/screens-core/src/model.rs`, `spec/schema/` |
 | JSON commands, undo, outside changes, git | `docs/ffi.md`, matching section only | `crates/screens-ffi/src/` |
@@ -42,6 +43,7 @@ This file is only a router. Load the one row that matches the task, and nothing 
 - Logic an agent or the CLI could use goes in Rust, not Swift.
 - Project file edits go through `Session::guarded`; never add a write that skips validation.
 - Behavior changes update the matching doc in the same change.
+- A change to what an app supports, or how far that was tested, updates `docs/platform-support.md` in the same pull request (§ Keeping this page current).
 - Whenever you touch a GitHub issue, set its Status field to match: In progress when work starts, In review when its pull request opens, and so on. Never use labels for either. When you start work on an issue, also assign it to the user (`gh issue edit N --add-assignee @me`); never assign one that nobody has picked up (`CONTRIBUTING.md` § Issue state).
 - After every push to an issue's branch, tick the tasks in the issue and the pull request that are now done and checked, and leave the rest (`CONTRIBUTING.md` § Ticking off tasks).
 - Work on an issue isn't done when its pull request merges: close the issue out, with a comment (`CONTRIBUTING.md` § Closing an issue).

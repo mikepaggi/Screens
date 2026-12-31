@@ -6,10 +6,13 @@ Status: accepted, 2026-12-29. For
 and shows projects, at each breakpoint and in each state, mode and language, and
 handles comments.
 
+Extended 2026-12-30: the first version is built, and [editing comes next](#after-the-first-version).
+Git is still left out.
+
 ## Decision
 
 - **The first version is for reviewing.** Open a project, look at its screens, and
-  read, add, answer and resolve comments. Editing comes later.
+  read, add, answer and resolve comments. Editing [comes after it](#after-the-first-version).
 - **It has no git of its own.** It reads and writes the project's files in a folder
   picked in Files. Something else commits them.
 - **It is a separate app over shared code:** the same Rust core and JSON commands, and
@@ -40,6 +43,30 @@ again for touch.
 A comment needs an author. The Mac app uses the name of the Mac's account, and iPadOS
 doesn't give apps one, so the app asks for a name the first time.
 
+## After the first version
+
+Decided 2026-12-30: the iPad app gets the Mac app's editing, and git is decided later.
+[What each app supports](../platform-support.md) has every feature it lacks. The steps:
+
+| | Step | Needs |
+| --- | --- | --- |
+| 1 | Automated tests for the iPad app | |
+| 2 | Finish reviewing: layers list, read-only properties, checks, export, images that move, and outlines and Undo for outside changes | |
+| 3 | Edit from panels: undo, text, properties, tokens, delete and duplicate | 1, 2 |
+| 4 | Edit on the canvas: add, drag, resize, type, spacing handles | 3 |
+| 5 | Organize: projects, platforms, screens, sections, explorations, states, breakpoints and translations | 3 |
+| 6 | Components and design systems | 3 |
+| 7 | Apple Pencil and paths | 4 |
+
+- **Building can start without an iPad.** A simulator can't show how VoiceOver, a trackpad
+  or Pencil work, how fast an iPad is, or whether Files saves to iCloud Drive or a git app.
+- **Editing isn't released before the [Files test](#files-access) passes on an iPad.**
+  Editing changes more files than comments do, so two copies that both changed are more
+  likely, and nothing on the iPad can merge them.
+- **Git is decided after that test,** along with comparing versions and pull requests,
+  which need it. Options B and C below are still open.
+- **Agents and capturing web apps stay on the computer.**
+
 ## How changes get back to git
 
 `screens-core` runs the `git` and `gh` programs, and iPadOS doesn't let an app run
@@ -64,7 +91,7 @@ With A, there are two ways to keep a project where both can reach it:
 iPad and an edit to that screen on the Mac change the same file. Git, or the Mac app
 when it pulls, has to merge them. A sync service may instead keep only one, or two copies.
 
-Look at B again if people using the first version ask to commit from it.
+Look at B and C again after the Files test on an iPad, or if people ask to commit from the app.
 
 ## What the spike showed
 

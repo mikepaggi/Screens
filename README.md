@@ -138,7 +138,8 @@ Yes. The Mac app and the command line tool work on their own.
 The Mac app is the most complete app so far. The [Windows app](docs/building.md#windows)
 can open and create projects, browse sections and layers, preview breakpoints
 and states, and edit text and opacity. The command line tool and MCP server
-are tested on Linux and Windows.
+are tested on Linux and Windows. [What each app supports](docs/platform-support.md)
+lists the details, for iPad too.
 
 ## Contributing
 
