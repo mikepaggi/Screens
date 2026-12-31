@@ -110,7 +110,7 @@ public partial class MainWindow {
         var end = e.GetCurrentPoint(CanvasArea).Position;
         if (activeGrip is Grip grip) {
             try {
-                var snap = InspectorScope.Snap(core!, grip.Field, SpacingValue(grip, g, end), strictTokens);
+                var snap = InspectorScope.Snap(core!, grip.Field, SpacingValue(grip, g, end), strictTokens, modes);
                 Status.Text = $"{grip.Field} · {snap.Value} · {snap.Points} pt · Escape cancels";
             } catch (CoreException error) {
                 CancelGesture();
@@ -142,7 +142,7 @@ public partial class MainWindow {
             activeGrip = null;
             double value = SpacingValue(grip, g, end);
             if (g.Id == layerId && value != grip.Start) RunAction(async () => {
-                var snap = InspectorScope.Snap(core!, grip.Field, value, strictTokens);
+                var snap = InspectorScope.Snap(core!, grip.Field, value, strictTokens, modes);
                 if (snap.Points != grip.Start) await WriteAsync(Scope.Edit(g.Id!, grip.Field, snap.Value));
             });
             ShowOutline();
@@ -181,7 +181,8 @@ public partial class MainWindow {
             parent = document.FrameAt(p.X, p.Y);
         } else {
             var source = document.Source(layerId);
-            parent = source?["type"]?.ToString() == "frame" ? layerId : Parent(source);
+            parent = source?["type"]?.ToString() == "frame" || (Layers.SelectedItem as LayerRow)?.Node["slot"] != null
+                ? layerId : Parent(source);
             var r = Layers.Items.Cast<LayerRow>().FirstOrDefault(l => l.Id == parent)?.Node["rect"];
             at = r == null ? new Point(24, 24) : new Point(Number(r, "x") + 16, Number(r, "y") + 16);
         }
@@ -193,7 +194,7 @@ public partial class MainWindow {
     async Task AddLayer(string? parent, Point at, double w, double h, string? text) {
         var doc = document!;
         var current = core!;
-        var tokens = await Task.Run(() => current.Call("""{"cmd":"tokens"}""")["tokens"]!.AsArray());
+        var tokens = (await CallAsync(current, new { cmd = "tokens", modes }))["tokens"]!.AsArray();
         if (doc != document) return;
         string id = doc.Fresh(text == null ? "frame" : "text");
         await WriteAsync(doc.Add(tokens, id, parent, at.X, at.Y, w, h, text, Heading.IsChecked == true), id);

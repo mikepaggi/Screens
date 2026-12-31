@@ -9,13 +9,14 @@ sealed record InspectorScope(string Screen, string? Breakpoint, string? State) {
     public string Label => State != null ? $"{State} at all widths" :
         Breakpoint != null ? $"{Breakpoint} and wider" : "Base design";
 
-    public object Edit(string node, string field, object? value, bool preview = false) => new {
-        cmd = preview ? "preview" : "set", screen = Screen, node, field, value,
+    public object Edit(string node, string field, object? value, bool preview = false,
+                       Dictionary<string, string>? modes = null) => new {
+        cmd = preview ? "preview" : "set", screen = Screen, node, field, value, modes,
         breakpoint = Breakpoint, state = State, asShown = true, keepStrings = true,
     };
 
-    public object Layout(string node, string cmd, int? index = null) => new {
-        cmd, screen = Screen, node, index, breakpoint = Breakpoint, state = State, asShown = true,
+    public object Layout(string node, string cmd, int? index = null, Dictionary<string, string>? modes = null) => new {
+        cmd, screen = Screen, node, index, modes, breakpoint = Breakpoint, state = State, asShown = true,
     };
 
     public static object? Parse(string field, string input) {
@@ -35,9 +36,9 @@ sealed record InspectorScope(string Screen, string? Breakpoint, string? State) {
 
     public static string? Owner(JsonNode issue) => issue["node"]?.ToString().Split('/')[0];
 
-    public static (double Points, object Value) Snap(Core core, string field, double value, bool strict = true) {
+    public static (double Points, object Value) Snap(Core core, string field, double value, bool strict = true, Dictionary<string, string>? modes = null) {
         var request = System.Text.Json.JsonSerializer.Serialize(new {
-            cmd = "snap", field, value, none = true, reach = strict ? (double?)null : 4,
+            cmd = "snap", modes, field, value, none = true, reach = strict ? (double?)null : 4,
         });
         var reply = core.Call(request);
         if (reply["tokens"]?.GetValue<bool>() != true) return (value, value);

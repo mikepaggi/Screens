@@ -142,6 +142,16 @@ try {
     if (!$items.Count -or ($items | Where-Object { $_.Current.AutomationId -eq 'Canvas.title' })) {
         throw 'Screen switch left stale canvas entries'
     }
+    $rows = Find-Entry 'Canvas.account-section/rows'
+    $rows.SetFocus()
+    $slot = Find-Entry 'PlaceSlot.rows'
+    if (!$slot.Current.Name.Contains('rows')) { throw 'Missing slot name' }
+    $slot.GetCurrentPattern([InvokePattern]::Pattern).Invoke()
+    $null = Find-Entry SlotComponent
+    [ScreensKeys]::Press($app.MainWindowHandle,$app.Id,[int][ConsoleKey]::Escape)
+    Start-Sleep -Milliseconds 500
+    (Find-Entry SectionList).SetFocus()
+    Test-Key Tab Settings
     Test-Key UpArrow Home
     $null = Find-Entry 'Canvas.title'
     Test-Key F6 Breakpoints
@@ -194,6 +204,62 @@ try {
         }
         throw "Could not scroll to $id. Focus $($item.Current.HasKeyboardFocus), bounds $($item.Current.BoundingRectangle), status $((Find-Entry Status).Current.Name)"
     }
+    Focus-Property SystemButton
+    Send-AppKey Enter
+    if ((Find-Entry SystemToken).Current.Name -ne 'Token') { throw 'Missing token picker name' }
+    Invoke-Control TokenDetails
+    if (!(Find-Entry CopyToken).Current.Name.StartsWith('Copy {')) { throw 'Missing token reference' }
+    Send-AppKey Escape
+    Start-Sleep -Milliseconds 450
+    Invoke-Control SystemButton
+    Invoke-Control Preview.color-mode
+    (Find-Entry ModeChoice).SetFocus()
+    Send-AppKey Enter
+    Send-AppKey End
+    Send-AppKey Enter
+    Invoke-Control PrimaryButton
+    Start-Sleep -Milliseconds 600
+    if ((Find-Entry SystemButton).Current.Name -notmatch 'dark' -or $hash -ne (Get-FileHash -LiteralPath $draft).Hash) {
+        throw 'Dark preview must change only the view'
+    }
+    Invoke-Control SystemButton
+    Invoke-Control Preview.color-mode
+    (Find-Entry ModeChoice).SetFocus()
+    Send-AppKey Enter
+    Send-AppKey Home
+    Send-AppKey Enter
+    Invoke-Control PrimaryButton
+    Start-Sleep -Milliseconds 600
+    (Find-Entry Canvas.sign-in).SetFocus()
+    Focus-Property Prop.label
+    Send-AppKey Enter
+    Set-Field PropertyValue 'Continue'
+    Invoke-Control PrimaryButton
+    Wait-Design { param($d) $d.children[0].children[-1].children[0].props.label -eq 'Continue' }
+    if ((Find-Entry Canvas.create-account).Current.Name -ne 'Create account') { throw 'Sibling prop changed' }
+    Invoke-Control UndoButton
+    Wait-Design { param($d) $d.children[0].children[-1].children[0].props.label -eq 'Sign in' }
+    (Find-Entry Canvas.sign-in).SetFocus()
+    Invoke-Control InstanceContract
+    $null = Find-Entry PlaceInstance
+    Focus-Property Look.focus
+    Send-AppKey Enter
+    Focus-Property AllLooks
+    (Find-Entry VariantPreview).SetFocus()
+    Send-AppKey Enter
+    Send-AppKey End
+    Send-AppKey Enter
+    Focus-Property Usage.0
+    Send-AppKey Enter
+    Start-Sleep -Milliseconds 450
+    (Find-Entry Canvas.title).SetFocus()
+    Focus-Property Edit.style.color
+    Send-AppKey Enter
+    $null = Find-Entry CompatibleTokens
+    Send-AppKey Escape
+    Start-Sleep -Milliseconds 450
+    $hash = (Get-FileHash -LiteralPath $draft).Hash
+    Write-Output 'Token details, mode preview, instance prop isolation, undo and state preview passed.'
     Focus-Property 'Edit.style.fontWeight'
     Invoke-Control 'Edit.style.fontWeight'
     Set-Field PropertyValue '600'

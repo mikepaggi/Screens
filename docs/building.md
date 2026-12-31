@@ -363,6 +363,54 @@ For manual verification, repeat the spacing drag and cancellation at two zoom
 levels, listen to the corrected reading order with Narrator and check focus
 with a contrast theme, enlarged Windows text and animations disabled.
 
+### Windows design systems and components
+
+Open **Design system** on the toolbar. Type the first letters in a token or
+component picker and press Enter to select it. The dialog lists collections,
+defaults, file sources, project overrides and validation problems. **Manage
+library** and **Library** both show the proposed changes before you attach,
+replace or detach a folder. Library definitions are read-only. Creating the
+first project override of a shared token is tracked in [#383](https://github.com/mikepaggi/Screens/issues/383).
+
+- Open **Token details and usages** for the value in each applicable mode,
+  source, aliases and references. Copy the reference or follow a screen
+  usage to its layout and layer. In a property dialog, choose a compatible
+  token or snap a numeric gap or padding to the spacing scale. Use **Create
+  token** beside a raw value to name it in this project. Undo restores both
+  files. Project rules can require tokens. Check Preview or the status line
+  for the reason an edit was refused.
+- Choose **Preview** for a collection to change the view without saving.
+  The toolbar shows the preview. Choose **As designed** to clear it.
+  To save a mode, select the screen, a frame or an instance in Layers
+  and choose **Set** for the collection in the inspector. **Inherit**
+  clears that assignment. A screen state can set modes on frames and
+  instances. Width-based collections follow the layout automatically.
+- In Base and Default, select a layer and choose **Create local component**.
+  Open its contract from the instance or the design system. Inspect props,
+  code mappings and usages. **Place instance** adds another copy to the
+  screen or a frame. Change props and toggle states on the instance.
+  Select an appearance in Preview to zoom in. **Edit state appearance**
+  changes a local definition for all matching instances. Enter a state
+  such as `focus` or `hover+focus`, choose a variant or all variants, then
+  a layer and field. Reset clears just that field in that look.
+- Select an instance to outline its named slots on the canvas. Select a
+  slot in Layers to place a component or move an existing layer into it.
+  The frame and text tools also accept a slot as their destination.
+  Slot content belongs to this instance, including for library components.
+
+![The Windows Design system dialog shows Starter’s tokens, components and mode collections. The inspector shows props and states for the selected Sign in instance.](images/windows-design-system.png)
+
+Run `dotnet run --project apps/windows/tests -- --system` for disposable
+Shop and Starter checks. Shop tests attachment, overrides, usages, promotion
+and refusals. Starter supplies the mode collections, component states and
+slots. The keyboard script below checks token details, mode preview, slot
+access, prop isolation, undo, variant navigation and usage focus.
+
+For manual checks, repeat with Narrator, a contrast theme and animations
+disabled. Listen for the collection and selected mode, the slot name, the
+state and variant, and the refusal reason. Check the focus indicator after
+following a usage and after undo. Record these observations separately.
+
 ### Windows GPU canvas
 
 The Windows build script enables `screens-ffi/d3d` by default and

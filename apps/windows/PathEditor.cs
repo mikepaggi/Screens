@@ -14,7 +14,7 @@ public partial class MainWindow {
                 await WriteAsync(new { cmd = "convert_to_path", screen, node });
             return;
         }
-        var reply = await SessionAsync(new { cmd = "path", screen, node, breakpoint, state, asShown = true });
+        var reply = await SessionAsync(new { cmd = "path", screen, node, breakpoint, state, modes, asShown = true });
         var points = PathPoint.Read(reply).ToArray();
         if (points.Length == 0) throw new CoreException("This path has no anchors.");
         var anchor = Options("Anchor", points.Select(p => p.ToString()).ToArray());

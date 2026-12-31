@@ -17,7 +17,7 @@ public partial class MainWindow {
         int pending = revision;
         var current = core!;
         try {
-            var request = JsonSerializer.Serialize(scope.Layout(id, "spacing"));
+            var request = JsonSerializer.Serialize(scope.Layout(id, "spacing", modes: modes));
             var reply = await Task.Run(() => current.Call(request));
             if (pending != revision || layerId != id || current != core) return;
             spacing = reply["spacing"];

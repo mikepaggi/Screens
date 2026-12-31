@@ -29,6 +29,7 @@ public partial class MainWindow {
     }
 
     void ResetSelection() {
+        modes.Clear();
         binding = true;
         SectionList.ItemsSource = ScreenList.ItemsSource = null;
         binding = false;
@@ -36,6 +37,7 @@ public partial class MainWindow {
     }
 
     void ShowSections(JsonNode project) {
+        UpdateSystem(project);
         strictTokens = project["strictTokens"]?.GetValue<bool>() == true;
         availableWidths = project["breakpoints"]!.AsArray().Select(p => p!["name"]!.ToString()).ToArray();
         libraryPath = project["designSystem"]?["library"]?["path"]?.ToString();
@@ -140,7 +142,7 @@ public partial class MainWindow {
             return;
         }
         CanvasNote.Text = "Loading…";
-        var request = JsonSerializer.Serialize(new { cmd = "screen", screen = row.Id, breakpoint, state, asShown = true });
+        var request = JsonSerializer.Serialize(new { cmd = "screen", screen = row.Id, breakpoint, state, modes, asShown = true });
         int pending = revision;
         try {
             var reply = await Task.Run(() => current.Call(request));
@@ -211,7 +213,7 @@ public partial class MainWindow {
         var (x, y) = view.Document(point.X, point.Y);
         try {
             var hit = core.Call(JsonSerializer.Serialize(new {
-                cmd = "hit", screen = design["id"]!.ToString(), breakpoint, state, asShown = true,
+                cmd = "hit", screen = design["id"]!.ToString(), breakpoint, state, modes, asShown = true,
                 slack = Math.Max(3, 3 / view.Zoom),
                 x, y,
             }));
@@ -238,6 +240,7 @@ public partial class MainWindow {
         Outline.Width = Math.Max(2, Scaled("w"));
         Outline.Height = Math.Max(2, Scaled("h"));
         Outline.Visibility = Visibility.Visible;
+        ShowSlots(layer);
         ShowSpacing();
         if (Editable && BaseDesign) {
             Canvas.SetLeft(Handle, Canvas.GetLeft(Outline) + Outline.Width - 5);

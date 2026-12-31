@@ -247,7 +247,7 @@ public partial class MainWindow : Window {
     (bool drew, int motion, double next) DrawFrame(Core current, string screen, int width, int height, double time) {
         if (gpu == GpuState.Ready) {
             try {
-                var frame = current.RenderGpu(screen, breakpoint, state, width, height, view, time, AttachChain);
+                var frame = current.RenderGpu(screen, breakpoint, state, width, height, view, time, AttachChain, RenderModes);
                 if (frame.drew) {
                     if (canvasBitmap != null) ClearBitmap();
                     return frame;
@@ -260,7 +260,7 @@ public partial class MainWindow : Window {
             AttachChain(IntPtr.Zero);
         }
         EnsureCanvasBitmap(width, height);
-        var result = current.Render(screen, breakpoint, state, canvasPixels!, width, height, view, 0, time);
+        var result = current.Render(screen, breakpoint, state, canvasPixels!, width, height, view, 0, time, RenderModes);
         if (result.drew) ShowCanvasPixels();
         return result;
     }
