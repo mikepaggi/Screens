@@ -24,6 +24,9 @@ public partial class MainWindow {
 
     void AuthorKey(object sender, KeyRoutedEventArgs e) {
         if (core == null || busy) return;
+        // Leave menu navigation and access keys to WinUI.
+        if ((Ancestor<MenuBar>(e.OriginalSource) != null || Ancestor<RadioButton>(e.OriginalSource)?.GroupName is "Sidebar" or "Inspector" or "Breakpoints"
+            || Ancestor<ListView>(e.OriginalSource) == LibraryEntries) && !Down(VirtualKey.Control)) return;
         var key = e.Key;
         if (InlinePanel.Visibility == Visibility.Visible) {
             if (key == VirtualKey.Escape) { CancelText(sender, e); e.Handled = true; }
@@ -63,7 +66,8 @@ public partial class MainWindow {
                 or (VirtualKey)187 or (VirtualKey)189) {
             if (key == VirtualKey.Number0) FitCanvas(sender, e);
             else if (key == VirtualKey.Number1) ActualSize(sender, e);
-            else Zoom(view.Zoom * (key is VirtualKey.Add or (VirtualKey)187 ? 1.25 : 0.8), ZoomAnchor);
+            else if (key is VirtualKey.Add or (VirtualKey)187) ZoomIn(sender, e);
+            else ZoomOut(sender, e);
             e.Handled = true;
             return;
         }
@@ -78,11 +82,13 @@ public partial class MainWindow {
         if (action != null) { Execute(action); e.Handled = true; return; }
         if (ctrl || alt) return;
         switch (key) {
+            case VirtualKey.C: CommentOnSelection(sender, e); break;
             case VirtualKey.P: PenTool.IsChecked = true; break;
             case VirtualKey.F: FrameTool.IsChecked = true; break;
             case VirtualKey.T: TextTool.IsChecked = true; break;
             case VirtualKey.V: SelectTool.IsChecked = true; break;
-            case VirtualKey.Enter when Ancestor<Button>(e.OriginalSource) != null: return;
+            case VirtualKey.Enter when Ancestor<Microsoft.UI.Xaml.Controls.Primitives.ButtonBase>(e.OriginalSource)
+                    is { } button && button is not RadioButton: return;
             case VirtualKey.Enter when FrameTool.IsChecked == true || TextTool.IsChecked == true: Place(); break;
             case VirtualKey.Enter when Ancestor<ListView>(e.OriginalSource) == Layers ||
                                         e.OriginalSource is ReadingTarget: EditSelectedText(); break;
@@ -112,10 +118,33 @@ public partial class MainWindow {
 
     void OpenLayerMenu(object sender, RoutedEventArgs e) => ShowLayers(LayerButton);
 
+    static readonly string[] ClipboardActions = ["Cut", "Copy", "Paste", "Duplicate", "Delete"];
+    static readonly string[] StructureActions = ["Rename", "Edit text", "Resize", "Group", "Ungroup",
+        "Bring forward", "Send backward", "Bring to front", "Send to back", "Move into frame", "Move out"];
+
+    void AddLayerCommands(MenuBarItem menu, string[] actions) {
+        foreach (string action in actions) {
+            var item = MenuItem(action, () => Execute(action));
+            item.KeyboardAcceleratorTextOverride = action switch {
+                "Cut" => "Ctrl+X", "Copy" => "Ctrl+C", "Paste" => "Ctrl+V", "Duplicate" => "Ctrl+D",
+                "Delete" => "Del", "Rename" => "F2", "Resize" => "Ctrl+R",
+                "Group" => "Ctrl+G", "Ungroup" => "Ctrl+Shift+G",
+                "Bring forward" => "Ctrl+]", "Send backward" => "Ctrl+[",
+                "Bring to front" => "Ctrl+Shift+]", "Send to back" => "Ctrl+Shift+[",
+                _ => "",
+            };
+            item.Loaded += (_, _) => {
+                var reason = Reason(action);
+                item.IsEnabled = reason == null;
+                AutomationProperties.SetHelpText(item, reason ?? "");
+            };
+            menu.Items.Add(item);
+        }
+    }
+
     void ShowLayers(FrameworkElement target, Windows.Foundation.Point? at = null) {
         var menu = new MenuFlyout();
-        foreach (string action in new[] { "Cut", "Copy", "Paste", "Duplicate", "Delete", "Rename", "Edit text", "Resize",
-            "Group", "Ungroup", "Bring forward", "Send backward", "Bring to front", "Send to back", "Move into frame", "Move out" })
+        foreach (string action in ClipboardActions.Concat(StructureActions))
             menu.Items.Add(MenuItem(action, () => Execute(action), Reason(action)));
         if (at.HasValue) menu.ShowAt(target, at.Value);
         else menu.ShowAt(target);

@@ -22,6 +22,7 @@ public partial class MainWindow {
         var row = screens.FirstOrDefault(r => r.Id == screen)
             ?? throw new ArgumentException($"Screen {screen} is unavailable.");
         binding = true;
+        LayersTab.IsChecked = true;
         SectionList.SelectedIndex = 0;
         ScreenList.ItemsSource = screens;
         ScreenList.SelectedItem = row;
