@@ -63,8 +63,13 @@ public partial class MainWindow {
         }
         if (source["type"]!.ToString() is "frame" or "instance") ModeRows(id);
         ComponentRows(id, source);
-        if (layer.Kind == "text") EditTextButton.Visibility = Visibility.Visible;
+        if (layer.Kind == "text") {
+            EditTextButton.Visibility = locale == null && StringId(source) == null ? Visibility.Visible : Visibility.Collapsed;
+            TextActions(layer, source);
+        }
         if (layer.Kind is "path" or "rect" or "ellipse") {
+            if (layer.Kind == "path") ActionRow(Fields, "Points", "Edit points on canvas", () => RunAction(() => OpenPoints(id)));
+            ActionRow(Fields, "Combine", "Combine shapes…", () => RunAction(() => CombineShapes(source)));
             PathButton.Content = layer.Kind == "path" ? "Edit path…" : "Convert to path…";
             PathButton.Visibility = Visibility.Visible;
         }
@@ -111,7 +116,11 @@ public partial class MainWindow {
             Field("style.underline", "Underline", "false", ["false", "true"]);
             Field("style.color", "Text color", text["color"]?.ToString() ?? "");
         } else if (source["type"]!.ToString() != "instance") {
-            if (layer.Kind == "image") Field("src", "Image source");
+            if (layer.Kind == "image") {
+                Field("src", "Image source");
+                if (node["src"] is JsonNode src)
+                    ActionRow(Fields, "Motion", "Duration, loop and still…", () => RunAction(() => MotionSettings(layer, src.ToString())));
+            }
             else Field("fill", "Fill");
             Field("stroke", "Stroke");
             if (source["stroke"] != null) Field("strokeWidth", "Stroke width", "1");
@@ -230,7 +239,8 @@ public partial class MainWindow {
         if (Read() != value) await WriteAsync(scope.Edit(id, field, Parsed()));
     }
 
-    async Task<JsonNode?> WriteAsync(object command, string? select = null, bool selectAdded = false) {
+    async Task<JsonNode?> WriteAsync(object command, string? select = null, bool selectAdded = false,
+                                     int? pointIndex = null, bool inDialog = false) {
         int pending = revision;
         var current = core!;
         var edit = JsonSerializer.SerializeToNode(command)!;
@@ -242,14 +252,18 @@ public partial class MainWindow {
         if (current != core) return null;
         if (changes["changed"]?.GetValue<bool>() == true || (busy && actionVersion != outsideVersion)) {
             await ShowProjectAsync();
-            await ConfirmAsync("Project changed", Note("Review the latest design and try again. Your action wasn’t applied."));
+            // WinUI allows only one ContentDialog per window. Batch capture
+            // reports the failure in its own dialog and stops the batch.
+            if (!inDialog) await ConfirmAsync("Project changed", Note("Review the latest design and try again. Your action wasn’t applied."));
             return null;
         }
         if (pending != revision) return null;
         var reply = await Task.Run(() => current.Call(request));
         if (current == core) {
-            if (pending == revision)
+            if (pending == revision) {
                 layerId = selectAdded ? reply["node"]?.ToString() : select ?? layerId;
+                if (pointIndex is int index && layerId != null) resumePoints = (layerId, index);
+            }
             await ShowProjectAsync();
         }
         return reply;
