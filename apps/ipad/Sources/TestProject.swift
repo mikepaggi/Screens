@@ -10,7 +10,7 @@ enum TestProject {
         #if targetEnvironment(simulator)
         guard let path = ProcessInfo.processInfo.environment["SCREENS_TEST_PROJECT"] else { return false }
         // Each test starts as a new person would.
-        UserDefaults.standard.removeObject(forKey: PersonName.key)
+        for key in [PersonName.key, "screensListHeight"] { UserDefaults.standard.removeObject(forKey: key) }
         folder.pick(URL(filePath: path, directoryHint: .isDirectory), in: model)
         return true
         #else

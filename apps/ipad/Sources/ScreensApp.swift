@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Screens for iPad, for looking at a project's designs and commenting on them.
+/// Screens for iPad, for reviewing a project's designs and commenting on them.
 /// Comments are all it changes in the project. What it shows and says comes from
 /// the code it shares with the Mac app, in `apps/mac/Sources/Screens/Shared`.
 @main
@@ -9,6 +9,7 @@ struct ScreensApp: App {
     @StateObject private var comments: CommentPanel
     @StateObject private var folder = ProjectFolder()
     @StateObject private var canvas = CanvasRef()
+    @State private var showInspector = false
 
     init() {
         let model = DocumentModel()
@@ -18,7 +19,7 @@ struct ScreensApp: App {
 
     var body: some Scene {
         WindowGroup {
-            ContentView(model: model, outside: model.outside, folder: folder, canvas: canvas, comments: comments)
+            ContentView(model: model, outside: model.outside, folder: folder, canvas: canvas, comments: comments, showInspector: $showInspector)
         }
         .commands {
             CommandGroup(replacing: .newItem) {
@@ -49,6 +50,16 @@ struct ScreensApp: App {
                 Button("Previous State") { model.stepState(forward: false) }
                     .keyboardShortcut("[", modifiers: [.command, .control, .shift])
                     .disabled(model.reply == nil)
+                Divider()
+                Button(showInspector ? "Hide Inspector" : "Show Inspector") { showInspector.toggle() }
+                    .keyboardShortcut("i", modifiers: [.command, .option])
+                    .disabled(model.reply == nil)
+                Button("Show Checks") {
+                    showInspector = true
+                    model.inspectorTab = .checks
+                }
+                .keyboardShortcut("c", modifiers: [.command, .option])
+                .disabled(model.reply == nil)
                 Divider()
                 Button("Add Comment") { comments.write(on: model.selection) }
                     .keyboardShortcut("k", modifiers: [.command, .shift])

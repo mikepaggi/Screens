@@ -209,9 +209,10 @@ apps/ipad/test-ui.sh KeyboardTests            # one class
 apps/ipad/test-ui.sh KeyboardTests/testZoom   # one test
 ```
 
-The tests in `apps/ipad/UITests` open a project, go between screens, choose what the View
-panel shows, comment, and press the keyboard shortcuts. They also check the names and
-order that VoiceOver gets. You can keep using the Mac meanwhile.
+The tests in `apps/ipad/UITests` open a project, go between screens and layers, read the
+inspector, choose what the View panel shows, comment, and press the keyboard shortcuts.
+They also check the names and order that VoiceOver gets. You can keep using the Mac
+meanwhile.
 
 - They run in a simulator called "Screens UI tests", made the first time, so your other
   simulators stay as they are. `SCREENS_UI_TESTS_WORKERS=2` runs them in two at once.

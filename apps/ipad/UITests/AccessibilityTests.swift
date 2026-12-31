@@ -40,15 +40,16 @@ final class AccessibilityTests: AppTest {
         open()
         func names(_ of: XCUIElement) -> [String] { of.buttons.allElementsBoundByIndex.map(\.label).filter { !$0.isEmpty } }
         XCTAssertEqual(names(app.navigationBars["Multi-brand"]), ["Open Project", "Hide Sidebar"])
-        XCTAssertEqual(names(app.navigationBars["Rooms"]), ["View", "Add Comment", "Comments"])
+        XCTAssertEqual(names(app.navigationBars["Rooms"]), ["View", "Add Comment", "Comments", "Inspector"])
         XCTAssertEqual(names(app.otherElements["Zoom controls"]), ["Move Around", "Zoom Out", "Zoom", "Zoom In"])
         XCTAssertEqual(try namesOnCanvas().last, "Comment, Too close to the edge")
 
-        // The design, then the buttons over it, then the panel beside it.
+        // The lists, the design, then the buttons over it, then the panel beside it.
         app.buttons["Comments"].tap()
         waitFor(app.staticTexts["1 open comment"])
-        let all = app.descendants(matching: .any).allElementsBoundByIndex.map(\.label)
-        let places = ["Sidebar", "Canvas, Rooms", "Zoom controls", "1 open comment", "Resolve", "Copy for Agent"].map { all.firstIndex(of: $0) ?? -1 }
+        func labels(_ of: XCUIElementSnapshot) -> [String] { of.children.flatMap { [$0.label] + labels($0) } }
+        let all = labels(try app.snapshot())
+        let places = ["Screens", "Height of Screens list", "Layers", "Canvas, Rooms", "Zoom controls", "1 open comment", "Resolve", "Copy for Agent"].map { all.firstIndex(of: $0) ?? -1 }
         XCTAssertEqual(places, places.sorted())
         XCTAssertFalse(places.contains(-1), "\(places)")
     }

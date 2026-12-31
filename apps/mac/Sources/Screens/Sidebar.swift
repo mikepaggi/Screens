@@ -177,27 +177,6 @@ struct Sidebar: View {
         if let id { collapsed.subtract(model.ancestors(of: id)) }
     }
 
-    /// A layer in the list, and the frames it is inside, outermost first.
-    private struct Row {
-        let node: DocNode
-        let path: [String]
-        var depth: Int { path.count }
-    }
-
-    /// Visible layers with the frames around them. The list is flat because
-    /// SwiftUI's outline rows linger after a group loses its last child.
-    private func rows(_ screen: DocScreen) -> [Row] {
-        var out: [Row] = []
-        func go(_ nodes: [DocNode], _ path: [String]) {
-            for n in nodes {
-                out.append(Row(node: n, path: path))
-                if !collapsed.contains(n.id) { go(n.listedChildren, path + [n.id]) }
-            }
-        }
-        go(screen.children, [])
-        return out
-    }
-
     /// Drag reordering in the layers list. Dropped among its siblings, a
     /// layer moves in their order, which is also its auto layout and reading
     /// order; at a breakpoint, that order changes from there up. Dropped
@@ -205,7 +184,7 @@ struct Sidebar: View {
     /// every layout. Right under an empty slot is in that slot. From the keyboard, Bring Forward and Send Backward
     /// (Cmd-] and Cmd-[) reorder, and Move Into Frame Above and Move Out of
     /// Frame (Option-Cmd-Right and Left Arrow) nest.
-    private func move(_ from: IndexSet, _ to: Int, in visible: [Row]) {
+    private func move(_ from: IndexSet, _ to: Int, in visible: [LayerListRow]) {
         guard from.count == 1, let i = from.first else { return }
         let id = visible[i].node.id
         let depths = visible.map(\.depth), parents = visible.map { model.parents[$0.node.id] }
@@ -301,7 +280,7 @@ struct Sidebar: View {
     @ViewBuilder private var layers: some View {
         if let reply = model.reply {
             Section {
-                let visible = rows(reply.screen)
+                let visible = reply.screen.layerRows(closed: collapsed)
                 let around = Set(model.selection.map(model.ancestors) ?? [])
                 ForEach(visible, id: \.node.id) { row in
                     LayerRow(node: row.node, path: row.path, around: around, inside: model.parents[row.node.id].map(model.layerName),
