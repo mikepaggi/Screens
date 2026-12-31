@@ -52,6 +52,9 @@ struct ScreensApp: App {
                 Button("Previous State") { model.stepState(forward: false) }
                     .keyboardShortcut("[", modifiers: [.command, .control, .shift])
                     .disabled(model.reply == nil)
+                Toggle("Show Text Boxes", isOn: Binding(get: { model.showTextBoxes }, set: { model.setTextBoxes($0) }))
+                    .keyboardShortcut("t", modifiers: [.command, .shift])
+                    .disabled(model.reply == nil)
                 Divider()
                 InspectorItems(model: model, showInspector: $showInspector)
                 Button("Show Outside Changes") { model.outside.review() }

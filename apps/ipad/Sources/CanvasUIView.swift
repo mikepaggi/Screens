@@ -18,6 +18,7 @@ final class CanvasUIView: UIView {
     private let selectionLayer = CAShapeLayer()
     private let overlay = AllScreensOverlay()
     private let boardNames = BoardNames()
+    private let textBoxesLayer = TextBoxOutlines()
     /// Layers just changed outside the app.
     private let outsideLayer = OutsideOutlines()
     private let pinsLayer = CAShapeLayer(), commentAreasLayer = CAShapeLayer(), draftLayer = CAShapeLayer()
@@ -53,9 +54,10 @@ final class CanvasUIView: UIView {
         layer.addSublayer(overlay)
         layer.addSublayer(boardNames)
         layer.addSublayer(selectionLayer)
+        layer.addSublayer(textBoxesLayer)
         layer.addSublayer(outsideLayer)
-        // They come and go with the design as it was.
-        model.outside.onChange = { [weak self] in self?.setNeedsLayout() }
+        // They come and go with the design as it was. VoiceOver says them too.
+        model.outside.onChange = { [weak self] in self?.documentChanged() }
         for l in [commentAreasLayer, draftLayer, pinsLayer] { layer.addSublayer(l) }
         for l in [commentAreasLayer, draftLayer] {
             l.fillColor = nil
@@ -146,8 +148,20 @@ final class CanvasUIView: UIView {
         selectionLayer.path = node.map { CGPath(rect: viewRect($0.rect.cgRect).insetBy(dx: -1, dy: -1), transform: nil) }
         selectionLayer.strokeColor = tintColor.resolvedColor(with: traitCollection).cgColor
         selectionLayer.lineWidth = traitCollection.accessibilityContrast == .high ? 4 : 2
+        drawTextBoxes()
         drawOutside(scale)
         drawComments()
+    }
+
+    /// In the layout that is picked, the one the problems are known for.
+    private func drawTextBoxes() {
+        let screen = model.showTextBoxes && allScreens == nil ? model.reply?.screen : nil
+        textBoxesLayer.isHidden = screen == nil
+        guard let screen else { return }
+        let problems = Set(model.textProblems.compactMap(\.node))
+        textBoxesLayer.update(screen.flattened().filter { $0.0.text != nil }.map { node, _ in
+            (viewRect(node.rect.cgRect), problems.contains(node.id))
+        }, contrast: traitCollection.accessibilityContrast == .high)
     }
 
     /// Outlines what was changed outside the app, on every layout shown.
