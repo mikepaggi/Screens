@@ -68,7 +68,7 @@ try {
     (Find-Control 'Page address').GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($url)
     if ($Batch) {
         Invoke-Control 'Discover app screens'
-        foreach ($name in '/cart · app/cart/page.tsx','/orders · app/orders/page.tsx','Include all breakpoints','Include dark colors') {
+        foreach ($name in "/cart $([char]0xb7) app/cart/page.tsx","/orders $([char]0xb7) app/orders/page.tsx",'Include all breakpoints','Include dark colors') {
             (Find-Control $name).GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle()
         }
         function Send-PageResponse([string]$expected, [int]$code) {
@@ -98,7 +98,7 @@ try {
         Send-PageResponse orders 200
         $null = Find-Control 'Imported 1 of 1. Retry checked pages with Capture selected. Undo once per page.'
         # Hold the next response open until the user cancels.
-        (Find-Control '/slow · app/slow/page.tsx').GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle()
+        (Find-Control "/slow $([char]0xb7) app/slow/page.tsx").GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle()
         Invoke-Control 'Capture selected'
         $pending = $listener.AcceptTcpClientAsync()
         if (!$pending.Wait(8000)) { throw 'No slow connection' }
