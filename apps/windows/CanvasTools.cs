@@ -246,6 +246,7 @@ public partial class MainWindow {
 
     void CancelText(object sender, RoutedEventArgs e) {
         InlinePanel.Visibility = Visibility.Collapsed;
+        LayersTab.IsChecked = true;
         Layers.Focus(FocusState.Keyboard);
     }
 
@@ -254,6 +255,7 @@ public partial class MainWindow {
         if (edit.Id == null) await AddLayer(edit.Parent, edit.At, edit.Width, 0, InlineText.Text);
         else await WriteAsync(new { cmd = "set", screen = document.Screen, node = edit.Id, field = "text",
             value = InlineText.Text, breakpoint, state, asShown = true, keepStrings = true }, edit.Id);
+        LayersTab.IsChecked = true;
         Layers.Focus(FocusState.Keyboard);
     });
 }

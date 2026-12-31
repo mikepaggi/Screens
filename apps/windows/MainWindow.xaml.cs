@@ -47,18 +47,12 @@ public partial class MainWindow : Window {
 
     public MainWindow() {
         InitializeComponent();
+        ConfigureMenus();
+        ConfigurePanels();
         AppWindow.SetIcon(System.IO.Path.Combine(AppContext.BaseDirectory, "Screens.ico"));
         AnnounceChanges(OpeningNote);
         AnnounceChanges(Status);
-        foreach (var bar in new[] { Toolbar, Tools }) {
-            bar.GotFocus += (_, args) => {
-                if (args.OriginalSource is FrameworkElement control) {
-                    var x = control.TransformToVisual(bar).TransformPoint(default).X;
-                    if (x < 0 || x + control.ActualWidth > bar.ViewportWidth)
-                        bar.ChangeView(bar.HorizontalOffset + x - 12, null, null, true);
-                }
-            };
-        }
+        Workspace.SizeChanged += (_, _) => LayoutPanes();
         foreach (var text in new[] { Details, Diagnostics }) {
             text.RegisterPropertyChangedCallback(TextBlock.TextProperty, (_, _) => text.IsTabStop = text.Text.Length > 0);
         }
@@ -93,6 +87,54 @@ public partial class MainWindow : Window {
         }
     }
 
+    // Preserve the user's choices when a narrow window temporarily hides a pane.
+    bool wantsSidebar = true, wantsInspector = true, preferInspector;
+
+    // On a phone-sized window display one pane at a time over the canvas.
+    UIElement? compactPane;
+
+    void TogglePane(object sender, RoutedEventArgs e) {
+        bool inspector = ReferenceEquals(sender, InspectorToggle);
+        if (Workspace.ActualWidth < 640) {
+            var toggle = inspector ? InspectorToggle : SidebarToggle;
+            compactPane = toggle.IsChecked == true ? (inspector ? Inspector : Sidebar) : null;
+            LayoutPanes();
+            return;
+        }
+        preferInspector = inspector;
+        if (preferInspector) wantsInspector = InspectorToggle.IsChecked == true;
+        else wantsSidebar = SidebarToggle.IsChecked == true;
+        LayoutPanes();
+    }
+
+    void LayoutPanes() {
+        var width = Workspace.ActualWidth;
+        bool left = wantsSidebar, right = wantsInspector;
+        if (width < 896 && left && right) {
+            left = !preferInspector;
+            right = preferInspector;
+        }
+        bool compact = width < 640;
+        if (compact) {
+            left = compactPane == Sidebar;
+            right = compactPane == Inspector;
+        } else compactPane = null;
+        // Keep the menu reachable when text scaling or a narrow window leaves
+        // too little room for the pane and review controls alongside it.
+        bool wrap = width < 560 * Math.Max(1, settings.TextScaleFactor);
+        Grid.SetRow(AppMenus, wrap ? 1 : 0);
+        Grid.SetColumn(AppMenus, wrap ? 0 : 2);
+        Grid.SetColumnSpan(AppMenus, wrap ? 5 : 1);
+        DocumentTitle.Visibility = width < 760 && !wrap ? Visibility.Collapsed : Visibility.Visible;
+        SidebarToggle.IsChecked = left;
+        InspectorToggle.IsChecked = right;
+        Sidebar.Visibility = left ? Visibility.Visible : Visibility.Collapsed;
+        Inspector.Visibility = right ? Visibility.Visible : Visibility.Collapsed;
+        CanvasPane.Visibility = compactPane == null ? Visibility.Visible : Visibility.Collapsed;
+        LeftPane.Width = new GridLength(left ? (compact ? width : 232) : 0);
+        RightPane.Width = new GridLength(right ? (compact ? width : 304) : 0);
+    }
+
     /// Opens a project in place of the one that is open. Its files are read on
     /// a background thread, as that can take long, and the window stays usable
     /// meanwhile, the way `DocumentModel.open` does on the Mac.
@@ -121,6 +163,7 @@ public partial class MainWindow : Window {
         if (gpu != GpuState.Disabled) gpu = GpuState.WaitingForFrame;
         OpeningNote.Text = "";
         ProjectActions.Visibility = Visibility.Visible;
+        EditMenu.IsEnabled = ViewMenu.IsEnabled = ScreenMenu.IsEnabled = LayerActions.IsEnabled = SystemButton.IsEnabled = true;
         ResetSelection();
         await ShowProjectAsync();
         if (opened == core) StartPolling();
@@ -178,7 +221,11 @@ public partial class MainWindow : Window {
         double docWidth = row["width"]!.GetValue<double>();
         double docHeight = row["height"]!.GetValue<double>();
         double zoom = manualZoom ?? Math.Min(2, Math.Min(CanvasArea.ActualWidth / docWidth, CanvasArea.ActualHeight / docHeight));
-        ZoomLabel.Content = $"{zoom:P0}";
+        var percent = $"{zoom:P0}";
+        if (!Equals(ZoomLabel.Content, percent)) {
+            ZoomLabel.Content = percent;
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(ZoomLabel, $"Zoom level, {percent}");
+        }
         CanvasArea.Clip = new Microsoft.UI.Xaml.Media.RectangleGeometry {
             Rect = new Windows.Foundation.Rect(0, 0, CanvasArea.ActualWidth, CanvasArea.ActualHeight),
         };
