@@ -18,9 +18,9 @@ public sealed class ScreenRow(JsonNode row) {
     public override string ToString() => Name;
 
     public IEnumerable<Choice> Breakpoints() {
-        yield return new(null, $"Base · {row["width"]}");
+        yield return new(null, $"Base · {row["width"]!.GetValue<double>():0.##}");
         foreach (var point in row["breakpoints"]?.AsArray() ?? []) {
-            yield return new(point!["name"]!.ToString(), $"{point["name"]} · {point["width"]}");
+            yield return new(point!["name"]!.ToString(), $"{point["name"]} · {point["width"]!.GetValue<double>():0.##}");
         }
     }
 
@@ -43,8 +43,14 @@ public sealed class LayerRow(JsonNode node, int depth) {
     public string Kind => node["kind"]?.ToString() ?? "screen";
     public string Name => node["slot"] is JsonObject slot ? $"{slot["name"]} slot · {node["name"] ?? node["id"]}"
         : node["name"]?.ToString() ?? Id;
+    public string Title => Kind == "text" && node["name"] == null && node["text"]?["content"]?.ToString() is { Length: > 0 } content
+        ? $"“{content.ReplaceLineEndings(" ")}”" : Name;
     public string Spoken => ToString();
-    public string Label => new string(' ', depth * 3) + Name;
+    public double Indent => Math.Clamp(depth - 1, 0, 6) * 14;
+    public string Glyph => Kind switch {
+        "text" => "\uE8D2", "image" => "\uEB9F", "instance" => "\uE8C8",
+        "path" => "\uED63", "screen" => "\uE8EA", _ => "\uE739",
+    };
     public override string ToString() => $"{Name}, {Kind}, level {depth + 1}";
 
     // Keep the resolved order, including children of component instances.

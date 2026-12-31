@@ -35,17 +35,17 @@ public partial class MainWindow {
                 _ => null,
             };
             if (type == "boolean") value = value.ToLowerInvariant();
-            ActionRow(Fields, "Prop." + key, $"{key} · {value}", () =>
-                RunAction(() => EditField(scope, id, "props." + key, key, value, options, type)));
+            ActionRow(Fields, "Prop." + key, key, () =>
+                RunAction(() => EditField(scope, id, "props." + key, key, value, options, type)), value);
         }
         var active = source["states"]?.AsArray().Select(s => s!.ToString()).ToList() ?? [];
         var states = contract["states"]?.AsArray().Select(s => s!.ToString()).Where(s => !s.Contains('+')) ?? [];
         foreach (string name in states.Union(active)) {
             bool on = active.Contains(name);
-            ActionRow(Fields, "State." + name, $"{name} · {(on ? "On" : "Off")}", () => RunAction(async () => {
+            ActionRow(Fields, "State." + name, name, () => RunAction(async () => {
                 var next = on ? active.Where(s => s != name).ToArray() : active.Append(name).ToArray();
                 await WriteAsync(scope.Edit(id, "states", next.Length == 0 && BaseDesign ? null : next));
-            }));
+            }), on ? "On" : "Off");
         }
         foreach (var slot in contract["slots"]?.AsObject() ?? []) SlotRows(id, slot.Key);
     }

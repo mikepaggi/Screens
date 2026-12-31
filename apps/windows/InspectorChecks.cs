@@ -8,9 +8,17 @@ namespace Screens;
 public partial class MainWindow {
     void ShowChecks(JsonArray issues) {
         Checks.Children.Clear();
-        foreach (var problem in inspection!["textProblems"]!.AsArray()) {
+        var overflow = inspection!["textProblems"]!.AsArray();
+        int total = issues.Count + overflow.Count;
+        ChecksTab.Content = total == 0 ? "Checks" : $"Checks ({total})";
+        foreach (var problem in overflow) {
             var id = InspectorScope.Owner(problem!);
             ActionRow(Checks, "Overflow." + id, $"Text overflow · {id} · {problem!["message"]}", () => {
+                if (Sidebar.Visibility != Visibility.Visible) {
+                    SidebarToggle.IsChecked = true;
+                    TogglePane(SidebarToggle, new RoutedEventArgs());
+                }
+                LayersTab.IsChecked = true;
                 Layers.SelectedItem = Layers.Items.Cast<LayerRow>().FirstOrDefault(l => l.Id == id);
                 if (Layers.SelectedItem != null) { Layers.ScrollIntoView(Layers.SelectedItem); Layers.Focus(FocusState.Keyboard); }
             });
@@ -38,7 +46,8 @@ public partial class MainWindow {
 
     void ChangeInspectorText(object sender, SelectionChangedEventArgs e) {
         inspectorSize = ((ComboBox)sender).SelectedIndex switch { 1 => 18, 2 => 22, _ => 14 };
-        Details.FontSize = Diagnostics.FontSize = OrderSummary.FontSize = inspectorSize;
+        OrderSummary.LineHeight = inspectorSize * 1.75;
+        SelectionTitle.FontSize = Details.FontSize = Diagnostics.FontSize = OrderSummary.FontSize = inspectorSize;
         EditTextButton.FontSize = PathButton.FontSize = inspectorSize;
         if (inspection == null) return;
         Inspect(Layers.SelectedItem as LayerRow);
@@ -46,7 +55,7 @@ public partial class MainWindow {
     }
 
     void ChangeCanvasTheme(object sender, SelectionChangedEventArgs e) {
-        CanvasArea.RequestedTheme = ((ComboBox)sender).SelectedIndex switch {
+        CanvasPane.RequestedTheme = ((ComboBox)sender).SelectedIndex switch {
             1 => ElementTheme.Light, 2 => ElementTheme.Dark, _ => ElementTheme.Default,
         };
     }

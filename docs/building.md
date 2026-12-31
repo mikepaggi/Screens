@@ -267,8 +267,35 @@ Keep those folders and the `bin` build outputs out of git.
 Run `.\apps\windows\build.ps1 run` to open the starter project. Use Tab to
 reach the lists, arrows to select rows and Enter to choose a combo box item.
 
-- Home opens first. Select Settings and press Down to see What's new. The
-  Section filter also offers unsectioned screens and explorations when present.
+- Use the Sidebar and Inspector buttons to give the canvas more room. F6
+  and Shift+F6 skip hidden panes. Narrow the window until just one panel
+  fits, then switch between panels. At the smallest widths a panel replaces
+  the canvas until you close it. Widen the window and check that the panes
+  return to your previous choices.
+- **File** opens or creates a project, creates screens, captures pages,
+  imports and exports artwork, manages the library and connects an agent.
+  **Edit** has undo, redo and clipboard commands. **View** has All Screens,
+  Design system, comments, changes and zoom. **Screen** organizes the project
+  and manages states. **Layer** renames, groups and rearranges layers.
+- Use Alt and the menu's access key, or focus the menu bar and use the arrow
+  keys. At narrow widths the menus move onto a separate row.
+- Above the canvas, select Base or a named breakpoint. Use Left and Right
+  to move between widths. A narrow window combines the widths into a
+  picker. Its tooltip gives the width in points. The plus button offers
+  unused breakpoints when editing Base in the Default state. Choose
+  the state and design system preview beside the breakpoints. Language and
+  playback move to a second row when space is tight.
+- Below the canvas, check that the drawing tools stay centered when there
+  is room and move left as the window narrows. Zoom sits at the bottom
+  right and moves above the tools if the two groups would overlap.
+- Home opens first. In **Layers**, select Settings and press Down to see
+  What's new. The Section filter appears when there are sections or
+  explorations to choose from. Indent guides show nesting. An unnamed
+  text layer shows its text in quotes.
+- Choose **Library** and filter by component name, token path or value.
+  Press Enter on a match to see its details and usages. Follow a screen
+  usage to return to Layers with that layer selected. The design system
+  button opens the full browser, including mode previews and library setup.
 - Choose a layer or click the canvas. Check its outline and inspector, then
   choose the first row in Layers to inspect the screen. At the md breakpoint
   the starter screen should fit at 768 × 1024 points. Resize the window and
@@ -284,6 +311,8 @@ suggested settings, name and destination before creating. Library previews
 the effects of attaching, replacing or detaching a library. Connect agent
 shows the core's setup steps for the chosen agent. You can select and copy
 the instructions. The app leaves agent configuration to you.
+
+![The Windows workspace with Home open, the layer hierarchy on the left, view and drawing controls around the canvas and the inspector on the right.](images/windows-workspace.png)
 
 ### Windows canvas authoring
 
@@ -307,8 +336,10 @@ to place a frame immediately. Changes save immediately.
   save one step or press Escape before releasing to cancel. Ctrl+R opens
   width and height. Ctrl+arrow nudges one point, Ctrl+Shift+arrow ten.
   Plain arrows on the canvas follow reading order. F6 travels between panes.
-- Turn the wheel to zoom around the pointer. Ctrl+plus and Ctrl+minus zoom
-  around the selection. Ctrl+1 shows actual size and Ctrl+0 fits the page.
+- Turn the wheel to zoom around the pointer. Use the minus and plus buttons
+  or Ctrl+minus and Ctrl+plus to zoom around the selection. Choose the
+  percentage for Zoom to fit, 50%, 100%, 200% or 400%. Ctrl+1 shows actual
+  size and Ctrl+0 fits the page.
   Middle-drag, Space-drag or Alt+arrows pan. Fit resets the pan. Selecting
   a layer from Layers or reading order brings it into view at the current zoom.
 - Right-click a layer in either view, choose Layer or press Shift+F10.
@@ -318,7 +349,7 @@ to place a frame immediately. Changes save immediately.
   send back or bring forward one place. Add Shift for backmost or frontmost.
   Use Move into frame or Move out to change the parent. Undo with Ctrl+Z,
   redo with Ctrl+Y or Ctrl+Shift+Z.
-- Files exports the screen to PNG or SVG, exports the selected layer to
+- **File** exports the screen to PNG or SVG, exports the selected layer to
   SVG, or imports SVG paths into a new frame. Import can be undone. The
   project still checks colors, text contrast and other rules. Review any
   import warnings. If writing a PNG or SVG fails, the status message includes
@@ -344,7 +375,11 @@ and animations off. Record these observations separately from script results.
 
 ### Windows responsive inspector
 
-Choose a layer and press F6 from the canvas. Tab through the inspector.
+Choose a layer and press F6 from the canvas. Tab through the inspector
+and use Space to choose **Design**, **Accessibility** or **Checks**.
+The tabs stay visible as the properties scroll. Design groups size,
+appearance, type and layout for the selection. Increase Inspector text
+under Canvas to stack values below their labels.
 The scope under the layer name also appears in property dialogs. Base edits
 apply wherever no override replaces them. A breakpoint changes that width
 and wider. A state changes every width, even when previewed at a breakpoint.
@@ -368,7 +403,8 @@ Select the screen in Base and Default to add a project breakpoint.
   Use Move earlier or Move later on a child. Check Base, return to md,
   reset sibling order, reset the frame and reopen. Reset layer removes all
   its overrides here as one undo step. Show buttons restore hidden layers.
-- Activate a diagnostic with Enter to select its state, width and layer.
+- Open **Checks** and activate a diagnostic with Enter to select its state,
+  width and layer. A missing accessible name opens **Accessibility**.
   For a component descendant, inspect the owning instance. Set Role,
   Accessible name, Hint or Decorative and compare the refreshed diagnostics
   and reading order with the canvas. The inspector text and canvas appearance
@@ -388,7 +424,9 @@ with a contrast theme, enlarged Windows text and animations disabled.
 
 ### Windows design systems and components
 
-Open **Design system** on the toolbar. Type the first letters in a token or
+![The Windows Library sidebar lists components and tokens. Accessibility shows the selected heading’s role and the screen’s reading order.](images/windows-library.png)
+
+Open **View → Design system**. Type the first letters in a token or
 component picker and press Enter to select it. The dialog lists collections,
 defaults, file sources, project overrides and validation problems. **Manage
 library** and **Library** both show the proposed changes before you attach,
@@ -403,7 +441,7 @@ first project override of a shared token is tracked in [#383](https://github.com
   files. Project rules can require tokens. Check Preview or the status line
   for the reason an edit was refused.
 - Choose **Preview** for a collection to change the view without saving.
-  The toolbar shows the preview. Choose **As designed** to clear it.
+  The Design system button’s tooltip names the preview. Choose **As designed** to clear it.
   To save a mode, select the screen, a frame or an instance in Layers
   and choose **Set** for the collection in the inspector. **Inherit**
   clears that assignment. A screen state can set modes on frames and
@@ -440,21 +478,23 @@ following a usage and after undo. Record these observations separately.
   platform and any other targets. Choose token files to import or use the
   starter tokens for the sample screens, form or list. Review the destination,
   content, size and optional code link before creating the project.
-- Open **Organize → Add platform** to preview changes. Uncheck changes to
+- Open **Screen → Organize → Add platform** to preview changes. Uncheck changes to
   exclude them and review the remaining set. Cancel leaves the project alone.
 - **Organize** creates sections and lets you change their name, position and
   screens per row. Move a screen by choosing a section or Unsectioned, then
   its position. Place notes before the first screen or after a named screen.
-  **All Screens** shows the spatial layout. Tab to a section, note or screen
+  **View → All Screens** shows the spatial layout. Tab to a section, note or screen
   and press Enter to arrange it, edit the note or return to the screen list.
 - Use **Organize → Explore a copy** to try a design. The sidebar identifies
   production and its explorations. On a copy, open production or review
   promotion. Compare the two previews, sizes and states, and check for a
   warning that production has changed. Promote separately to keep both.
-- In **States and behavior**, create and rename states, explain why one
+- In **Screen → States and behavior**, create and rename states, explain why one
   isn't needed or remove it. Review changed and hidden layers in the current
   layout, reset a layer or follow a control's screen or state target.
-- Use **Comments** to comment on the selected layer or enter a point in
+- Press C or use **Add comment** beside Text to comment on the selected
+  layer. With no selected layer, enter a point or area. Use **Comments**
+  to review threads, comment on the selected layer or enter a point in
   screen coordinates. Give both width and height to mark an area. Open a
   thread to reply, copy the request for an agent, resolve, reopen or remove
   it. Resolved threads stay in the list and their pins disappear.
@@ -472,7 +512,7 @@ only when it is OK to replace the clipboard with the test thread.
 Record manual results separately. With Narrator, check the name and status
 of a thread, the outside-change announcement and focus after opening a
 screen from All Screens. Repeat with a contrast theme and animations off.
-Check pin and outline visibility, keyboard focus and toolbar scrolling.
+Check pin and outline visibility, keyboard focus and menu access at narrow widths.
 
 ### Windows GPU canvas
 
@@ -584,7 +624,7 @@ screen changes. With a debug CLI build, add `-Cli .\target\debug\screens.exe`
 to check that an outside text edit updates the focused heading in place.
 
 - F6 moves between the toolbar, sidebar, layout controls, canvas and inspector.
-  The tools row above the layout controls belongs to the same pane.
+  The drawing tools below the canvas belong to the layout controls pane.
   Shift+F6 goes back. Tab and Shift+Tab move between controls.
 - The canvas is one Tab stop. Arrow keys follow the core's reading order.
   Home and End jump to the first and last entries. Focus selects the layer
@@ -592,7 +632,8 @@ to check that an outside text edit updates the focused heading in place.
   available too. A button or link in the design describes what the design
   contains. It does not perform an action in the editor.
 - For a listening check, start Narrator and turn scan mode off to send arrows
-  to the app. On Home, Tab from State to “Welcome back” and listen for a
+  to the app. On Home, Tab from State through Preview language and Playback
+  to “Welcome back” and listen for a
   level-one heading. Arrow through the text and group to “Sign in” and
   “Create account”. Each button should be read once. The decorative logo
   should be skipped. Check the focus indicator with a Windows contrast theme,

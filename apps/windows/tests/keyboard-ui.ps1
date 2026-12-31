@@ -120,7 +120,60 @@ try {
     $button = Find-Entry 'Canvas.sign-in'
     if ($button.Current.ControlType -ne [ControlType]::Button -or $button.Current.Name -ne 'Sign in' -or
         $button.Current.BoundingRectangle.Top -le $title.Current.BoundingRectangle.Top) { throw 'Button semantics or bounds' }
+    # The two pane toggles reclaim space without changing the current design.
+    function Switch-Pane($id, $expected) {
+        $toggle = (Find-Entry $id).GetCurrentPattern([TogglePattern]::Pattern)
+        $toggle.Toggle()
+        for ($i=0; $i -lt 30; $i++) {
+            Start-Sleep -Milliseconds 100
+            if ($toggle.Current.ToggleState -eq $expected) { return }
+        }
+        throw "$id did not switch to $expected"
+    }
+    $start = $title.Current.BoundingRectangle.Left
+    Switch-Pane SidebarToggle ([ToggleState]::Off)
+    (Find-Entry SidebarToggle).SetFocus()
+    Test-Key F6 Width.Base
+    if ($title.Current.BoundingRectangle.Left -ge $start) { throw 'Sidebar space was not reclaimed' }
+    Switch-Pane InspectorToggle ([ToggleState]::Off)
+    (Find-Entry Width.Base).SetFocus()
+    Test-Key F6 Canvas.title
+    Test-Key F6 SidebarToggle
+    Switch-Pane SidebarToggle ([ToggleState]::On)
+    Switch-Pane InspectorToggle ([ToggleState]::On)
+    $workspaceBounds = $window.Current.BoundingRectangle
+    $resize = $window.GetCurrentPattern([TransformPattern]::Pattern)
+    $resize.Resize(560, $workspaceBounds.Height)
+    Start-Sleep -Milliseconds 450
+    Switch-Pane SidebarToggle ([ToggleState]::On)
+    $null = Find-Entry ScreenList
+    Switch-Pane InspectorToggle ([ToggleState]::On)
+    $null = Find-Entry Details
+    Switch-Pane InspectorToggle ([ToggleState]::Off)
+    $null = Find-Entry Canvas.title
+    (Find-Entry Width.Base).SetFocus()
+    Test-Key RightArrow Width.md
+    $resize.Resize(305, $workspaceBounds.Height)
+    Start-Sleep -Milliseconds 450
+    $compact = Find-Entry Breakpoints
+    if ($compact.Current.Name -notmatch 'md.*768') { throw "Compact breakpoint lost md: $($compact.Current.Name)" }
+    if ((Find-Entry ZoomLabel).Current.BoundingRectangle.Bottom -gt (Find-Entry FrameTool).Current.BoundingRectangle.Top) {
+        throw 'Zoom and drawing tools overlap in the narrow window'
+    }
+    $resize.Resize($workspaceBounds.Width, $workspaceBounds.Height)
+    $wide = Find-Entry Width.md
+    if (!$wide.GetCurrentPattern([SelectionItemPattern]::Pattern).Current.IsSelected) { throw 'Resize lost the active breakpoint' }
+    $wide.SetFocus()
+    Test-Key LeftArrow Width.Base
+    Start-Sleep -Milliseconds 450
+    Write-Output 'Breakpoint keyboard navigation, compact picker and zoom layout passed.'
+    $null = Find-Entry ScreenList
+    $null = Find-Entry Details
+    $title = Find-Entry Canvas.title
+    Write-Output 'Pane toggles and keyboard navigation passed.'
     (Find-Entry 'States').SetFocus()
+    Test-Key Tab Languages
+    Test-Key Tab PlaybackButton
     Test-Key Tab Canvas.title
     Test-Key DownArrow Canvas.subtitle
     Test-Key RightArrow Canvas.card
@@ -128,6 +181,9 @@ try {
     Test-Key End Canvas.create-account
     Test-Key UpArrow Canvas.sign-in
     Test-Key Home Canvas.title
+    Test-Key Tab DesignTab
+    Test-Key Tab AccessibilityTab
+    Test-Key Tab ChecksTab
     Test-Key Tab Details
     Test-Key Tab EditTextButton
     foreach ($id in 'PenTool','PencilTool','Languages','PlaybackButton','Span','Extract') {
@@ -193,6 +249,8 @@ try {
             Start-Sleep -Milliseconds 150
         }
         Start-Sleep -Milliseconds 500
+        (Find-Entry ChecksTab).GetCurrentPattern([SelectionItemPattern]::Pattern).Select()
+        Start-Sleep -Milliseconds 300
         $issue = [PropertyCondition]::new([AutomationElement]::AutomationIdProperty,'Overflow.title')
         $overflow = $window.FindFirst([TreeScope]::Descendants,$issue)
         if (!$overflow) { throw 'Missing overflow control for translated title' }
@@ -202,18 +260,14 @@ try {
         Write-Output 'Selected range, string creation, RTL translation and overflow navigation passed.'
         return
     }
-    # Put the horizontally scrolling tool row back at the first tool for the
-    # frame and zoom checks below.
-    $firstTool = [PropertyCondition]::new([AutomationElement]::AutomationIdProperty,'SelectTool')
-    $window.FindFirst([TreeScope]::Descendants,$firstTool).SetFocus()
-    $null = Find-Entry FrameTool
     (Find-Entry Span).GetCurrentPattern([InvokePattern]::Pattern).Invoke()
     $null = Find-Entry PrimaryButton
     [ScreensKeys]::Press($app.MainWindowHandle,$app.Id,[int][ConsoleKey]::Escape)
     Start-Sleep -Milliseconds 500
     (Find-Entry EditTextButton).SetFocus()
-    Test-Key F6 OpenButton
-    Test-Key F6 SectionList
+    Test-Key F6 SidebarToggle
+    Test-Key F6 LayersTab
+    Test-Key Tab LibraryTab
     Test-Key Tab Home
     Test-Key DownArrow Settings
     for ($i=0; $i -lt 40; $i++) {
@@ -232,11 +286,11 @@ try {
     $null = Find-Entry SlotComponent
     [ScreensKeys]::Press($app.MainWindowHandle,$app.Id,[int][ConsoleKey]::Escape)
     Start-Sleep -Milliseconds 500
-    (Find-Entry SectionList).SetFocus()
+    (Find-Entry LibraryTab).SetFocus()
     Test-Key Tab Settings
     Test-Key UpArrow Home
     $null = Find-Entry 'Canvas.title'
-    Test-Key F6 Breakpoints
+    Test-Key F6 Width.Base
     Test-Key F6 Canvas.title
     if ($Cli) {
         & $Cli set -C $folder home title text 'Updated heading'
@@ -268,7 +322,16 @@ try {
         }
         throw "Did not observe $ready"
     }
+    function Select-PanelTab($id) {
+        (Find-Entry $id).GetCurrentPattern([SelectionItemPattern]::Pattern).Select()
+        Start-Sleep -Milliseconds 250
+    }
+    function Open-AppMenu($id) {
+        (Find-Entry $id).GetCurrentPattern([ExpandCollapsePattern]::Pattern).Expand()
+        Start-Sleep -Milliseconds 250
+    }
     function Invoke-Control($id) {
+        if ($id -in 'UndoButton','RedoButton') { Open-AppMenu EditMenu }
         (Find-Entry $id).GetCurrentPattern([InvokePattern]::Pattern).Invoke()
     }
     $draft = Join-Path $folder 'screens\home.json'
@@ -288,6 +351,8 @@ try {
     }
     if ($Organization) {
         function Open-ReviewAction($id) {
+            if ($id -in 'OrganizeButton','StatesButton') { Open-AppMenu ScreenMenu }
+            if ($id -eq 'OverviewButton') { Open-AppMenu ViewMenu }
             Focus-Property $id
             Send-AppKey Enter
             Start-Sleep -Milliseconds 400
@@ -375,6 +440,26 @@ try {
         Write-Output 'Windows project organization UIA checks passed.'
         return
     }
+    Select-PanelTab LibraryTab
+    Set-Field LibrarySearch 'color.accent.default'
+    $library = Find-Entry LibraryEntries
+    $rows = [PropertyCondition]::new([AutomationElement]::ControlTypeProperty,[ControlType]::ListItem)
+    for ($i=0; $i -lt 40; $i++) {
+        Start-Sleep -Milliseconds 100
+        $matchesFound = $library.FindAll([TreeScope]::Children,$rows)
+        if ($matchesFound.Count -eq 1 -and $matchesFound[0].Current.Name -like '*color.accent.default*') { break }
+    }
+    if ($i -eq 40) { throw 'Expected a single matching library token' }
+    $matchesFound[0].SetFocus()
+    Send-AppKey Enter
+    $null = Find-Entry CopyToken
+    Send-AppKey Escape
+    Start-Sleep -Milliseconds 450
+    Write-Output 'Library filtering and token details passed.'
+    Select-PanelTab LayersTab
+    Select-PanelTab ChecksTab
+    $null = Find-Entry Diagnostics
+    Select-PanelTab DesignTab
     Focus-Property SystemButton
     Send-AppKey Enter
     if ((Find-Entry SystemToken).Current.Name -ne 'Token') { throw 'Missing token picker name' }
@@ -457,11 +542,13 @@ try {
     Send-AppKey Enter
     Send-AppKey End
     Send-AppKey Enter
+    Select-PanelTab AccessibilityTab
     Focus-Property 'Edit.a11y.hint'
-    (Find-Entry Breakpoints).SetFocus()
-    Send-AppKey Enter
-    Send-AppKey DownArrow
-    Send-AppKey Enter
+    Select-PanelTab DesignTab
+    Select-PanelTab Width.md
+    if (!(Find-Entry Width.md).GetCurrentPattern([SelectionItemPattern]::Pattern).Current.IsSelected) {
+        throw 'The md breakpoint is not selected'
+    }
     Start-Sleep -Milliseconds 500
     (Find-Entry Canvas.card).SetFocus()
     Focus-Property 'Edit.layout.gap'
@@ -481,6 +568,7 @@ try {
                 Where-Object { $_.Current.Name -match 'empty.*[\s\S]*logo.*no accessible name' } |
                 Select-Object -First 1
         }
+        Select-PanelTab ChecksTab
         $issue = Find-NameIssue
         if (!$issue) { throw 'Missing state diagnostic' }
         $issue.SetFocus()
@@ -496,9 +584,11 @@ try {
             if ($all.Count -and $all[0].Current.Name -eq 'Open account' -and !(Find-NameIssue)) { break }
         }
         if ($i -eq 40) { throw 'Stale diagnostic or reading order' }
+        Select-PanelTab DesignTab
         Write-Output 'State diagnostic navigation and accessible name passed.'
     }
     $draft = Join-Path $folder 'screens\keyboard.json'
+    Open-AppMenu FileMenu
     (Find-Entry 'NewScreenButton').GetCurrentPattern([InvokePattern]::Pattern).Invoke()
     Set-Field 'ScreenName' 'Keyboard'
     Set-Field 'ScreenId' 'keyboard'
@@ -548,11 +638,22 @@ try {
     if ($heading.Current.LocalizedControlType -ne 'heading') { throw 'Expected an accessible heading' }
     $before = $heading.Current.BoundingRectangle
     Write-Output "Heading at fit: $before"
-    (Find-Entry 'ZoomLabel').GetCurrentPattern([InvokePattern]::Pattern).Invoke()
+    Invoke-Control ZoomLabel
+    Invoke-Control Zoom.100
     Start-Sleep -Milliseconds 500
     $heading = Find-Entry 'Canvas.text'
     Write-Output "Heading at actual size: $($heading.Current.BoundingRectangle)"
     if ($heading.Current.BoundingRectangle.Height -le $before.Height) { throw 'Zoom did not enlarge heading bounds' }
+    Invoke-Control ZoomInButton
+    Start-Sleep -Milliseconds 300
+    if ((Find-Entry ZoomLabel).Current.Name -notmatch '125') { throw 'Zoom in should reach 125%' }
+    Invoke-Control ZoomOutButton
+    Start-Sleep -Milliseconds 300
+    if ((Find-Entry ZoomLabel).Current.Name -notmatch '100') { throw 'Zoom out should return to 100%' }
+    Invoke-Control CommentTool
+    $null = Find-Entry CommentText
+    Send-AppKey Escape
+    Start-Sleep -Milliseconds 450
     $heading.SetFocus()
     Send-AppKey Enter
     Set-Field 'InlineText' 'Discard'
@@ -566,8 +667,9 @@ try {
     # Enter presses a focused button even while a drawing tool is active.
     (Find-Entry 'FrameTool').SetFocus()
     Send-AppKey F
-    (Find-Entry 'FitButton').SetFocus()
+    (Find-Entry 'ZoomLabel').SetFocus()
     Send-AppKey Enter
+    Invoke-Control Action.Zoomtofit
     Start-Sleep -Milliseconds 500
     if ($hash -ne (Get-FileHash -LiteralPath $draft).Hash) { throw 'Enter on Fit placed a layer' }
     if ((Find-Entry 'Canvas.text').Current.BoundingRectangle.Height -gt $before.Height + 1) { throw 'Enter did not press Fit' }
@@ -579,7 +681,8 @@ try {
     Invoke-LayerAction Duplicate
     Wait-Design { param($d) ($d.children | Where-Object id -eq frame).children.Count -eq 2 }
     $null = Find-Entry 'Canvas.text-2'
-    Invoke-LayerAction Sendbackward
+    Open-AppMenu LayerActions
+    Invoke-Control Action.Sendbackward
     Wait-Design { param($d) ($d.children | Where-Object id -eq frame).children[0].id -eq 'text-2' }
     $null = Find-Entry 'Canvas.text-2'
     Invoke-Control UndoButton
@@ -645,6 +748,15 @@ try {
         Wait-Design { param($d) ($d.children | Where-Object id -eq frame).children.Count -eq 3 }
         Write-Output 'Copy, paste, cut and paste passed.'
     }
+    Invoke-Control AddWidthButton
+    Invoke-Control Action.Addmd
+    # The new breakpoint inherits its width from the design system.
+    Wait-Design { param($d) $null -ne $d.breakpoints.md }
+    if ((Find-Entry Width.md).Current.Name -notmatch 'md.*768') { throw 'Missing inherited width' }
+    Invoke-Control UndoButton
+    Wait-Design { param($d) !$d.breakpoints.md }
+    $null = Find-Entry AddWidthButton
+    Write-Output 'Added a breakpoint from the canvas and undid it.'
     (Find-Entry SelectTool).SetFocus()
     foreach ($key in 'P','Spacebar','RightArrow','RightArrow','RightArrow','Spacebar','DownArrow','DownArrow','Spacebar','Enter') {
         Send-AppKey $key
