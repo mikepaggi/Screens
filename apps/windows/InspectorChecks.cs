@@ -41,7 +41,7 @@ public partial class MainWindow {
     }
 
     void ChangeCanvasTheme(object sender, SelectionChangedEventArgs e) {
-        CanvasArea.RequestedTheme = ((ComboBox)sender).SelectedIndex switch {
+        CanvasPane.RequestedTheme = ((ComboBox)sender).SelectedIndex switch {
             1 => ElementTheme.Light, 2 => ElementTheme.Dark, _ => ElementTheme.Default,
         };
     }

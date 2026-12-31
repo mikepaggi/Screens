@@ -108,6 +108,7 @@ public partial class MainWindow {
     void LayoutSelected(object sender, SelectionChangedEventArgs e) {
         if (binding) return;
         ResetView();
+        SelectTool.IsChecked = true;
         breakpoint = Selected(Breakpoints);
         state = Selected(States);
         motionClock.Restart();
@@ -136,6 +137,7 @@ public partial class MainWindow {
 
     // A slow screen reply must never populate the inspector for a later selection.
     async void LoadDesign(string? focusField = null) {
+        UpdateBreakpointStrip();
         var previous = FocusManager.GetFocusedElement(Content.XamlRoot);
         var focused = previous as ReadingTarget;
         if (focusField != null) {

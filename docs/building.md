@@ -278,9 +278,14 @@ reach the lists, arrows to select rows and Enter to choose a combo box item.
   and manages states. **Layer** renames, groups and rearranges layers.
 - Use Alt and the menu's access key, or focus the menu bar and use the arrow
   keys. At narrow widths the menus move onto a separate row.
-- Choose a breakpoint, state or design system preview above the canvas.
-  Select, Frame, Text, Layer, Fit and actual size are below it. Check Fit
-  and 100% after toggling either panel.
+- Above the canvas, select Base or a named breakpoint. Use Left and Right
+  to move between widths. A narrow window combines the widths into a
+  picker. Its tooltip gives the width in points. The plus button offers
+  unused breakpoints when editing Base in the Default state. Choose
+  the state and design system preview beside the breakpoints.
+- Below the canvas, check that the drawing tools stay centered when there
+  is room and move left as the window narrows. Zoom sits at the bottom
+  right and moves above the tools if the two groups would overlap.
 - Home opens first. In **Layers**, select Settings and press Down to see
   What's new. The Section filter appears when there are sections or
   explorations to choose from. Indent guides show nesting. An unnamed
@@ -329,8 +334,10 @@ to place a frame immediately. Changes save immediately.
   save one step or press Escape before releasing to cancel. Ctrl+R opens
   width and height. Ctrl+arrow nudges one point, Ctrl+Shift+arrow ten.
   Plain arrows on the canvas follow reading order. F6 travels between panes.
-- Turn the wheel to zoom around the pointer. Ctrl+plus and Ctrl+minus zoom
-  around the selection. Ctrl+1 shows actual size and Ctrl+0 fits the page.
+- Turn the wheel to zoom around the pointer. Use the minus and plus buttons
+  or Ctrl+minus and Ctrl+plus to zoom around the selection. Choose the
+  percentage for Zoom to fit, 50%, 100%, 200% or 400%. Ctrl+1 shows actual
+  size and Ctrl+0 fits the page.
   Middle-drag, Space-drag or Alt+arrows pan. Fit resets the pan. Selecting
   a layer from Layers or reading order brings it into view at the current zoom.
 - Right-click a layer in either view, choose Layer or press Shift+F10.
@@ -483,7 +490,9 @@ following a usage and after undo. Record these observations separately.
 - In **Screen → States and behavior**, create and rename states, explain why one
   isn't needed or remove it. Review changed and hidden layers in the current
   layout, reset a layer or follow a control's screen or state target.
-- Use **Comments** to comment on the selected layer or enter a point in
+- Press C or use **Add comment** beside Text to comment on the selected
+  layer. With no selected layer, enter a point or area. Use **Comments**
+  to review threads, comment on the selected layer or enter a point in
   screen coordinates. Give both width and height to mark an area. Open a
   thread to reply, copy the request for an agent, resolve, reopen or remove
   it. Resolved threads stay in the list and their pins disappear.

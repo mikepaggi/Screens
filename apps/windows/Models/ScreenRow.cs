@@ -18,9 +18,9 @@ public sealed class ScreenRow(JsonNode row) {
     public override string ToString() => Name;
 
     public IEnumerable<Choice> Breakpoints() {
-        yield return new(null, $"Base · {row["width"]}");
+        yield return new(null, $"Base · {row["width"]!.GetValue<double>():0.##}");
         foreach (var point in row["breakpoints"]?.AsArray() ?? []) {
-            yield return new(point!["name"]!.ToString(), $"{point["name"]} · {point["width"]}");
+            yield return new(point!["name"]!.ToString(), $"{point["name"]} · {point["width"]!.GetValue<double>():0.##}");
         }
     }
 

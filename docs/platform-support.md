@@ -55,7 +55,7 @@ on iPad.
 | Feature | Mac | iPad | Windows | Linux |
 | --- | --- | --- | --- | --- |
 | Draw a screen | Yes, Metal | Yes, Metal | Yes, Direct3D 12 or CPU | Yes, to PNG on the CPU |
-| Pan and zoom | Yes | Yes: touch, trackpad, keys and buttons | Yes | n/a |
+| Pan and zoom | Yes | Yes: touch, trackpad, keys and buttons | Yes, with zoom buttons, presets and Fit | n/a |
 | Show or hide the sidebar and inspector | Yes | Partly: sidebar and comments panel | Yes, one panel at a time in narrow windows | n/a |
 | Select a layer | Yes | Yes | Yes | n/a |
 | Layers list | Yes | Next | Yes | Yes, as JSON |
@@ -100,7 +100,7 @@ on iPad.
 
 | Feature | Mac | iPad | Windows | Linux |
 | --- | --- | --- | --- | --- |
-| Show a breakpoint | Yes | Yes | Yes | Yes |
+| Show a breakpoint | Yes | Yes | Yes, with buttons or a compact picker | Yes |
 | Show every breakpoint side by side | Yes | Yes | Not ported yet | No: one picture each |
 | Add or remove a breakpoint | Yes | Next | Partly: adding. Removing is not ported yet | Yes, MCP |
 | Show a screen's state | Yes | Yes | Yes | Yes |

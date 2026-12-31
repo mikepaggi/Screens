@@ -61,8 +61,8 @@ public partial class MainWindow {
         ExportPng.Click += (_, _) => ExportFile(".png");
         ExportSvg.Click += (_, _) => ExportFile(".svg");
         ExportLayer.Click += (_, _) => ExportFile(".svg", layerId);
-        ZoomInItem.Click += (_, _) => Zoom(view.Zoom * 1.25, ZoomAnchor);
-        ZoomOutItem.Click += (_, _) => Zoom(view.Zoom * 0.8, ZoomAnchor);
+        ZoomInItem.Click += ZoomIn;
+        ZoomOutItem.Click += ZoomOut;
         AddLayerCommands(EditMenu, ClipboardActions);
         AddLayerCommands(LayerActions, StructureActions);
     }

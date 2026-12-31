@@ -218,18 +218,23 @@
             </Grid>
         </Grid>
 
-        <Grid x:Name="CanvasPane" Grid.Row="1" Grid.Column="1" RowDefinitions="Auto,*,Auto" Background="{ThemeResource LayerFillColorDefaultBrush}">
+        <Grid x:Name="CanvasPane" SizeChanged="ArrangeCanvasBars" Grid.Row="1" Grid.Column="1" RowDefinitions="Auto,*,Auto" Background="{ThemeResource LayerFillColorDefaultBrush}">
             <Grid.Resources>
                 <Style x:Key="Island" TargetType="Border">
                     <Setter Property="Background" Value="{ThemeResource SolidBackgroundFillColorSecondaryBrush}"/>
                     <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}"/>
                     <Setter Property="BorderThickness" Value="1"/>
-                    <Setter Property="CornerRadius" Value="18"/>
-                    <Setter Property="Padding" Value="6,3"/>
-                    <Setter Property="Margin" Value="4,6"/>
+                    <Setter Property="CornerRadius" Value="22"/>
+                    <Setter Property="Padding" Value="4,3"/>
+                </Style>
+                <Style x:Key="CanvasButton" TargetType="Button" BasedOn="{StaticResource SubtleButtonStyle}">
+                    <Setter Property="Padding" Value="8,5"/>
+                    <Setter Property="MinWidth" Value="32"/>
+                    <Setter Property="CornerRadius" Value="14"/>
                 </Style>
                 <Style x:Key="DrawingTool" TargetType="RadioButton">
-                    <Setter Property="MinWidth" Value="36"/>
+                    <Setter Property="MinWidth" Value="38"/>
+                    <Setter Property="UseSystemFocusVisuals" Value="True"/>
                     <Setter Property="Template">
                         <Setter.Value>
                             <ControlTemplate TargetType="RadioButton">
@@ -266,36 +271,73 @@
                     </Setter>
                 </Style>
             </Grid.Resources>
-            <Border Grid.Row="2" Style="{StaticResource Island}" HorizontalAlignment="Center">
-                <ContentControl x:Name="Tools" IsEnabled="False">
-                    <StackPanel Orientation="Horizontal" Spacing="2">
-                        <RadioButton x:Name="SelectTool" Style="{StaticResource DrawingTool}" AutomationProperties.Name="Select" ToolTipService.ToolTip="Select (V)" IsChecked="True" Checked="ToolChanged">
-                            <PathIcon Data="M1,0 L14,9 L8,10 L5,16 Z"/>
-                        </RadioButton>
-                        <RadioButton x:Name="FrameTool" Style="{StaticResource DrawingTool}" AutomationProperties.Name="Frame" ToolTipService.ToolTip="Frame (F)" Checked="ToolChanged">
-                            <FontIcon Glyph="&#xE739;" FontSize="16"/>
-                        </RadioButton>
-                        <RadioButton x:Name="TextTool" Style="{StaticResource DrawingTool}" AutomationProperties.Name="Text" ToolTipService.ToolTip="Text (T)" Checked="ToolChanged">
-                            <FontIcon Glyph="&#xE8D2;" FontSize="16"/>
-                        </RadioButton>
-                        <Button x:Name="LayerButton" Click="OpenLayerMenu" AutomationProperties.Name="Layer" ToolTipService.ToolTip="Layer" Style="{StaticResource SubtleButtonStyle}"><FontIcon Glyph="&#xE81E;" FontSize="16"/></Button>
-                        <Rectangle Width="1" Margin="3,5" Fill="{ThemeResource DividerStrokeColorDefaultBrush}"/>
-                        <Button x:Name="FitButton" Click="FitCanvas" AutomationProperties.Name="Fit" ToolTipService.ToolTip="Fit (Ctrl+0)" Style="{StaticResource SubtleButtonStyle}"><FontIcon Glyph="&#xE9A6;" FontSize="16"/></Button>
-                        <Button x:Name="ZoomLabel" Content="100%" AutomationProperties.Name="Actual size" ToolTipService.ToolTip="Actual size (Ctrl+1)" Click="ActualSize" Style="{StaticResource SubtleButtonStyle}"/>
-                    </StackPanel>
-                </ContentControl>
-            </Border>
-            <Border Style="{StaticResource Island}" MaxWidth="420" HorizontalAlignment="Center">
-                <Grid x:Name="LayoutBar" ColumnDefinitions="*,*,Auto" ColumnSpacing="4">
-                    <ComboBox DisplayMemberPath="Label" AutomationProperties.Name="Breakpoint" ToolTipService.ToolTip="Breakpoint" x:Name="Breakpoints" MinWidth="104" HorizontalAlignment="Stretch" SelectionChanged="LayoutSelected"/>
-                    <Button Grid.Column="2" x:Name="SystemButton" Click="OpenSystem" IsEnabled="False" Style="{StaticResource SubtleButtonStyle}"
-                            AutomationProperties.Name="Design system…" ToolTipService.ToolTip="Design system…">
-                        <FontIcon Glyph="&#xE9E9;" FontSize="16"/>
-                    </Button>
-                    <ComboBox DisplayMemberPath="Label" Grid.Column="1" AutomationProperties.Name="State" ToolTipService.ToolTip="State" x:Name="States" MinWidth="104" HorizontalAlignment="Stretch" SelectionChanged="LayoutSelected"/>
+            <ContentControl Grid.Row="2" x:Name="Tools" Visibility="Collapsed" IsEnabled="False" HorizontalContentAlignment="Stretch" Margin="10,6,10,10">
+                <Grid RowDefinitions="Auto,Auto">
+                    <Border x:Name="ToolStrip" Grid.Row="1" Style="{StaticResource Island}" HorizontalAlignment="Center">
+                        <StackPanel Orientation="Horizontal" Spacing="2" AutomationProperties.Name="Drawing tools">
+                            <RadioButton x:Name="SelectTool" Style="{StaticResource DrawingTool}" AutomationProperties.Name="Select" ToolTipService.ToolTip="Select (V)" IsChecked="True" Checked="ToolChanged">
+                                <PathIcon Data="M1,0 L14,9 L8,10 L5,16 Z"/>
+                            </RadioButton>
+                            <RadioButton x:Name="FrameTool" Style="{StaticResource DrawingTool}" AutomationProperties.Name="Frame" ToolTipService.ToolTip="Frame (F)" Checked="ToolChanged">
+                                <PathIcon Data="M0 0H5V1.5H1.5V5H0Z M7 0H10V1.5H7Z M12 0H17V5H15.5V1.5H12Z M0 7H1.5V10H0Z M15.5 7H17V10H15.5Z M0 12H1.5V15.5H5V17H0Z M7 15.5H10V17H7Z M12 15.5H15.5V12H17V17H12Z"/>
+                            </RadioButton>
+                            <RadioButton x:Name="TextTool" Style="{StaticResource DrawingTool}" AutomationProperties.Name="Text" ToolTipService.ToolTip="Text (T)" Checked="ToolChanged">
+                                <FontIcon Glyph="&#xE8D2;" FontSize="16"/>
+                            </RadioButton>
+                            <Button x:Name="CommentTool" Click="CommentOnSelection" Style="{StaticResource CanvasButton}"
+                                    AutomationProperties.Name="Add comment" ToolTipService.ToolTip="Add comment (C)">
+                                <FontIcon Glyph="&#xE90A;" FontSize="16"/>
+                            </Button>
+                            <Rectangle Width="1" Margin="3,5" Fill="{ThemeResource DividerStrokeColorDefaultBrush}"/>
+                            <Button x:Name="LayerButton" Click="OpenLayerMenu" Style="{StaticResource CanvasButton}"
+                                    AutomationProperties.Name="Layer" ToolTipService.ToolTip="Layer actions (Shift+F10)">
+                                <FontIcon Glyph="&#xE81E;" FontSize="16"/>
+                            </Button>
+                        </StackPanel>
+                    </Border>
+                    <Border x:Name="ZoomStrip" Grid.Row="1" Style="{StaticResource Island}" HorizontalAlignment="Right">
+                        <StackPanel Orientation="Horizontal" AutomationProperties.Name="Zoom controls">
+                            <Button x:Name="ZoomOutButton" Click="ZoomOut" Style="{StaticResource CanvasButton}"
+                                    AutomationProperties.Name="Zoom out" ToolTipService.ToolTip="Zoom out (Ctrl+−)">
+                                <FontIcon FontSize="14" Glyph="&#xE738;"/>
+                            </Button>
+                            <Button x:Name="ZoomLabel" Content="100%" MinWidth="62" Style="{StaticResource CanvasButton}"
+                                    ToolTipService.ToolTip="Zoom level" Click="ChooseZoom"/>
+                            <Button x:Name="ZoomInButton" Click="ZoomIn" Style="{StaticResource CanvasButton}"
+                                    AutomationProperties.Name="Zoom in" ToolTipService.ToolTip="Zoom in (Ctrl++)">
+                                <FontIcon FontSize="14" Glyph="&#xE710;"/>
+                            </Button>
+                        </StackPanel>
+                    </Border>
                 </Grid>
-            </Border>
-            <Grid x:Name="CanvasArea" Grid.Row="1" Background="{ThemeResource LayerFillColorDefaultBrush}"
+            </ContentControl>
+            <Grid x:Name="LayoutBar" Visibility="Collapsed" HorizontalAlignment="Center" ColumnDefinitions="Auto,Auto" ColumnSpacing="8" Margin="8,10,8,6">
+                <Border Grid.Column="1" Style="{StaticResource Island}">
+                    <StackPanel Orientation="Horizontal" Spacing="2">
+                        <StackPanel x:Name="BreakpointStrip" Orientation="Horizontal" Spacing="2" AutomationProperties.Name="Breakpoints"/>
+                        <ComboBox x:Name="Breakpoints" Width="110" CornerRadius="14" SelectionChanged="LayoutSelected">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding Id, TargetNullValue=Base}" TextTrimming="CharacterEllipsis"
+                                               AutomationProperties.Name="{Binding Label}" ToolTipService.ToolTip="{Binding Label}"/>
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+                        <Button x:Name="AddWidthButton" Style="{StaticResource CanvasButton}" Click="ChooseNewBreakpoint"
+                                AutomationProperties.Name="Add breakpoint" ToolTipService.ToolTip="Add breakpoint" Visibility="Collapsed">
+                            <FontIcon FontSize="14" Glyph="&#xE710;"/>
+                        </Button>
+                        <Rectangle Width="1" Margin="3,5" Fill="{ThemeResource DividerStrokeColorDefaultBrush}"/>
+                        <Button x:Name="SystemButton" Click="OpenSystem" IsEnabled="False" Style="{StaticResource CanvasButton}"
+                                AutomationProperties.Name="Design system…" ToolTipService.ToolTip="Design system…">
+                            <FontIcon Glyph="&#xE9E9;" FontSize="16"/>
+                        </Button>
+                    </StackPanel>
+                </Border>
+                <ComboBox VerticalAlignment="Center" x:Name="States" DisplayMemberPath="Label" AutomationProperties.Name="State"
+                          ToolTipService.ToolTip="State" Width="110" MinHeight="40" CornerRadius="20" SelectionChanged="LayoutSelected"/>
+            </Grid>
+            <Grid x:Name="CanvasArea" Grid.Row="1" Background="Transparent"
                   SizeChanged="CanvasAreaSizeChanged" PointerWheelChanged="CanvasWheel"
                   PointerPressed="CanvasPress" PointerMoved="CanvasMove" PointerReleased="CanvasRelease"
                   PointerCaptureLost="CaptureLost" RightTapped="LayerMenu" DoubleTapped="CanvasDouble">

@@ -25,7 +25,7 @@ public partial class MainWindow {
     void AuthorKey(object sender, KeyRoutedEventArgs e) {
         if (core == null || busy) return;
         // Leave menu navigation and access keys to WinUI.
-        if ((Ancestor<MenuBar>(e.OriginalSource) != null || Ancestor<RadioButton>(e.OriginalSource)?.GroupName is "Sidebar" or "Inspector"
+        if ((Ancestor<MenuBar>(e.OriginalSource) != null || Ancestor<RadioButton>(e.OriginalSource)?.GroupName is "Sidebar" or "Inspector" or "Breakpoints"
             || Ancestor<ListView>(e.OriginalSource) == LibraryEntries) && !Down(VirtualKey.Control)) return;
         var key = e.Key;
         if (InlinePanel.Visibility == Visibility.Visible) {
@@ -65,7 +65,8 @@ public partial class MainWindow {
                 or (VirtualKey)187 or (VirtualKey)189) {
             if (key == VirtualKey.Number0) FitCanvas(sender, e);
             else if (key == VirtualKey.Number1) ActualSize(sender, e);
-            else Zoom(view.Zoom * (key is VirtualKey.Add or (VirtualKey)187 ? 1.25 : 0.8), ZoomAnchor);
+            else if (key is VirtualKey.Add or (VirtualKey)187) ZoomIn(sender, e);
+            else ZoomOut(sender, e);
             e.Handled = true;
             return;
         }
@@ -80,6 +81,7 @@ public partial class MainWindow {
         if (action != null) { Execute(action); e.Handled = true; return; }
         if (ctrl || alt) return;
         switch (key) {
+            case VirtualKey.C: CommentOnSelection(sender, e); break;
             case VirtualKey.F: FrameTool.IsChecked = true; break;
             case VirtualKey.T: TextTool.IsChecked = true; break;
             case VirtualKey.V: SelectTool.IsChecked = true; break;

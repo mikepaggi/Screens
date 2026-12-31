@@ -221,7 +221,11 @@ public partial class MainWindow : Window {
         double docWidth = row["width"]!.GetValue<double>();
         double docHeight = row["height"]!.GetValue<double>();
         double zoom = manualZoom ?? Math.Min(2, Math.Min(CanvasArea.ActualWidth / docWidth, CanvasArea.ActualHeight / docHeight));
-        ZoomLabel.Content = $"{zoom:P0}";
+        var percent = $"{zoom:P0}";
+        if (!Equals(ZoomLabel.Content, percent)) {
+            ZoomLabel.Content = percent;
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(ZoomLabel, $"Zoom level, {percent}");
+        }
         CanvasArea.Clip = new Microsoft.UI.Xaml.Media.RectangleGeometry {
             Rect = new Windows.Foundation.Rect(0, 0, CanvasArea.ActualWidth, CanvasArea.ActualHeight),
         };
