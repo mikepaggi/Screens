@@ -1,26 +1,5 @@
 import SwiftUI
 
-/// Tokens that share a path prefix, such as `color.surface`.
-struct TokenGroup: Identifiable {
-    let name: String
-    let tokens: [TokenInfo]
-    /// The library lists a group of the project's own apart from the shared one
-    /// of the same name, and a list needs to tell them apart.
-    var id: String { tokens.allSatisfy(\.isShared) ? "\(name) (shared)" : name }
-
-    /// Groups in path order. With `scopedFirst`, groups holding tokens their
-    /// file scopes (to the field a picker is for) come before unscoped ones;
-    /// group names never decide it.
-    static func make(_ tokens: [TokenInfo], scopedFirst: Bool = false) -> [TokenGroup] {
-        let groups = Dictionary(grouping: tokens, by: \.group)
-            .map { TokenGroup(name: $0.key, tokens: $0.value.sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }) }
-            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-        guard scopedFirst else { return groups }
-        let first = groups.filter { g in g.tokens.contains { $0.scopes != nil } }
-        return first + groups.filter { g in !first.contains { $0.id == g.id } }
-    }
-}
-
 struct Swatch: View {
     let token: TokenInfo
 
@@ -306,7 +285,7 @@ struct TokenPicker: View {
                 NewNameField(title: title, kind: "token", prompt: "color.brand.primary",
                              hint: "Dot-separated, such as color.brand.primary",
                              help: "Add this value to the design system and use the token here",
-                             suggested: suggestedToken, create: promote) {
+                             suggested: newTokenName(for: field, type: type, among: tokens), create: promote) {
                     open = false
                 }
                 .padding(12)
@@ -342,21 +321,6 @@ struct TokenPicker: View {
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
-    /// A name for a new token: in the first group the list shows for this
-    /// field (such as `color.surface`), else under the type.
-    private var suggestedToken: String {
-        let groups = TokenGroup.make(tokens.filter { $0.fields.contains(field) }, scopedFirst: true)
-        let group = groups.first?.name ?? (type == "color" ? "color" : "size")
-        let base = group.isEmpty ? type : group
-        var name = "\(base).new"
-        var n = 2
-        while tokens.contains(where: { $0.path == name }) {
-            name = "\(base).new-\(n)"
-            n += 1
-        }
-        return name
-    }
-
     /// A raw value: a color well and CSS text for colors, points for sizes.
     @ViewBuilder private var rawEditor: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -379,7 +343,7 @@ struct TokenPicker: View {
                     .labelsHidden()
                     RawField(title: "\(title) CSS color", prompt: "#3366ff or oklch(…)",
                              initial: isRaw ? current?.string ?? "" : "",
-                             edited: { typed(Self.looksComplete($0) ? $0 : nil) }) { text in
+                             edited: { typed(isWholeColor($0) ? $0 : nil) }) { text in
                         guard !text.isEmpty else { return false }
                         commitRaw(text)
                         return true
@@ -438,16 +402,6 @@ struct TokenPicker: View {
             liveColor = nil
             previewRaw?(nil)
         }
-    }
-
-    /// A CSS color worth previewing: a full hex, or a function or name that
-    /// has been closed off. Half-typed values would flash as errors.
-    static func looksComplete(_ text: String) -> Bool {
-        let t = text.trimmingCharacters(in: .whitespaces)
-        if t.hasPrefix("#") {
-            return [4, 5, 7, 9].contains(t.count) && t.dropFirst().allSatisfy(\.isHexDigit)
-        }
-        return t.hasSuffix(")") && t.contains("(")
     }
 
     private func pick(_ reference: String?) {

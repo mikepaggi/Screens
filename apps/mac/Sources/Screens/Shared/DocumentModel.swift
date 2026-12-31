@@ -1301,7 +1301,7 @@ final class DocumentModel: ObservableObject {
     func setStrictTokens(_ on: Bool) {
         guard let core else { return }
         do {
-            try core.call(["cmd": "set_strict_tokens", "on": on])
+            try core.save(["cmd": "set_strict_tokens", "on": on])
             refreshProject()
             announce(on ? "Only design tokens allowed" : "Raw values allowed")
         } catch {

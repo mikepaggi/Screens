@@ -37,6 +37,7 @@ enum Host: HostApp {
     /// There is no way to ask about Full Keyboard Access.
     static let needsMoreTime = true
 
+    static let device = "this iPad"
     static let hasGit = false
 
     /// Tells the app that owns the folder, such as iCloud Drive, so that it can

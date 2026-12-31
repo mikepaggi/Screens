@@ -70,7 +70,7 @@ final class InspectorTests: AppTest {
         says("Position", "Set by auto layout")
         says("Width", "342 pt")
         says("Style", "typography.title")
-        says("Weight", "700")
+        waitFor(button(startingWith: "Weight, From style (Bold 700)"))
         app.buttons["Accessibility"].tap()
         waitFor(button(startingWith: "Role, Heading"))
         waitFor(button(startingWith: "Heading level, 1"))

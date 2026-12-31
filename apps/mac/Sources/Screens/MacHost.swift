@@ -36,6 +36,7 @@ enum Host: HostApp {
 
     static var needsMoreTime: Bool { NSApp.isFullKeyboardAccessEnabled }
 
+    static let device = "this Mac"
     static var hasGit: Bool { true }
 
     nonisolated static func read<T>(_ project: URL, _ work: () throws -> T) throws -> T { try work() }

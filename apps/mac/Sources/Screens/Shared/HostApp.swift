@@ -26,6 +26,8 @@ protocol HostApp {
     static var needsUnlimitedTime: Bool { get }
     /// Whether getting around by keyboard is on, so a note has to stay longer.
     static var needsMoreTime: Bool { get }
+    /// "this Mac", for words about what is on it.
+    static var device: String { get }
     /// Whether it can run `git`. Without it, nothing asks about the project's history.
     static var hasGit: Bool { get }
     /// Runs `work`, which reads the project's files, on whichever thread this is.
