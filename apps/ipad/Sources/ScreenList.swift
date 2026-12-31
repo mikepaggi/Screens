@@ -103,6 +103,18 @@ private struct ListDivider: View {
     private func step(_ steps: CGFloat) { set(height + steps * 30) }
 }
 
+/// A heading in the sidebar. The system's gray has too little contrast in light appearance.
+struct ListHeading: View {
+    let title: String
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    init(_ title: String) { self.title = title }
+
+    var body: some View {
+        Text(title).foregroundStyle(Color(.label).opacity(contrast == .increased ? 1 : 0.7))
+    }
+}
+
 /// The project's screens, sections with their notes, and explorations, in the
 /// order the Mac app's sidebar has them.
 struct ScreenList: View {
@@ -123,9 +135,8 @@ struct ScreenList: View {
             case .section(let id)?: return .row(.section(id))
             case .note(let section, let id)?: return .row(.note(section: section, id: id))
             case nil:
-                // One thing is picked at a time in the two lists, as on the Mac.
-                // Picking the open screen again then selects no layer.
-                guard model.selection == nil else { return nil }
+                // Also while a layer is selected, unlike on the Mac. Without a picked
+                // row, Tab into this list would pick the first, and so leave the screen.
                 return model.showAllScreens ? .all : model.screenID.map { .row(.screen($0)) }
             }
         } set: { item in
@@ -152,23 +163,29 @@ struct ScreenList: View {
     var body: some View {
         List(selection: selection) {
             if model.reply != nil {
-                Section("Screens") {
+                Section {
                     Label("All", systemImage: "square.grid.2x2")
                         .tag(Item.all)
                         .accessibilityHint("Every screen on one canvas")
                     ForEach(model.project?.screenList(closed: closed) ?? []) { row($0) }
+                } header: {
+                    ListHeading("Screens")
                 }
                 let ideas = (model.project?.explorations ?? []).filter { $0.section == nil }
                 if !ideas.isEmpty {
-                    Section("Exploration") {
+                    Section {
                         ForEach(ideas) { screen($0).tag(Item.row(.screen($0.id))) }
+                    } header: {
+                        ListHeading("Exploration")
                     }
                 }
             }
             if let library = model.project?.designSystem.library, library.isMissing {
-                Section("Design System") {
+                Section {
                     Label("Can’t reach \(library.path). Open the folder that has both this project and its design system in it.", systemImage: "exclamationmark.triangle")
                         .font(.callout)
+                } header: {
+                    ListHeading("Design System")
                 }
             }
         }

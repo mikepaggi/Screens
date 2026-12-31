@@ -19,8 +19,10 @@ struct LayerList: View {
     var body: some View {
         ScrollViewReader { reader in
             List(selection: selection) {
-                Section("Layers") {
+                Section {
                     ForEach(model.reply?.screen.layerRows(closed: closed) ?? [], id: \.node.id) { row($0) }
+                } header: {
+                    ListHeading("Layers")
                 }
             }
             .listStyle(.sidebar)
