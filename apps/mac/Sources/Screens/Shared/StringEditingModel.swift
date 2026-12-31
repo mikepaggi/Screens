@@ -30,9 +30,11 @@ struct EditableText {
     let value: String
     /// Whether the layer has words of its own, not a component's default.
     let isOwn: Bool
+    /// Where the layer is.
+    let place: DocumentModel.EditPlace?
 
     /// Changes when the field edits something else.
-    var id: String { [node, field, string?.id ?? "", locale ?? ""].joined(separator: "/") }
+    var id: String { [place?.screen ?? "", place?.breakpoint ?? "", place?.state ?? "", node, field, string?.id ?? "", locale ?? ""].joined(separator: "/") }
     /// The words shown: the source's where there is no translation.
     var shown: String { value.isEmpty ? string?.text ?? "" : value }
     /// Whether this language itself has the translation.
@@ -63,11 +65,11 @@ extension DocumentModel {
         let own = sources[node]?[field]?.string
         if let string = string(in: own) {
             let value = textLocale == nil ? string.text : string.translation ?? ""
-            return EditableText(node: node, field: field, string: string, locale: textLocale, value: value, isOwn: true)
+            return EditableText(node: node, field: field, string: string, locale: textLocale, value: value, isOwn: true, place: editPlace)
         }
         // A component's words are shown but not changed from an instance.
         let value = own ?? string(in: inherited)?.text ?? inherited ?? ""
-        return EditableText(node: node, field: field, string: nil, locale: nil, value: value, isOwn: own != nil)
+        return EditableText(node: node, field: field, string: nil, locale: nil, value: value, isOwn: own != nil, place: editPlace)
     }
 
     /// Saves typed words where they belong, as one undo step. An emptied
@@ -76,7 +78,7 @@ extension DocumentModel {
     func save(_ text: String, to target: EditableText) -> Bool {
         guard let string = target.string else {
             let cleared = text.isEmpty && target.field.hasPrefix("a11y.")
-            return set(target.field, cleared ? nil : text, on: target.node)
+            return set(target.field, cleared ? nil : text, on: target.node, at: target.place)
         }
         guard let words = words(text, for: target) else {
             endPreview()

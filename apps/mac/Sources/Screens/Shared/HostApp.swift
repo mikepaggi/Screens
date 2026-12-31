@@ -31,7 +31,7 @@ protocol HostApp {
     /// Runs `work`, which reads the project's files, on whichever thread this is.
     /// The one place for what a system wants around that.
     nonisolated static func read<T>(_ project: URL, _ work: () throws -> T) throws -> T
-    /// The same for `work` that writes comments, on the main thread.
+    /// The same for `work` that writes them, on the main thread.
     static func write<T>(_ project: URL, _ work: () throws -> T) throws -> T
     /// Has the screen reader say something. `DocumentModel.announce` says what
     /// the rest is for.
