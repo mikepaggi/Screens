@@ -425,6 +425,9 @@ impl Writer<'_> {
     }
 
     fn shape(&self, r: Rect, radius: f64, ellipse: bool) -> String {
+        // Viewers limit `rx` and `ry` apart, to half the width and half the
+        // height, so a larger radius would draw an oval and not a pill.
+        let radius = radius.min(r.w.min(r.h) / 2.0);
         if ellipse {
             let (cx, cy) = r.center();
             format!(
