@@ -26,14 +26,14 @@
     "platform": {
       "description": "The platform whose app is drawn. Each screen sets its own",
       "contexts": {
-        "mac": [],
-        "ipad": [
+        "macos": [],
+        "ipados": [
           {
-            "$ref": "platform/ipad.tokens.json"
+            "$ref": "platform/ipados.tokens.json"
           }
         ]
       },
-      "default": "mac"
+      "default": "macos"
     }
   },
   "resolutionOrder": [

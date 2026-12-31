@@ -19,10 +19,12 @@ Open it in the app, or give it to an agent with `screens mcp -C design/screens.s
 - **A section for each view,** such as Main window, with a screen for each platform, such as
   `main-window-mac` and `main-window-ipad`. All Screens shows them side by side. The section's
   notes say what differs on purpose.
-- **A screen sets its platform** with the `platform` collection, as in
-  `"modes": { "platform": "ipad" }`. It changes text sizes, spacing, corners and colors, so
+- **Screens of one view are linked** with `view` and `platform`, as in
+  `"view": "main-window", "platform": "ipados"`, so agents find the other versions.
+- **A screen also sets the mode of its platform,** as in `"modes": { "platform": "ipados" }`.
+  It changes text sizes, spacing, corners and colors, so
   most components are shared. One that is built differently has its own, such as `layer-row-ipad`.
-- **iPad colors** are in `color.ipad`, with a light and a dark value. `tokens/platform/ipad.tokens.json`
+- **iPad colors** are in `color.ipad`, with a light and a dark value. `tokens/platform/ipados.tokens.json`
   points the shared names at them, so dark works on both platforms.
 - **Try an idea as an exploration of each platform's screen,** in the same section.
 - **To compare ideas for one screen,** put them in a section of their own, such as "Idea: platforms

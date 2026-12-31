@@ -2318,3 +2318,28 @@ fn a_captured_page_becomes_a_screen() {
     let orders = std::fs::read_to_string(project.join("screens/orders.json")).unwrap();
     assert!(orders.contains("\"breakpoints\""), "{orders}");
 }
+
+#[test]
+fn list_says_which_view_and_platform_a_screen_is_for() {
+    let project = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../design/screens.screens")
+        .to_string_lossy()
+        .into_owned();
+    let run = |args: &[&str]| {
+        let out = screens()
+            .args(["-C", &project])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        String::from_utf8(out.stdout).unwrap()
+    };
+    assert!(run(&["list"]).contains("main-window for ipados"));
+    let list: serde_json::Value = serde_json::from_str(&run(&["--json", "list"])).unwrap();
+    let screens = list["screens"].as_array().unwrap();
+    let ipad = screens.iter().find(|s| s["id"] == "main-window-ipad");
+    assert_eq!(ipad.unwrap()["view"], "main-window");
+    assert_eq!(ipad.unwrap()["platform"], "ipados");
+    // An exploration has those of the screen it explores.
+    assert_eq!(list["explorations"][0]["platform"], "macos");
+}

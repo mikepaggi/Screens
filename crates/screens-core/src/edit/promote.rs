@@ -9,8 +9,8 @@ use crate::project::Project;
 /// takes the place of the screen it explores, unless `as_new` or when it
 /// explores none: then it is a screen of its own.
 ///
-/// A screen that is replaced keeps its id, name, description and link to code,
-/// and its comments, followed by the exploration's. It stays in the section it
+/// A screen that is replaced keeps its id, name, description, link to code, view
+/// and platform, and its comments, followed by the exploration's. It stays in the section it
 /// is in, or else takes the exploration's place in its section. Check it first with
 /// [`crate::validate::check_promotion`].
 pub fn promote(project: &mut Project, id: &str, as_new: bool) -> Result<String, EditError> {
@@ -27,6 +27,12 @@ pub fn promote(project: &mut Project, id: &str, as_new: bool) -> Result<String, 
     let file = loaded.path.clone();
     let mut screen = loaded.doc.clone();
     screen.explores_version = None;
+    // They come from the screen it explores, which can't have a second version
+    // for the same platform beside it.
+    if screen.explores.is_some() {
+        screen.view = None;
+        screen.platform = None;
+    }
     if let Some(explored) = screen.explores.take().filter(|_| !as_new) {
         if !project.is_production(&explored) {
             return Err(invalid(format!(
@@ -66,13 +72,15 @@ pub fn explored_changed(project: &Project, id: &str) -> bool {
 }
 
 /// A fingerprint of what promoting replaces: the design, without the name,
-/// description, code link and comments that a replaced screen keeps.
+/// description, code link, view, platform and comments that a replaced screen keeps.
 pub(super) fn version(screen: &Screen) -> String {
     let design = Screen {
         id: String::new(),
         name: String::new(),
         explores: None,
         explores_version: None,
+        view: None,
+        platform: None,
         description: None,
         code: None,
         comments: vec![],
@@ -125,6 +133,8 @@ fn take_place_of(screen: &mut Screen, old: &Screen) {
     screen.id = old.id.clone();
     screen.name = old.name.clone();
     screen.code = old.code.clone();
+    screen.view = old.view.clone();
+    screen.platform = old.platform.clone();
     if old.description.is_some() {
         screen.description = old.description.clone();
     }

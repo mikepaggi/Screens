@@ -3,13 +3,13 @@
   "id": "platforms-1-row",
   "name": "1. Platforms in a row",
   "explores": "main-window-mac",
-  "exploresVersion": "7195fa66d871dcad",
+  "exploresVersion": "6d2a6283c16cf19b",
   "description": "All platforms at one zoom, like Show All for breakpoints. Click one to edit it. Clear to compare, but each is small.",
   "width": 1280.0,
   "height": 800.0,
   "fill": "{color.surface.canvas}",
   "modes": {
-    "platform": "mac"
+    "platform": "macos"
   },
   "children": [
     {

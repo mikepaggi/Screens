@@ -82,6 +82,7 @@ commands are in
 | `combine` | yes | Combine sibling shapes (`nodes`) by `op`: `union`, `subtract`, `intersect` or `exclude`. The bottom one becomes the result, named in the reply's `node`. For `preview`, pass the same `nodes` and `op` with `node` set to the selected shape. This uses a detached project until `end_preview`. Layers are shared, so this changes every layout |
 | `import_svg` | yes | Add an SVG file's text (`svg`) as a frame (`id`, `name`, `label`) of paths, with `ink` in place of black and `currentColor`. Takes `parent`, `slot` and `index` as `add_node` does. Replies with `warnings` about what it left out |
 | `set_mode` | yes | Set the `mode` of a token `collection` on a screen, or on a frame or instance (`node`); a null `mode` inherits again |
+| `set_view` | yes | Say which `view` a `screen` is a version of and for which `platform`, or with both null that it is a screen of its own. Refused on an exploration of a production screen, which has that screen's |
 | `reset_layer` | yes | Clear all overrides on one `node` at this breakpoint or in this state, including its child order, as one undo step. Refused on the base design. |
 | `add_auto_layout` | yes | Turn a frame (`node`) into a `column` or `row` using `direction`. With flow children, fixed sizes change to hug. |
 | `reorder_node` | yes | Move a layer to `index` among its siblings; at a `breakpoint`, stored as its `childOrder`, and a null `index` removes that |
@@ -223,6 +224,10 @@ Replies about one screen (`screen`, `document`, every edit, the screen in
 - An exploration has `explores`, the id of its final screen, or null when it has
   none yet.
 - A production screen that has explorations lists their ids in `explorations`.
+- A screen that is a [version of a view](../spec/format-v0.md#one-view-on-several-platforms)
+  has its `view` and `platform`, and `otherPlatforms`: the production screens of
+  that view for other platforms, each as `{"platform", "screen"}`. An exploration
+  has those of the screen it explores.
 
 `project` lists explorations apart from `screens`, which has only production
 screens, in order.

@@ -1115,6 +1115,8 @@ pub fn screen_from_template(
     screen.name = name.to_owned();
     screen.explores = None;
     screen.explores_version = None;
+    screen.view = None;
+    screen.platform = None;
     screen.description = None;
     screen.code = None;
     // The new screen keeps no breakpoint frames sized for the template.
@@ -1126,7 +1128,7 @@ pub fn screen_from_template(
 }
 
 /// A new screen document with the design of another screen, breakpoints and
-/// modes included, but not its comments or link to code. In
+/// modes included, but not its comments, link to code, view or platform. In
 /// [`Area::Exploration`] it explores that screen, or the one that screen
 /// explores itself. Not written: pass it to [`write_new_screen`].
 pub fn screen_from_copy(
@@ -1159,6 +1161,10 @@ pub fn screen_from_copy(
     screen.id = id.to_owned();
     screen.name = name.to_owned();
     screen.code = None;
+    // A view has one screen for each platform, and an exploration has those of
+    // the screen it explores.
+    screen.view = None;
+    screen.platform = None;
     screen.comments.clear();
     Ok(screen)
 }
@@ -1251,10 +1257,52 @@ pub fn write_exploration(project: &mut Project, mut screen: Screen) -> Result<()
     write_new_screen(project, screen, Area::Exploration)
 }
 
+/// Says which view a screen is a version of and for which platform, or with
+/// `None` that it is a screen of its own. An exploration of a production screen
+/// has that screen's, so set them there.
+pub fn set_view(
+    project: &mut Project,
+    screen_id: &str,
+    version: Option<(&str, &str)>,
+) -> Result<(), EditError> {
+    let invalid = |field: &str, reason: String| EditError::Invalid {
+        field: field.into(),
+        reason,
+    };
+    if let Some((view, platform)) = version {
+        for (field, value) in [("view", view), ("platform", platform)] {
+            if !is_plain_id(value) {
+                return Err(invalid(field, "use letters, digits, `-` and `_`".into()));
+            }
+        }
+        if let Some(loaded) = project.screen(screen_id)
+            && loaded.area() == Area::Exploration
+            && let Some(explored) = &loaded.doc.explores
+        {
+            return Err(invalid(
+                "view",
+                format!(
+                    "`{screen_id}` has the view and platform of `{explored}`, the screen it explores; set them there"
+                ),
+            ));
+        }
+    }
+    with_screen(project, screen_id, |screen| {
+        screen.view = version.map(|(view, _)| view.to_owned());
+        screen.platform = version.map(|(_, platform)| platform.to_owned());
+        Ok(())
+    })
+}
+
+/// Whether an id has only letters, digits, `-` and `_`.
+pub(crate) fn is_plain_id(id: &str) -> bool {
+    let plain = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
+    !id.is_empty() && id.chars().all(plain)
+}
+
 /// Ids are file names, so they keep to what every system allows in one.
 fn check_id(id: &str) -> Result<(), EditError> {
-    let plain = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
-    if id.is_empty() || !id.chars().all(plain) {
+    if !is_plain_id(id) {
         return Err(EditError::Invalid {
             field: "id".into(),
             reason: "use letters, digits, `-` and `_`".into(),

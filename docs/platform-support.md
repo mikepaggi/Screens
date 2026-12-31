@@ -47,6 +47,7 @@ on iPad.
 | Create a screen | Yes | Next | Yes | Yes, MCP |
 | List screens, sections and explorations | Yes | Yes | Yes, with sections as a filter. Their notes are in dialogs | Yes |
 | Edit and reorder sections and notes | Yes | Next | Partly: in dialogs. Sections and notes can't be removed. The rest is not ported yet | Yes |
+| Link the versions of a view for several platforms | Planned ([issue 459](https://github.com/mikepaggi/Screens/issues/459)) | Later | Not ported yet | Yes: the CLI lists them, MCP also sets them |
 | Explore a copy, promote it | Yes | Next | Yes | Yes |
 | Show changes made outside the app | Yes, with outlines and Undo | Yes, with outlines and Undo. Redo is in the same note, for a while | Yes, with outlines and Undo | n/a |
 

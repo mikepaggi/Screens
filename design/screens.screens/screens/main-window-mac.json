@@ -2,12 +2,14 @@
   "format": "screens/0",
   "id": "main-window-mac",
   "name": "Main window, Mac",
+  "view": "main-window",
+  "platform": "macos",
   "description": "The window as it opens on a screen: sidebar, toolbar, canvas and inspector, each a part of one auto layout. Measured from the app on macOS 27. The symbols are drawn for this example.",
   "width": 1280.0,
   "height": 800.0,
   "fill": "{color.surface.canvas}",
   "modes": {
-    "platform": "mac"
+    "platform": "macos"
   },
   "code": {
     "route": "ContentView",

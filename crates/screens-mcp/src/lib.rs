@@ -165,7 +165,7 @@ pub fn tools() -> Vec<Json> {
         ),
         tool(
             "screens_project",
-            "Overview of the project: the design system's breakpoints and token collections with their modes, the languages it has string files for (`locales`), screens and the breakpoints each one uses, `explorations` (ideas, each with the production screen it `explores`), `sections` (named groups of screens in the order shown, with their notes; each screen in one has its id as `section`), components with their typed props, `slots` (places for an instance's own layers) and code bindings (React, SwiftUI...). `repository` is the git repository the project uses, to review and commit in with your own `git`: its `root`, and `local`, true when Screens made it for this project alone. With `surrounding`, the project also sits inside that other repository but doesn't use it: only the person switches, in the Screens app. With `synced`, that service (such as iCloud Drive) copies the repository between computers and can damage it: tell the person before you rely on its history. Start here, and read and edit screens with these tools, not by editing the project's files: every edit is checked.",
+            "Overview of the project: the design system's breakpoints and token collections with their modes, the languages it has string files for (`locales`), screens and the breakpoints each one uses (with `view` and `platform` when it is one of several versions of a view, and the screens for its `otherPlatforms`), `explorations` (ideas, each with the production screen it `explores`), `sections` (named groups of screens in the order shown, with their notes; each screen in one has its id as `section`), components with their typed props, `slots` (places for an instance's own layers) and code bindings (React, SwiftUI...). `repository` is the git repository the project uses, to review and commit in with your own `git`: its `root`, and `local`, true when Screens made it for this project alone. With `surrounding`, the project also sits inside that other repository but doesn't use it: only the person switches, in the Screens app. With `synced`, that service (such as iCloud Drive) copies the repository between computers and can damage it: tell the person before you rely on its history. Start here, and read and edit screens with these tools, not by editing the project's files: every edit is checked.",
             json!({}),
             &[],
             true,
@@ -179,7 +179,7 @@ pub fn tools() -> Vec<Json> {
         ),
         tool(
             "screens_get_screen",
-            "The editable JSON document of a screen, exactly as stored (base design plus `breakpoints` overrides, `states` and `behavior`), plus its current diagnostics, its `area` and, for text that is a reference such as `{strings.title}`, the source text of those `strings` by id. With `area` `exploration`, `explores` is the final screen, the one to generate code from unless the user names the exploration; a `production` screen is final and lists its `explorations`. Before writing code for a screen, read both: `states` says what it shows while loading, empty or failing, and when, and `behavior` what its controls do. Build all of them, at every breakpoint and in every mode the project has, such as dark (screens_tokens gives the values with `modes`), and tell the user what you left out. Edit with the other tools, or send a full revised document to screens_write_screen. On a large screen, read part of it: `depth` 2 first for an overview, then `node` for the layer you need. A partial document is marked `partial`, has only the overrides of the layers it shows, and cannot be written back.",
+            "The editable JSON document of a screen, exactly as stored (base design plus `breakpoints` overrides, `states` and `behavior`), plus its current diagnostics, its `area` and, for text that is a reference such as `{strings.title}`, the source text of those `strings` by id. With `area` `exploration`, `explores` is the final screen, the one to generate code from unless the user names the exploration; a `production` screen is final and lists its `explorations`. `otherPlatforms` are the screens of the same `view` for other platforms: an edit stays on this one's `platform`, so ask whether to change the others too, unless the request says. Before writing code for a screen, read both: `states` says what it shows while loading, empty or failing, and when, and `behavior` what its controls do. Build all of them, at every breakpoint and in every mode the project has, such as dark (screens_tokens gives the values with `modes`), and tell the user what you left out. Edit with the other tools, or send a full revised document to screens_write_screen. On a large screen, read part of it: `depth` 2 first for an overview, then `node` for the layer you need. A partial document is marked `partial`, has only the overrides of the layers it shows, and cannot be written back.",
             json!({ "screen": screen, "node": part, "depth": depth }),
             &["screen"],
             true,
@@ -287,6 +287,18 @@ pub fn tools() -> Vec<Json> {
                 "force": force
             }),
             &["screen", "collection", "mode"],
+            false,
+        ),
+        tool(
+            "screens_set_view",
+            "Say which view a screen is a version of and for which platform, such as `main-window` for `macos`, so people and agents find its other versions. Screens with the same `view` are the same view; each has its own `platform`. It changes nothing in how the screen looks: token modes stay as they are (screens_set_mode). An exploration has the view and platform of the screen it explores. Pass null for both to unlink the screen.",
+            json!({
+                "screen": screen,
+                "view": { "type": ["string", "null"], "description": "Id shared by the screens of the view: letters, digits, `-` and `_`" },
+                "platform": { "type": ["string", "null"], "description": "`ios`, `ipados`, `android`, `macos`, `windows`, `linux`, `web`, or another id. If the project has a `platform` collection, use its mode's name." },
+                "force": force
+            }),
+            &["screen", "view", "platform"],
             false,
         ),
         tool(
@@ -984,6 +996,7 @@ impl Server {
             "screens_export" => "export",
             "screens_set" => "set",
             "screens_set_mode" => "set_mode",
+            "screens_set_view" => "set_view",
             "screens_move" => "move",
             "screens_add_node" => "add_node",
             "screens_remove_node" => "remove_node",
