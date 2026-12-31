@@ -91,7 +91,7 @@ struct ContentView: View {
                             InspectorView(model: model, canvas: canvas)
                                 // Upright, the panel covers the canvas, and a tap beside it only closes it.
                                 .safeAreaInset(edge: .bottom, alignment: .trailing) {
-                                    if !usesMoreMenu { UndoBar(model: model).padding(16) }
+                                    if !usesMoreMenu { HStack(spacing: 12) { LayerMenuButton(model: model); UndoBar(model: model) }.padding(16) }
                                 }
                         }
                     }
@@ -143,7 +143,10 @@ struct ContentView: View {
             // Large text leaves no room beside the zoom buttons.
             let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .trailing, spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
             layout {
-                if !usesMoreMenu, !showInspector { UndoBar(model: model) }
+                if !usesMoreMenu, !showInspector {
+                    LayerMenuButton(model: model)
+                    UndoBar(model: model)
+                }
                 MotionControl(canvas: canvas)
                 ZoomBar(canvas: canvas)
             }
@@ -162,6 +165,7 @@ private struct MoreMenu: View {
     var body: some View {
         Menu {
             UndoButtons(model: model)
+            Menu("Layer Actions", systemImage: "square.on.square") { LayerActionItems(model: model, id: model.selection) }
             Divider()
             InspectorItems(model: model, showInspector: $showInspector)
             Divider()

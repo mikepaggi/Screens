@@ -15,6 +15,7 @@ enum Host: HostApp {
     }
 
     static var copiedText: String? { NSPasteboard.general.string(forType: .string) }
+    static let pastingAsks = false
 
     static func copy(_ text: String) {
         NSPasteboard.general.clearContents()

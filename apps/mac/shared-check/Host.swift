@@ -7,6 +7,7 @@ enum Host: HostApp {
     static func watchAppearance(_ changed: @escaping @MainActor () -> Void) -> AnyObject { NSObject() }
     static let copiedText: String? = nil
     static func copy(_ text: String) {}
+    static let pastingAsks = false
     static let personName = ""
     static func noteOpened(_ project: URL) {}
     static let isInUse = false

@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// Screens for iPad, for reviewing a project's designs, commenting on them and
-/// changing what the inspector has fields for. What it shows and says comes from
-/// the code it shares with the Mac app, in `apps/mac/Sources/Screens/Shared`.
+/// changing what the inspector and the menus of layers can. What it shows and says
+/// comes from the code it shares with the Mac app, in `apps/mac/Sources/Screens/Shared`.
 @main
 struct ScreensApp: App {
     @StateObject private var model: DocumentModel
@@ -29,6 +29,7 @@ struct ScreensApp: App {
             // The same keys as in the Mac app.
             CommandGroup(replacing: .undoRedo) { UndoCommands(model: model) }
             CommandGroup(after: .saveItem) { ExportItems(model: model, exporter: exporter) }
+            CommandMenu("Layer") { LayerCommands(model: model) }
             CommandGroup(after: .toolbar) {
                 Button("Zoom In") { canvas.view?.zoom(by: 1.25) }.keyboardShortcut("=")
                 Button("Zoom Out") { canvas.view?.zoom(by: 0.8) }.keyboardShortcut("-")

@@ -72,7 +72,15 @@ extension DocumentModel {
 
     /// Pastes into the selected frame or slot, or beside the selected layer.
     func paste(near id: String?) {
-        guard let nodes = pastedLayers() else { Host.beep(); return }
+        guard let nodes = pastedLayers() else {
+            Host.beep()
+            // Where the menu can't know, Paste is there with nothing to paste.
+            if Host.pastingAsks {
+                errorTitle = "Nothing to Paste"
+                errorMessage = "The clipboard has no layers. Copy a layer first, or a layer’s JSON."
+            }
+            return
+        }
         if let id, takesLayers(id) {
             insert(nodes, parent: id, index: nil, done: "Pasted")
         } else if let id, let at = position(of: id) {
@@ -114,7 +122,7 @@ extension DocumentModel {
                 fields["node"] = node
                 if let index { fields["index"] = index + offset }
                 guard let request = command("add_node", fields) else { return }
-                try core.call(request)
+                try core.save(request)
                 added.append(node["id"] as? String ?? "")
             }
         } catch {
@@ -153,7 +161,7 @@ extension DocumentModel {
         var request = fields
         request["screen"] = screenID
         do {
-            let reply = try core.call(request)
+            let reply = try core.save(request)
             reload()
             return reply
         } catch {
@@ -245,7 +253,7 @@ extension DocumentModel {
         else { return }
         request["state"] = nil
         do {
-            try core.call(request)
+            try core.save(request)
             reload()
         } catch {
             report(error, "Couldn’t move the layer")
@@ -261,7 +269,7 @@ extension DocumentModel {
         let index = storedIndex(in: parents[id], place: place, moving: id)
         guard let core, let request = command("reorder_node", ["node": id, "index": index]) else { return }
         do {
-            try core.call(request)
+            try core.save(request)
             reload()
         } catch {
             report(error, "Couldn’t move the layer")
@@ -284,7 +292,7 @@ extension DocumentModel {
         guard let request = command("add_auto_layout", ["node": target, "direction": row ? "row" : "column"])
         else { return }
         do {
-            try core.call(request)
+            try core.save(request)
             reload()
         } catch {
             report(error, "Couldn’t add auto layout")
@@ -298,7 +306,7 @@ extension DocumentModel {
         guard let core, let screenID else { return }
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         do {
-            try core.call(["cmd": "set", "screen": screenID, "node": id, "field": "name",
+            try core.save(["cmd": "set", "screen": screenID, "node": id, "field": "name",
                            "value": trimmed.isEmpty ? NSNull() : trimmed])
             reload()
             announce("Renamed to \(layerName(id))")
