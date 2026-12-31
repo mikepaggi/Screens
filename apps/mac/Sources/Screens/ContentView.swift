@@ -10,10 +10,14 @@ struct ContentView: View {
     /// How tall the bars over the bottom of the canvas are. They are larger
     /// with large text, and in two rows when the canvas is narrow.
     @State private var bottomBars: CGFloat = 36
+    /// How tall the bars over the top of the canvas are, in one row or two.
+    @State private var topBarsHeight: CGFloat = 0
+    /// How tall the platform strip above them is.
+    @State private var strip: CGFloat = 0
 
     private var subtitle: String {
         if model.showsAllScreensOnly { return model.viewLocale.map { "All screens, \(languageName($0))" } ?? "All screens" }
-        guard var name = model.libraryTitle ?? model.reply?.screen.name else { return "" }
+        guard var name = model.libraryTitle ?? model.currentScreen.map(model.platformScreenTitle) ?? model.reply?.screen.name else { return "" }
         if !model.showsLibraryItem, let of = model.openExploration { name += ", \(of.lowercasedFirst)" }
         let breakpoint = !model.showsLibraryItem ? model.breakpoint : nil
         if !model.showsLibraryItem, let state = model.state { name += ", \(stateTitle(state)) state" }
@@ -30,15 +34,34 @@ struct ContentView: View {
         var insets = safe
         // One row of bars fits below a fitted screen as it is.
         insets.bottom += max(0, bottomBars - 36)
-        if showsTopBars { insets.top += TextSize.scaled(28, upTo: barScale) + 24 }
+        if showsStrip { insets.bottom += strip + 12 }
+        if showsTopBars { insets.top += max(topBarsHeight, TextSize.scaled(28, upTo: barScale) + 8) + 16 }
         return insets
     }
 
-    /// Which state and breakpoint the canvas shows. Modes are on the Design tab.
+    private var showsStrip: Bool { showsTopBars && model.showsStrip }
+
+    /// Which state, breakpoint and platform the canvas shows. Modes are on the
+    /// Design tab. Breakpoints are a menu beside platforms, as one bar of
+    /// choices is enough to look through.
     private func topBars(compact: Bool) -> some View {
         HStack(spacing: 8) {
             StateBar(model: model)
-            if !model.systemBreakpoints.isEmpty { BreakpointBar(model: model, compact: compact) }
+            if !model.systemBreakpoints.isEmpty { BreakpointBar(model: model, compact: compact || !model.platforms.isEmpty) }
+            if !model.platforms.isEmpty { PlatformBar(model: model, compact: compact) }
+        }
+        .padding(.horizontal, 8)
+    }
+
+    /// Platforms go below the rest where even menus don't fit beside each other,
+    /// with large text in a small window.
+    private var topBarsInRows: some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 8) {
+                StateBar(model: model)
+                if !model.systemBreakpoints.isEmpty { BreakpointBar(model: model, compact: true) }
+            }
+            PlatformBar(model: model, compact: true)
         }
         .padding(.horizontal, 8)
     }
@@ -90,7 +113,9 @@ struct ContentView: View {
                     ViewThatFits(in: .horizontal) {
                         topBars(compact: false)
                         topBars(compact: true)
+                        if !model.platforms.isEmpty { topBarsInRows }
                     }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { topBarsHeight = $0 }
                     .padding(.top, 12)
                 }
             }
@@ -98,6 +123,11 @@ struct ContentView: View {
                 VStack(alignment: .trailing, spacing: 12) {
                     if model.core != nil { openingNote }
                     OutsideNote(outside: model.outside, model: model, canvas: canvas)
+                    if showsStrip {
+                        PlatformStrip(model: model)
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { strip = $0 }
+                            .frame(maxWidth: .infinity)
+                    }
                     if !model.showsLibraryItem {
                         CanvasBottomBars(model: model, canvas: canvas)
                             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bottomBars = $0 }

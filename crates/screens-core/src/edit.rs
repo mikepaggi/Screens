@@ -35,8 +35,8 @@ pub use delete::{Deletable, delete, files_to_delete};
 pub use new_tokens::create_tokens;
 pub use promote::{explored_changed, next_exploration, promote};
 pub use sections::{
-    NoteChange, SectionChange, new_section, place_screen, remove_section, reorder_section,
-    set_section,
+    NoteChange, SectionChange, new_section, place_screen, place_screens, remove_section,
+    reorder_section, set_section,
 };
 pub use spans::{Words, add_span, remove_span};
 pub use states::{remove_state, rename_state, set_behavior_notes, set_layer_behavior, set_state};

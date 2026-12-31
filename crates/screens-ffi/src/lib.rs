@@ -155,6 +155,9 @@ pub use screens_render::canvas::ViewTransform;
 /// for every layout at once.
 pub const ALL_BREAKPOINTS: &str = "*";
 
+/// Breakpoint name that asks them for each platform's screen of a view at once.
+pub const ALL_PLATFORMS: &str = "**";
+
 /// No image drawn by `screens_render_metal` or [`screens_render_cpu`] can move.
 pub const MOTION_NONE: i32 = 0;
 /// Some can, but none does: they are shown still, or have come to their end.
@@ -500,6 +503,7 @@ unsafe fn render_canvas(
     let shown = match (&screen, breakpoint.as_deref()) {
         (None, _) => Shown::AllScreens,
         (Some(screen), Some(ALL_BREAKPOINTS)) => Shown::AllBreakpoints(screen, state),
+        (Some(screen), Some(ALL_PLATFORMS)) => Shown::AllPlatforms(screen, state),
         (Some(screen), breakpoint) => Shown::Screen(screen, breakpoint, state),
     };
     let Ok(frames) = session.frames(shown, &modes, locale, wide) else {
@@ -1926,6 +1930,30 @@ mod tests {
         files.sort();
         let text = |f: &String| std::fs::read_to_string(dir.join(f)).unwrap();
         files.into_iter().map(|f| (f.clone(), text(&f))).collect()
+    }
+
+    #[test]
+    fn a_views_platforms_are_drawn_together() {
+        use serde_json::json;
+        let dir = starter_copy();
+        let mut s = Session::open(dir.path()).unwrap();
+        for (screen, platform) in [("home", "ios"), ("settings", "ipados")] {
+            let r = s.handle(
+                &json!({ "cmd": "set_view", "screen": screen, "view": "main", "platform": platform }),
+            );
+            assert_eq!(r["ok"], true, "{r}");
+        }
+        let modes = s.preview_modes(None).unwrap();
+        // Neither has the state, so each is drawn as the normal design.
+        let shown = Shown::AllPlatforms("settings", Some("error"));
+        assert_eq!(s.frames(shown, &modes, None, false).unwrap().len(), 2);
+        // Moving one with the other is one step.
+        let before = section_files(dir.path());
+        let r = s.handle(&json!({ "cmd": "place_screen", "screen": "home", "with": ["settings"], "section": null, "index": 1 }));
+        assert_eq!(r["ok"], true, "{r}");
+        assert_ne!(section_files(dir.path()), before);
+        assert_eq!(s.handle(&json!({ "cmd": "undo" }))["ok"], true);
+        assert_eq!(section_files(dir.path()), before);
     }
 
     #[test]

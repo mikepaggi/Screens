@@ -262,21 +262,22 @@ final class OutsideChanges: ObservableObject {
     private func loadMarks() {
         var new: [String: [OutsideMark]] = [:]
         if let core = model.core, let group = report?.group, let screen = model.screenID {
-            let shown: [String?] = model.showAll ? model.board.map(\.breakpoint) : [model.breakpoint]
-            for bp in shown {
+            // By the frame each is in; see `BoardFrame.id`.
+            let shown = model.showsBoard ? model.board.map { ($0.id, $0.screen, $0.breakpoint) } : [(model.breakpoint ?? "", screen, model.breakpoint)]
+            for (frame, screen, bp) in shown {
                 var request: [String: Any] = ["cmd": "outside_layers", "group": group.id, "screen": screen, "modes": model.viewModes,
                                               "locale": model.viewLocale ?? NSNull()]
                 if let bp { request["breakpoint"] = bp }
                 if model.stateIsDesigned { request["state"] = model.state }
                 var layers = (try? core.call(request, as: OutsideLayersReply.self))?.layers ?? []
-                if bp == model.breakpoint, !layers.isEmpty {
+                if screen == model.screenID, bp == model.breakpoint, !layers.isEmpty {
                     // Follow layers the person has moved since.
                     let now = Dictionary(model.reply?.screen.flattened().map { ($0.0.id, $0.0.rect) } ?? [], uniquingKeysWith: { a, _ in a })
                     for i in layers.indices where layers[i].state != .removed {
                         if let rect = now[layers[i].id] { layers[i].rect = rect }
                     }
                 }
-                if !layers.isEmpty { new[bp ?? ""] = layers }
+                if !layers.isEmpty { new[frame] = layers }
             }
         }
         if new != marks { marks = new }

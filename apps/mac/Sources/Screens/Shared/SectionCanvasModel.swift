@@ -179,10 +179,10 @@ extension DocumentModel {
                 let now = drop.section.map { project.orderedScreens(in: $0).firstIndex(of: id) } ?? project.places.firstIndex(of: .screen(id))
                 if now == drop.index { return }
             }
-            placeScreen(id, in: drop.section, at: drop.index)
+            placeScreen(id, in: drop.section, at: drop.index, alone: true)
         case .note(let section, let id): moveNote(id, in: section, after: drop.after)
         case .section(let id):
-            if project.places.firstIndex(of: .section(id)) != drop.index { placeSection(id, at: drop.index) }
+            if project.places.firstIndex(of: .section(id)) != drop.index { placeSection(id, at: drop.index, eachScreen: true) }
         }
     }
 

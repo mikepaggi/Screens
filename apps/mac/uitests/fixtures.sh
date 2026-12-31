@@ -166,6 +166,40 @@ JSON
     commit "$mine" "Sections"
 }
 
+# The home screen on three platforms, the iPhone one with a breakpoint, with
+# another screen between them in their section and a note after the last.
+make_platforms() {
+    make_project "$1"
+    mine=$work/$1/mine
+    python3 - "$mine" <<'PY'
+import json, os, sys
+root = sys.argv[1]
+def read(path): return json.load(open(os.path.join(root, path)))
+def write(path, doc):
+    os.makedirs(os.path.dirname(os.path.join(root, path)), exist_ok=True)
+    json.dump(doc, open(os.path.join(root, path), "w"), indent=2)
+home = read("screens/home.json")
+for id, name, platform, width, height in [
+    ("home", "Home, iPhone", "ios", home["width"], home["height"]),
+    ("home-ipad", "Home, iPad", "ipados", 1194, 834),
+    ("home-mac", "Home, Mac", "macos", 1280, 800),
+]:
+    doc = {**home, "id": id, "name": name, "view": "home", "platform": platform, "width": width, "height": height}
+    # The page fills whichever it is on.
+    page = {**home["children"][0], "width": width, "height": height}
+    doc["children"] = [page] + home["children"][1:]
+    if id == "home": doc["breakpoints"] = {"md": {"width": 768, "height": 1024}}
+    write(f"screens/{id}.json", doc)
+write("sections/flow.json", {"format": "screens/0", "id": "flow", "name": "Main flow",
+      "screens": ["home", "home-ipad", "whats-new", "home-mac"],
+      "notes": {"mac": {"text": "Only on a Mac", "after": "home-mac"}}})
+manifest = read("screens.json")
+manifest["screens"] = ["home", "whats-new", "home-ipad", "home-mac", "settings"]
+write("screens.json", manifest)
+PY
+    commit "$mine" "Home on three platforms"
+}
+
 # A project on a branch with no pull request, and two open ones: #7 from
 # someone else, and #8, the person's own draft.
 make_pulls() {

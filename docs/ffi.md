@@ -67,7 +67,7 @@ commands are in
 | `motion` | | How an image file (`src`, from the project root) moves: its `duration` in seconds, its `width` and `height`, and the time of the `still` frame shown unless the layer sets one. Null for one that doesn't move or can't be read |
 | `validate`, `a11y` | | Diagnostics and reading order |
 | `hit` | `x`, `y`, `slack` | The node at a point. `slack` is how many points from a path's outline still count (3 by default); the app passes more when zoomed out. Inside a path's outline, the path wins over a frame behind it |
-| `board` | | Where each breakpoint's frame sits when all are shown side by side |
+| `board` | | Where each breakpoint's frame sits when all are shown side by side. With `platforms`, where each platform's screen of the same view sits: the base designs, each with its `screen` and `platform`; an error for a screen that isn't one platform's screen of a view |
 | `all_screens` | | Where every screen's base design and each section's area sit when all are shown at once, in points: `screens`, in reading order, each with its `id`, `section` if it is in one, `x`, `y`, `width` and `height`, `sections`, each with its place, `columns` (screens in its fullest row) and `edges` (where its right edge would be with 1 screen in a row, 2 and so on), and `notes`, each with its `id`, `section`, place and `screensBefore`, how many of `screens` are read before it. Nothing is stored: places come from the screen order and each section's `columns` (5 where there is none). `x` can be negative. The same in every mode and language |
 | `render`, `export_png` | | A PNG as base64, or written to a path. Write errors include the destination, as for SVG. |
 | `export_svg` | | A screen, or one layer (`node`), as `svg` text, or written to `path` |
@@ -113,7 +113,7 @@ commands are in
 | `reorder_screen` | yes | Move a screen to `index` in the screen order in `screens.json`; an undo step |
 | `new_section` | yes | Make a [section](#sections) with a `name`, and optional `screens`, `columns` and `notes`. Without an `id` it gets one from the name. One undo step, also when screens leave another section |
 | `set_section` | yes | Change a `section`: only what is given of `name`, `columns` (null to clear), screens to `add` and `remove`, and `notes` by id, each with `text` and `after` (null deletes the note). `addNote` adds one without naming its id |
-| `place_screen` | yes | Put a `screen` in a `section`, or in none when that is null, at `index` among the production screens there. With no section, a section counts as one place. One undo step |
+| `place_screen` | yes | Put a `screen` in a `section`, or in none when that is null, at `index` among the production screens there. With no section, a section counts as one place. `with` lists screens to put right after it, such as the view's other platforms, which `index` then leaves out too. One undo step |
 | `reorder_section` | yes | Move a `section` by moving its production screens together in the screen order, the first to `index` among the other screens. Writes only `screens.json` |
 | `remove_section` | yes | Delete a `section` and its notes; its screens stay. Replies with `removed` |
 | `set_strict_tokens` | yes | Turn the `strictTokens` rule `on` or off in `screens.json`; not an undo step |
