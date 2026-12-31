@@ -9,11 +9,15 @@
   "columns": 2,
   "notes": {
     "ipad-differs": {
-      "text": "**Different on purpose on iPad:** rows are 52 high for touch, and the button that folds a layer is at the end. The View button holds what the Mac has in bars over the canvas. The iPad app shows and comments on a design; it doesn't edit yet, so it has no tool bar.",
+      "text": "**iPad, on purpose:** taller rows, fold buttons at the end, and View in place of the top bars.",
+      "after": "main-window-ipad"
+    },
+    "ipad-later": {
+      "text": "**Not on iPad yet:** editing, so there is no tool bar.",
       "after": "main-window-ipad"
     },
     "same": {
-      "text": "**The same on both:** screens over layers in the sidebar, the canvas in the middle, the inspector at the end."
+      "text": "**The same:** screens, layers, canvas and inspector are in the same places."
     }
   }
 }
