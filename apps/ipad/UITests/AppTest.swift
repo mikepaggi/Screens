@@ -29,6 +29,9 @@ class AppTest: XCTestCase {
     func open(_ url: URL? = nil) {
         launch(url ?? project)
         see("Canvas, Rooms")
+        // In iPadOS 26.5's simulator, the first key a test presses can lose its
+        // Command or Shift. The canvas has no use for this one.
+        app.typeKey("x", modifierFlags: [])
     }
 
     func launch(_ url: URL?) {
