@@ -133,7 +133,7 @@ struct ContentView: View {
     private var bars: some View {
         VStack(alignment: .trailing, spacing: 12) {
             if model.tool == .comment { PlaceNote(model: model) }
-            if let report = outside.report { OutsideNote(report: report, dismiss: outside.dismiss) }
+            OutsideNote(outside: outside, model: model)
             ZoomBar(canvas: canvas)
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
@@ -175,33 +175,6 @@ private struct ProjectChoice: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { folder.cancelChoice() } } }
         }
-    }
-}
-
-/// What was changed outside the app. It goes by itself once it was seen.
-private struct OutsideNote: View {
-    let report: OutsideReport
-    let dismiss: () -> Void
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(report.headline).font(.headline)
-                Text(report.caption).font(.callout).foregroundStyle(.secondary)
-            }
-            .accessibilityElement(children: .combine)
-            Button("Dismiss", systemImage: "xmark", action: dismiss)
-                .labelStyle(.iconOnly)
-                .frame(minWidth: 44, minHeight: 44)
-                .contentShape(.rect)
-                .accessibilityHint("Keeps the changes")
-        }
-        .padding(.leading, 16)
-        .padding(.vertical, 8)
-        .padding(.trailing, 4)
-        .fixedSize(horizontal: false, vertical: true)
-        .glassEffect(.regular, in: .rect(cornerRadius: 20))
-        .frame(maxWidth: 420, alignment: .trailing)
     }
 }
 

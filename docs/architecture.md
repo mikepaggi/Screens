@@ -288,6 +288,7 @@ target, so nothing in it has to be `public`. The rules for it:
 | `Shared/CanvasWords.swift` | What VoiceOver reads on the canvas, in both apps: each layer, screen, section and note, in reading order |
 | `Shared/…Model.swift` | The part of a file below, such as `States.swift`, that has no interface: replies from the core, edits, and the words VoiceOver says |
 | `Shared/LayerRows.swift` | The rows of the layers list, in both apps |
+| `Shared/OutsideOutlines.swift` | Outlines on the canvas for what was changed outside the app, in both apps |
 | `Shared/AppSettings.swift`, `Shared/LayerSymbols.swift`, `Shared/Text.swift` | What is kept in Settings, the symbol for each kind of layer, and small helpers for wording |
 | `MacHost.swift` | The Mac app's answer to `HostApp`, and its panels for choosing files and folders |
 | `NewProject.swift` | The welcome screen, and the New Project sheet: what the core found in a folder, the setup it suggests, and what the person changed |
@@ -345,7 +346,7 @@ git. [The decision](decisions/ipad.md) says why, and what comes next. [What each
 supports](platform-support.md) compares it with the Mac app.
 
 - Reading a project goes through `ProjectFolder.swift` and `Host.read`, and saving a
-  comment through `Host.write`, so that there is one place to change if Files on an
+  comment or undoing an outside change through `Host.write`, so that there is one place to change if Files on an
   iPad behaves differently from the simulator. Both coordinate with other apps that
   use the files.
 - The View button chooses the breakpoint (or all of them side by side), state,
@@ -355,6 +356,8 @@ supports](platform-support.md) compares it with the Mac app.
 - The inspector shows what a layer has, what VoiceOver gets, and the checks, to read. A
   problem leads to its layer, at the breakpoint and in the state it is about. The
   inspector and the comments take turns beside the canvas.
+- Undo for outside changes is the only edit to a design. The app has no Undo command
+  yet, so the note offers Redo after it.
 - A comment is saved in its screen's file. The core takes in what changed on disk
   before it writes, so a comment keeps an edit made to that screen on the computer.
   Two copies of the file that both changed, such as on two git branches, still have
@@ -366,7 +369,7 @@ supports](platform-support.md) compares it with the Mac app.
 | File | Role |
 | --- | --- |
 | `ScreensApp.swift` | The app and its menu commands, with the Mac app's keys |
-| `ContentView.swift` | The window: opening, the note about outside changes, buttons for zooming and moving, and the More menu that large text and narrow windows get |
+| `ContentView.swift` | The window: opening, buttons for zooming and moving, and the More menu that large text and narrow windows get |
 | `ScreenList.swift` | The sidebar, laid out like the Mac's with a divider to drag, and its list of screens, sections with their notes, and explorations |
 | `LayerList.swift` | The sidebar's list of the open screen's layers. Its rows are from `Shared/LayerRows.swift` |
 | `InspectorView.swift` | The inspector: properties, accessibility and checks |
@@ -374,6 +377,7 @@ supports](platform-support.md) compares it with the Mac app.
 | `ProjectFolder.swift` | The folder picked in Files, permission for it, and opening it again at the next launch |
 | `CanvasUIView.swift` | The canvas: drawing with `screens_render_metal`, comment pins and areas, touch, trackpad, keyboard and VoiceOver elements |
 | `Comments.swift` | The comments panel, writing a comment, and the name put on comments. The logic it shares with the Mac app is in `Shared/CommentsModel.swift` |
+| `OutsideNote.swift` | The note about outside changes, with Undo, and Redo after it. The outlines on the canvas are from `Shared/OutsideOutlines.swift` |
 | `Export.swift` | The Export menu: writes a PNG or SVG to a temporary file, and gives it to the share sheet |
 | `ViewPanel.swift` | The View button and its panel, and the line under the title that says what is shown |
 | `BoardNames.swift` | Names over the layouts when every breakpoint is shown |

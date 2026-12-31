@@ -2,17 +2,9 @@ import AppKit
 import SwiftUI
 
 extension LayerState {
-    /// For outlines, which sit on the design's colors, not the app's. Each is
-    /// 6:1 or more against the white keyline and the badge's white symbol.
-    var ink: Color { Color(nsColor: inkColor) }
-
-    var inkColor: NSColor {
-        switch self {
-        case .added: NSColor(srgbRed: 0x11 / 255, green: 0x6F / 255, blue: 0x2C / 255, alpha: 1)
-        case .changed: NSColor(srgbRed: 0x0B / 255, green: 0x57 / 255, blue: 0xD0 / 255, alpha: 1)
-        case .removed: NSColor(srgbRed: 0xB8 / 255, green: 0x1E / 255, blue: 0x29 / 255, alpha: 1)
-        }
-    }
+    /// The same as the outlines on the canvas.
+    var ink: Color { Color(cgColor: outline) }
+    var inkColor: NSColor { NSColor(cgColor: outline) ?? .black }
 
     /// For the list, on the app's own background.
     var color: Color {

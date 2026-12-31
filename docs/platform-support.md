@@ -48,7 +48,7 @@ on iPad.
 | List screens, sections and explorations | Yes | Yes | Yes, with sections as a filter. Their notes are in dialogs | Yes |
 | Edit and reorder sections and notes | Yes | Next | Partly: in dialogs. Sections and notes can't be removed. The rest is not ported yet | Yes |
 | Explore a copy, promote it | Yes | Next | Yes | Yes |
-| Show changes made outside the app | Yes, with outlines and Undo | Partly: a note and marks in the sidebar. No outlines or Undo | Yes, with outlines and Undo | n/a |
+| Show changes made outside the app | Yes, with outlines and Undo | Yes, with outlines and Undo. Redo is in the same note, for a while | Yes, with outlines and Undo | n/a |
 
 ## Canvas
 
@@ -147,7 +147,7 @@ on iPad.
 | | Automated | By hand | Not tried |
 | --- | --- | --- | --- |
 | **Mac** | Rust tests with Metal, [UI tests](building.md#testing-the-mac-app), and VoiceOver's words. Run nightly, except VoiceOver's words | Described in each pull request | VoiceOver by ear for much of it. [A person's check isn't required yet](voiceover-testing.md#who-checks-for-now) |
-| **iPad** | [UI tests](building.md#testing-the-ipad-app) in a simulator, nightly: opening a project, going between screens, layers, the inspector, views, comments, export up to the share sheet, names and reading order, and the keyboard shortcuts | In an iPad Pro 11-inch simulator: opening, moving around, layers, the inspector, export, comments, views, dark appearance, largest text, and Increase Contrast except on comment pins | **A real iPad** ([#396](https://github.com/mikepaggi/Screens/issues/396), [#399](https://github.com/mikepaggi/Screens/issues/399)), so also iCloud Drive and git apps. VoiceOver, Switch Control, Voice Control, a trackpad, the Escape key, and moving through the panels with only a keyboard |
+| **iPad** | [UI tests](building.md#testing-the-ipad-app) in a simulator, nightly: opening a project, going between screens, layers, the inspector, views, comments, export up to the share sheet, undoing outside changes, names and reading order, and the keyboard shortcuts | In an iPad Pro 11-inch simulator: opening, moving around, layers, the inspector, export, outlines and Undo for outside changes, comments, views, dark appearance, largest text, and Increase Contrast except on comment pins | **A real iPad** ([#396](https://github.com/mikepaggi/Screens/issues/396), [#399](https://github.com/mikepaggi/Screens/issues/399)), so also iCloud Drive and git apps. VoiceOver, Switch Control, Voice Control, a trackpad, the Escape key, and moving through the panels with only a keyboard |
 | **Windows** | Rust tests, app build, shell tests and packages in CI. Keyboard, Narrator's tree and capture with scripts someone runs on a Windows desktop | Described in each pull request | Listening to Narrator, a contrast theme and reduced motion with design systems, sections and comments. Two displays with different scaling ([#414](https://github.com/mikepaggi/Screens/issues/414)), and installing a signed package |
 | **Linux** | All Rust tests, the CLI on the example projects, and that the MCP server starts, in CI | | |
 

@@ -542,7 +542,7 @@ final class CanvasNSView: NSView {
                 let o = origins[bp] ?? .zero
                 return layers.map { (rect: boardRect($0.rect.cgRect.offsetBy(dx: o.x, dy: o.y)), state: $0.state, title: $0.title) }
             }
-            outsideLayer.update(marks, visible: bounds, clear: clearRect, scale: window?.backingScaleFactor ?? 2)
+            outsideLayer.update(marks, visible: bounds, clear: clearRect, scale: window?.backingScaleFactor ?? 2, look: OutsideOutlines.look)
         }
         outsideLayer.show(outside.outlined, pulse: outside.pulse)
     }

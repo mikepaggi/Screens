@@ -18,6 +18,8 @@ final class CanvasUIView: UIView {
     private let selectionLayer = CAShapeLayer()
     private let overlay = AllScreensOverlay()
     private let boardNames = BoardNames()
+    /// Layers just changed outside the app.
+    private let outsideLayer = OutsideOutlines()
     private let pinsLayer = CAShapeLayer(), commentAreasLayer = CAShapeLayer(), draftLayer = CAShapeLayer()
     /// Where a drag that outlines an area for a comment began and is.
     private var drawn: (from: CGPoint, to: CGPoint)?
@@ -51,6 +53,9 @@ final class CanvasUIView: UIView {
         layer.addSublayer(overlay)
         layer.addSublayer(boardNames)
         layer.addSublayer(selectionLayer)
+        layer.addSublayer(outsideLayer)
+        // They come and go with the design as it was.
+        model.outside.onChange = { [weak self] in self?.setNeedsLayout() }
         for l in [commentAreasLayer, draftLayer, pinsLayer] { layer.addSublayer(l) }
         for l in [commentAreasLayer, draftLayer] {
             l.fillColor = nil
@@ -141,7 +146,24 @@ final class CanvasUIView: UIView {
         selectionLayer.path = node.map { CGPath(rect: viewRect($0.rect.cgRect).insetBy(dx: -1, dy: -1), transform: nil) }
         selectionLayer.strokeColor = tintColor.resolvedColor(with: traitCollection).cgColor
         selectionLayer.lineWidth = traitCollection.accessibilityContrast == .high ? 4 : 2
+        drawOutside(scale)
         drawComments()
+    }
+
+    /// Outlines what was changed outside the app, on every layout shown.
+    private func drawOutside(_ scale: CGFloat) {
+        let outside = model.outside, on = outside.outlined && allScreens == nil
+        if on {
+            let origins = model.showAll
+                ? Dictionary(model.board.map { ($0.id, CGPoint(x: $0.x, y: $0.y)) }, uniquingKeysWith: { a, _ in a })
+                : [model.breakpoint ?? "": .zero]
+            let marks = outside.marks.flatMap { bp, layers in
+                let o = origins[bp] ?? .zero
+                return layers.map { (rect: boardRect($0.rect.cgRect.offsetBy(dx: o.x, dy: o.y)), state: $0.state, title: $0.title) }
+            }
+            outsideLayer.update(marks, visible: bounds, clear: clear, scale: scale, look: OutsideOutlines.look(traitCollection))
+        }
+        outsideLayer.show(on, pulse: outside.pulse, still: UIAccessibility.isReduceMotionEnabled)
     }
 
     /// A pin for each open comment, dashes around areas they are about, and

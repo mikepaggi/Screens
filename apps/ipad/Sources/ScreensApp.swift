@@ -54,6 +54,9 @@ struct ScreensApp: App {
                     .disabled(model.reply == nil)
                 Divider()
                 InspectorItems(model: model, showInspector: $showInspector)
+                Button("Show Outside Changes") { model.outside.review() }
+                    .keyboardShortcut("o", modifiers: [.command, .option])
+                    .disabled(model.core == nil)
                 Divider()
                 Button("Add Comment") { comments.write(on: model.selection) }
                     .keyboardShortcut("k", modifiers: [.command, .shift])
