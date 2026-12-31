@@ -70,7 +70,9 @@ try {
     Invoke-Control 'View'
     Invoke-Control 'Compare'
     $null=Find-Control 'Sample After'
-    Invoke-Control 'Close'
+    $null=Find-Control 'Changed layer'
+    $null=Find-Control 'File diff'
+    Invoke-Control 'Cancel'
     Write-Output 'UI smoke passed'
 } finally {
     $listener.Stop()
