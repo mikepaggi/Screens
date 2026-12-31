@@ -116,7 +116,11 @@ public partial class MainWindow {
             Field("style.underline", "Underline", "false", ["false", "true"]);
             Field("style.color", "Text color", text["color"]?.ToString() ?? "");
         } else if (source["type"]!.ToString() != "instance") {
-            if (layer.Kind == "image") Field("src", "Image source");
+            if (layer.Kind == "image") {
+                Field("src", "Image source");
+                if (node["src"] is JsonNode src)
+                    ActionRow(Fields, "Motion", "Duration, loop and still…", () => RunAction(() => MotionSettings(layer, src.ToString())));
+            }
             else Field("fill", "Fill");
             Field("stroke", "Stroke");
             if (source["stroke"] != null) Field("strokeWidth", "Stroke width", "1");

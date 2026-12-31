@@ -61,6 +61,7 @@
                     <RadioButton x:Name="PenTool" Content="Pen" MinWidth="0" Checked="ToolChanged"/>
                     <RadioButton x:Name="PencilTool" Content="Pencil" MinWidth="0" Checked="ToolChanged"/>
                     <ComboBox x:Name="Languages" DisplayMemberPath="Label" AutomationProperties.Name="Preview language" SelectionChanged="LanguageChanged"/>
+                    <Button x:Name="PlaybackButton" Content="Playback" Click="Playback"/>
                 </StackPanel>
             </ScrollViewer>
             <Grid Grid.Row="1" x:Name="LayoutBar" ColumnDefinitions="2*,3*" ColumnSpacing="8" Padding="8,4,8,12">

@@ -43,7 +43,7 @@ public partial class MainWindow : Window {
     /// canvas will look different then, as Motion.swift's display link does.
     readonly DispatcherTimer motionTimer = new();
     /// When the images that move started, as Motion.swift's clock does.
-    readonly Stopwatch motionClock = new();
+    readonly Models.PlaybackClock motionClock = new();
 
     public MainWindow() {
         InitializeComponent();
@@ -191,7 +191,8 @@ public partial class MainWindow : Window {
         if (revealSelection) RevealLayer();
         // The pasteboard is transparent, so the canvas area's own background
         // shows through it, and the canvas matches the theme, light or dark.
-        double time = settings.AnimationsEnabled ? motionClock.Elapsed.TotalSeconds : -1;
+        motionClock.FollowSettings(settings.AnimationsEnabled);
+        double time = motionClock.Time;
 #if CANVAS_BENCHMARK
         long started = Stopwatch.GetTimestamp();
 #endif
@@ -216,8 +217,8 @@ public partial class MainWindow : Window {
         // Something in view moves: draw again when the core says the canvas will
         // look different then, and no more often than that.
         motionTimer.Stop();
-        if (motion == 3) { // The core's MOTION_IN_VIEW.
-            double delay = Math.Max(next - motionClock.Elapsed.TotalSeconds, 0);
+        if (motion == 3 && motionClock.Running) { // The core's MOTION_IN_VIEW.
+            double delay = Math.Max(next - motionClock.Time, 0);
             motionTimer.Interval = TimeSpan.FromSeconds(Math.Max(delay, 0.001));
             motionTimer.Start();
         }

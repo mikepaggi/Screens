@@ -89,7 +89,7 @@ public partial class MainWindow {
         if (changed) {
             ResetView();
             breakpoint = state = layerId = null;
-            motionClock.Restart();
+            ResetPlayback();
         }
         binding = true;
         States.ItemsSource = null;
@@ -108,7 +108,7 @@ public partial class MainWindow {
         ResetView();
         breakpoint = Selected(Breakpoints);
         state = Selected(States);
-        motionClock.Restart();
+        ResetPlayback();
         LoadDesign();
     }
 
