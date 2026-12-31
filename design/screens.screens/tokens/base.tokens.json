@@ -9,7 +9,7 @@
       },
       "sidebar": {
         "$value": "#e8e7e8",
-        "$description": "Sidebar and inspector"
+        "$description": "Sidebar"
       },
       "canvas": {
         "$value": "#e8e8ea",
@@ -34,6 +34,10 @@
       "selected": {
         "$value": "#d2d1d2",
         "$description": "Selected sidebar row"
+      },
+      "inspector": {
+        "$value": "#e8e7e8",
+        "$description": "Inspector"
       }
     },
     "control": {
@@ -88,6 +92,10 @@
       "component": {
         "$value": "#8a38f5",
         "$description": "Palette.component"
+      },
+      "onStrong": {
+        "$value": "{color.surface.inspector}",
+        "$description": "On color.icon.strong"
       }
     },
     "line": {
@@ -163,6 +171,72 @@
       "dark": {
         "$value": "#1e1e20",
         "$description": "Dark canvas color"
+      }
+    },
+    "ipad": {
+      "$description": "iPadOS 27 values, for the platform collection. Use color.surface, color.control, color.text and color.line.",
+      "surface": {
+        "sidebar": {
+          "$value": "#e0e4ea"
+        },
+        "toolbar": {
+          "$value": "#fdfdfd"
+        },
+        "canvas": {
+          "$value": "#e8e8ea"
+        },
+        "inspector": {
+          "$value": "#f2f2f7"
+        },
+        "group": {
+          "$value": "#e3e3e8"
+        },
+        "bar": {
+          "$value": "#f1f1f3"
+        },
+        "glass": {
+          "$value": "#f3f4f7"
+        },
+        "selected": {
+          "$value": "#ccd0d6"
+        }
+      },
+      "control": {
+        "track": {
+          "$value": "#e3e3e8"
+        },
+        "segment": {
+          "$value": "#ffffff"
+        },
+        "accent": {
+          "$value": "#0088ff"
+        }
+      },
+      "text": {
+        "secondary": {
+          "$value": "#3c3c4399"
+        },
+        "tertiary": {
+          "$value": "#000000b3"
+        }
+      },
+      "line": {
+        "separator": {
+          "$value": "#0000001a"
+        }
+      }
+    },
+    "icon": {
+      "$description": "Symbols, their lines and small filled marks",
+      "accent": {
+        "$value": "{color.control.accent}",
+        "$description": "Symbols in the iPad's lists"
+      },
+      "strong": {
+        "$value": "{color.text.primary}"
+      },
+      "muted": {
+        "$value": "{color.text.secondary}"
       }
     }
   },
@@ -273,6 +347,102 @@
         "unit": "px"
       },
       "$description": "64 points in the design, at 71%"
+    },
+    "header-x": {
+      "$type": "dimension",
+      "$value": {
+        "value": 4,
+        "unit": "px"
+      },
+      "$description": "Beside a sidebar title"
+    },
+    "header-y": {
+      "$type": "dimension",
+      "$value": {
+        "value": 0,
+        "unit": "px"
+      },
+      "$description": "Above and below a sidebar title"
+    },
+    "bar-x": {
+      "$type": "dimension",
+      "$value": {
+        "value": 4,
+        "unit": "px"
+      },
+      "$description": "In the ends of a canvas bar"
+    },
+    "bar-y": {
+      "$type": "dimension",
+      "$value": {
+        "value": 4,
+        "unit": "px"
+      },
+      "$description": "Above and below the buttons of a canvas bar"
+    },
+    "segment-inset": {
+      "$type": "dimension",
+      "$value": {
+        "value": 0,
+        "unit": "px"
+      },
+      "$description": "Around the segments of a segmented control"
+    },
+    "md-tight": {
+      "$type": "dimension",
+      "$value": {
+        "value": 10,
+        "unit": "px"
+      },
+      "$description": "Above and below a name that can take two lines, on the iPad"
+    },
+    "status": {
+      "$type": "dimension",
+      "$value": {
+        "value": 25,
+        "unit": "px"
+      },
+      "$description": "Beside the iPad's status bar"
+    },
+    "status-bar": {
+      "$type": "dimension",
+      "$value": {
+        "value": 32,
+        "unit": "px"
+      },
+      "$description": "Height of the iPad's status bar"
+    },
+    "canvas-top": {
+      "$type": "dimension",
+      "$value": {
+        "value": 24,
+        "unit": "px"
+      },
+      "$description": "Over the design on the iPad"
+    },
+    "canvas-bottom": {
+      "$type": "dimension",
+      "$value": {
+        "value": 36,
+        "unit": "px"
+      },
+      "$description": "Under the zoom bar, over the home indicator"
+    },
+    "row-icon": {
+      "$type": "dimension",
+      "$value": {
+        "value": 0,
+        "unit": "px"
+      },
+      "$description": "Before the symbol in a sidebar row's column"
+    },
+    "sections": {
+      "$type": "dimension",
+      "$value": {
+        "value": 35,
+        "unit": "px"
+      },
+      "$description": "Between sections of a form on the iPad"
     }
   },
   "radius": {
@@ -305,6 +475,22 @@
         "value": 18,
         "unit": "px"
       }
+    },
+    "design": {
+      "$type": "dimension",
+      "$value": {
+        "value": 7,
+        "unit": "px"
+      },
+      "$description": "Corners in the design on the canvas"
+    },
+    "battery": {
+      "$type": "dimension",
+      "$value": {
+        "value": 4,
+        "unit": "px"
+      },
+      "$description": "Battery in the status bar"
     }
   },
   "border": {
@@ -405,6 +591,68 @@
         "fontWeight": 600,
         "lineHeight": 1.4
       }
+    },
+    "segment": {
+      "$type": "typography",
+      "$value": {
+        "fontFamily": "system-ui",
+        "fontSize": {
+          "value": 13,
+          "unit": "px"
+        },
+        "fontWeight": 400,
+        "lineHeight": 1.2307692307692308
+      },
+      "$description": "A choice in a segmented control"
+    },
+    "badge": {
+      "$type": "typography",
+      "$value": {
+        "fontFamily": "system-ui",
+        "fontSize": {
+          "value": 10,
+          "unit": "px"
+        },
+        "fontWeight": 700,
+        "lineHeight": 1.2
+      },
+      "$description": "Battery level"
+    },
+    "status": {
+      "$type": "typography",
+      "$value": {
+        "fontFamily": "system-ui",
+        "fontSize": {
+          "value": 14,
+          "unit": "px"
+        },
+        "fontWeight": 500,
+        "lineHeight": 1.2
+      },
+      "$description": "Status bar"
+    },
+    "status-app": {
+      "$type": "typography",
+      "$value": {
+        "fontFamily": "system-ui",
+        "fontSize": {
+          "value": 14,
+          "unit": "px"
+        },
+        "fontWeight": 600,
+        "lineHeight": 1.2
+      },
+      "$description": "The app's name in the status bar"
+    }
+  },
+  "size": {
+    "row-icon": {
+      "$type": "dimension",
+      "$value": {
+        "value": 36,
+        "unit": "px"
+      },
+      "$description": "Column for a sidebar row's symbol"
     }
   }
 }

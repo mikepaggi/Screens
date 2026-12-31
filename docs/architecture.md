@@ -55,7 +55,7 @@ Outside the crates:
 | `apps/ipad-spike` | Tests a project in a folder picked in Files on an iPad ([how](../apps/ipad-spike/README.md)), for the [iPad decision](decisions/ipad.md). Not the app |
 | `examples/starter.screens` | Starter project used by `screens init`, guided setup and the tests |
 | `examples/multi-brand.screens` | Two brands that share screens and components ([how it works](brands.md)) |
-| `examples/mac-app.screens` | The Mac app's own main window, with the system's controls as components ([how to draw them](native-controls.md)) |
+| `design/screens.screens` | The design of our own apps, with the platforms of a view side by side ([how it works](design/README.md#our-own-project)) |
 
 ### systems-core
 

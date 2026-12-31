@@ -24,7 +24,12 @@
     "layout": {
       "direction": "row",
       "gap": "{space.2xs}",
-      "padding": "{space.xs}",
+      "padding": {
+        "top": "{space.bar-y}",
+        "right": "{space.bar-x}",
+        "bottom": "{space.bar-y}",
+        "left": "{space.bar-x}"
+      },
       "align": "center"
     },
     "a11y": {

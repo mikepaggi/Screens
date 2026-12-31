@@ -19,6 +19,7 @@ This file is only a router. Load the one row that matches the task, and nothing 
 | Brands, the multi-brand example | `docs/brands.md` | `examples/multi-brand.screens` |
 | Screens captured from a running web app | `docs/cli.md` § `capture script`, § `capture import` | `crates/screens-core/src/capture/`, `apps/mac/Sources/Screens/CapturePages.swift` |
 | Drawing a native app's controls in a project | `docs/native-controls.md` | `apps/mac/tools/native-look.swift` |
+| Designing our own screens, all platforms together | `docs/design/README.md` § Our own project | `design/screens.screens` |
 | Rendering, export | `docs/architecture.md` § screens-render | `crates/screens-render/src/` |
 | Mac app | `docs/architecture.md` § The Mac app; `CONTRIBUTING.md` § Accessibility | `apps/mac/Sources/Screens/` |
 | iPad app | `docs/architecture.md` § The iPad app; `docs/building.md` § iPad | `apps/ipad/Sources/`, `apps/mac/Sources/Screens/Shared/` |
