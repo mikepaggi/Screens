@@ -1179,7 +1179,7 @@ final class DocumentModel: ObservableObject {
         }
         let name = reply?.screen.node(id)?.displayName ?? id
         do {
-            try core.call(request)
+            try core.save(request)
             reload()
             // In a state or at a breakpoint the layer is hidden there, not deleted.
             announce(overriding ? placed("Hid \(name)") : "Deleted \(name)")

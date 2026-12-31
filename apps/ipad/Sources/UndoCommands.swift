@@ -61,7 +61,7 @@ private extension DocumentModel {
     /// Undoes or redoes a change to the design, and says why when it can't.
     func step(redo: Bool) {
         // What is being typed is a change too, saved once its field lets go.
-        if let text = UIResponder.current as? UITextInput & UIResponder { text.resignFirstResponder() }
+        UIResponder.finishTyping()
         DispatchQueue.main.async { [self] in
             guard redo ? history.redo : history.undo else { return }
             guard let problem = redo ? self.redo() : undo() else { return }
@@ -72,7 +72,7 @@ private extension DocumentModel {
     }
 }
 
-private extension UIResponder {
+extension UIResponder {
     private static weak var found: UIResponder?
 
     /// What has the keyboard.
@@ -82,5 +82,10 @@ private extension UIResponder {
         return found
     }
 
-    @objc func noteFirst() { UIResponder.found = self }
+    /// Has a field that is being typed in save. That takes until the next turn of the run loop.
+    static func finishTyping() {
+        if let text = current as? UITextInput & UIResponder { text.resignFirstResponder() }
+    }
+
+    @objc private func noteFirst() { UIResponder.found = self }
 }

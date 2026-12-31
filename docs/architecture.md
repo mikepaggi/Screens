@@ -344,9 +344,10 @@ an agent or the CLI, it goes in Rust and the app calls it.
 
 `apps/ipad` is an Xcode project that compiles `apps/mac/Sources/Screens/Shared`
 and its own `Sources`, and links the Rust library built for iPad. It shows a
-project, handles its comments, and changes what its inspector has fields for. It has no
-git. [The decision](decisions/ipad.md) says why, and what comes next. [What each app
-supports](platform-support.md) compares it with the Mac app.
+project, handles its comments, changes what its inspector has fields for, and copies,
+groups, orders and deletes layers. It has no git. [The decision](decisions/ipad.md) says
+why, and what comes next. [What each app supports](platform-support.md) compares it with
+the Mac app.
 
 - Reading a project goes through `ProjectFolder.swift` and `Host.read`, and every save
   the app offers through `Host.write`, mostly by `Core.save`, so that there is one place to change if Files on an
@@ -369,6 +370,9 @@ supports](platform-support.md) compares it with the Mac app.
 - Undo and Redo are over the canvas, or in the inspector while it is open, as that can cover
   the canvas. They are in the Edit menu too. While text is being typed, the
   keys belong to it. The note about outside changes has its own Undo, then Redo.
+- What can be done to a layer is the list in `Shared/LayerAction.swift`, with the Mac app's
+  names and keys. Each app's menus are built from it. iPadOS asks the person before the app
+  reads what another app copied, so nothing reads the clipboard until they choose Paste.
 - Comments and edits are saved in their screen's file. The core takes in what changed on disk
   before it writes, so they keep an edit made to that screen on the computer.
   Two copies of the file that both changed, such as on two git branches, still have
@@ -382,6 +386,7 @@ supports](platform-support.md) compares it with the Mac app.
 | `ScreensApp.swift` | The app and its menu commands, with the Mac app's keys |
 | `ContentView.swift` | The window: opening, buttons for zooming and moving, and the More menu that large text and narrow windows get |
 | `ScreenList.swift` | The sidebar, laid out like the Mac's with a divider to drag, and its list of screens, sections with their notes, and explorations |
+| `LayerMenus.swift` | What can be done to a layer: its menu on the canvas and in the list, the Layer button, the Layer menu and VoiceOver's actions |
 | `LayerList.swift` | The sidebar's list of the open screen's layers. Its rows are from `Shared/LayerRows.swift` |
 | `InspectorView.swift` | The inspector: properties, accessibility and checks |
 | `LayerProperties.swift` | What the inspector says about a layer or screen, in words, and which of it can be changed |

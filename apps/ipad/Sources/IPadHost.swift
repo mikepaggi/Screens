@@ -26,6 +26,8 @@ enum Host: HostApp {
 
     static var copiedText: String? { UIPasteboard.general.string }
     static func copy(_ text: String) { UIPasteboard.general.string = text }
+    /// When it was copied in another app.
+    static let pastingAsks = true
 
     /// Asked for with the first comment.
     static var personName: String { PersonName.saved }

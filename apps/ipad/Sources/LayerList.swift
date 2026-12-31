@@ -26,6 +26,19 @@ struct LayerList: View {
                 }
             }
             .listStyle(.sidebar)
+            // The Edit menu gives these to the canvas only while that has the keyboard.
+            .onKeyPress(phases: .down) { press in
+                let action: LayerAction? = switch (press.key, press.modifiers) {
+                case ("x", .command): .cut
+                case ("c", .command): .copy
+                case ("v", .command): .paste
+                case (.delete, []): .delete
+                default: nil
+                }
+                guard let action, action.isOffered(model, on: model.selection) else { return .ignored }
+                action.run(model, on: model.selection)
+                return .handled
+            }
             // Layers of different screens can have the same ids.
             .onChange(of: model.screenID) { closed = [] }
             .onChange(of: model.selection) { show(model.selection, reader) }
@@ -64,12 +77,17 @@ struct LayerList: View {
         // Deep layers keep room for their names.
         .padding(.leading, CGFloat(min(row.depth, 8)) * 16)
         .tag(node.id)
+        .contentShape(.rect)
+        .contextMenu { LayerActionItems(model: model, id: node.id) }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel([
             node.displayName, "level \(row.depth + 1)", row.isGroup ? (open ? "expanded" : "collapsed") : nil,
             node.unfilled?.lowercased(), changed.map { "\($0.rawValue) outside the app" },
         ].compactMap { $0 }.joined(separator: ", "))
         .accessibilityHint(model.parents[node.id].map { "In \(model.layerName($0))" } ?? "")
-        .accessibilityActions { if row.isGroup { Button(open ? "Collapse" : "Expand", action: toggle) } }
+        .accessibilityActions {
+            if row.isGroup { Button(open ? "Collapse" : "Expand", action: toggle) }
+            LayerSpokenActions(model: model, id: node.id)
+        }
     }
 }

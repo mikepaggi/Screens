@@ -16,6 +16,9 @@ protocol HostApp {
     /// Text on the clipboard.
     static var copiedText: String? { get }
     static func copy(_ text: String)
+    /// Whether reading the clipboard can ask the person first, so nothing may
+    /// read it only to see what is there.
+    static var pastingAsks: Bool { get }
     /// The name to put on a comment.
     static var personName: String { get }
     /// Adds a project to the system's list of recent ones.
