@@ -1,0 +1,1498 @@
+{
+  "format": "screens/0",
+  "id": "main-window-ipad",
+  "name": "Main window, iPad",
+  "description": "The app on an 11-inch iPad in landscape, open on a screen with the inspector shown. Measured from the app on iPadOS 27.",
+  "width": 1210.0,
+  "height": 834.0,
+  "fill": "{color.surface.canvas}",
+  "modes": {
+    "platform": "ipad"
+  },
+  "code": {
+    "route": "ContentView",
+    "source": "ipad/Sources/ContentView.swift"
+  },
+  "children": [
+    {
+      "id": "window",
+      "type": "frame",
+      "x": 0.0,
+      "y": 0.0,
+      "width": 1210.0,
+      "height": 834.0,
+      "layout": {
+        "direction": "row"
+      },
+      "children": [
+        {
+          "id": "sidebar",
+          "type": "frame",
+          "width": 320.0,
+          "height": "fill",
+          "fill": "{color.surface.sidebar}",
+          "layout": {
+            "direction": "column"
+          },
+          "a11y": {
+            "role": "navigation",
+            "label": "Sidebar"
+          },
+          "children": [
+            {
+              "id": "status-left",
+              "type": "frame",
+              "width": "fill",
+              "height": 32.0,
+              "layout": {
+                "direction": "row",
+                "gap": "{space.bar}",
+                "padding": {
+                  "left": "{space.status}"
+                },
+                "align": "center"
+              },
+              "children": [
+                {
+                  "id": "time",
+                  "type": "text",
+                  "text": "7:27 AM",
+                  "style": {
+                    "typography": "{typography.status}",
+                    "color": "{color.text.primary}"
+                  }
+                },
+                {
+                  "id": "date",
+                  "type": "text",
+                  "text": "Thu Dec 31",
+                  "style": {
+                    "typography": "{typography.status}",
+                    "color": "{color.text.primary}"
+                  }
+                },
+                {
+                  "id": "app-name",
+                  "type": "text",
+                  "text": "Screens",
+                  "style": {
+                    "typography": "{typography.status-app}",
+                    "color": "{color.text.primary}"
+                  }
+                }
+              ]
+            },
+            {
+              "id": "sidebar-bar",
+              "type": "frame",
+              "width": "fill",
+              "height": 54.0,
+              "layout": {
+                "direction": "row",
+                "gap": "{space.bar}",
+                "padding": {
+                  "right": "{space.md-tight}"
+                },
+                "align": "start",
+                "justify": "end"
+              },
+              "children": [
+                {
+                  "id": "project-title",
+                  "type": "frame",
+                  "height": 44.0,
+                  "layout": {
+                    "direction": "row",
+                    "padding": {
+                      "right": "{space.md-tight}"
+                    },
+                    "align": "center"
+                  },
+                  "children": [
+                    {
+                      "id": "project",
+                      "type": "text",
+                      "text": "Starter",
+                      "style": {
+                        "typography": "{typography.headline}",
+                        "color": "{color.text.primary}"
+                      },
+                      "a11y": {
+                        "role": "heading",
+                        "level": 1
+                      }
+                    }
+                  ]
+                },
+                {
+                  "id": "open-group",
+                  "type": "instance",
+                  "component": "toolbar-group",
+                  "children": [
+                    {
+                      "id": "open-project",
+                      "type": "instance",
+                      "slot": "items",
+                      "width": 44.0,
+                      "height": 44.0,
+                      "component": "icon-button",
+                      "props": {
+                        "name": "Open Project"
+                      },
+                      "children": [
+                        {
+                          "id": "open-project-symbol",
+                          "type": "path",
+                          "slot": "symbol",
+                          "width": 24.0,
+                          "height": 19.0,
+                          "stroke": "{color.text.primary}",
+                          "strokeWidth": 1.75,
+                          "d": "M0 4 L0 3 C0 1.34 1.34 0 3 0 L7 0 L10 2.5 L21 2.5 C22.66 2.5 24 3.84 24 5.5 L24 16 C24 17.66 22.66 19 21 19 L3 19 C1.34 19 0 17.66 0 16 Z M0 6.5 L24 6.5",
+                          "strokeCap": "round",
+                          "strokeJoin": "round",
+                          "a11y": {
+                            "hidden": true
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "id": "hide-group",
+                  "type": "instance",
+                  "component": "toolbar-group",
+                  "children": [
+                    {
+                      "id": "hide-sidebar",
+                      "type": "instance",
+                      "slot": "items",
+                      "width": 44.0,
+                      "height": 44.0,
+                      "component": "icon-button",
+                      "props": {
+                        "name": "Hide Sidebar"
+                      },
+                      "children": [
+                        {
+                          "id": "hide-sidebar-symbol",
+                          "type": "path",
+                          "slot": "symbol",
+                          "width": 25.0,
+                          "height": 19.0,
+                          "stroke": "{color.text.primary}",
+                          "strokeWidth": 1.75,
+                          "d": "M3 0 L14 0 C15.66 0 17 1.34 17 3 L17 10 C17 11.66 15.66 13 14 13 L3 13 C1.34 13 0 11.66 0 10 L0 3 C0 1.34 1.34 0 3 0 Z M6 0 L6 13 M2.25 3.5 L3.75 3.5 M2.25 6 L3.75 6",
+                          "strokeCap": "round",
+                          "strokeJoin": "round",
+                          "a11y": {
+                            "hidden": true
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "screens-section",
+              "type": "frame",
+              "width": "fill",
+              "layout": {
+                "direction": "column",
+                "padding": {
+                  "right": "{space.canvas}",
+                  "bottom": "{space.md-tight}",
+                  "left": "{space.canvas}"
+                }
+              },
+              "children": [
+                {
+                  "id": "screens-title",
+                  "type": "instance",
+                  "component": "sidebar-header",
+                  "props": {
+                    "label": "Screens"
+                  }
+                },
+                {
+                  "id": "screen-list",
+                  "type": "frame",
+                  "width": "fill",
+                  "layout": {
+                    "direction": "column"
+                  },
+                  "a11y": {
+                    "role": "list",
+                    "label": "Screens"
+                  },
+                  "children": [
+                    {
+                      "id": "all",
+                      "type": "instance",
+                      "component": "sidebar-row",
+                      "props": {
+                        "label": "All"
+                      },
+                      "children": [
+                        {
+                          "id": "all-symbol",
+                          "type": "path",
+                          "slot": "icon",
+                          "width": 20.0,
+                          "height": 20.0,
+                          "stroke": "{color.icon.accent}",
+                          "strokeWidth": 1.75,
+                          "d": "M1.5 0 L4.5 0 C5.33 0 6 0.67 6 1.5 L6 4.5 C6 5.33 5.33 6 4.5 6 L1.5 6 C0.67 6 0 5.33 0 4.5 L0 1.5 C0 0.67 0.67 0 1.5 0 Z M10.5 0 L13.5 0 C14.33 0 15 0.67 15 1.5 L15 4.5 C15 5.33 14.33 6 13.5 6 L10.5 6 C9.67 6 9 5.33 9 4.5 L9 1.5 C9 0.67 9.67 0 10.5 0 Z M1.5 9 L4.5 9 C5.33 9 6 9.67 6 10.5 L6 13.5 C6 14.33 5.33 15 4.5 15 L1.5 15 C0.67 15 0 14.33 0 13.5 L0 10.5 C0 9.67 0.67 9 1.5 9 Z M10.5 9 L13.5 9 C14.33 9 15 9.67 15 10.5 L15 13.5 C15 14.33 14.33 15 13.5 15 L10.5 15 C9.67 15 9 14.33 9 13.5 L9 10.5 C9 9.67 9.67 9 10.5 9 Z",
+                          "strokeCap": "round",
+                          "strokeJoin": "round",
+                          "a11y": {
+                            "hidden": true
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "id": "home",
+                      "type": "instance",
+                      "component": "sidebar-row",
+                      "props": {
+                        "label": "Home"
+                      },
+                      "states": [
+                        "selected"
+                      ],
+                      "children": [
+                        {
+                          "id": "home-symbol",
+                          "type": "path",
+                          "slot": "icon",
+                          "width": 13.5,
+                          "height": 23.0,
+                          "stroke": "{color.icon.accent}",
+                          "strokeWidth": 1.75,
+                          "d": "M2.5 0 L7.5 0 C8.88 0 10 1.12 10 2.5 L10 14.5 C10 15.88 8.88 17 7.5 17 L2.5 17 C1.12 17 0 15.88 0 14.5 L0 2.5 C0 1.12 1.12 0 2.5 0 Z M3.5 14.5 L6.5 14.5",
+                          "strokeCap": "round",
+                          "strokeJoin": "round",
+                          "a11y": {
+                            "hidden": true
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "id": "settings",
+                      "type": "instance",
+                      "component": "sidebar-row",
+                      "props": {
+                        "label": "Settings"
+                      },
+                      "children": [
+                        {
+                          "id": "settings-symbol",
+                          "type": "path",
+                          "slot": "icon",
+                          "width": 13.5,
+                          "height": 23.0,
+                          "stroke": "{color.icon.accent}",
+                          "strokeWidth": 1.75,
+                          "d": "M2.5 0 L7.5 0 C8.88 0 10 1.12 10 2.5 L10 14.5 C10 15.88 8.88 17 7.5 17 L2.5 17 C1.12 17 0 15.88 0 14.5 L0 2.5 C0 1.12 1.12 0 2.5 0 Z M3.5 14.5 L6.5 14.5",
+                          "strokeCap": "round",
+                          "strokeJoin": "round",
+                          "a11y": {
+                            "hidden": true
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "id": "whats-new",
+                      "type": "instance",
+                      "component": "sidebar-row",
+                      "props": {
+                        "label": "What's new"
+                      },
+                      "children": [
+                        {
+                          "id": "whats-new-symbol",
+                          "type": "path",
+                          "slot": "icon",
+                          "width": 13.5,
+                          "height": 23.0,
+                          "stroke": "{color.icon.accent}",
+                          "strokeWidth": 1.75,
+                          "d": "M2.5 0 L7.5 0 C8.88 0 10 1.12 10 2.5 L10 14.5 C10 15.88 8.88 17 7.5 17 L2.5 17 C1.12 17 0 15.88 0 14.5 L0 2.5 C0 1.12 1.12 0 2.5 0 Z M3.5 14.5 L6.5 14.5",
+                          "strokeCap": "round",
+                          "strokeJoin": "round",
+                          "a11y": {
+                            "hidden": true
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "list-divider",
+              "type": "frame",
+              "width": "fill",
+              "height": 28.0,
+              "a11y": {
+                "role": "slider",
+                "label": "Height of Screens list"
+              },
+              "children": [
+                {
+                  "id": "divider-line",
+                  "type": "rect",
+                  "x": 0.0,
+                  "y": 14.0,
+                  "width": 320.0,
+                  "height": 0.5,
+                  "fill": "{color.line.separator}",
+                  "a11y": {
+                    "hidden": true
+                  }
+                },
+                {
+                  "id": "divider-handle",
+                  "type": "rect",
+                  "x": 142.0,
+                  "y": 11.5,
+                  "width": 36.0,
+                  "height": 5.0,
+                  "fill": "{color.icon.muted}",
+                  "radius": "{radius.capsule}",
+                  "a11y": {
+                    "hidden": true
+                  }
+                }
+              ]
+            },
+            {
+              "id": "layers-section",
+              "type": "frame",
+              "width": "fill",
+              "height": "fill",
+              "layout": {
+                "direction": "column",
+                "padding": {
+                  "right": "{space.canvas}",
+                  "left": "{space.canvas}"
+                }
+              },
+              "children": [
+                {
+                  "id": "layers-title",
+                  "type": "instance",
+                  "component": "sidebar-header",
+                  "props": {
+                    "label": "Layers"
+                  }
+                },
+                {
+                  "id": "layer-list",
+                  "type": "frame",
+                  "width": "fill",
+                  "layout": {
+                    "direction": "column"
+                  },
+                  "a11y": {
+                    "role": "list",
+                    "label": "Layers"
+                  },
+                  "children": [
+                    {
+                      "id": "layer-page",
+                      "type": "instance",
+                      "component": "layer-row-ipad",
+                      "props": {
+                        "label": "Page",
+                        "kind": "open",
+                        "level": "0"
+                      },
+                      "children": [
+                        {
+                          "id": "layer-page-symbol",
+                          "type": "path",
+                          "slot": "icon",
+                          "width": 24.0,
+                          "height": 20.0,
+                          "stroke": "{color.icon.accent}",
+                          "strokeWidth": 1.75,
+                          "d": "M0 4 L0 2 L2 0 L4 0 M7 0 L11 0 M14 0 L16 0 L18 2 L18 4 M18 6.5 L18 8.5 M18 11 L18 13 L16 15 L14 15 M11 15 L7 15 M4 15 L2 15 L0 13 L0 11 M0 8.5 L0 6.5",
+                          "strokeCap": "round",
+                          "strokeJoin": "round",
+                          "a11y": {
+                            "hidden": true
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "id": "layer-intro",
+                      "type": "instance",
+                      "component": "layer-row-ipad",
+                      "props": {
+                        "label": "Intro",
+                        "kind": "open",
+                        "level": "1"
+                      },
+                      "children": [
+                        {
+                          "id": "layer-intro-symbol",
+                          "type": "path",
+                          "slot": "icon",
+                          "width": 24.0,
+                          "height": 20.0,
+                          "stroke": "{color.icon.accent}",
+                          "strokeWidth": 1.75,
+                          "d": "M0 4 L0 2 L2 0 L4 0 M7 0 L11 0 M14 0 L16 0 L18 2 L18 4 M18 6.5 L18 8.5 M18 11 L18 13 L16 15 L14 15 M11 15 L7 15 M4 15 L2 15 L0 13 L0 11 M0 8.5 L0 6.5",
+                          "strokeCap": "round",
+                          "strokeJoin": "round",
+                          "a11y": {
+                            "hidden": true
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "id": "layer-logo",
+                      "type": "instance",
+                      "component": "layer-row-ipad",
+                      "props": {
+                        "label": "Logo mark",
+                        "kind": "leaf",
+                        "level": "2"
+                      },
+                      "children": [
+                        {
+                          "id": "layer-logo-symbol",
+                          "type": "path",
+                          "slot": "icon",
+                          "width": 21.0,
+                          "height": 21.0,
+                          "stroke": "{color.icon.accent}",
+                          "strokeWidth": 1.75,
+                          "d": "M8 0 L8 0 C12.42 0 16 3.58 16 8 L16 8 C16 12.42 12.42 16 8 16 L8 16 C3.58 16 0 12.42 0 8 L0 8 C0 3.58 3.58 0 8 0 Z",
+                          "strokeCap": "round",
+                          "strokeJoin": "round",
+                          "a11y": {
+                            "hidden": true
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "id": "layer-content",
+                      "type": "instance",
+                      "component": "layer-row-ipad",
+                      "props": {
+                        "label": "Content",
+                        "kind": "open",
+                        "level": "2"
+                      },
+                      "children": [
+                        {
+                          "id": "layer-content-symbol",
+                          "type": "path",
+                          "slot": "icon",
+                          "width": 24.0,
+                          "height": 20.0,
+                          "stroke": "{color.icon.accent}",
+                          "strokeWidth": 1.75,
+                          "d": "M0 4 L0 2 L2 0 L4 0 M7 0 L11 0 M14 0 L16 0 L18 2 L18 4 M18 6.5 L18 8.5 M18 11 L18 13 L16 15 L14 15 M11 15 L7 15 M4 15 L2 15 L0 13 L0 11 M0 8.5 L0 6.5",
+                          "strokeCap": "round",
+                          "strokeJoin": "round",
+                          "a11y": {
+                            "hidden": true
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "id": "layer-t1",
+                      "type": "instance",
+                      "component": "layer-row-ipad",
+                      "props": {
+                        "label": "“Welcome back”",
+                        "kind": "leaf",
+                        "level": "3"
+                      },
+                      "children": [
+                        {
+                          "id": "layer-t1-symbol",
+                          "type": "path",
+                          "slot": "icon",
+                          "width": 24.0,
+                          "height": 15.5,
+                          "stroke": "{color.icon.accent}",
+                          "strokeWidth": 1.75,
+                          "d": "M0 11 L4.25 0 L8.5 11 M1.55 7 L6.95 7 M14 4.5 L14 4.5 C15.79 4.5 17.25 5.96 17.25 7.75 L17.25 7.75 C17.25 9.54 15.79 11 14 11 L14 11 C12.21 11 10.75 9.54 10.75 7.75 L10.75 7.75 C10.75 5.96 12.21 4.5 14 4.5 Z M17.25 4.5 L17.25 11",
+                          "strokeCap": "round",
+                          "strokeJoin": "round",
+                          "a11y": {
+                            "hidden": true
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "id": "layer-t2",
+                      "type": "instance",
+                      "component": "layer-row-ipad",
+                      "props": {
+                        "label": "“Sign in to pick up where”",
+                        "kind": "leaf",
+                        "level": "3"
+                      },
+                      "children": [
+                        {
+                          "id": "layer-t2-symbol",
+                          "type": "path",
+                          "slot": "icon",
+                          "width": 24.0,
+                          "height": 15.5,
+                          "stroke": "{color.icon.accent}",
+                          "strokeWidth": 1.75,
+                          "d": "M0 11 L4.25 0 L8.5 11 M1.55 7 L6.95 7 M14 4.5 L14 4.5 C15.79 4.5 17.25 5.96 17.25 7.75 L17.25 7.75 C17.25 9.54 15.79 11 14 11 L14 11 C12.21 11 10.75 9.54 10.75 7.75 L10.75 7.75 C10.75 5.96 12.21 4.5 14 4.5 Z M17.25 4.5 L17.25 11",
+                          "strokeCap": "round",
+                          "strokeJoin": "round",
+                          "a11y": {
+                            "hidden": true
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "id": "layer-news",
+                      "type": "instance",
+                      "component": "layer-row-ipad",
+                      "props": {
+                        "label": "What's new",
+                        "kind": "open",
+                        "level": "3"
+                      },
+                      "children": [
+                        {
+                          "id": "layer-news-symbol",
+                          "type": "path",
+                          "slot": "icon",
+                          "width": 24.0,
+                          "height": 20.0,
+                          "stroke": "{color.icon.accent}",
+                          "strokeWidth": 1.75,
+                          "d": "M0 4 L0 2 L2 0 L4 0 M7 0 L11 0 M14 0 L16 0 L18 2 L18 4 M18 6.5 L18 8.5 M18 11 L18 13 L16 15 L14 15 M11 15 L7 15 M4 15 L2 15 L0 13 L0 11 M0 8.5 L0 6.5",
+                          "strokeCap": "round",
+                          "strokeJoin": "round",
+                          "a11y": {
+                            "hidden": true
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "id": "layer-t3",
+                      "type": "instance",
+                      "component": "layer-row-ipad",
+                      "props": {
+                        "label": "“Shared libraries”",
+                        "kind": "leaf",
+                        "level": "4"
+                      },
+                      "children": [
+                        {
+                          "id": "layer-t3-symbol",
+                          "type": "path",
+                          "slot": "icon",
+                          "width": 24.0,
+                          "height": 15.5,
+                          "stroke": "{color.icon.accent}",
+                          "strokeWidth": 1.75,
+                          "d": "M0 11 L4.25 0 L8.5 11 M1.55 7 L6.95 7 M14 4.5 L14 4.5 C15.79 4.5 17.25 5.96 17.25 7.75 L17.25 7.75 C17.25 9.54 15.79 11 14 11 L14 11 C12.21 11 10.75 9.54 10.75 7.75 L10.75 7.75 C10.75 5.96 12.21 4.5 14 4.5 Z M17.25 4.5 L17.25 11",
+                          "strokeCap": "round",
+                          "strokeJoin": "round",
+                          "a11y": {
+                            "hidden": true
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "detail",
+          "type": "frame",
+          "width": "fill",
+          "height": "fill",
+          "layout": {
+            "direction": "column"
+          },
+          "children": [
+            {
+              "id": "toolbar",
+              "type": "frame",
+              "width": "fill",
+              "height": 86.0,
+              "fill": "{color.surface.toolbar}",
+              "layout": {
+                "direction": "row",
+                "padding": {
+                  "top": "{space.status-bar}"
+                },
+                "justify": "end"
+              },
+              "a11y": {
+                "role": "header",
+                "label": "Toolbar"
+              },
+              "children": [
+                {
+                  "id": "screen-title",
+                  "type": "frame",
+                  "width": 252.0,
+                  "height": 44.0,
+                  "layout": {
+                    "direction": "row",
+                    "align": "center",
+                    "justify": "center"
+                  },
+                  "children": [
+                    {
+                      "id": "screen-name",
+                      "type": "text",
+                      "text": "Home",
+                      "style": {
+                        "typography": "{typography.headline}",
+                        "color": "{color.text.primary}"
+                      },
+                      "a11y": {
+                        "role": "heading",
+                        "level": 1
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "canvas",
+              "type": "frame",
+              "width": "fill",
+              "height": "fill",
+              "fill": "{color.surface.canvas}",
+              "layout": {
+                "direction": "column",
+                "padding": {
+                  "top": "{space.canvas-top}",
+                  "right": "{space.canvas}",
+                  "bottom": "{space.canvas-bottom}",
+                  "left": "{space.canvas}"
+                },
+                "align": "center",
+                "justify": "space-between"
+              },
+              "a11y": {
+                "role": "main",
+                "label": "Canvas"
+              },
+              "children": [
+                {
+                  "id": "design",
+                  "type": "frame",
+                  "name": "Design on the canvas",
+                  "width": 286.6,
+                  "height": 620.0,
+                  "fill": "{color.design.page}",
+                  "stroke": "{color.line.separator}",
+                  "strokeWidth": "{border.hairline}",
+                  "layout": {
+                    "direction": "column",
+                    "padding": {
+                      "top": "{space.design-top}",
+                      "right": "{space.design-lg}",
+                      "bottom": "{space.canvas-top}",
+                      "left": "{space.design-lg}"
+                    },
+                    "justify": "space-between"
+                  },
+                  "a11y": {
+                    "role": "image",
+                    "label": "The screen Home: Welcome back, with a card and two buttons"
+                  },
+                  "children": [
+                    {
+                      "id": "d-intro",
+                      "type": "frame",
+                      "width": "fill",
+                      "layout": {
+                        "direction": "column",
+                        "gap": "{space.design-lg}"
+                      },
+                      "children": [
+                        {
+                          "id": "d-logo",
+                          "type": "ellipse",
+                          "width": 29.4,
+                          "height": 29.4,
+                          "fill": "{color.design.brand}",
+                          "a11y": {
+                            "hidden": true
+                          }
+                        },
+                        {
+                          "id": "d-content",
+                          "type": "frame",
+                          "width": "fill",
+                          "layout": {
+                            "direction": "column",
+                            "gap": "{space.design-md}"
+                          },
+                          "children": [
+                            {
+                              "id": "d-title",
+                              "type": "text",
+                              "width": "fill",
+                              "text": "Welcome back",
+                              "style": {
+                                "typography": "{typography.design-title}",
+                                "color": "{color.design.ink}"
+                              }
+                            },
+                            {
+                              "id": "d-subtitle",
+                              "type": "text",
+                              "width": "fill",
+                              "text": "Sign in to pick up where you left off.",
+                              "style": {
+                                "typography": "{typography.design-body}",
+                                "color": "{color.design.muted}"
+                              }
+                            },
+                            {
+                              "id": "d-card",
+                              "type": "frame",
+                              "width": "fill",
+                              "fill": "{color.design.card}",
+                              "radius": "{radius.design}",
+                              "layout": {
+                                "direction": "column",
+                                "gap": "{space.design-sm}",
+                                "padding": "{space.design-md}"
+                              },
+                              "children": [
+                                {
+                                  "id": "d-card-title",
+                                  "type": "text",
+                                  "width": "fill",
+                                  "text": "Shared libraries",
+                                  "style": {
+                                    "typography": "{typography.design-label}",
+                                    "color": "{color.design.ink}"
+                                  }
+                                },
+                                {
+                                  "id": "d-card-text",
+                                  "type": "text",
+                                  "width": "fill",
+                                  "text": "Your team's design system now loads straight from the repo.",
+                                  "style": {
+                                    "typography": "{typography.design-body}",
+                                    "color": "{color.design.muted}"
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "id": "d-actions",
+                      "type": "frame",
+                      "width": "fill",
+                      "layout": {
+                        "direction": "column",
+                        "gap": "{space.design-sm}"
+                      },
+                      "children": [
+                        {
+                          "id": "d-signin",
+                          "type": "frame",
+                          "width": "fill",
+                          "height": 35.0,
+                          "fill": "{color.design.brand}",
+                          "radius": "{radius.design}",
+                          "layout": {
+                            "direction": "row",
+                            "align": "center",
+                            "justify": "center"
+                          },
+                          "children": [
+                            {
+                              "id": "d-signin-label",
+                              "type": "text",
+                              "text": "Sign in",
+                              "style": {
+                                "typography": "{typography.design-label}",
+                                "color": "{color.text.onAccent}"
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "id": "d-create",
+                          "type": "frame",
+                          "width": "fill",
+                          "height": 35.0,
+                          "stroke": "{color.design.border}",
+                          "strokeWidth": "{border.thin}",
+                          "radius": "{radius.design}",
+                          "layout": {
+                            "direction": "row",
+                            "align": "center",
+                            "justify": "center"
+                          },
+                          "children": [
+                            {
+                              "id": "d-create-label",
+                              "type": "text",
+                              "text": "Create account",
+                              "style": {
+                                "typography": "{typography.design-label}",
+                                "color": "{color.design.brand}"
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "id": "canvas-bottom",
+                  "type": "frame",
+                  "width": "fill",
+                  "layout": {
+                    "direction": "row",
+                    "justify": "end"
+                  },
+                  "children": [
+                    {
+                      "id": "zoom-bar",
+                      "type": "instance",
+                      "component": "canvas-bar",
+                      "props": {
+                        "label": "Zoom controls"
+                      },
+                      "children": [
+                        {
+                          "id": "move",
+                          "type": "instance",
+                          "slot": "items",
+                          "width": 44.0,
+                          "height": 44.0,
+                          "component": "icon-button",
+                          "props": {
+                            "name": "Move Around"
+                          },
+                          "children": [
+                            {
+                              "id": "move-symbol",
+                              "type": "path",
+                              "slot": "symbol",
+                              "width": 18.0,
+                              "height": 18.0,
+                              "stroke": "{color.text.primary}",
+                              "strokeWidth": 1.75,
+                              "d": "M9 0 L9 18 M0 9 L18 9 M6 3 L9 0 L12 3 M6 15 L9 18 L12 15 M3 6 L0 9 L3 12 M15 6 L18 9 L15 12",
+                              "strokeCap": "round",
+                              "strokeJoin": "round",
+                              "a11y": {
+                                "hidden": true
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "id": "zoom-out",
+                          "type": "instance",
+                          "slot": "items",
+                          "width": 44.0,
+                          "height": 44.0,
+                          "component": "icon-button",
+                          "props": {
+                            "name": "Zoom Out"
+                          },
+                          "children": [
+                            {
+                              "id": "zoom-out-symbol",
+                              "type": "path",
+                              "slot": "symbol",
+                              "stroke": "{color.text.primary}",
+                              "strokeWidth": 1.75,
+                              "d": "M0 0 L14 0",
+                              "strokeCap": "round",
+                              "strokeJoin": "round",
+                              "a11y": {
+                                "hidden": true
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "id": "zoom",
+                          "type": "frame",
+                          "slot": "items",
+                          "width": 64.0,
+                          "height": 44.0,
+                          "layout": {
+                            "direction": "row",
+                            "align": "center",
+                            "justify": "center"
+                          },
+                          "a11y": {
+                            "role": "button",
+                            "label": "Zoom, 73%"
+                          },
+                          "children": [
+                            {
+                              "id": "zoom-level",
+                              "type": "text",
+                              "text": "73%",
+                              "style": {
+                                "typography": "{typography.body}",
+                                "color": "{color.text.primary}"
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "id": "zoom-in",
+                          "type": "instance",
+                          "slot": "items",
+                          "width": 44.0,
+                          "height": 44.0,
+                          "component": "icon-button",
+                          "props": {
+                            "name": "Zoom In"
+                          },
+                          "children": [
+                            {
+                              "id": "zoom-in-symbol",
+                              "type": "path",
+                              "slot": "symbol",
+                              "width": 14.0,
+                              "height": 14.0,
+                              "stroke": "{color.text.primary}",
+                              "strokeWidth": 1.75,
+                              "d": "M5 0 L5 10 M0 5 L10 5",
+                              "strokeCap": "round",
+                              "strokeJoin": "round",
+                              "a11y": {
+                                "hidden": true
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "inspector",
+          "type": "frame",
+          "width": 320.0,
+          "height": "fill",
+          "fill": "{color.surface.inspector}",
+          "layout": {
+            "direction": "column"
+          },
+          "a11y": {
+            "role": "group",
+            "label": "Inspector"
+          },
+          "children": [
+            {
+              "id": "status-right",
+              "type": "frame",
+              "width": "fill",
+              "height": 32.0,
+              "layout": {
+                "direction": "row",
+                "gap": "{space.sm}",
+                "padding": {
+                  "right": "{space.status}"
+                },
+                "align": "center",
+                "justify": "end"
+              },
+              "children": [
+                {
+                  "id": "wifi",
+                  "type": "path",
+                  "width": 17.0,
+                  "height": 12.0,
+                  "stroke": "{color.text.primary}",
+                  "strokeWidth": 1.75,
+                  "d": "M0 5 C5 0 13 0 18 5 M3 8.5 C6.5 5.2 11.5 5.2 15 8.5 M6.5 12 C8 10.7 10 10.7 11.5 12",
+                  "strokeCap": "round",
+                  "strokeJoin": "round",
+                  "a11y": {
+                    "hidden": true
+                  }
+                },
+                {
+                  "id": "battery",
+                  "type": "frame",
+                  "width": 26.0,
+                  "height": 13.0,
+                  "fill": "{color.icon.strong}",
+                  "radius": "{radius.battery}",
+                  "layout": {
+                    "direction": "row",
+                    "align": "center",
+                    "justify": "center"
+                  },
+                  "a11y": {
+                    "role": "image",
+                    "label": "Battery, 100 percent"
+                  },
+                  "children": [
+                    {
+                      "id": "battery-level",
+                      "type": "text",
+                      "text": "100",
+                      "style": {
+                        "typography": "{typography.badge}",
+                        "color": "{color.text.onStrong}"
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "actions-row",
+              "type": "frame",
+              "width": "fill",
+              "layout": {
+                "direction": "row",
+                "padding": {
+                  "right": "{space.md-tight}"
+                },
+                "justify": "end"
+              },
+              "children": [
+                {
+                  "id": "actions-group",
+                  "type": "instance",
+                  "component": "toolbar-group",
+                  "children": [
+                    {
+                      "id": "view",
+                      "type": "instance",
+                      "slot": "items",
+                      "width": 54.0,
+                      "height": 44.0,
+                      "component": "icon-button",
+                      "props": {
+                        "name": "View, as designed"
+                      },
+                      "children": [
+                        {
+                          "id": "view-symbol",
+                          "type": "path",
+                          "slot": "symbol",
+                          "width": 22.0,
+                          "height": 19.5,
+                          "stroke": "{color.text.primary}",
+                          "strokeWidth": 1.75,
+                          "d": "M0 3 L11 3 M17 3 L22 3 M0 10 L4 10 M10 10 L22 10 M0 17 L11 17 M17 17 L22 17 M11.5 3 C11.5 1.6199999999999999 12.62 0.5 14 0.5 C15.38 0.5 16.5 1.6199999999999999 16.5 3 C16.5 4.38 15.38 5.5 14 5.5 C12.62 5.5 11.5 4.38 11.5 3 Z M4.5 10 C4.5 8.62 5.62 7.5 7 7.5 C8.38 7.5 9.5 8.62 9.5 10 C9.5 11.38 8.38 12.5 7 12.5 C5.62 12.5 4.5 11.38 4.5 10 Z M11.5 17 C11.5 15.62 12.62 14.5 14 14.5 C15.38 14.5 16.5 15.62 16.5 17 C16.5 18.38 15.38 19.5 14 19.5 C12.62 19.5 11.5 18.38 11.5 17 Z",
+                          "strokeCap": "round",
+                          "strokeJoin": "round",
+                          "a11y": {
+                            "hidden": true
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "id": "add-comment",
+                      "type": "instance",
+                      "slot": "items",
+                      "width": 58.0,
+                      "height": 44.0,
+                      "component": "icon-button",
+                      "props": {
+                        "name": "Add Comment"
+                      },
+                      "children": [
+                        {
+                          "id": "add-comment-symbol",
+                          "type": "path",
+                          "slot": "symbol",
+                          "width": 23.5,
+                          "height": 21.5,
+                          "stroke": "{color.text.primary}",
+                          "strokeWidth": 1.75,
+                          "d": "M3 0 L14 0 C15.66 0 17 1.34 17 3 L17 9 C17 10.66 15.66 12 14 12 L8 12 L4.5 15.5 L4.5 12 L3 12 C1.34 12 0 10.66 0 9 L0 3 C0 1.34 1.34 0 3 0 Z M8.5 3.25 L8.5 8.75 M5.75 6 L11.25 6",
+                          "strokeCap": "round",
+                          "strokeJoin": "round",
+                          "a11y": {
+                            "hidden": true
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "id": "comments",
+                      "type": "instance",
+                      "slot": "items",
+                      "width": 58.0,
+                      "height": 44.0,
+                      "component": "icon-button",
+                      "props": {
+                        "name": "Comments"
+                      },
+                      "children": [
+                        {
+                          "id": "comments-symbol",
+                          "type": "path",
+                          "slot": "symbol",
+                          "width": 23.5,
+                          "height": 21.5,
+                          "stroke": "{color.text.primary}",
+                          "strokeWidth": 1.75,
+                          "d": "M3 0 L14 0 C15.66 0 17 1.34 17 3 L17 9 C17 10.66 15.66 12 14 12 L8 12 L4.5 15.5 L4.5 12 L3 12 C1.34 12 0 10.66 0 9 L0 3 C0 1.34 1.34 0 3 0 Z M4.5 4.25 L12.5 4.25 M4.5 7.75 L10 7.75",
+                          "strokeCap": "round",
+                          "strokeJoin": "round",
+                          "a11y": {
+                            "hidden": true
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "id": "export",
+                      "type": "instance",
+                      "slot": "items",
+                      "width": 56.0,
+                      "height": 44.0,
+                      "component": "icon-button",
+                      "props": {
+                        "name": "Export"
+                      },
+                      "children": [
+                        {
+                          "id": "export-symbol",
+                          "type": "path",
+                          "slot": "symbol",
+                          "width": 18.5,
+                          "height": 23.5,
+                          "stroke": "{color.text.primary}",
+                          "strokeWidth": 1.75,
+                          "d": "M6 8 L3 8 C1.34 8 0 9.34 0 11 L0 20 C0 21.66 1.34 23 3 23 L15 23 C16.66 23 18 21.66 18 20 L18 11 C18 9.34 16.66 8 15 8 L12 8 M9 15 L9 0 M4.5 4.5 L9 0 L13.5 4.5",
+                          "strokeCap": "round",
+                          "strokeJoin": "round",
+                          "a11y": {
+                            "hidden": true
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "id": "inspector-button",
+                      "type": "frame",
+                      "slot": "items",
+                      "width": 73.0,
+                      "height": 44.0,
+                      "layout": {
+                        "direction": "row",
+                        "gap": "{space.sm}",
+                        "align": "center",
+                        "justify": "center"
+                      },
+                      "a11y": {
+                        "role": "button",
+                        "label": "Inspector, 1 warning"
+                      },
+                      "children": [
+                        {
+                          "id": "inspector-symbol",
+                          "type": "path",
+                          "width": 21.5,
+                          "height": 21.5,
+                          "stroke": "{color.text.primary}",
+                          "strokeWidth": 1.75,
+                          "d": "M0 11 C0 4.927999999999999 4.927999999999999 0 11 0 C17.072000000000003 0 22 4.927999999999999 22 11 C22 17.072000000000003 17.072000000000003 22 11 22 C4.927999999999999 22 0 17.072000000000003 0 11 Z M9 10 L11.25 10 L11.25 16 M9 16 L13.5 16 M11 6 L11 6.2",
+                          "strokeCap": "round",
+                          "strokeJoin": "round",
+                          "a11y": {
+                            "hidden": true
+                          }
+                        },
+                        {
+                          "id": "warning-symbol",
+                          "type": "path",
+                          "fill": "{color.text.primary}",
+                          "d": "M6.5 0 L13 11.5 L0 11.5 Z M6 4 L6 7.5 L7 7.5 L7 4 Z M6 8.75 L6 9.75 L7 9.75 L7 8.75 Z",
+                          "fillRule": "evenodd",
+                          "a11y": {
+                            "hidden": true
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "inspector-content",
+              "type": "frame",
+              "width": "fill",
+              "layout": {
+                "direction": "column",
+                "gap": "{space.sections}",
+                "padding": {
+                  "top": "{space.section}",
+                  "right": "{space.canvas}",
+                  "left": "{space.canvas}"
+                }
+              },
+              "children": [
+                {
+                  "id": "tabs-and-home",
+                  "type": "frame",
+                  "width": "fill",
+                  "layout": {
+                    "direction": "column",
+                    "gap": "{space.md}"
+                  },
+                  "children": [
+                    {
+                      "id": "inspector-tabs",
+                      "type": "instance",
+                      "component": "segmented-control",
+                      "a11y": {
+                        "role": "navigation",
+                        "label": "Inspector"
+                      },
+                      "children": [
+                        {
+                          "id": "tab-design",
+                          "type": "instance",
+                          "slot": "segments",
+                          "component": "segment",
+                          "props": {
+                            "label": "Design"
+                          },
+                          "states": [
+                            "selected"
+                          ]
+                        },
+                        {
+                          "id": "tab-accessibility",
+                          "type": "instance",
+                          "slot": "segments",
+                          "component": "segment",
+                          "props": {
+                            "label": "Accessibility"
+                          }
+                        },
+                        {
+                          "id": "tab-checks",
+                          "type": "instance",
+                          "slot": "segments",
+                          "component": "segment",
+                          "props": {
+                            "label": "Checks · 1"
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "id": "home-group",
+                      "type": "frame",
+                      "width": "fill",
+                      "layout": {
+                        "direction": "column",
+                        "gap": "{space.md-tight}"
+                      },
+                      "children": [
+                        {
+                          "id": "home-title",
+                          "type": "instance",
+                          "component": "form-header",
+                          "props": {
+                            "label": "Home"
+                          }
+                        },
+                        {
+                          "id": "home-section",
+                          "type": "instance",
+                          "component": "form-section",
+                          "a11y": {
+                            "label": "Home"
+                          },
+                          "children": [
+                            {
+                              "id": "about",
+                              "type": "instance",
+                              "slot": "rows",
+                              "component": "form-row",
+                              "props": {
+                                "label": "About",
+                                "kind": "stacked"
+                              },
+                              "children": [
+                                {
+                                  "id": "about-value",
+                                  "type": "text",
+                                  "slot": "control",
+                                  "text": "Signed-out landing screen.",
+                                  "style": {
+                                    "typography": "{typography.body}",
+                                    "color": "{color.text.secondary}"
+                                  }
+                                }
+                              ]
+                            },
+                            {
+                              "id": "separator-1",
+                              "type": "instance",
+                              "slot": "rows",
+                              "component": "separator"
+                            },
+                            {
+                              "id": "size",
+                              "type": "instance",
+                              "slot": "rows",
+                              "component": "form-row",
+                              "props": {
+                                "label": "Size",
+                                "kind": "control"
+                              },
+                              "children": [
+                                {
+                                  "id": "size-value",
+                                  "type": "text",
+                                  "slot": "control",
+                                  "text": "390 × 844",
+                                  "style": {
+                                    "typography": "{typography.body}",
+                                    "color": "{color.text.secondary}"
+                                  }
+                                }
+                              ]
+                            },
+                            {
+                              "id": "separator-2",
+                              "type": "instance",
+                              "slot": "rows",
+                              "component": "separator"
+                            },
+                            {
+                              "id": "fill",
+                              "type": "instance",
+                              "slot": "rows",
+                              "component": "form-row",
+                              "props": {
+                                "label": "Fill",
+                                "kind": "control"
+                              },
+                              "children": [
+                                {
+                                  "id": "fill-color",
+                                  "type": "ellipse",
+                                  "slot": "control",
+                                  "width": 19.0,
+                                  "height": 19.0,
+                                  "fill": "{color.design.page}",
+                                  "stroke": "{color.icon.muted}",
+                                  "strokeWidth": "{border.thin}",
+                                  "a11y": {
+                                    "hidden": true
+                                  }
+                                },
+                                {
+                                  "id": "fill-words",
+                                  "type": "frame",
+                                  "slot": "control",
+                                  "layout": {
+                                    "direction": "column",
+                                    "align": "end"
+                                  },
+                                  "children": [
+                                    {
+                                      "id": "fill-value",
+                                      "type": "text",
+                                      "text": "color.surface.default",
+                                      "style": {
+                                        "typography": "{typography.body}",
+                                        "color": "{color.text.secondary}"
+                                      }
+                                    },
+                                    {
+                                      "id": "fill-detail",
+                                      "type": "text",
+                                      "text": "oklch(1 0 0)",
+                                      "style": {
+                                        "typography": "{typography.subheadline}",
+                                        "color": "{color.text.secondary}"
+                                      }
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "id": "hint-box",
+                  "type": "frame",
+                  "width": "fill",
+                  "fill": "{color.surface.group}",
+                  "radius": "{radius.group}",
+                  "layout": {
+                    "direction": "row",
+                    "padding": "{space.md}"
+                  },
+                  "children": [
+                    {
+                      "id": "hint",
+                      "type": "text",
+                      "width": "fill",
+                      "text": "Tap a layer to see what it is made of.",
+                      "style": {
+                        "typography": "{typography.body}",
+                        "color": "{color.text.secondary}"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

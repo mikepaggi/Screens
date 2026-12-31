@@ -1,5 +1,5 @@
 {
-  "name": "Screens for Mac",
+  "name": "Screens",
   "version": "2025.10",
   "sets": {
     "base": {
@@ -22,6 +22,18 @@
         ]
       },
       "default": "light"
+    },
+    "platform": {
+      "description": "The platform whose app is drawn. Each screen sets its own",
+      "contexts": {
+        "mac": [],
+        "ipad": [
+          {
+            "$ref": "platform/ipad.tokens.json"
+          }
+        ]
+      },
+      "default": "mac"
     }
   },
   "resolutionOrder": [
@@ -30,6 +42,9 @@
     },
     {
       "$ref": "#/modifiers/color-mode"
+    },
+    {
+      "$ref": "#/modifiers/platform"
     }
   ]
 }

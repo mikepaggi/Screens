@@ -1,0 +1,23 @@
+{
+  "format": "screens/0",
+  "id": "main-window",
+  "name": "Main window",
+  "screens": [
+    "main-window-ipad",
+    "main-window-mac"
+  ],
+  "columns": 2,
+  "notes": {
+    "ipad-differs": {
+      "text": "**iPad, on purpose:** taller rows, fold buttons at the end, and View in place of the top bars.",
+      "after": "main-window-ipad"
+    },
+    "ipad-later": {
+      "text": "**Not on iPad yet:** editing, so there is no tool bar.",
+      "after": "main-window-ipad"
+    },
+    "same": {
+      "text": "**The same:** screens, layers, canvas and inspector are in the same places."
+    }
+  }
+}
