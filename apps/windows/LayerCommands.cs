@@ -39,6 +39,23 @@ public partial class MainWindow {
         }
         if (Ancestor<TextBox>(e.OriginalSource) != null || Ancestor<ComboBox>(e.OriginalSource)?.IsDropDownOpen == true) return;
         bool ctrl = Down(VirtualKey.Control), shift = Down(VirtualKey.Shift), alt = Down(VirtualKey.Menu);
+        if (ctrl && alt && key == VirtualKey.B && shownWidths.Length > 1) {
+            ShowWidths.IsChecked = ShowWidths.IsChecked != true;
+            ToggleWidths(sender, e);
+            e.Handled = true;
+            return;
+        }
+        if (InOverview) {
+            if (key == VirtualKey.Escape) {
+                if (!CancelMapDrag()) ExitOverview(sender, e);
+            } else if (ctrl && key == VirtualKey.Number0) FitOverview(sender, e);
+            else if (ctrl && key == VirtualKey.Z && !shift) Undo(sender, e);
+            else if (ctrl && (key == VirtualKey.Y || key == VirtualKey.Z)) Redo(sender, e);
+            else if (ctrl && key == VirtualKey.M && Ancestor<MapButton>(e.OriginalSource) is { } tile) tile.ArrangeItem();
+            else return;
+            e.Handled = true;
+            return;
+        }
         if (Drawing && !ctrl && !alt && DrawingKey(key, shift)) { e.Handled = true; return; }
         if (drag != null || (key == VirtualKey.Escape && SelectTool.IsChecked != true)) {
             if (key == VirtualKey.Escape) { CancelGesture(); SelectTool.IsChecked = true; }
@@ -154,7 +171,8 @@ public partial class MainWindow {
     string? Reason(string action) {
         if (document == null) return "Open a screen";
         if (action != "Paste" && !Editable) return "Select an editable layer";
-        if (!BaseDesign && action is not ("Edit text" or "Copy")) return "Choose Base and Default";
+        if (state != null && action is not ("Edit text" or "Copy")) return "Choose Default";
+        if (breakpoint != null && action == "Resize") return "Use the width and height fields in the inspector";
         var source = document.Source(layerId);
         var siblings = source?.Parent?.AsArray();
         int index = siblings?.IndexOf(source) ?? -1;
@@ -194,7 +212,7 @@ public partial class MainWindow {
                 if (action == "Copy") { Status.Text = "Copied layer."; return; }
                 goto case "Delete";
             case "Delete":
-                await WriteAsync(new { cmd = "remove_node", screen, node }, parent);
+                await WriteAsync(new { cmd = "remove_node", screen, breakpoint, node }, parent);
                 return;
             case "Paste": case "Duplicate":
                 JsonNode? copy = source;
@@ -208,7 +226,7 @@ public partial class MainWindow {
                     if (source?["type"]?.ToString() == "frame") { parent = node; insert = null; }
                     else if (source == null) insert = null;
                 }
-                await WriteAsync(new { cmd = "add_node", screen, node = copy, parent, index = insert, copy = true }, selectAdded: true);
+                await WriteAsync(new { cmd = "add_node", screen, breakpoint, node = copy, parent, index = insert, copy = true }, selectAdded: true);
                 return;
             case "Rename":
                 var name = new TextBox { Header = "Layer name", Text = source!["name"]?.ToString() ?? node };
@@ -234,10 +252,10 @@ public partial class MainWindow {
             case "Move into frame":
                 var frames = new ComboBox { Header = "Destination", ItemsSource = Destinations().ToList(), SelectedIndex = 0 };
                 if (await ConfirmAsync(action, frames, "Move") && doc == document && Selected(frames) is string destination)
-                    await WriteAsync(new { cmd = "move_into", screen, node, parent = destination });
+                    await WriteAsync(new { cmd = "move_into", screen, breakpoint, node, parent = destination });
                 return;
             case "Move out":
-                await WriteAsync(new { cmd = "move_into", screen, node, parent = Parent(doc.Source(parent)) });
+                await WriteAsync(new { cmd = "move_into", screen, breakpoint, node, parent = Parent(doc.Source(parent)) });
                 return;
             default:
                 int to = action switch {
@@ -245,7 +263,7 @@ public partial class MainWindow {
                     "Bring to front" => siblings!.Count - 1, "Send to back" => 0,
                     _ => throw new ArgumentException(action),
                 };
-                await WriteAsync(new { cmd = "reorder_node", screen, node, index = to });
+                await WriteAsync(new { cmd = "reorder_node", screen, breakpoint, node, index = to });
                 return;
         }
     });

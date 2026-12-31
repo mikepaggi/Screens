@@ -60,7 +60,7 @@ public partial class MainWindow {
         if (e.Key != VirtualKey.F6 || design is null) return;
         var shift = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift);
         int step = shift.HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down) ? -1 : 1;
-        UIElement[] panes = [Toolbar, Sidebar, LayoutBar, ReadingOrder, Inspector];
+        UIElement[] panes = InOverview ? [Toolbar, Sidebar, OverviewPane, Inspector] : [Toolbar, Sidebar, LayoutBar, ReadingOrder, Inspector];
         for (var node = e.OriginalSource as DependencyObject; node != null; node = VisualTreeHelper.GetParent(node)) {
             // The tools below the canvas share a pane with the view controls above it.
             int index = Array.IndexOf(panes, node == Tools ? LayoutBar : node);

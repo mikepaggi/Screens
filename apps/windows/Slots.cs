@@ -17,8 +17,8 @@ public partial class MainWindow {
         var spec = Contract(instance?["component"]?.ToString())?["slots"]?[slot];
         if (spec == null) return;
         Fields.Children.Add(Note($"{slot} slot · {SlotLimits(spec)}\n{spec["description"]}"));
-        if (!BaseDesign) {
-            Fields.Children.Add(Note("Choose Base and Default to change slot content."));
+        if (state != null) {
+            Fields.Children.Add(Note("Choose Default to change slot content."));
             return;
         }
         ActionRow(Fields, "PlaceSlot." + slot, $"Place component in {slot}…", () => RunAction(async () => {
@@ -34,7 +34,7 @@ public partial class MainWindow {
             var layer = Picker("SlotLayer", "Layer", candidates);
             if (await ConfirmAsync("Move into " + slot, Panel(Note(SlotLimits(spec)), layer), "Move") &&
                 Selected(layer) is string node)
-                await WriteAsync(new { cmd = "move_into", screen = doc.Screen, node, parent, slot }, node);
+                await WriteAsync(new { cmd = "move_into", screen = doc.Screen, breakpoint, node, parent, slot }, node);
         }));
     }
 
@@ -48,7 +48,7 @@ public partial class MainWindow {
         }
         if (doc != document) return;
         var id = doc.Fresh(component);
-        await WriteAsync(new { cmd = "add_node", screen = doc.Screen, parent, slot,
+        await WriteAsync(new { cmd = "add_node", screen = doc.Screen, breakpoint, parent, slot,
             node = new { type = "instance", id, component } }, id);
     }
 

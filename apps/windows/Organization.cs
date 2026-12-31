@@ -19,6 +19,7 @@ public partial class MainWindow {
     }
 
     Task Jump(string screen, string? look = null, string? width = null, string? layer = null) {
+        CloseOverview();
         var row = screens.FirstOrDefault(r => r.Id == screen)
             ?? throw new ArgumentException($"Screen {screen} is unavailable.");
         binding = true;
@@ -134,14 +135,14 @@ public partial class MainWindow {
     static ComboBox Position(IEnumerable<ScreenRow> rows) =>
         Options("Position", [.. rows.Select(r => $"Before {r.Name}"), "At the end"]);
 
-    async Task MoveScreen(ScreenRow row) {
+    async Task MoveScreen(ScreenRow row, bool stay = false) {
         var destination = Picker("Destination", "Destination", new[] { new Choice(null, "Unsectioned") }
             .Concat(sections.Select(s => new Choice(s!["id"]!.ToString(), s["name"]!.ToString()))), row.Section);
         if (!await ConfirmAsync("Move screen", destination, "Continue")) return;
         var section = Selected(destination);
         if (row.IsExploration) {
             if (await WriteAsync(new { cmd = "place_screen", screen = row.Id, section, index = 0 }) != null)
-                await Jump(row.Id);
+                if (!stay) await Jump(row.Id);
             return;
         }
         var rows = screens.Where(s => !s.IsExploration && s.Id != row.Id);
@@ -149,7 +150,7 @@ public partial class MainWindow {
             .Select(s => $"Before {s.Section ?? s.Name}"), "At the end"]) : Position(rows.Where(s => s.Section == section));
         if (await ConfirmAsync("Place screen", position, "Move") &&
             await WriteAsync(new { cmd = "place_screen", screen = row.Id, section, index = position.SelectedIndex }) != null)
-            await Jump(row.Id);
+            if (!stay) await Jump(row.Id);
     }
 
     async Task EditNote(JsonNode item, JsonNode? note) {
@@ -164,59 +165,4 @@ public partial class MainWindow {
         else await WriteAsync(new { cmd = "set_section", section,
             notes = new Dictionary<string, object> { [note["id"]!.ToString()] = change } });
     }
-
-    void Overview(object sender, RoutedEventArgs e) => RunAction(async () => {
-        var map = await SessionAsync(new { cmd = "all_screens" });
-        var canvas = new Canvas { Width = 0, Height = 0 };
-        var dialog = new ContentDialog { XamlRoot = Content.XamlRoot, Title = "All Screens", CloseButtonText = "Close",
-            Content = new ScrollViewer { Content = canvas, MaxHeight = Content.XamlRoot.Size.Height * .6,
-                HorizontalScrollMode = ScrollMode.Enabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto } };
-        const double scale = .32;
-        double At(JsonNode item, string field) => CanvasDocument.Number(item, field) * scale;
-        var places = new[] { "sections", "screens", "notes" }.SelectMany(k => map[k]!.AsArray()).ToList();
-        double left = places.Select(i => At(i!, "x")).DefaultIfEmpty().Min();
-        Func<Task>? next = null;
-        void Tile(JsonNode item, string key, string title, Func<Task> open, Image? image = null) {
-            double x = At(item, "x") - left, y = At(item, "y");
-            var label = new TextBlock { Text = title, TextWrapping = TextWrapping.Wrap };
-            var tile = new Button { Width = Math.Max(40, At(item, "width")), Height = image == null && key.StartsWith("Arrange.")
-                ? 32 : Math.Max(32, At(item, "height")), Content = image == null ? label : Panel(label, image),
-                VerticalContentAlignment = VerticalAlignment.Top, Padding = new Thickness(3) };
-            AutomationProperties.SetName(tile, title);
-            AutomationProperties.SetAutomationId(tile, key);
-            tile.Click += (_, _) => { next = open; dialog.Hide(); };
-            tile.GotFocus += (_, _) => tile.StartBringIntoView();
-            Canvas.SetLeft(tile, x);
-            Canvas.SetTop(tile, y);
-            canvas.Children.Add(tile);
-            canvas.Width = Math.Max(canvas.Width, x + tile.Width);
-            canvas.Height = Math.Max(canvas.Height, y + tile.Height);
-        }
-        JsonNode Section(string id) => sections.Single(s => s!["id"]!.ToString() == id)!;
-        foreach (var area in map["sections"]!.AsArray()) {
-            var section = Section(area!["id"]!.ToString());
-            Tile(area, $"Arrange.{area["id"]}", $"{section["name"]} · Arrange", () => SectionActions(section));
-        }
-        var previews = new List<(Image image, string id, double scale)>();
-        foreach (var item in map["screens"]!.AsArray()) {
-            var id = item!["id"]!.ToString();
-            var image = new Image { MaxHeight = Math.Max(1, At(item, "height") - 48) };
-            Tile(item, $"Open.{id}", screens.Single(s => s.Id == id).Label, () => Jump(id), image);
-            previews.Add((image, id, Math.Min(scale, 512 / Math.Max(CanvasDocument.Number(item, "width"), CanvasDocument.Number(item, "height")))));
-        }
-        foreach (var item in map["notes"]!.AsArray()) {
-            var section = Section(item!["section"]!.ToString());
-            var note = section["notes"]!.AsArray().Single(n => n!["id"]!.ToString() == item["id"]!.ToString())!;
-            Tile(item, $"Read.{item["section"]}.{item["id"]}", note["text"]!.ToString(), () => EditNote(section, note));
-        }
-        var showing = dialog.ShowAsync();
-        foreach (var preview in previews) {
-            if (closed || showing.Status != Windows.Foundation.AsyncStatus.Started) break;
-            try {
-                preview.image.Source = (await Thumbnail(preview.id, preview.scale)).Source;
-            } catch (CoreException error) { Status.Text = error.Message; }
-        }
-        await showing;
-        if (!closed && next != null) await next();
-    });
 }

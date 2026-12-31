@@ -37,8 +37,60 @@ sealed class CanvasDocument(JsonNode document, JsonNode resolved) {
 
     public static double Number(JsonNode rect, string key) => rect[key]!.GetValue<double>();
 
+    // Pointer geometry only. Use the shown document's indices (including
+    // hidden and absolute children). Rust applies the order and inheritance.
+    public (string Parent, int Index, CanvasBox Line)? Insertion(double x, double y, string? moving) {
+        var source = Source(moving);
+        if (source?["absolute"]?.GetValue<bool>() == true) return null;
+        var parent = FrameAt(x, y, moving);
+        var old = Parent(source);
+        if (Source(parent)?["layout"] == null && Source(old)?["layout"] != null) parent = old;
+        if (parent == null || Source(parent)?["layout"] is not JsonNode layout) return null;
+        var target = LayerRow.Flatten(resolved).First(r => r.Id == parent).Node;
+        bool row = layout["direction"]?.ToString() == "row";
+        bool rtl = row && resolved["rightToLeft"]?.GetValue<bool>() == true;
+        var children = (Source(parent)!["children"]?.AsArray() ?? [])
+            .Where(n => n!["id"]!.ToString() != moving).ToList();
+        var rects = (target["children"]?.AsArray() ?? []).ToDictionary(n => n!["id"]!.ToString(), n => n!["rect"]);
+        var flow = new List<(int Index, double Start, double End, double Cross, double Size)>();
+        for (int i = 0; i < children.Count; i++) {
+            var child = children[i]!;
+            if (child["absolute"]?.GetValue<bool>() == true ||
+                !rects.TryGetValue(child["id"]!.ToString(), out var r) || r == null) continue;
+            var start = Number(r, row ? "x" : "y");
+            var end = start + Number(r, row ? "w" : "h");
+            flow.Add((i, rtl ? -end : start, rtl ? -start : end,
+                Number(r, row ? "y" : "x"), Number(r, row ? "h" : "w")));
+        }
+        var bounds = target["rect"]!;
+        if (flow.Count == 0) {
+            if (parent == old) return null;
+            double edge = Number(bounds, row ? "x" : "y") + (rtl ? Number(bounds, "w") - 4 : 4);
+            flow.Add((0, rtl ? -edge : edge, rtl ? -edge : edge,
+                Number(bounds, row ? "y" : "x") + 4, Math.Max(1, Number(bounds, row ? "h" : "w") - 8)));
+        }
+        double axis = row ? (rtl ? -x : x) : y, cross = row ? y : x;
+        // Wrapped runs restart on the main axis. Pick the nearest run first.
+        var runs = new List<(int Start, int End)>();
+        int first = 0;
+        for (int i = 1; i <= flow.Count; i++) {
+            if (i < flow.Count && flow[i].Start >= flow[i-1].Start) continue;
+            runs.Add((first, i));
+            first = i;
+        }
+        double Distance(int i) => Math.Max(0, Math.Max(flow[i].Cross - cross, cross - flow[i].Cross - flow[i].Size));
+        var run = runs.MinBy(r => Enumerable.Range(r.Start, r.End - r.Start).Min(Distance));
+        int pos = run.Start;
+        while (pos < run.End && axis >= (flow[pos].Start + flow[pos].End) / 2) pos++;
+        var near = flow[Math.Min(pos, run.End - 1)];
+        int index = near.Index + (pos == run.End && near.Start != near.End ? 1 : 0);
+        double line = pos == run.Start ? near.Start : pos == run.End ? near.End : (flow[pos-1].End + near.Start) / 2;
+        if (rtl) line = -line;
+        return (parent, index, row ? new(line, near.Cross, 0, near.Size) : new(near.Cross, line, near.Size, 0));
+    }
+
     public object Add(JsonArray tokens, string id, string? parent, double x, double y,
-                      double width, double height, string? text, bool heading) {
+                      double width, double height, string? text, bool heading, string? breakpoint = null, int? index = null) {
         string? Token(string type, string part, string preferred) => tokens
             .Where(t => t!["type"]?.ToString() == type && t["path"]!.ToString().Contains(part))
             .OrderByDescending(t => t!["path"]!.ToString().Contains(preferred))
@@ -52,7 +104,10 @@ sealed class CanvasDocument(JsonNode document, JsonNode resolved) {
             ["x"] = Math.Round(x - (frame == null ? 0 : Number(frame, "x"))),
             ["y"] = Math.Round(y - (frame == null ? 0 : Number(frame, "y"))),
         };
-        if (Source(parent)?["layout"] != null) node["absolute"] = true;
+        if (index != null) {
+            node.Remove("x");
+            node.Remove("y");
+        } else if (Source(parent)?["layout"] != null) node["absolute"] = true;
         if (text == null) {
             node["name"] = "Frame";
             node["width"] = width;
@@ -67,6 +122,6 @@ sealed class CanvasDocument(JsonNode document, JsonNode resolved) {
             node["style"] = style;
             if (heading) node["a11y"] = new JsonObject { ["role"] = "heading", ["level"] = 1 };
         }
-        return new { cmd = "add_node", screen = Screen, parent, slot, node };
+        return new { cmd = "add_node", screen = Screen, breakpoint, parent, slot, index, node };
     }
 }

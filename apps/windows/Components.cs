@@ -93,9 +93,9 @@ public partial class MainWindow {
         panel.Children.Add(pick);
         panel.Children.Add(viewport);
         await Browse(contract["name"]!.ToString(), panel, add => {
-            if (BaseDesign && ScreenList.SelectedItem != null)
+            if (state == null && ScreenList.SelectedItem != null)
                 add("PlaceInstance", "Place instance…", () => PlaceInstance(component));
-            else panel.Children.Add(Note("Choose Base and Default on a screen to place an instance."));
+            else panel.Children.Add(Note("Choose Default on a screen to place an instance."));
             if (look != null) add("AllLooks", "Show all variants and states", () => ComponentDetails(component));
             foreach (var name in contract["states"]?.AsArray() ?? [])
                 add("Look." + name, $"Preview {name} across variants", () => ComponentDetails(component, name!.ToString()));

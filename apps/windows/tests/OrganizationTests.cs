@@ -45,13 +45,27 @@ static class OrganizationTests {
             Call(new { cmd = "new_section", name = "Flow", columns = 1, screens = new[] { screen } });
             Call(new { cmd = "set_section", section, name = "Journey", addNote = new { text = "Before" } });
             var note = Call(new { cmd = "all_screens" })["notes"]![0]!["id"]!.ToString();
-            Call(new { cmd = "set_section", section, notes = new Dictionary<string, object> {
-                [note] = new { text = "After", after = screen } } });
-            Call(new { cmd = "place_screen", section, screen = "settings", index = 0 });
+            OverviewMap Map() => new(Call(new { cmd = "all_screens" }),
+                Call(new { cmd = "project" })["screens"]!.AsArray().Select(s => new ScreenRow(s!)).ToList());
+            var map = Map();
+            var placedHome = map.Items.Single(i => i.Key == "Open.home");
+            var card = map.Items.Single(i => i.Key == $"Read.flow.{note}");
+            Check(map.Drop(card, -500, -500, 0, "After") == null, "notes stay in section");
+            Call(map.Drop(card, placedHome.Right - 1, placedHome.Box.Y + 2, 0, "After")!.Command);
+            map = Map();
+            placedHome = map.Items.Single(i => i.Key == "Open.home");
+            Call(map.Drop(map.Items.Single(i => i.Key == "Open.settings"), placedHome.Box.X, placedHome.Box.Y, 0)!.Command);
             Check(Call(new { cmd = "all_screens" })["notes"]![0]!["screensBefore"]!.GetValue<int>() == 2, "note order");
             Call(new { cmd = "new_section", name = "Other" });
             Call(new { cmd = "place_screen", screen = "settings", section = "other", index = 0 });
-            Call(new { cmd = "reorder_section", section = "other", index = 1 });
+            map = Map();
+            var other = map.Items.Single(i => i.Key == "Arrange.other");
+            var flow = map.Items.Single(i => i.Key == "Arrange.flow");
+            Call(map.Drop(other, 0, flow.Bottom, flow.Bottom - other.Box.Y)!.Command);
+            Check(Map().Items.First(i => i.Kind == "sections").Id == section, "move section below another");
+            Call(new { cmd = "undo" });
+            Check(Map().Items.First(i => i.Kind == "sections").Id == "other", "undo section drag");
+            Call(new { cmd = "redo" });
             Call(new { cmd = "place_screen", screen = "settings", section = (string?)null, index = 0 });
             var unfiled = Call(new { cmd = "project" })["screens"]![0]!;
             Check(unfiled["id"]!.ToString() == "settings" && unfiled["section"] == null, "move out of a section");

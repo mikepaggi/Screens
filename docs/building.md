@@ -322,16 +322,16 @@ fill token when available so text and background change modes together.
 Create opens and focuses the new screen in the sidebar. Press F and Enter
 to place a frame immediately. Changes save immediately.
 
-- Use Base and Default for drawing, resizing and structural edits. Press F
+- Use Default for drawing and structural edits. Resize with the handle on Base. Press F
   for Frame, T for Text or V for Select. Click or drag to draw. For keyboard
   placement select the screen or a frame in Layers, then press F and Enter.
   With the new frame selected, press T and Enter, type the title, check
   Heading and choose Apply. Double-click text or press Enter on a text layer
   to edit it. Enter applies the text and Escape cancels.
 - Drag a layer to move it, including into another frame. Drag the selection's
-  bottom right handle to resize. Dropping into an auto-layout frame keeps
-  the previewed position using absolute placement. Use Move into frame
-  for normal layout placement of flow children. Release the pointer to
+  bottom right handle to resize. In auto layout a line shows the insertion
+  point. Absolute layers stay free. Use Move into frame and the layer order
+  commands for keyboard placement. Release the pointer to
   save one step or press Escape before releasing to cancel. Ctrl+R opens
   width and height. Ctrl+arrow nudges one point, Ctrl+Shift+arrow ten.
   Plain arrows on the canvas follow reading order. F6 travels between panes.
@@ -371,6 +371,34 @@ Reopen after redo and check the positions, order, parent and text. Cancel
 each picker, then open the three exports and check that the layer SVG omits
 its siblings. Import an SVG and undo. Repeat with Narrator, a contrast theme
 and animations off. Record these observations separately from script results.
+
+### Windows responsive canvas
+
+- On Home in the starter project, choose **All** beside Base or press
+  Ctrl+Alt+B. Ctrl+0 fits all widths. Click a layout to activate it, use
+  Left and Right on the width buttons or choose a width in the narrow picker.
+  The outline marks the active layout. Its layers and reading order are
+  the ones available to the inspector and Narrator.
+- In Default at md, drag Sign in after Create account or press Ctrl+].
+  Check the order in Base, md and lg. Adding and pasting layers shows them
+  from md up. Delete hides them from md up. Grouping, ungrouping and moving
+  to another parent change the tree at every width. Use the inspector to
+  change dimensions at md. The minus button explains which overrides will
+  be lost before removing a breakpoint. Cancel once, then remove md. Undo,
+  redo and reopen. Check that lg retains its own overrides.
+- In **View → All Screens**, drag a screen within or between sections or
+  outside them. Drag a section by its name or margin and a note within its
+  section. Escape cancels the drag. Tab follows the rows. Enter opens a
+  screen, section actions or a note. Ctrl+M or right-click offers placement
+  by keyboard, including a destination for a screen. Use Fit or Ctrl+0 to
+  see the whole project. Escape returns to the editor.
+
+Run `dotnet run --project apps/windows/tests -- --phase13` for breakpoint
+geometry and edit history and `--organization` for drop destinations.
+Run `apps/windows/tests/keyboard-ui.ps1 -PhaseThirteen` after a Release build
+for the board, removal history and opening a screen. Separately check the
+gestures above by hand and listen to Narrator as you Tab through sections,
+screens and notes. Repeat with a contrast theme and increased text size.
 
 ### Windows responsive inspector
 
@@ -497,7 +525,7 @@ following a usage and after undo. Record these observations separately.
 - **Organize** creates sections and lets you change their name, position and
   screens per row. Move a screen by choosing a section or Unsectioned, then
   its position. Place notes before the first screen or after a named screen.
-  **View → All Screens** shows the spatial layout. Tab to a section, note or screen
+  **View → All Screens** [lets you rearrange the canvas](#windows-responsive-canvas). Tab to a section, note or screen
   and press Enter to arrange it, edit the note or return to the screen list.
 - Use **Organize → Explore a copy** to try a design. The sidebar identifies
   production and its explorations. On a copy, open production or review

@@ -107,7 +107,7 @@ public partial class MainWindow {
             activePoint = found;
             AnnouncePoint();
         } else {
-            if (!BaseDesign) { Status.Text = "Choose Base and Default to draw."; return; }
+            if (state != null) { Status.Text = "Choose Default to draw."; return; }
             if (PenTool.IsChecked == true) { penCursor = null; stroke.Add(at); DrawPoints(); return; }
         }
         if (CanvasArea.CapturePointer(e.Pointer)) {
@@ -147,8 +147,8 @@ public partial class MainWindow {
             var color = tokens.FirstOrDefault(t => t!["type"]?.ToString() == "color" && t["path"]!.ToString().Contains("text.primary"))
                 ?? tokens.FirstOrDefault(t => t!["type"]?.ToString() == "color");
             var node = new { id, stroke = color == null ? "#000000" : "{" + color["path"] + "}", strokeWidth = 2 };
-            object request = pencil ? new { cmd = "add_path", screen, node, points = samples }
-                : new { cmd = "add_path", screen, node, subpaths = new[] { new { anchors = samples, closed } } };
+            object request = pencil ? new { cmd = "add_path", screen, breakpoint, node, points = samples }
+                : new { cmd = "add_path", screen, breakpoint, node, subpaths = new[] { new { anchors = samples, closed } } };
             await WriteAsync(request, id);
         });
     }
@@ -170,7 +170,7 @@ public partial class MainWindow {
         if (pathPoints.Length == 0) {
             if (PenTool.IsChecked != true) return false;
             if (key is VirtualKey.Left or VirtualKey.Up or VirtualKey.Right or VirtualKey.Down or VirtualKey.Space) {
-                if (!BaseDesign) { Status.Text = "Choose Base and Default to draw."; return true; }
+                if (state != null) { Status.Text = "Choose Default to draw."; return true; }
                 var cursor = penCursor ?? (stroke.Count > 0 ? stroke[^1] : ToDocument(Center));
                 int distance = shift ? 10 : 1;
                 switch (key) {

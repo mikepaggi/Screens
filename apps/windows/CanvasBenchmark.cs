@@ -50,7 +50,7 @@ public partial class MainWindow {
             int step = renderer == "d3d" && gpuReady == 0 ? pendingRedraws : frame;
             view.OffsetX = origin + 4 * Math.Sin(step * 0.1);
             long start = Stopwatch.GetTimestamp();
-            var result = DrawFrame(core!, screen, width, height, frame / 120.0);
+            var result = DrawFrame(core!, screen, width, height, frame / 120.0, view);
             double elapsed = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
             if (!result.drew || (renderer == "d3d" && gpu == GpuState.Disabled) ||
                 Math.Round(CanvasArea.ActualWidth * view.PixelScale) != width ||
@@ -82,7 +82,7 @@ public partial class MainWindow {
                 AttachChain(IntPtr.Zero);
                 rejectAttachment = true;
                 for (int i = 0; i < 2; i++) {
-                    var recovered = DrawFrame(core!, screen, width, height, -1);
+                    var recovered = DrawFrame(core!, screen, width, height, -1, view);
                     if (!recovered.drew || gpu != GpuState.Disabled || attachedChain != IntPtr.Zero || canvasBitmap == null)
                         throw new InvalidOperationException("CPU fallback failed.");
                 }

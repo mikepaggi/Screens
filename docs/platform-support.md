@@ -11,7 +11,7 @@ A pull request that changes what an app supports [updates this page](#keeping-th
 | --- | --- | --- |
 | **Mac** | The full app. macOS 26 or newer | Nothing below is missing |
 | **iPad** | An app for looking at projects and commenting on them. iPadOS 26 or newer. Never run on a real iPad | All editing, git, creating projects, tokens and components, checks, export |
-| **Windows** | A port in progress, with the Mac app's features as the goal. Most editing, including [inline properties and behavior](building.md#windows-responsive-inspector), and git | Still missing structural edits at a breakpoint. [Phase 10](building.md#windows-capture-changes-and-paths) and the inline inspector need manual accessibility checks |
+| **Windows** | A port in progress, with the Mac app's features as the goal. Most editing, including [inline properties and behavior](building.md#windows-responsive-inspector), and git | The [responsive canvas](building.md#windows-responsive-canvas) needs pointer and Narrator checks. [Phase 10](building.md#windows-capture-changes-and-paths) and the inline inspector need manual accessibility checks |
 | **Linux** | No app ([issue 21](https://github.com/mikepaggi/Screens/issues/21)). The [command line tool](cli.md) and [MCP server](mcp.md) | An app |
 
 ## How to read the tables
@@ -59,7 +59,7 @@ on iPad.
 | Show or hide the sidebar and inspector | Yes | Partly: sidebar and comments panel | Yes, one panel at a time in narrow windows | n/a |
 | Select a layer | Yes | Yes | Yes | n/a |
 | Layers list | Yes | Next | Yes | Yes, as JSON |
-| All Screens on one canvas | Yes | Partly: looking and picking, not rearranging | Partly: in a dialog, where each opens or can be arranged. No dragging. The rest is not ported yet | n/a |
+| All Screens on one canvas | Yes | Partly: looking and picking, not rearranging | Yes, drag screens, sections and notes or use Ctrl+M | n/a |
 | Play Lottie and GIF images | Yes | No: shows the still frame. Next | Yes, including pause, resume, loop and stills | Still frame |
 
 ## Editing
@@ -67,8 +67,8 @@ on iPad.
 | Feature | Mac | iPad | Windows | Linux |
 | --- | --- | --- | --- | --- |
 | Undo and redo | Yes | Next, with editing | Yes | Use git |
-| Add, move and resize layers | Yes | Next | Partly: drawing and resizing only in the base design. Dropping in auto layout places a layer freely. The rest is not ported yet | Yes |
-| Copy, paste, duplicate, group, reorder, delete | Yes | Next | Partly: only in the base design. The rest is not ported yet | Partly: no clipboard |
+| Add, move and resize layers | Yes | Next | Yes, with auto layout insertion lines. Resize at a breakpoint in the inspector | Yes |
+| Copy, paste, duplicate, group, reorder, delete | Yes | Next | Yes, including breakpoint order and hiding | Partly: no clipboard |
 | Edit text | Yes, on the canvas | Next | Yes, on the canvas | Yes |
 | Links and styles in part of a text | Yes | Next | Yes | Yes, as [marks](../spec/format-v0.md#links-and-styles-in-a-text) in the text |
 | Draw with a pen or pencil | Yes | Next, with Apple Pencil | Yes | n/a |
@@ -94,15 +94,15 @@ on iPad.
 | Choose a token for a field | Yes | Next | Yes | Yes |
 | Make a component, place it, set its props | Yes | Next | Yes | Yes |
 | Edit how a component looks in each state | Yes | Next | Yes, in dialogs | Yes |
-| Slots | Yes | Next | Yes, changed only in the base design | Yes |
+| Slots | Yes | Next | Yes, including placement at a breakpoint | Yes |
 
 ## Breakpoints, states, modes and languages
 
 | Feature | Mac | iPad | Windows | Linux |
 | --- | --- | --- | --- | --- |
 | Show a breakpoint | Yes | Yes | Yes, with buttons or a compact picker | Yes |
-| Show every breakpoint side by side | Yes | Yes | Not ported yet | No: one picture each |
-| Add or remove a breakpoint | Yes | Next | Partly: adding. Removing is not ported yet | Yes, MCP |
+| Show every breakpoint side by side | Yes | Yes | Yes, with Fit and active layout selection | No: one picture each |
+| Add or remove a breakpoint | Yes | Next | Yes, with confirmation before removal | Yes, MCP |
 | Show a screen's state | Yes | Yes | Yes | Yes |
 | Create, rename and remove states, and edit behavior | Yes | Next | Yes, including layer actions, destinations, transitions, rules and notes, and screen notes | Yes, MCP |
 | Preview token modes, such as dark | Yes | Yes | Yes. Doesn't follow the system's dark appearance | Yes |
@@ -150,7 +150,7 @@ on iPad.
 | --- | --- | --- | --- |
 | **Mac** | Rust tests with Metal, [UI tests](building.md#testing-the-mac-app), and VoiceOver's words. Run nightly, except VoiceOver's words | Described in each pull request | VoiceOver by ear for much of it. [A person's check isn't required yet](voiceover-testing.md#who-checks-for-now) |
 | **iPad** | [UI tests](building.md#testing-the-ipad-app) in a simulator, nightly: opening a project, going between screens, views, comments, names and reading order, and the keyboard shortcuts | In an iPad Pro 11-inch simulator: opening, moving around, comments, views, dark appearance, largest text, and Increase Contrast except on comment pins | **A real iPad** ([#396](https://github.com/mikepaggi/Screens/issues/396), [#399](https://github.com/mikepaggi/Screens/issues/399)), so also iCloud Drive and git apps. VoiceOver, Switch Control, Voice Control, a trackpad, the Escape key, and moving through the panels with only a keyboard |
-| **Windows** | Rust tests, app build, shell tests and packages in CI. Shell tests cover behavior and property history across base, breakpoint and state. Desktop scripts check keyboard navigation, UI Automation names, inline drafts and refusals, pane toggles, breakpoint switching, zoom and loopback capture | Starter workspace reviewed in light and dark at desktop size and in dark at narrow widths | System text scaling, listening to Narrator, a contrast theme and reduced motion with the [inline inspector](building.md#windows-responsive-inspector), design systems, sections, comments and [Phase 10](building.md#windows-capture-changes-and-paths). Two displays with different scaling ([#414](https://github.com/mikepaggi/Screens/issues/414)), and installing a signed package |
+| **Windows** | Rust tests, app build, shell tests and packages in CI. Shell tests cover behavior and property history across base, breakpoint and state, breakpoint removal and order, and All Screens drop destinations. Desktop scripts check keyboard navigation, UI Automation names, inline drafts and refusals, pane toggles, breakpoint switching, zoom and loopback capture | Starter workspace reviewed in light and dark at desktop size and in dark at narrow widths | Pointer gestures and Narrator order on the [responsive canvas](building.md#windows-responsive-canvas). System text scaling, listening to Narrator, a contrast theme and reduced motion with the [inline inspector](building.md#windows-responsive-inspector), design systems, sections, comments and [Phase 10](building.md#windows-capture-changes-and-paths). Two displays with different scaling ([#414](https://github.com/mikepaggi/Screens/issues/414)), and installing a signed package |
 | **Linux** | All Rust tests, the CLI on the example projects, and that the MCP server starts, in CI | | |
 
 ## Where the code is

@@ -29,6 +29,7 @@ public partial class MainWindow {
     }
 
     void ResetSelection() {
+        CloseOverview();
         locale = null;
         modes.Clear();
         LibrarySearch.Text = "";
@@ -63,6 +64,7 @@ public partial class MainWindow {
         Choose(SectionList, choices, Selected(SectionList));
         binding = false;
         ShowScreens();
+        if (InOverview) RefreshOverview();
     }
 
     void SectionSelected(object sender, SelectionChangedEventArgs e) {
@@ -86,7 +88,7 @@ public partial class MainWindow {
     }
 
     void ScreenSelected(object sender, SelectionChangedEventArgs e) {
-        if (!binding) ShowScreen(true);
+        if (!binding) { CloseOverview(); ShowScreen(true); }
     }
 
     void ShowScreen(bool changed) {
@@ -109,7 +111,7 @@ public partial class MainWindow {
 
     void LayoutSelected(object sender, SelectionChangedEventArgs e) {
         if (binding) return;
-        ResetView();
+        if (ShowWidths.IsChecked != true) ResetView();
         SelectTool.IsChecked = true;
         breakpoint = Selected(Breakpoints);
         state = Selected(States);
@@ -122,6 +124,8 @@ public partial class MainWindow {
         InlinePanel.Visibility = Visibility.Collapsed;
         Tools.IsEnabled = false;
         document = null;
+        board = null;
+        ActiveWidth.Visibility = Visibility.Collapsed;
         inspection = null;
         marks = [];
         Checks.Children.Clear();
@@ -169,6 +173,11 @@ public partial class MainWindow {
                     screen = row.Id, breakpoint, state, modes });
                 if (pending != revision || current != core) return;
                 marks = changed["layers"]!.AsArray();
+            }
+            if (ShowWidths.IsChecked == true) {
+                var frames = await CallAsync(current, new { cmd = "board", screen = row.Id });
+                if (pending != revision || current != core) return;
+                board = new WidthBoard(frames["frames"]!.AsArray(), breakpoint);
             }
             design = reply["screen"]!;
             inspection = reply;
