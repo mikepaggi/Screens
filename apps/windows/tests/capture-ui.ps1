@@ -40,6 +40,11 @@ try {
     $window=[Windows.Automation.AutomationElement]::FromHandle($app.MainWindowHandle)
     function Find-Control([string]$name) {
         $condition=[Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty,$name)
+        if ($name -eq 'View') {
+            # The View menu and the comparison dialog's View button share a name.
+            $primary = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::AutomationIdProperty,'PrimaryButton')
+            $condition = [Windows.Automation.AndCondition]::new($condition,$primary)
+        }
         # WebView2 can take longer on first navigation with a new profile.
         $attempts = if ($name -eq 'Capture' -or $name -like 'Imported *') { 60 } else { 24 }
         for ($i=0;$i -lt $attempts;$i++) {
@@ -51,15 +56,19 @@ try {
         throw "Missing $name"
     }
     function Invoke-Control([string]$name) {
+        if ($name -eq 'Undo') {
+            (Find-Control 'Edit').GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
+        }
         (Find-Control $name).GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
         Start-Sleep -Milliseconds 450
         Write-Output $name
     }
+    (Find-Control 'File').GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
     Invoke-Control ('Capture pages'+[char]0x2026)
     (Find-Control 'Page address').GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($url)
     if ($Batch) {
         Invoke-Control 'Discover app screens'
-        foreach ($name in '/cart · app/cart/page.tsx','/orders · app/orders/page.tsx','Include all breakpoints','Include dark colors') {
+        foreach ($name in "/cart $([char]0xb7) app/cart/page.tsx","/orders $([char]0xb7) app/orders/page.tsx",'Include all breakpoints','Include dark colors') {
             (Find-Control $name).GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle()
         }
         function Send-PageResponse([string]$expected, [int]$code) {
@@ -89,7 +98,7 @@ try {
         Send-PageResponse orders 200
         $null = Find-Control 'Imported 1 of 1. Retry checked pages with Capture selected. Undo once per page.'
         # Hold the next response open until the user cancels.
-        (Find-Control '/slow · app/slow/page.tsx').GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle()
+        (Find-Control "/slow $([char]0xb7) app/slow/page.tsx").GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle()
         Invoke-Control 'Capture selected'
         $pending = $listener.AcceptTcpClientAsync()
         if (!$pending.Wait(8000)) { throw 'No slow connection' }
