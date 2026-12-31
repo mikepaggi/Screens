@@ -19,6 +19,7 @@ Other references:
 | --- | --- |
 | [docs/building.md](docs/building.md) | Building and testing on macOS, Linux and Windows |
 | [docs/architecture.md](docs/architecture.md) | How the crates and the Mac app fit together |
+| [docs/platform-support.md](docs/platform-support.md) | What works on Mac, iPad, Windows and Linux, and what is missing |
 | [docs/ffi.md](docs/ffi.md) | The JSON commands behind every editor, undo, outside changes and git |
 | [spec/format-v0.md](spec/format-v0.md) | The file format, the source of truth for every file kind |
 | [docs/cli.md](docs/cli.md) | Every `screens` command, its flags and exit codes |
@@ -50,6 +51,10 @@ Other references:
    it closes (`Closes #12`).
 5. CI must pass, and the maintainer reviews and merges. `main` only changes
    through pull requests.
+
+If the change adds, removes or finishes something in an app, update
+[what each app supports](docs/platform-support.md#keeping-this-page-current) in the same
+pull request. A feature new to one app gets a row that says how the others stand.
 
 Keep pull requests to one change. Several small ones are easier to review than
 one large one.

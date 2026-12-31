@@ -12,6 +12,7 @@
 - [ ] Changes to `apps/mac`, `apps/ipad`, `screens-ffi` or `screens-render`: `cargo test --workspace --features screens-ffi/metal`, `apps/mac/build.sh` and `apps/ipad/build.sh` pass on a Mac (CI does not run these on pull requests)
 - [ ] Tests cover the change (a bug fix has a test that fails without it)
 - [ ] Docs updated if behaviour changed (README, `docs/`, `spec/`)
+- [ ] Changes to what an app supports, or how it was tested: `docs/platform-support.md` updated
 - [ ] Format changes: spec and `spec/schema/` updated, new diagnostic codes listed, `examples/starter.screens` still valid and canonical
 
 ### Accessibility (Mac app changes)

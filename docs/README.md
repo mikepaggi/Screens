@@ -5,6 +5,8 @@
 <h1 align="center">Screens docs</h1>
 
 - [Using the Mac app](mac-app.md): tools, shortcuts, breakpoints and VoiceOver.
+- [What each app supports](platform-support.md): what works on Mac, iPad, Windows and
+  Linux, what is missing, and where the code is.
 - [Building and testing](building.md): setup on macOS, Linux and Windows.
 - [Testing with VoiceOver](voiceover-testing.md): scripts for people who don't use
   a screen reader, and what they can and can't show.

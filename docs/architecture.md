@@ -340,7 +340,8 @@ an agent or the CLI, it goes in Rust and the app calls it.
 `apps/ipad` is an Xcode project that compiles `apps/mac/Sources/Screens/Shared`
 and its own `Sources`, and links the Rust library built for iPad. It shows a
 project and handles its comments. It has no other commands that change one, and no
-git. [The decision](decisions/ipad.md) says why, and what comes next.
+git. [The decision](decisions/ipad.md) says why, and what comes next. [What each app
+supports](platform-support.md) compares it with the Mac app.
 
 - Reading a project goes through `ProjectFolder.swift` and `Host.read`, and saving a
   comment through `Host.write`, so that there is one place to change if Files on an
