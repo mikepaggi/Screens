@@ -69,7 +69,9 @@ try {
     if ($Interactive) {
         & "$PSScriptRoot\keyboard-ui.ps1" -Exe (Join-Path $zip 'Screens.exe')
         & "$PSScriptRoot\keyboard-ui.ps1" -Organization -Exe (Join-Path $zip 'Screens.exe')
+        & "$PSScriptRoot\keyboard-ui.ps1" -PhaseTen -Exe (Join-Path $zip 'Screens.exe')
         & "$PSScriptRoot\capture-ui.ps1" -Exe (Join-Path $msi 'Screens.exe')
+        & "$PSScriptRoot\capture-ui.ps1" -Batch -Exe (Join-Path $msi 'Screens.exe')
     }
 } finally {
     $actual = (Resolve-Path -LiteralPath $work).Path
