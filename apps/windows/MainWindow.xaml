@@ -10,43 +10,70 @@
             <ColumnDefinition Width="*"/>
             <ColumnDefinition x:Name="RightPane" Width="280"/>
         </Grid.ColumnDefinitions>
-        <Grid x:Name="Toolbar" Grid.ColumnSpan="3" ColumnDefinitions="Auto,Auto,Auto,*,Auto" Padding="8,0" ColumnSpacing="4"
+        <Grid x:Name="Toolbar" Grid.ColumnSpan="3" ColumnDefinitions="Auto,Auto,Auto,*,Auto" RowDefinitions="Auto,Auto" Padding="8,4" ColumnSpacing="4"
               BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,0,0,1">
-            <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
-                <Button Style="{StaticResource SubtleButtonStyle}" x:Name="OpenButton" Click="OpenProject" AutomationProperties.Name="Open project…" ToolTipService.ToolTip="Open project…">
-                    <SymbolIcon Symbol="OpenFile"/>
-                </Button>
-                <Button Style="{StaticResource SubtleButtonStyle}" x:Name="NewButton" Click="NewProject" AutomationProperties.Name="New project…" ToolTipService.ToolTip="New project…">
-                    <SymbolIcon Symbol="NewFolder"/>
-                </Button>
-            </StackPanel>
-            <ToggleButton x:Name="SidebarToggle" Grid.Column="1" IsChecked="True" Click="TogglePane"
+            <ToggleButton x:Name="SidebarToggle" Grid.Column="0" IsChecked="True" Click="TogglePane"
                           AutomationProperties.Name="Sidebar" ToolTipService.ToolTip="Show or hide sidebar">
                 <PathIcon Data="M0,0 H18 V14 H0 Z M1.5,1.5 V12.5 H5 V1.5 Z M6.5,1.5 V12.5 H16.5 V1.5 Z"/>
             </ToggleButton>
-            <StackPanel x:Name="DocumentTitle" Grid.Column="2" Margin="10,2" VerticalAlignment="Center" MaxWidth="152">
+            <StackPanel x:Name="DocumentTitle" Grid.Column="1" Margin="10,2" VerticalAlignment="Center" MaxWidth="152">
                 <TextBlock x:Name="ProjectName" Text="Screens" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
                 <TextBlock Text="{Binding SelectedItem.Name, ElementName=ScreenList}" Style="{StaticResource CaptionTextBlockStyle}"
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis"/>
             </StackPanel>
-            <CommandBar x:Name="ProjectActions" Grid.Column="3" Visibility="Collapsed" Background="Transparent"
-                        DefaultLabelPosition="Collapsed" IsDynamicOverflowEnabled="True">
-                <AppBarButton x:Name="NewScreenButton" Label="New screen…" Icon="Add" Click="NewScreen"/>
-                <AppBarButton x:Name="UndoButton" Label="Undo" Icon="Undo" Click="Undo"/>
-                <AppBarButton x:Name="RedoButton" Label="Redo" Icon="Redo" Click="Redo"/>
-                <AppBarButton x:Name="OverviewButton" Label="All Screens…" Icon="ViewAll" Click="Overview"/>
-                <AppBarButton x:Name="SystemButton" Label="Design system…" Icon="FontColor" Click="OpenSystem"/>
-                <AppBarButton x:Name="OrganizeButton" Label="Organize…" Icon="Folder" Click="Organize"/>
-                <AppBarButton x:Name="StatesButton" Label="States and behavior…" Icon="Switch" Click="ManageStates"/>
-                <AppBarButton x:Name="CommentsButton" Label="Comments…" Icon="Comment" Click="Comments"/>
-                <AppBarButton x:Name="ChangesButton" Label="Changes…" Icon="Sync" Click="Changes"/>
-                <AppBarButton x:Name="OutsideButton" Label="Outside changes…" Icon="Important" Click="ReviewOutside" Visibility="Collapsed"/>
-                <AppBarButton x:Name="CapturePagesButton" Label="Capture pages…" Icon="Camera" Click="CapturePages"/>
-                <CommandBar.SecondaryCommands>
-                    <AppBarButton Label="Library…" Icon="Library" Click="Library"/>
-                    <AppBarButton Label="Connect agent…" Icon="Link" Click="ConnectAgent"/>
-                </CommandBar.SecondaryCommands>
-            </CommandBar>
+            <MenuBar x:Name="AppMenus" Grid.Column="2" VerticalAlignment="Center" Background="Transparent">
+                <MenuBarItem x:Name="FileMenu" Title="File" AccessKey="F">
+                    <MenuFlyoutItem x:Name="NewButton" Text="New project…" Click="NewProject"/>
+                    <MenuFlyoutItem x:Name="OpenButton" Text="Open project…" Click="OpenProject">
+                        <MenuFlyoutItem.KeyboardAccelerators>
+                            <KeyboardAccelerator Key="O" Modifiers="Control"/>
+                        </MenuFlyoutItem.KeyboardAccelerators>
+                    </MenuFlyoutItem>
+                    <MenuFlyoutItem x:Name="NewScreenButton" Text="New screen…" KeyboardAcceleratorTextOverride="Ctrl+N" Click="NewScreen"/>
+                    <MenuFlyoutSeparator/>
+                    <MenuFlyoutItem x:Name="CapturePagesButton" Text="Capture pages…" Click="CapturePages"/>
+                    <MenuFlyoutItem x:Name="ImportSvg" Text="Import SVG…"/>
+                    <MenuFlyoutItem x:Name="ExportPng" Text="Export screen PNG…"/>
+                    <MenuFlyoutItem x:Name="ExportSvg" Text="Export screen SVG…"/>
+                    <MenuFlyoutItem x:Name="ExportLayer" Text="Export layer SVG…"/>
+                    <MenuFlyoutSeparator/>
+                    <MenuFlyoutItem x:Name="LibraryButton" Text="Library…" Click="Library"/>
+                    <MenuFlyoutItem x:Name="AgentButton" Text="Connect agent…" Click="ConnectAgent"/>
+                </MenuBarItem>
+                <MenuBarItem x:Name="EditMenu" Title="Edit" AccessKey="E" IsEnabled="False">
+                    <MenuFlyoutItem x:Name="UndoButton" Text="Undo" KeyboardAcceleratorTextOverride="Ctrl+Z" Click="Undo"/>
+                    <MenuFlyoutItem x:Name="RedoButton" Text="Redo" KeyboardAcceleratorTextOverride="Ctrl+Y" Click="Redo"/>
+                    <MenuFlyoutSeparator/>
+                </MenuBarItem>
+                <MenuBarItem x:Name="ViewMenu" Title="View" AccessKey="V" IsEnabled="False">
+                    <MenuFlyoutItem x:Name="OverviewButton" Text="All Screens…" Click="Overview"/>
+                    <MenuFlyoutItem Text="Design system…" Click="OpenSystem"/>
+                    <MenuFlyoutItem Text="Comments…" Click="Comments"/>
+                    <MenuFlyoutItem Text="Changes…" Click="Changes"/>
+                    <MenuFlyoutSeparator/>
+                    <MenuFlyoutItem x:Name="ZoomInItem" Text="Zoom in" KeyboardAcceleratorTextOverride="Ctrl++"/>
+                    <MenuFlyoutItem x:Name="ZoomOutItem" Text="Zoom out" KeyboardAcceleratorTextOverride="Ctrl+-"/>
+                    <MenuFlyoutItem x:Name="FitItem" Text="Zoom to fit" KeyboardAcceleratorTextOverride="Ctrl+0" Click="FitCanvas"/>
+                    <MenuFlyoutItem x:Name="ActualItem" Text="Actual size" KeyboardAcceleratorTextOverride="Ctrl+1" Click="ActualSize"/>
+                </MenuBarItem>
+                <MenuBarItem x:Name="ScreenMenu" Title="Screen" AccessKey="S" IsEnabled="False">
+                    <MenuFlyoutItem x:Name="OrganizeButton" Text="Organize…" Click="Organize"/>
+                    <MenuFlyoutItem x:Name="StatesButton" Text="States and behavior…" Click="ManageStates"/>
+                </MenuBarItem>
+                <MenuBarItem x:Name="LayerActions" Title="Layer" AccessKey="L" IsEnabled="False"/>
+            </MenuBar>
+            <StackPanel x:Name="ProjectActions" Grid.Column="3" Orientation="Horizontal" HorizontalAlignment="Right"
+                        VerticalAlignment="Center" Visibility="Collapsed">
+                <Button x:Name="OutsideButton" Click="ReviewOutside" Visibility="Collapsed" Style="{StaticResource SubtleButtonStyle}">
+                    <SymbolIcon Symbol="Important"/>
+                </Button>
+                <Button x:Name="ChangesButton" Click="Changes" ToolTipService.ToolTip="Changes…" AutomationProperties.Name="Changes…" Style="{StaticResource SubtleButtonStyle}">
+                    <SymbolIcon Symbol="Sync"/>
+                </Button>
+                <Button x:Name="CommentsButton" Click="Comments" ToolTipService.ToolTip="Comments…" AutomationProperties.Name="Comments…" Style="{StaticResource SubtleButtonStyle}">
+                    <SymbolIcon Symbol="Comment"/>
+                </Button>
+            </StackPanel>
             <ToggleButton x:Name="InspectorToggle" Grid.Column="4" IsChecked="True" Click="TogglePane"
                           AutomationProperties.Name="Inspector" ToolTipService.ToolTip="Show or hide inspector">
                 <PathIcon Data="M0,0 H18 V14 H0 Z M1.5,1.5 V12.5 H11.5 V1.5 Z M13,1.5 V12.5 H16.5 V1.5 Z"/>
@@ -142,7 +169,6 @@
                             <FontIcon Glyph="&#xE8D2;" FontSize="16"/>
                         </RadioButton>
                         <Button x:Name="LayerButton" Click="OpenLayerMenu" AutomationProperties.Name="Layer" ToolTipService.ToolTip="Layer" Style="{StaticResource SubtleButtonStyle}"><FontIcon Glyph="&#xE81E;" FontSize="16"/></Button>
-                        <Button Click="FileMenu" AutomationProperties.Name="Files" ToolTipService.ToolTip="Files" Style="{StaticResource SubtleButtonStyle}"><FontIcon Glyph="&#xE8E5;" FontSize="16"/></Button>
                         <Rectangle Width="1" Margin="3,5" Fill="{ThemeResource DividerStrokeColorDefaultBrush}"/>
                         <Button x:Name="FitButton" Click="FitCanvas" AutomationProperties.Name="Fit" ToolTipService.ToolTip="Fit (Ctrl+0)" Style="{StaticResource SubtleButtonStyle}"><FontIcon Glyph="&#xE9A6;" FontSize="16"/></Button>
                         <Button x:Name="ZoomLabel" Content="100%" AutomationProperties.Name="Actual size" ToolTipService.ToolTip="Actual size (Ctrl+1)" Click="ActualSize" Style="{StaticResource SubtleButtonStyle}"/>
@@ -150,8 +176,12 @@
                 </ContentControl>
             </Border>
             <Border Style="{StaticResource Island}" MaxWidth="420" HorizontalAlignment="Center">
-                <Grid x:Name="LayoutBar" ColumnDefinitions="*,*" ColumnSpacing="4">
+                <Grid x:Name="LayoutBar" ColumnDefinitions="*,*,Auto" ColumnSpacing="4">
                     <ComboBox DisplayMemberPath="Label" AutomationProperties.Name="Breakpoint" ToolTipService.ToolTip="Breakpoint" x:Name="Breakpoints" MinWidth="104" HorizontalAlignment="Stretch" SelectionChanged="LayoutSelected"/>
+                    <Button Grid.Column="2" x:Name="SystemButton" Click="OpenSystem" IsEnabled="False" Style="{StaticResource SubtleButtonStyle}"
+                            AutomationProperties.Name="Design system…" ToolTipService.ToolTip="Design system…">
+                        <FontIcon Glyph="&#xE9E9;" FontSize="16"/>
+                    </Button>
                     <ComboBox DisplayMemberPath="Label" Grid.Column="1" AutomationProperties.Name="State" ToolTipService.ToolTip="State" x:Name="States" MinWidth="104" HorizontalAlignment="Stretch" SelectionChanged="LayoutSelected"/>
                 </Grid>
             </Border>

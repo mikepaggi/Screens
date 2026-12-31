@@ -271,10 +271,16 @@ reach the lists, arrows to select rows and Enter to choose a combo box item.
   fits, then switch between panels. At the smallest widths a panel replaces
   the canvas until you close it. Widen the window and check that the panes
   return to your previous choices.
-- The project toolbar moves commands into More as the window narrows.
-  Library and Connect agent are always there. Choose a breakpoint and state
-  above the canvas. Select, Frame, Text, Layer, Files, Fit and actual size
-  are below it. Check Fit and 100% after toggling either panel.
+- **File** opens or creates a project, creates screens, captures pages,
+  imports and exports artwork, manages the library and connects an agent.
+  **Edit** has undo, redo and clipboard commands. **View** has All Screens,
+  Design system, comments, changes and zoom. **Screen** organizes the project
+  and manages states. **Layer** renames, groups and rearranges layers.
+- Use Alt and the menu's access key, or focus the menu bar and use the arrow
+  keys. At narrow widths the menus move onto a separate row.
+- Choose a breakpoint, state or design system preview above the canvas.
+  Select, Frame, Text, Layer, Fit and actual size are below it. Check Fit
+  and 100% after toggling either panel.
 - Home opens first. Select Settings and press Down to see What's new. The
   Section filter also offers unsectioned screens and explorations when present.
 - Choose a layer or click the canvas. Check its outline and inspector, then
@@ -328,7 +334,7 @@ to place a frame immediately. Changes save immediately.
   send back or bring forward one place. Add Shift for backmost or frontmost.
   Use Move into frame or Move out to change the parent. Undo with Ctrl+Z,
   redo with Ctrl+Y or Ctrl+Shift+Z.
-- Files exports the screen to PNG or SVG, exports the selected layer to
+- **File** exports the screen to PNG or SVG, exports the selected layer to
   SVG, or imports SVG paths into a new frame. Import can be undone. The
   project still checks colors, text contrast and other rules. Review any
   import warnings. If writing a PNG or SVG fails, the status message includes
@@ -398,7 +404,7 @@ with a contrast theme, enlarged Windows text and animations disabled.
 
 ### Windows design systems and components
 
-Open **Design system** on the toolbar. Type the first letters in a token or
+Open **View → Design system**. Type the first letters in a token or
 component picker and press Enter to select it. The dialog lists collections,
 defaults, file sources, project overrides and validation problems. **Manage
 library** and **Library** both show the proposed changes before you attach,
@@ -413,7 +419,7 @@ first project override of a shared token is tracked in [#383](https://github.com
   files. Project rules can require tokens. Check Preview or the status line
   for the reason an edit was refused.
 - Choose **Preview** for a collection to change the view without saving.
-  The toolbar shows the preview. Choose **As designed** to clear it.
+  The Design system button’s tooltip names the preview. Choose **As designed** to clear it.
   To save a mode, select the screen, a frame or an instance in Layers
   and choose **Set** for the collection in the inspector. **Inherit**
   clears that assignment. A screen state can set modes on frames and
@@ -450,18 +456,18 @@ following a usage and after undo. Record these observations separately.
   platform and any other targets. Choose token files to import or use the
   starter tokens for the sample screens, form or list. Review the destination,
   content, size and optional code link before creating the project.
-- Open **Organize → Add platform** to preview changes. Uncheck changes to
+- Open **Screen → Organize → Add platform** to preview changes. Uncheck changes to
   exclude them and review the remaining set. Cancel leaves the project alone.
 - **Organize** creates sections and lets you change their name, position and
   screens per row. Move a screen by choosing a section or Unsectioned, then
   its position. Place notes before the first screen or after a named screen.
-  **All Screens** shows the spatial layout. Tab to a section, note or screen
+  **View → All Screens** shows the spatial layout. Tab to a section, note or screen
   and press Enter to arrange it, edit the note or return to the screen list.
 - Use **Organize → Explore a copy** to try a design. The sidebar identifies
   production and its explorations. On a copy, open production or review
   promotion. Compare the two previews, sizes and states, and check for a
   warning that production has changed. Promote separately to keep both.
-- In **States and behavior**, create and rename states, explain why one
+- In **Screen → States and behavior**, create and rename states, explain why one
   isn't needed or remove it. Review changed and hidden layers in the current
   layout, reset a layer or follow a control's screen or state target.
 - Use **Comments** to comment on the selected layer or enter a point in
@@ -482,7 +488,7 @@ only when it is OK to replace the clipboard with the test thread.
 Record manual results separately. With Narrator, check the name and status
 of a thread, the outside-change announcement and focus after opening a
 screen from All Screens. Repeat with a contrast theme and animations off.
-Check pin and outline visibility, keyboard focus and toolbar scrolling.
+Check pin and outline visibility, keyboard focus and menu access at narrow widths.
 
 ### Windows GPU canvas
 

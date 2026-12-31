@@ -24,6 +24,8 @@ public partial class MainWindow {
 
     void AuthorKey(object sender, KeyRoutedEventArgs e) {
         if (core == null || busy) return;
+        // Leave menu navigation and access keys to WinUI.
+        if (Ancestor<MenuBar>(e.OriginalSource) != null && !Down(VirtualKey.Control)) return;
         var key = e.Key;
         if (InlinePanel.Visibility == Visibility.Visible) {
             if (key == VirtualKey.Escape) { CancelText(sender, e); e.Handled = true; }
@@ -111,10 +113,33 @@ public partial class MainWindow {
 
     void OpenLayerMenu(object sender, RoutedEventArgs e) => ShowLayers(LayerButton);
 
+    static readonly string[] ClipboardActions = ["Cut", "Copy", "Paste", "Duplicate", "Delete"];
+    static readonly string[] StructureActions = ["Rename", "Edit text", "Resize", "Group", "Ungroup",
+        "Bring forward", "Send backward", "Bring to front", "Send to back", "Move into frame", "Move out"];
+
+    void AddLayerCommands(MenuBarItem menu, string[] actions) {
+        foreach (string action in actions) {
+            var item = MenuItem(action, () => Execute(action));
+            item.KeyboardAcceleratorTextOverride = action switch {
+                "Cut" => "Ctrl+X", "Copy" => "Ctrl+C", "Paste" => "Ctrl+V", "Duplicate" => "Ctrl+D",
+                "Delete" => "Del", "Rename" => "F2", "Resize" => "Ctrl+R",
+                "Group" => "Ctrl+G", "Ungroup" => "Ctrl+Shift+G",
+                "Bring forward" => "Ctrl+]", "Send backward" => "Ctrl+[",
+                "Bring to front" => "Ctrl+Shift+]", "Send to back" => "Ctrl+Shift+[",
+                _ => "",
+            };
+            item.Loaded += (_, _) => {
+                var reason = Reason(action);
+                item.IsEnabled = reason == null;
+                AutomationProperties.SetHelpText(item, reason ?? "");
+            };
+            menu.Items.Add(item);
+        }
+    }
+
     void ShowLayers(FrameworkElement target, Windows.Foundation.Point? at = null) {
         var menu = new MenuFlyout();
-        foreach (string action in new[] { "Cut", "Copy", "Paste", "Duplicate", "Delete", "Rename", "Edit text", "Resize",
-            "Group", "Ungroup", "Bring forward", "Send backward", "Bring to front", "Send to back", "Move into frame", "Move out" })
+        foreach (string action in ClipboardActions.Concat(StructureActions))
             menu.Items.Add(MenuItem(action, () => Execute(action), Reason(action)));
         if (at.HasValue) menu.ShowAt(target, at.Value);
         else menu.ShowAt(target);

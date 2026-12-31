@@ -18,7 +18,9 @@ public partial class MainWindow {
         collections = project["collections"]!.AsArray();
         modes = modes.Where(pair => collections.Any(c => c!["name"]!.ToString() == pair.Key &&
             c["byWidth"] == null && c["modes"]!.AsArray().Any(m => m!.ToString() == pair.Value))).ToDictionary();
-        SystemButton.Label = modes.Count == 0 ? "Design system…" : $"Preview · {string.Join(", ", modes.Values)}…";
+        var label = modes.Count == 0 ? "Design system…" : $"Preview · {string.Join(", ", modes.Values)}…";
+        AutomationProperties.SetName(SystemButton, label);
+        ToolTipService.SetToolTip(SystemButton, label);
     }
 
     static ComboBox Picker(string key, string title, IEnumerable<Choice> rows, string? selected = null) {

@@ -8,6 +8,7 @@ namespace Screens;
 
 public partial class MainWindow {
     JsonNode? outside;
+    string outsideSummary = "";
     ulong? dismissed;
     JsonArray marks = [];
     int outsideVersion;
@@ -19,7 +20,9 @@ public partial class MainWindow {
         outside = group != null && group["id"]!.GetValue<ulong>() != dismissed ? summary : null;
         OutsideButton.Visibility = outside == null ? Visibility.Collapsed : Visibility.Visible;
         if (outside != null) {
-            OutsideButton.Label = $"Outside changes · {group!["files"]!.AsArray().Count} files · {summary["screens"]!.AsArray().Count} screens";
+            outsideSummary = $"Outside changes · {group!["files"]!.AsArray().Count} files · {summary["screens"]!.AsArray().Count} screens";
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(OutsideButton, outsideSummary);
+            ToolTipService.SetToolTip(OutsideButton, outsideSummary);
         }
     }
 

@@ -47,6 +47,7 @@ public partial class MainWindow : Window {
 
     public MainWindow() {
         InitializeComponent();
+        ConfigureMenus();
         AppWindow.SetIcon(System.IO.Path.Combine(AppContext.BaseDirectory, "Screens.ico"));
         AnnounceChanges(OpeningNote);
         AnnounceChanges(Status);
@@ -117,7 +118,13 @@ public partial class MainWindow : Window {
             left = compactPane == Sidebar;
             right = compactPane == Inspector;
         } else compactPane = null;
-        DocumentTitle.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+        // Keep the menu reachable when text scaling or a narrow window leaves
+        // too little room for the pane and review controls alongside it.
+        bool wrap = width < 560 * Math.Max(1, settings.TextScaleFactor);
+        Grid.SetRow(AppMenus, wrap ? 1 : 0);
+        Grid.SetColumn(AppMenus, wrap ? 0 : 2);
+        Grid.SetColumnSpan(AppMenus, wrap ? 5 : 1);
+        DocumentTitle.Visibility = width < 760 && !wrap ? Visibility.Collapsed : Visibility.Visible;
         SidebarToggle.IsChecked = left;
         InspectorToggle.IsChecked = right;
         Sidebar.Visibility = left ? Visibility.Visible : Visibility.Collapsed;
@@ -155,6 +162,7 @@ public partial class MainWindow : Window {
         if (gpu != GpuState.Disabled) gpu = GpuState.WaitingForFrame;
         OpeningNote.Text = "";
         ProjectActions.Visibility = Visibility.Visible;
+        EditMenu.IsEnabled = ViewMenu.IsEnabled = ScreenMenu.IsEnabled = LayerActions.IsEnabled = SystemButton.IsEnabled = true;
         ResetSelection();
         await ShowProjectAsync();
         if (opened == core) StartPolling();

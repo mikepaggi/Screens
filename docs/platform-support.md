@@ -138,6 +138,7 @@ on iPad.
 | Feature | Mac | iPad | Windows | Linux |
 | --- | --- | --- | --- | --- |
 | Screen reader reads the canvas in reading order | Yes, VoiceOver | Yes, VoiceOver | Yes, Narrator | n/a. `screens a11y` prints it |
+| Application menus | Yes, macOS menu bar | Yes, for opening and viewing projects and commenting | Yes, File, Edit, View, Screen and Layer in the window | n/a |
 | Everything it does works from a keyboard | Yes | Partly known: the canvas's and menus' keys are tested, the panels aren't | Yes | Yes |
 | Larger text in the app | Yes, in Settings | Yes, Dynamic Type | Yes, Windows' text size, and a size for the inspector until the window closes | n/a |
 | More contrast | Yes | Yes | Yes | n/a |

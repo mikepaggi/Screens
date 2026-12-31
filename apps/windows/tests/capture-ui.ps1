@@ -30,6 +30,11 @@ try {
     $window=[Windows.Automation.AutomationElement]::FromHandle($app.MainWindowHandle)
     function Find-Control([string]$name) {
         $condition=[Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty,$name)
+        if ($name -eq 'View') {
+            # The View menu and the comparison dialog's View button share a name.
+            $primary = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::AutomationIdProperty,'PrimaryButton')
+            $condition = [Windows.Automation.AndCondition]::new($condition,$primary)
+        }
         # WebView2 can take longer on first navigation with a new profile.
         $attempts = if ($name -eq 'Capture') { 60 } else { 24 }
         for ($i=0;$i -lt $attempts;$i++) {
@@ -45,6 +50,7 @@ try {
         Start-Sleep -Milliseconds 450
         Write-Output $name
     }
+    (Find-Control 'File').GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
     Invoke-Control ('Capture pages'+[char]0x2026)
     (Find-Control 'Page address').GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($url)
     $client=$listener.AcceptTcpClientAsync()

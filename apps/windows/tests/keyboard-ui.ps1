@@ -132,13 +132,13 @@ try {
     }
     $start = $title.Current.BoundingRectangle.Left
     Switch-Pane SidebarToggle ([ToggleState]::Off)
-    (Find-Entry OpenButton).SetFocus()
+    (Find-Entry SidebarToggle).SetFocus()
     Test-Key F6 Breakpoints
     if ($title.Current.BoundingRectangle.Left -ge $start) { throw 'Sidebar space was not reclaimed' }
     Switch-Pane InspectorToggle ([ToggleState]::Off)
     (Find-Entry Breakpoints).SetFocus()
     Test-Key F6 Canvas.title
-    Test-Key F6 OpenButton
+    Test-Key F6 SidebarToggle
     Switch-Pane SidebarToggle ([ToggleState]::On)
     Switch-Pane InspectorToggle ([ToggleState]::On)
     $workspaceBounds = $window.Current.BoundingRectangle
@@ -166,7 +166,7 @@ try {
     Test-Key Home Canvas.title
     Test-Key Tab Details
     Test-Key Tab EditTextButton
-    Test-Key F6 OpenButton
+    Test-Key F6 SidebarToggle
     Test-Key F6 SectionList
     Test-Key Tab Home
     Test-Key DownArrow Settings
@@ -222,7 +222,12 @@ try {
         }
         throw "Did not observe $ready"
     }
+    function Open-AppMenu($id) {
+        (Find-Entry $id).GetCurrentPattern([ExpandCollapsePattern]::Pattern).Expand()
+        Start-Sleep -Milliseconds 250
+    }
     function Invoke-Control($id) {
+        if ($id -in 'UndoButton','RedoButton') { Open-AppMenu EditMenu }
         (Find-Entry $id).GetCurrentPattern([InvokePattern]::Pattern).Invoke()
     }
     $draft = Join-Path $folder 'screens\home.json'
@@ -242,6 +247,8 @@ try {
     }
     if ($Organization) {
         function Open-ReviewAction($id) {
+            if ($id -in 'OrganizeButton','StatesButton') { Open-AppMenu ScreenMenu }
+            if ($id -eq 'OverviewButton') { Open-AppMenu ViewMenu }
             Focus-Property $id
             Send-AppKey Enter
             Start-Sleep -Milliseconds 400
@@ -444,6 +451,7 @@ try {
         Write-Output 'State diagnostic navigation and accessible name passed.'
     }
     $draft = Join-Path $folder 'screens\keyboard.json'
+    Open-AppMenu FileMenu
     (Find-Entry 'NewScreenButton').GetCurrentPattern([InvokePattern]::Pattern).Invoke()
     Set-Field 'ScreenName' 'Keyboard'
     Set-Field 'ScreenId' 'keyboard'
@@ -524,7 +532,8 @@ try {
     Invoke-LayerAction Duplicate
     Wait-Design { param($d) ($d.children | Where-Object id -eq frame).children.Count -eq 2 }
     $null = Find-Entry 'Canvas.text-2'
-    Invoke-LayerAction Sendbackward
+    Open-AppMenu LayerActions
+    Invoke-Control Action.Sendbackward
     Wait-Design { param($d) ($d.children | Where-Object id -eq frame).children[0].id -eq 'text-2' }
     $null = Find-Entry 'Canvas.text-2'
     Invoke-Control UndoButton
