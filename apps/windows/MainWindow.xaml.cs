@@ -50,6 +50,13 @@ public partial class MainWindow : Window {
         AppWindow.SetIcon(System.IO.Path.Combine(AppContext.BaseDirectory, "Screens.ico"));
         AnnounceChanges(OpeningNote);
         AnnounceChanges(Status);
+        Toolbar.GotFocus += (_, args) => {
+            if (args.OriginalSource is FrameworkElement control) {
+                var x = control.TransformToVisual(Toolbar).TransformPoint(default).X;
+                if (x < 0 || x + control.ActualWidth > Toolbar.ViewportWidth)
+                    Toolbar.ChangeView(Toolbar.HorizontalOffset + x - 12, null, null, true);
+            }
+        };
         foreach (var text in new[] { Details, Diagnostics }) {
             text.RegisterPropertyChangedCallback(TextBlock.TextProperty, (_, _) => text.IsTabStop = text.Text.Length > 0);
         }
@@ -108,6 +115,7 @@ public partial class MainWindow : Window {
         ClearCanvas();
         core?.Dispose();
         core = opened;
+        dismissed = null;
         if (gpu != GpuState.Disabled) gpu = GpuState.WaitingForFrame;
         OpeningNote.Text = "";
         ProjectActions.Visibility = Visibility.Visible;
@@ -124,6 +132,7 @@ public partial class MainWindow : Window {
         JsonNode project;
         try {
             project = await Task.Run(() => current.Call("""{"cmd":"project"}"""));
+            await RefreshOutside(current);
         } catch (ObjectDisposedException) {
             return; // Another project was opened meanwhile.
         } catch (Exception error) {
@@ -287,6 +296,7 @@ public partial class MainWindow : Window {
     void ClearCanvas() {
         AttachChain(IntPtr.Zero);
         ReadingOrder.Children.Clear();
+        ReviewMarks.Children.Clear();
         Handle.Visibility = Outline.Visibility = Visibility.Collapsed;
         ClearBitmap();
         motionTimer.Stop();
@@ -325,6 +335,7 @@ public partial class MainWindow : Window {
                 """{"cmd":"reload_if_changed","track":true,"later":true}"""));
             if (current != core) return; // Another project was opened meanwhile.
             if (reply["changed"]?.GetValue<bool>() == true) {
+                outsideVersion++;
                 await ShowProjectAsync();
             }
             if (reply["pending"]?.GetValue<bool>() != true) return;
@@ -334,6 +345,7 @@ public partial class MainWindow : Window {
             bool fonts = reply["fonts"]?.GetValue<bool>() == true;
             var taken = await Task.Run(() => current.Take(Core.Read(current.Root, fonts)));
             if (current == core && taken?["changed"]?.GetValue<bool>() == true) {
+                outsideVersion++;
                 await ShowProjectAsync();
             }
         } catch (ObjectDisposedException) {

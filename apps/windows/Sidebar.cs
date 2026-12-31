@@ -41,7 +41,8 @@ public partial class MainWindow {
         strictTokens = project["strictTokens"]?.GetValue<bool>() == true;
         availableWidths = project["breakpoints"]!.AsArray().Select(p => p!["name"]!.ToString()).ToArray();
         libraryPath = project["designSystem"]?["library"]?["path"]?.ToString();
-        screens = project["screens"]!.AsArray().Select(row => new ScreenRow(row!)).ToList();
+        sections = project["sections"]!.AsArray();
+        screens = project["screens"]!.AsArray().Select(row => SidebarRow(row!)).ToList();
         var choices = new List<Choice> { new(null, "All screens") };
         foreach (var section in project["sections"]!.AsArray()) {
             choices.Add(new(section!["id"]!.ToString(), section["name"]!.ToString()));
@@ -50,7 +51,7 @@ public partial class MainWindow {
         var ideas = project["explorations"]!.AsArray();
         if (ideas.Count > 0) {
             choices.Add(new(Ideas, "Explorations"));
-            screens.AddRange(ideas.Select(row => new ScreenRow(row!)));
+            screens.AddRange(ideas.Select(row => SidebarRow(row!)));
         }
         binding = true;
         Choose(SectionList, choices, Selected(SectionList));
@@ -115,6 +116,7 @@ public partial class MainWindow {
         Tools.IsEnabled = false;
         document = null;
         inspection = null;
+        marks = [];
         Checks.Children.Clear();
         SpacingHandles.Children.Clear();
         OrderSummary.Text = "";
@@ -147,6 +149,12 @@ public partial class MainWindow {
         try {
             var reply = await Task.Run(() => current.Call(request));
             if (pending != revision || current != core) return;
+            if (row.Outside && outside?["group"] is JsonNode group) {
+                var changed = await CallAsync(current, new { cmd = "outside_layers", group = group["id"],
+                    screen = row.Id, breakpoint, state, modes });
+                if (pending != revision || current != core) return;
+                marks = changed["layers"]!.AsArray();
+            }
             design = reply["screen"]!;
             inspection = reply;
             document = new CanvasDocument(reply["document"]!, design);
@@ -171,7 +179,8 @@ public partial class MainWindow {
             }
             var diagnostics = reply["diagnostics"]!.AsArray();
             var count = diagnostics.Count == 1 ? "1 diagnostic" : $"{diagnostics.Count} diagnostics";
-            Status.Text = $"{row.Name}    {design["width"]} × {design["height"]}    {rows.Count - 1} layers    {count}";
+            Status.Text = $"{row.Name}    {design["width"]} × {design["height"]}    {rows.Count - 1} layers    {count}" +
+                (outside == null ? "" : $" · {OutsideButton.Content}");
             ShowChecks(diagnostics);
             if (field != null && FocusManager.GetFocusedElement(Content.XamlRoot) == fallback) {
                 var restored = Fields.Children.OfType<Button>().FirstOrDefault(button =>
@@ -231,6 +240,7 @@ public partial class MainWindow {
 
     void ShowOutline() {
         SpacingHandles.Children.Clear();
+        DrawReviewMarks();
         Handle.Visibility = Outline.Visibility = Visibility.Collapsed;
         if (!HasCanvas || Layers.SelectedItem is not LayerRow layer || layer.Node["rect"] is not JsonNode rect) return;
         double Scaled(string key) => rect[key]!.GetValue<double>() * view.Zoom;

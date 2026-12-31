@@ -1,6 +1,6 @@
 # Run from the repository root after build.ps1 on an interactive Windows desktop.
 using namespace System.Windows.Automation
-param([string]$Cli, [string]$Exe = 'apps/windows/bin/Release/net*/win-x64/Screens.exe',
+param([string]$Cli, [string]$Exe = 'apps/windows/bin/Release/net*/win-x64/Screens.exe', [switch]$Organization,
       [ValidateSet('cpu','d3d')][string]$Renderer, [switch]$TestClipboard)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
@@ -203,6 +203,95 @@ try {
             }
         }
         throw "Could not scroll to $id. Focus $($item.Current.HasKeyboardFocus), bounds $($item.Current.BoundingRectangle), status $((Find-Entry Status).Current.Name)"
+    }
+    if ($Organization) {
+        function Open-ReviewAction($id) {
+            Focus-Property $id
+            Send-AppKey Enter
+            Start-Sleep -Milliseconds 400
+        }
+        function Save-ReviewDialog {
+            Invoke-Control PrimaryButton
+            Start-Sleep -Milliseconds 800
+        }
+        Open-ReviewAction OrganizeButton
+        Open-ReviewAction AddPlatform
+        Save-ReviewDialog
+        Send-AppKey Escape
+        Start-Sleep -Milliseconds 500
+        Open-ReviewAction OrganizeButton
+        Open-ReviewAction NewSection
+        Set-Field SectionName Journey
+        Set-Field Columns 2
+        Save-ReviewDialog
+        Open-ReviewAction OrganizeButton
+        Open-ReviewAction Section.journey
+        Open-ReviewAction AddNote
+        Set-Field NoteText 'Check flow'
+        Save-ReviewDialog
+        Open-ReviewAction OverviewButton
+        # On a smaller window the note starts below the viewport.
+        Focus-Property Read.journey.note
+        if ((Find-Entry Read.journey.note).Current.Name -ne 'Check flow') { throw 'Missing note' }
+        Open-ReviewAction Open.home
+        $focused = [PropertyCondition]::new([AutomationElement]::HasKeyboardFocusProperty,$true)
+        $row = (Find-Entry ScreenList).FindFirst([TreeScope]::Descendants,$focused)
+        if (!$row -or $row.Current.Name -ne 'Home') { throw "Expected focus on Home, got $($row.Current.Name)" }
+        Open-ReviewAction CommentsButton
+        Open-ReviewAction PinComment
+        Set-Field CommentText 'Review this pin'
+        Save-ReviewDialog
+        Wait-Design { param($d) $d.comments[0].text -eq 'Review this pin' }
+        Open-ReviewAction CommentsButton
+        Open-ReviewAction Thread.c1
+        Open-ReviewAction ReplyComment
+        Set-Field ReplyText 'Confirmed'
+        Save-ReviewDialog
+        Wait-Design { param($d) $d.comments[0].replies[0].text -eq 'Confirmed' }
+        Open-ReviewAction CommentsButton
+        Open-ReviewAction Thread.c1
+        if ((Find-Entry CopyAgent).Current.Name -ne 'Copy for Agent') { throw 'Missing copy action' }
+        if ($TestClipboard) {
+            Open-ReviewAction CopyAgent
+            if ((Get-Clipboard -Raw) -notmatch '(?s)home.*Review this pin.*Confirmed') { throw 'Wrong request' }
+            Open-ReviewAction CommentsButton
+            Open-ReviewAction Thread.c1
+        }
+        Open-ReviewAction ResolveComment
+        Wait-Design { param($d) $d.comments[0].resolved }
+        Open-ReviewAction OrganizeButton
+        Open-ReviewAction ExploreCopy
+        Open-ReviewAction StatesButton
+        Open-ReviewAction NewState
+        Set-Field StateName checking
+        Set-Field Trigger 'While checking'
+        Save-ReviewDialog
+        Open-ReviewAction OrganizeButton
+        Open-ReviewAction Promote
+        Save-ReviewDialog
+        Wait-Design { param($d) $d.states.checking.when -eq 'While checking' }
+        function Write-OutsideEdits {
+            foreach ($id in 'home','settings') {
+                $file = Join-Path $folder "screens\$id.json"
+                $edited = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json
+                $edited.children[0] | Add-Member -NotePropertyName opacity -NotePropertyValue 0.99 -Force
+                [IO.File]::WriteAllText($file, ($edited | ConvertTo-Json -Depth 90))
+            }
+            Start-Sleep -Milliseconds 2400
+        }
+        Write-OutsideEdits
+        Open-ReviewAction OutsideButton
+        $null = Find-Entry Outside.settings
+        Open-ReviewAction Outside.home
+        Open-ReviewAction OutsideButton
+        Open-ReviewAction UndoOutside
+        Wait-Design { param($d) !$d.children[0].opacity -and $d.states.checking }
+        Write-OutsideEdits
+        Open-ReviewAction OutsideButton
+        Open-ReviewAction DismissOutside
+        Wait-Design { param($d) $d.children[0].opacity -eq 0.99 }
+        Write-Output 'Windows project organization UIA checks passed.'
+        return
     }
     Focus-Property SystemButton
     Send-AppKey Enter

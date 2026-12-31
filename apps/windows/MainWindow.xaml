@@ -23,6 +23,11 @@
                     <Button x:Name="RedoButton" Content="Redo" Click="Redo" />
                     <Button Content="Capture pages…" Click="CapturePages" />
                     <Button Content="Changes…" Click="Changes" />
+                    <Button x:Name="OrganizeButton" Content="Organize…" Click="Organize" />
+                    <Button x:Name="OverviewButton" Content="All Screens…" Click="Overview" />
+                    <Button x:Name="StatesButton" Content="States and behavior…" Click="ManageStates" />
+                    <Button x:Name="CommentsButton" Content="Comments…" Click="Comments" />
+                    <Button x:Name="OutsideButton" Content="Outside changes…" Click="ReviewOutside" Visibility="Collapsed" />
                 </StackPanel>
                 <TextBlock x:Name="OpeningNote" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
             </StackPanel>
@@ -32,7 +37,7 @@
             <TextBlock x:Name="ProjectName" Text="Screens" Style="{ThemeResource SubtitleTextBlockStyle}" TextTrimming="CharacterEllipsis" />
             <ComboBox DisplayMemberPath="Label" Grid.Row="1" Header="Section" x:Name="SectionList" HorizontalAlignment="Stretch" SelectionChanged="SectionSelected" />
             <TextBlock Grid.Row="2" Text="Screens" FontWeight="SemiBold" Margin="0,8,0,0" />
-            <ListView Grid.Row="3" DisplayMemberPath="Name" x:Name="ScreenList" AutomationProperties.Name="Screens" SelectionChanged="ScreenSelected" />
+            <ListView Grid.Row="3" DisplayMemberPath="Label" x:Name="ScreenList" AutomationProperties.Name="Screens" SelectionChanged="ScreenSelected" />
             <TextBlock Grid.Row="4" Text="Layers" FontWeight="SemiBold" />
             <ListView Grid.Row="5" x:Name="Layers" AutomationProperties.Name="Layers" SelectionChanged="LayerSelected" RightTapped="LayerMenu">
                 <ListView.ItemTemplate>
@@ -79,6 +84,12 @@
                     <Canvas.Resources>
                         <SolidColorBrush x:Key="SelectionEdge" Color="{ThemeResource SystemColorHighlightTextColor}"/>
                     </Canvas.Resources>
+                    <Canvas x:Name="ReviewMarks" IsHitTestVisible="False">
+                        <Canvas.Resources>
+                            <SolidColorBrush x:Key="MarkEdge" Color="{ThemeResource SystemColorHighlightTextColor}"/>
+                            <SolidColorBrush x:Key="MarkFill" Color="{ThemeResource SystemColorHighlightColor}"/>
+                        </Canvas.Resources>
+                    </Canvas>
                     <Grid x:Name="Outline" Visibility="Collapsed">
                         <Border BorderBrush="{ThemeResource SelectionEdge}" BorderThickness="1" Margin="-1"/>
                         <Border BorderBrush="{ThemeResource SystemControlHighlightAccentBrush}" BorderThickness="2"/>

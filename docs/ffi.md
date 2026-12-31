@@ -245,6 +245,10 @@ the design in its section.
 
 ## The write guard
 
+Editors can send `ifUnchanged: true` on a write after checking
+`reload_if_changed`. The session refuses the write if an outside change is
+still being read or has arrived since the last reload and is unreported.
+
 Every write runs through `Session::guarded`: it records the
 screen's errors, applies the edit, and validates again. If the edit added any
 errors, the file is restored and the command fails with the new diagnostics,

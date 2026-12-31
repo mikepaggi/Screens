@@ -1883,6 +1883,11 @@ impl Session {
             if let Err(error) = absorbed {
                 return json!({ "ok": false, "error": error });
             }
+            // A dialog may have reviewed an earlier version even if the app
+            // polled immediately before sending this command.
+            if request["ifUnchanged"] == true && (self.waiting || self.unreported.is_some()) {
+                return json!({ "ok": false, "error": "Project changed. Review the latest design and try again." });
+            }
             // The outside changes are compared with how they left the
             // project, not with what the person does next.
             if let Some(group) = &mut self.outside {
