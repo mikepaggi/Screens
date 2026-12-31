@@ -71,6 +71,13 @@ final class Core {
         return (try JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
     }
 
+    /// Runs a command that writes the project's files, so that other apps that
+    /// use them can finish first.
+    @MainActor @discardableResult
+    func save(_ request: [String: Any]) throws -> [String: Any] {
+        try Host.write(root) { try call(request) }
+    }
+
     private func callData(_ request: [String: Any]) throws -> Data {
         let json = try JSONSerialization.data(withJSONObject: request)
         let text = String(decoding: json, as: UTF8.self)
@@ -487,6 +494,12 @@ struct TokenInfo: Decodable, Identifiable, Hashable {
 
     /// Whether the token is a color outside sRGB.
     var isWideGamut: Bool { color.map { !$0.inSrgb } ?? false }
+}
+
+/// Whether there is something to undo and redo, from `history`.
+struct HistoryReply: Decodable, Equatable {
+    var undo = false
+    var redo = false
 }
 
 struct TokensReply: Decodable { let tokens: [TokenInfo] }

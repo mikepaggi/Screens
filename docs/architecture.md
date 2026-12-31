@@ -344,25 +344,30 @@ an agent or the CLI, it goes in Rust and the app calls it.
 
 `apps/ipad` is an Xcode project that compiles `apps/mac/Sources/Screens/Shared`
 and its own `Sources`, and links the Rust library built for iPad. It shows a
-project and handles its comments. It has no other commands that change one, and no
+project, handles its comments, and changes what its inspector has fields for. It has no
 git. [The decision](decisions/ipad.md) says why, and what comes next. [What each app
 supports](platform-support.md) compares it with the Mac app.
 
-- Reading a project goes through `ProjectFolder.swift` and `Host.read`, and saving a
-  comment or undoing an outside change through `Host.write`, so that there is one place to change if Files on an
+- Reading a project goes through `ProjectFolder.swift` and `Host.read`, and every save
+  the app offers through `Host.write`, mostly by `Core.save`, so that there is one place to change if Files on an
   iPad behaves differently from the simulator. Both coordinate with other apps that
   use the files.
 - The View button chooses the breakpoint (or all of them side by side), state,
   modes and language to show, and several can be combined. As on the Mac, these
   are ways of looking: none is saved in the project. The modes and language are
   kept by the app for each project.
-- The inspector shows what a layer has, what VoiceOver gets, and the checks, to read. A
+- The inspector shows what a layer has, what VoiceOver gets, and the checks. A row that
+  can be changed has a `LayerProperty.Edit`. The rest are to read, such as tokens. A
   problem leads to its layer, at the breakpoint and in the state it is about. The
   inspector and the comments take turns beside the canvas.
-- Undo for outside changes is the only edit to a design. The app has no Undo command
-  yet, so the note offers Redo after it.
-- A comment is saved in its screen's file. The core takes in what changed on disk
-  before it writes, so a comment keeps an edit made to that screen on the computer.
+- A tap in a list doesn't take the keyboard from a field, so what was typed can be saved
+  after another screen, breakpoint or state is shown. A field keeps the `EditPlace` it was
+  started in, and saves there.
+- Undo and Redo are over the canvas, or in the inspector while it is open, as that can cover
+  the canvas. They are in the Edit menu too. While text is being typed, the
+  keys belong to it. The note about outside changes has its own Undo, then Redo.
+- Comments and edits are saved in their screen's file. The core takes in what changed on disk
+  before it writes, so they keep an edit made to that screen on the computer.
   Two copies of the file that both changed, such as on two git branches, still have
   to be merged.
 - iPadOS gives permission for the folder that was picked and what is in it. A
@@ -376,7 +381,9 @@ supports](platform-support.md) compares it with the Mac app.
 | `ScreenList.swift` | The sidebar, laid out like the Mac's with a divider to drag, and its list of screens, sections with their notes, and explorations |
 | `LayerList.swift` | The sidebar's list of the open screen's layers. Its rows are from `Shared/LayerRows.swift` |
 | `InspectorView.swift` | The inspector: properties, accessibility and checks |
-| `LayerProperties.swift` | What the inspector says about a layer or screen, in words |
+| `LayerProperties.swift` | What the inspector says about a layer or screen, in words, and which of it can be changed |
+| `EditFields.swift` | The inspector's fields, and why a change was refused |
+| `UndoCommands.swift` | Undo and Redo, over the canvas and in the Edit and More menus |
 | `ProjectFolder.swift` | The folder picked in Files, permission for it, and opening it again at the next launch |
 | `CanvasUIView.swift` | The canvas: drawing with `screens_render_metal`, comment pins and areas, touch, trackpad, keyboard and VoiceOver elements |
 | `Comments.swift` | The comments panel, writing a comment, and the name put on comments. The logic it shares with the Mac app is in `Shared/CommentsModel.swift` |

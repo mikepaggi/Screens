@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Screens for iPad, for reviewing a project's designs and commenting on them.
-/// Comments are all it changes in the project. What it shows and says comes from
+/// Screens for iPad, for reviewing a project's designs, commenting on them and
+/// changing what the inspector has fields for. What it shows and says comes from
 /// the code it shares with the Mac app, in `apps/mac/Sources/Screens/Shared`.
 @main
 struct ScreensApp: App {
@@ -27,6 +27,7 @@ struct ScreensApp: App {
                 Button("Open Project…") { folder.picking = true }.keyboardShortcut("o")
             }
             // The same keys as in the Mac app.
+            CommandGroup(replacing: .undoRedo) { UndoCommands(model: model) }
             CommandGroup(after: .saveItem) { ExportItems(model: model, exporter: exporter) }
             CommandGroup(after: .toolbar) {
                 Button("Zoom In") { canvas.view?.zoom(by: 1.25) }.keyboardShortcut("=")

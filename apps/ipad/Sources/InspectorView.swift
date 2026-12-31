@@ -62,7 +62,7 @@ struct PanelTabs<Tab: Hashable>: View {
     }
 }
 
-/// The selection's properties and accessibility, and the screen's checks, to read.
+/// The selection's properties and accessibility, and the screen's checks.
 struct InspectorView: View {
     @ObservedObject var model: DocumentModel
     let canvas: CanvasRef
@@ -84,10 +84,13 @@ struct InspectorView: View {
     // MARK: Design
 
     @ViewBuilder private var design: some View {
+        if model.selectedNode != nil { PlaceSection(model: model) }
         ForEach(Array(model.propertyGroups.enumerated()), id: \.offset) { _, group in
             Section(group.title) {
                 ForEach(Array(group.rows.enumerated()), id: \.offset) { _, row in
-                    if let goes = row.goes {
+                    if let edit = row.edit, let node = model.selection {
+                        EditRow(model: model, property: row, edit: edit, node: node)
+                    } else if let goes = row.goes {
                         Button { go(goes) } label: { PropertyRow(property: row) }
                             .tint(.primary)
                             .accessibilityHint(goes.isScreen ? "Opens the screen" : "Shows the state")
@@ -118,13 +121,13 @@ struct InspectorView: View {
 
     @ViewBuilder private var accessibility: some View {
         if let node = model.selectedNode {
+            PlaceSection(model: model)
             let entry = model.reply?.readingOrder.first { $0.node == node.id }
             Section(node.displayName) {
-                PropertyRow(property: LayerProperty(title: "Role", value: node.a11y.role?.capitalizedFirst ?? "Automatic", detail: node.a11y.role == nil ? entry?.role.capitalizedFirst : nil))
-                if let level = node.a11y.level { PropertyRow(property: LayerProperty(title: "Heading level", value: "\(level)")) }
-                PropertyRow(property: LayerProperty(title: "Label", value: node.a11y.label ?? entry?.name ?? "None"))
+                ForEach(model.accessibilityProperties(of: node, read: entry?.role), id: \.title) { row in
+                    if let edit = row.edit { EditRow(model: model, property: row, edit: edit, node: node.id) }
+                }
                 if let hint = node.a11y.hint { PropertyRow(property: LayerProperty(title: "Hint", value: hint)) }
-                if node.a11y.hidden == true { PropertyRow(property: LayerProperty(title: "Decorative", value: "Hidden from VoiceOver")) }
             }
         } else {
             hint

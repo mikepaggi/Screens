@@ -304,6 +304,8 @@ final class DocumentModel: ObservableObject {
         if open { picking = (field, refusal) } else if picking?.field == field { picking = nil }
     }
     var errorTitle = ""
+    /// Whether there is something to undo and redo.
+    @Published private(set) var history = HistoryReply()
     @Published private(set) var tokens: [TokenInfo] = []
     /// The project's strings by id, with their words in the language shown.
     @Published var strings: [String: StringInfo] = [:]
@@ -506,7 +508,7 @@ final class DocumentModel: ObservableObject {
         do {
             for field in fields.keys.sorted() {
                 guard let request = command("set", ["node": node, "field": field, "value": NSNull()]) else { return }
-                try core.call(request)
+                try core.save(request)
             }
             reload()
             announce(state == nil ? "Reset at \(breakpoint ?? "")" : placed("Reset"))
@@ -540,6 +542,14 @@ final class DocumentModel: ObservableObject {
     var hiddenHere: [String] {
         (reply?.overrides ?? [:]).filter { $0.value["visible"]?.bool == false }.keys.sorted()
     }
+
+    /// The design that edits change: a screen, from a breakpoint up or in a state.
+    struct EditPlace: Hashable {
+        let screen: String
+        let breakpoint: String?
+        let state: String?
+    }
+    var editPlace: EditPlace? { screenID.map { EditPlace(screen: $0, breakpoint: breakpoint, state: state) } }
 
     /// A command for the open screen, at the breakpoint and in the state shown.
     func command(_ cmd: String, _ fields: [String: Any] = [:]) -> [String: Any]? {
@@ -689,6 +699,8 @@ final class DocumentModel: ObservableObject {
             quietly { showAllPlatforms = false }
             return
         }
+        let steps = (try? core?.call(["cmd": "history"], as: HistoryReply.self)) ?? HistoryReply()
+        if steps != history { history = steps }
         guard let core, let request = command("screen") else { reply = nil; board = []; return }
         do {
             reply = try core.call(request, as: ScreenReply.self)
@@ -943,12 +955,36 @@ final class DocumentModel: ObservableObject {
     /// Sets a field on a layer (`nil` removes it). The core refuses changes that
     /// break the design system or accessibility rules; the inspector then
     /// says why, and VoiceOver reads it. Returns whether the change was saved.
+    /// `place` is where the change was started, if something else may be shown
+    /// by now. A layer there can have the same id.
     @discardableResult
-    func set(_ field: String, _ value: Any?, on node: String) -> Bool {
+    func set(_ field: String, _ value: Any?, on node: String, at place: EditPlace? = nil) -> Bool {
+        if let place, place != editPlace { return setElsewhere(field, value, on: node, at: place) }
         // The layer can be gone when a field commits late.
         guard sources[node] != nil,
               let request = command("set", ["node": node, "field": field, "value": value ?? NSNull()]) else { return false }
         return apply(request, field, on: node)
+    }
+
+    /// Saves a change to what isn't shown anymore, so a refusal can't go beside its field.
+    private func setElsewhere(_ field: String, _ value: Any?, on node: String, at place: EditPlace) -> Bool {
+        guard let core else { return false }
+        var request: [String: Any] = ["cmd": "set", "screen": place.screen, "node": node, "field": field, "value": value ?? NSNull()]
+        request["breakpoint"] = place.breakpoint
+        if let state = place.state {
+            request["state"] = state
+            request["asShown"] = true
+        }
+        defer { reload() }
+        do {
+            try core.save(request)
+            return true
+        } catch CoreError.rejected(let reasons) {
+            report(CoreError.message(reasons.joined(separator: "\n")), "Change not applied")
+        } catch {
+            report(error, "Change not applied")
+        }
+        return false
     }
 
     /// Runs an edit to what a layer's field shows. False when it was refused,
@@ -956,7 +992,7 @@ final class DocumentModel: ObservableObject {
     func apply(_ request: [String: Any], _ field: String, on node: String) -> Bool {
         guard let core else { return false }
         do {
-            try core.call(request)
+            try core.save(request)
             refusal = nil
             reload()
             return true
@@ -1153,15 +1189,22 @@ final class DocumentModel: ObservableObject {
     }
 
     /// While the pen is drawing, undo takes back its last point.
-    func undo() {
-        if penDraft != nil { removePenPoint() } else { step("undo", "Undone", "Undid") }
+    /// Returns why it failed, or nil once it is done.
+    @discardableResult
+    func undo() -> String? {
+        if penDraft != nil {
+            removePenPoint()
+            return nil
+        }
+        return step("undo", "Undone", "Undid")
     }
-    func redo() { step("redo", "Redone", "Redid") }
+    @discardableResult
+    func redo() -> String? { step("redo", "Redone", "Redid") }
 
-    private func step(_ command: String, _ done: String, _ verb: String) {
-        guard let core else { return }
+    private func step(_ command: String, _ done: String, _ verb: String) -> String? {
+        guard let core else { return nil }
         do {
-            let reply = try core.call(["cmd": command])
+            let reply = try core.save(["cmd": command])
             // Undo can change the project too, such as the screen order or a
             // language, which the canvas has to know before it asks for it.
             let before = project
@@ -1176,9 +1219,11 @@ final class DocumentModel: ObservableObject {
             } else {
                 announce(done)
             }
+            return nil
         } catch {
             Host.beep()
             announce(error.localizedDescription)
+            return error.localizedDescription
         }
     }
 

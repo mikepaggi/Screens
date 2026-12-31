@@ -179,7 +179,7 @@ Check the rest by hand when you change the app:
 ## iPad
 
 The [iPad app](architecture.md#the-ipad-app) opens a project from Files to look at
-it and comment on it. You need Xcode 26 or newer and Rust's targets for the iPad:
+it, comment on it and change it from the inspector. You need Xcode 26 or newer and Rust's targets for the iPad:
 
 ```sh
 rustup target add aarch64-apple-ios-sim   # the simulator
@@ -209,8 +209,8 @@ apps/ipad/test-ui.sh KeyboardTests            # one class
 apps/ipad/test-ui.sh KeyboardTests/testZoom   # one test
 ```
 
-The tests in `apps/ipad/UITests` open a project, go between screens and layers, read the
-inspector, choose what the View panel shows, comment, export, undo outside changes, pause images that move, and press the keyboard shortcuts.
+The tests in `apps/ipad/UITests` open a project, go between screens and layers, read and
+edit in the inspector, undo, choose what the View panel shows, comment, export, undo outside changes, pause images that move, and press the keyboard shortcuts.
 They also check the names and order that VoiceOver gets. You can keep using the Mac
 meanwhile.
 

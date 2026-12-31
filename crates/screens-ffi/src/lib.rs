@@ -1221,6 +1221,26 @@ mod tests {
     }
 
     #[test]
+    fn history_says_whether_there_is_a_step() {
+        use serde_json::json;
+        let dir = starter_copy();
+        let h = open(dir.path());
+        let steps = || {
+            let r = call(h, json!({ "cmd": "history" }));
+            (r["undo"] == true, r["redo"] == true)
+        };
+        assert_eq!(steps(), (false, false));
+        let set = json!({ "cmd": "set", "screen": "home", "node": "title", "field": "text", "value": "Hi" });
+        assert_eq!(call(h, set)["ok"], true);
+        assert_eq!(steps(), (true, false));
+        assert_eq!(call(h, json!({ "cmd": "undo" }))["ok"], true);
+        assert_eq!(steps(), (false, true));
+        assert_eq!(call(h, json!({ "cmd": "redo" }))["ok"], true);
+        assert_eq!(steps(), (true, false));
+        unsafe { screens_close(h) };
+    }
+
+    #[test]
     fn string_edits_are_one_undo_step_over_every_file() {
         use serde_json::json;
         let dir = starter_copy();

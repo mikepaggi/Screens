@@ -75,7 +75,7 @@ struct ContentView: View {
                         CommentsButton(model: model)
                         // The system's own menu for what doesn't fit has nothing to
                         // call buttons made only of images, and stays closed.
-                        if textSize.isAccessibilitySize || width == .compact {
+                        if usesMoreMenu {
                             MoreMenu(model: model, exporter: exporter, showInspector: $showInspector)
                         } else {
                             ExportMenu(model: model, exporter: exporter)
@@ -89,6 +89,10 @@ struct ContentView: View {
                             CommentsView(model: model, panel: comments)
                         } else {
                             InspectorView(model: model, canvas: canvas)
+                                // Upright, the panel covers the canvas, and a tap beside it only closes it.
+                                .safeAreaInset(edge: .bottom, alignment: .trailing) {
+                                    if !usesMoreMenu { UndoBar(model: model).padding(16) }
+                                }
                         }
                     }
                     // Glass over a design would leave the smaller text hard to read.
@@ -122,6 +126,8 @@ struct ContentView: View {
         }
     }
 
+    private var usesMoreMenu: Bool { textSize.isAccessibilitySize || width == .compact }
+
     private var showPanel: Binding<Bool> {
         Binding { model.showingComments || showInspector } set: { shown in
             guard !shown else { return }
@@ -137,6 +143,7 @@ struct ContentView: View {
             // Large text leaves no room beside the zoom buttons.
             let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .trailing, spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
             layout {
+                if !usesMoreMenu, !showInspector { UndoBar(model: model) }
                 MotionControl(canvas: canvas)
                 ZoomBar(canvas: canvas)
             }
@@ -154,6 +161,8 @@ private struct MoreMenu: View {
 
     var body: some View {
         Menu {
+            UndoButtons(model: model)
+            Divider()
             InspectorItems(model: model, showInspector: $showInspector)
             Divider()
             ExportItems(model: model, exporter: exporter)

@@ -103,6 +103,7 @@ const MAX_LISTED: usize = 50;
 /// outside changes (which drops the preview itself when there is one).
 const PREVIEW_KEEPS: &[&str] = &[
     "preview",
+    "history",
     "path",
     "export_svg",
     "project",
@@ -3438,6 +3439,10 @@ impl Session {
                     })?;
                 }
                 Ok(json!(plan))
+            }
+            // Whether there is a step to take, for a button's look.
+            "history" => {
+                Ok(json!({ "undo": !self.undo.is_empty(), "redo": !self.redo.is_empty() }))
             }
             "undo" => self.step_history(true),
             "redo" => self.step_history(false),
