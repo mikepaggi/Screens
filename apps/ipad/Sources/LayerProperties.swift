@@ -114,8 +114,12 @@ extension DocumentModel {
             isPath ? field("Line ends", "strokeCap") : nil, isPath ? field("Line corners", "strokeJoin") : nil,
             node.mirrored == true ? LayerProperty(title: "Right to left", value: "Mirrored") : nil,
         ]
-        let image = [field("File", "src"),
-                     source["playback.loop"]?.bool == false ? LayerProperty(title: "Repeats", value: "Off") : nil]
+        let playback = node.kind != "image" ? [] : motion(of: node).map { motion in [
+            LayerProperty(title: "Length", value: motion.length),
+            LayerProperty(title: "Loop", value: source["playback.loop"]?.bool == false ? "Off" : "On"),
+            LayerProperty(title: "Still frame", value: "At \(formatted(source["playback.still"]?.number ?? motion.still)) seconds",
+                          detail: "Shown where nothing moves"),
+        ] } ?? []
 
         var layout: [LayerProperty?] = []
         if source["layout"] != nil {
@@ -137,7 +141,8 @@ extension DocumentModel {
             PropertyGroup(title: "Props", rows: props),
             PropertyGroup(title: "States", rows: states.map { LayerProperty(title: $0, value: "On") }),
             PropertyGroup(title: "Position and Size", rows: place),
-            PropertyGroup(title: "Image", rows: node.kind == "image" ? image.compactMap { $0 } : []),
+            PropertyGroup(title: "Image", rows: node.kind == "image" ? [field("File", "src")].compactMap { $0 } : []),
+            PropertyGroup(title: "Playback", rows: playback),
             PropertyGroup(title: "Type", rows: type.compactMap { $0 }),
             PropertyGroup(title: "Links and Styles", rows: spans),
             PropertyGroup(title: "Appearance", rows: look.compactMap { $0 }),

@@ -51,7 +51,7 @@ final class CanvasNSView: NSView {
     var onKeyboardFocus: ((Bool) -> Void)?
     var onMotionChange: ((CanvasMotion) -> Void)?
     /// Plays the images that move.
-    let player = MotionPlayer()
+    let player = MotionPlayer(reduced: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
 
     /// Space covered by the glass sidebar, toolbar and inspector.
     var obstructed = NSEdgeInsetsZero {
@@ -198,7 +198,7 @@ final class CanvasNSView: NSView {
     }
 
     @objc private func displayOptionsChanged() {
-        if player.displayOptionsChanged() { redraw() } else { updateOverlay() }
+        if player.reduceMotion(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion) { redraw() } else { updateOverlay() }
     }
 
     @objc private func settingsChanged() {
@@ -1497,4 +1497,12 @@ extension CanvasNSView: NSPopoverDelegate {
         commentDraft = nil
         updateOverlay()
     }
+}
+
+extension CanvasNSView: MotionCanvas {
+    /// Something from the library can cover it.
+    var isOnShow: Bool { window != nil && !isHiddenOrHasHiddenAncestor }
+    func drawFrame() { draw() }
+    func motionChanged(_ motion: CanvasMotion) { onMotionChange?(motion) }
+    func say(_ message: String) { model?.announce(message) }
 }

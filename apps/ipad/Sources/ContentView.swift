@@ -134,7 +134,12 @@ struct ContentView: View {
         VStack(alignment: .trailing, spacing: 12) {
             if model.tool == .comment { PlaceNote(model: model) }
             OutsideNote(outside: outside, model: model)
-            ZoomBar(canvas: canvas)
+            // Large text leaves no room beside the zoom buttons.
+            let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .trailing, spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
+            layout {
+                MotionControl(canvas: canvas)
+                ZoomBar(canvas: canvas)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
         .padding(16)
@@ -175,6 +180,36 @@ private struct ProjectChoice: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { folder.cancelChoice() } } }
         }
+    }
+}
+
+/// Pauses and plays the images that move, while the canvas has any.
+private struct MotionControl: View {
+    @ObservedObject var canvas: CanvasRef
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    var body: some View {
+        if canvas.motion != .none {
+            let playing = canvas.motion.isPlaying
+            Button { canvas.view?.player.toggle() } label: {
+                Label(playing ? "Pause Motion" : "Play Motion", systemImage: playing ? "pause.fill" : "play.fill")
+                    .labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44).contentShape(.rect)
+            }
+            .foregroundStyle(.primary)
+            .padding(.horizontal, textSize.isAccessibilitySize ? 14 : 0)
+            .glassEffect(.regular, in: .capsule)
+        }
+    }
+}
+
+/// The same in the View menu.
+struct MotionCommand: View {
+    @ObservedObject var canvas: CanvasRef
+
+    var body: some View {
+        Button(canvas.motion.isPlaying ? "Pause Motion" : "Play Motion") { canvas.view?.player.toggle() }
+            .keyboardShortcut("p", modifiers: [.command, .option])
+            .disabled(canvas.motion == .none)
     }
 }
 

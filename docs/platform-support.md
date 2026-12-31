@@ -59,7 +59,7 @@ on iPad.
 | Select a layer | Yes | Yes | Yes | n/a |
 | Layers list | Yes | Yes, to look and select | Yes | Yes, as JSON |
 | All Screens on one canvas | Yes | Partly: looking and picking, not rearranging | Partly: in a dialog, where each opens or can be arranged. No dragging. The rest is not ported yet | n/a |
-| Play Lottie and GIF images | Yes | No: shows the still frame. Next | Partly: plays. Pause and playback settings are planned ([#407](https://github.com/mikepaggi/Screens/issues/407)) | Still frame |
+| Play Lottie and GIF images | Yes | Yes. Playback settings are shown, not edited | Partly: plays. Pause and playback settings are planned ([#407](https://github.com/mikepaggi/Screens/issues/407)) | Still frame |
 
 ## Editing
 
@@ -140,14 +140,14 @@ on iPad.
 | Everything it does works from a keyboard | Yes | Partly known: the canvas's and menus' keys are tested, the panels aren't | Yes | Yes |
 | Larger text in the app | Yes, in Settings | Yes, Dynamic Type | Yes, Windows' text size, and a size for the inspector until the window closes | n/a |
 | More contrast | Yes | Yes | Yes | n/a |
-| Reduced motion | Yes | Nothing on the canvas moves by itself | Yes: images stay still | n/a |
+| Reduced motion | Yes | Yes: images stay still until you play them | Yes: images stay still | n/a |
 
 ## Tested
 
 | | Automated | By hand | Not tried |
 | --- | --- | --- | --- |
 | **Mac** | Rust tests with Metal, [UI tests](building.md#testing-the-mac-app), and VoiceOver's words. Run nightly, except VoiceOver's words | Described in each pull request | VoiceOver by ear for much of it. [A person's check isn't required yet](voiceover-testing.md#who-checks-for-now) |
-| **iPad** | [UI tests](building.md#testing-the-ipad-app) in a simulator, nightly: opening a project, going between screens, layers, the inspector, views, comments, export up to the share sheet, undoing outside changes, names and reading order, and the keyboard shortcuts | In an iPad Pro 11-inch simulator: opening, moving around, layers, the inspector, export, outlines and Undo for outside changes, text boxes, comments, views, dark appearance, largest text, and Increase Contrast except on comment pins | **A real iPad** ([#396](https://github.com/mikepaggi/Screens/issues/396), [#399](https://github.com/mikepaggi/Screens/issues/399)), so also iCloud Drive and git apps. VoiceOver, Switch Control, Voice Control, a trackpad, the Escape key, and moving through the panels with only a keyboard |
+| **iPad** | [UI tests](building.md#testing-the-ipad-app) in a simulator, nightly: opening a project, going between screens, layers, the inspector, views, comments, export up to the share sheet, undoing outside changes, pausing images that move, names and reading order, and the keyboard shortcuts | In an iPad Pro 11-inch simulator: opening, moving around, layers, the inspector, export, outlines and Undo for outside changes, text boxes, images that move, comments, views, dark appearance, largest text, and Increase Contrast except on comment pins | **A real iPad** ([#396](https://github.com/mikepaggi/Screens/issues/396), [#399](https://github.com/mikepaggi/Screens/issues/399)), so also iCloud Drive and git apps. VoiceOver, Switch Control, Voice Control, a trackpad, the Escape key, and moving through the panels with only a keyboard |
 | **Windows** | Rust tests, app build, shell tests and packages in CI. Keyboard, Narrator's tree and capture with scripts someone runs on a Windows desktop | Described in each pull request | Listening to Narrator, a contrast theme and reduced motion with design systems, sections and comments. Two displays with different scaling ([#414](https://github.com/mikepaggi/Screens/issues/414)), and installing a signed package |
 | **Linux** | All Rust tests, the CLI on the example projects, and that the MCP server starts, in CI | | |
 

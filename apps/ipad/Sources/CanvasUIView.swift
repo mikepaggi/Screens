@@ -11,6 +11,9 @@ final class CanvasUIView: UIView {
     let model: DocumentModel
     weak var comments: CommentPanel?
     var onZoomChange: ((CGFloat) -> Void)?
+    var onMotionChange: ((CanvasMotion) -> Void)?
+    /// The images that move.
+    let player = MotionPlayer(reduced: UIAccessibility.isReduceMotionEnabled)
 
     private let device = MTLCreateSystemDefaultDevice()!
     private lazy var queue = device.makeCommandQueue()!
@@ -72,7 +75,8 @@ final class CanvasUIView: UIView {
         [pan, pinch, UITapGestureRecognizer(target: self, action: #selector(tapped))].forEach(addGestureRecognizer)
 
         accessibilityContainerType = .semanticGroup
-        for name in [UIAccessibility.darkerSystemColorsStatusDidChangeNotification, UIContentSizeCategory.didChangeNotification] {
+        for name in [UIAccessibility.darkerSystemColorsStatusDidChangeNotification, UIContentSizeCategory.didChangeNotification,
+                     UIAccessibility.reduceMotionStatusDidChangeNotification] {
             NotificationCenter.default.addObserver(self, selector: #selector(settingsChanged), name: name, object: nil)
         }
         NotificationCenter.default.addObserver(self, selector: #selector(keyboardMoved), name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
@@ -81,7 +85,10 @@ final class CanvasUIView: UIView {
 
     required init?(coder: NSCoder) { fatalError() }
 
-    @objc private func settingsChanged() { setNeedsLayout() }
+    @objc private func settingsChanged() {
+        _ = player.reduceMotion(UIAccessibility.isReduceMotionEnabled)
+        setNeedsLayout()
+    }
 
     private var allScreens: AllScreensReply? { model.showAllScreens ? model.allScreens : nil }
 
@@ -129,14 +136,16 @@ final class CanvasUIView: UIView {
         guard let core = model.core, let screen = model.screenID, let drawable = metalLayer.nextDrawable() else { return }
         let view = ScreensViewTransform(offset_x: offset.x, offset_y: offset.y, zoom: zoom, pixel_scale: scale)
         let pasteboard = model.canvasBackground(dark: traitCollection.userInterfaceStyle == .dark)
-        // Without a time, images that move show their still frame.
-        guard core.render(screen: allScreens == nil ? screen : nil, breakpoint: model.showAll ? "*" : model.breakpoint, state: model.state, modes: model.viewModes,
-                          locale: model.viewLocale, device: device, queue: queue, texture: drawable.texture, view: view,
-                          pasteboard: pasteboard, time: nil) != nil else { return }
+        let all = allScreens != nil, breakpoint = model.showAll ? "*" : model.breakpoint
+        player.show(all ? [nil, nil, nil] : [screen, breakpoint, model.state])
+        guard let (motion, next) = core.render(screen: all ? nil : screen, breakpoint: breakpoint, state: model.state, modes: model.viewModes,
+                                               locale: model.viewLocale, device: device, queue: queue, texture: drawable.texture, view: view,
+                                               pasteboard: pasteboard, time: player.time) else { return }
         let buffer = queue.makeCommandBuffer()!
         buffer.commit()
         buffer.waitUntilScheduled()
         drawable.present()
+        player.drew(motion, next: next, in: self)
     }
 
     private func drawOutlines(_ scale: CGFloat) {
@@ -413,6 +422,8 @@ final class CanvasUIView: UIView {
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
+        // The display link keeps the view, so it can't outlive the window.
+        if window == nil { player.stop() }
         if window != nil { DispatchQueue.main.async { self.becomeFirstResponder() } }
     }
 
@@ -614,6 +625,15 @@ final class CanvasUIView: UIView {
         }
         return true
     }
+}
+
+extension CanvasUIView: MotionCanvas {
+    var isOnShow: Bool { window != nil }
+    func displayLink(target: Any, selector: Selector) -> CADisplayLink { CADisplayLink(target: target, selector: selector) }
+    func drawFrame() { draw(traitCollection.displayScale) }
+    func redraw() { setNeedsLayout() }
+    func motionChanged(_ motion: CanvasMotion) { onMotionChange?(motion) }
+    func say(_ message: String) { model.announce(message) }
 }
 
 extension CanvasUIView: UIGestureRecognizerDelegate {
