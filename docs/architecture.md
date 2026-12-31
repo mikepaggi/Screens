@@ -371,6 +371,7 @@ supports](platform-support.md) compares it with the Mac app.
 | `BoardNames.swift` | Names over the layouts when every breakpoint is shown |
 | `AllScreensOverlay.swift` | Names, outlines and notes over All Screens |
 | `IPadHost.swift` | The iPad app's answer to `HostApp` |
+| `TestProject.swift` | Opens the project a UI test made. Only in the simulator |
 
 ## Adding something
 

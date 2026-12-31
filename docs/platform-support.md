@@ -137,7 +137,7 @@ on iPad.
 | Feature | Mac | iPad | Windows | Linux |
 | --- | --- | --- | --- | --- |
 | Screen reader reads the canvas in reading order | Yes, VoiceOver | Yes, VoiceOver | Yes, Narrator | n/a. `screens a11y` prints it |
-| Everything it does works from a keyboard | Yes | Partly known: the canvas and menus have keys, few of them tried | Yes | Yes |
+| Everything it does works from a keyboard | Yes | Partly known: the canvas's and menus' keys are tested, the panels aren't | Yes | Yes |
 | Larger text in the app | Yes, in Settings | Yes, Dynamic Type | Yes, Windows' text size, and a size for the inspector until the window closes | n/a |
 | More contrast | Yes | Yes | Yes | n/a |
 | Reduced motion | Yes | Nothing on the canvas moves by itself | Yes, still until explicit playback | n/a |
@@ -147,7 +147,7 @@ on iPad.
 | | Automated | By hand | Not tried |
 | --- | --- | --- | --- |
 | **Mac** | Rust tests with Metal, [UI tests](building.md#testing-the-mac-app), and VoiceOver's words. Run nightly, except VoiceOver's words | Described in each pull request | VoiceOver by ear for much of it. [A person's check isn't required yet](voiceover-testing.md#who-checks-for-now) |
-| **iPad** | Only that it builds for the simulator, nightly. No tests of its own | In an iPad Pro 11-inch simulator: opening, moving around, comments, views, dark appearance, largest text, and Increase Contrast except on comment pins | **A real iPad** ([#396](https://github.com/mikepaggi/Screens/issues/396), [#399](https://github.com/mikepaggi/Screens/issues/399)), so also iCloud Drive and git apps. VoiceOver, Switch Control, Voice Control, a trackpad, and most keyboard shortcuts |
+| **iPad** | [UI tests](building.md#testing-the-ipad-app) in a simulator, nightly: opening a project, going between screens, views, comments, names and reading order, and the keyboard shortcuts | In an iPad Pro 11-inch simulator: opening, moving around, comments, views, dark appearance, largest text, and Increase Contrast except on comment pins | **A real iPad** ([#396](https://github.com/mikepaggi/Screens/issues/396), [#399](https://github.com/mikepaggi/Screens/issues/399)), so also iCloud Drive and git apps. VoiceOver, Switch Control, Voice Control, a trackpad, the Escape key, and moving through the panels with only a keyboard |
 | **Windows** | Rust tests, app build, shell tests and packages in CI. Keyboard, UI Automation names and loopback capture with desktop scripts | Described in each pull request | Listening to Narrator, a contrast theme and reduced motion with design systems, sections, comments and [Phase 10](building.md#windows-capture-changes-and-paths). Two displays with different scaling ([#414](https://github.com/mikepaggi/Screens/issues/414)), and installing a signed package |
 | **Linux** | All Rust tests, the CLI on the example projects, and that the MCP server starts, in CI | | |
 

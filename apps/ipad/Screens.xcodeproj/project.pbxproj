@@ -9,6 +9,11 @@
 			isa = PBXProject;
 			attributes = {
 				BuildIndependentTargetsInParallel = 1;
+				TargetAttributes = {
+					5C2EE4600000000000000012 = {
+						TestTargetID = 5C2EE4600000000000000006;
+					};
+				};
 			};
 			buildConfigurationList = 5C2EE4600000000000000009;
 			developmentRegion = en;
@@ -18,11 +23,11 @@
 			productRefGroup = 5C2EE4600000000000000004;
 			projectDirPath = "";
 			projectRoot = "";
-			targets = (5C2EE4600000000000000006);
+			targets = (5C2EE4600000000000000006, 5C2EE4600000000000000012);
 		};
 		5C2EE4600000000000000002 = {
 			isa = PBXGroup;
-			children = (5C2EE4600000000000000003, 5C2EE460000000000000000D, 5C2EE460000000000000000E, 5C2EE4600000000000000004);
+			children = (5C2EE4600000000000000003, 5C2EE460000000000000000D, 5C2EE4600000000000000011, 5C2EE460000000000000000E, 5C2EE460000000000000001B, 5C2EE4600000000000000004);
 			sourceTree = "<group>";
 		};
 		5C2EE4600000000000000003 = {
@@ -55,7 +60,7 @@
 		};
 		5C2EE4600000000000000004 = {
 			isa = PBXGroup;
-			children = (5C2EE4600000000000000005);
+			children = (5C2EE4600000000000000005, 5C2EE4600000000000000013);
 			name = Products;
 			sourceTree = "<group>";
 		};
@@ -122,6 +127,87 @@
 			isa = XCConfigurationList;
 			buildConfigurations = (5C2EE460000000000000000C);
 			defaultConfigurationName = Release;
+		};
+		5C2EE4600000000000000011 = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = UITests;
+			sourceTree = "<group>";
+		};
+		5C2EE460000000000000001B = {
+			isa = PBXFileReference;
+			lastKnownFileType = folder;
+			name = "multi-brand.screens";
+			path = "../../examples/multi-brand.screens";
+			sourceTree = "<group>";
+		};
+		5C2EE460000000000000001C = {
+			isa = PBXBuildFile;
+			fileRef = 5C2EE460000000000000001B;
+		};
+		5C2EE4600000000000000013 = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.cfbundle;
+			includeInIndex = 0;
+			path = ScreensUITests.xctest;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		5C2EE4600000000000000012 = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 5C2EE4600000000000000018;
+			buildPhases = (5C2EE4600000000000000014, 5C2EE4600000000000000015);
+			buildRules = ();
+			dependencies = (5C2EE4600000000000000016);
+			fileSystemSynchronizedGroups = (5C2EE4600000000000000011);
+			name = ScreensUITests;
+			productName = ScreensUITests;
+			productReference = 5C2EE4600000000000000013;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+		5C2EE4600000000000000014 = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5C2EE4600000000000000015 = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (5C2EE460000000000000001C);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5C2EE4600000000000000016 = {
+			isa = PBXTargetDependency;
+			target = 5C2EE4600000000000000006;
+			targetProxy = 5C2EE4600000000000000017;
+		};
+		5C2EE4600000000000000017 = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 5C2EE4600000000000000001;
+			proxyType = 1;
+			remoteGlobalIDString = 5C2EE4600000000000000006;
+			remoteInfo = Screens;
+		};
+		5C2EE4600000000000000018 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (5C2EE4600000000000000019);
+			defaultConfigurationName = Release;
+		};
+		5C2EE4600000000000000019 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ARCHS = arm64;
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "io.github.mikepaggi.Screens.iPad.UITests";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 2;
+				TEST_TARGET_NAME = Screens;
+			};
+			name = Release;
 		};
 	};
 	rootObject = 5C2EE4600000000000000001;

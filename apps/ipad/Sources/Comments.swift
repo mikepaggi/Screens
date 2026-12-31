@@ -87,8 +87,10 @@ struct AddCommentMenu: View {
             Button("On the Screen", systemImage: "iphone") { panel.write(on: nil) }
             Button("Choose a Place…", systemImage: "hand.tap") { panel.choosePlace() }
         } label: {
-            Label("Add Comment", systemImage: "plus.bubble")
+            // Made like the buttons beside it, or VoiceOver gets it before them.
+            HStack { Image(systemName: "plus.bubble") }
         }
+        .accessibilityLabel("Add Comment")
         .disabled(model.reply == nil || model.showAllScreens)
     }
 }
@@ -282,6 +284,8 @@ private struct Writing: View {
         if name.isEmpty {
             TextField("Your name", text: $newName)
                 .textContentType(.name)
+                // The prompt is gone once something is typed.
+                .accessibilityLabel("Your name")
                 .accessibilityHint("Put on your comments. Asked for once")
         }
         Button(action) {

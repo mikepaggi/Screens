@@ -6,10 +6,14 @@ struct ViewButton: View {
     @State private var open = false
 
     var body: some View {
-        Button("View", systemImage: "slider.horizontal.3") { open.toggle() }
-            .accessibilityValue(model.viewSummary ?? "As designed")
-            .popover(isPresented: $open) { ViewPanel(model: model) }
-            .disabled(model.reply == nil)
+        Button { open.toggle() } label: {
+            // The toolbar drops the value of a button with only a title and image.
+            HStack { Image(systemName: "slider.horizontal.3") }
+        }
+        .accessibilityLabel("View")
+        .accessibilityValue(model.viewSummary ?? "As designed")
+        .popover(isPresented: $open) { ViewPanel(model: model) }
+        .disabled(model.reply == nil)
     }
 }
 
