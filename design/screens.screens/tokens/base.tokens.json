@@ -511,6 +511,13 @@
         "value": 1,
         "unit": "px"
       }
+    },
+    "selected": {
+      "$value": {
+        "value": 2,
+        "unit": "px"
+      },
+      "$description": "Around the version being edited"
     }
   },
   "typography": {

@@ -1,0 +1,33 @@
+{
+  "format": "screens/0",
+  "id": "platforms-together",
+  "name": "Idea: platforms side by side",
+  "screens": [
+    "platforms-1-row",
+    "platforms-2-focus",
+    "platforms-3-ideas",
+    "platforms-4-combined"
+  ],
+  "columns": 2,
+  "notes": {
+    "combined": {
+      "text": "**4, picked:** 2 and 3 together. All opens 3, to compare.",
+      "after": "platforms-4-combined"
+    },
+    "focus": {
+      "text": "**2:** best to edit. The others stay in sight.",
+      "after": "platforms-2-focus"
+    },
+    "goal": {
+      "text": "**For #459 and #458:** design a view for every platform without leaving its page."
+    },
+    "ideas": {
+      "text": "**3:** adds explorations. Two rows fit; more would scroll.",
+      "after": "platforms-3-ideas"
+    },
+    "row": {
+      "text": "**1:** best to compare. Too small to edit in at this window size.",
+      "after": "platforms-1-row"
+    }
+  }
+}
