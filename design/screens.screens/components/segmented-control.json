@@ -2,7 +2,7 @@
   "format": "screens/0",
   "id": "segmented-control",
   "name": "Segmented control",
-  "description": "NSSegmentedControl, as tabs at the top of a panel. Put segments in it.",
+  "description": "NSSegmentedControl or UISegmentedControl, as tabs at the top of a panel. Put segments in it.",
   "slots": {
     "segments": {
       "node": "control",
@@ -20,6 +20,7 @@
     "radius": "{radius.control}",
     "layout": {
       "direction": "row",
+      "padding": "{space.segment-inset}",
       "align": "center"
     }
   }

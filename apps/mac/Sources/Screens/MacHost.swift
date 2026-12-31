@@ -83,7 +83,7 @@ extension DocumentModel {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.svg]
         panel.nameFieldStringValue = "\(node ?? screenID ?? "screen").svg"
-        if panel.runModal() == .OK, let url = panel.url { exportSVG(node, to: url) }
+        if panel.runModal() == .OK, let url = panel.url, exportSVG(node, to: url) { announce("Exported \(url.lastPathComponent)") }
     }
 }
 

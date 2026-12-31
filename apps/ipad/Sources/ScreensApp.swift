@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Screens for iPad, for looking at a project's designs and commenting on them.
+/// Screens for iPad, for reviewing a project's designs and commenting on them.
 /// Comments are all it changes in the project. What it shows and says comes from
 /// the code it shares with the Mac app, in `apps/mac/Sources/Screens/Shared`.
 @main
@@ -9,6 +9,8 @@ struct ScreensApp: App {
     @StateObject private var comments: CommentPanel
     @StateObject private var folder = ProjectFolder()
     @StateObject private var canvas = CanvasRef()
+    @StateObject private var exporter = Exporter()
+    @State private var showInspector = false
 
     init() {
         let model = DocumentModel()
@@ -18,13 +20,14 @@ struct ScreensApp: App {
 
     var body: some Scene {
         WindowGroup {
-            ContentView(model: model, outside: model.outside, folder: folder, canvas: canvas, comments: comments)
+            ContentView(model: model, outside: model.outside, folder: folder, canvas: canvas, comments: comments, exporter: exporter, showInspector: $showInspector)
         }
         .commands {
             CommandGroup(replacing: .newItem) {
                 Button("Open Project…") { folder.picking = true }.keyboardShortcut("o")
             }
             // The same keys as in the Mac app.
+            CommandGroup(after: .saveItem) { ExportItems(model: model, exporter: exporter) }
             CommandGroup(after: .toolbar) {
                 Button("Zoom In") { canvas.view?.zoom(by: 1.25) }.keyboardShortcut("=")
                 Button("Zoom Out") { canvas.view?.zoom(by: 0.8) }.keyboardShortcut("-")
@@ -49,6 +52,15 @@ struct ScreensApp: App {
                 Button("Previous State") { model.stepState(forward: false) }
                     .keyboardShortcut("[", modifiers: [.command, .control, .shift])
                     .disabled(model.reply == nil)
+                Toggle("Show Text Boxes", isOn: Binding(get: { model.showTextBoxes }, set: { model.setTextBoxes($0) }))
+                    .keyboardShortcut("t", modifiers: [.command, .shift])
+                    .disabled(model.reply == nil)
+                MotionCommand(canvas: canvas)
+                Divider()
+                InspectorItems(model: model, showInspector: $showInspector)
+                Button("Show Outside Changes") { model.outside.review() }
+                    .keyboardShortcut("o", modifiers: [.command, .option])
+                    .disabled(model.core == nil)
                 Divider()
                 Button("Add Comment") { comments.write(on: model.selection) }
                     .keyboardShortcut("k", modifiers: [.command, .shift])

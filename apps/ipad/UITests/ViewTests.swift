@@ -49,6 +49,20 @@ final class ViewTests: AppTest {
         XCTAssertEqual(layer("logo").label, "Ember")
     }
 
+    /// The boxes are drawn with the canvas, so a test can find only the switch.
+    func testTextBoxes() throws {
+        open()
+        app.typeKey("t", modifierFlags: [.command, .shift])
+        app.buttons["View"].tap()
+        let toggle = app.switches["Text boxes"].firstMatch
+        waitFor(toggle)
+        wait("they are on") { toggle.value as? String == "1" }
+        // The switch itself is at the end of its row.
+        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        wait("they are off") { toggle.value as? String == "0" }
+        XCTAssertEqual(try savedDifferences(), [])
+    }
+
     /// The project's files that are no longer as the example has them.
     private func savedDifferences() throws -> [String] {
         let example = try XCTUnwrap(Bundle(for: AppTest.self).url(forResource: "multi-brand", withExtension: "screens"))

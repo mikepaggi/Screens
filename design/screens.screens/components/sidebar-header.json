@@ -16,8 +16,10 @@
     "layout": {
       "direction": "row",
       "padding": {
-        "right": "{space.xs}",
-        "left": "{space.xs}"
+        "top": "{space.header-y}",
+        "right": "{space.header-x}",
+        "bottom": "{space.header-y}",
+        "left": "{space.header-x}"
       }
     },
     "children": [

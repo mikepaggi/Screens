@@ -50,7 +50,7 @@
         "type": "text",
         "text": "{props.label}",
         "style": {
-          "typography": "{typography.body}",
+          "typography": "{typography.segment}",
           "color": "{color.text.primary}"
         }
       }

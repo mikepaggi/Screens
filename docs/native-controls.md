@@ -8,9 +8,9 @@ an agent that only reads the code gets the wording right and the controls wrong.
 [`native-look.swift`](../apps/mac/tools/native-look.swift) does the measuring. It
 needs Xcode's command line tools, and works for any Mac app that is running.
 
-[`examples/mac-app.screens`](../examples/mac-app.screens) is the main window of Screens drawn
-this way. The sidebar, toolbar, canvas and inspector are frames in one auto layout, so when
-one changes size the others make room. Its symbols are simple ones drawn for the example, not
+[`design/screens.screens`](../design/screens.screens) has the main window of Screens drawn
+this way, for the Mac and the iPad. The sidebar, toolbar, canvas and inspector are frames in one auto layout, so when
+one changes size the others make room. Its symbols are simple ones drawn for it, not
 SF Symbols, so you can copy them. The accessibility warnings left in it are how macOS and the
 app look, such as gray section titles, and lists that scroll in the app but not in a drawing.
 
@@ -66,8 +66,8 @@ Read it before you publish a project that has them.
   it. Inside those, each `HStack`, `VStack` or form in the code is a frame with `layout` too. Take
   gaps, padding and fixed widths from the measurements, and let the rest `fill`. Keep `x` and `y`
   for what lies on top of something else. `screens validate` gives `fixed-layout` for the rest.
-  Bars that float over the edges of the content are better as rows of its layout, as in the
-  example: a layer over it needs a fixed size, and is cut off when there is less room.
+  Bars that float over the edges of the content are better as rows of its layout, as in our
+  project: a layer over it needs a fixed size, and is cut off when there is less room.
 - **Font:** use the family `system-ui`. On a Mac it is San Francisco, on Windows Segoe UI Variable,
   and neither needs installing. On other systems it is another font, with no warning, so export
   pictures on the platform whose app you are drawing.
@@ -76,6 +76,18 @@ Read it before you publish a project that has them.
 - **Controls:** make each one a component, with a `selected` state for one that can be on.
   The next section has the sizes.
 - **Lists and forms:** give the rows the heights from `tree`. The system doesn't always center them.
+
+### An iPad app
+
+`native-look.swift` can't list a simulator's controls, as `tree` reads Mac apps. Take the frames
+from Xcode's Accessibility Inspector, and the picture from the simulator. `pick` and
+`compare` work on it as they do on a Mac window:
+
+```sh
+xcrun simctl io booted screenshot window.png
+```
+
+The sidebar's color comes from what is behind the glass, so it differs a little between captures.
 
 ## 5. Compare
 

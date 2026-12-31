@@ -94,9 +94,14 @@ class AppTest: XCTestCase {
 
     /// Puts comments in a screen's file, before the app opens it.
     func saveComments(_ comments: [[String: Any]], in screen: String = "rooms") throws {
+        try changeScreen(screen) { $0["comments"] = comments }
+    }
+
+    /// Changes a screen's file, as something outside the app would.
+    func changeScreen(_ screen: String = "rooms", _ change: (inout [String: Any]) throws -> Void) throws {
         let file = project.appending(path: "screens/\(screen).json")
         var document = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
-        document["comments"] = comments
+        try change(&document)
         try JSONSerialization.data(withJSONObject: document).write(to: file)
     }
 }

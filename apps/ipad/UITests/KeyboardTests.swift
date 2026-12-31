@@ -116,6 +116,23 @@ final class KeyboardTests: AppTest {
         try wait("Command-Return saves the comment") { try savedComments().first?["text"] as? String == "From the keyboard" }
     }
 
+    func testInspector() {
+        open()
+        press("i", [.command, .option])
+        waitFor(app.buttons["Design"])
+        press("c", [.command, .option])
+        wait("Checks is picked") { button(startingWith: "Checks").isSelected }
+        // Comments take its place, and it takes theirs.
+        press("c", [.command, .shift])
+        waitFor(app.staticTexts["No open comments"])
+        XCTAssertFalse(app.buttons["Design"].exists)
+        press("i", [.command, .option])
+        waitFor(app.buttons["Design"])
+        XCTAssertFalse(app.staticTexts["No open comments"].exists)
+        press("i", [.command, .option])
+        XCTAssert(app.buttons["Design"].waitForNonExistence(timeout: 5))
+    }
+
     func testOpenProject() {
         open()
         press("o", .command)

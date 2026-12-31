@@ -116,6 +116,7 @@ fn the_main_rules_are_in_tool_descriptions() {
     assert!(description("screens_project").contains("not by editing the project's files"));
     let read = description("screens_get_screen");
     assert!(read.contains("Before writing code") && read.contains("`behavior`"));
+    assert!(read.contains("an edit stays on this one's `platform`"));
     let add = description("screens_add_node");
     for rule in ["design tokens", "auto layout", "reuse components"] {
         assert!(
@@ -2664,4 +2665,44 @@ fn a_component_without_text_gets_a_named_prop() {
     assert_eq!(r["isError"], false, "{r}");
     let r = call(&mut s, "screens_a11y", json!({ "screen": "home" }));
     assert!(r.to_string().contains("Sounds"), "{r}");
+}
+
+#[test]
+fn screens_of_one_view_are_linked_and_found() {
+    let (_tmp, dir) = starter();
+    let mut s = Server::open(&dir).unwrap();
+    let new = json!({ "id": "home-mac", "name": "Home, Mac", "from": "home" });
+    call(&mut s, "screens_new_screen", new);
+    let mut link = |screen: &str, view: Json, platform: Json| {
+        let args = json!({ "screen": screen, "view": view, "platform": platform });
+        call(&mut s, "screens_set_view", args)
+    };
+    let r = link("home", json!("home"), json!("ios"));
+    assert_eq!(r["isError"], false, "{r}");
+    // One platform of a view has one screen.
+    let r = link("home-mac", json!("home"), json!("ios"));
+    assert!(
+        r["isError"] == true && r.to_string().contains("view-duplicate"),
+        "{r}"
+    );
+    let r = link("home-mac", json!("home"), Json::Null);
+    assert_eq!(r["isError"], true, "{r}");
+    let r = link("home-mac", json!("home"), json!("macos"));
+    assert_eq!(r["isError"], false, "{r}");
+
+    let r = call(&mut s, "screens_get_screen", json!({ "screen": "home" }));
+    let r = &r["structuredContent"];
+    assert_eq!(r["view"], "home");
+    assert_eq!(r["platform"], "ios");
+    let mac = json!([{ "platform": "macos", "screen": "home-mac" }]);
+    assert_eq!(r["otherPlatforms"], mac);
+    let r = call(&mut s, "screens_project", json!({}));
+    let screens = r["structuredContent"]["screens"].as_array().unwrap();
+    let home = screens.iter().find(|s| s["id"] == "home").unwrap();
+    assert_eq!(home["otherPlatforms"], mac);
+
+    let unlink = json!({ "screen": "home-mac", "view": null, "platform": null });
+    call(&mut s, "screens_set_view", unlink);
+    let r = call(&mut s, "screens_get_screen", json!({ "screen": "home" }));
+    assert!(r["structuredContent"].get("otherPlatforms").is_none());
 }

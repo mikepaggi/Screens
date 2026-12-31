@@ -319,6 +319,7 @@ Gemini CLI:
 | `screens_export` | `screens`?, `dir`?, `scale`? (default 2), `breakpoints`? (default true), `state`?, `allStates`? (default false), `modes`?, `allModes`? (default false), `locale`?, `allLocales`? (default false), `textScale`?, `addTextScales`?, `a11y`? | Write PNGs of each screen and its breakpoints, plus `index.json`, into `dir` (default `screenshots` in the project). `allStates` adds each state a screen has a design for. `modes` shows every image in those modes; `allModes` adds an image for each other mode, one collection at a time. `locale` and `allLocales` do the same for languages. `textScale` shows larger text in every image, and `addTextScales`, such as `[2]`, adds an image at each scale. With `a11y`, also reading-order annotated images and Markdown notes. Same as [`screens export`](cli.md#export-screen--o-dir---scale-n---base-only---state-state----all-states--m-collectionmode---all-modes--l-language----all-locales---text-scale-n---add-text-scale-n---a11y), which has the file names. |
 | `screens_set` | `screen`, `node`, `field`, `value`, `breakpoint`?, `state`?, `force`? | Set one node field (`text`, `fill`, `layout.gap`, `layout.wrap`, `a11y.label`...). `null` removes it. For a [link or a style in a text](../spec/format-v0.md#links-and-styles-in-a-text), first set its look, such as `spans.terms`, then the `text` with its marks. With `breakpoint`, `childOrder` takes a frame's child ids in the order to use there. Refuses plain text over a string such as `{strings.title}`, unless forced. |
 | `screens_set_mode` | `screen`, `collection`, `mode`, `node`?, `breakpoint`?, `state`?, `force`? | Save the mode a screen uses, or a frame or instance (`node`) and everything in it. `mode: null` inherits again. |
+| `screens_set_view` | `screen`, `view`, `platform`, `force`? | Say which view a screen is a version of and for which platform, such as `main-window` for `macos`. Both as `null` unlink it. Changes nothing in how it looks. See [One view on several platforms](#one-view-on-several-platforms). |
 | `screens_move` | `screen`, `node`, `dx`, `dy`, `breakpoint`?, `state`?, `force`? | Move a node by dx/dy (not for nodes placed by auto layout). |
 | `screens_add_node` | `screen`, `node`, `parent`?, `slot`?, `index`?, `breakpoint`?, `state`?, `force`? | Insert a node tree into a frame, the screen, or a [slot](../spec/format-v0.md#slots) of an instance (`parent` is the instance; `slot` can be left out when there is one). In a slot, `index` counts the layers in it. |
 | `screens_remove_node` | `screen`, `node`, `breakpoint`?, `state`?, `force`? | Delete a node and its children. With `breakpoint` or `state`, hide it there instead. |
@@ -482,6 +483,15 @@ shown, an edit takes the `state` alone, as the app's own edits do. A selected
 `parent`, which is what `screens_add_node` needs to fill it. The MCP
 instructions tell agents to call it first when a request doesn't name what it
 means.
+
+## One view on several platforms
+
+Screens can say that they are [the same view](../spec/format-v0.md#one-view-on-several-platforms),
+each for its own platform. Replies about such a screen have its `view`, its
+`platform` and `otherPlatforms`, the screens of that view for the others. The
+description of `screens_get_screen` tells agents that an edit stays on its
+platform, and to ask whether to change the others too, unless the request says.
+`screens_set_view` links screens.
 
 ## Which screen is final
 

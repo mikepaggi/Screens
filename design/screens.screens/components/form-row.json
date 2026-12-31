@@ -9,9 +9,10 @@
       "default": "control",
       "options": [
         "control",
-        "text"
+        "text",
+        "stacked"
       ],
-      "description": "`text` has words at the other side, which need more room above and below than a control"
+      "description": "`text` has words at the other side, which need more room above and below than a control. `stacked` has them below the label, when they are too long for one line"
     },
     "label": {
       "type": "string",
@@ -25,6 +26,22 @@
   },
   "variants": {
     "kind": {
+      "stacked": {
+        "row": {
+          "layout": {
+            "direction": "column",
+            "wrap": false,
+            "gap": "{space.2xs}",
+            "align": "start",
+            "padding": {
+              "top": "{space.control}",
+              "right": "{space.md}",
+              "bottom": "{space.control}",
+              "left": "{space.md}"
+            }
+          }
+        }
+      },
       "text": {
         "row": {
           "layout": {

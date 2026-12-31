@@ -162,7 +162,7 @@ final class DocumentModel: ObservableObject {
     @Published var viewLocale: String?
     /// The language picked for this project, which may since be gone from it.
     @Published var localeChoice: String?
-    /// Whether the canvas outlines every text's box; see `TextBoxes.swift`.
+    /// Whether the canvas outlines every text's box; see `TextBoxOutlines.swift`.
     @Published var showTextBoxes = UserDefaults.standard.bool(forKey: DocumentModel.textBoxesKey)
     /// The project folder, which the app keeps view choices under.
     var viewModesKey: String?
@@ -1156,12 +1156,25 @@ final class DocumentModel: ObservableObject {
         selection = ids[next]
     }
 
-    func exportPNG(to url: URL) {
-        guard let core, let request = command("export_png", ["path": url.path, "scale": 2.0]) else { return }
+    /// The name for a picture of the screen. It shows the language and modes in
+    /// view, so its name says so.
+    var pictureName: String {
+        let language = viewLocale.map { ".\($0)" } ?? ""
+        let modes = viewModes.sorted { $0.key < $1.key }.map { ".\($0.value)" }.joined()
+        let suffix = (stateIsDesigned ? "-\(state ?? "")" : "") + (breakpoint.map { "@\($0)" } ?? "") + language + modes
+        return "\(screenID ?? "screen")\(suffix).png"
+    }
+
+    /// False when it could not be written, which an alert says.
+    @discardableResult
+    func exportPNG(to url: URL) -> Bool {
+        guard let core, let request = command("export_png", ["path": url.path, "scale": 2.0]) else { return false }
         do {
             try core.call(request)
+            return true
         } catch {
             report(error, "Couldn’t export the screen")
+            return false
         }
     }
 

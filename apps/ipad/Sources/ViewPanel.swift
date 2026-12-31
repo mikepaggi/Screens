@@ -83,6 +83,8 @@ struct ViewPanel: View {
                     Text(languageName(testLocale)).tag(testLocale)
                     Text(languageName(rightToLeftTestLocale)).tag(rightToLeftTestLocale)
                 }
+                Toggle("Text boxes", isOn: Binding(get: { model.showTextBoxes }, set: { model.setTextBoxes($0) }))
+                    .accessibilityHint("Outlines every text’s box, and marks text that doesn’t fit")
             } header: {
                 Text("Every Screen")
             } footer: {
@@ -90,7 +92,7 @@ struct ViewPanel: View {
             }
         }
         .contentMargins(.top, 20, for: .scrollContent)
-        .frame(idealWidth: textSize.isAccessibilitySize ? 560 : 400, idealHeight: textSize.isAccessibilitySize ? 700 : model.showAllScreens ? 350 : 520)
+        .frame(idealWidth: textSize.isAccessibilitySize ? 560 : 400, idealHeight: textSize.isAccessibilitySize ? 700 : model.showAllScreens ? 400 : 570)
         // Glass would leave the small text hard to read over a dark design.
         .scrollContentBackground(.hidden)
         .presentationBackground(Color(.systemGroupedBackground))

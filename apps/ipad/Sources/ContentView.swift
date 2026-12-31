@@ -7,13 +7,16 @@ struct ContentView: View {
     @ObservedObject var folder: ProjectFolder
     let canvas: CanvasRef
     let comments: CommentPanel
+    @ObservedObject var exporter: Exporter
+    @Binding var showInspector: Bool
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.scenePhase) private var phase
     @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.horizontalSizeClass) private var width
 
     var body: some View {
         NavigationSplitView {
-            ScreenList(model: model, outside: outside, canvas: canvas)
+            Sidebar(model: model, outside: outside, canvas: canvas)
                 .navigationTitle(model.project?.name ?? "Screens")
                 .toolbar {
                     ToolbarItem(placement: .primaryAction) {
@@ -34,6 +37,7 @@ struct ContentView: View {
         .sheet(isPresented: Binding(get: { !folder.choices.isEmpty }, set: { if !$0 { folder.cancelChoice() } })) {
             ProjectChoice(folder: folder, model: model)
         }
+        .sheet(item: $exporter.file) { ShareSheet(file: $0.url).presentationDetents([.medium, .large]).ignoresSafeArea() }
         .alert("Couldn’t Open the Project", isPresented: Binding(get: { folder.problem != nil }, set: { if !$0 { folder.problem = nil } })) {
             Button("OK") {}
         } message: {
@@ -69,12 +73,32 @@ struct ContentView: View {
                         ViewButton(model: model)
                         AddCommentMenu(model: model, panel: comments)
                         CommentsButton(model: model)
+                        // The system's own menu for what doesn't fit has nothing to
+                        // call buttons made only of images, and stays closed.
+                        if textSize.isAccessibilitySize || width == .compact {
+                            MoreMenu(model: model, exporter: exporter, showInspector: $showInspector)
+                        } else {
+                            ExportMenu(model: model, exporter: exporter)
+                            InspectorButton(model: model, open: $showInspector)
+                        }
                     }
                 }
-                .inspector(isPresented: $model.showingComments) {
-                    CommentsView(model: model, panel: comments)
-                        .inspectorColumnWidth(textSize.isAccessibilitySize ? 440 : 320)
+                .inspector(isPresented: showPanel) {
+                    Group {
+                        if model.showingComments {
+                            CommentsView(model: model, panel: comments)
+                        } else {
+                            InspectorView(model: model, canvas: canvas)
+                        }
+                    }
+                    // Glass over a design would leave the smaller text hard to read.
+                    .scrollContentBackground(.hidden)
+                    .background(Color(.systemGroupedBackground), ignoresSafeAreaEdges: .all)
+                    .inspectorColumnWidth(textSize.isAccessibilitySize ? 440 : 320)
                 }
+                // One of them at a time beside the canvas: the one asked for last.
+                .onChange(of: model.showingComments) { if model.showingComments { showInspector = false } }
+                .onChange(of: showInspector) { if showInspector { model.showingComments = false } }
                 .navigationTitle(model.showAllScreens ? "All Screens" : model.currentScreen?.name ?? "")
                 .navigationSubtitle(model.viewSummary ?? "")
                 .navigationBarTitleDisplayMode(.inline)
@@ -98,14 +122,47 @@ struct ContentView: View {
         }
     }
 
+    private var showPanel: Binding<Bool> {
+        Binding { model.showingComments || showInspector } set: { shown in
+            guard !shown else { return }
+            model.showingComments = false
+            showInspector = false
+        }
+    }
+
     private var bars: some View {
         VStack(alignment: .trailing, spacing: 12) {
             if model.tool == .comment { PlaceNote(model: model) }
-            if let report = outside.report { OutsideNote(report: report, dismiss: outside.dismiss) }
-            ZoomBar(canvas: canvas)
+            OutsideNote(outside: outside, model: model)
+            // Large text leaves no room beside the zoom buttons.
+            let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .trailing, spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
+            layout {
+                MotionControl(canvas: canvas)
+                ZoomBar(canvas: canvas)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
         .padding(16)
+    }
+}
+
+/// Export and the inspector, where their own buttons don't fit.
+private struct MoreMenu: View {
+    @ObservedObject var model: DocumentModel
+    let exporter: Exporter
+    @Binding var showInspector: Bool
+
+    var body: some View {
+        Menu {
+            InspectorItems(model: model, showInspector: $showInspector)
+            Divider()
+            ExportItems(model: model, exporter: exporter)
+        } label: {
+            HStack { Image(systemName: "ellipsis") }
+        }
+        .accessibilityLabel("More")
+        .accessibilityValue(model.checksSummary)
+        .disabled(model.reply == nil)
     }
 }
 
@@ -126,30 +183,33 @@ private struct ProjectChoice: View {
     }
 }
 
-/// What was changed outside the app. It goes by itself once it was seen.
-private struct OutsideNote: View {
-    let report: OutsideReport
-    let dismiss: () -> Void
+/// Pauses and plays the images that move, while the canvas has any.
+private struct MotionControl: View {
+    @ObservedObject var canvas: CanvasRef
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(report.headline).font(.headline)
-                Text(report.caption).font(.callout).foregroundStyle(.secondary)
+        if canvas.motion != .none {
+            let playing = canvas.motion.isPlaying
+            Button { canvas.view?.player.toggle() } label: {
+                Label(playing ? "Pause Motion" : "Play Motion", systemImage: playing ? "pause.fill" : "play.fill")
+                    .labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44).contentShape(.rect)
             }
-            .accessibilityElement(children: .combine)
-            Button("Dismiss", systemImage: "xmark", action: dismiss)
-                .labelStyle(.iconOnly)
-                .frame(minWidth: 44, minHeight: 44)
-                .contentShape(.rect)
-                .accessibilityHint("Keeps the changes")
+            .foregroundStyle(.primary)
+            .padding(.horizontal, textSize.isAccessibilitySize ? 14 : 0)
+            .glassEffect(.regular, in: .capsule)
         }
-        .padding(.leading, 16)
-        .padding(.vertical, 8)
-        .padding(.trailing, 4)
-        .fixedSize(horizontal: false, vertical: true)
-        .glassEffect(.regular, in: .rect(cornerRadius: 20))
-        .frame(maxWidth: 420, alignment: .trailing)
+    }
+}
+
+/// The same in the View menu.
+struct MotionCommand: View {
+    @ObservedObject var canvas: CanvasRef
+
+    var body: some View {
+        Button(canvas.motion.isPlaying ? "Pause Motion" : "Play Motion") { canvas.view?.player.toggle() }
+            .keyboardShortcut("p", modifiers: [.command, .option])
+            .disabled(canvas.motion == .none)
     }
 }
 

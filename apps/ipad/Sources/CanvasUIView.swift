@@ -11,6 +11,9 @@ final class CanvasUIView: UIView {
     let model: DocumentModel
     weak var comments: CommentPanel?
     var onZoomChange: ((CGFloat) -> Void)?
+    var onMotionChange: ((CanvasMotion) -> Void)?
+    /// The images that move.
+    let player = MotionPlayer(reduced: UIAccessibility.isReduceMotionEnabled)
 
     private let device = MTLCreateSystemDefaultDevice()!
     private lazy var queue = device.makeCommandQueue()!
@@ -18,6 +21,9 @@ final class CanvasUIView: UIView {
     private let selectionLayer = CAShapeLayer()
     private let overlay = AllScreensOverlay()
     private let boardNames = BoardNames()
+    private let textBoxesLayer = TextBoxOutlines()
+    /// Layers just changed outside the app.
+    private let outsideLayer = OutsideOutlines()
     private let pinsLayer = CAShapeLayer(), commentAreasLayer = CAShapeLayer(), draftLayer = CAShapeLayer()
     /// Where a drag that outlines an area for a comment began and is.
     private var drawn: (from: CGPoint, to: CGPoint)?
@@ -51,6 +57,10 @@ final class CanvasUIView: UIView {
         layer.addSublayer(overlay)
         layer.addSublayer(boardNames)
         layer.addSublayer(selectionLayer)
+        layer.addSublayer(textBoxesLayer)
+        layer.addSublayer(outsideLayer)
+        // They come and go with the design as it was. VoiceOver says them too.
+        model.outside.onChange = { [weak self] in self?.documentChanged() }
         for l in [commentAreasLayer, draftLayer, pinsLayer] { layer.addSublayer(l) }
         for l in [commentAreasLayer, draftLayer] {
             l.fillColor = nil
@@ -65,7 +75,8 @@ final class CanvasUIView: UIView {
         [pan, pinch, UITapGestureRecognizer(target: self, action: #selector(tapped))].forEach(addGestureRecognizer)
 
         accessibilityContainerType = .semanticGroup
-        for name in [UIAccessibility.darkerSystemColorsStatusDidChangeNotification, UIContentSizeCategory.didChangeNotification] {
+        for name in [UIAccessibility.darkerSystemColorsStatusDidChangeNotification, UIContentSizeCategory.didChangeNotification,
+                     UIAccessibility.reduceMotionStatusDidChangeNotification] {
             NotificationCenter.default.addObserver(self, selector: #selector(settingsChanged), name: name, object: nil)
         }
         NotificationCenter.default.addObserver(self, selector: #selector(keyboardMoved), name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
@@ -74,7 +85,10 @@ final class CanvasUIView: UIView {
 
     required init?(coder: NSCoder) { fatalError() }
 
-    @objc private func settingsChanged() { setNeedsLayout() }
+    @objc private func settingsChanged() {
+        _ = player.reduceMotion(UIAccessibility.isReduceMotionEnabled)
+        setNeedsLayout()
+    }
 
     private var allScreens: AllScreensReply? { model.showAllScreens ? model.allScreens : nil }
 
@@ -122,14 +136,16 @@ final class CanvasUIView: UIView {
         guard let core = model.core, let screen = model.screenID, let drawable = metalLayer.nextDrawable() else { return }
         let view = ScreensViewTransform(offset_x: offset.x, offset_y: offset.y, zoom: zoom, pixel_scale: scale)
         let pasteboard = model.canvasBackground(dark: traitCollection.userInterfaceStyle == .dark)
-        // Without a time, images that move show their still frame.
-        guard core.render(screen: allScreens == nil ? screen : nil, breakpoint: model.showAll ? "*" : model.breakpoint, state: model.state, modes: model.viewModes,
-                          locale: model.viewLocale, device: device, queue: queue, texture: drawable.texture, view: view,
-                          pasteboard: pasteboard, time: nil) != nil else { return }
+        let all = allScreens != nil, breakpoint = model.showAll ? "*" : model.breakpoint
+        player.show(all ? [nil, nil, nil] : [screen, breakpoint, model.state])
+        guard let (motion, next) = core.render(screen: all ? nil : screen, breakpoint: breakpoint, state: model.state, modes: model.viewModes,
+                                               locale: model.viewLocale, device: device, queue: queue, texture: drawable.texture, view: view,
+                                               pasteboard: pasteboard, time: player.time) else { return }
         let buffer = queue.makeCommandBuffer()!
         buffer.commit()
         buffer.waitUntilScheduled()
         drawable.present()
+        player.drew(motion, next: next, in: self)
     }
 
     private func drawOutlines(_ scale: CGFloat) {
@@ -141,7 +157,36 @@ final class CanvasUIView: UIView {
         selectionLayer.path = node.map { CGPath(rect: viewRect($0.rect.cgRect).insetBy(dx: -1, dy: -1), transform: nil) }
         selectionLayer.strokeColor = tintColor.resolvedColor(with: traitCollection).cgColor
         selectionLayer.lineWidth = traitCollection.accessibilityContrast == .high ? 4 : 2
+        drawTextBoxes()
+        drawOutside(scale)
         drawComments()
+    }
+
+    /// In the layout that is picked, the one the problems are known for.
+    private func drawTextBoxes() {
+        let screen = model.showTextBoxes && allScreens == nil ? model.reply?.screen : nil
+        textBoxesLayer.isHidden = screen == nil
+        guard let screen else { return }
+        let problems = Set(model.textProblems.compactMap(\.node))
+        textBoxesLayer.update(screen.flattened().filter { $0.0.text != nil }.map { node, _ in
+            (viewRect(node.rect.cgRect), problems.contains(node.id))
+        }, contrast: traitCollection.accessibilityContrast == .high)
+    }
+
+    /// Outlines what was changed outside the app, on every layout shown.
+    private func drawOutside(_ scale: CGFloat) {
+        let outside = model.outside, on = outside.outlined && allScreens == nil
+        if on {
+            let origins = model.showAll
+                ? Dictionary(model.board.map { ($0.id, CGPoint(x: $0.x, y: $0.y)) }, uniquingKeysWith: { a, _ in a })
+                : [model.breakpoint ?? "": .zero]
+            let marks = outside.marks.flatMap { bp, layers in
+                let o = origins[bp] ?? .zero
+                return layers.map { (rect: boardRect($0.rect.cgRect.offsetBy(dx: o.x, dy: o.y)), state: $0.state, title: $0.title) }
+            }
+            outsideLayer.update(marks, visible: bounds, clear: clear, scale: scale, look: OutsideOutlines.look(traitCollection))
+        }
+        outsideLayer.show(on, pulse: outside.pulse, still: UIAccessibility.isReduceMotionEnabled)
     }
 
     /// A pin for each open comment, dashes around areas they are about, and
@@ -288,6 +333,14 @@ final class CanvasUIView: UIView {
         pan(dx: shift(r.minX, r.maxX, area.minX, area.maxX), dy: shift(r.minY, r.maxY, area.minY, area.maxY))
     }
 
+    /// Brings the selected layer into view, after the canvas has what is shown now.
+    func revealSelection() {
+        DispatchQueue.main.async { [self] in
+            layoutIfNeeded()
+            if allScreens == nil, let node = model.selectedNode { reveal(viewRect(node.rect.cgRect)) }
+        }
+    }
+
     @objc private func keyboardMoved(_ n: Notification) {
         guard let window, let frame = n.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
         // It leaves by moving below the display.
@@ -369,6 +422,8 @@ final class CanvasUIView: UIView {
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
+        // The display link keeps the view, so it can't outlive the window.
+        if window == nil { player.stop() }
         if window != nil { DispatchQueue.main.async { self.becomeFirstResponder() } }
     }
 
@@ -570,6 +625,15 @@ final class CanvasUIView: UIView {
         }
         return true
     }
+}
+
+extension CanvasUIView: MotionCanvas {
+    var isOnShow: Bool { window != nil }
+    func displayLink(target: Any, selector: Selector) -> CADisplayLink { CADisplayLink(target: target, selector: selector) }
+    func drawFrame() { draw(traitCollection.displayScale) }
+    func redraw() { setNeedsLayout() }
+    func motionChanged(_ motion: CanvasMotion) { onMotionChange?(motion) }
+    func say(_ message: String) { model.announce(message) }
 }
 
 extension CanvasUIView: UIGestureRecognizerDelegate {

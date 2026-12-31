@@ -169,8 +169,8 @@ cargo run -q -p screens-cli -- -C examples/starter.screens validate
 cargo run -q -p screens-cli -- -C examples/starter.screens fmt --check
 cargo run -q -p screens-cli -- -C examples/multi-brand.screens validate
 cargo run -q -p screens-cli -- -C examples/multi-brand.screens fmt --check
-cargo run -q -p screens-cli -- -C examples/mac-app.screens validate
-cargo run -q -p screens-cli -- -C examples/mac-app.screens fmt --check
+cargo run -q -p screens-cli -- -C design/screens.screens validate
+cargo run -q -p screens-cli -- -C design/screens.screens fmt --check
 cargo run -q -p screens-cli -- -C examples/shared-library/orders.screens validate
 cargo run -q -p screens-cli -- -C examples/shared-library/orders.screens fmt --check
 cargo run -q -p screens-cli -- -C examples/shared-library/shop.screens validate

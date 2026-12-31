@@ -22,6 +22,9 @@
       },
       "selected": {
         "$value": "#434243"
+      },
+      "inspector": {
+        "$value": "#262526"
       }
     },
     "control": {
@@ -69,6 +72,58 @@
       },
       "zoom": {
         "$value": "#35c000"
+      }
+    },
+    "ipad": {
+      "surface": {
+        "sidebar": {
+          "$value": "#25292e"
+        },
+        "toolbar": {
+          "$value": "#29292c"
+        },
+        "canvas": {
+          "$value": "#1e1e20"
+        },
+        "inspector": {
+          "$value": "#000000"
+        },
+        "group": {
+          "$value": "#0f0f0f"
+        },
+        "bar": {
+          "$value": "#3e3e40"
+        },
+        "glass": {
+          "$value": "#40454c"
+        },
+        "selected": {
+          "$value": "#383c42"
+        }
+      },
+      "control": {
+        "track": {
+          "$value": "#1c1c1f"
+        },
+        "segment": {
+          "$value": "#5a5a5f"
+        },
+        "accent": {
+          "$value": "#0091ff"
+        }
+      },
+      "text": {
+        "secondary": {
+          "$value": "#ebebf599"
+        },
+        "tertiary": {
+          "$value": "#ffffffb3"
+        }
+      },
+      "line": {
+        "separator": {
+          "$value": "#ffffff2b"
+        }
       }
     }
   }
