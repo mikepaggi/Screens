@@ -1,0 +1,99 @@
+import XCTest
+
+/// Runs the app on a copy of `examples/multi-brand.screens`, which has
+/// breakpoints, states and modes. Each test gets its own copy.
+class AppTest: XCTestCase {
+    let app = XCUIApplication()
+    /// The folder the app is given.
+    private(set) var folder: URL!
+    var project: URL { folder.appending(path: "multi-brand.screens") }
+
+    override func setUpWithError() throws {
+        continueAfterFailure = false
+        folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try copyExample(as: "multi-brand.screens")
+    }
+
+    override func tearDownWithError() throws {
+        app.terminate()
+        try FileManager.default.removeItem(at: folder)
+    }
+
+    func copyExample(as name: String) throws {
+        let example = try XCTUnwrap(Bundle(for: AppTest.self).url(forResource: "multi-brand", withExtension: "screens"))
+        try FileManager.default.copyItem(at: example, to: folder.appending(path: name))
+    }
+
+    /// Opens a folder, or the project, and waits for its first screen.
+    func open(_ url: URL? = nil) {
+        launch(url ?? project)
+        see("Canvas, Rooms")
+    }
+
+    func launch(_ url: URL?) {
+        app.launchEnvironment["SCREENS_TEST_PROJECT"] = url?.path
+        app.launch()
+    }
+
+    // MARK: What is shown
+
+    var canvas: XCUIElement { app.otherElements.matching(NSPredicate(format: "label BEGINSWITH 'Canvas'")).firstMatch }
+
+    func layer(_ id: String) -> XCUIElement { canvas.descendants(matching: .any).matching(identifier: id).firstMatch }
+
+    /// The names on the canvas, in the order VoiceOver goes through them.
+    func namesOnCanvas() throws -> [String] { try canvas.snapshot().children.map(\.label) }
+
+    /// The layer or screen that is picked.
+    func picked() throws -> String? { try canvas.snapshot().children.first(where: \.isSelected)?.identifier }
+
+    var zoom: Int {
+        let value = app.buttons.matching(NSPredicate(format: "label == 'Zoom' AND value != nil")).firstMatch.value as? String ?? ""
+        return Int(value.dropLast()) ?? 0
+    }
+
+    /// The line under the title that says how the design is shown.
+    func subtitle(_ text: String) -> XCUIElement { app.navigationBars.staticTexts[text] }
+
+    func button(startingWith text: String) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", text)).firstMatch
+    }
+
+    // MARK: Waiting
+
+    func see(_ canvasName: String, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssert(app.otherElements[canvasName].firstMatch.waitForExistence(timeout: 20), "“\(canvasName)” isn’t shown; it is “\(canvas.exists ? canvas.label : "no canvas")”", file: file, line: line)
+    }
+
+    /// Waits for something to become true, as the app takes a moment to change.
+    func wait(_ what: String, file: StaticString = #filePath, line: UInt = #line, until isTrue: () throws -> Bool) rethrows {
+        let end = Date(timeIntervalSinceNow: 10)
+        while Date() < end {
+            if try isTrue() { return }
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1))
+        }
+        XCTFail("Not so after 10 seconds: \(what)", file: file, line: line)
+    }
+
+    func waitFor(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssert(element.waitForExistence(timeout: 10), "\(element) isn’t there", file: file, line: line)
+    }
+
+    // MARK: What is saved
+
+    /// A screen's comments, as its file has them.
+    func savedComments(_ screen: String = "rooms") throws -> [[String: Any]] {
+        let data = try Data(contentsOf: project.appending(path: "screens/\(screen).json"))
+        let document = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        return document["comments"] as? [[String: Any]] ?? []
+    }
+
+    /// Puts comments in a screen's file, before the app opens it.
+    func saveComments(_ comments: [[String: Any]], in screen: String = "rooms") throws {
+        let file = project.appending(path: "screens/\(screen).json")
+        var document = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+        document["comments"] = comments
+        try JSONSerialization.data(withJSONObject: document).write(to: file)
+    }
+}

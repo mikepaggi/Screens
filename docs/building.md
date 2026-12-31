@@ -201,8 +201,30 @@ For an iPad with iPadOS 26 or newer, run `apps/ipad/build.sh device`, open
 it. Leave the team out of what you commit. It has not been tried on an iPad yet
 ([issue 396](https://github.com/mikepaggi/Screens/issues/396)).
 
-There are no automated tests for it. When you change it, check VoiceOver, a hardware
-keyboard, Dynamic Type at its largest, Increase Contrast, and dark appearance.
+### Testing the iPad app
+
+```sh
+apps/ipad/test-ui.sh                          # all, after building the app
+apps/ipad/test-ui.sh KeyboardTests            # one class
+apps/ipad/test-ui.sh KeyboardTests/testZoom   # one test
+```
+
+The tests in `apps/ipad/UITests` open a project, go between screens, choose what the View
+panel shows, comment, and press the keyboard shortcuts. They also check the names and
+order that VoiceOver gets. You can keep using the Mac meanwhile.
+
+- They run in a simulator called "Screens UI tests", made the first time, so your other
+  simulators stay as they are. `SCREENS_UI_TESTS_WORKERS=2` runs them in two at once.
+- Each test gets its own copy of `examples/multi-brand.screens`. The app opens it without
+  the Files picker because of `TestProject.swift`, which does nothing in the app built for
+  an iPad. So the tests don't cover picking a folder, or permission for it.
+- The tests can't send the Escape key, so they press Command-period, which iPadOS takes for
+  it. Try Escape itself with a keyboard.
+- The report is `target/ipad/ui-tests.xcresult`. Open it in Xcode to see a failure's steps
+  and screenshot.
+
+They run nightly with the Mac app's. When you change the app, also check VoiceOver, Dynamic
+Type at its largest, Increase Contrast, and dark appearance by hand.
 
 ## Linux
 

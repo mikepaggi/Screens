@@ -48,6 +48,7 @@ struct ContentView: View {
         .onChange(of: phase, initial: true) { outside.present = phase == .active }
         .task {
             guard model.core == nil, model.opening == nil else { return }
+            if TestProject.open(in: folder, model) { return }
             if !folder.reopen(in: model) { model.welcome() }
         }
     }

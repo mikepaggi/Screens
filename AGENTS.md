@@ -27,6 +27,7 @@ This file is only a router. Load the one row that matches the task, and nothing 
 | Build or platform setup | `docs/building.md` | `apps/mac/build.sh` |
 | Tests: where they go | `CONTRIBUTING.md` § Tests | |
 | Mac app keyboard and accessibility tests | `docs/building.md` § Testing the Mac app | `apps/mac/Sources/Screens/UITests/`, `apps/mac/test-ui.sh` |
+| iPad app tests | `docs/building.md` § Testing the iPad app | `apps/ipad/UITests/`, `apps/ipad/test-ui.sh` |
 | VoiceOver checks and changes to spoken text | `docs/voiceover-testing.md` § Who checks for now, § Checking the words by machine, that part's script | `apps/mac/test-ui.sh listen`, `apps/mac/test-ui.sh speech` |
 | Parallel work or a busy checkout | `CONTRIBUTING.md` § Worktrees | |
 | Commit, pull request, merge or issue | `CONTRIBUTING.md` § Workflow, § Checks; `.github/pull_request_template.md` | |

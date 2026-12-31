@@ -197,11 +197,11 @@ cargo test --workspace --features screens-ffi/metal
 apps/mac/build.sh
 apps/mac/check-shared.sh   # the code the iPad app shares
 rustup target add aarch64-apple-ios-sim   # once, for the next line
-apps/ipad/build.sh         # the iPad app, for the simulator
+apps/ipad/test-ui.sh       # builds the iPad app and tests it in a simulator
 ```
 
 [mac.yml](.github/workflows/mac.yml) runs these every night on `main`, and
-`apps/mac/test-ui.sh`, and keeps its report and screenshots for 14 days. A
+`apps/mac/test-ui.sh`, and keeps the reports and screenshots for 14 days. A
 maintainer can also run it on a branch: `gh workflow run mac.yml --ref BRANCH`.
 If GitHub never finds a Mac for a run,
 [mac-retry.yml](.github/workflows/mac-retry.yml) tries again 15 minutes later,
@@ -227,6 +227,8 @@ unless there is a good reason, which then goes in a comment next to it.
   When you change another sheet, add it there. For the rest of the app,
   describe in the pull request what you checked by hand. Include a screenshot
   or a short recording of anything visible.
+- **iPad app** changes get a test in `apps/ipad/UITests/`. Run them with
+  `apps/ipad/test-ui.sh` ([how it works](docs/building.md#testing-the-ipad-app)).
 
 `test-ui.sh` covers keyboard use, focus, names, roles, reading order, controls
 cut off at the edges, and in some parts the announcements the app sends. These still need a person:
