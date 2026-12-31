@@ -133,6 +133,8 @@ public partial class MainWindow {
 
     // A slow screen reply must never populate the inspector for a later selection.
     async void LoadDesign(string? focusField = null) {
+        var resume = resumePoints;
+        resumePoints = null;
         var previous = FocusManager.GetFocusedElement(Content.XamlRoot);
         var focused = previous as ReadingTarget;
         string? field = focusField ?? (previous is Button b && Fields.Children.Contains(b)
@@ -193,6 +195,7 @@ public partial class MainWindow {
                 } else Details.Focus(FocusState.Keyboard);
             }
             RequestCanvasDraw();
+            if (resume is { } point && layerId == point.Node) await OpenPoints(point.Node, point.Index);
         } catch (Exception error) {
             binding = false;
             if (pending != revision || current != core) return;
@@ -204,6 +207,7 @@ public partial class MainWindow {
 
     void LayerSelected(object sender, SelectionChangedEventArgs e) {
         if (Layers.SelectedItem is not LayerRow layer) return;
+        if (pathPoints.Length > 0 && layer.Id != layerId) ResetDrawing();
         layerId = layer.Kind == "screen" ? null : layer.Id;
         Inspect(layer);
         revealSelection = !selectingAtPoint && layerId != null;
@@ -243,6 +247,7 @@ public partial class MainWindow {
     void ShowOutline() {
         SpacingHandles.Children.Clear();
         DrawReviewMarks();
+        DrawPoints();
         Handle.Visibility = Outline.Visibility = Visibility.Collapsed;
         if (!HasCanvas || Layers.SelectedItem is not LayerRow layer || layer.Node["rect"] is not JsonNode rect) return;
         double Scaled(string key) => rect[key]!.GetValue<double>() * view.Zoom;

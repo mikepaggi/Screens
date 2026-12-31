@@ -43,7 +43,7 @@ public partial class MainWindow {
     void ActualSize(object sender, RoutedEventArgs e) => Zoom(1, ZoomAnchor);
 
     void Zoom(double zoom, Point anchor) {
-        if (!HasCanvas || drag != null) return;
+        if (!HasCanvas || drag != null || drawingPointer != null) return;
         manualZoom = Math.Clamp(zoom, 0.02, 32);
         double factor = manualZoom.Value / view.Zoom;
         panX = (anchor.X - Center.X) * (1 - factor) + panX * factor;
@@ -60,6 +60,7 @@ public partial class MainWindow {
 
     CanvasGesture? drag;
     void CancelGesture() {
+        ResetDrawing();
         activeGrip = null;
         if (drag is { Mode: Operation.Pan } g) {
             panX = g.PanX;
@@ -73,7 +74,7 @@ public partial class MainWindow {
     }
 
     void CaptureLost(object sender, PointerRoutedEventArgs e) {
-        if (drag?.Pointer == e.Pointer.PointerId) CancelGesture();
+        if (drag?.Pointer == e.Pointer.PointerId || drawingPointer == e.Pointer.PointerId) CancelGesture();
     }
 
     void CanvasPress(object sender, PointerRoutedEventArgs e) {
@@ -82,6 +83,7 @@ public partial class MainWindow {
         var buttons = current.Properties;
         if (!buttons.IsLeftButtonPressed && !buttons.IsMiddleButtonPressed) return;
         var start = current.Position;
+        if (Drawing && buttons.IsLeftButtonPressed) { StartDrawing(e, ToDocument(start)); return; }
         CanvasBox box = default;
         Operation mode;
         if (buttons.IsMiddleButtonPressed || Down(VirtualKey.Space)) mode = Operation.Pan;
@@ -106,6 +108,7 @@ public partial class MainWindow {
     }
 
     void CanvasMove(object sender, PointerRoutedEventArgs e) {
+        if (drawingPointer == e.Pointer.PointerId) { ContinueDrawing(e, false); return; }
         if (drag is not CanvasGesture g || g.Pointer != e.Pointer.PointerId) return;
         var end = e.GetCurrentPoint(CanvasArea).Position;
         if (activeGrip is Grip grip) {
@@ -133,6 +136,7 @@ public partial class MainWindow {
     }
 
     void CanvasRelease(object sender, PointerRoutedEventArgs e) {
+        if (drawingPointer == e.Pointer.PointerId) { ContinueDrawing(e, true); return; }
         if (drag is not CanvasGesture g || g.Pointer != e.Pointer.PointerId || document == null) return;
         var end = e.GetCurrentPoint(CanvasArea).Position;
         drag = null;
@@ -165,6 +169,11 @@ public partial class MainWindow {
 
     void ToolChanged(object sender, RoutedEventArgs e) {
         if (document == null) return;
+        ResetDrawing();
+        if (Drawing) {
+            Status.Text = PenTool.IsChecked == true ? "Click anchors or use arrows and Space. Enter finishes, C closes, Escape cancels." : "Drag a stroke. Escape cancels.";
+            return;
+        }
         Status.Text = ReferenceEquals(sender, SelectTool) ? "Select a layer or drag to move it." :
             "Click or drag on the canvas, or press Enter to place in the selected frame. Escape cancels.";
     }
@@ -203,7 +212,7 @@ public partial class MainWindow {
     record TextEdit(string? Id, string? Parent, Point At, double Width);
     TextEdit? editing;
     void CanvasDouble(object sender, DoubleTappedRoutedEventArgs e) {
-        if (InlinePanel.Visibility != Visibility.Visible) EditSelectedText();
+        if (!Drawing && InlinePanel.Visibility != Visibility.Visible) EditSelectedText();
     }
 
     void EditSelectedText() {

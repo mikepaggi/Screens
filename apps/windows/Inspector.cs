@@ -68,6 +68,8 @@ public partial class MainWindow {
             TextActions(layer, source);
         }
         if (layer.Kind is "path" or "rect" or "ellipse") {
+            if (layer.Kind == "path") ActionRow(Fields, "Points", "Edit points on canvas", () => RunAction(() => OpenPoints(id)));
+            ActionRow(Fields, "Combine", "Combine shapes…", () => RunAction(() => CombineShapes(source)));
             PathButton.Content = layer.Kind == "path" ? "Edit path…" : "Convert to path…";
             PathButton.Visibility = Visibility.Visible;
         }
@@ -233,7 +235,8 @@ public partial class MainWindow {
         if (Read() != value) await WriteAsync(scope.Edit(id, field, Parsed()));
     }
 
-    async Task<JsonNode?> WriteAsync(object command, string? select = null, bool selectAdded = false) {
+    async Task<JsonNode?> WriteAsync(object command, string? select = null, bool selectAdded = false,
+                                     int? pointIndex = null) {
         int pending = revision;
         var current = core!;
         var edit = JsonSerializer.SerializeToNode(command)!;
@@ -251,8 +254,10 @@ public partial class MainWindow {
         if (pending != revision) return null;
         var reply = await Task.Run(() => current.Call(request));
         if (current == core) {
-            if (pending == revision)
+            if (pending == revision) {
                 layerId = selectAdded ? reply["node"]?.ToString() : select ?? layerId;
+                if (pointIndex is int index && layerId != null) resumePoints = (layerId, index);
+            }
             await ShowProjectAsync();
         }
         return reply;
