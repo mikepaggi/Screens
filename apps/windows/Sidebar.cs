@@ -29,6 +29,7 @@ public partial class MainWindow {
     }
 
     void ResetSelection() {
+        locale = null;
         modes.Clear();
         binding = true;
         SectionList.ItemsSource = ScreenList.ItemsSource = null;
@@ -54,6 +55,7 @@ public partial class MainWindow {
             screens.AddRange(ideas.Select(row => SidebarRow(row!)));
         }
         binding = true;
+        ChooseLanguages(project);
         Choose(SectionList, choices, Selected(SectionList));
         binding = false;
         ShowScreens();
@@ -87,7 +89,7 @@ public partial class MainWindow {
         if (changed) {
             ResetView();
             breakpoint = state = layerId = null;
-            motionClock.Restart();
+            ResetPlayback();
         }
         binding = true;
         States.ItemsSource = null;
@@ -106,7 +108,7 @@ public partial class MainWindow {
         ResetView();
         breakpoint = Selected(Breakpoints);
         state = Selected(States);
-        motionClock.Restart();
+        ResetPlayback();
         LoadDesign();
     }
 
@@ -131,6 +133,8 @@ public partial class MainWindow {
 
     // A slow screen reply must never populate the inspector for a later selection.
     async void LoadDesign(string? focusField = null) {
+        var resume = resumePoints;
+        resumePoints = null;
         var previous = FocusManager.GetFocusedElement(Content.XamlRoot);
         var focused = previous as ReadingTarget;
         string? field = focusField ?? (previous is Button b && Fields.Children.Contains(b)
@@ -144,7 +148,7 @@ public partial class MainWindow {
             return;
         }
         CanvasNote.Text = "Loading…";
-        var request = JsonSerializer.Serialize(new { cmd = "screen", screen = row.Id, breakpoint, state, modes, asShown = true });
+        var request = JsonSerializer.Serialize(new { cmd = "screen", screen = row.Id, breakpoint, state, modes, locale, asShown = true });
         int pending = revision;
         try {
             var reply = await Task.Run(() => current.Call(request));
@@ -191,6 +195,7 @@ public partial class MainWindow {
                 } else Details.Focus(FocusState.Keyboard);
             }
             RequestCanvasDraw();
+            if (resume is { } point && layerId == point.Node) await OpenPoints(point.Node, point.Index);
         } catch (Exception error) {
             binding = false;
             if (pending != revision || current != core) return;
@@ -202,6 +207,7 @@ public partial class MainWindow {
 
     void LayerSelected(object sender, SelectionChangedEventArgs e) {
         if (Layers.SelectedItem is not LayerRow layer) return;
+        if (pathPoints.Length > 0 && layer.Id != layerId) ResetDrawing();
         layerId = layer.Kind == "screen" ? null : layer.Id;
         Inspect(layer);
         revealSelection = !selectingAtPoint && layerId != null;
@@ -222,7 +228,7 @@ public partial class MainWindow {
         var (x, y) = view.Document(point.X, point.Y);
         try {
             var hit = core.Call(JsonSerializer.Serialize(new {
-                cmd = "hit", screen = design["id"]!.ToString(), breakpoint, state, modes, asShown = true,
+                cmd = "hit", screen = design["id"]!.ToString(), breakpoint, state, modes, locale, asShown = true,
                 slack = Math.Max(3, 3 / view.Zoom),
                 x, y,
             }));
@@ -241,6 +247,7 @@ public partial class MainWindow {
     void ShowOutline() {
         SpacingHandles.Children.Clear();
         DrawReviewMarks();
+        DrawPoints();
         Handle.Visibility = Outline.Visibility = Visibility.Collapsed;
         if (!HasCanvas || Layers.SelectedItem is not LayerRow layer || layer.Node["rect"] is not JsonNode rect) return;
         double Scaled(string key) => rect[key]!.GetValue<double>() * view.Zoom;

@@ -552,9 +552,10 @@ actions use the user's own `git` and `gh`.
 
 The second command checks the hashes, installer version, scope and shortcut,
 then extracts the MSI without installing it and compares every file with the
-ZIP. Add `-Interactive` on a Windows desktop to run the keyboard test against
-the ZIP, including project organization, and the capture and Changes test against the MSI files on temporary
-projects. Before release, also check installation, Start, upgrade and removal
+ZIP. Add `-Interactive` on a Windows desktop to run keyboard, organization,
+text and playback tests against the ZIP. It also tests single and batch capture
+and Changes against the extracted MSI. All use temporary projects.
+Before release, also check installation, Start, upgrade and removal
 in a disposable Windows account.
 
 For a signed build, install the Windows SDK signing tools and pass
@@ -608,23 +609,73 @@ serves a page on loopback and uses UI Automation to import and compare it.
   optionally including every project breakpoint and a dark color pass. Review
   the address before choosing Add screen. Visible personal data can end up in
   Git. Each import adds a screen under Imported and is one undo step. Repeat
-  for each page. Sign-in flows that require popups are unsupported.
+  for each page, or use Discover app screens with a project linked to code.
+  Select only the missing pages you want. Copy agent request copies their
+  routes and source files for an agent. Capture selected uses the address's
+  origin for web routes. Check the destination and privacy notice first.
+  The reader waits for requests and page changes to settle, up to a limit.
+  User-initiated sign-in links open in the same view. Sign in, return to the
+  app and retry. Flows requiring a separate window can still fail.
+  Cancel batch stops remaining work. Imported pages stay. Review losses
+  and failures, then use Capture selected again to retry checked pages.
 - Changes uses Git for Windows. Start local history if the project is outside
   a repository. Choose a file to read its diff or discard its changes. Commit
   project includes all changed files in the project folder. Compare screens
   shows before and after images and field changes at a chosen layout and state.
+  Choose a changed layer to outline it on both sides, including in PR review.
+  File diff opens the unified diff. Screen conflicts show both commits with
+  the field choices. If a local history sits inside another repository, use
+  Choose repository to keep it, decide later or back it up and switch.
+  Reopen Changes and choose the repository again to restore the backup.
   Branches switches or creates a branch. Fetch, Pull and Push use the configured
   remote. Pull asks which side to keep for each conflict before merging.
 - Pull requests uses the signed-in GitHub CLI. Select a request to compare
   its commits, submit a review or merge if allowed. New pull request pushes
   the current branch when you confirm. For offline testing use the DLL tests
   above and avoid these network actions.
+- On Base and Default, choose Pen (P) and click points. From the keyboard,
+  move with arrows (Shift for ten points) and press Space to add an anchor.
+  Backspace removes the last point. Enter finishes an open path and C closes
+  it. Pencil fits curves to a drag. Escape cancels. Select a shape and choose
+  Combine shapes to preview union, subtract, intersect or exclude. The bottom
+  shape keeps its appearance. Apply affects all layouts. Ctrl+Z undoes it.
+- Edit points on canvas shows anchors and the selected point's handles.
+  Drag either, holding Alt to split handles. Page Up and Page Down select
+  points. Arrows nudge by one, Shift by ten. S smooths, K makes a corner,
+  Delete removes a point, C toggles closure and Escape ends editing.
 - Select a path in Layers or on the canvas. Edit path lists anchors by subpath
   and position. Tab through the controls to move a point, edit its incoming
   or outgoing handle, insert near a coordinate, delete, smooth, make a corner,
   or toggle the subpath closed. Coordinates use screen points. Apply changes
   the displayed design. Convert to path changes a rectangle or ellipse at all
   widths. Use Undo to reverse either edit.
+- In a text layer's inspector choose Style or link a range, select words,
+  then choose bold, italic, underline or link. Create localized string assigns
+  an ID. Edit string opens the language tag, then the words. Enter a different
+  tag such as `ar` to add a translation. Preview language switches the canvas
+  and export, including expanded and right-to-left test languages. An outline marked **!**
+  identifies text that does not fit. Choose its overflow message to locate it.
+- Playback pauses, resumes, restarts or shows stills. With Windows animations
+  disabled, choose Play from start to opt in for this view. Select an animated
+  image and choose Duration, loop and still to set looping or a time in seconds.
+  Files → Export PNG uses the still even while the canvas plays.
+
+![The Windows text style dialog with just “Welcome” selected in the starter heading.](images/windows-text-range.png)
+
+Run `dotnet run --project apps/windows/tests -- --phase10` for disposable
+drawing, translation, still export, discovery and history checks. The full
+shell suite also compares local commits and renders both sides of a conflict.
+Run `apps/windows/tests/keyboard-ui.ps1` for keyboard and accessible control
+checks. Add `-PhaseTen` for playback controls, range selection and translation.
+Run `apps/windows/tests/capture-ui.ps1 -Batch` for selected routes,
+multiple widths, dark colors, a failed route, retry, cancellation and undo on loopback.
+
+Record manual results separately. Repeat with Narrator and a contrast theme.
+Check point selection announcements, outlines at two zoom levels, translation
+focus and the unchanged source text. With animations disabled compare the
+chosen still with a PNG, play explicitly, pause, resume and export again.
+Cancel a batch mid-page, check the loss report and undo each imported page.
+Use temporary repositories for conflict choices and history restoration.
 
 ## Troubleshooting
 
