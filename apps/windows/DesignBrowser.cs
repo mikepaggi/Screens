@@ -125,6 +125,7 @@ public partial class MainWindow {
                 layerId = usage.Layer;
                 Choose(Breakpoints, row.Breakpoints(), breakpoint);
                 binding = false;
+                LayersTab.IsChecked = true;
                 LoadDesign("Details");
                 return Task.CompletedTask;
             });
@@ -138,8 +139,10 @@ public partial class MainWindow {
         if (state != null && node == null) return;
         foreach (var c in collections.OfType<JsonObject>().Where(c => c["byWidth"]?.GetValue<bool>() != true)) {
             string name = c["name"]!.ToString();
-            string title = $"Set {name} · {OwnMode(node, name) ?? "Inherit"}";
-            ActionRow(Fields, "Mode." + name, title, () => RunAction(() => ChooseMode(c, node, false)));
+            string title = name.Replace('-', ' ');
+            if (title.Length > 0) title = char.ToUpperInvariant(title[0]) + title[1..];
+            ActionRow(Fields, "Mode." + name, title, () => RunAction(() => ChooseMode(c, node, false)),
+                OwnMode(node, name) ?? "Inherit");
         }
     }
 

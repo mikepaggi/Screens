@@ -30,6 +30,8 @@ public partial class MainWindow {
 
     void ResetSelection() {
         modes.Clear();
+        LibrarySearch.Text = "";
+        LayersTab.IsChecked = DesignTab.IsChecked = true;
         binding = true;
         SectionList.ItemsSource = ScreenList.ItemsSource = null;
         binding = false;
@@ -38,6 +40,7 @@ public partial class MainWindow {
 
     void ShowSections(JsonNode project) {
         UpdateSystem(project);
+        if (LibraryTab.IsChecked == true) RefreshLibrary();
         strictTokens = project["strictTokens"]?.GetValue<bool>() == true;
         availableWidths = project["breakpoints"]!.AsArray().Select(p => p!["name"]!.ToString()).ToArray();
         libraryPath = project["designSystem"]?["library"]?["path"]?.ToString();
@@ -54,6 +57,7 @@ public partial class MainWindow {
             screens.AddRange(ideas.Select(row => SidebarRow(row!)));
         }
         binding = true;
+        SectionList.Visibility = choices.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
         Choose(SectionList, choices, Selected(SectionList));
         binding = false;
         ShowScreens();
@@ -118,6 +122,7 @@ public partial class MainWindow {
         inspection = null;
         marks = [];
         Checks.Children.Clear();
+        ChecksTab.Content = "Checks";
         SpacingHandles.Children.Clear();
         OrderSummary.Text = "";
         revision++;
@@ -133,7 +138,11 @@ public partial class MainWindow {
     async void LoadDesign(string? focusField = null) {
         var previous = FocusManager.GetFocusedElement(Content.XamlRoot);
         var focused = previous as ReadingTarget;
-        string? field = focusField ?? (previous is Button b && Fields.Children.Contains(b)
+        if (focusField != null) {
+            if (focusField.StartsWith("Edit.a11y.")) AccessibilityTab.IsChecked = true;
+            else DesignTab.IsChecked = true;
+        }
+        string? field = focusField ?? (previous is Button b && (Fields.Children.Contains(b) || AccessibilityFields.Children.Contains(b))
             ? Microsoft.UI.Xaml.Automation.AutomationProperties.GetAutomationId(b) : null);
         ClearDesign();
         var fallback = FocusManager.GetFocusedElement(Content.XamlRoot);
@@ -167,7 +176,7 @@ public partial class MainWindow {
             Layers.ItemsSource = rows;
             var order = ReadingEntry.From(reply, rows).ToList();
             SetReadingOrder(order);
-            OrderSummary.Text = "Reading order\n" + string.Join("\n", order.Select((r, i) => $"{i + 1}. {r.Name} · {r.Role}"));
+            OrderSummary.Text = string.Join("\n", order.Select((r, i) => $"{i + 1}. {r.Name} · {r.Role}"));
             Layers.SelectedItem = rows.FirstOrDefault(r => r.Kind != "screen" && r.Id == layerId) ?? rows[0];
             Layers.ScrollIntoView(Layers.SelectedItem);
             // A reload replaces the controls. Respect any navigation during the read.
@@ -183,7 +192,7 @@ public partial class MainWindow {
                 (outside == null ? "" : $" · {outsideSummary}");
             ShowChecks(diagnostics);
             if (field != null && FocusManager.GetFocusedElement(Content.XamlRoot) == fallback) {
-                var restored = Fields.Children.OfType<Button>().FirstOrDefault(button =>
+                var restored = Fields.Children.Concat(AccessibilityFields.Children).OfType<Button>().FirstOrDefault(button =>
                     Microsoft.UI.Xaml.Automation.AutomationProperties.GetAutomationId(button) == field);
                 if (restored != null) {
                     restored.Focus(FocusState.Keyboard);

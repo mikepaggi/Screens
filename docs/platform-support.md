@@ -79,7 +79,7 @@ on iPad.
 
 | Feature | Mac | iPad | Windows | Linux |
 | --- | --- | --- | --- | --- |
-| See a layer's properties | Yes | Next | Yes | Yes |
+| See a layer's properties | Yes | Next | Yes, with Design, Accessibility and Checks tabs | Yes |
 | Edit size, position, fill, outline, fonts and auto layout | Yes | Next | Yes, in dialogs. Font names are typed, not picked | Yes |
 | Spacing handles on the canvas | Yes | Next | Yes | n/a |
 | See errors and warnings | Yes, and go to the layer | Next | Yes, and go to the layer | Yes |
@@ -90,7 +90,7 @@ on iPad.
 | Feature | Mac | iPad | Windows | Linux |
 | --- | --- | --- | --- | --- |
 | Attach, replace or detach a shared design system | Yes | Next. Shows projects that use one, and says when it can't be reached | Yes | Yes |
-| Browse components, tokens and where they are used | Yes | Next | Yes, in dialogs | Yes |
+| Browse components, tokens and where they are used | Yes | Next | Yes, with a searchable Library sidebar and details and usages in dialogs | Yes |
 | Choose a token for a field | Yes | Next | Yes | Yes |
 | Make a component, place it, set its props | Yes | Next | Yes | Yes |
 | Edit how a component looks in each state | Yes | Next | Yes, in dialogs | Yes |

@@ -126,6 +126,7 @@ public partial class MainWindow {
             case VirtualKey.Left: case VirtualKey.Up: index--; break;
             case VirtualKey.Right: case VirtualKey.Down: index++; break;
             case VirtualKey.Escape:
+                LayersTab.IsChecked = true;
                 e.Handled = Layers.Focus(FocusState.Keyboard);
                 return;
             default: return;

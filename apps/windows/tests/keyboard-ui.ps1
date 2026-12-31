@@ -146,13 +146,13 @@ try {
     $resize.Resize(560, $workspaceBounds.Height)
     Start-Sleep -Milliseconds 450
     Switch-Pane SidebarToggle ([ToggleState]::On)
-    $null = Find-Entry SectionList
+    $null = Find-Entry ScreenList
     Switch-Pane InspectorToggle ([ToggleState]::On)
     $null = Find-Entry Details
     Switch-Pane InspectorToggle ([ToggleState]::Off)
     $null = Find-Entry Canvas.title
     $resize.Resize($workspaceBounds.Width, $workspaceBounds.Height)
-    $null = Find-Entry SectionList
+    $null = Find-Entry ScreenList
     $null = Find-Entry Details
     $title = Find-Entry Canvas.title
     Write-Output 'Pane toggles and keyboard navigation passed.'
@@ -164,10 +164,14 @@ try {
     Test-Key End Canvas.create-account
     Test-Key UpArrow Canvas.sign-in
     Test-Key Home Canvas.title
+    Test-Key Tab DesignTab
+    Test-Key Tab AccessibilityTab
+    Test-Key Tab ChecksTab
     Test-Key Tab Details
     Test-Key Tab EditTextButton
     Test-Key F6 SidebarToggle
-    Test-Key F6 SectionList
+    Test-Key F6 LayersTab
+    Test-Key Tab LibraryTab
     Test-Key Tab Home
     Test-Key DownArrow Settings
     for ($i=0; $i -lt 40; $i++) {
@@ -186,7 +190,7 @@ try {
     $null = Find-Entry SlotComponent
     [ScreensKeys]::Press($app.MainWindowHandle,$app.Id,[int][ConsoleKey]::Escape)
     Start-Sleep -Milliseconds 500
-    (Find-Entry SectionList).SetFocus()
+    (Find-Entry LibraryTab).SetFocus()
     Test-Key Tab Settings
     Test-Key UpArrow Home
     $null = Find-Entry 'Canvas.title'
@@ -221,6 +225,10 @@ try {
             }
         }
         throw "Did not observe $ready"
+    }
+    function Select-PanelTab($id) {
+        (Find-Entry $id).GetCurrentPattern([SelectionItemPattern]::Pattern).Select()
+        Start-Sleep -Milliseconds 250
     }
     function Open-AppMenu($id) {
         (Find-Entry $id).GetCurrentPattern([ExpandCollapsePattern]::Pattern).Expand()
@@ -336,6 +344,26 @@ try {
         Write-Output 'Windows project organization UIA checks passed.'
         return
     }
+    Select-PanelTab LibraryTab
+    Set-Field LibrarySearch 'color.accent.default'
+    $library = Find-Entry LibraryEntries
+    $rows = [PropertyCondition]::new([AutomationElement]::ControlTypeProperty,[ControlType]::ListItem)
+    for ($i=0; $i -lt 40; $i++) {
+        Start-Sleep -Milliseconds 100
+        $matchesFound = $library.FindAll([TreeScope]::Children,$rows)
+        if ($matchesFound.Count -eq 1 -and $matchesFound[0].Current.Name -like '*color.accent.default*') { break }
+    }
+    if ($i -eq 40) { throw 'Expected a single matching library token' }
+    $matchesFound[0].SetFocus()
+    Send-AppKey Enter
+    $null = Find-Entry CopyToken
+    Send-AppKey Escape
+    Start-Sleep -Milliseconds 450
+    Write-Output 'Library filtering and token details passed.'
+    Select-PanelTab LayersTab
+    Select-PanelTab ChecksTab
+    $null = Find-Entry Diagnostics
+    Select-PanelTab DesignTab
     Focus-Property SystemButton
     Send-AppKey Enter
     if ((Find-Entry SystemToken).Current.Name -ne 'Token') { throw 'Missing token picker name' }
@@ -409,7 +437,9 @@ try {
     Send-AppKey Enter
     Send-AppKey End
     Send-AppKey Enter
+    Select-PanelTab AccessibilityTab
     Focus-Property 'Edit.a11y.hint'
+    Select-PanelTab DesignTab
     (Find-Entry Breakpoints).SetFocus()
     Send-AppKey Enter
     Send-AppKey DownArrow
@@ -433,6 +463,7 @@ try {
                 Where-Object { $_.Current.Name -match 'empty.*[\s\S]*logo.*no accessible name' } |
                 Select-Object -First 1
         }
+        Select-PanelTab ChecksTab
         $issue = Find-NameIssue
         if (!$issue) { throw 'Missing state diagnostic' }
         $issue.SetFocus()
@@ -448,6 +479,7 @@ try {
             if ($all.Count -and $all[0].Current.Name -eq 'Open account' -and !(Find-NameIssue)) { break }
         }
         if ($i -eq 40) { throw 'Stale diagnostic or reading order' }
+        Select-PanelTab DesignTab
         Write-Output 'State diagnostic navigation and accessible name passed.'
     }
     $draft = Join-Path $folder 'screens\keyboard.json'

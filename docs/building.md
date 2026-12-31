@@ -281,8 +281,14 @@ reach the lists, arrows to select rows and Enter to choose a combo box item.
 - Choose a breakpoint, state or design system preview above the canvas.
   Select, Frame, Text, Layer, Fit and actual size are below it. Check Fit
   and 100% after toggling either panel.
-- Home opens first. Select Settings and press Down to see What's new. The
-  Section filter also offers unsectioned screens and explorations when present.
+- Home opens first. In **Layers**, select Settings and press Down to see
+  What's new. The Section filter appears when there are sections or
+  explorations to choose from. Indent guides show nesting. An unnamed
+  text layer shows its text in quotes.
+- Choose **Library** and filter by component name, token path or value.
+  Press Enter on a match to see its details and usages. Follow a screen
+  usage to return to Layers with that layer selected. The design system
+  button opens the full browser, including mode previews and library setup.
 - Choose a layer or click the canvas. Check its outline and inspector, then
   choose the first row in Layers to inspect the screen. At the md breakpoint
   the starter screen should fit at 768 × 1024 points. Resize the window and
@@ -360,7 +366,11 @@ and animations off. Record these observations separately from script results.
 
 ### Windows responsive inspector
 
-Choose a layer and press F6 from the canvas. Tab through the inspector.
+Choose a layer and press F6 from the canvas. Tab through the inspector
+and use Space to choose **Design**, **Accessibility** or **Checks**.
+The tabs stay visible as the properties scroll. Design groups size,
+appearance, type and layout for the selection. Increase Inspector text
+under Canvas to stack values below their labels.
 The scope under the layer name also appears in property dialogs. Base edits
 apply wherever no override replaces them. A breakpoint changes that width
 and wider. A state changes every width, even when previewed at a breakpoint.
@@ -384,7 +394,8 @@ Select the screen in Base and Default to add a project breakpoint.
   Use Move earlier or Move later on a child. Check Base, return to md,
   reset sibling order, reset the frame and reopen. Reset layer removes all
   its overrides here as one undo step. Show buttons restore hidden layers.
-- Activate a diagnostic with Enter to select its state, width and layer.
+- Open **Checks** and activate a diagnostic with Enter to select its state,
+  width and layer. A missing accessible name opens **Accessibility**.
   For a component descendant, inspect the owning instance. Set Role,
   Accessible name, Hint or Decorative and compare the refreshed diagnostics
   and reading order with the canvas. The inspector text and canvas appearance
@@ -403,6 +414,8 @@ levels, listen to the corrected reading order with Narrator and check focus
 with a contrast theme, enlarged Windows text and animations disabled.
 
 ### Windows design systems and components
+
+![The Windows Library sidebar lists components and tokens. Accessibility shows the selected heading’s role and the screen’s reading order.](images/windows-library.png)
 
 Open **View → Design system**. Type the first letters in a token or
 component picker and press Enter to select it. The dialog lists collections,

@@ -43,8 +43,10 @@ public sealed class LayerRow(JsonNode node, int depth) {
     public string Kind => node["kind"]?.ToString() ?? "screen";
     public string Name => node["slot"] is JsonObject slot ? $"{slot["name"]} slot · {node["name"] ?? node["id"]}"
         : node["name"]?.ToString() ?? Id;
+    public string Title => Kind == "text" && node["name"] == null && node["text"]?["content"]?.ToString() is { Length: > 0 } content
+        ? $"“{content.ReplaceLineEndings(" ")}”" : Name;
     public string Spoken => ToString();
-    public double Indent => Math.Min(depth, 6) * 12;
+    public double Indent => Math.Clamp(depth - 1, 0, 6) * 14;
     public string Glyph => Kind switch {
         "text" => "\uE8D2", "image" => "\uEB9F", "instance" => "\uE8C8",
         "path" => "\uED63", "screen" => "\uE8EA", _ => "\uE739",

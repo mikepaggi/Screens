@@ -25,7 +25,8 @@ public partial class MainWindow {
     void AuthorKey(object sender, KeyRoutedEventArgs e) {
         if (core == null || busy) return;
         // Leave menu navigation and access keys to WinUI.
-        if (Ancestor<MenuBar>(e.OriginalSource) != null && !Down(VirtualKey.Control)) return;
+        if ((Ancestor<MenuBar>(e.OriginalSource) != null || Ancestor<RadioButton>(e.OriginalSource)?.GroupName is "Sidebar" or "Inspector"
+            || Ancestor<ListView>(e.OriginalSource) == LibraryEntries) && !Down(VirtualKey.Control)) return;
         var key = e.Key;
         if (InlinePanel.Visibility == Visibility.Visible) {
             if (key == VirtualKey.Escape) { CancelText(sender, e); e.Handled = true; }

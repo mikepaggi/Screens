@@ -48,6 +48,7 @@ public partial class MainWindow : Window {
     public MainWindow() {
         InitializeComponent();
         ConfigureMenus();
+        ConfigurePanels();
         AppWindow.SetIcon(System.IO.Path.Combine(AppContext.BaseDirectory, "Screens.ico"));
         AnnounceChanges(OpeningNote);
         AnnounceChanges(Status);
@@ -109,7 +110,7 @@ public partial class MainWindow : Window {
     void LayoutPanes() {
         var width = Workspace.ActualWidth;
         bool left = wantsSidebar, right = wantsInspector;
-        if (width < 872 && left && right) {
+        if (width < 896 && left && right) {
             left = !preferInspector;
             right = preferInspector;
         }
@@ -131,7 +132,7 @@ public partial class MainWindow : Window {
         Inspector.Visibility = right ? Visibility.Visible : Visibility.Collapsed;
         CanvasPane.Visibility = compactPane == null ? Visibility.Visible : Visibility.Collapsed;
         LeftPane.Width = new GridLength(left ? (compact ? width : 232) : 0);
-        RightPane.Width = new GridLength(right ? (compact ? width : 280) : 0);
+        RightPane.Width = new GridLength(right ? (compact ? width : 304) : 0);
     }
 
     /// Opens a project in place of the one that is open. Its files are read on

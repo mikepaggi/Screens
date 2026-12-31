@@ -5,10 +5,83 @@
     Title="Screens">
     <Grid x:Name="Workspace" RowDefinitions="Auto,*,Auto" KeyDown="PaneKey" PreviewKeyDown="AuthorKey"
           Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
+        <Grid.Resources>
+            <Style x:Key="PanelTabs" TargetType="Grid">
+                <Setter Property="Background" Value="{ThemeResource ControlFillColorSecondaryBrush}"/>
+                <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}"/>
+                <Setter Property="BorderThickness" Value="1"/>
+                <Setter Property="Padding" Value="2"/>
+                <Setter Property="CornerRadius" Value="7"/>
+                <Setter Property="Margin" Value="10,10,10,6"/>
+            </Style>
+            <Style x:Key="PanelTab" TargetType="RadioButton">
+                <Setter Property="MinWidth" Value="0"/>
+                <Setter Property="HorizontalAlignment" Value="Stretch"/>
+                <Setter Property="UseSystemFocusVisuals" Value="True"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="RadioButton">
+                            <Grid Background="Transparent">
+                                <VisualStateManager.VisualStateGroups>
+                                    <VisualStateGroup x:Name="CheckStates">
+                                        <VisualState x:Name="Unchecked"/>
+                                        <VisualState x:Name="Checked">
+                                            <VisualState.Setters>
+                                                <Setter Target="Segment.Background" Value="{ThemeResource ControlFillColorDefaultBrush}"/>
+                                                <Setter Target="Segment.BorderBrush" Value="{ThemeResource ControlStrokeColorDefaultBrush}"/>
+                                                <Setter Target="Caption.FontWeight" Value="SemiBold"/>
+                                                <Setter Target="Indicator.Opacity" Value="1"/>
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                    </VisualStateGroup>
+                                    <VisualStateGroup x:Name="CommonStates">
+                                        <VisualState x:Name="Normal"/>
+                                        <VisualState x:Name="PointerOver">
+                                            <VisualState.Setters>
+                                                <Setter Target="Hover.Background" Value="{ThemeResource SubtleFillColorSecondaryBrush}"/>
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Pressed">
+                                            <VisualState.Setters>
+                                                <Setter Target="Hover.Background" Value="{ThemeResource SubtleFillColorTertiaryBrush}"/>
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                    </VisualStateGroup>
+                                </VisualStateManager.VisualStateGroups>
+                                <Border x:Name="Segment" CornerRadius="5" BorderThickness="1"/>
+                                <Border x:Name="Hover" CornerRadius="5"/>
+                                <TextBlock x:Name="Caption" Text="{TemplateBinding Content}" FontSize="13"
+                                           TextWrapping="Wrap" TextAlignment="Center" VerticalAlignment="Center" Margin="2,5"/>
+                                <Border x:Name="Indicator" VerticalAlignment="Bottom" Background="{ThemeResource AccentFillColorDefaultBrush}"
+                                        Height="2" Width="18" CornerRadius="1" Opacity="0"/>
+                            </Grid>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+            <Style x:Key="GroupTitle" TargetType="TextBlock">
+                <Setter Property="FontWeight" Value="SemiBold"/>
+                <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}"/>
+                <Setter Property="Margin" Value="2,8,2,2"/>
+                <Setter Property="TextWrapping" Value="Wrap"/>
+            </Style>
+            <Style x:Key="PanelCard" TargetType="Border">
+                <Setter Property="CornerRadius" Value="7"/>
+                <Setter Property="Padding" Value="10"/>
+                <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}"/>
+                <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}"/>
+                <Setter Property="BorderThickness" Value="1"/>
+            </Style>
+            <Style x:Key="CompactRow" TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">
+                <Setter Property="MinHeight" Value="32"/>
+                <Setter Property="Padding" Value="9,2"/>
+                <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            </Style>
+        </Grid.Resources>
         <Grid.ColumnDefinitions>
             <ColumnDefinition x:Name="LeftPane" Width="232"/>
             <ColumnDefinition Width="*"/>
-            <ColumnDefinition x:Name="RightPane" Width="280"/>
+            <ColumnDefinition x:Name="RightPane" Width="304"/>
         </Grid.ColumnDefinitions>
         <Grid x:Name="Toolbar" Grid.ColumnSpan="3" ColumnDefinitions="Auto,Auto,Auto,*,Auto" RowDefinitions="Auto,Auto" Padding="8,4" ColumnSpacing="4"
               BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,0,0,1">
@@ -80,32 +153,69 @@
             </ToggleButton>
         </Grid>
 
-        <Grid x:Name="Sidebar" Grid.Row="1" RowDefinitions="Auto,Auto,2*,Auto,4*" RowSpacing="6" Padding="12,12" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,0,1,0">
-            <TextBlock Text="Screens" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-            <ComboBox DisplayMemberPath="Label" Grid.Row="1" AutomationProperties.Name="Section" x:Name="SectionList" HorizontalAlignment="Stretch" SelectionChanged="SectionSelected" />
-            <ListView Grid.Row="2" x:Name="ScreenList" AutomationProperties.Name="Screens" SelectionChanged="ScreenSelected">
-                <ListView.ItemTemplate>
-                    <DataTemplate>
-                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
-                            <FontIcon Glyph="&#xE8EA;" FontSize="15" AutomationProperties.AccessibilityView="Raw"/>
-                            <TextBlock Grid.Column="1" Text="{Binding Label}" TextTrimming="CharacterEllipsis"/>
-                        </Grid>
-                    </DataTemplate>
-                </ListView.ItemTemplate>
-            </ListView>
-            <TextBlock Grid.Row="3" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Layers" FontWeight="SemiBold" />
-            <ListView Grid.Row="4" x:Name="Layers" AutomationProperties.Name="Layers" SelectionChanged="LayerSelected" RightTapped="LayerMenu">
-                <ListView.ItemTemplate>
-                    <DataTemplate>
-                        <Grid ColumnDefinitions="Auto,Auto,*" ColumnSpacing="6">
-                            <Rectangle Width="{Binding Indent}"/>
-                            <FontIcon Grid.Column="1" Glyph="{Binding Glyph}" FontSize="14" AutomationProperties.AccessibilityView="Raw"
-                                      Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                            <TextBlock Grid.Column="2" Text="{Binding Name}" AutomationProperties.Name="{Binding Spoken}" TextTrimming="CharacterEllipsis"/>
-                        </Grid>
-                    </DataTemplate>
-                </ListView.ItemTemplate>
-            </ListView>
+        <Grid x:Name="Sidebar" Grid.Row="1" RowDefinitions="Auto,*"
+              BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,0,1,0">
+            <Grid Style="{StaticResource PanelTabs}" ColumnDefinitions="*,*" AutomationProperties.Name="Sidebar">
+                <RadioButton x:Name="LayersTab" Grid.Column="0" GroupName="Sidebar" Content="Layers" Style="{StaticResource PanelTab}" IsChecked="True"/>
+                <RadioButton x:Name="LibraryTab" Grid.Column="1" GroupName="Sidebar" Content="Library" Style="{StaticResource PanelTab}"/>
+            </Grid>
+            <Grid x:Name="LayerPanel" Grid.Row="1" RowDefinitions="Auto,Auto,2*,Auto,6*" RowSpacing="4" Padding="8,0,8,8">
+                <TextBlock Text="Screens" Style="{StaticResource GroupTitle}"/>
+                <ComboBox Grid.Row="1" x:Name="SectionList" DisplayMemberPath="Label" AutomationProperties.Name="Section"
+                          HorizontalAlignment="Stretch" SelectionChanged="SectionSelected"/>
+                <ListView Grid.Row="2" x:Name="ScreenList" AutomationProperties.Name="Screens" SelectionChanged="ScreenSelected"
+                          ItemContainerStyle="{StaticResource CompactRow}">
+                    <ListView.ItemTemplate>
+                        <DataTemplate>
+                            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                                <FontIcon Glyph="&#xE8EA;" FontSize="15" AutomationProperties.AccessibilityView="Raw"/>
+                                <TextBlock Grid.Column="1" Text="{Binding Label}" TextTrimming="CharacterEllipsis"/>
+                            </Grid>
+                        </DataTemplate>
+                    </ListView.ItemTemplate>
+                </ListView>
+                <TextBlock Grid.Row="3" Text="Layers" Style="{StaticResource GroupTitle}"/>
+                <ListView Grid.Row="4" x:Name="Layers" AutomationProperties.Name="Layers" SelectionChanged="LayerSelected"
+                          RightTapped="LayerMenu" ItemContainerStyle="{StaticResource CompactRow}">
+                    <ListView.ItemTemplate>
+                        <DataTemplate>
+                            <Grid ColumnDefinitions="Auto,Auto,*" ColumnSpacing="6">
+                                <Grid Width="{Binding Indent}">
+                                    <Rectangle Width="1" HorizontalAlignment="Right" Fill="{ThemeResource DividerStrokeColorDefaultBrush}"/>
+                                </Grid>
+                                <FontIcon Grid.Column="1" Glyph="{Binding Glyph}" FontSize="14" AutomationProperties.AccessibilityView="Raw"
+                                          Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                <TextBlock Grid.Column="2" Text="{Binding Title}" AutomationProperties.Name="{Binding Spoken}" TextTrimming="CharacterEllipsis"/>
+                            </Grid>
+                        </DataTemplate>
+                    </ListView.ItemTemplate>
+                </ListView>
+            </Grid>
+            <Grid x:Name="LibraryPanel" Grid.Row="1" RowDefinitions="Auto,Auto,Auto,*" Padding="10,4" RowSpacing="6" Visibility="Collapsed">
+                <TextBox x:Name="LibrarySearch" PlaceholderText="Filter library" AutomationProperties.Name="Filter library"
+                         TextChanged="FilterLibrary"/>
+                <Button Grid.Row="1" x:Name="LibrarySystem" HorizontalAlignment="Stretch" Click="OpenSystem" Content="Design system…"/>
+                <TextBlock x:Name="LibrarySummary" Grid.Row="2" Style="{StaticResource GroupTitle}" AutomationProperties.LiveSetting="Polite"/>
+                <ListView x:Name="LibraryEntries" Grid.Row="3" SelectionMode="None" IsItemClickEnabled="True" ItemClick="OpenLibraryEntry"
+                          ItemContainerStyle="{StaticResource CompactRow}" AutomationProperties.Name="Components and tokens">
+                    <ListView.ItemTemplate>
+                        <DataTemplate>
+                            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8" Padding="0,4">
+                                <Grid Width="16" Height="16" AutomationProperties.AccessibilityView="Raw">
+                                    <FontIcon Glyph="{Binding Glyph}" FontSize="15" AutomationProperties.AccessibilityView="Raw"/>
+                                    <Border CornerRadius="4" Background="{Binding Swatch}" Visibility="{Binding SwatchVisibility}"
+                                            BorderBrush="{ThemeResource ControlStrokeColorSecondaryBrush}" BorderThickness="1"/>
+                                </Grid>
+                                <StackPanel Grid.Column="1">
+                                    <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock Text="{Binding Detail}" Style="{StaticResource CaptionTextBlockStyle}"
+                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis"/>
+                                </StackPanel>
+                            </Grid>
+                        </DataTemplate>
+                    </ListView.ItemTemplate>
+                </ListView>
+            </Grid>
         </Grid>
 
         <Grid x:Name="CanvasPane" Grid.Row="1" Grid.Column="1" RowDefinitions="Auto,*,Auto" Background="{ThemeResource LayerFillColorDefaultBrush}">
@@ -239,29 +349,56 @@
             </Grid>
         </Grid>
 
-        <ScrollViewer x:Name="Inspector" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="1,0,0,0" Grid.Row="1" Grid.Column="2">
-            <StackPanel Padding="16,8" Spacing="12">
-                <TextBlock Text="Inspector" Style="{ThemeResource SubtitleTextBlockStyle}" />
-                <TextBlock x:Name="Details" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
-                <Button x:Name="EditTextButton" Content="Edit text…" Click="EditText" Visibility="Collapsed" />
-                <Button x:Name="PathButton" Click="EditPath" Visibility="Collapsed" />
-                <StackPanel x:Name="Fields" Spacing="5"/>
-                <TextBlock x:Name="Diagnostics" TextWrapping="Wrap" IsTextSelectionEnabled="True"
-                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                <StackPanel x:Name="Checks" Spacing="5"/>
-                <TextBlock x:Name="OrderSummary" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
-                <ComboBox Header="Inspector text" x:Name="InspectorText" SelectedIndex="0" SelectionChanged="ChangeInspectorText" HorizontalAlignment="Stretch">
-                    <x:String>Windows default</x:String>
-                    <x:String>Large</x:String>
-                    <x:String>Extra large</x:String>
-                </ComboBox>
-                <ComboBox Header="Canvas appearance" x:Name="CanvasTheme" SelectedIndex="0" SelectionChanged="ChangeCanvasTheme" HorizontalAlignment="Stretch">
-                    <x:String>Windows default</x:String>
-                    <x:String>Light</x:String>
-                    <x:String>Dark</x:String>
-                </ComboBox>
-            </StackPanel>
-        </ScrollViewer>
+        <Grid x:Name="Inspector" Grid.Row="1" Grid.Column="2" RowDefinitions="Auto,*"
+              BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="1,0,0,0">
+            <Grid Style="{StaticResource PanelTabs}" ColumnDefinitions="*,1.5*,*" AutomationProperties.Name="Inspector">
+                <RadioButton x:Name="DesignTab" Grid.Column="0" GroupName="Inspector" Content="Design" Style="{StaticResource PanelTab}" IsChecked="True"/>
+                <RadioButton x:Name="AccessibilityTab" Grid.Column="1" GroupName="Inspector" Content="Accessibility" Style="{StaticResource PanelTab}"/>
+                <RadioButton x:Name="ChecksTab" Grid.Column="2" GroupName="Inspector" Content="Checks" Style="{StaticResource PanelTab}"/>
+            </Grid>
+            <ScrollViewer x:Name="InspectorScroll" Grid.Row="1">
+                <StackPanel Padding="12,0,12,16" Spacing="6">
+                    <TextBlock x:Name="SelectionTitle" Style="{StaticResource GroupTitle}"/>
+                    <Border x:Name="SelectionCard" Style="{StaticResource PanelCard}">
+                        <TextBlock x:Name="Details" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
+                    </Border>
+                    <StackPanel x:Name="DesignPanel" Spacing="4">
+                        <Button x:Name="EditTextButton" Content="Edit text…" Click="EditText" Visibility="Collapsed"/>
+                        <Button x:Name="PathButton" Click="EditPath" Visibility="Collapsed"/>
+                        <StackPanel x:Name="Fields" Spacing="3"/>
+                        <TextBlock Text="Canvas" Style="{StaticResource GroupTitle}"/>
+                        <Border Style="{StaticResource PanelCard}">
+                            <StackPanel Spacing="10">
+                                <ComboBox Header="Appearance" x:Name="CanvasTheme" SelectedIndex="0" SelectionChanged="ChangeCanvasTheme" HorizontalAlignment="Stretch">
+                                    <x:String>Windows default</x:String>
+                                    <x:String>Light</x:String>
+                                    <x:String>Dark</x:String>
+                                </ComboBox>
+                                <ComboBox Header="Inspector text" x:Name="InspectorText" SelectedIndex="0" HorizontalAlignment="Stretch">
+                                    <x:String>Windows default</x:String>
+                                    <x:String>Large</x:String>
+                                    <x:String>Extra large</x:String>
+                                </ComboBox>
+                            </StackPanel>
+                        </Border>
+                        <TextBlock x:Name="SelectionHint" Text="Select a layer on the canvas or in Layers to edit its properties."
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" Margin="4,8"/>
+                    </StackPanel>
+                    <StackPanel x:Name="AccessibilityPanel" Visibility="Collapsed" Spacing="4">
+                        <StackPanel x:Name="AccessibilityFields" Spacing="3"/>
+                        <TextBlock x:Name="AccessibilityHint" Text="Select an editable layer to set its role, name and hint." TextWrapping="Wrap"/>
+                        <TextBlock Text="Reading order" Style="{StaticResource GroupTitle}"/>
+                        <Border Style="{StaticResource PanelCard}">
+                            <TextBlock x:Name="OrderSummary" TextWrapping="Wrap" IsTextSelectionEnabled="True" LineHeight="26"/>
+                        </Border>
+                    </StackPanel>
+                    <StackPanel x:Name="ChecksPanel" Visibility="Collapsed" Spacing="6">
+                        <TextBlock x:Name="Diagnostics" TextWrapping="Wrap" IsTextSelectionEnabled="True" Style="{StaticResource GroupTitle}"/>
+                        <StackPanel x:Name="Checks" Spacing="5"/>
+                    </StackPanel>
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
         <TextBlock x:Name="Status" AutomationProperties.LiveSetting="Polite" Grid.Row="2" Grid.ColumnSpan="3" Padding="12,4"
                    TextWrapping="Wrap" MaxLines="3" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
     </Grid>

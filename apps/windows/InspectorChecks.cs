@@ -8,6 +8,7 @@ namespace Screens;
 public partial class MainWindow {
     void ShowChecks(JsonArray issues) {
         Checks.Children.Clear();
+        ChecksTab.Content = issues.Count == 0 ? "Checks" : $"Checks ({issues.Count})";
         Diagnostics.Text = issues.Count == 0 ? "No diagnostics" : string.Join(" · ",
             issues.GroupBy(d => d!["severity"]!.ToString()).Select(group => $"{group.Key} {group.Count()}"));
         for (int i = 0; i < issues.Count; ++i) {
@@ -31,7 +32,8 @@ public partial class MainWindow {
 
     void ChangeInspectorText(object sender, SelectionChangedEventArgs e) {
         inspectorSize = ((ComboBox)sender).SelectedIndex switch { 1 => 18, 2 => 22, _ => 14 };
-        Details.FontSize = Diagnostics.FontSize = OrderSummary.FontSize = inspectorSize;
+        OrderSummary.LineHeight = inspectorSize * 1.75;
+        SelectionTitle.FontSize = Details.FontSize = Diagnostics.FontSize = OrderSummary.FontSize = inspectorSize;
         EditTextButton.FontSize = PathButton.FontSize = inspectorSize;
         if (inspection == null) return;
         Inspect(Layers.SelectedItem as LayerRow);
