@@ -1,7 +1,7 @@
 # Run from the repository root after build.ps1 on an interactive Windows desktop.
 using namespace System.Windows.Automation
 param([string]$Cli, [string]$Exe = 'apps/windows/bin/Release/net*/win-x64/Screens.exe', [switch]$Organization,
-      [ValidateSet('cpu','d3d')][string]$Renderer, [switch]$TestClipboard)
+      [ValidateSet('cpu','d3d')][string]$Renderer, [switch]$TestClipboard, [switch]$PhaseTen)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
 Add-Type -TypeDefinition @'
@@ -130,6 +130,88 @@ try {
     Test-Key Home Canvas.title
     Test-Key Tab Details
     Test-Key Tab EditTextButton
+    foreach ($id in 'PenTool','PencilTool','Languages','PlaybackButton','Span','Extract') {
+        $condition = [PropertyCondition]::new([AutomationElement]::AutomationIdProperty,$id)
+        $control = $window.FindFirst([TreeScope]::Descendants,$condition)
+        if (!$control) { throw "Missing $id" }
+        $control.SetFocus()
+        Start-Sleep -Milliseconds 200
+        if (!$control.Current.Name -or !$control.Current.IsEnabled -or !$control.Current.HasKeyboardFocus -or $control.Current.IsOffscreen) {
+            throw "Unreachable Phase 10 control $id"
+        }
+    }
+    if ($PhaseTen) {
+        function Find-NamedControl([string]$name, [ControlType]$kind) {
+            $condition = [PropertyCondition]::new([AutomationElement]::ControlTypeProperty,$kind)
+            for ($i=0; $i -lt 25; $i++) {
+                $match = $window.FindAll([TreeScope]::Descendants,$condition) |
+                    Where-Object { $_.Current.Name -eq $name } | Select-Object -First 1
+                if ($match) { return $match }
+                Start-Sleep -Milliseconds 150
+            }
+            $names = $window.FindAll([TreeScope]::Descendants,$condition) | ForEach-Object { $_.Current.Name }
+            throw "Missing $name among $names"
+        }
+        function Invoke-PhaseButton($id) {
+            $condition = [PropertyCondition]::new([AutomationElement]::AutomationIdProperty,$id)
+            $item = $window.FindFirst([TreeScope]::Descendants,$condition)
+            if (!$item) { throw "Missing $id" }
+            $item.SetFocus()
+            Start-Sleep -Milliseconds 200
+            $item.GetCurrentPattern([InvokePattern]::Pattern).Invoke()
+            Start-Sleep -Milliseconds 500
+        }
+        foreach ($label in 'Play from start','Pause','Resume','Show still frames') {
+            Invoke-PhaseButton PlaybackButton
+            (Find-NamedControl $label ([ControlType]::MenuItem)).GetCurrentPattern([InvokePattern]::Pattern).Invoke()
+            Start-Sleep -Milliseconds 200
+        }
+        Write-Output 'Explicit playback, pause, resume and still controls passed.'
+        Invoke-PhaseButton Span
+        $inputBox = Find-NamedControl 'Select words' ([ControlType]::Edit)
+        $inputBox.SetFocus()
+        $range = $inputBox.GetCurrentPattern([TextPattern]::Pattern).DocumentRange.FindText('Welcome',$false,$false)
+        $range.Select()
+        Invoke-PhaseButton PrimaryButton
+        $null = Find-Entry 'RemoveSpan.welcome'
+        Invoke-PhaseButton Extract
+        Invoke-PhaseButton PrimaryButton
+        Invoke-PhaseButton Translate
+        (Find-NamedControl 'Language tag' ([ControlType]::Edit)).GetCurrentPattern([ValuePattern]::Pattern).SetValue('ar')
+        Invoke-PhaseButton PrimaryButton
+        $translation = ([string][char]0x645) * 120
+        (Find-NamedControl 'Translation' ([ControlType]::Edit)).GetCurrentPattern([ValuePattern]::Pattern).SetValue($translation)
+        Invoke-PhaseButton PrimaryButton
+        $source = Join-Path $folder 'strings/en.arb'
+        $hash = (Get-FileHash $source).Hash
+        $languages = Find-Entry Languages
+        $languages.SetFocus()
+        $languages.GetCurrentPattern([ExpandCollapsePattern]::Pattern).Expand()
+        $null = Find-NamedControl ('ar '+[char]0xb7+' RTL') ([ControlType]::ListItem)
+        foreach ($key in 'Home','DownArrow','Enter') {
+            [ScreensKeys]::Press($app.MainWindowHandle,$app.Id,[int][ConsoleKey]$key)
+            Start-Sleep -Milliseconds 150
+        }
+        Start-Sleep -Milliseconds 500
+        $issue = [PropertyCondition]::new([AutomationElement]::AutomationIdProperty,'Overflow.title')
+        $overflow = $window.FindFirst([TreeScope]::Descendants,$issue)
+        if (!$overflow) { throw 'Missing overflow control for translated title' }
+        $overflow.SetFocus()
+        $overflow.GetCurrentPattern([InvokePattern]::Pattern).Invoke()
+        if ($hash -ne (Get-FileHash $source).Hash) { throw 'Language preview changed the source' }
+        Write-Output 'Selected range, string creation, RTL translation and overflow navigation passed.'
+        return
+    }
+    # Put the horizontally scrolling tool row back at the first tool for the
+    # frame and zoom checks below.
+    $firstTool = [PropertyCondition]::new([AutomationElement]::AutomationIdProperty,'SelectTool')
+    $window.FindFirst([TreeScope]::Descendants,$firstTool).SetFocus()
+    $null = Find-Entry FrameTool
+    (Find-Entry Span).GetCurrentPattern([InvokePattern]::Pattern).Invoke()
+    $null = Find-Entry PrimaryButton
+    [ScreensKeys]::Press($app.MainWindowHandle,$app.Id,[int][ConsoleKey]::Escape)
+    Start-Sleep -Milliseconds 500
+    (Find-Entry EditTextButton).SetFocus()
     Test-Key F6 OpenButton
     Test-Key F6 SectionList
     Test-Key Tab Home
@@ -328,7 +410,16 @@ try {
     if ((Find-Entry Canvas.create-account).Current.Name -ne 'Create account') { throw 'Sibling prop changed' }
     Invoke-Control UndoButton
     Wait-Design { param($d) $d.children[0].children[-1].children[0].props.label -eq 'Sign in' }
-    (Find-Entry Canvas.sign-in).SetFocus()
+    # The file can change before the inspector and canvas finish reloading.
+    for ($i=0; $i -lt 40; $i++) {
+        Start-Sleep -Milliseconds 100
+        try {
+            $signIn = Find-Entry Canvas.sign-in
+            if ($signIn.Current.Name -eq 'Sign in') { $signIn.SetFocus(); break }
+        } catch [ElementNotAvailableException] { continue }
+    }
+    if ($i -eq 40) { throw 'Undo did not restore the Sign in control' }
+    Focus-Property InstanceContract
     Invoke-Control InstanceContract
     $null = Find-Entry PlaceInstance
     Focus-Property Look.focus
@@ -554,6 +645,36 @@ try {
         Wait-Design { param($d) ($d.children | Where-Object id -eq frame).children.Count -eq 3 }
         Write-Output 'Copy, paste, cut and paste passed.'
     }
+    (Find-Entry SelectTool).SetFocus()
+    foreach ($key in 'P','Spacebar','RightArrow','RightArrow','RightArrow','Spacebar','DownArrow','DownArrow','Spacebar','Enter') {
+        Send-AppKey $key
+        Start-Sleep -Milliseconds 80
+    }
+    Wait-Design { param($d) $d.children.id -contains 'path' }
+    Focus-Property Points
+    Invoke-Control Points
+    Start-Sleep -Milliseconds 400
+    $before = (Get-Content $draft -Raw | ConvertFrom-Json).children | Where-Object id -eq path
+    Send-AppKey PageDown
+    Send-AppKey RightArrow
+    Wait-Design { param($d) ($d.children | Where-Object id -eq path).d -ne $before.d }
+    # Another nudge must edit the same anchor after the asynchronous reload.
+    $firstEdit = ((Get-Content $draft -Raw | ConvertFrom-Json).children | Where-Object id -eq path).d
+    for ($i=0; $i -lt 40; $i++) {
+        Start-Sleep -Milliseconds 100
+        if ((Find-Entry Status).Current.Name -match 'Point 2 ') { break }
+    }
+    if ($i -eq 40) { throw 'Active point lost on reload' }
+    Send-AppKey RightArrow
+    Wait-Design { param($d) ($d.children | Where-Object id -eq path).d -ne $firstEdit }
+    Send-AppKey Escape
+    Invoke-Control UndoButton
+    Wait-Design { param($d) ($d.children | Where-Object id -eq path).d -eq $firstEdit }
+    Invoke-Control UndoButton
+    Wait-Design { param($d) ($d.children | Where-Object id -eq path).d -eq $before.d }
+    Invoke-Control UndoButton
+    Wait-Design { param($d) $d.children.id -notcontains 'path' }
+    Write-Output 'Keyboard Pen, point selection, edit and undo passed.'
     Write-Output 'Windows screen, frame, inline heading, zoom and cancel checks passed.'
     Write-Output 'Windows keyboard and canvas UIA checks passed.'
 } finally {

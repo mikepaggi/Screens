@@ -587,6 +587,15 @@ fn modes_as_typed(modes: Option<&Json>) -> Result<Modes, String> {
     }
 }
 
+fn combination(req: &Json) -> Result<(Vec<String>, BooleanOp), String> {
+    let nodes: Vec<String> =
+        serde_json::from_value(req.get("nodes").cloned().unwrap_or(Json::Null))
+            .map_err(|_| "`nodes` must be a list of node ids".to_owned())?;
+    let op: BooleanOp = serde_json::from_value(req.get("op").cloned().unwrap_or(Json::Null))
+        .map_err(|_| "`op` must be `union`, `subtract`, `intersect` or `exclude`")?;
+    Ok((nodes, op))
+}
+
 fn path_edits(req: &Json) -> Result<Vec<PathEdit>, String> {
     serde_json::from_value(req.get("edits").cloned().unwrap_or(Json::Null))
         .map_err(|e| format!("invalid `edits`: {e}"))
@@ -2091,7 +2100,20 @@ impl Session {
                 let (modes, locale) = (modes?, locale?);
                 let (screen, node) = (s("screen")?, s("node")?);
                 let mut draft = self.project.detached();
-                if req.get("edits").is_some() {
+                if req.get("nodes").is_some() {
+                    self.preview = None;
+                    let (nodes, op) = combination(req)?;
+                    let (resolved, _) = self.resolve(screen, None, None, &Modes::new(), None)?;
+                    edit::combine_nodes(
+                        &mut draft,
+                        screen,
+                        &resolved,
+                        &nodes,
+                        op,
+                        &SkiaRasterRenderer::new(),
+                    )
+                    .map_err(|e| e.to_string())?;
+                } else if req.get("edits").is_some() {
                     // A path's points instead of a field, as `edit_path` has.
                     // They are counted from the saved path, not the last preview.
                     self.preview = None;
@@ -3624,13 +3646,7 @@ impl Session {
             }
             "combine" => {
                 let screen = s("screen")?;
-                let nodes: Vec<String> =
-                    serde_json::from_value(req.get("nodes").cloned().unwrap_or(Json::Null))
-                        .map_err(|_| "`nodes` must be a list of node ids".to_owned())?;
-                let op: BooleanOp = serde_json::from_value(
-                    req.get("op").cloned().unwrap_or(Json::Null),
-                )
-                .map_err(|_| "`op` must be `union`, `subtract`, `intersect` or `exclude`")?;
+                let (nodes, op) = combination(req)?;
                 let (resolved, _) = self.resolve(screen, None, None, &Modes::new(), None)?;
                 // The edit borrows the session, so it needs an engine of its own.
                 let engine = SkiaRasterRenderer::new();
