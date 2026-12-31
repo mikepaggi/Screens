@@ -6,14 +6,20 @@ struct EditRow: View {
     let property: LayerProperty
     let edit: LayerProperty.Edit
     let node: String
+    /// Shows the tokens for a field that takes one.
+    var pickToken: (TokenChoice) -> Void = { _ in }
     @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             control
-            if let refusal = model.refusal, refusal.node == node, refusal.field == property.field { RefusalLabel(refusal: refusal) }
+            if let note = property.note { Text(note).font(.caption).foregroundStyle(.secondary) }
+            if let refusal = model.inspectorRefusal, refusal.node == node, refusal.field == refusedField { RefusalLabel(refusal: refusal) }
         }
     }
+
+    /// Taking an outline's color away takes the outline away.
+    private var refusedField: String? { model.refusal?.field == "outline" && property.field == "outline.color" ? "outline" : property.field }
 
     @ViewBuilder private var control: some View {
         switch edit {
@@ -41,6 +47,22 @@ struct EditRow: View {
                 if !options.contains(where: { $0.value == chosen }) { Text(chosen.isEmpty ? "None" : chosen).tag(chosen) }
                 ForEach(options, id: \.value) { Text($0.name).tag($0.value) }
             }
+        case .font(let choice):
+            Picker(choice.title, selection: Binding(get: { choice.chosen }, set: { new in
+                if new != choice.chosen { model.set(choice.field, choice.saves(new), on: node) }
+            })) {
+                ForEach(Array(choice.groups.enumerated()), id: \.offset) { _, group in
+                    Section(group.title ?? "") { ForEach(group.options, id: \.value) { Text($0.name).tag($0.value) } }
+                }
+            }
+        case .token(let type):
+            Button {
+                pickToken(TokenChoice(title: property.title, field: property.field ?? "", type: type, node: node, place: model.editPlace))
+            } label: {
+                PropertyRow(property: property, icon: "chevron.right")
+            }
+            .tint(.primary)
+            .accessibilityHint("Shows the tokens to choose from")
         }
     }
 

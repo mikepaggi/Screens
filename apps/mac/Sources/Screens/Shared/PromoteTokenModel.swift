@@ -9,7 +9,7 @@ extension DocumentModel {
             return "No screen is open"
         }
         do {
-            try core.call(request)
+            try core.save(request)
             loadTokens()
             reload()
             announce("Created token \(tokenName(token))")

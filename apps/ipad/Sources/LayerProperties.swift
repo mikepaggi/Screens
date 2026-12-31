@@ -20,9 +20,14 @@ struct LayerProperty {
         case size(String, shown: Double, mode: String, modes: [String], isTyped: Bool)
         case toggle(Bool, hint: String?, save: (Bool) -> Void)
         case choice(String, [(value: String, name: String)], save: (String) -> Void)
+        case font(FontChoice)
+        /// A design token of a type, or a raw value.
+        case token(String)
     }
     /// The field it is, for saying why a change to it was refused.
     var field: String?
+    /// Something to know about it, shown below.
+    var note: String?
 
     enum Destination: Equatable {
         case screen(String)
@@ -133,16 +138,18 @@ extension DocumentModel {
 
         var type: [LayerProperty?] = []
         if let text = node.text {
+            let isMissing = fontStyles(of: text.fontFamily ?? "") == nil
             type = [
-                field("Style", "style.typography"),
-                text.fontFamily.map { LayerProperty(title: "Font", value: $0) },
+                token("Style", "style.typography", "typography", node, source),
+                font(familyChoice(of: node, source), note: isMissing ? fontNote(node) : nil),
                 LayerProperty(title: "Size", value: points(text.fontSize)),
-                text.fontWeight.map { LayerProperty(title: "Weight", value: formatted($0)) },
-                text.fontStyle == "italic" ? LayerProperty(title: "Italic", value: "On") : nil,
+                font(weightChoice(of: node, source)),
+                LayerProperty(title: "Italic", value: "", edit: .toggle(isItalic(node, source), hint: nil) { [weak self] in self?.setItalic($0, node) },
+                              field: "style.fontStyle", note: isMissing ? nil : fontNote(node)),
                 text.lineHeight.map { LayerProperty(title: "Line height", value: String(format: "%g", ($0 * 100).rounded() / 100)) },
                 field("Align", "style.align"),
                 toggle("Underline", "style.underline", text.underline == true, on: node.id),
-                field("Color", "style.color", isColor: true),
+                token("Color", "style.color", "color", node, source),
             ]
         }
         let spans = (node.text?.spans ?? []).map { span in
@@ -151,11 +158,18 @@ extension DocumentModel {
             return LayerProperty(title: span.name, value: span.text, detail: looks.isEmpty ? nil : looks.joined(separator: ", ").capitalizedFirst)
         }
 
+        // An instance looks the way its component does.
+        let hasLook = !isText && component == nil && node.kind != "instance"
+        let hasStroke = hasLook && source["stroke"] != nil, hasOutline = hasLook && source["outline.color"] != nil
         let look = isText ? [field("Opacity", "opacity")] : [
-            field("Fill", "fill", isColor: true),
-            field("Stroke", "stroke", isColor: true), field("Stroke width", "strokeWidth"),
-            field("Outline", "outline.color", isColor: true), field("Outline width", "outline.width"), field("Outline offset", "outline.offset"),
-            field("Corner radius", "radius"), field("Opacity", "opacity"),
+            hasLook && node.kind != "image" ? token("Fill", "fill", "color", node, source) : nil,
+            hasLook ? token("Stroke", "stroke", "color", node, source) : nil,
+            hasStroke ? token("Stroke width", "strokeWidth", "dimension", node, source) : nil,
+            hasLook ? token("Outline", "outline.color", "color", node, source) : nil,
+            hasOutline ? token("Outline width", "outline.width", "dimension", node, source) : nil,
+            hasOutline ? token("Outline offset", "outline.offset", "dimension", node, source) : nil,
+            hasLook && !["ellipse", "path"].contains(node.kind) ? token("Corner radius", "radius", "dimension", node, source) : nil,
+            field("Opacity", "opacity"),
             source["clip"]?.bool == false ? LayerProperty(title: "Clips its layers", value: "Off") : nil,
             isPath && source["stroke"] != nil
                 ? choice("Line ends", "strokeCap", [("butt", "Flat"), ("round", "Round"), ("square", "Square")], source, on: node.id) : nil,
@@ -181,12 +195,12 @@ extension DocumentModel {
                 toggle("Wrap", "layout.wrap", source["layout.wrap"]?.bool == true, on: node.id,
                        hint: source["layout.direction"]?.string == "row" ? "Layers that don’t fit the width flow onto a new line"
                                                                         : "Layers that don’t fit the height flow into a new column"),
-                field("Gap", "layout.gap"),
+                token("Gap", "layout.gap", "dimension", node, source),
             ]
-            if let sides = source["layout.padding"]?.object {
-                layout += ["top", "right", "bottom", "left"].map { property("Padding \($0)", sides[$0]) }
+            if source["layout.padding"]?.object != nil {
+                layout += ["top", "right", "bottom", "left"].map { token("Padding \($0)", "layout.padding.\($0)", "dimension", node, source) }
             } else {
-                layout.append(field("Padding", "layout.padding"))
+                layout.append(token("Padding", "layout.padding", "dimension", node, source))
             }
             layout += [field("Align", "layout.align"), field("Justify", "layout.justify")]
         }
@@ -196,7 +210,7 @@ extension DocumentModel {
             PropertyGroup(title: "Props", rows: props),
             PropertyGroup(title: "States", rows: stateRows),
             PropertyGroup(title: "Position and Size", rows: place),
-            PropertyGroup(title: "Image", rows: node.kind == "image" ? [field("File", "src")].compactMap { $0 } : []),
+            PropertyGroup(title: "Image", rows: node.kind == "image" ? [token("File", "src", "file", node, source)] : []),
             PropertyGroup(title: "Playback", rows: playback),
             PropertyGroup(title: "Type", rows: type.compactMap { $0 }),
             PropertyGroup(title: "Links and Styles", rows: spans),
@@ -234,6 +248,25 @@ extension DocumentModel {
             return LayerProperty(title: title, value: s, detail: "Not from a token",
                                  color: rgba.map { v in [24, 16, 8, 0].map { Double(v >> UInt32($0) & 0xFF) / 255 } })
         }
+    }
+
+    /// A field that takes a token. It is listed without one too, to choose it.
+    private func token(_ title: String, _ field: String, _ type: String, _ node: DocNode, _ source: JSONValue) -> LayerProperty {
+        let raw = source[field], fits = tokens(for: field, on: node.kind).filter { $0.type == type }
+        var row = property(title, raw, isColor: type == "color") ?? LayerProperty(title: title, value: raw == nil ? "None" : "Mixed")
+        if let token = fits.first(where: { $0.reference == raw?.string }) {
+            let notes = [token.detail, token.isWideGamut ? "outside sRGB" : nil, token.fields.contains(field) ? nil : "meant for other fields"]
+            row.detail = notes.contains { $0 != nil } ? notes.compactMap { $0 }.joined(separator: ", ") : nil
+        } else if raw?.number != nil, !fits.isEmpty {
+            row.detail = "Not from a token"
+        }
+        row.edit = .token(type)
+        row.field = field
+        return row
+    }
+
+    private func font(_ choice: FontChoice, note: String? = nil) -> LayerProperty {
+        LayerProperty(title: choice.title, value: choice.shown, edit: .font(choice), field: choice.field, note: note)
     }
 
     /// The size it has, and how it gets it: fixed, from its content, or from

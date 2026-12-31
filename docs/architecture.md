@@ -320,7 +320,7 @@ target, so nothing in it has to be `public`. The rules for it:
 | `DesignSystemView.swift` | What the canvas shows for the design system or a token picked in the library, their inspector sections, and the header it shares with `ComponentView` |
 | `TextSize.swift` | The text size from Settings, as fonts (`Font.ui`), lengths and control sizes, and versions of buttons, pop-up menus, form rows, list sections and empty states that follow it |
 | `Inspector.swift` | Properties and checks for the selection |
-| `FontPickers.swift` | A text layer's font family, weight and italic in the inspector |
+| `FontPickers.swift` | A text layer's font family, weight and italic in the inspector. The choices are in `Shared/FontsModel.swift` |
 | `Spans.swift` | Links and styles inside a text: their inspector section, and styling the words selected on the canvas |
 | `Languages.swift` | Showing the canvas in another language: the Design tab's and View menu's Language |
 | `StringEditing.swift` | Editing text that is a string, in the language shown, and making strings from plain text |
@@ -356,9 +356,12 @@ supports](platform-support.md) compares it with the Mac app.
   are ways of looking: none is saved in the project. The modes and language are
   kept by the app for each project.
 - The inspector shows what a layer has, what VoiceOver gets, and the checks. A row that
-  can be changed has a `LayerProperty.Edit`. The rest are to read, such as tokens. A
-  problem leads to its layer, at the breakpoint and in the state it is about. The
-  inspector and the comments take turns beside the canvas.
+  can be changed has a `LayerProperty.Edit`. The rest are to read. A problem leads to its
+  layer, at the breakpoint and in the state it is about. The inspector and the comments
+  take turns beside the canvas.
+- Tokens are chosen on a page over the inspector's list, not in a popover as on the Mac.
+  With the keyboard on screen, iPadOS resizes a popover without end, and closes it when the
+  row it is from scrolls off.
 - A tap in a list doesn't take the keyboard from a field, so what was typed can be saved
   after another screen, breakpoint or state is shown. A field keeps the `EditPlace` it was
   started in, and saves there.
@@ -382,6 +385,7 @@ supports](platform-support.md) compares it with the Mac app.
 | `InspectorView.swift` | The inspector: properties, accessibility and checks |
 | `LayerProperties.swift` | What the inspector says about a layer or screen, in words, and which of it can be changed |
 | `EditFields.swift` | The inspector's fields, and why a change was refused |
+| `TokenPicker.swift` | The page of the inspector that a token or raw value is chosen on. Which tokens suit a field is in `Shared/TokensModel.swift`, and the choice of fonts in `Shared/FontsModel.swift` |
 | `UndoCommands.swift` | Undo and Redo, over the canvas and in the Edit and More menus |
 | `ProjectFolder.swift` | The folder picked in Files, permission for it, and opening it again at the next launch |
 | `CanvasUIView.swift` | The canvas: drawing with `screens_render_metal`, comment pins and areas, touch, trackpad, keyboard and VoiceOver elements |
