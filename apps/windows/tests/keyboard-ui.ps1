@@ -1,7 +1,7 @@
 # Run from the repository root after build.ps1 on an interactive Windows desktop.
 using namespace System.Windows.Automation
-param([string]$Cli, [string]$Exe = 'apps/windows/bin/Release/net*/win-x64/Screens.exe',
-      [ValidateSet('cpu','d3d')][string]$Renderer)
+param([string]$Cli, [string]$Exe = 'apps/windows/bin/Release/net*/win-x64/Screens.exe', [switch]$Organization,
+      [ValidateSet('cpu','d3d')][string]$Renderer, [switch]$TestClipboard)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
 Add-Type -TypeDefinition @'
@@ -38,6 +38,13 @@ $base = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\')
 $folder = Join-Path $base ('Screens-Keys-' + [guid]::NewGuid())
 if (Test-Path -LiteralPath $folder) { throw 'Test directory already exists' }
 Copy-Item -LiteralPath examples/starter.screens -Destination $folder -Recurse
+if ($Cli) {
+    # Seed a deliberately unnamed button in just one state of this test copy.
+    & $Cli set -C $folder home logo a11y.hidden false --state empty
+    if ($LASTEXITCODE) { throw 'Could not reveal test logo' }
+    & $Cli set -C $folder home logo a11y.role button --state empty --force
+    if ($LASTEXITCODE) { throw 'Could not create test diagnostic' }
+}
 $exe = (Get-Item $Exe).FullName
 $previous = $env:SCREENS_SHOW_RENDERER
 try {
@@ -135,6 +142,16 @@ try {
     if (!$items.Count -or ($items | Where-Object { $_.Current.AutomationId -eq 'Canvas.title' })) {
         throw 'Screen switch left stale canvas entries'
     }
+    $rows = Find-Entry 'Canvas.account-section/rows'
+    $rows.SetFocus()
+    $slot = Find-Entry 'PlaceSlot.rows'
+    if (!$slot.Current.Name.Contains('rows')) { throw 'Missing slot name' }
+    $slot.GetCurrentPattern([InvokePattern]::Pattern).Invoke()
+    $null = Find-Entry SlotComponent
+    [ScreensKeys]::Press($app.MainWindowHandle,$app.Id,[int][ConsoleKey]::Escape)
+    Start-Sleep -Milliseconds 500
+    (Find-Entry SectionList).SetFocus()
+    Test-Key Tab Settings
     Test-Key UpArrow Home
     $null = Find-Entry 'Canvas.title'
     Test-Key F6 Breakpoints
@@ -152,6 +169,392 @@ try {
         if ($i -eq 50) { throw 'Reload did not preserve the focused heading' }
     }
     Test-Key Escape 'title, text, level 5'
+    function Send-AppKey([ConsoleKey]$key) {
+        [ScreensKeys]::Press($app.MainWindowHandle,$app.Id,[int]$key)
+    }
+    function Set-Field($id, $value) {
+        $field = Find-Entry $id
+        $field.GetCurrentPattern([ValuePattern]::Pattern).SetValue($value)
+    }
+    function Wait-Design([scriptblock]$ready) {
+        for ($i=0; $i -lt 60; $i++) {
+            Start-Sleep -Milliseconds 120
+            if (Test-Path -LiteralPath $draft) {
+                $doc = Get-Content -LiteralPath $draft -Raw | ConvertFrom-Json
+                if (& $ready $doc) { return }
+            }
+        }
+        throw "Did not observe $ready"
+    }
+    function Invoke-Control($id) {
+        (Find-Entry $id).GetCurrentPattern([InvokePattern]::Pattern).Invoke()
+    }
+    $draft = Join-Path $folder 'screens\home.json'
+    $hash = (Get-FileHash -LiteralPath $draft).Hash
+    function Focus-Property($id) {
+        $condition = [PropertyCondition]::new([AutomationElement]::AutomationIdProperty,$id)
+        for ($i=0; $i -lt 40; $i++) {
+            Start-Sleep -Milliseconds 100
+            $item = $window.FindFirst([TreeScope]::Descendants,$condition)
+            if ($item) {
+                $item.SetFocus()
+                Start-Sleep -Milliseconds 300
+                if ($item.Current.HasKeyboardFocus -and !$item.Current.IsOffscreen) { return }
+            }
+        }
+        throw "Could not scroll to $id. Focus $($item.Current.HasKeyboardFocus), bounds $($item.Current.BoundingRectangle), status $((Find-Entry Status).Current.Name)"
+    }
+    if ($Organization) {
+        function Open-ReviewAction($id) {
+            Focus-Property $id
+            Send-AppKey Enter
+            Start-Sleep -Milliseconds 400
+        }
+        function Save-ReviewDialog {
+            Invoke-Control PrimaryButton
+            Start-Sleep -Milliseconds 800
+        }
+        Open-ReviewAction OrganizeButton
+        Open-ReviewAction AddPlatform
+        Save-ReviewDialog
+        Send-AppKey Escape
+        Start-Sleep -Milliseconds 500
+        Open-ReviewAction OrganizeButton
+        Open-ReviewAction NewSection
+        Set-Field SectionName Journey
+        Set-Field Columns 2
+        Save-ReviewDialog
+        Open-ReviewAction OrganizeButton
+        Open-ReviewAction Section.journey
+        Open-ReviewAction AddNote
+        Set-Field NoteText 'Check flow'
+        Save-ReviewDialog
+        Open-ReviewAction OverviewButton
+        # On a smaller window the note starts below the viewport.
+        Focus-Property Read.journey.note
+        if ((Find-Entry Read.journey.note).Current.Name -ne 'Check flow') { throw 'Missing note' }
+        Open-ReviewAction Open.home
+        $focused = [PropertyCondition]::new([AutomationElement]::HasKeyboardFocusProperty,$true)
+        $row = (Find-Entry ScreenList).FindFirst([TreeScope]::Descendants,$focused)
+        if (!$row -or $row.Current.Name -ne 'Home') { throw "Expected focus on Home, got $($row.Current.Name)" }
+        Open-ReviewAction CommentsButton
+        Open-ReviewAction PinComment
+        Set-Field CommentText 'Review this pin'
+        Save-ReviewDialog
+        Wait-Design { param($d) $d.comments[0].text -eq 'Review this pin' }
+        Open-ReviewAction CommentsButton
+        Open-ReviewAction Thread.c1
+        Open-ReviewAction ReplyComment
+        Set-Field ReplyText 'Confirmed'
+        Save-ReviewDialog
+        Wait-Design { param($d) $d.comments[0].replies[0].text -eq 'Confirmed' }
+        Open-ReviewAction CommentsButton
+        Open-ReviewAction Thread.c1
+        if ((Find-Entry CopyAgent).Current.Name -ne 'Copy for Agent') { throw 'Missing copy action' }
+        if ($TestClipboard) {
+            Open-ReviewAction CopyAgent
+            if ((Get-Clipboard -Raw) -notmatch '(?s)home.*Review this pin.*Confirmed') { throw 'Wrong request' }
+            Open-ReviewAction CommentsButton
+            Open-ReviewAction Thread.c1
+        }
+        Open-ReviewAction ResolveComment
+        Wait-Design { param($d) $d.comments[0].resolved }
+        Open-ReviewAction OrganizeButton
+        Open-ReviewAction ExploreCopy
+        Open-ReviewAction StatesButton
+        Open-ReviewAction NewState
+        Set-Field StateName checking
+        Set-Field Trigger 'While checking'
+        Save-ReviewDialog
+        Open-ReviewAction OrganizeButton
+        Open-ReviewAction Promote
+        Save-ReviewDialog
+        Wait-Design { param($d) $d.states.checking.when -eq 'While checking' }
+        function Write-OutsideEdits {
+            foreach ($id in 'home','settings') {
+                $file = Join-Path $folder "screens\$id.json"
+                $edited = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json
+                $edited.children[0] | Add-Member -NotePropertyName opacity -NotePropertyValue 0.99 -Force
+                [IO.File]::WriteAllText($file, ($edited | ConvertTo-Json -Depth 90))
+            }
+            Start-Sleep -Milliseconds 2400
+        }
+        Write-OutsideEdits
+        Open-ReviewAction OutsideButton
+        $null = Find-Entry Outside.settings
+        Open-ReviewAction Outside.home
+        Open-ReviewAction OutsideButton
+        Open-ReviewAction UndoOutside
+        Wait-Design { param($d) !$d.children[0].opacity -and $d.states.checking }
+        Write-OutsideEdits
+        Open-ReviewAction OutsideButton
+        Open-ReviewAction DismissOutside
+        Wait-Design { param($d) $d.children[0].opacity -eq 0.99 }
+        Write-Output 'Windows project organization UIA checks passed.'
+        return
+    }
+    Focus-Property SystemButton
+    Send-AppKey Enter
+    if ((Find-Entry SystemToken).Current.Name -ne 'Token') { throw 'Missing token picker name' }
+    Invoke-Control TokenDetails
+    if (!(Find-Entry CopyToken).Current.Name.StartsWith('Copy {')) { throw 'Missing token reference' }
+    Send-AppKey Escape
+    Start-Sleep -Milliseconds 450
+    Invoke-Control SystemButton
+    Invoke-Control Preview.color-mode
+    (Find-Entry ModeChoice).SetFocus()
+    Send-AppKey Enter
+    Send-AppKey End
+    Send-AppKey Enter
+    Invoke-Control PrimaryButton
+    Start-Sleep -Milliseconds 600
+    if ((Find-Entry SystemButton).Current.Name -notmatch 'dark' -or $hash -ne (Get-FileHash -LiteralPath $draft).Hash) {
+        throw 'Dark preview must change only the view'
+    }
+    Invoke-Control SystemButton
+    Invoke-Control Preview.color-mode
+    (Find-Entry ModeChoice).SetFocus()
+    Send-AppKey Enter
+    Send-AppKey Home
+    Send-AppKey Enter
+    Invoke-Control PrimaryButton
+    Start-Sleep -Milliseconds 600
+    (Find-Entry Canvas.sign-in).SetFocus()
+    Focus-Property Prop.label
+    Send-AppKey Enter
+    Set-Field PropertyValue 'Continue'
+    Invoke-Control PrimaryButton
+    Wait-Design { param($d) $d.children[0].children[-1].children[0].props.label -eq 'Continue' }
+    if ((Find-Entry Canvas.create-account).Current.Name -ne 'Create account') { throw 'Sibling prop changed' }
+    Invoke-Control UndoButton
+    Wait-Design { param($d) $d.children[0].children[-1].children[0].props.label -eq 'Sign in' }
+    (Find-Entry Canvas.sign-in).SetFocus()
+    Invoke-Control InstanceContract
+    $null = Find-Entry PlaceInstance
+    Focus-Property Look.focus
+    Send-AppKey Enter
+    Focus-Property AllLooks
+    (Find-Entry VariantPreview).SetFocus()
+    Send-AppKey Enter
+    Send-AppKey End
+    Send-AppKey Enter
+    Focus-Property Usage.0
+    Send-AppKey Enter
+    Start-Sleep -Milliseconds 450
+    (Find-Entry Canvas.title).SetFocus()
+    Focus-Property Edit.style.color
+    Send-AppKey Enter
+    $null = Find-Entry CompatibleTokens
+    Send-AppKey Escape
+    Start-Sleep -Milliseconds 450
+    $hash = (Get-FileHash -LiteralPath $draft).Hash
+    Write-Output 'Token details, mode preview, instance prop isolation, undo and state preview passed.'
+    Focus-Property 'Edit.style.fontWeight'
+    Invoke-Control 'Edit.style.fontWeight'
+    Set-Field PropertyValue '600'
+    Invoke-Control PreviewProperty
+    Send-AppKey Escape
+    Start-Sleep -Milliseconds 400
+    if ($hash -ne (Get-FileHash -LiteralPath $draft).Hash) { throw 'Preview wrote to disk' }
+    Focus-Property 'Edit.opacity'
+    Invoke-Control 'Edit.opacity'
+    Set-Field PropertyValue '2'
+    Invoke-Control PrimaryButton
+    Start-Sleep -Milliseconds 500
+    if ($hash -ne (Get-FileHash -LiteralPath $draft).Hash) { throw 'Invalid opacity saved' }
+    Focus-Property InspectorText
+    Send-AppKey Enter
+    Send-AppKey End
+    Send-AppKey Enter
+    Focus-Property 'Edit.a11y.hint'
+    (Find-Entry Breakpoints).SetFocus()
+    Send-AppKey Enter
+    Send-AppKey DownArrow
+    Send-AppKey Enter
+    Start-Sleep -Milliseconds 500
+    (Find-Entry Canvas.card).SetFocus()
+    Focus-Property 'Edit.layout.gap'
+    Send-AppKey Enter
+    Set-Field PropertyValue '{space.lg}'
+    Invoke-Control PrimaryButton
+    Wait-Design { param($d) $d.breakpoints.md.overrides.card.layout.gap -eq '{space.lg}' }
+    Focus-Property ResetLayer
+    Send-AppKey Enter
+    Wait-Design { param($d) !$d.breakpoints.md.overrides.card }
+    $null = Find-Entry Canvas.card
+    Write-Output 'Large inspector focus, wide gap and reset passed.'
+    if ($Cli) {
+        function Find-NameIssue {
+            $buttons = [PropertyCondition]::new([AutomationElement]::ControlTypeProperty,[ControlType]::Button)
+            $window.FindAll([TreeScope]::Descendants,$buttons) |
+                Where-Object { $_.Current.Name -match 'empty.*[\s\S]*logo.*no accessible name' } |
+                Select-Object -First 1
+        }
+        $issue = Find-NameIssue
+        if (!$issue) { throw 'Missing state diagnostic' }
+        $issue.SetFocus()
+        Send-AppKey Enter
+        $null = Find-Entry Canvas.logo
+        Invoke-Control 'Edit.a11y.label'
+        Set-Field PropertyValue 'Open account'
+        Invoke-Control PrimaryButton
+        Wait-Design { param($d) $d.states.empty.overrides.logo.a11y.label -eq 'Open account' }
+        for ($i=0; $i -lt 40; $i++) {
+            Start-Sleep -Milliseconds 150
+            $all = $window.FindAll([TreeScope]::Descendants,$entries)
+            if ($all.Count -and $all[0].Current.Name -eq 'Open account' -and !(Find-NameIssue)) { break }
+        }
+        if ($i -eq 40) { throw 'Stale diagnostic or reading order' }
+        Write-Output 'State diagnostic navigation and accessible name passed.'
+    }
+    $draft = Join-Path $folder 'screens\keyboard.json'
+    (Find-Entry 'NewScreenButton').GetCurrentPattern([InvokePattern]::Pattern).Invoke()
+    Set-Field 'ScreenName' 'Keyboard'
+    Set-Field 'ScreenId' 'keyboard'
+    (Find-Entry 'PrimaryButton').GetCurrentPattern([InvokePattern]::Pattern).Invoke()
+    Wait-Design { param($d) $d.name -eq 'Keyboard' }
+    # Keep the focus established by creating the screen. Enter on a toolbar
+    # button would activate that button instead of placing the first frame.
+    $focused = [PropertyCondition]::new([AutomationElement]::HasKeyboardFocusProperty,$true)
+    for ($i=0; $i -lt 40; $i++) {
+        Start-Sleep -Milliseconds 100
+        $focus = ($window.FindAll([TreeScope]::Descendants,$focused) | Select-Object -Last 1).Current
+        if ($focus.Name -eq 'Keyboard' -and (Find-Entry 'FrameTool').Current.IsEnabled) { break }
+    }
+    if ($i -eq 40) { throw "New screen did not receive focus. Focused $($focus.Name)" }
+    Send-AppKey F
+    Send-AppKey Enter
+    Wait-Design { param($d) $d.children.id -contains 'frame' }
+    # Use the keyboard through the menu and dialog. Paste availability depends
+    # on the desktop clipboard, so follow focus instead of counting arrows.
+    (Find-Entry 'LayerButton').SetFocus()
+    Send-AppKey Enter
+    $resize = Find-Entry 'Action.Resize'
+    for ($i=0; $i -lt 16 -and !$resize.Current.HasKeyboardFocus; $i++) {
+        Send-AppKey DownArrow
+        Start-Sleep -Milliseconds 100
+    }
+    if (!$resize.Current.HasKeyboardFocus) { throw 'Cannot reach Resize by keyboard' }
+    Send-AppKey Enter
+    $null = Find-Entry PrimaryButton
+    Send-AppKey UpArrow
+    Send-AppKey Tab
+    Send-AppKey UpArrow
+    Test-Key Tab PrimaryButton
+    Send-AppKey Enter
+    Wait-Design { param($d) $frame = $d.children | Where-Object id -eq frame
+        $frame.width -eq 201 -and $frame.height -eq 121 }
+    Write-Output 'Keyboard resize passed.'
+    (Find-Entry 'TextTool').SetFocus()
+    Send-AppKey T
+    Send-AppKey Enter
+    Set-Field 'InlineText' 'Keyboard card'
+    (Find-Entry 'Heading').GetCurrentPattern([TogglePattern]::Pattern).Toggle()
+    (Find-Entry 'InlineText').SetFocus()
+    Send-AppKey Enter
+    Wait-Design { param($d) ($d.children | Where-Object id -eq frame).children[0].text -eq 'Keyboard card' }
+    $heading = Find-Entry 'Canvas.text'
+    if ($heading.Current.LocalizedControlType -ne 'heading') { throw 'Expected an accessible heading' }
+    $before = $heading.Current.BoundingRectangle
+    Write-Output "Heading at fit: $before"
+    (Find-Entry 'ZoomLabel').GetCurrentPattern([InvokePattern]::Pattern).Invoke()
+    Start-Sleep -Milliseconds 500
+    $heading = Find-Entry 'Canvas.text'
+    Write-Output "Heading at actual size: $($heading.Current.BoundingRectangle)"
+    if ($heading.Current.BoundingRectangle.Height -le $before.Height) { throw 'Zoom did not enlarge heading bounds' }
+    $heading.SetFocus()
+    Send-AppKey Enter
+    Set-Field 'InlineText' 'Discard'
+    $hash = (Get-FileHash -LiteralPath $draft).Hash
+    Send-AppKey Escape
+    Start-Sleep -Milliseconds 300
+    if ($hash -ne (Get-FileHash -LiteralPath $draft).Hash) { throw 'Cancelled edit changed disk' }
+    # F6 leaves the tools row for the canvas, as from the layout controls below it.
+    (Find-Entry 'SelectTool').SetFocus()
+    Test-Key F6 Canvas.text
+    # Enter presses a focused button even while a drawing tool is active.
+    (Find-Entry 'FrameTool').SetFocus()
+    Send-AppKey F
+    (Find-Entry 'FitButton').SetFocus()
+    Send-AppKey Enter
+    Start-Sleep -Milliseconds 500
+    if ($hash -ne (Get-FileHash -LiteralPath $draft).Hash) { throw 'Enter on Fit placed a layer' }
+    if ((Find-Entry 'Canvas.text').Current.BoundingRectangle.Height -gt $before.Height + 1) { throw 'Enter did not press Fit' }
+    Send-AppKey Escape
+    function Invoke-LayerAction($id) {
+        Invoke-Control LayerButton
+        Invoke-Control "Action.$id"
+    }
+    Invoke-LayerAction Duplicate
+    Wait-Design { param($d) ($d.children | Where-Object id -eq frame).children.Count -eq 2 }
+    $null = Find-Entry 'Canvas.text-2'
+    Invoke-LayerAction Sendbackward
+    Wait-Design { param($d) ($d.children | Where-Object id -eq frame).children[0].id -eq 'text-2' }
+    $null = Find-Entry 'Canvas.text-2'
+    Invoke-Control UndoButton
+    Wait-Design { param($d) ($d.children | Where-Object id -eq frame).children[0].id -eq 'text' }
+    $null = Find-Entry 'Canvas.text-2'
+    Invoke-Control RedoButton
+    Wait-Design { param($d) ($d.children | Where-Object id -eq frame).children[0].id -eq 'text-2' }
+    Write-Output 'Layer duplicate, reorder and history checks passed.'
+    (Find-Entry 'Canvas.text-2').SetFocus()
+    Invoke-Control LayerButton
+    foreach ($pair in @(@('Ungroup','Select a frame'), @('Sendbackward','Already at back'))) {
+        $item = (Find-Entry "Action.$($pair[0])").Current
+        if ($item.IsEnabled -or $item.HelpText -ne $pair[1] -or !$item.Name.Contains($pair[1])) {
+            throw "Missing disabled reason for $($pair[0]): $($item.Name) $($item.HelpText)"
+        }
+    }
+    Invoke-Control Action.Group
+    Wait-Design { param($d) ($d.children | Where-Object id -eq frame).children[0].children.id -eq 'text-2' }
+    Invoke-LayerAction Ungroup
+    Wait-Design { param($d) ($d.children | Where-Object id -eq frame).children[0].id -eq 'text-2' }
+    (Find-Entry 'Canvas.text-2').SetFocus()
+    Invoke-LayerAction Moveout
+    Wait-Design { param($d) $d.children.id -contains 'text-2' }
+    (Find-Entry 'Canvas.text-2').SetFocus()
+    Invoke-LayerAction Moveintoframe
+    Invoke-Control PrimaryButton
+    Wait-Design { param($d) ($d.children | Where-Object id -eq page).children.id -contains 'text-2' }
+    Invoke-Control UndoButton
+    Wait-Design { param($d) $d.children.id -contains 'text-2' }
+    Invoke-Control UndoButton
+    Wait-Design { param($d) ($d.children | Where-Object id -eq frame).children.Count -eq 2 }
+    Write-Output 'Layer grouping, parenting and disabled reasons passed.'
+    (Find-Entry 'Canvas.text-2').SetFocus()
+    Send-AppKey F2
+    $null = Find-Entry PrimaryButton
+    Send-AppKey End
+    Send-AppKey Backspace
+    Test-Key Tab PrimaryButton
+    Send-AppKey Enter
+    Wait-Design { param($d) ($d.children | Where-Object id -eq frame).children[0].name -eq 'text-' }
+    (Find-Entry 'Canvas.text-2').SetFocus()
+    Send-AppKey Delete
+    Wait-Design { param($d) ($d.children | Where-Object id -eq frame).children.Count -eq 1 }
+    Invoke-Control UndoButton
+    Wait-Design { param($d) ($d.children | Where-Object id -eq frame).children[0].name -eq 'text-' }
+    Write-Output 'Rename, delete and undo passed.'
+    if ($TestClipboard) {
+        Add-Type -AssemblyName System.Windows.Forms
+        if ([Windows.Forms.Clipboard]::GetDataObject().GetFormats().Length) {
+            throw 'Clipboard test needs an empty clipboard.'
+        }
+        (Find-Entry 'Canvas.text-2').SetFocus()
+        Invoke-LayerAction Copy
+        Invoke-LayerAction Paste
+        Wait-Design { param($d) ($d.children | Where-Object id -eq frame).children.Count -eq 3 }
+        $copy = (Get-Content -LiteralPath $draft -Raw | ConvertFrom-Json).children | Where-Object id -eq frame
+        $copy = $copy.children | Where-Object { $_.id -notin 'text','text-2' }
+        if (!$copy -or $copy.text -ne 'Keyboard card') { throw 'Paste lost text' }
+        (Find-Entry "Canvas.$($copy.id)").SetFocus()
+        Invoke-LayerAction Cut
+        Wait-Design { param($d) ($d.children | Where-Object id -eq frame).children.Count -eq 2 }
+        Invoke-LayerAction Paste
+        Wait-Design { param($d) ($d.children | Where-Object id -eq frame).children.Count -eq 3 }
+        Write-Output 'Copy, paste, cut and paste passed.'
+    }
+    Write-Output 'Windows screen, frame, inline heading, zoom and cancel checks passed.'
     Write-Output 'Windows keyboard and canvas UIA checks passed.'
 } finally {
     if (!$app.HasExited) { $null = $app.CloseMainWindow() }

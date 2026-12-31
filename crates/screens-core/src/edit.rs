@@ -782,6 +782,61 @@ pub fn set_field(
     })
 }
 
+/// Resize both axes together so validation and observers only see the final box.
+pub fn resize_node(
+    project: &mut Project,
+    screen_id: &str,
+    node_id: &str,
+    width: f64,
+    height: f64,
+) -> Result<(), EditError> {
+    check_editable(node_id)?;
+    with_screen(project, screen_id, |screen| {
+        let node = find(&mut screen.children, node_id)
+            .ok_or_else(|| EditError::NoNode(node_id.to_owned()))?;
+        for (field, size) in [("width", width), ("height", height)] {
+            if !size.is_finite() || size <= 0.0 {
+                return Err(EditError::Invalid {
+                    field: field.into(),
+                    reason: "must be positive".into(),
+                });
+            }
+            set_node_field(node, field, Json::from(size))?;
+        }
+        Ok(())
+    })
+}
+
+/// Give a pasted subtree noncolliding ids and place it beside the original.
+pub fn prepare_copy(screen: &Screen, node: &mut Node, parent: Option<&str>) {
+    fn fresh(node: &mut Node, taken: &mut std::collections::HashSet<String>) {
+        let base = node.id.clone();
+        let mut suffix = 2;
+        while !taken.insert(node.id.clone()) {
+            node.id = format!("{base}-{suffix}");
+            suffix += 1;
+        }
+        for child in &mut node.children {
+            fresh(child, taken);
+        }
+    }
+    let mut ids = Vec::new();
+    collect_ids(&screen.children, &mut ids);
+    fresh(node, &mut ids.into_iter().collect());
+    node.slot = None;
+    let flow = parent
+        .and_then(|id| find_ref(&screen.children, id))
+        .is_some_and(|frame| frame.layout.is_some())
+        && node.absolute != Some(true);
+    for axis in [&mut node.x, &mut node.y] {
+        if flow {
+            *axis = None;
+        } else if let NumValue::Num(value) = axis.get_or_insert(NumValue::Num(0.0)) {
+            *value += 16.0;
+        }
+    }
+}
+
 /// [`set_field`], on a node of a screen or a component.
 fn set_node_field(node: &mut Node, field: &str, value: Json) -> Result<(), EditError> {
     if matches!(field, "id" | "children") {
@@ -1036,7 +1091,18 @@ pub fn screen_from_template(
     let template_id = template.unwrap_or(BLANK_TEMPLATE);
     let mut screen = match project.templates.get(template_id) {
         Some(t) => t.doc.clone(),
-        None if template_id == BLANK_TEMPLATE => blank_screen(390.0, 844.0),
+        None if template_id == BLANK_TEMPLATE => {
+            let mut blank = blank_screen(390.0, 844.0);
+            // Match setup's starter page in every color mode. Otherwise a
+            // dark-mode foreground can land on a permanently white page.
+            let surface = "color.surface.default";
+            if project.tokens.fields_for(surface).contains(&"fill")
+                && project.tokens.space_color(surface).is_ok()
+            {
+                blank.fill = Some(crate::model::ColorValue(format!("{{{surface}}}")));
+            }
+            blank
+        }
         None => {
             return Err(EditError::Invalid {
                 field: "template".into(),
@@ -1286,6 +1352,21 @@ pub fn set_field_at<'a>(
     value: Json,
     at: impl Into<At<'a>>,
 ) -> Result<(), EditError> {
+    if let Some(number) = value.as_f64() {
+        let problem = match field {
+            "style.fontWeight" if !(1.0..=1000.0).contains(&number) => {
+                Some("must be from 1 to 1000")
+            }
+            "style.fontSize" if number <= 0.0 => Some("must be positive"),
+            _ => None,
+        };
+        if let Some(reason) = problem {
+            return Err(EditError::Invalid {
+                field: field.into(),
+                reason: reason.into(),
+            });
+        }
+    }
     let at = at.into();
     if at == At::Base {
         return set_field(project, screen_id, node_id, field, value);
@@ -1351,6 +1432,32 @@ pub fn set_field_at<'a>(
             field: field.into(),
             reason: e.to_string(),
         })?;
+        drop_empty_state(screen, at);
+        Ok(())
+    })
+}
+
+/// Remove a layer's overrides together. Clearing interdependent fields one at
+/// a time can leave an invalid intermediate layout.
+pub fn reset_layer(
+    project: &mut Project,
+    screen_id: &str,
+    node_id: &str,
+    at: At,
+) -> Result<(), EditError> {
+    check_editable(node_id)?;
+    at.check(project)?;
+    if at == At::Base {
+        return Err(EditError::Invalid {
+            field: "node".into(),
+            reason: "choose a breakpoint or state to reset".into(),
+        });
+    }
+    with_screen(project, screen_id, |screen| {
+        if find_ref(&screen.children, node_id).is_none() {
+            return Err(EditError::NoNode(node_id.to_owned()));
+        }
+        overrides_at(screen, at)?.remove(node_id);
         drop_empty_state(screen, at);
         Ok(())
     })
@@ -2360,6 +2467,25 @@ pub fn move_into(
     index: Option<usize>,
     breakpoint: Option<&str>,
 ) -> Result<(), EditError> {
+    drop_into(
+        project, screen_id, resolved, node_id, parent, slot, index, breakpoint, None,
+    )
+}
+
+/// A pointer drop keeps the previewed screen position, including on a page
+/// with auto layout. With no pointer delta the destination lays out flow children.
+#[allow(clippy::too_many_arguments)] // Same destination as move_into, plus pointer travel.
+pub fn drop_into(
+    project: &mut Project,
+    screen_id: &str,
+    resolved: &ResolvedScreen,
+    node_id: &str,
+    parent: Option<&str>,
+    slot: Option<&str>,
+    index: Option<usize>,
+    breakpoint: Option<&str>,
+    delta: Option<(f64, f64)>,
+) -> Result<(), EditError> {
     check_editable(node_id)?;
     if let Some(p) = parent {
         check_editable(p)?;
@@ -2405,10 +2531,17 @@ pub fn move_into(
         let (_, at) = locate(&screen.children, node_id, None).expect("just located");
         let mut node = siblings_mut(screen, old).remove(at);
         node.slot.clone_from(&slot);
+        if new_layout && delta.is_some() {
+            node.absolute = Some(true);
+        }
         if new_layout && node.absolute != Some(true) {
             node.x = None;
             node.y = None;
-        } else if let Some(r) = resolved_rect(resolved, node_id) {
+        } else if let Some(mut r) = resolved_rect(resolved, node_id) {
+            if let Some((dx, dy)) = delta {
+                r.x += dx;
+                r.y += dy;
+            }
             let (x, y) = around.map_or((r.x, r.y), |f| f.place_of(r));
             node.x = Some(NumValue::Num(x.round()));
             node.y = Some(NumValue::Num(y.round()));

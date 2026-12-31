@@ -1605,6 +1605,30 @@ mod tests {
     }
 
     #[test]
+    fn reset_layer_only_clears_the_selected_scope_in_one_step() {
+        use serde_json::json;
+        let dir = starter_copy();
+        let h = open(dir.path());
+        let read = || call(h, json!({"cmd":"screen","screen":"home","breakpoint":"md"}));
+        let before = read()["overrides"].clone();
+        let reset = json!({"cmd":"reset_layer","screen":"home","node":"page","breakpoint":"md"});
+        assert_eq!(call(h, reset)["ok"], true);
+        let after = read();
+        assert!(after["overrides"]["page"].is_null());
+        assert_eq!(after["overrides"]["intro"], before["intro"]);
+        assert_eq!(call(h, json!({"cmd":"undo"}))["ok"], true);
+        assert_eq!(read()["overrides"], before);
+        for cmd in ["preview", "set"] {
+            for (field, value) in [("style.fontSize", 0), ("style.fontWeight", 1001)] {
+                let change =
+                    json!({"cmd":cmd,"screen":"home","node":"title","field":field,"value":value});
+                assert_eq!(call(h, change)["ok"], false);
+            }
+        }
+        unsafe { screens_close(h) };
+    }
+
+    #[test]
     fn create_component_is_one_undo_step() {
         let dir = starter_copy();
         let h = open(dir.path());
@@ -2060,6 +2084,31 @@ mod tests {
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains(from), "{file} has no {from}");
         std::fs::write(path, text.replace(from, to)).unwrap();
+    }
+
+    #[test]
+    fn a_dialog_refuses_changes_between_its_poll_and_write() {
+        use serde_json::json;
+        let dir = starter_copy();
+        let h = open(dir.path());
+        let edit = json!({
+            "cmd": "add_comment", "screen": "home", "node": "title",
+            "text": "Check the heading", "ifUnchanged": true
+        });
+        poll(h);
+        outside(
+            dir.path(),
+            "screens/home.json",
+            "Welcome back",
+            "Welcome again",
+        );
+        let refused = call(h, edit.clone());
+        assert_eq!(refused["ok"], false, "{refused}");
+        assert_eq!(poll(h)["group"]["steps"], 1);
+        assert_eq!(call(h, edit)["ok"], true);
+        assert_eq!(call(h, json!({ "cmd": "undo" }))["outside"], false);
+        assert_eq!(call(h, json!({ "cmd": "undo" }))["outside"], true);
+        unsafe { screens_close(h) };
     }
 
     /// Polls, and returns the outside changes a person has not seen.
@@ -4103,6 +4152,68 @@ mod tests {
             .find(|n| n["id"] == id)
             .cloned()
             .unwrap_or_default()
+    }
+
+    #[test]
+    fn canvas_gestures_have_one_undo_step() {
+        use serde_json::json;
+        let dir = starter_copy();
+        let h = open(dir.path());
+        add_shape(
+            h,
+            json!({"id":"box","type":"frame","x":20,"y":10,"width":100,"height":80}),
+        );
+        add_shape(
+            h,
+            json!({"id":"mark","type":"rect","x":24,"y":15,"width":20,"height":20}),
+        );
+        let before = stored_layer(h, "mark");
+        let resize = |height| {
+            call(
+                h,
+                json!({"cmd":"resize_node","screen":"home","node":"mark",
+            "width":32,"height":height}),
+            )
+        };
+        assert_eq!(resize(-1)["ok"], false);
+        assert_eq!(stored_layer(h, "mark"), before);
+        assert_eq!(resize(28)["ok"], true);
+        assert_eq!(stored_layer(h, "mark")["height"], 28.0);
+        call(h, json!({"cmd":"undo"}));
+        assert_eq!(stored_layer(h, "mark"), before);
+
+        let r = call(
+            h,
+            json!({"cmd":"move_into","screen":"home","node":"mark",
+            "parent":"box","dx":10,"dy":12}),
+        );
+        assert_eq!(r["ok"], true, "{r}");
+        let frame = stored_layer(h, "box");
+        assert_eq!(frame["children"][0]["x"], 14.0);
+        assert_eq!(frame["children"][0]["y"], 17.0);
+        let dropped = call(
+            h,
+            json!({"cmd":"move_into","screen":"home","node":"mark",
+                "parent":"page","dx":12,"dy":20}),
+        );
+        assert_eq!(dropped["ok"], true, "{dropped}");
+        let page = stored_layer(h, "page");
+        let mark = page["children"].as_array().unwrap().last().unwrap();
+        assert_eq!(mark["absolute"], true);
+        assert_eq!(mark["x"], 46.0);
+        assert_eq!(mark["y"], 47.0);
+        call(h, json!({"cmd":"undo"}));
+        assert_eq!(stored_layer(h, "box"), frame);
+        let copy = call(
+            h,
+            json!({"cmd":"add_node","screen":"home","node":frame,"copy":true}),
+        );
+        assert_eq!(copy["node"], "box-2", "{copy}");
+        assert_eq!(stored_layer(h, "box-2")["children"][0]["id"], "mark-2");
+        call(h, json!({"cmd":"undo"}));
+        call(h, json!({"cmd":"undo"}));
+        assert_eq!(stored_layer(h, "mark"), before);
+        unsafe { screens_close(h) };
     }
 
     #[test]

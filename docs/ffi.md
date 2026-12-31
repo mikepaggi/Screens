@@ -69,9 +69,11 @@ commands are in
 | `hit` | `x`, `y`, `slack` | The node at a point. `slack` is how many points from a path's outline still count (3 by default); the app passes more when zoomed out. Inside a path's outline, the path wins over a frame behind it |
 | `board` | | Where each breakpoint's frame sits when all are shown side by side |
 | `all_screens` | | Where every screen's base design and each section's area sit when all are shown at once, in points: `screens`, in reading order, each with its `id`, `section` if it is in one, `x`, `y`, `width` and `height`, `sections`, each with its place, `columns` (screens in its fullest row) and `edges` (where its right edge would be with 1 screen in a row, 2 and so on), and `notes`, each with its `id`, `section`, place and `screensBefore`, how many of `screens` are read before it. Nothing is stored: places come from the screen order and each section's `columns` (5 where there is none). `x` can be negative. The same in every mode and language |
-| `render`, `export_png` | | A PNG as base64, or written to a path |
+| `render`, `export_png` | | A PNG as base64, or written to a path. Write errors include the destination, as for SVG. |
 | `export_svg` | | A screen, or one layer (`node`), as `svg` text, or written to `path` |
 | `set`, `move`, `add_node`, `remove_node`, `write_screen` | yes | Edits. `set` on one side of a padding, such as `layout.padding.top`, keeps the other sides, also when they were stored as one value. With `keepStrings: true` and no `force`, it refuses plain text over a reference to a string. `write_screen` refuses a document marked `partial`, which has only some of the layers. `add_node` puts a layer in a frame (`parent`) or, with an instance as `parent`, in its [slot](../spec/format-v0.md#slots) `slot`, which can be left out when there is one; `index` then counts the layers in that slot |
+| `resize_node` | yes | Set a base layer's positive `width` and `height` together in one undo step. Takes `screen` and `node`. |
+| `add_node` with `copy: true` | yes | Paste an authored subtree. Choose unused IDs, clear the original slot and offset free numeric positions by 16 points. The reply's `node` is the inserted ID. |
 | `add_span` | yes | Give some `words` of a text (`node`) [a look, or make them a link](../spec/format-v0.md#links-and-styles-in-a-text), as `span` says. `nth` picks one of several places that have the words, from 0. Without a `name` it gets one from the words; the reply's `span` has it. With a `name` the layer has, `span` can be left out. In a text that is a string, `stringsLocale` is the language to mark them in, and the string file changes in the same undo step |
 | `remove_span` | yes | Take the look `name` away from a text (`node`), with its marks in every language. The words stay |
 | `add_path` | yes | Add a path layer: `node` has its id and look, and the shape is in screen points as `subpaths`, as `d`, or as the `points` of a freehand stroke to fit curves to within `tolerance`, `closed` or not. Takes `parent`, `slot` and `index` as `add_node` does |
@@ -80,10 +82,12 @@ commands are in
 | `combine` | yes | Combine sibling shapes (`nodes`) by `op`: `union`, `subtract`, `intersect` or `exclude`. The bottom one becomes the result, named in the reply's `node`. Layers are shared, so this changes every layout |
 | `import_svg` | yes | Add an SVG file's text (`svg`) as a frame (`id`, `name`, `label`) of paths, with `ink` in place of black and `currentColor`. Takes `parent`, `slot` and `index` as `add_node` does. Replies with `warnings` about what it left out |
 | `set_mode` | yes | Set the `mode` of a token `collection` on a screen, or on a frame or instance (`node`); a null `mode` inherits again |
+| `reset_layer` | yes | Clear all overrides on one `node` at this breakpoint or in this state, including its child order, as one undo step. Refused on the base design. |
+| `add_auto_layout` | yes | Turn a frame (`node`) into a `column` or `row` using `direction`. With flow children, fixed sizes change to hug. |
 | `reorder_node` | yes | Move a layer to `index` among its siblings; at a `breakpoint`, stored as its `childOrder`, and a null `index` removes that |
-| `move_into` | yes | Move a layer into another frame (`parent`; null for the top level), or an instance's `slot` as `add_node` does, at `index` among the layers there, read in the order shown at `breakpoint`. The layer tree is shared, so it moves in every layout; in auto layout it loses `x` and `y`, elsewhere it keeps where it is drawn and a `fill` size becomes fixed. Its own frame: `reorder_node` |
+| `move_into` | yes | Move a layer into another frame (`parent`; null for the top level), or an instance's `slot` as `add_node` does, at `index` among the layers there, read in the order shown at `breakpoint`. The layer tree is shared. Auto layout places flow children. Free layers keep their screen position and a `fill` size becomes fixed. Supply both `dx` and `dy` in screen points for a pointer drop, which offsets the layer and makes it absolute in auto layout. Within the same parent this only reorders. |
 | `templates` | | Templates for new screens |
-| `new_screen` | yes | A new screen from a `template`, or a copy of the screen `from`, at a size. `area` is `production` (the default) or `exploration`. An exploration made `from` a screen needs no `id` or `name`: it gets the next free ones, such as `home-b` and "Home B". The reply has both |
+| `new_screen` | yes | A new screen from a `template`, or a copy of the screen `from`, at a size. The built-in blank template uses `{color.surface.default}` when available as a fill, so the page follows color modes. Project templates keep their own fill. `area` is `production` (the default) or `exploration`. An exploration made `from` a screen needs no `id` or `name`: it gets the next free ones, such as `home-b` and "Home B". The reply has both |
 | `add_breakpoint`, `remove_breakpoint` | yes | Breakpoints on a screen |
 | `set_state`, `remove_state` | yes | What the [state](../spec/format-v0.md#screen-states) `name` says besides its look: `when`, `announce`, `focus`, `shown` (another screen) and `notNeeded`. Fields left out stay, and null removes one |
 | `rename_state` | yes | Give the state `name` the name `to`. Layers that show it follow. Refused when `to` is taken |
@@ -150,6 +154,8 @@ commands are in
 
 Screen commands take an optional `breakpoint`. Edits at a breakpoint are stored
 as overrides that apply from that breakpoint up.
+For numeric text edits, `preview` and `set` require a positive `style.fontSize`
+and a `style.fontWeight` from 1 through 1000.
 
 Commands that show or edit one design of a screen also take an optional `state`. Reads
 show it on top of the `breakpoint`; edits store overrides in the state, and refuse a
@@ -238,6 +244,10 @@ notes after a screen that leaves go after the screen before it. `promote` keeps
 the design in its section.
 
 ## The write guard
+
+Editors can send `ifUnchanged: true` on a write after checking
+`reload_if_changed`. The session refuses the write if an outside change is
+still being read or has arrived since the last reload and is unreported.
 
 Every write runs through `Session::guarded`: it records the
 screen's errors, applies the edit, and validates again. If the edit added any

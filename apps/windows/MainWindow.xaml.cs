@@ -50,6 +50,13 @@ public partial class MainWindow : Window {
         AppWindow.SetIcon(System.IO.Path.Combine(AppContext.BaseDirectory, "Screens.ico"));
         AnnounceChanges(OpeningNote);
         AnnounceChanges(Status);
+        Toolbar.GotFocus += (_, args) => {
+            if (args.OriginalSource is FrameworkElement control) {
+                var x = control.TransformToVisual(Toolbar).TransformPoint(default).X;
+                if (x < 0 || x + control.ActualWidth > Toolbar.ViewportWidth)
+                    Toolbar.ChangeView(Toolbar.HorizontalOffset + x - 12, null, null, true);
+            }
+        };
         foreach (var text in new[] { Details, Diagnostics }) {
             text.RegisterPropertyChangedCallback(TextBlock.TextProperty, (_, _) => text.IsTabStop = text.Text.Length > 0);
         }
@@ -108,6 +115,7 @@ public partial class MainWindow : Window {
         ClearCanvas();
         core?.Dispose();
         core = opened;
+        dismissed = null;
         if (gpu != GpuState.Disabled) gpu = GpuState.WaitingForFrame;
         OpeningNote.Text = "";
         ProjectActions.Visibility = Visibility.Visible;
@@ -124,6 +132,7 @@ public partial class MainWindow : Window {
         JsonNode project;
         try {
             project = await Task.Run(() => current.Call("""{"cmd":"project"}"""));
+            await RefreshOutside(current);
         } catch (ObjectDisposedException) {
             return; // Another project was opened meanwhile.
         } catch (Exception error) {
@@ -166,13 +175,18 @@ public partial class MainWindow : Window {
         if (width <= 0 || height <= 0) return; // Not laid out yet.
         double docWidth = row["width"]!.GetValue<double>();
         double docHeight = row["height"]!.GetValue<double>();
-        double zoom = Math.Min(2, Math.Min(CanvasArea.ActualWidth / docWidth, CanvasArea.ActualHeight / docHeight));
+        double zoom = manualZoom ?? Math.Min(2, Math.Min(CanvasArea.ActualWidth / docWidth, CanvasArea.ActualHeight / docHeight));
+        ZoomLabel.Content = $"{zoom:P0}";
+        CanvasArea.Clip = new Microsoft.UI.Xaml.Media.RectangleGeometry {
+            Rect = new Windows.Foundation.Rect(0, 0, CanvasArea.ActualWidth, CanvasArea.ActualHeight),
+        };
         view = new ViewTransform {
-            OffsetX = CanvasArea.ActualWidth / 2 - docWidth / 2 * zoom,
-            OffsetY = CanvasArea.ActualHeight / 2 - docHeight / 2 * zoom,
+            OffsetX = (CanvasArea.ActualWidth - docWidth * zoom) / 2 + panX,
+            OffsetY = (CanvasArea.ActualHeight - docHeight * zoom) / 2 + panY,
             Zoom = zoom,
             PixelScale = scale,
         };
+        if (revealSelection) RevealLayer();
         // The pasteboard is transparent, so the canvas area's own background
         // shows through it, and the canvas matches the theme, light or dark.
         double time = settings.AnimationsEnabled ? motionClock.Elapsed.TotalSeconds : -1;
@@ -242,7 +256,7 @@ public partial class MainWindow : Window {
     (bool drew, int motion, double next) DrawFrame(Core current, string screen, int width, int height, double time) {
         if (gpu == GpuState.Ready) {
             try {
-                var frame = current.RenderGpu(screen, breakpoint, state, width, height, view, time, AttachChain);
+                var frame = current.RenderGpu(screen, breakpoint, state, width, height, view, time, AttachChain, RenderModes);
                 if (frame.drew) {
                     if (canvasBitmap != null) ClearBitmap();
                     return frame;
@@ -255,7 +269,7 @@ public partial class MainWindow : Window {
             AttachChain(IntPtr.Zero);
         }
         EnsureCanvasBitmap(width, height);
-        var result = current.Render(screen, breakpoint, state, canvasPixels!, width, height, view, 0, time);
+        var result = current.Render(screen, breakpoint, state, canvasPixels!, width, height, view, 0, time, RenderModes);
         if (result.drew) ShowCanvasPixels();
         return result;
     }
@@ -282,7 +296,8 @@ public partial class MainWindow : Window {
     void ClearCanvas() {
         AttachChain(IntPtr.Zero);
         ReadingOrder.Children.Clear();
-        Outline.Visibility = Visibility.Collapsed;
+        ReviewMarks.Children.Clear();
+        Handle.Visibility = Outline.Visibility = Visibility.Collapsed;
         ClearBitmap();
         motionTimer.Stop();
     }
@@ -320,6 +335,7 @@ public partial class MainWindow : Window {
                 """{"cmd":"reload_if_changed","track":true,"later":true}"""));
             if (current != core) return; // Another project was opened meanwhile.
             if (reply["changed"]?.GetValue<bool>() == true) {
+                outsideVersion++;
                 await ShowProjectAsync();
             }
             if (reply["pending"]?.GetValue<bool>() != true) return;
@@ -329,6 +345,7 @@ public partial class MainWindow : Window {
             bool fonts = reply["fonts"]?.GetValue<bool>() == true;
             var taken = await Task.Run(() => current.Take(Core.Read(current.Root, fonts)));
             if (current == core && taken?["changed"]?.GetValue<bool>() == true) {
+                outsideVersion++;
                 await ShowProjectAsync();
             }
         } catch (ObjectDisposedException) {

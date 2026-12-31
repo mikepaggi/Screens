@@ -11,6 +11,10 @@ public sealed class ScreenRow(JsonNode row) {
     public string Name => row["name"]?.ToString() ?? Id;
     public bool IsExploration => row["area"]?.ToString() == "exploration";
     public string? Section => row["section"]?.ToString();
+    public string? Production => row["explores"]?.ToString();
+    public bool Outside { get; init; }
+    public string Label => Name + (IsExploration ? $" · Exploration of {Production ?? "no production screen"}"
+        : row["explorations"] is JsonArray { Count: > 0 } ? " · Production" : "") + (Outside ? " · Changed outside" : "");
     public override string ToString() => Name;
 
     public IEnumerable<Choice> Breakpoints() {
@@ -37,7 +41,8 @@ public sealed class LayerRow(JsonNode node, int depth) {
     public JsonNode Node => node;
     public string Id => node["id"]!.ToString();
     public string Kind => node["kind"]?.ToString() ?? "screen";
-    public string Name => node["name"]?.ToString() ?? Id;
+    public string Name => node["slot"] is JsonObject slot ? $"{slot["name"]} slot · {node["name"] ?? node["id"]}"
+        : node["name"]?.ToString() ?? Id;
     public string Spoken => ToString();
     public string Label => new string(' ', depth * 3) + Name;
     public override string ToString() => $"{Name}, {Kind}, level {depth + 1}";

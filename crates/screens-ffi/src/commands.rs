@@ -160,6 +160,7 @@ const TAKES_STATE: &[&str] = &[
     "add_node",
     "remove_node",
     "reorder_node",
+    "reset_layer",
     "add_auto_layout",
     "promote_to_token",
     "add_span",
@@ -1882,6 +1883,11 @@ impl Session {
             if let Err(error) = absorbed {
                 return json!({ "ok": false, "error": error });
             }
+            // A dialog may have reviewed an earlier version even if the app
+            // polled immediately before sending this command.
+            if request["ifUnchanged"] == true && (self.waiting || self.unreported.is_some()) {
+                return json!({ "ok": false, "error": "Project changed. Review the latest design and try again." });
+            }
             // The outside changes are compared with how they left the
             // project, not with what the person does next.
             if let Some(group) = &mut self.outside {
@@ -2159,6 +2165,16 @@ impl Session {
                 let slack = slack.unwrap_or(edit::PATH_SLACK);
                 Ok(json!({ "node": edit::hit_test(&resolved, n("x")?, n("y")?, slack) }))
             }
+            "resize_node" => {
+                let (screen, node) = (s("screen")?, s("node")?);
+                let (width, height) = (n("width")?, n("height")?);
+                if bp.is_some() {
+                    return Err("Resize in the base design".into());
+                }
+                self.guarded(screen, force, |p| {
+                    edit::resize_node(p, screen, node, width, height).map_err(|e| e.to_string())
+                })
+            }
             "move" => {
                 let (screen, node, dx, dy) = (s("screen")?, s("node")?, n("dx")?, n("dy")?);
                 // As it is drawn in the language shown.
@@ -2271,10 +2287,17 @@ impl Session {
                 }
                 let parent = req.get("parent").and_then(Json::as_str);
                 let index = req.get("index").and_then(Json::as_u64).map(|i| i as usize);
-                self.guarded(screen, force, |p| {
+                if req["copy"] == true {
+                    let source = self.project.screen(screen).ok_or("No such screen")?;
+                    edit::prepare_copy(&source.doc, &mut node, parent);
+                }
+                let id = node.id.clone();
+                let mut reply = self.guarded(screen, force, |p| {
                     edit::insert_node_at(p, screen, parent, index, node, at?)
                         .map_err(|e| e.to_string())
-                })
+                })?;
+                reply["node"] = json!(id);
+                Ok(reply)
             }
             "remove_node" => {
                 let (screen, node) = (s("screen")?, s("node")?);
@@ -2294,6 +2317,12 @@ impl Session {
                 };
                 self.guarded(screen, force, |p| {
                     edit::reorder_node_at(p, screen, node, index, at?).map_err(|e| e.to_string())
+                })
+            }
+            "reset_layer" => {
+                let (screen, node) = (s("screen")?, s("node")?);
+                self.guarded(screen, force, |p| {
+                    edit::reset_layer(p, screen, node, at?).map_err(|e| e.to_string())
                 })
             }
             "add_auto_layout" => {
@@ -2338,8 +2367,13 @@ impl Session {
                 };
                 let slot = slot_in(req)?;
                 let (resolved, _) = self.resolve(screen, None, None, &Modes::new(), None)?;
+                let delta = if req.get("dx").is_some() || req.get("dy").is_some() {
+                    Some((n("dx")?, n("dy")?))
+                } else {
+                    None
+                };
                 self.guarded(screen, force, |p| {
-                    edit::move_into(p, screen, &resolved, node, parent, slot, index, bp)
+                    edit::drop_into(p, screen, &resolved, node, parent, slot, index, bp, delta)
                         .map_err(|e| e.to_string())
                 })
             }
@@ -3994,8 +4028,8 @@ impl Session {
                     .fonts
                     .render_png(&list, &opts)
                     .map_err(|e| e.to_string())?;
-                let out = PathBuf::from(s("path")?);
-                std::fs::write(&out, png).map_err(|e| e.to_string())?;
+                let out = s("path")?;
+                std::fs::write(out, png).map_err(|e| format!("writing {out}: {e}"))?;
                 Ok(json!({ "written": out }))
             }
             other => Err(format!("unknown command `{other}`")),

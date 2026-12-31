@@ -655,6 +655,9 @@ fn new_screens_start_from_templates() {
         )
         .unwrap();
         assert_eq!((screen.width, screen.height), (820.0, 1180.0));
+        if id == "blank" {
+            assert_eq!(screen.fill.as_ref().unwrap().0, "{color.surface.default}");
+        }
         // The page frame follows the new size.
         let page = &screen.children[0];
         assert_eq!(

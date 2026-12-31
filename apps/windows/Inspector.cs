@@ -7,76 +7,251 @@ using Screens.Models;
 namespace Screens;
 
 public partial class MainWindow {
+    JsonNode? inspection;
+    InspectorScope Scope => new(document!.Screen, breakpoint, state);
+    double inspectorSize = 14;
+
+    Button ActionRow(StackPanel host, string key, string title, Action action) {
+        var label = new TextBlock { Text = title, TextWrapping = TextWrapping.Wrap, FontSize = inspectorSize };
+        var button = new Button { Content = label, HorizontalAlignment = HorizontalAlignment.Stretch,
+                                  HorizontalContentAlignment = HorizontalAlignment.Left };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(button, key);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, title);
+        button.GotFocus += (_, _) => button.StartBringIntoView();
+        button.Click += (_, _) => action();
+        host.Children.Add(button);
+        return button;
+    }
+
     void Inspect(LayerRow? layer) {
-        PathButton.Visibility = EditTextButton.Visibility = OpacityButton.Visibility = Visibility.Collapsed;
+        PathButton.Visibility = EditTextButton.Visibility = Visibility.Collapsed;
+        Fields.Children.Clear();
         Details.Text = "";
-        if (layer is null) return;
+        spacing = null;
+        if (layer == null || document == null || inspection == null) return;
+        var scope = Scope;
+        var id = layer.Id;
         var node = layer.Node;
-        var lines = new List<string> { layer.Name, $"{layer.Kind} · {layer.Id}", "" };
-        if (node["rect"] is JsonNode rect) {
-            lines.Add($"X  {rect["x"]}    Y  {rect["y"]}");
-            lines.Add($"W  {rect["w"]}    H  {rect["h"]}");
-        } else {
-            lines.Add($"{node["width"]} × {node["height"]}");
+        var rect = node["rect"];
+        Details.Text = $"{layer.Name} · {layer.Kind}\n" + (rect == null
+            ? $"{node["width"]} × {node["height"]} · {node["background"]}"
+            : $"X {rect["x"]}  Y {rect["y"]}  ·  {rect["w"]} × {rect["h"]}") + $"\n{scope.Label}";
+        void NoteRow(string title) => Fields.Children.Add(new TextBlock {
+            Text = title, TextWrapping = TextWrapping.Wrap, FontSize = inspectorSize,
+        });
+        void Command(string key, string title, object request, string? select = null) =>
+            ActionRow(Fields, key, title, () => RunAction(() => WriteAsync(request, select)));
+
+        foreach (var hidden in document.Nodes.Where(n => n["visible"]?.GetValue<bool>() == false)) {
+            var target = hidden["id"]!.ToString();
+            Command("Show." + target, $"Show {hidden["name"] ?? hidden["id"]}", scope.Edit(target, "visible", true), target);
         }
-        foreach (string key in new[] { "background", "fill", "stroke", "radius", "opacity", "component", "src" }) {
-            if (node[key] is JsonNode value) lines.Add($"{char.ToUpper(key[0])}{key[1..]}  {value}");
+        if (layer.Kind == "screen") {
+            ModeRows(null);
+            if (breakpoint != null && state == null && inspection["document"]!["breakpoints"]?[breakpoint]?["childOrder"] is JsonArray { Count: > 0 }
+                && document.Nodes.FirstOrDefault() is JsonNode first)
+                Command("ResetOrder", "Reset screen order", scope.Layout(first["id"]!.ToString(), "reorder_node"));
+            foreach (var point in availableWidths.Where(p => !Breakpoints.Items.Cast<Choice>().Any(b => b.Id == p)))
+                if (BaseDesign) Command("AddWidth." + point, "Add breakpoint " + point,
+                    new { cmd = "add_breakpoint", screen = scope.Screen, name = point });
+            return;
         }
-        if (node["text"] is JsonNode text) {
-            lines.Add($"\n{text["content"]}\n{text["fontFamily"]} · {text["fontSize"]} · {text["fontWeight"]}\n{text["color"]}");
+        if (document.Source(id) is not JsonNode source) {
+            if (node["slot"] is JsonObject slot) SlotRows(id.Split('/')[0], slot["name"]!.ToString());
+            NoteRow("This layer belongs to a component. Select its instance to edit placement.");
+            return;
         }
-        if (node["a11y"] is JsonObject access && access.Count > 0) {
-            lines.Add("\nAccessibility");
-            foreach (var (key, value) in access) lines.Add($"{key}  {value}");
-        }
-        Details.Text = string.Join("\n", lines);
-        // Resolved descendants inside an instance aren't standalone document nodes.
-        if (layer.Kind == "screen" || layer.Id.Contains('/')) return;
-        OpacityButton.Visibility = Visibility.Visible;
+        if (source["type"]!.ToString() is "frame" or "instance") ModeRows(id);
+        ComponentRows(id, source);
         if (layer.Kind == "text") EditTextButton.Visibility = Visibility.Visible;
         if (layer.Kind is "path" or "rect" or "ellipse") {
             PathButton.Content = layer.Kind == "path" ? "Edit path…" : "Convert to path…";
             PathButton.Visibility = Visibility.Visible;
         }
+
+        void Field(string key, string label, string fallback = "", string[]? options = null) {
+            JsonNode? raw = source;
+            foreach (var part in key.Split('.')) raw = (raw as JsonObject)?[part];
+            string value = raw?.ToString() ?? fallback;
+            if (raw is JsonValue v && v.TryGetValue<bool>(out bool flag)) value = flag ? "true" : "false";
+            ActionRow(Fields, "Edit." + key, $"{label}  ·  {(value.Length == 0 ? "Set…" : value)}",
+                () => RunAction(() => EditField(scope, id, key, label, value, options)));
+            if (raw is JsonValue && !value.StartsWith('{') && value is not ("fill" or "hug") &&
+                (key is "width" or "height" or "fill" or "stroke" or "strokeWidth" or "radius" or "style.color" or "style.fontSize"
+                    or "layout.gap" or "layout.padding" || key.StartsWith("layout.padding.")))
+                ActionRow(Fields, "Promote." + key, $"Create token from {label}…", () => RunAction(async () => {
+                    var path = new TextBox { Header = "New token path" };
+                    if (await ConfirmAsync("Create project token", Panel(Note($"{label} · {value}"), path), "Create"))
+                        await WriteAsync(new { cmd = "promote_to_token", screen = scope.Screen, node = id, field = key,
+                            token = path.Text.Trim(), breakpoint = scope.Breakpoint, state = scope.State, asShown = true });
+                }));
+        }
+        var changes = state != null && inspection["state"] == null ? null : inspection["overrides"]?[id];
+        if (changes is JsonObject { Count: > 0 } fields)
+            Command("ResetLayer", "Reset layer · " + string.Join(", ", fields.Select(f => f.Key)), scope.Layout(id, "reset_layer"));
+        var parent = source.Parent?.Parent;
+        bool inStack = parent?["layout"] != null;
+        if (inStack) Field("absolute", "Absolute position", "false", ["false", "true"]);
+        if (inStack && source["absolute"]?.GetValue<bool>() != true)
+            NoteRow("Auto layout sets X and Y. Choose absolute position to move freely.");
+        else {
+            Field("x", "X", "0");
+            Field("y", "Y", "0");
+        }
+        Field("width", "Width", "hug");
+        Field("height", "Height", "hug");
+        Field("opacity", "Opacity", "1");
+        if (layer.Kind == "text") {
+            var text = node["text"]!;
+            Field("style.fontFamily", "Font family", text["fontFamily"]!.ToString());
+            Field("style.fontWeight", "Weight", text["fontWeight"]!.ToString());
+            Field("style.lineHeight", "Line height");
+            Field("style.fontSize", "Size", text["fontSize"]!.ToString());
+            Field("style.fontStyle", "Style", text["fontStyle"]?.ToString() ?? "normal", ["normal", "italic"]);
+            Field("style.underline", "Underline", "false", ["false", "true"]);
+            Field("style.color", "Text color", text["color"]?.ToString() ?? "");
+        } else if (source["type"]!.ToString() != "instance") {
+            if (layer.Kind == "image") Field("src", "Image source");
+            else Field("fill", "Fill");
+            Field("stroke", "Stroke");
+            if (source["stroke"] != null) Field("strokeWidth", "Stroke width", "1");
+            if (layer.Kind is not ("path" or "ellipse")) Field("radius", "Radius", "0");
+        }
+        NoteRow("Layout");
+        if (source["layout"] != null) {
+            Field("layout.direction", "Direction", "column", ["column", "row"]);
+            Field("layout.wrap", "Wrap", "false", ["false", "true"]);
+            Field("layout.gap", "Gap", "0");
+            var padding = source["layout"]!["padding"];
+            if (padding is not JsonObject) Field("layout.padding", "Padding", "0");
+            foreach (var side in new[] { "top", "right", "bottom", "left" })
+                Field("layout.padding." + side, "Padding " + side, padding is JsonValue ? padding.ToString() : "0");
+            LoadSpacing(scope, id);
+        } else if (source["type"]!.ToString() == "frame")
+            Command("AddLayout", "Add auto layout", scope.Layout(id, "add_auto_layout"));
+        if (BaseDesign) {
+            var frame = document.Fresh("stack");
+            Command("WrapLayout", "Wrap in auto layout", new {
+                cmd = "group", screen = scope.Screen, nodes = new[] { id }, id = frame, direction = "column",
+            }, frame);
+        } else NoteRow("Wrapping adds a frame to every layout. Use Base and Default.");
+        if (state != null && parent?["type"] == null)
+            NoteRow("A state can only reorder layers inside a frame.");
+        else if (source.Parent is JsonArray siblings) {
+            int index = siblings.IndexOf(source);
+            if (index > 0) Command("Earlier", "Move earlier", scope.Layout(id, "reorder_node", index - 1));
+            if (index + 1 < siblings.Count) Command("Later", "Move later", scope.Layout(id, "reorder_node", index + 1));
+            if (!BaseDesign) Command("ResetOrder", "Reset sibling order", scope.Layout(id, "reorder_node"));
+        }
+        Command("HideLayer", "Hide layer", scope.Edit(id, "visible", false));
+        NoteRow("Accessibility");
+        Field("a11y.role", "Role", "", ["", "button", "link", "heading", "image", "text", "textfield", "checkbox",
+            "switch", "radio", "slider", "tab", "list", "listitem", "navigation", "header", "main", "footer", "group", "none"]);
+        Field("a11y.label", "Accessible name");
+        Field("a11y.hint", "Hint");
+        Field("a11y.hidden", "Decorative", "false", ["false", "true"]);
     }
 
-    void EditText(object sender, RoutedEventArgs e) => RunAction(() => EditAsync("text"));
-    void EditOpacity(object sender, RoutedEventArgs e) => RunAction(() => EditAsync("opacity"));
+    void EditText(object sender, RoutedEventArgs e) {
+        if (Layers.SelectedItem is LayerRow layer)
+            RunAction(() => EditField(Scope, layer.Id, "text", "Text", layer.Node["text"]!["content"]!.ToString(), null));
+    }
     void Undo(object sender, RoutedEventArgs e) => RunAction(() => WriteAsync(new { cmd = "undo" }));
     void Redo(object sender, RoutedEventArgs e) => RunAction(() => WriteAsync(new { cmd = "redo" }));
 
-    async Task EditAsync(string field) {
-        if (Layers.SelectedItem is not LayerRow layer || design is null) return;
+    async Task EditField(InspectorScope scope, string id, string field, string label, string value, string[]? options, string? propType = null) {
         int pending = revision;
-        var input = new TextBox { Header = "Text", Text = layer.Node["text"]?["content"]?.ToString() ?? "",
-                                  AcceptsReturn = true, TextWrapping = TextWrapping.Wrap };
-        var opacity = new NumberBox { Header = "Opacity (0 to 1)", Minimum = 0, Maximum = 1, SmallChange = 0.05,
-                                      Value = layer.Node["opacity"]!.GetValue<double>() };
-        var scope = state != null ? $"{state} at all widths" : breakpoint != null ? $"{breakpoint} and wider" : "Base design";
-        if (!await ConfirmAsync(layer.Name, Panel(Note(scope), field == "text" ? input : opacity), "Apply")) return;
-        if (pending != revision) throw new InvalidOperationException("The design changed. Select the layer again.");
-        if (field == "opacity" && !double.IsFinite(opacity.Value)) throw new ArgumentException("Enter an opacity from 0 to 1.");
-        await WriteAsync(new {
-            cmd = "set", screen = design["id"]!.ToString(), node = layer.Id, field,
-            value = field == "text" ? (object)input.Text : opacity.Value,
-            breakpoint, state, asShown = true, keepStrings = true,
+        var current = core!;
+        var input = new TextBox { Header = label, Text = value, AcceptsReturn = field == "text", TextWrapping = TextWrapping.Wrap };
+        var pick = new ComboBox { Header = label, HorizontalAlignment = HorizontalAlignment.Stretch };
+        if (options != null) Choose(pick, options.Select(o => new Choice(o, o == "" ? "Automatic" : o)), value);
+        Control editor = options == null ? input : pick;
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(editor, "PropertyValue");
+        string Read() => options == null ? input.Text : Selected(pick) ?? "";
+        object? Parsed() => propType switch {
+            "boolean" => bool.Parse(Read()),
+            "string" or "enum" => Read(),
+            _ => InspectorScope.Parse(field, Read()),
+        };
+        var note = Note(field switch {
+            "width" or "height" => "Enter points, a {token}, hug for content or fill for a flow child.",
+            "opacity" => "Enter a number from 0 to 1.",
+            "src" => "Enter a project-relative file or a {token}.",
+            "fill" or "stroke" or "style.color" => "Enter a color or a {token}.",
+            _ => "",
         });
+        var result = Note("");
+        var choices = new ComboBox { Header = "Design token", HorizontalAlignment = HorizontalAlignment.Stretch,
+                                     PlaceholderText = "Choose a token", Visibility = Visibility.Collapsed };
+        var extras = Panel();
+        if (field is "width" or "height" or "src" or "style.lineHeight" or "fill" or "stroke" or "strokeWidth" or "radius" or "style.color" or "style.fontSize"
+            or "layout.gap" or "layout.padding" || field.StartsWith("layout.padding.")) {
+            var tokens = current.Call(JsonSerializer.Serialize(new { cmd = "tokens", field, modes }))["tokens"]!.AsArray();
+            if (tokens.Count > 0) {
+                choices.ItemsSource = tokens.Select(t => new Choice("{" + t!["path"] + "}", $"{t["path"]} · {DesignSystem.Value(t)} · {DesignSystem.Source(t)}")).ToList();
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(choices, "CompatibleTokens");
+                choices.Visibility = Visibility.Visible;
+                choices.SelectionChanged += (_, _) => {
+                    if (Selected(choices) is string reference) input.Text = reference;
+                };
+            }
+            if (strictTokens) extras.Children.Add(Note("Project rules require tokens for styled values. Choose a compatible reference or preview to check the value."));
+            if (field.StartsWith("layout.")) ActionRow(extras, "SnapToken", "Snap to nearest spacing token", () => {
+                try {
+                    if (Parsed() is not double points) { result.Text = "Enter a number of points first."; return; }
+                    var snap = InspectorScope.Snap(current, field, points, true, modes);
+                    if (snap.Value is string reference) input.Text = reference;
+                    else result.Text = "No nearby spacing token.";
+                } catch (Exception error) { result.Text = error.Message; }
+            });
+        }
+        AnnounceChanges(result);
+        var preview = new Button { Content = "Preview" };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(preview, "PreviewProperty");
+        preview.Click += (_, _) => {
+            if (pending != revision) { result.Text = "Design changed. Reopen the editor."; return; }
+            try {
+                var command = scope.Edit(id, field, Parsed(), true, modes);
+                var reply = current.Call(JsonSerializer.Serialize(command));
+                result.Text = reply["rejected"] is JsonArray { Count: > 0 } errors
+                    ? errors[0]!["message"]!.ToString() : "Preview on canvas";
+                DrawCanvas(false);
+            } catch (Exception error) { result.Text = error.Message; }
+        };
+        try {
+            if (!await ConfirmAsync(label, Panel(Note(scope.Label), editor, choices, note, extras, preview, result), "Apply")) return;
+        } finally {
+            if (!closed && current == core) {
+                current.Call("""{"cmd":"end_preview"}""");
+                DrawCanvas(false);
+            }
+        }
+        if (pending != revision) throw new InvalidOperationException("The design changed. Select the layer again.");
+        if (Read() != value) await WriteAsync(scope.Edit(id, field, Parsed()));
     }
 
-    async Task<JsonNode?> WriteAsync(object command) {
+    async Task<JsonNode?> WriteAsync(object command, string? select = null, bool selectAdded = false) {
+        int pending = revision;
         var current = core!;
-        var request = JsonSerializer.Serialize(command);
+        var edit = JsonSerializer.SerializeToNode(command)!;
+        edit["ifUnchanged"] = true;
+        var request = edit.ToJsonString();
         // A picker or edit dialog can stay open through an outside change.
         // Refresh first so an old preview never silently replaces the new work.
         var changes = await Task.Run(() => current.Call("""{"cmd":"reload_if_changed","track":true}"""));
         if (current != core) return null;
-        if (changes["changed"]?.GetValue<bool>() == true) {
+        if (changes["changed"]?.GetValue<bool>() == true || (busy && actionVersion != outsideVersion)) {
             await ShowProjectAsync();
             await ConfirmAsync("Project changed", Note("Review the latest design and try again. Your action wasn’t applied."));
             return null;
         }
+        if (pending != revision) return null;
         var reply = await Task.Run(() => current.Call(request));
-        if (current == core) await ShowProjectAsync();
+        if (current == core) {
+            if (pending == revision)
+                layerId = selectAdded ? reply["node"]?.ToString() : select ?? layerId;
+            await ShowProjectAsync();
+        }
         return reply;
     }
 }
