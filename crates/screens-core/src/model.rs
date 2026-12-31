@@ -224,6 +224,16 @@ pub struct Screen {
     /// of it was made, to tell whether it has changed since. Screens writes it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub explores_version: Option<String>,
+    /// The view this screen is a version of, such as `main-window`: an id that
+    /// the screens of the same view on other platforms have too. Needs
+    /// `platform`. An exploration has the view of the screen it explores.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub view: Option<String>,
+    /// The platform this version of the `view` is for: `ios`, `ipados`,
+    /// `android`, `macos`, `windows`, `linux`, `web`, or another id. It sets no
+    /// token modes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub platform: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
     pub width: f64,

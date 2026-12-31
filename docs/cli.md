@@ -400,12 +400,14 @@ JSON: `{"collections": [{"name", "description"?, "modes", "default",
 
 ### `list`
 
-Lists screens, explorations with the final screen each one explores, sections
+Lists screens with the view and platform each is for, explorations with the final screen each one explores, sections
 with their screens and notes, and components with their code bindings and
 [slots](../spec/format-v0.md#slots).
 
 JSON: `{"name", "screens": [...], "explorations": [...], "sections": [...], "components": [...]}`.
-Screens and sections are in the order they are shown. Each section has its `id`,
+A screen or exploration that is a version of a
+[view for several platforms](../spec/format-v0.md#one-view-on-several-platforms) has
+its `view` and `platform`. Screens and sections are in the order they are shown. Each section has its `id`,
 `name`, `file`, `screens`, `columns` and `notes`.
 
 ### `explore <screen> <id> [--name <name>]`

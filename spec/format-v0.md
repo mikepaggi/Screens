@@ -551,7 +551,40 @@ is not found. Set them on a screen or frame to have them checked.
 `route` is the type of the view, such as `SettingsView`. `modes` sets
 the token modes it uses; see [Setting modes](#setting-modes). `states` is what it
 shows while loading or when something fails, and `behavior` what its controls do;
-see [Screen states](#screen-states) and [Behavior](#behavior).
+see [Screen states](#screen-states) and [Behavior](#behavior). `view` and `platform`
+link it to its versions on other platforms; see below.
+
+### One view on several platforms
+
+A view that is designed for several platforms has a screen for each. `view` says
+which view a screen is a version of, and `platform` which platform it is for:
+
+```json
+{ "format": "screens/0", "id": "main-window-ipad", "name": "Main window, iPad",
+  "view": "main-window", "platform": "ipados", "modes": { "platform": "ipados" }, ... }
+```
+
+- **`view`** is an id that all versions of the view have. It names no file, screen
+  or section.
+- **`platform`** is `ios`, `ipados`, `android`, `macos`, `windows`, `linux`, `web`,
+  or any other id, such as `watchos`.
+- Both use letters, digits, `-` and `_`; anything else is the error `bad-id`.
+- **Both or neither.** A screen with only one is not linked, with the warning `view`.
+- **One production screen for each platform of a view.** Two that name the same view
+  and platform both have the error `view-duplicate`.
+- **An exploration has the view and platform of the screen it `explores`.** Its own
+  are ignored, with the warning `view`. An exploration of something new can set them.
+
+Each screen stays a design of its own: the link copies nothing between them and
+never changes how one looks. In particular, `platform` sets no
+[modes](#setting-modes). If token values differ by platform, use a collection
+named `platform`, name its modes as the platforms, and set the mode as well. The
+warning `platform-mode` says when that collection has a mode for the screen's
+platform and the screen uses another.
+
+Screens without these fields are not linked. Nothing is guessed from their names
+or section. Versions of Screens from before these fields can't open a screen that
+has them.
 
 ## Explorations: `explorations/<id>.json`
 
@@ -585,8 +618,9 @@ Explorations are checked like screens, with two exceptions:
 
 **Promoting** an exploration makes it production. It must first pass every
 production rule. By default it replaces the screen it `explores`, which keeps its
-`id`, `name`, `description` and `code`, and its comments followed by the
-exploration's. It can also become a screen of its own, with the id it has. It
+`id`, `name`, `description`, `code`, `view` and `platform`, and its comments followed by the
+exploration's. It can also become a screen of its own, with the id it has, and
+is then not linked to that screen's view. It
 stays in its [section](#sections-sectionsidjson). Either
 way its file leaves `explorations/`, and `explores` and `exploresVersion` are
 removed.
@@ -1436,6 +1470,11 @@ Mode codes: `resolver` (the resolver file cannot be read as written;
 a warning when it has a modifier that is not in `resolutionOrder`),
 `unknown-collection`, `unknown-mode`, `mode-type`, `mode-breakpoint`, and the
 warnings `mode-missing`, `mode-scope` and `token-unlisted`.
+View codes: `view-duplicate` (two production screens for one platform of a view), and the
+warnings `view` (`view` or `platform` without the other, or in an exploration that has
+them from the screen it explores) and `platform-mode` (the screen uses another mode of the
+`platform` collection than its platform's). See
+[One view on several platforms](#one-view-on-several-platforms).
 Library codes: `library-missing` (the [library](#libraries)'s folder is not
 there, or has no design system in it) and `library` (a path that can't be used,
 more than one library, or a second resolver file).

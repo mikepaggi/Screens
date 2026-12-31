@@ -661,6 +661,8 @@ fn draw_group(
             name: name.clone(),
             explores: None,
             explores_version: None,
+            view: None,
+            platform: None,
             description: None,
             width: capture.width,
             height: capture.height,

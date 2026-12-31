@@ -1318,7 +1318,8 @@ impl Session {
 
     /// Says in a reply about a screen whether it is the version to use, or
     /// which one is. `explores` is null in an exploration of something new,
-    /// which has no final version yet.
+    /// which has no final version yet. Also names the view it is a version of,
+    /// its platform, and the screens of that view for other platforms.
     fn add_area(&self, screen: &str, reply: &mut Json) {
         let project = self.shown();
         let Some(loaded) = project.screen(screen) else {
@@ -1326,6 +1327,14 @@ impl Session {
         };
         let area = loaded.area();
         reply["area"] = json!(area);
+        if let Some(version) = project.version_of(screen) {
+            reply["view"] = json!(version.view);
+            reply["platform"] = json!(version.platform);
+            let others = project.other_platforms(screen);
+            if !others.is_empty() {
+                reply["otherPlatforms"] = json!(others);
+            }
+        }
         if area == Area::Exploration {
             reply["explores"] = json!(loaded.doc.explores);
             return;
@@ -2296,6 +2305,25 @@ impl Session {
                 self.guarded(screen, force, |p| {
                     edit::set_mode(p, screen, node, collection, mode, at?)
                         .map_err(|e| e.to_string())
+                })
+            }
+            // Which `view` a screen is a version of, and for which `platform`.
+            // Both null makes it a screen of its own again.
+            "set_view" => {
+                let screen = s("screen")?;
+                let version = match (req.get("view"), req.get("platform")) {
+                    (Some(Json::Null), Some(Json::Null)) => None,
+                    (Some(Json::String(view)), Some(Json::String(platform))) => {
+                        Some((view.as_str(), platform.as_str()))
+                    }
+                    _ => {
+                        return Err(
+                            "give both `view` and `platform` as text, or both as null".into()
+                        );
+                    }
+                };
+                self.guarded(screen, force, |p| {
+                    edit::set_view(p, screen, version).map_err(|e| e.to_string())
                 })
             }
             // `parent` can be an instance, with `slot` for which slot.

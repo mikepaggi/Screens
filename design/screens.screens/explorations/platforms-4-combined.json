@@ -3,13 +3,13 @@
   "id": "platforms-4-combined",
   "name": "4. One large, with platforms and ideas in a strip",
   "explores": "main-window-mac",
-  "exploresVersion": "7195fa66d871dcad",
+  "exploresVersion": "6d2a6283c16cf19b",
   "description": "2 and 3 together. Edit one large; the strip has every platform of production and of each idea. Click one to swap it in. All opens 3, to compare.",
   "width": 1280.0,
   "height": 800.0,
   "fill": "{color.surface.canvas}",
   "modes": {
-    "platform": "mac"
+    "platform": "macos"
   },
   "children": [
     {

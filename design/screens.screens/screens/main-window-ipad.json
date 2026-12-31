@@ -2,12 +2,14 @@
   "format": "screens/0",
   "id": "main-window-ipad",
   "name": "Main window, iPad",
+  "view": "main-window",
+  "platform": "ipados",
   "description": "The app on an 11-inch iPad in landscape, open on a screen with the inspector shown. Measured from the app on iPadOS 27.",
   "width": 1210.0,
   "height": 834.0,
   "fill": "{color.surface.canvas}",
   "modes": {
-    "platform": "ipad"
+    "platform": "ipados"
   },
   "code": {
     "route": "ContentView",

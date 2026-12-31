@@ -3,13 +3,13 @@
   "id": "platforms-2-focus",
   "name": "2. One large, the others beside it",
   "explores": "main-window-mac",
-  "exploresVersion": "7195fa66d871dcad",
+  "exploresVersion": "6d2a6283c16cf19b",
   "description": "The one being edited is large enough to work on. The others stay in sight below it and update live. Click one to swap.",
   "width": 1280.0,
   "height": 800.0,
   "fill": "{color.surface.canvas}",
   "modes": {
-    "platform": "mac"
+    "platform": "macos"
   },
   "children": [
     {
