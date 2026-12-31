@@ -1,0 +1,241 @@
+import SwiftUI
+
+/// Shows and hides the inspector. A mark says that a check found something.
+struct InspectorButton: View {
+    @ObservedObject var model: DocumentModel
+    @Binding var open: Bool
+
+    var body: some View {
+        Button { open.toggle() } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "info.circle")
+                if model.errors + model.warnings > 0 { Image(systemName: "exclamationmark.triangle.fill").imageScale(.small) }
+            }
+        }
+        .accessibilityLabel("Inspector")
+        .accessibilityValue(model.checksSummary)
+        .disabled(model.reply == nil)
+    }
+}
+
+/// Chooses what a panel shows. In the largest text sizes it is a menu, as
+/// segments keep their text small.
+struct PanelTabs<Tab: Hashable>: View {
+    let name: String
+    let tabs: [Tab]
+    @Binding var selection: Tab
+    let title: (Tab) -> String
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    init(_ name: String, _ tabs: [Tab], selection: Binding<Tab>, title: @escaping (Tab) -> String) {
+        self.name = name
+        self.tabs = tabs
+        _selection = selection
+        self.title = title
+    }
+
+    var body: some View {
+        let picker = Picker(name, selection: $selection) { ForEach(tabs, id: \.self) { Text(title($0)) } }
+        if textSize.isAccessibilitySize {
+            picker.pickerStyle(.menu).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        } else {
+            picker.pickerStyle(.segmented)
+        }
+    }
+}
+
+/// The selection's properties and accessibility, and the screen's checks, to read.
+struct InspectorView: View {
+    @ObservedObject var model: DocumentModel
+    let canvas: CanvasRef
+
+    var body: some View {
+        VStack(spacing: 0) {
+            PanelTabs("Inspector", InspectorTab.allCases, selection: $model.inspectorTab) { $0 == .checks ? model.checksTabTitle : $0.rawValue }
+                .padding(.horizontal, 16).padding(.vertical, 8)
+            List {
+                switch model.inspectorTab {
+                case .design: design
+                case .accessibility: accessibility
+                case .checks: checks
+                }
+            }
+        }
+    }
+
+    // MARK: Design
+
+    @ViewBuilder private var design: some View {
+        ForEach(Array(model.propertyGroups.enumerated()), id: \.offset) { _, group in
+            Section(group.title) {
+                ForEach(Array(group.rows.enumerated()), id: \.offset) { _, row in
+                    if let goes = row.goes {
+                        Button { go(goes) } label: { PropertyRow(property: row) }
+                            .tint(.primary)
+                            .accessibilityHint(goes.isScreen ? "Opens the screen" : "Shows the state")
+                    } else {
+                        PropertyRow(property: row)
+                    }
+                }
+            }
+        }
+        if model.selection == nil { hint }
+    }
+
+    private var hint: some View {
+        Text(model.showAllScreens ? "Open a screen and tap a layer to see what it is made of." : "Tap a layer to see what it is made of.")
+            .foregroundStyle(.secondary)
+    }
+
+    private func go(_ to: LayerProperty.Destination) {
+        switch to {
+        case .screen(let id):
+            model.selection = nil
+            model.openScreen(id)
+        case .state(let name): model.showState(name)
+        }
+    }
+
+    // MARK: Accessibility
+
+    @ViewBuilder private var accessibility: some View {
+        if let node = model.selectedNode {
+            let entry = model.reply?.readingOrder.first { $0.node == node.id }
+            Section(node.displayName) {
+                PropertyRow(property: LayerProperty(title: "Role", value: node.a11y.role?.capitalizedFirst ?? "Automatic", detail: node.a11y.role == nil ? entry?.role.capitalizedFirst : nil))
+                if let level = node.a11y.level { PropertyRow(property: LayerProperty(title: "Heading level", value: "\(level)")) }
+                PropertyRow(property: LayerProperty(title: "Label", value: node.a11y.label ?? entry?.name ?? "None"))
+                if let hint = node.a11y.hint { PropertyRow(property: LayerProperty(title: "Hint", value: hint)) }
+                if node.a11y.hidden == true { PropertyRow(property: LayerProperty(title: "Decorative", value: "Hidden from VoiceOver")) }
+            }
+        } else {
+            hint
+        }
+        Section("VoiceOver Reading Order") {
+            ForEach(Array((model.reply?.readingOrder ?? []).enumerated()), id: \.offset) { i, entry in
+                let language = entry.lang.flatMap { $0 == model.viewLocale ? nil : languageName($0) }
+                let role = [entry.level.map { "\(entry.role) \($0)" } ?? entry.role, language].compactMap { $0 }.joined(separator: ", ")
+                PropertyRow(property: LayerProperty(title: "\(i + 1). \(entry.name.isEmpty ? "(no name)" : entry.name)", value: role))
+            }
+        }
+    }
+
+    // MARK: Checks
+
+    @ViewBuilder private var checks: some View {
+        // It explains most of what is listed below.
+        if let library = model.project?.designSystem.library, library.isMissing {
+            Section("Design System") {
+                Text("Can’t reach \(library.path). Tokens and components that come from it are errors until it is there.")
+            }
+        }
+        // Text can fit in one language and not in another.
+        if let locale = model.viewLocale, !model.languageProblems.isEmpty {
+            Section("In \(languageName(locale))") { ForEach(model.languageProblems) { problem($0) } }
+        }
+        Section(model.reply?.screen.name ?? "Checks") {
+            if let found = model.reply?.diagnostics, !found.isEmpty {
+                ForEach(found) { problem($0) }
+            } else {
+                Label("No problems", systemImage: "checkmark.seal").foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    @ViewBuilder private func problem(_ d: Diagnostic) -> some View {
+        if d.node == nil && d.state == nil && d.breakpoint == nil {
+            ProblemRow(problem: d)
+        } else {
+            Button {
+                model.show(d)
+                canvas.view?.revealSelection()
+            } label: {
+                ProblemRow(problem: d)
+            }
+            .tint(.primary)
+            .accessibilityHint(d.node == nil ? "Shows where it is" : "Selects the layer")
+        }
+    }
+}
+
+private extension LayerProperty.Destination {
+    var isScreen: Bool { if case .screen = self { true } else { false } }
+}
+
+private extension DocumentModel {
+    /// Goes to the layer a problem is about, where the problem is.
+    func show(_ d: Diagnostic) {
+        // What only a state shows can be picked only there.
+        if let state = d.state, progress(of: state) == .designed { showState(state) }
+        if let breakpoint = d.breakpoint, breakpoint != self.breakpoint { self.breakpoint = breakpoint }
+        if let node = d.node { selection = node.components(separatedBy: "/").first }
+    }
+}
+
+/// A name and its value, beside each other, or below when they don't fit.
+private struct PropertyRow: View {
+    let property: LayerProperty
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                title.fixedSize()
+                Spacer(minLength: 0)
+                value(.trailing).fixedSize()
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                title
+                value(.leading)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(property.title)
+        .accessibilityValue([property.value, property.detail].compactMap { $0 }.joined(separator: ", "))
+    }
+
+    private var title: some View { Text(property.title).foregroundStyle(Color.primary) }
+
+    private func value(_ side: HorizontalAlignment) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            if let c = property.color, c.count == 4 {
+                Image(systemName: "circle.fill")
+                    .foregroundStyle(Color(.displayP3, red: c[0], green: c[1], blue: c[2], opacity: c[3]))
+                    // Seen on a background of the same color too.
+                    .overlay { Circle().strokeBorder(contrast == .increased ? Color.primary : .secondary, lineWidth: 1) }
+            }
+            VStack(alignment: side, spacing: 0) {
+                Text(property.value).foregroundStyle(property.goes == nil ? .secondary : .primary)
+                if let detail = property.detail { Text(detail).font(.caption).foregroundStyle(.secondary) }
+            }
+            .multilineTextAlignment(side == .trailing ? .trailing : .leading)
+            if property.goes != nil { Image(systemName: "chevron.right").imageScale(.small) }
+        }
+    }
+}
+
+/// A problem in words, with where it is.
+private struct ProblemRow: View {
+    let problem: Diagnostic
+
+    private var place: String {
+        [problem.node, problem.state.map { "in \(stateTitle($0))" }, problem.breakpoint.map { "at \($0)" },
+         problem.modes.flatMap { $0.isEmpty ? nil : "in \(modesSummary($0))" }, problem.code].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    var body: some View {
+        Label {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(problem.message)
+                Text(place).font(.caption).foregroundStyle(.secondary)
+            }
+        } icon: {
+            Image(systemName: problem.isError ? "xmark.octagon.fill" : "exclamationmark.triangle.fill")
+                .foregroundStyle(problem.isError ? .red : .orange)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(problem.isError ? "Error" : "Warning"), \(problem.message)")
+        .accessibilityValue(place)
+    }
+}

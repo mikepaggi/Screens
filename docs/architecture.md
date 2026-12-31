@@ -287,6 +287,7 @@ target, so nothing in it has to be `public`. The rules for it:
 | `Shared/HostApp.swift` | What the shared code needs from the app it is in, such as the alert sound, the clipboard and VoiceOver announcements |
 | `Shared/CanvasWords.swift` | What VoiceOver reads on the canvas, in both apps: each layer, screen, section and note, in reading order |
 | `Shared/…Model.swift` | The part of a file below, such as `States.swift`, that has no interface: replies from the core, edits, and the words VoiceOver says |
+| `Shared/LayerRows.swift` | The rows of the layers list, in both apps |
 | `Shared/AppSettings.swift`, `Shared/LayerSymbols.swift`, `Shared/Text.swift` | What is kept in Settings, the symbol for each kind of layer, and small helpers for wording |
 | `MacHost.swift` | The Mac app's answer to `HostApp`, and its panels for choosing files and folders |
 | `NewProject.swift` | The welcome screen, and the New Project sheet: what the core found in a folder, the setup it suggests, and what the person changed |
@@ -351,6 +352,9 @@ supports](platform-support.md) compares it with the Mac app.
   modes and language to show, and several can be combined. As on the Mac, these
   are ways of looking: none is saved in the project. The modes and language are
   kept by the app for each project.
+- The inspector shows what a layer has, what VoiceOver gets, and the checks, to read. A
+  problem leads to its layer, at the breakpoint and in the state it is about. The
+  inspector and the comments take turns beside the canvas.
 - A comment is saved in its screen's file. The core takes in what changed on disk
   before it writes, so a comment keeps an edit made to that screen on the computer.
   Two copies of the file that both changed, such as on two git branches, still have
@@ -363,7 +367,10 @@ supports](platform-support.md) compares it with the Mac app.
 | --- | --- |
 | `ScreensApp.swift` | The app and its menu commands, with the Mac app's keys |
 | `ContentView.swift` | The window: opening, the note about outside changes, and buttons for zooming and moving |
-| `ScreenList.swift` | The sidebar: screens, sections with their notes, and explorations |
+| `ScreenList.swift` | The sidebar, laid out like the Mac's with a divider to drag, and its list of screens, sections with their notes, and explorations |
+| `LayerList.swift` | The sidebar's list of the open screen's layers. Its rows are from `Shared/LayerRows.swift` |
+| `InspectorView.swift` | The inspector: properties, accessibility and checks |
+| `LayerProperties.swift` | What the inspector says about a layer or screen, in words |
 | `ProjectFolder.swift` | The folder picked in Files, permission for it, and opening it again at the next launch |
 | `CanvasUIView.swift` | The canvas: drawing with `screens_render_metal`, comment pins and areas, touch, trackpad, keyboard and VoiceOver elements |
 | `Comments.swift` | The comments panel, writing a comment, and the name put on comments. The logic it shares with the Mac app is in `Shared/CommentsModel.swift` |

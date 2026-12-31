@@ -10,7 +10,7 @@ A pull request that changes what an app supports [updates this page](#keeping-th
 | Platform | What there is | Biggest gaps |
 | --- | --- | --- |
 | **Mac** | The full app. macOS 26 or newer | Nothing below is missing |
-| **iPad** | An app for looking at projects and commenting on them. iPadOS 26 or newer. Never run on a real iPad | All editing, git, creating projects, tokens and components, checks, export |
+| **iPad** | An app for reviewing projects and commenting on them. iPadOS 26 or newer. Never run on a real iPad | All editing, git, creating projects, tokens and components, export |
 | **Windows** | A port in progress, with the Mac app's features as the goal. So far: most of the editing, much of it in dialogs, and git | Still missing editing what controls do and structural edits at a breakpoint. [Phase 10](building.md#windows-capture-changes-and-paths) needs manual accessibility checks |
 | **Linux** | No app ([issue 21](https://github.com/mikepaggi/Screens/issues/21)). The [command line tool](cli.md) and [MCP server](mcp.md) | An app |
 
@@ -56,9 +56,9 @@ on iPad.
 | --- | --- | --- | --- | --- |
 | Draw a screen | Yes, Metal | Yes, Metal | Yes, Direct3D 12 or CPU | Yes, to PNG on the CPU |
 | Pan and zoom | Yes | Yes: touch, trackpad, keys and buttons | Yes, with zoom buttons, presets and Fit | n/a |
-| Show or hide the sidebar and inspector | Yes | Partly: sidebar and comments panel | Yes, one panel at a time in narrow windows | n/a |
+| Show or hide the sidebar and inspector | Yes | Yes | Yes, one panel at a time in narrow windows | n/a |
 | Select a layer | Yes | Yes | Yes | n/a |
-| Layers list | Yes | Next | Yes | Yes, as JSON |
+| Layers list | Yes | Yes, to look and select | Yes | Yes, as JSON |
 | All Screens on one canvas | Yes | Partly: looking and picking, not rearranging | Partly: in a dialog, where each opens or can be arranged. No dragging. The rest is not ported yet | n/a |
 | Play Lottie and GIF images | Yes | No: shows the still frame. Next | Yes, including pause, resume, loop and stills | Still frame |
 
@@ -79,10 +79,10 @@ on iPad.
 
 | Feature | Mac | iPad | Windows | Linux |
 | --- | --- | --- | --- | --- |
-| See a layer's properties | Yes | Next | Yes, with Design, Accessibility and Checks tabs | Yes |
+| See a layer's properties | Yes | Yes | Yes, with Design, Accessibility and Checks tabs | Yes |
 | Edit size, position, fill, outline, fonts and auto layout | Yes | Next | Yes, in dialogs. Font names are typed, not picked | Yes |
 | Spacing handles on the canvas | Yes | Next | Yes | n/a |
-| See errors and warnings | Yes, and go to the layer | Next | Yes, and go to the layer | Yes |
+| See errors and warnings | Yes, and go to the layer | Yes, and go to the layer | Yes, and go to the layer | Yes |
 | Edit accessibility names and roles | Yes | Next | Yes | Yes |
 
 ## Components, design systems and tokens
@@ -149,7 +149,7 @@ on iPad.
 | | Automated | By hand | Not tried |
 | --- | --- | --- | --- |
 | **Mac** | Rust tests with Metal, [UI tests](building.md#testing-the-mac-app), and VoiceOver's words. Run nightly, except VoiceOver's words | Described in each pull request | VoiceOver by ear for much of it. [A person's check isn't required yet](voiceover-testing.md#who-checks-for-now) |
-| **iPad** | [UI tests](building.md#testing-the-ipad-app) in a simulator, nightly: opening a project, going between screens, views, comments, names and reading order, and the keyboard shortcuts | In an iPad Pro 11-inch simulator: opening, moving around, comments, views, dark appearance, largest text, and Increase Contrast except on comment pins | **A real iPad** ([#396](https://github.com/mikepaggi/Screens/issues/396), [#399](https://github.com/mikepaggi/Screens/issues/399)), so also iCloud Drive and git apps. VoiceOver, Switch Control, Voice Control, a trackpad, the Escape key, and moving through the panels with only a keyboard |
+| **iPad** | [UI tests](building.md#testing-the-ipad-app) in a simulator, nightly: opening a project, going between screens, layers, the inspector, views, comments, names and reading order, and the keyboard shortcuts | In an iPad Pro 11-inch simulator: opening, moving around, layers, the inspector, comments, views, dark appearance, largest text, and Increase Contrast except on comment pins | **A real iPad** ([#396](https://github.com/mikepaggi/Screens/issues/396), [#399](https://github.com/mikepaggi/Screens/issues/399)), so also iCloud Drive and git apps. VoiceOver, Switch Control, Voice Control, a trackpad, the Escape key, and moving through the panels with only a keyboard |
 | **Windows** | Rust tests, app build, shell tests and packages in CI. Desktop scripts check keyboard navigation, UI Automation names, pane toggles, breakpoint switching, zoom and loopback capture | Starter workspace reviewed in light and dark at desktop size and in dark at narrow widths | System text scaling, listening to Narrator, a contrast theme and reduced motion with design systems, sections, comments and [Phase 10](building.md#windows-capture-changes-and-paths). Two displays with different scaling ([#414](https://github.com/mikepaggi/Screens/issues/414)), and installing a signed package |
 | **Linux** | All Rust tests, the CLI on the example projects, and that the MCP server starts, in CI | | |
 

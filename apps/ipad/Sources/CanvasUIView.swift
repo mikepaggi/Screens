@@ -288,6 +288,14 @@ final class CanvasUIView: UIView {
         pan(dx: shift(r.minX, r.maxX, area.minX, area.maxX), dy: shift(r.minY, r.maxY, area.minY, area.maxY))
     }
 
+    /// Brings the selected layer into view, after the canvas has what is shown now.
+    func revealSelection() {
+        DispatchQueue.main.async { [self] in
+            layoutIfNeeded()
+            if allScreens == nil, let node = model.selectedNode { reveal(viewRect(node.rect.cgRect)) }
+        }
+    }
+
     @objc private func keyboardMoved(_ n: Notification) {
         guard let window, let frame = n.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
         // It leaves by moving below the display.

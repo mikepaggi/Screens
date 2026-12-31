@@ -7,13 +7,14 @@ struct ContentView: View {
     @ObservedObject var folder: ProjectFolder
     let canvas: CanvasRef
     let comments: CommentPanel
+    @Binding var showInspector: Bool
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.scenePhase) private var phase
     @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         NavigationSplitView {
-            ScreenList(model: model, outside: outside, canvas: canvas)
+            Sidebar(model: model, outside: outside, canvas: canvas)
                 .navigationTitle(model.project?.name ?? "Screens")
                 .toolbar {
                     ToolbarItem(placement: .primaryAction) {
@@ -69,12 +70,25 @@ struct ContentView: View {
                         ViewButton(model: model)
                         AddCommentMenu(model: model, panel: comments)
                         CommentsButton(model: model)
+                        InspectorButton(model: model, open: $showInspector)
                     }
                 }
-                .inspector(isPresented: $model.showingComments) {
-                    CommentsView(model: model, panel: comments)
-                        .inspectorColumnWidth(textSize.isAccessibilitySize ? 440 : 320)
+                .inspector(isPresented: showPanel) {
+                    Group {
+                        if model.showingComments {
+                            CommentsView(model: model, panel: comments)
+                        } else {
+                            InspectorView(model: model, canvas: canvas)
+                        }
+                    }
+                    // Glass over a design would leave the smaller text hard to read.
+                    .scrollContentBackground(.hidden)
+                    .background(Color(.systemGroupedBackground), ignoresSafeAreaEdges: .all)
+                    .inspectorColumnWidth(textSize.isAccessibilitySize ? 440 : 320)
                 }
+                // One of them at a time beside the canvas: the one asked for last.
+                .onChange(of: model.showingComments) { if model.showingComments { showInspector = false } }
+                .onChange(of: showInspector) { if showInspector { model.showingComments = false } }
                 .navigationTitle(model.showAllScreens ? "All Screens" : model.currentScreen?.name ?? "")
                 .navigationSubtitle(model.viewSummary ?? "")
                 .navigationBarTitleDisplayMode(.inline)
@@ -95,6 +109,14 @@ struct ContentView: View {
             } actions: {
                 Button("Open Project") { folder.picking = true }.buttonStyle(.borderedProminent)
             }
+        }
+    }
+
+    private var showPanel: Binding<Bool> {
+        Binding { model.showingComments || showInspector } set: { shown in
+            guard !shown else { return }
+            model.showingComments = false
+            showInspector = false
         }
     }
 
