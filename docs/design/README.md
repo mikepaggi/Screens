@@ -25,6 +25,9 @@ Open it in the app, or give it to an agent with `screens mcp -C design/screens.s
 - **iPad colors** are in `color.ipad`, with a light and a dark value. `tokens/platform/ipad.tokens.json`
   points the shared names at them, so dark works on both platforms.
 - **Try an idea as an exploration of each platform's screen,** in the same section.
+- **To compare ideas for one screen,** put them in a section of their own, such as "Idea: platforms
+  side by side", with a note on each. Explorations are shown by file name, so number them, as in
+  `platforms-1-row`. The note on the one we picked says so.
 - **The target size is 24,** the Mac's, as a project has one for all its platforms. On the iPad,
   check for 44 yourself.
 
