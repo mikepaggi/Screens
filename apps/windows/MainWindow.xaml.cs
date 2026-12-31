@@ -43,20 +43,22 @@ public partial class MainWindow : Window {
     /// canvas will look different then, as Motion.swift's display link does.
     readonly DispatcherTimer motionTimer = new();
     /// When the images that move started, as Motion.swift's clock does.
-    readonly Stopwatch motionClock = new();
+    readonly Models.PlaybackClock motionClock = new();
 
     public MainWindow() {
         InitializeComponent();
         AppWindow.SetIcon(System.IO.Path.Combine(AppContext.BaseDirectory, "Screens.ico"));
         AnnounceChanges(OpeningNote);
         AnnounceChanges(Status);
-        Toolbar.GotFocus += (_, args) => {
-            if (args.OriginalSource is FrameworkElement control) {
-                var x = control.TransformToVisual(Toolbar).TransformPoint(default).X;
-                if (x < 0 || x + control.ActualWidth > Toolbar.ViewportWidth)
-                    Toolbar.ChangeView(Toolbar.HorizontalOffset + x - 12, null, null, true);
-            }
-        };
+        foreach (var bar in new[] { Toolbar, Tools }) {
+            bar.GotFocus += (_, args) => {
+                if (args.OriginalSource is FrameworkElement control) {
+                    var x = control.TransformToVisual(bar).TransformPoint(default).X;
+                    if (x < 0 || x + control.ActualWidth > bar.ViewportWidth)
+                        bar.ChangeView(bar.HorizontalOffset + x - 12, null, null, true);
+                }
+            };
+        }
         foreach (var text in new[] { Details, Diagnostics }) {
             text.RegisterPropertyChangedCallback(TextBlock.TextProperty, (_, _) => text.IsTabStop = text.Text.Length > 0);
         }
@@ -189,7 +191,8 @@ public partial class MainWindow : Window {
         if (revealSelection) RevealLayer();
         // The pasteboard is transparent, so the canvas area's own background
         // shows through it, and the canvas matches the theme, light or dark.
-        double time = settings.AnimationsEnabled ? motionClock.Elapsed.TotalSeconds : -1;
+        motionClock.FollowSettings(settings.AnimationsEnabled);
+        double time = motionClock.Time;
 #if CANVAS_BENCHMARK
         long started = Stopwatch.GetTimestamp();
 #endif
@@ -214,8 +217,8 @@ public partial class MainWindow : Window {
         // Something in view moves: draw again when the core says the canvas will
         // look different then, and no more often than that.
         motionTimer.Stop();
-        if (motion == 3) { // The core's MOTION_IN_VIEW.
-            double delay = Math.Max(next - motionClock.Elapsed.TotalSeconds, 0);
+        if (motion == 3 && motionClock.Running) { // The core's MOTION_IN_VIEW.
+            double delay = Math.Max(next - motionClock.Time, 0);
             motionTimer.Interval = TimeSpan.FromSeconds(Math.Max(delay, 0.001));
             motionTimer.Start();
         }
@@ -256,7 +259,7 @@ public partial class MainWindow : Window {
     (bool drew, int motion, double next) DrawFrame(Core current, string screen, int width, int height, double time) {
         if (gpu == GpuState.Ready) {
             try {
-                var frame = current.RenderGpu(screen, breakpoint, state, width, height, view, time, AttachChain, RenderModes);
+                var frame = current.RenderGpu(screen, breakpoint, state, width, height, view, time, AttachChain, RenderModes, locale);
                 if (frame.drew) {
                     if (canvasBitmap != null) ClearBitmap();
                     return frame;
@@ -269,7 +272,7 @@ public partial class MainWindow : Window {
             AttachChain(IntPtr.Zero);
         }
         EnsureCanvasBitmap(width, height);
-        var result = current.Render(screen, breakpoint, state, canvasPixels!, width, height, view, 0, time, RenderModes);
+        var result = current.Render(screen, breakpoint, state, canvasPixels!, width, height, view, 0, time, RenderModes, locale);
         if (result.drew) ShowCanvasPixels();
         return result;
     }

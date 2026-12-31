@@ -86,13 +86,13 @@ sealed class Core : IDisposable {
         int height,
         ViewTransform view,
         uint pasteboard,
-        double time, string? modes = null) {
+        double time, string? modes = null, string? locale = null) {
         lock (gate) {
             if (handle == IntPtr.Zero) throw new ObjectDisposedException(nameof(Core));
             if (width <= 0 || height <= 0 || pixels.Length != checked(width * height * 4))
                 throw new ArgumentException("Invalid canvas dimensions.");
             bool drew = Native.screens_render_cpu(
-                handle, screen, breakpoint, state, modes, null,
+                handle, screen, breakpoint, state, modes, locale,
                 pixels, width, height, view, pasteboard, time,
                 out int motion, out double next);
             return (drew, motion, next);
@@ -116,10 +116,10 @@ sealed class Core : IDisposable {
     // Attach the borrowed swap chain while the handle is still locked.
     public (bool drew, int motion, double next) RenderGpu(
         string screen, string? breakpoint, string? state, int width, int height,
-        ViewTransform view, double time, Action<IntPtr> attach, string? modes = null) {
+        ViewTransform view, double time, Action<IntPtr> attach, string? modes = null, string? locale = null) {
         lock (gate) {
             if (handle == IntPtr.Zero) throw new ObjectDisposedException(nameof(Core));
-            var chain = Native.screens_render_d3d(handle, screen, breakpoint, state, modes, null,
+            var chain = Native.screens_render_d3d(handle, screen, breakpoint, state, modes, locale,
                 width, height, view, 0, time, out int motion, out double next);
             if (chain == IntPtr.Zero) return (false, 0, 0);
             attach(chain);

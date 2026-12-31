@@ -36,6 +36,11 @@ public partial class MainWindow {
         if (status["history"]?["synced"] is JsonNode synced)
             panel.Children.Add(Note($"A synced folder ({synced["service"]}) can damage local Git history."));
         var actions = new List<string> { "Compare screens", "Branches", "Fetch", "Pull", "Push", "Pull requests" };
+        var history = status["history"];
+        if (history?["surrounding"] != null || history?["backup"] != null) {
+            panel.Children.Add(Note($"Current repository · {history["root"]}"));
+            actions.Add("Choose repository");
+        }
         var file = Options("Changed file", files.Select(FileLabel).ToArray());
         if (files.Count > 0) {
             panel.Children.Add(file);
@@ -46,6 +51,9 @@ public partial class MainWindow {
         if (!await ConfirmAsync("Changes", panel, "Continue")) return;
         string? path = file.SelectedIndex < 0 ? null : files[file.SelectedIndex]!["path"]!.ToString();
         switch (action.SelectedItem) {
+            case "Choose repository":
+                await ChooseHistory(history!);
+                break;
             case "Show file diff":
                 await FileDiffAsync(path!, null);
                 break;
@@ -100,12 +108,44 @@ public partial class MainWindow {
         }
     });
 
+    async Task ChooseHistory(JsonNode history) {
+        string choice;
+        if (history["surrounding"] is JsonNode outer) {
+            var options = Options("Repository", "Keep local history", "Use surrounding repository", "Decide later");
+            var summary = Note($"Local · {history["root"]}\nSurrounding · {outer["root"]}\n" +
+                $"Local only · {outer["commits"]} commits, {outer["branches"]} branches, {outer["stashes"]} stashes. " +
+                "Switching backs up local history. It does not transfer commits.");
+            if (!await ConfirmAsync("Choose repository", Panel(summary, options), "Continue")) return;
+            choice = new[] { "keep", "switch", "later" }[options.SelectedIndex];
+            if (choice == "switch" && !await ConfirmAsync("Back up and switch", Note($"Use {outer["root"]} for this project?"), "Switch")) return;
+        } else {
+            if (!await ConfirmAsync("Restore local history", Note($"Restore {history["backup"]!["folder"]} and stop using {history["root"]} for this project?"), "Restore")) return;
+            choice = "restore";
+        }
+        var current = (await RemoteAsync(core!.Root, new { cmd = "git_status" }))["history"];
+        if (!JsonNode.DeepEquals(history, current)) throw new CoreException("Repository changed. Reopen Changes.");
+        var result = await WriteAsync(new { cmd = "git_choose", choice });
+        if (result?["backup"] is JsonNode backup)
+            await ConfirmAsync("History backed up", Note($"{backup["folder"]}\nRestore from Changes → Choose repository."));
+    }
+
     async Task ResolveAsync(JsonNode conflicts) {
+        using var review = await Task.Run(() => Core.Open(core!.Root));
+        var commits = new JsonObject { ["before"] = conflicts["mine"]!.ToString(), ["after"] = conflicts["theirs"]!.ToString() };
         var panel = Panel(Note($"Choose a side for each conflict with {conflicts["upstream"]}. Other changes merge automatically."));
         var picks = new List<(string Path, string Key, ComboBox Side)>();
         foreach (var file in conflicts["files"]!.AsArray()) {
             string path = file!["path"]!.ToString();
             panel.Children.Add(Note(path));
+            if (file["kind"]?.ToString() == "screen") {
+                try {
+                    var field = file["clashes"]!.AsArray().SelectMany(c => c!["fields"]!.AsArray()).FirstOrDefault();
+                    var layout = new JsonObject { ["breakpoint"] = field?["breakpoint"]?.ToString(), ["screenState"] = field?["state"]?.ToString() };
+                    var comparison = await CallAsync(review, GitReview.Comparison("git_compare", commits, path, layout));
+                    panel.Children.Add(Note($"{layout["breakpoint"] ?? "Base"} · {layout["screenState"] ?? "Default"}"));
+                    await AddComparison(panel, review, comparison, commits, path, layout, path, true);
+                } catch (CoreException error) { panel.Children.Add(Note($"Preview unavailable · {error.Message}")); }
+            }
             foreach (var clash in file["clashes"]!.AsArray()) {
                 var side = Options($"{clash!["title"]} · {clash["kind"]}", $"Mine · {clash["mine"]}", $"Theirs · {clash["theirs"]}");
                 side.SelectedIndex = -1;
