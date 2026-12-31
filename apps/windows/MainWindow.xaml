@@ -58,6 +58,7 @@
                     <Button Content="Files" Click="FileMenu"/>
                     <Button x:Name="FitButton" Content="Fit" Click="FitCanvas"/>
                     <Button x:Name="ZoomLabel" Content="100%" AutomationProperties.Name="Actual size" Click="ActualSize"/>
+                    <ComboBox x:Name="Languages" DisplayMemberPath="Label" AutomationProperties.Name="Preview language" SelectionChanged="LanguageChanged"/>
                 </StackPanel>
             </ScrollViewer>
             <Grid Grid.Row="1" x:Name="LayoutBar" ColumnDefinitions="2*,3*" ColumnSpacing="8" Padding="8,4,8,12">

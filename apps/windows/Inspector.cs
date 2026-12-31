@@ -63,7 +63,10 @@ public partial class MainWindow {
         }
         if (source["type"]!.ToString() is "frame" or "instance") ModeRows(id);
         ComponentRows(id, source);
-        if (layer.Kind == "text") EditTextButton.Visibility = Visibility.Visible;
+        if (layer.Kind == "text") {
+            EditTextButton.Visibility = locale == null && StringId(source) == null ? Visibility.Visible : Visibility.Collapsed;
+            TextActions(layer, source);
+        }
         if (layer.Kind is "path" or "rect" or "ellipse") {
             PathButton.Content = layer.Kind == "path" ? "Edit path…" : "Convert to path…";
             PathButton.Visibility = Visibility.Visible;

@@ -207,6 +207,12 @@ public partial class MainWindow {
     }
 
     void EditSelectedText() {
+        if (document?.Source(layerId) is JsonNode source && source["type"]?.ToString() == "text" && (StringId(source) != null || locale != null)) {
+            if (locale is "ar-XB" or "en-XA") Status.Text = "Test languages are read-only. Choose a project language to edit.";
+            else if (StringId(source) is string id) RunAction(() => EditTranslation(id, locale));
+            else Status.Text = "Choose the source language to edit this text or create a string.";
+            return;
+        }
         if (Editable && Layers.SelectedItem is LayerRow { Kind: "text" } row && row.Node["rect"] is JsonNode r)
             BeginText(row.Id, null, new Point(Number(r, "x"), Number(r, "y")), 0);
     }

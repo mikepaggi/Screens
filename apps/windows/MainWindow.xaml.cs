@@ -50,13 +50,15 @@ public partial class MainWindow : Window {
         AppWindow.SetIcon(System.IO.Path.Combine(AppContext.BaseDirectory, "Screens.ico"));
         AnnounceChanges(OpeningNote);
         AnnounceChanges(Status);
-        Toolbar.GotFocus += (_, args) => {
-            if (args.OriginalSource is FrameworkElement control) {
-                var x = control.TransformToVisual(Toolbar).TransformPoint(default).X;
-                if (x < 0 || x + control.ActualWidth > Toolbar.ViewportWidth)
-                    Toolbar.ChangeView(Toolbar.HorizontalOffset + x - 12, null, null, true);
-            }
-        };
+        foreach (var bar in new[] { Toolbar, Tools }) {
+            bar.GotFocus += (_, args) => {
+                if (args.OriginalSource is FrameworkElement control) {
+                    var x = control.TransformToVisual(bar).TransformPoint(default).X;
+                    if (x < 0 || x + control.ActualWidth > bar.ViewportWidth)
+                        bar.ChangeView(bar.HorizontalOffset + x - 12, null, null, true);
+                }
+            };
+        }
         foreach (var text in new[] { Details, Diagnostics }) {
             text.RegisterPropertyChangedCallback(TextBlock.TextProperty, (_, _) => text.IsTabStop = text.Text.Length > 0);
         }
@@ -256,7 +258,7 @@ public partial class MainWindow : Window {
     (bool drew, int motion, double next) DrawFrame(Core current, string screen, int width, int height, double time) {
         if (gpu == GpuState.Ready) {
             try {
-                var frame = current.RenderGpu(screen, breakpoint, state, width, height, view, time, AttachChain, RenderModes);
+                var frame = current.RenderGpu(screen, breakpoint, state, width, height, view, time, AttachChain, RenderModes, locale);
                 if (frame.drew) {
                     if (canvasBitmap != null) ClearBitmap();
                     return frame;
@@ -269,7 +271,7 @@ public partial class MainWindow : Window {
             AttachChain(IntPtr.Zero);
         }
         EnsureCanvasBitmap(width, height);
-        var result = current.Render(screen, breakpoint, state, canvasPixels!, width, height, view, 0, time, RenderModes);
+        var result = current.Render(screen, breakpoint, state, canvasPixels!, width, height, view, 0, time, RenderModes, locale);
         if (result.drew) ShowCanvasPixels();
         return result;
     }

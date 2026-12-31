@@ -29,6 +29,7 @@ public partial class MainWindow {
     }
 
     void ResetSelection() {
+        locale = null;
         modes.Clear();
         binding = true;
         SectionList.ItemsSource = ScreenList.ItemsSource = null;
@@ -54,6 +55,7 @@ public partial class MainWindow {
             screens.AddRange(ideas.Select(row => SidebarRow(row!)));
         }
         binding = true;
+        ChooseLanguages(project);
         Choose(SectionList, choices, Selected(SectionList));
         binding = false;
         ShowScreens();
@@ -144,7 +146,7 @@ public partial class MainWindow {
             return;
         }
         CanvasNote.Text = "Loading…";
-        var request = JsonSerializer.Serialize(new { cmd = "screen", screen = row.Id, breakpoint, state, modes, asShown = true });
+        var request = JsonSerializer.Serialize(new { cmd = "screen", screen = row.Id, breakpoint, state, modes, locale, asShown = true });
         int pending = revision;
         try {
             var reply = await Task.Run(() => current.Call(request));
@@ -222,7 +224,7 @@ public partial class MainWindow {
         var (x, y) = view.Document(point.X, point.Y);
         try {
             var hit = core.Call(JsonSerializer.Serialize(new {
-                cmd = "hit", screen = design["id"]!.ToString(), breakpoint, state, modes, asShown = true,
+                cmd = "hit", screen = design["id"]!.ToString(), breakpoint, state, modes, locale, asShown = true,
                 slack = Math.Max(3, 3 / view.Zoom),
                 x, y,
             }));
