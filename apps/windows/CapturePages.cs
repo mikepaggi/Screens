@@ -20,9 +20,20 @@ public partial class MainWindow {
         var browser = new WebView2 { Height = Math.Max(160, Content.XamlRoot.Size.Height * .32) };
         AutomationProperties.SetName(browser, "Page to capture");
         var capture = new Button { Content = "Capture", IsEnabled = false };
+        var discover = new Button { Content = "Discover app screens" };
+        var choices = Panel();
+        var batch = new Button { Content = "Capture selected" };
+        var copy = new Button { Content = "Copy agent request" };
+        var stop = new Button { Content = "Cancel batch", Visibility = Visibility.Collapsed };
+        var done = new Button { Content = "Finish batch", Visibility = Visibility.Collapsed };
+        var reportText = Note("");
+        var selection = Panel(choices, copy, batch);
+        selection.Visibility = Visibility.Collapsed;
         var dialog = new ContentDialog {
             XamlRoot = Content.XamlRoot, Title = "Capture pages", CloseButtonText = "Close",
-            Content = new ScrollViewer { Content = Panel(address, go, widths, dark, message, capture, browser) },
+            Content = new ScrollViewer { Content = Panel(address, go, widths, dark,
+                Note($"Destination · {core!.Root} · Imported. Visible personal data may be saved in Git."),
+                discover, selection, message, stop, reportText, done, capture, browser) },
         };
         try {
             // Keep browsing data out of the install folder, including on portable drives.
@@ -31,8 +42,9 @@ public partial class MainWindow {
             var environment = await CoreWebView2Environment.CreateWithOptionsAsync("", profile, new CoreWebView2EnvironmentOptions());
             await browser.EnsureCoreWebView2Async(environment);
             var web = browser.CoreWebView2;
+            await web.AddScriptToExecuteOnDocumentCreatedAsync(plan["watch"]!.ToString());
             int navigation = 0;
-            bool capturing = false;
+            bool capturing = false, ready = false;
             web.NavigationStarting += (_, args) => {
                 if (!WebAddress(args.Uri)) { args.Cancel = true; return; }
                 navigation++;
@@ -40,40 +52,146 @@ public partial class MainWindow {
             };
             web.NavigationCompleted += (_, args) => {
                 address.Text = web.Source;
-                capture.IsEnabled = !capturing && args.IsSuccess && WebAddress(web.Source);
+                capture.IsEnabled = !capturing && args.IsSuccess && args.HttpStatusCode < 400 && WebAddress(web.Source);
+                if (args.HttpStatusCode >= 400) message.Text = $"HTTP {args.HttpStatusCode}";
                 if (!args.IsSuccess) message.Text = $"Navigation failed ({args.WebErrorStatus}).";
             };
-            web.NewWindowRequested += (_, args) => args.Handled = true;
+            web.NewWindowRequested += (_, args) => {
+                args.Handled = true;
+                if (!capturing && args.IsUserInitiated && WebAddress(args.Uri)) web.Navigate(args.Uri);
+            };
+            var rows = new List<(CheckBox Pick, JsonNode Page, bool Web)>();
+            discover.Click += async (_, _) => {
+                discover.IsEnabled = false;
+                try {
+                    var result = await RemoteAsync(core!.Root, new { cmd = "app_screens" });
+                    rows.Clear();
+                    choices.Children.Clear();
+                    foreach (var app in result["apps"]!.AsArray())
+                        foreach (var page in app!["screens"]!.AsArray()) {
+                            if (page!["screen"] != null) continue;
+                            var pick = new CheckBox { Content = $"{page["route"]} · {page["source"]}" };
+                            rows.Add((pick, page, app["web"]?.GetValue<bool>() == true));
+                            choices.Children.Add(pick);
+                        }
+                    selection.Visibility = rows.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+                    message.Text = $"{rows.Count} missing screens. Select pages and enter the running app address.";
+                } catch (Exception error) { message.Text = error.Message; }
+                finally { discover.IsEnabled = true; }
+            };
+            copy.Click += async (_, _) => {
+                try {
+                    var screens = rows.Where(r => r.Pick.IsChecked == true)
+                        .Select(r => new { source = r.Page["source"], route = r.Page["route"] }).ToArray();
+                    var request = await RemoteAsync(core!.Root, new { cmd = "import_request", screens });
+                    var data = new Windows.ApplicationModel.DataTransfer.DataPackage();
+                    data.SetText(request["text"]!.ToString());
+                    Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(data);
+                    message.Text = $"Copied request for {screens.Length} screens.";
+                } catch (Exception error) { message.Text = error.Message; }
+            };
+            CancellationTokenSource? running = null;
+            dialog.Closing += (_, args) => {
+                if (running == null) { args.Cancel = capturing && !ready; return; }
+                args.Cancel = true;
+                running.Cancel();
+            };
+            done.Click += (_, _) => dialog.Hide();
+            stop.Click += (_, _) => running?.Cancel();
+            batch.Click += async (_, _) => {
+                var selected = rows.Where(r => r.Pick.IsChecked == true).ToArray();
+                if (selected.Length == 0 || selected.Any(r => !r.Web) || !WebAddress(address.Text.Trim())) {
+                    message.Text = "Select web pages and enter a full HTTP or HTTPS app address.";
+                    return;
+                }
+                var origin = new Uri(address.Text.Trim());
+                using var cancel = new CancellationTokenSource();
+                foreach (var row in rows) row.Pick.IsEnabled = false;
+                running = cancel;
+                capturing = true;
+                capture.IsEnabled = address.IsEnabled = go.IsEnabled = widths.IsEnabled = dark.IsEnabled =
+                    batch.IsEnabled = copy.IsEnabled = discover.IsEnabled = browser.IsHitTestVisible = false;
+                done.Visibility = Visibility.Collapsed;
+                stop.Visibility = Visibility.Visible;
+                stop.Focus(FocusState.Programmatic);
+                reportText.Text = "";
+                int imported = 0, index = 0;
+                try {
+                    foreach (var row in selected) {
+                        cancel.Token.ThrowIfCancellationRequested();
+                        string route = row.Page["route"]!.ToString();
+                        message.Text = $"Capturing {++index} of {selected.Length} · {route}";
+                        try {
+                            if (route.Contains('[')) throw new CoreException("Open a specific page and capture it individually.");
+                            var target = new UriBuilder(origin.Scheme, origin.Host, origin.Port, route).Uri;
+                            await NavigateForCapture(web, target, cancel.Token);
+                            if (!WebAddress(web.Source) || new Uri(web.Source).GetLeftPart(UriPartial.Authority) != target.GetLeftPart(UriPartial.Authority))
+                                throw new CoreException("The app redirected to another site. Sign in and retry.");
+                            int start = navigation;
+                            var views = await ReadViews(web, plan, widths.IsChecked == true, dark.IsChecked == true, cancel.Token);
+                            if (start != navigation || !WebAddress(web.Source)) throw new CoreException(PageChanged(web));
+                            var actual = new Uri(web.Source);
+                            if (actual.GetLeftPart(UriPartial.Authority) != target.GetLeftPart(UriPartial.Authority))
+                                throw new CoreException("Redirected to a different site.");
+                            var page = (await RemoteAsync(core!.Root, new { cmd = "captured_page", url = actual.GetLeftPart(UriPartial.Path) }))["page"];
+                            if (page?["route"]?.ToString() != route || page["source"]?.ToString() != row.Page["source"]!.ToString())
+                                throw new CoreException(PageChanged(web));
+                            cancel.Token.ThrowIfCancellationRequested();
+                            var added = await WriteAsync(new { cmd = "import_capture", captures = views, page }, inDialog: true);
+                            if (added == null) {
+                                reportText.Text += $"{route} · Project changed. Review the latest design before retrying.\n";
+                                break;
+                            }
+                            row.Pick.IsChecked = false;
+                            row.Pick.Tag = "imported";
+                            imported++;
+                            var report = added["report"]!;
+                            reportText.Text += $"{route} → Imported / {added["name"]} · {views.Count} views · {report["layers"]} layers\n";
+                            foreach (var loss in report["lost"]!.AsArray()) reportText.Text += $"{loss!["text"]} ({loss["count"]})\n";
+                        } catch (Exception error) when (!cancel.IsCancellationRequested) {
+                            reportText.Text += $"{route} failed · {error.Message}\n";
+                        }
+                    }
+                } catch (Exception) when (cancel.IsCancellationRequested) { web.Stop(); }
+                finally {
+                    foreach (var row in rows) row.Pick.IsEnabled = row.Pick.Tag == null;
+                    running = null;
+                    capturing = false;
+                    done.Visibility = Visibility.Visible;
+                    stop.Visibility = Visibility.Collapsed;
+                    address.Text = origin.GetLeftPart(UriPartial.Authority);
+                    address.IsEnabled = go.IsEnabled = widths.IsEnabled = dark.IsEnabled =
+                        batch.IsEnabled = copy.IsEnabled = discover.IsEnabled = browser.IsHitTestVisible = true;
+                    message.Text = (cancel.IsCancellationRequested ? "Canceled. " : "") +
+                        $"Imported {imported} of {selected.Length}. Retry checked pages with Capture selected. Undo once per page.";
+                    batch.Focus(FocusState.Programmatic);
+                }
+            };
             go.Click += (_, _) => {
                 if (WebAddress(address.Text.Trim())) web.Navigate(address.Text.Trim());
                 else message.Text = "Enter a full HTTP or HTTPS address.";
             };
             JsonArray captures = new();
             string url = "";
-            bool ready = false;
+
             capture.Click += async (_, _) => {
                 capturing = true;
-                capture.IsEnabled = go.IsEnabled = widths.IsEnabled = dark.IsEnabled = false;
+                batch.IsEnabled = copy.IsEnabled = discover.IsEnabled = capture.IsEnabled = go.IsEnabled = widths.IsEnabled = dark.IsEnabled = false;
                 try {
                     int start = navigation;
                     var source = new Uri(web.Source);
                     url = source.GetLeftPart(UriPartial.Path);
                     captures.Clear();
                     message.Text = "Reading the page…";
-                    foreach (var size in plan["sizes"]!.AsArray()) {
-                        captures.Add(await ReadPageAsync(web, plan["script"]!.ToString(), size!, false));
-                        if (widths.IsChecked != true) break;
-                    }
-                    if (dark.IsChecked == true)
-                        captures.Add(await ReadPageAsync(web, plan["script"]!.ToString(), plan["size"]!, true));
+                    captures = await ReadViews(web, plan, widths.IsChecked == true, dark.IsChecked == true, CancellationToken.None);
                     if (navigation != start || source.AbsoluteUri != web.Source)
-                        throw new InvalidOperationException("The page changed. Capture it again.");
+                        throw new InvalidOperationException(PageChanged(web));
                     ready = true;
                     dialog.Hide();
                 } catch (Exception error) {
                     message.Text = error.Message;
                     capturing = false;
-                    go.IsEnabled = widths.IsEnabled = dark.IsEnabled = true;
+                    batch.IsEnabled = copy.IsEnabled = discover.IsEnabled = go.IsEnabled = widths.IsEnabled = dark.IsEnabled = true;
                     capture.IsEnabled = WebAddress(address.Text);
                 }
             };
@@ -93,8 +211,64 @@ public partial class MainWindow {
         }
     });
 
+    static string PageChanged(CoreWebView2 web) => WebAddress(web.Source)
+        ? $"The app went to {new Uri(web.Source).GetLeftPart(UriPartial.Path)}. Check the page and retry."
+        : "The page changed. Capture it again.";
+
     static bool WebAddress(string address) => Uri.TryCreate(address, UriKind.Absolute, out var uri)
         && uri.Scheme is "http" or "https" && uri.UserInfo.Length == 0;
+
+    static async Task NavigateForCapture(CoreWebView2 web, Uri target, CancellationToken token) {
+        var loaded = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        ulong? navigation = null;
+        void Starting(CoreWebView2 sender, CoreWebView2NavigationStartingEventArgs args) {
+            if (args.Uri == target.AbsoluteUri) navigation ??= args.NavigationId;
+        }
+        void Completed(CoreWebView2 sender, CoreWebView2NavigationCompletedEventArgs args) {
+            if (args.NavigationId != navigation) return;
+            if (!args.IsSuccess || args.HttpStatusCode >= 400)
+                loaded.TrySetException(new CoreException($"HTTP {args.HttpStatusCode} · {args.WebErrorStatus}"));
+            else loaded.TrySetResult(args.HttpStatusCode);
+        }
+        web.NavigationStarting += Starting;
+        web.NavigationCompleted += Completed;
+        try {
+            web.Navigate(target.AbsoluteUri);
+            await loaded.Task.WaitAsync(TimeSpan.FromSeconds(30), token);
+        } finally {
+            web.NavigationStarting -= Starting;
+            web.NavigationCompleted -= Completed;
+        }
+    }
+
+    static async Task<JsonArray> ReadViews(CoreWebView2 web, JsonNode plan, bool all, bool dark, CancellationToken token) {
+        for (int i = 0; i < 100; i++) {
+            token.ThrowIfCancellationRequested();
+            if (await web.ExecuteScriptAsync("window.__screensQuiet?.() >= 400") == "true") break;
+            await Task.Delay(100, token);
+        }
+        var views = new JsonArray();
+        string address = new Uri(web.Source).GetLeftPart(UriPartial.Path);
+        async Task Read(JsonNode size, bool night) {
+            token.ThrowIfCancellationRequested();
+            var view = await ReadPageAsync(web, plan["script"]!.ToString(), size, night).WaitAsync(token);
+            // A single-page app can change routes without a top-level navigation.
+            if (!Uri.TryCreate(view["url"]?.ToString(), UriKind.Absolute, out var actual) ||
+                actual.GetLeftPart(UriPartial.Path) != address) throw new CoreException(PageChanged(web));
+            views.Add(view);
+        }
+        try {
+            foreach (var size in plan["sizes"]!.AsArray()) {
+                await Read(size!, false);
+                if (!all) break;
+            }
+            if (dark) await Read(plan["size"]!, true);
+            return views;
+        } finally {
+            await web.CallDevToolsProtocolMethodAsync("Emulation.clearDeviceMetricsOverride", "{}");
+            await web.CallDevToolsProtocolMethodAsync("Emulation.setEmulatedMedia", "{\"features\":[]}");
+        }
+    }
 
     // Run the core's async reader in a separate JavaScript world in the top frame.
     static async Task<JsonNode> ReadPageAsync(CoreWebView2 web, string script, JsonNode size, bool dark) {

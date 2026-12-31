@@ -240,7 +240,7 @@ public partial class MainWindow {
     }
 
     async Task<JsonNode?> WriteAsync(object command, string? select = null, bool selectAdded = false,
-                                     int? pointIndex = null) {
+                                     int? pointIndex = null, bool inDialog = false) {
         int pending = revision;
         var current = core!;
         var edit = JsonSerializer.SerializeToNode(command)!;
@@ -252,7 +252,9 @@ public partial class MainWindow {
         if (current != core) return null;
         if (changes["changed"]?.GetValue<bool>() == true || (busy && actionVersion != outsideVersion)) {
             await ShowProjectAsync();
-            await ConfirmAsync("Project changed", Note("Review the latest design and try again. Your action wasn’t applied."));
+            // WinUI allows only one ContentDialog per window. Batch capture
+            // reports the failure in its own dialog and stops the batch.
+            if (!inDialog) await ConfirmAsync("Project changed", Note("Review the latest design and try again. Your action wasn’t applied."));
             return null;
         }
         if (pending != revision) return null;

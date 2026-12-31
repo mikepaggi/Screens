@@ -1,6 +1,6 @@
 # Run from the repository root after build.ps1, in an interactive Windows session.
-# Serve one loopback page, then inspect the newly imported screen through UIA.
-param([string]$Exe = 'apps/windows/bin/Release/net*/win-x64/Screens.exe')
+# Serve a page or a selected batch on loopback, then check the import through UIA.
+param([string]$Exe = 'apps/windows/bin/Release/net*/win-x64/Screens.exe', [switch]$Batch)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
 $folder=Join-Path ([System.IO.Path]::GetTempPath()) ('Screens-UI-'+[guid]::NewGuid())
@@ -10,6 +10,16 @@ if ([System.IO.Path]::GetDirectoryName($folder) -ne $tempRoot -or (Test-Path -Li
     throw 'Expected a new test folder inside the temporary directory.'
 }
 Copy-Item -LiteralPath examples/starter.screens -Destination $folder -Recurse
+if ($Batch) {
+    # Seed discovery input before the app opens this disposable fixture.
+    $manifest = Join-Path $folder 'screens.json'
+    [IO.File]::WriteAllText($manifest, (Get-Content $manifest -Raw).Replace('"name": "Starter"', '"name": "Starter", "codeRoot": "web"'))
+    foreach ($route in 'cart','orders','skip','slow') {
+        $dir = New-Item -ItemType Directory -Path (Join-Path $folder "web/app/$route") -Force
+        Set-Content (Join-Path $dir 'page.tsx') ''
+    }
+    Set-Content (Join-Path $folder 'web/package.json') '{"name":"sample","dependencies":{"next":"16"}}'
+}
 git -C $folder init -q
 if ($LASTEXITCODE -or !(Test-Path -LiteralPath (Join-Path $folder '.git'))) {throw 'init'}
 git -C $folder add .
@@ -31,7 +41,7 @@ try {
     function Find-Control([string]$name) {
         $condition=[Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty,$name)
         # WebView2 can take longer on first navigation with a new profile.
-        $attempts = if ($name -eq 'Capture') { 60 } else { 24 }
+        $attempts = if ($name -eq 'Capture' -or $name -like 'Imported *') { 60 } else { 24 }
         for ($i=0;$i -lt $attempts;$i++) {
             $control=$window.FindFirst([Windows.Automation.TreeScope]::Descendants,$condition)
             if ($control -and $control.Current.IsEnabled) {return $control}
@@ -47,6 +57,60 @@ try {
     }
     Invoke-Control ('Capture pages'+[char]0x2026)
     (Find-Control 'Page address').GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($url)
+    if ($Batch) {
+        Invoke-Control 'Discover app screens'
+        foreach ($name in '/cart · app/cart/page.tsx','/orders · app/orders/page.tsx','Include all breakpoints','Include dark colors') {
+            (Find-Control $name).GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle()
+        }
+        function Send-PageResponse([string]$expected, [int]$code) {
+            # WebView2 can preconnect and then close an unused socket.
+            do {
+                $next = $listener.AcceptTcpClientAsync()
+                if (!$next.Wait(30000)) { throw "No request for $expected" }
+                $connection = $next.Result
+                try {
+                    $stream = $connection.GetStream()
+                    $stream.ReadTimeout = 5000
+                    $request = [IO.StreamReader]::new($stream).ReadLine()
+                    if (!$request) { continue }
+                    Write-Output $request
+                    if ($request -notlike "GET /$expected *") { throw "Unexpected request $request" }
+                    $html = "<html><head><title>$expected</title><link rel='icon' href='data:,'></head><body><h1>$expected</h1></body></html>"
+                    $response = [Text.Encoding]::ASCII.GetBytes("HTTP/1.1 $code Test`r`nContent-Type: text/html`r`nConnection: close`r`n`r`n$html")
+                    $stream.Write($response,0,$response.Length)
+                } finally { $connection.Close() }
+            } while (!$request)
+        }
+        Invoke-Control 'Capture selected'
+        Send-PageResponse cart 200
+        Send-PageResponse orders 503
+        $null = Find-Control 'Imported 1 of 2. Retry checked pages with Capture selected. Undo once per page.'
+        Invoke-Control 'Capture selected'
+        Send-PageResponse orders 200
+        $null = Find-Control 'Imported 1 of 1. Retry checked pages with Capture selected. Undo once per page.'
+        # Hold the next response open until the user cancels.
+        (Find-Control '/slow · app/slow/page.tsx').GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle()
+        Invoke-Control 'Capture selected'
+        $pending = $listener.AcceptTcpClientAsync()
+        if (!$pending.Wait(8000)) { throw 'No slow connection' }
+        try {
+            Invoke-Control 'Cancel batch'
+            $null = Find-Control 'Canceled. Imported 0 of 1. Retry checked pages with Capture selected. Undo once per page.'
+        } finally { $pending.Result.Close() }
+        if (Test-Path (Join-Path $folder 'screens/slow.json')) { throw 'Imported canceled page' }
+        Invoke-Control 'Finish batch'
+        foreach ($route in 'cart','orders') {
+            $screen = Get-Content (Join-Path $folder "screens/$route.json") -Raw | ConvertFrom-Json
+            if (!$screen.breakpoints) { throw "Missing widths for $route" }
+        }
+        if (Test-Path (Join-Path $folder 'screens/skip.json')) { throw 'Imported skipped page' }
+        Invoke-Control Undo
+        if ((Test-Path (Join-Path $folder 'screens/orders.json')) -or !(Test-Path (Join-Path $folder 'screens/cart.json'))) { throw 'Expected undo of retry only' }
+        Invoke-Control Undo
+        if (Test-Path (Join-Path $folder 'screens/cart.json')) { throw 'Expected undo of first import' }
+        Write-Output 'Batch capture, retry and undo passed'
+        return
+    }
     $client=$listener.AcceptTcpClientAsync()
     Invoke-Control 'Go'
     if (!$client.Wait(8000)) {throw 'No local connection'}
