@@ -19,6 +19,7 @@ final class CommentTests: AppTest {
         let name = app.textFields.matching(NSPredicate(format: "placeholderValue == 'Your name'")).firstMatch
         name.tap()
         name.typeText("Tess")
+        XCTAssertEqual(name.label, "Your name", "What is typed takes the place of the prompt")
         send.tap()
 
         try wait("the comment is saved") { try savedComments().count == 1 }
