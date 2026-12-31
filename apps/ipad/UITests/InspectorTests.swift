@@ -34,6 +34,8 @@ final class InspectorTests: AppTest {
         waitFor(element("“Choose a room”, level 4"))
         XCTAssert(element("intro, level 3, expanded").exists)
 
+        // The open screen stays picked, so that Tab into its list doesn't leave it.
+        XCTAssert(app.collectionViews["Screens"].cells.allElementsBoundByIndex.contains(where: \.isSelected))
         // As on the Mac, the screen's own row selects no layer.
         app.collectionViews["Screens"].descendants(matching: .any)["Rooms"].firstMatch.tap()
         try wait("nothing is selected") { try picked() == nil }

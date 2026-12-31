@@ -11,6 +11,9 @@ struct CanvasView: UIViewRepresentable {
             // Layout can cause this during a SwiftUI update, so publish afterwards.
             DispatchQueue.main.async { if canvas?.zoom != zoom { canvas?.zoom = zoom } }
         }
+        view.onMotionChange = { [weak canvas] motion in
+            DispatchQueue.main.async { if canvas?.motion != motion { canvas?.motion = motion } }
+        }
         view.comments = comments
         canvas.view = view
         return view
@@ -36,6 +39,7 @@ struct CanvasView: UIViewRepresentable {
 final class CanvasRef: ObservableObject {
     weak var view: CanvasUIView?
     @Published var zoom: CGFloat = 1
+    @Published var motion = CanvasMotion.none
     /// A section or note to bring into view the next time the canvas updates.
     var wanted: SectionRow?
 }

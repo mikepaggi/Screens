@@ -55,6 +55,7 @@ struct ScreensApp: App {
                 Toggle("Show Text Boxes", isOn: Binding(get: { model.showTextBoxes }, set: { model.setTextBoxes($0) }))
                     .keyboardShortcut("t", modifiers: [.command, .shift])
                     .disabled(model.reply == nil)
+                MotionCommand(canvas: canvas)
                 Divider()
                 InspectorItems(model: model, showInspector: $showInspector)
                 Button("Show Outside Changes") { model.outside.review() }

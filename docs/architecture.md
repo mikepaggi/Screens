@@ -289,6 +289,7 @@ target, so nothing in it has to be `public`. The rules for it:
 | `Shared/…Model.swift` | The part of a file below, such as `States.swift`, that has no interface: replies from the core, edits, and the words VoiceOver says |
 | `Shared/LayerRows.swift` | The rows of the layers list, in both apps |
 | `Shared/TextBoxOutlines.swift` | Outlining every text's box on the canvas, and marking text that doesn't fit, in both apps |
+| `Shared/MotionPlayer.swift` | Playing images that move, in both apps: the canvas's clock, which Reduce Motion stops |
 | `Shared/OutsideOutlines.swift` | Outlines on the canvas for what was changed outside the app, in both apps |
 | `Shared/AppSettings.swift`, `Shared/LayerSymbols.swift`, `Shared/Text.swift` | What is kept in Settings, the symbol for each kind of layer, and small helpers for wording |
 | `MacHost.swift` | The Mac app's answer to `HostApp`, and its panels for choosing files and folders |
@@ -322,7 +323,7 @@ target, so nothing in it has to be `public`. The rules for it:
 | `Spans.swift` | Links and styles inside a text: their inspector section, and styling the words selected on the canvas |
 | `Languages.swift` | Showing the canvas in another language: the Design tab's and View menu's Language |
 | `StringEditing.swift` | Editing text that is a string, in the language shown, and making strings from plain text |
-| `Motion.swift` | Playing images that move: the canvas's clock, which Reduce Motion stops, Pause Motion, and Playback in the inspector |
+| `Motion.swift` | Images that move: Pause Motion, and Playback in the inspector |
 | `Modes.swift` | Previewing token modes over the canvas, and setting them in the inspector |
 | `Tokens.swift` | Token swatches and labels used by the pickers |
 | `Repository.swift` | Which repository the project uses: starting a local history, the row in the Changes popover, and the sheet that asks when the project was moved into another repository |
