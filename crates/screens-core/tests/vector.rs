@@ -621,6 +621,32 @@ fn exports_what_is_drawn_and_reads_it_back() {
 }
 
 #[test]
+fn a_corner_radius_past_half_the_height_is_exported_as_a_pill() {
+    let (_t, p) = project_with(
+        json!([
+            { "id": "wide", "type": "frame", "x": 10, "y": 20, "width": 280, "height": 48, "radius": 999,
+              "fill": "#ff0000", "stroke": "#112233", "strokeWidth": 2, "children": [
+                { "id": "in", "type": "rect", "width": 280, "height": 48, "fill": "#112233" }
+            ]},
+            { "id": "tall", "type": "rect", "x": 10, "y": 100, "width": 30, "height": 200, "radius": 999, "fill": "#ff0000" },
+            { "id": "card", "type": "rect", "x": 60, "y": 100, "width": 100, "height": 100, "radius": 8, "fill": "#ff0000" }
+        ]),
+        json!({}),
+    );
+    let svg = svg::export_screen(&resolved(&p), &EstimateMeasurer, p.root.as_path());
+    // SVG viewers limit `rx` and `ry` apart, which would make these ovals.
+    for shape in [
+        r##"<rect x="10" y="20" width="280" height="48" rx="24" fill="#ff0000"/>"##,
+        r##"<rect x="11" y="21" width="278" height="46" rx="23" stroke="#112233""##,
+        r##"<clipPath id="clip1"><rect x="10" y="20" width="280" height="48" rx="24"/>"##,
+        r##"<rect x="10" y="100" width="30" height="200" rx="15""##,
+        r##"<rect x="60" y="100" width="100" height="100" rx="8""##,
+    ] {
+        assert!(svg.contains(shape), "no {shape} in {svg}");
+    }
+}
+
+#[test]
 fn anchors_read_and_write_as_json() {
     let a: Anchor =
         serde_json::from_value(json!({ "x": 1, "y": 2, "out": { "x": 3, "y": 4 } })).unwrap();

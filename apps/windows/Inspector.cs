@@ -11,10 +11,31 @@ public partial class MainWindow {
     InspectorScope Scope => new(document!.Screen, breakpoint, state);
     double inspectorSize = 14;
 
-    Button ActionRow(StackPanel host, string key, string title, Action action) {
+    Button ActionRow(StackPanel host, string key, string title, Action action, string? displayValue = null) {
         var label = new TextBlock { Text = title, TextWrapping = TextWrapping.Wrap, FontSize = inspectorSize };
-        var button = new Button { Content = label, HorizontalAlignment = HorizontalAlignment.Stretch,
+        var button = new Button { HorizontalAlignment = HorizontalAlignment.Stretch,
                                   HorizontalContentAlignment = HorizontalAlignment.Left };
+        if (displayValue == null) button.Content = label;
+        else {
+            var value = new TextBlock { Text = displayValue, TextWrapping = TextWrapping.Wrap,
+                FontSize = inspectorSize, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold };
+            var row = new Grid { ColumnSpacing = 8 };
+            if (inspectorSize * settings.TextScaleFactor > 16) {
+                row.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                row.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                Grid.SetRow(value, 1);
+            } else {
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                value.TextAlignment = TextAlignment.Right;
+                Grid.SetColumn(value, 1);
+            }
+            row.Children.Add(label);
+            row.Children.Add(value);
+            button.Content = row;
+            button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+            title += " · " + displayValue;
+        }
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(button, key);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, title);
         button.GotFocus += (_, _) => button.StartBringIntoView();
@@ -26,6 +47,11 @@ public partial class MainWindow {
     void Inspect(LayerRow? layer) {
         PathButton.Visibility = EditTextButton.Visibility = Visibility.Collapsed;
         Fields.Children.Clear();
+        AccessibilityFields.Children.Clear();
+        AccessibilityHint.Visibility = Visibility.Visible;
+        SelectionTitle.Text = "";
+        SelectionCard.Visibility = Visibility.Collapsed;
+        SelectionHint.Visibility = Visibility.Collapsed;
         Details.Text = "";
         spacing = null;
         if (layer == null || document == null || inspection == null) return;
@@ -33,9 +59,16 @@ public partial class MainWindow {
         var id = layer.Id;
         var node = layer.Node;
         var rect = node["rect"];
-        Details.Text = $"{layer.Name} · {layer.Kind}\n" + (rect == null
-            ? $"{node["width"]} × {node["height"]} · {node["background"]}"
-            : $"X {rect["x"]}  Y {rect["y"]}  ·  {rect["w"]} × {rect["h"]}") + $"\n{scope.Label}";
+        SelectionTitle.Text = layer.Kind == "screen" ? layer.Name : $"{layer.Name} · {layer.Kind}";
+        SelectionCard.Visibility = Visibility.Visible;
+        SelectionHint.Visibility = layer.Kind == "screen" ? Visibility.Visible : Visibility.Collapsed;
+        static string Size(JsonNode? number) => number?.GetValue<double>().ToString("0.##") ?? "–";
+        Details.Text = (rect == null
+            ? $"Size     {Size(node["width"])} × {Size(node["height"])}"
+            : $"X {Size(rect["x"])}    Y {Size(rect["y"])}    ·    {Size(rect["w"])} × {Size(rect["h"])}") + $"\n{scope.Label}";
+        void Heading(string text) => Fields.Children.Add(new TextBlock {
+            Text = text, Style = (Style)Workspace.Resources["GroupTitle"], FontSize = inspectorSize,
+        });
         void NoteRow(string title) => Fields.Children.Add(new TextBlock {
             Text = title, TextWrapping = TextWrapping.Wrap, FontSize = inspectorSize,
         });
@@ -47,6 +80,7 @@ public partial class MainWindow {
             Command("Show." + target, $"Show {hidden["name"] ?? hidden["id"]}", scope.Edit(target, "visible", true), target);
         }
         if (layer.Kind == "screen") {
+            if (state == null && collections.OfType<JsonObject>().Any(c => c["byWidth"]?.GetValue<bool>() != true)) Heading("View");
             ModeRows(null);
             if (breakpoint != null && state == null && inspection["document"]!["breakpoints"]?[breakpoint]?["childOrder"] is JsonArray { Count: > 0 }
                 && document.Nodes.FirstOrDefault() is JsonNode first)
@@ -79,8 +113,9 @@ public partial class MainWindow {
             foreach (var part in key.Split('.')) raw = (raw as JsonObject)?[part];
             string value = raw?.ToString() ?? fallback;
             if (raw is JsonValue v && v.TryGetValue<bool>(out bool flag)) value = flag ? "true" : "false";
-            ActionRow(Fields, "Edit." + key, $"{label}  ·  {(value.Length == 0 ? "Set…" : value)}",
-                () => RunAction(() => EditField(scope, id, key, label, value, options)));
+            bool accessibility = key.StartsWith("a11y.");
+            ActionRow(accessibility ? AccessibilityFields : Fields, "Edit." + key, label,
+                () => RunAction(() => EditField(scope, id, key, label, value, options)), value.Length == 0 ? "Set…" : value);
             if (raw is JsonValue && !value.StartsWith('{') && value is not ("fill" or "hug") &&
                 (key is "width" or "height" or "fill" or "stroke" or "strokeWidth" or "radius" or "style.color" or "style.fontSize"
                     or "layout.gap" or "layout.padding" || key.StartsWith("layout.padding.")))
@@ -94,6 +129,7 @@ public partial class MainWindow {
         var changes = state != null && inspection["state"] == null ? null : inspection["overrides"]?[id];
         if (changes is JsonObject { Count: > 0 } fields)
             Command("ResetLayer", "Reset layer · " + string.Join(", ", fields.Select(f => f.Key)), scope.Layout(id, "reset_layer"));
+        Heading("Position and size");
         var parent = source.Parent?.Parent;
         bool inStack = parent?["layout"] != null;
         if (inStack) Field("absolute", "Absolute position", "false", ["false", "true"]);
@@ -105,6 +141,7 @@ public partial class MainWindow {
         }
         Field("width", "Width", "hug");
         Field("height", "Height", "hug");
+        Heading(layer.Kind == "text" ? "Typography" : "Appearance");
         Field("opacity", "Opacity", "1");
         if (layer.Kind == "text") {
             var text = node["text"]!;
@@ -126,7 +163,7 @@ public partial class MainWindow {
             if (source["stroke"] != null) Field("strokeWidth", "Stroke width", "1");
             if (layer.Kind is not ("path" or "ellipse")) Field("radius", "Radius", "0");
         }
-        NoteRow("Layout");
+        Heading("Layout");
         if (source["layout"] != null) {
             Field("layout.direction", "Direction", "column", ["column", "row"]);
             Field("layout.wrap", "Wrap", "false", ["false", "true"]);
@@ -153,7 +190,7 @@ public partial class MainWindow {
             if (!BaseDesign) Command("ResetOrder", "Reset sibling order", scope.Layout(id, "reorder_node"));
         }
         Command("HideLayer", "Hide layer", scope.Edit(id, "visible", false));
-        NoteRow("Accessibility");
+        AccessibilityHint.Visibility = Visibility.Collapsed;
         Field("a11y.role", "Role", "", ["", "button", "link", "heading", "image", "text", "textfield", "checkbox",
             "switch", "radio", "slider", "tab", "list", "listitem", "navigation", "header", "main", "footer", "group", "none"]);
         Field("a11y.label", "Accessible name");
