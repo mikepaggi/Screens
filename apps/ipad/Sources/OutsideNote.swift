@@ -50,7 +50,7 @@ struct OutsideNote: View {
     }
 
     private func problem(_ report: OutsideReport) -> String? {
-        outside.problem ?? (report.group?.undoable == false ? "They can’t be undone here, as you have commented since." : nil)
+        outside.problem ?? (report.group?.undoable == false ? "They can’t be undone here, as you have changed something since." : nil)
     }
 
     /// Other screens are listed; so is the open one, to find its outlines again.

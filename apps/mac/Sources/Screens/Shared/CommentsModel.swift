@@ -134,7 +134,7 @@ extension DocumentModel {
         request["breakpoint"] = nil
         request["state"] = nil
         do {
-            _ = try Host.write(core.root) { try core.call(request) }
+            try core.save(request)
             reload()
             announce("Comment added")
             return true
@@ -170,7 +170,7 @@ extension DocumentModel {
         request["breakpoint"] = nil
         request["state"] = nil
         do {
-            _ = try Host.write(core.root) { try core.call(request) }
+            try core.save(request)
             reload()
             announce(done)
             return true
