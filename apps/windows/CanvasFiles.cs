@@ -31,6 +31,7 @@ public partial class MainWindow {
             } else {
                 if (await WriteAsync(new { cmd = "new_screen", name = name.Text.Trim(), id = key, template = Selected(template) }) != null
                     && current == core) {
+                    LayersTab.IsChecked = DesignTab.IsChecked = true;
                     SectionList.SelectedIndex = 0;
                     var created = screens.First(row => row.Id == key);
                     ScreenList.SelectedItem = created;
@@ -47,13 +48,23 @@ public partial class MainWindow {
         }
     });
 
-    void FileMenu(object sender, RoutedEventArgs e) {
-        var menu = new MenuFlyout();
-        menu.Items.Add(MenuItem("Export screen PNG…", () => ExportFile(".png")));
-        menu.Items.Add(MenuItem("Export screen SVG…", () => ExportFile(".svg")));
-        menu.Items.Add(MenuItem("Export layer SVG…", () => ExportFile(".svg", layerId), layerId == null ? "Select a layer" : null));
-        menu.Items.Add(MenuItem("Import SVG…", ImportFile, BaseDesign ? null : "Choose Base and Default"));
-        menu.ShowAt((FrameworkElement)sender);
+    void ConfigureMenus() {
+        // The flyout is recreated when opened. Use the current selection and
+        // breakpoint, including changes made by an outside edit.
+        foreach (var item in new[] { NewScreenButton, CapturePagesButton, LibraryButton, AgentButton })
+            item.Loaded += (_, _) => item.IsEnabled = core != null;
+        foreach (var item in new[] { ExportPng, ExportSvg, ZoomInItem, ZoomOutItem, FitItem, ActualItem })
+            item.Loaded += (_, _) => item.IsEnabled = document != null;
+        ImportSvg.Loaded += (_, _) => ImportSvg.IsEnabled = document != null && BaseDesign;
+        ExportLayer.Loaded += (_, _) => ExportLayer.IsEnabled = document != null && layerId != null;
+        ImportSvg.Click += (_, _) => ImportFile();
+        ExportPng.Click += (_, _) => ExportFile(".png");
+        ExportSvg.Click += (_, _) => ExportFile(".svg");
+        ExportLayer.Click += (_, _) => ExportFile(".svg", layerId);
+        ZoomInItem.Click += ZoomIn;
+        ZoomOutItem.Click += ZoomOut;
+        AddLayerCommands(EditMenu, ClipboardActions);
+        AddLayerCommands(LayerActions, StructureActions);
     }
 
     void ExportFile(string extension, string? node = null) => RunAction(async () => {
