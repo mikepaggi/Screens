@@ -62,11 +62,13 @@ public partial class MainWindow {
         int step = shift.HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down) ? -1 : 1;
         UIElement[] panes = [Toolbar, Sidebar, LayoutBar, ReadingOrder, Inspector];
         for (var node = e.OriginalSource as DependencyObject; node != null; node = VisualTreeHelper.GetParent(node)) {
-            // The tools row shares a pane with the layout controls below it.
+            // The tools below the canvas share a pane with the view controls above it.
             int index = Array.IndexOf(panes, node == Tools ? LayoutBar : node);
             if (index < 0) continue;
             for (int i = 1; i < panes.Length; i++) {
                 var pane = panes[(index + step * i + panes.Length) % panes.Length];
+                if (pane.Visibility != Visibility.Visible ||
+                    (CanvasPane.Visibility == Visibility.Collapsed && (pane == LayoutBar || pane == ReadingOrder))) continue;
                 var first = pane == ReadingOrder
                     ? ReadingOrder.Children.Cast<ReadingTarget>().FirstOrDefault(t => t.Entry.Layer == Layers.SelectedItem)
                     : null;

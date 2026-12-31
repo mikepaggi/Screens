@@ -19,7 +19,7 @@ public partial class MainWindow {
         outside = group != null && group["id"]!.GetValue<ulong>() != dismissed ? summary : null;
         OutsideButton.Visibility = outside == null ? Visibility.Collapsed : Visibility.Visible;
         if (outside != null) {
-            OutsideButton.Content = $"Outside changes · {group!["files"]!.AsArray().Count} files · {summary["screens"]!.AsArray().Count} screens";
+            OutsideButton.Label = $"Outside changes · {group!["files"]!.AsArray().Count} files · {summary["screens"]!.AsArray().Count} screens";
         }
     }
 

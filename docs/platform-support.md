@@ -56,6 +56,7 @@ on iPad.
 | --- | --- | --- | --- | --- |
 | Draw a screen | Yes, Metal | Yes, Metal | Yes, Direct3D 12 or CPU | Yes, to PNG on the CPU |
 | Pan and zoom | Yes | Yes: touch, trackpad, keys and buttons | Yes | n/a |
+| Show or hide the sidebar and inspector | Yes | Partly: sidebar and comments panel | Yes, one panel at a time in narrow windows | n/a |
 | Select a layer | Yes | Yes | Yes | n/a |
 | Layers list | Yes | Next | Yes | Yes, as JSON |
 | All Screens on one canvas | Yes | Partly: looking and picking, not rearranging | Partly: in a dialog, where each opens or can be arranged. No dragging. The rest is not ported yet | n/a |

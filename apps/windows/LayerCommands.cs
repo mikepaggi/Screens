@@ -80,7 +80,8 @@ public partial class MainWindow {
             case VirtualKey.F: FrameTool.IsChecked = true; break;
             case VirtualKey.T: TextTool.IsChecked = true; break;
             case VirtualKey.V: SelectTool.IsChecked = true; break;
-            case VirtualKey.Enter when Ancestor<Button>(e.OriginalSource) != null: return;
+            case VirtualKey.Enter when Ancestor<Microsoft.UI.Xaml.Controls.Primitives.ButtonBase>(e.OriginalSource)
+                    is { } button && button is not RadioButton: return;
             case VirtualKey.Enter when SelectTool.IsChecked != true: Place(); break;
             case VirtualKey.Enter when Ancestor<ListView>(e.OriginalSource) == Layers ||
                                         e.OriginalSource is ReadingTarget: EditSelectedText(); break;

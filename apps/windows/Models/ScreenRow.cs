@@ -44,7 +44,11 @@ public sealed class LayerRow(JsonNode node, int depth) {
     public string Name => node["slot"] is JsonObject slot ? $"{slot["name"]} slot · {node["name"] ?? node["id"]}"
         : node["name"]?.ToString() ?? Id;
     public string Spoken => ToString();
-    public string Label => new string(' ', depth * 3) + Name;
+    public double Indent => Math.Min(depth, 6) * 12;
+    public string Glyph => Kind switch {
+        "text" => "\uE8D2", "image" => "\uEB9F", "instance" => "\uE8C8",
+        "path" => "\uED63", "screen" => "\uE8EA", _ => "\uE739",
+    };
     public override string ToString() => $"{Name}, {Kind}, level {depth + 1}";
 
     // Keep the resolved order, including children of component instances.

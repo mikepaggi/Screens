@@ -180,7 +180,7 @@ public partial class MainWindow {
             var diagnostics = reply["diagnostics"]!.AsArray();
             var count = diagnostics.Count == 1 ? "1 diagnostic" : $"{diagnostics.Count} diagnostics";
             Status.Text = $"{row.Name}    {design["width"]} × {design["height"]}    {rows.Count - 1} layers    {count}" +
-                (outside == null ? "" : $" · {OutsideButton.Content}");
+                (outside == null ? "" : $" · {OutsideButton.Label}");
             ShowChecks(diagnostics);
             if (field != null && FocusManager.GetFocusedElement(Content.XamlRoot) == fallback) {
                 var restored = Fields.Children.OfType<Button>().FirstOrDefault(button =>

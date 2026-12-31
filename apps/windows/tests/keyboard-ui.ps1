@@ -120,6 +120,42 @@ try {
     $button = Find-Entry 'Canvas.sign-in'
     if ($button.Current.ControlType -ne [ControlType]::Button -or $button.Current.Name -ne 'Sign in' -or
         $button.Current.BoundingRectangle.Top -le $title.Current.BoundingRectangle.Top) { throw 'Button semantics or bounds' }
+    # The two pane toggles reclaim space without changing the current design.
+    function Switch-Pane($id, $expected) {
+        $toggle = (Find-Entry $id).GetCurrentPattern([TogglePattern]::Pattern)
+        $toggle.Toggle()
+        for ($i=0; $i -lt 30; $i++) {
+            Start-Sleep -Milliseconds 100
+            if ($toggle.Current.ToggleState -eq $expected) { return }
+        }
+        throw "$id did not switch to $expected"
+    }
+    $start = $title.Current.BoundingRectangle.Left
+    Switch-Pane SidebarToggle ([ToggleState]::Off)
+    (Find-Entry OpenButton).SetFocus()
+    Test-Key F6 Breakpoints
+    if ($title.Current.BoundingRectangle.Left -ge $start) { throw 'Sidebar space was not reclaimed' }
+    Switch-Pane InspectorToggle ([ToggleState]::Off)
+    (Find-Entry Breakpoints).SetFocus()
+    Test-Key F6 Canvas.title
+    Test-Key F6 OpenButton
+    Switch-Pane SidebarToggle ([ToggleState]::On)
+    Switch-Pane InspectorToggle ([ToggleState]::On)
+    $workspaceBounds = $window.Current.BoundingRectangle
+    $resize = $window.GetCurrentPattern([TransformPattern]::Pattern)
+    $resize.Resize(560, $workspaceBounds.Height)
+    Start-Sleep -Milliseconds 450
+    Switch-Pane SidebarToggle ([ToggleState]::On)
+    $null = Find-Entry SectionList
+    Switch-Pane InspectorToggle ([ToggleState]::On)
+    $null = Find-Entry Details
+    Switch-Pane InspectorToggle ([ToggleState]::Off)
+    $null = Find-Entry Canvas.title
+    $resize.Resize($workspaceBounds.Width, $workspaceBounds.Height)
+    $null = Find-Entry SectionList
+    $null = Find-Entry Details
+    $title = Find-Entry Canvas.title
+    Write-Output 'Pane toggles and keyboard navigation passed.'
     (Find-Entry 'States').SetFocus()
     Test-Key Tab Canvas.title
     Test-Key DownArrow Canvas.subtitle

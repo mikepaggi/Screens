@@ -50,13 +50,7 @@ public partial class MainWindow : Window {
         AppWindow.SetIcon(System.IO.Path.Combine(AppContext.BaseDirectory, "Screens.ico"));
         AnnounceChanges(OpeningNote);
         AnnounceChanges(Status);
-        Toolbar.GotFocus += (_, args) => {
-            if (args.OriginalSource is FrameworkElement control) {
-                var x = control.TransformToVisual(Toolbar).TransformPoint(default).X;
-                if (x < 0 || x + control.ActualWidth > Toolbar.ViewportWidth)
-                    Toolbar.ChangeView(Toolbar.HorizontalOffset + x - 12, null, null, true);
-            }
-        };
+        Workspace.SizeChanged += (_, _) => LayoutPanes();
         foreach (var text in new[] { Details, Diagnostics }) {
             text.RegisterPropertyChangedCallback(TextBlock.TextProperty, (_, _) => text.IsTabStop = text.Text.Length > 0);
         }
@@ -89,6 +83,48 @@ public partial class MainWindow : Window {
                 }
             };
         }
+    }
+
+    // Preserve the user's choices when a narrow window temporarily hides a pane.
+    bool wantsSidebar = true, wantsInspector = true, preferInspector;
+
+    // On a phone-sized window display one pane at a time over the canvas.
+    UIElement? compactPane;
+
+    void TogglePane(object sender, RoutedEventArgs e) {
+        bool inspector = ReferenceEquals(sender, InspectorToggle);
+        if (Workspace.ActualWidth < 640) {
+            var toggle = inspector ? InspectorToggle : SidebarToggle;
+            compactPane = toggle.IsChecked == true ? (inspector ? Inspector : Sidebar) : null;
+            LayoutPanes();
+            return;
+        }
+        preferInspector = inspector;
+        if (preferInspector) wantsInspector = InspectorToggle.IsChecked == true;
+        else wantsSidebar = SidebarToggle.IsChecked == true;
+        LayoutPanes();
+    }
+
+    void LayoutPanes() {
+        var width = Workspace.ActualWidth;
+        bool left = wantsSidebar, right = wantsInspector;
+        if (width < 872 && left && right) {
+            left = !preferInspector;
+            right = preferInspector;
+        }
+        bool compact = width < 640;
+        if (compact) {
+            left = compactPane == Sidebar;
+            right = compactPane == Inspector;
+        } else compactPane = null;
+        DocumentTitle.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+        SidebarToggle.IsChecked = left;
+        InspectorToggle.IsChecked = right;
+        Sidebar.Visibility = left ? Visibility.Visible : Visibility.Collapsed;
+        Inspector.Visibility = right ? Visibility.Visible : Visibility.Collapsed;
+        CanvasPane.Visibility = compactPane == null ? Visibility.Visible : Visibility.Collapsed;
+        LeftPane.Width = new GridLength(left ? (compact ? width : 232) : 0);
+        RightPane.Width = new GridLength(right ? (compact ? width : 280) : 0);
     }
 
     /// Opens a project in place of the one that is open. Its files are read on

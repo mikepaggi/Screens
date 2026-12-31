@@ -266,6 +266,15 @@ Keep those folders and the `bin` build outputs out of git.
 Run `.\apps\windows\build.ps1 run` to open the starter project. Use Tab to
 reach the lists, arrows to select rows and Enter to choose a combo box item.
 
+- Use the Sidebar and Inspector buttons to give the canvas more room. F6
+  and Shift+F6 skip hidden panes. Narrow the window until just one panel
+  fits, then switch between panels. At the smallest widths a panel replaces
+  the canvas until you close it. Widen the window and check that the panes
+  return to your previous choices.
+- The project toolbar moves commands into More as the window narrows.
+  Library and Connect agent are always there. Choose a breakpoint and state
+  above the canvas. Select, Frame, Text, Layer, Files, Fit and actual size
+  are below it. Check Fit and 100% after toggling either panel.
 - Home opens first. Select Settings and press Down to see What's new. The
   Section filter also offers unsectioned screens and explorations when present.
 - Choose a layer or click the canvas. Check its outline and inspector, then
@@ -283,6 +292,8 @@ suggested settings, name and destination before creating. Library previews
 the effects of attaching, replacing or detaching a library. Connect agent
 shows the core's setup steps for the chosen agent. You can select and copy
 the instructions. The app leaves agent configuration to you.
+
+![The Windows workspace with Home open, the layer hierarchy on the left, view and drawing controls around the canvas and the inspector on the right.](images/windows-workspace.png)
 
 ### Windows canvas authoring
 
