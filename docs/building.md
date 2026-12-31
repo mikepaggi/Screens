@@ -319,6 +319,50 @@ each picker, then open the three exports and check that the layer SVG omits
 its siblings. Import an SVG and undo. Repeat with Narrator, a contrast theme
 and animations off. Record these observations separately from script results.
 
+### Windows responsive inspector
+
+Choose a layer and press F6 from the canvas. Tab through the inspector.
+The scope under the layer name also appears in property dialogs. Base edits
+apply wherever no override replaces them. A breakpoint changes that width
+and wider. A state changes every width, even when previewed at a breakpoint.
+Select the screen in Base and Default to add a project breakpoint.
+
+- Choose X or Y for a position inside the parent. Auto layout places flow
+  children. Turn on Absolute position to place one freely. Width and Height
+  accept points, a dimension reference, `hug` for content and `fill` for flow
+  children. Component descendants belong to their component.
+- Choose a property, enter a value or pick a design token where offered.
+  Image source takes a project-relative path or file reference. Preview
+  draws a temporary change. Escape or Cancel restores the saved design.
+  Apply saves one edit. Check the status message if validation refuses it.
+  Clear an optional field to remove it at the current scope.
+- On a disposable screen, place two or more cards in a frame, then choose
+  Add auto layout. The frame stacks them vertically. Wrap in auto layout
+  makes a new parent in Base and Default. At md choose row, enable Wrap,
+  and set a fixed width narrow enough to start a second line. Drag a gap
+  or padding handle and release to save, or press Escape to cancel. The
+  Gap and four Padding fields give keyboard access to the same values.
+  Use Move earlier or Move later on a child. Check Base, return to md,
+  reset sibling order, reset the frame and reopen. Reset layer removes all
+  its overrides here as one undo step. Show buttons restore hidden layers.
+- Activate a diagnostic with Enter to select its state, width and layer.
+  For a component descendant, inspect the owning instance. Set Role,
+  Accessible name, Hint or Decorative and compare the refreshed diagnostics
+  and reading order with the canvas. The inspector text and canvas appearance
+  controls default to Windows settings and last for this window.
+
+![The Intro frame selected on Windows, with blue spacing handles on the canvas and the Gap and Padding controls in extra-large inspector text.](images/windows-inspector.jpg)
+
+Run `dotnet run --project apps/windows/tests -- --inspector` for the temporary
+layout, spacing, type, appearance, image source, accessibility, rejection,
+history and reopen checks. Run the keyboard script below with `-Cli` for a
+deliberately unnamed button in the empty state. The fixture reports an
+expected accessibility error until the script corrects its name. It also
+checks preview cancellation, rejection, large text focus and wide gap reset.
+For manual verification, repeat the spacing drag and cancellation at two zoom
+levels, listen to the corrected reading order with Narrator and check focus
+with a contrast theme, enlarged Windows text and animations disabled.
+
 ### Windows GPU canvas
 
 The Windows build script enables `screens-ffi/d3d` by default and

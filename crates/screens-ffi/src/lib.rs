@@ -1605,6 +1605,30 @@ mod tests {
     }
 
     #[test]
+    fn reset_layer_only_clears_the_selected_scope_in_one_step() {
+        use serde_json::json;
+        let dir = starter_copy();
+        let h = open(dir.path());
+        let read = || call(h, json!({"cmd":"screen","screen":"home","breakpoint":"md"}));
+        let before = read()["overrides"].clone();
+        let reset = json!({"cmd":"reset_layer","screen":"home","node":"page","breakpoint":"md"});
+        assert_eq!(call(h, reset)["ok"], true);
+        let after = read();
+        assert!(after["overrides"]["page"].is_null());
+        assert_eq!(after["overrides"]["intro"], before["intro"]);
+        assert_eq!(call(h, json!({"cmd":"undo"}))["ok"], true);
+        assert_eq!(read()["overrides"], before);
+        for cmd in ["preview", "set"] {
+            for (field, value) in [("style.fontSize", 0), ("style.fontWeight", 1001)] {
+                let change =
+                    json!({"cmd":cmd,"screen":"home","node":"title","field":field,"value":value});
+                assert_eq!(call(h, change)["ok"], false);
+            }
+        }
+        unsafe { screens_close(h) };
+    }
+
+    #[test]
     fn create_component_is_one_undo_step() {
         let dir = starter_copy();
         let h = open(dir.path());

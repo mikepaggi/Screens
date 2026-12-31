@@ -17,6 +17,8 @@ public partial class MainWindow {
     const string Ideas = ":explorations";
     const string Unfiled = ":unfiled";
     string? libraryPath;
+    string[] availableWidths = [];
+    bool strictTokens;
 
     static string? Selected(ComboBox box) => (box.SelectedItem as Choice)?.Id;
 
@@ -34,6 +36,8 @@ public partial class MainWindow {
     }
 
     void ShowSections(JsonNode project) {
+        strictTokens = project["strictTokens"]?.GetValue<bool>() == true;
+        availableWidths = project["breakpoints"]!.AsArray().Select(p => p!["name"]!.ToString()).ToArray();
         libraryPath = project["designSystem"]?["library"]?["path"]?.ToString();
         screens = project["screens"]!.AsArray().Select(row => new ScreenRow(row!)).ToList();
         var choices = new List<Choice> { new(null, "All screens") };
@@ -108,6 +112,10 @@ public partial class MainWindow {
         InlinePanel.Visibility = Visibility.Collapsed;
         Tools.IsEnabled = false;
         document = null;
+        inspection = null;
+        Checks.Children.Clear();
+        SpacingHandles.Children.Clear();
+        OrderSummary.Text = "";
         revision++;
         design = null;
         Layers.ItemsSource = null;
@@ -118,8 +126,11 @@ public partial class MainWindow {
     }
 
     // A slow screen reply must never populate the inspector for a later selection.
-    async void LoadDesign() {
-        var focused = FocusManager.GetFocusedElement(Content.XamlRoot) as ReadingTarget;
+    async void LoadDesign(string? focusField = null) {
+        var previous = FocusManager.GetFocusedElement(Content.XamlRoot);
+        var focused = previous as ReadingTarget;
+        string? field = focusField ?? (previous is Button b && Fields.Children.Contains(b)
+            ? Microsoft.UI.Xaml.Automation.AutomationProperties.GetAutomationId(b) : null);
         ClearDesign();
         var fallback = FocusManager.GetFocusedElement(Content.XamlRoot);
         var current = core;
@@ -135,6 +146,7 @@ public partial class MainWindow {
             var reply = await Task.Run(() => current.Call(request));
             if (pending != revision || current != core) return;
             design = reply["screen"]!;
+            inspection = reply;
             document = new CanvasDocument(reply["document"]!, design);
             Tools.IsEnabled = true;
             binding = true;
@@ -143,7 +155,9 @@ public partial class MainWindow {
             binding = false;
             var rows = LayerRow.Flatten(design).ToList();
             Layers.ItemsSource = rows;
-            SetReadingOrder(ReadingEntry.From(reply, rows));
+            var order = ReadingEntry.From(reply, rows).ToList();
+            SetReadingOrder(order);
+            OrderSummary.Text = "Reading order\n" + string.Join("\n", order.Select((r, i) => $"{i + 1}. {r.Name} · {r.Role}"));
             Layers.SelectedItem = rows.FirstOrDefault(r => r.Kind != "screen" && r.Id == layerId) ?? rows[0];
             Layers.ScrollIntoView(Layers.SelectedItem);
             // A reload replaces the controls. Respect any navigation during the read.
@@ -156,7 +170,15 @@ public partial class MainWindow {
             var diagnostics = reply["diagnostics"]!.AsArray();
             var count = diagnostics.Count == 1 ? "1 diagnostic" : $"{diagnostics.Count} diagnostics";
             Status.Text = $"{row.Name}    {design["width"]} × {design["height"]}    {rows.Count - 1} layers    {count}";
-            Diagnostics.Text = string.Join("\n\n", diagnostics.Select(d => $"{d?["severity"]} · {d?["message"]}"));
+            ShowChecks(diagnostics);
+            if (field != null && FocusManager.GetFocusedElement(Content.XamlRoot) == fallback) {
+                var restored = Fields.Children.OfType<Button>().FirstOrDefault(button =>
+                    Microsoft.UI.Xaml.Automation.AutomationProperties.GetAutomationId(button) == field);
+                if (restored != null) {
+                    restored.Focus(FocusState.Keyboard);
+                    restored.StartBringIntoView();
+                } else Details.Focus(FocusState.Keyboard);
+            }
             RequestCanvasDraw();
         } catch (Exception error) {
             binding = false;
@@ -206,6 +228,7 @@ public partial class MainWindow {
     }
 
     void ShowOutline() {
+        SpacingHandles.Children.Clear();
         Handle.Visibility = Outline.Visibility = Visibility.Collapsed;
         if (!HasCanvas || Layers.SelectedItem is not LayerRow layer || layer.Node["rect"] is not JsonNode rect) return;
         double Scaled(string key) => rect[key]!.GetValue<double>() * view.Zoom;
@@ -215,6 +238,7 @@ public partial class MainWindow {
         Outline.Width = Math.Max(2, Scaled("w"));
         Outline.Height = Math.Max(2, Scaled("h"));
         Outline.Visibility = Visibility.Visible;
+        ShowSpacing();
         if (Editable && BaseDesign) {
             Canvas.SetLeft(Handle, Canvas.GetLeft(Outline) + Outline.Width - 5);
             Canvas.SetTop(Handle, Canvas.GetTop(Outline) + Outline.Height - 5);

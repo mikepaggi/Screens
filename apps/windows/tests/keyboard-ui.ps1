@@ -38,6 +38,13 @@ $base = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\')
 $folder = Join-Path $base ('Screens-Keys-' + [guid]::NewGuid())
 if (Test-Path -LiteralPath $folder) { throw 'Test directory already exists' }
 Copy-Item -LiteralPath examples/starter.screens -Destination $folder -Recurse
+if ($Cli) {
+    # Seed a deliberately unnamed button in just one state of this test copy.
+    & $Cli set -C $folder home logo a11y.hidden false --state empty
+    if ($LASTEXITCODE) { throw 'Could not reveal test logo' }
+    & $Cli set -C $folder home logo a11y.role button --state empty --force
+    if ($LASTEXITCODE) { throw 'Could not create test diagnostic' }
+}
 $exe = (Get-Item $Exe).FullName
 $previous = $env:SCREENS_SHOW_RENDERER
 try {
@@ -169,6 +176,82 @@ try {
         }
         throw "Did not observe $ready"
     }
+    function Invoke-Control($id) {
+        (Find-Entry $id).GetCurrentPattern([InvokePattern]::Pattern).Invoke()
+    }
+    $draft = Join-Path $folder 'screens\home.json'
+    $hash = (Get-FileHash -LiteralPath $draft).Hash
+    function Focus-Property($id) {
+        $condition = [PropertyCondition]::new([AutomationElement]::AutomationIdProperty,$id)
+        for ($i=0; $i -lt 40; $i++) {
+            Start-Sleep -Milliseconds 100
+            $item = $window.FindFirst([TreeScope]::Descendants,$condition)
+            if ($item) {
+                $item.SetFocus()
+                Start-Sleep -Milliseconds 300
+                if ($item.Current.HasKeyboardFocus -and !$item.Current.IsOffscreen) { return }
+            }
+        }
+        throw "Could not scroll to $id. Focus $($item.Current.HasKeyboardFocus), bounds $($item.Current.BoundingRectangle), status $((Find-Entry Status).Current.Name)"
+    }
+    Focus-Property 'Edit.style.fontWeight'
+    Invoke-Control 'Edit.style.fontWeight'
+    Set-Field PropertyValue '600'
+    Invoke-Control PreviewProperty
+    Send-AppKey Escape
+    Start-Sleep -Milliseconds 400
+    if ($hash -ne (Get-FileHash -LiteralPath $draft).Hash) { throw 'Preview wrote to disk' }
+    Focus-Property 'Edit.opacity'
+    Invoke-Control 'Edit.opacity'
+    Set-Field PropertyValue '2'
+    Invoke-Control PrimaryButton
+    Start-Sleep -Milliseconds 500
+    if ($hash -ne (Get-FileHash -LiteralPath $draft).Hash) { throw 'Invalid opacity saved' }
+    Focus-Property InspectorText
+    Send-AppKey Enter
+    Send-AppKey End
+    Send-AppKey Enter
+    Focus-Property 'Edit.a11y.hint'
+    (Find-Entry Breakpoints).SetFocus()
+    Send-AppKey Enter
+    Send-AppKey DownArrow
+    Send-AppKey Enter
+    Start-Sleep -Milliseconds 500
+    (Find-Entry Canvas.card).SetFocus()
+    Focus-Property 'Edit.layout.gap'
+    Send-AppKey Enter
+    Set-Field PropertyValue '{space.lg}'
+    Invoke-Control PrimaryButton
+    Wait-Design { param($d) $d.breakpoints.md.overrides.card.layout.gap -eq '{space.lg}' }
+    Focus-Property ResetLayer
+    Send-AppKey Enter
+    Wait-Design { param($d) !$d.breakpoints.md.overrides.card }
+    $null = Find-Entry Canvas.card
+    Write-Output 'Large inspector focus, wide gap and reset passed.'
+    if ($Cli) {
+        function Find-NameIssue {
+            $buttons = [PropertyCondition]::new([AutomationElement]::ControlTypeProperty,[ControlType]::Button)
+            $window.FindAll([TreeScope]::Descendants,$buttons) |
+                Where-Object { $_.Current.Name -match 'empty.*[\s\S]*logo.*no accessible name' } |
+                Select-Object -First 1
+        }
+        $issue = Find-NameIssue
+        if (!$issue) { throw 'Missing state diagnostic' }
+        $issue.SetFocus()
+        Send-AppKey Enter
+        $null = Find-Entry Canvas.logo
+        Invoke-Control 'Edit.a11y.label'
+        Set-Field PropertyValue 'Open account'
+        Invoke-Control PrimaryButton
+        Wait-Design { param($d) $d.states.empty.overrides.logo.a11y.label -eq 'Open account' }
+        for ($i=0; $i -lt 40; $i++) {
+            Start-Sleep -Milliseconds 150
+            $all = $window.FindAll([TreeScope]::Descendants,$entries)
+            if ($all.Count -and $all[0].Current.Name -eq 'Open account' -and !(Find-NameIssue)) { break }
+        }
+        if ($i -eq 40) { throw 'Stale diagnostic or reading order' }
+        Write-Output 'State diagnostic navigation and accessible name passed.'
+    }
     $draft = Join-Path $folder 'screens\keyboard.json'
     (Find-Entry 'NewScreenButton').GetCurrentPattern([InvokePattern]::Pattern).Invoke()
     Set-Field 'ScreenName' 'Keyboard'
@@ -243,9 +326,6 @@ try {
     if ($hash -ne (Get-FileHash -LiteralPath $draft).Hash) { throw 'Enter on Fit placed a layer' }
     if ((Find-Entry 'Canvas.text').Current.BoundingRectangle.Height -gt $before.Height + 1) { throw 'Enter did not press Fit' }
     Send-AppKey Escape
-    function Invoke-Control($id) {
-        (Find-Entry $id).GetCurrentPattern([InvokePattern]::Pattern).Invoke()
-    }
     function Invoke-LayerAction($id) {
         Invoke-Control LayerButton
         Invoke-Control "Action.$id"

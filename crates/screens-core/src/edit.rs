@@ -1352,6 +1352,21 @@ pub fn set_field_at<'a>(
     value: Json,
     at: impl Into<At<'a>>,
 ) -> Result<(), EditError> {
+    if let Some(number) = value.as_f64() {
+        let problem = match field {
+            "style.fontWeight" if !(1.0..=1000.0).contains(&number) => {
+                Some("must be from 1 to 1000")
+            }
+            "style.fontSize" if number <= 0.0 => Some("must be positive"),
+            _ => None,
+        };
+        if let Some(reason) = problem {
+            return Err(EditError::Invalid {
+                field: field.into(),
+                reason: reason.into(),
+            });
+        }
+    }
     let at = at.into();
     if at == At::Base {
         return set_field(project, screen_id, node_id, field, value);
@@ -1417,6 +1432,32 @@ pub fn set_field_at<'a>(
             field: field.into(),
             reason: e.to_string(),
         })?;
+        drop_empty_state(screen, at);
+        Ok(())
+    })
+}
+
+/// Remove a layer's overrides together. Clearing interdependent fields one at
+/// a time can leave an invalid intermediate layout.
+pub fn reset_layer(
+    project: &mut Project,
+    screen_id: &str,
+    node_id: &str,
+    at: At,
+) -> Result<(), EditError> {
+    check_editable(node_id)?;
+    at.check(project)?;
+    if at == At::Base {
+        return Err(EditError::Invalid {
+            field: "node".into(),
+            reason: "choose a breakpoint or state to reset".into(),
+        });
+    }
+    with_screen(project, screen_id, |screen| {
+        if find_ref(&screen.children, node_id).is_none() {
+            return Err(EditError::NoNode(node_id.to_owned()));
+        }
+        overrides_at(screen, at)?.remove(node_id);
         drop_empty_state(screen, at);
         Ok(())
     })
