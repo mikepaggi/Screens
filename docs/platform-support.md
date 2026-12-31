@@ -11,7 +11,7 @@ A pull request that changes what an app supports [updates this page](#keeping-th
 | --- | --- | --- |
 | **Mac** | The full app. macOS 26 or newer | Nothing below is missing |
 | **iPad** | An app for looking at projects and commenting on them. iPadOS 26 or newer. Never run on a real iPad | All editing, git, creating projects, tokens and components, checks, export |
-| **Windows** | Most of the Mac app's editing, much of it in dialogs, and git | Drawing paths, styles in part of a text, languages and translations ([#407](https://github.com/mikepaggi/Screens/issues/407)). Editing what controls do, and structural edits at a breakpoint |
+| **Windows** | A port in progress, with the Mac app's features as the goal. So far: most of the editing, much of it in dialogs, and git | Not ported yet: drawing paths, styles in part of a text, languages and translations ([#407](https://github.com/mikepaggi/Screens/issues/407)). Also editing what controls do, and structural edits at a breakpoint |
 | **Linux** | No app ([issue 21](https://github.com/mikepaggi/Screens/issues/21)). The [command line tool](cli.md) and [MCP server](mcp.md) | An app |
 
 ## How to read the tables
@@ -24,8 +24,10 @@ A pull request that changes what an app supports [updates this page](#keeping-th
 | **Planned** | An issue is open for it, and no code yet |
 | **Next** | Agreed for iPad, as a [step after the first version](decisions/ipad.md#after-the-first-version). No code yet |
 | **Later** | Not decided yet. For iPad, [git and what needs it](decisions/ipad.md#after-the-first-version) wait for a test on a real iPad |
-| **Undecided** | Missing, and no issue or decision says whether it will come |
+| **Not ported yet** | Missing on Windows, and no issue is open for it. The Mac app's features are still the goal |
 | **Not planned** | Decided against, with a link to why |
+
+**The tables say how far each app has come, not what it will end up with.**
 
 **These words are about the code, not about testing.** What was tried on each platform is
 under [Tested](#tested).
@@ -39,12 +41,12 @@ on iPad.
 | Feature | Mac | iPad | Windows | Linux |
 | --- | --- | --- | --- | --- |
 | Open a project | Yes | Yes, from Files | Yes | Yes |
-| Open the last one again at launch | Yes | Yes | No | n/a |
+| Open the last one again at launch | Yes | Yes | Not ported yet | n/a |
 | Create a project, with what was found in an app's folder | Yes | Next | Yes | Yes |
 | Add a platform | Yes | Next | Yes | Yes |
 | Create a screen | Yes | Next | Yes | Yes, MCP |
 | List screens, sections and explorations | Yes | Yes | Yes, with sections as a filter. Their notes are in dialogs | Yes |
-| Edit and reorder sections and notes | Yes | Next | Partly: in dialogs. Sections and notes can't be removed. Undecided | Yes |
+| Edit and reorder sections and notes | Yes | Next | Partly: in dialogs. Sections and notes can't be removed. The rest is not ported yet | Yes |
 | Explore a copy, promote it | Yes | Next | Yes | Yes |
 | Show changes made outside the app | Yes, with outlines and Undo | Partly: a note and marks in the sidebar. No outlines or Undo | Yes, with outlines and Undo | n/a |
 
@@ -56,7 +58,7 @@ on iPad.
 | Pan and zoom | Yes | Yes: touch, trackpad, keys and buttons | Yes | n/a |
 | Select a layer | Yes | Yes | Yes | n/a |
 | Layers list | Yes | Next | Yes | Yes, as JSON |
-| All Screens on one canvas | Yes | Partly: looking and picking, not rearranging | Partly: in a dialog, where each opens or can be arranged. No dragging. Undecided | n/a |
+| All Screens on one canvas | Yes | Partly: looking and picking, not rearranging | Partly: in a dialog, where each opens or can be arranged. No dragging. The rest is not ported yet | n/a |
 | Play Lottie and GIF images | Yes | No: shows the still frame. Next | Partly: plays. Pause and playback settings are planned ([#407](https://github.com/mikepaggi/Screens/issues/407)) | Still frame |
 
 ## Editing
@@ -64,8 +66,8 @@ on iPad.
 | Feature | Mac | iPad | Windows | Linux |
 | --- | --- | --- | --- | --- |
 | Undo and redo | Yes | Next, with editing | Yes | Use git |
-| Add, move and resize layers | Yes | Next | Partly: drawing and resizing only in the base design. Dropping in auto layout places a layer freely. Undecided | Yes |
-| Copy, paste, duplicate, group, reorder, delete | Yes | Next | Partly: only in the base design. Undecided | Partly: no clipboard |
+| Add, move and resize layers | Yes | Next | Partly: drawing and resizing only in the base design. Dropping in auto layout places a layer freely. The rest is not ported yet | Yes |
+| Copy, paste, duplicate, group, reorder, delete | Yes | Next | Partly: only in the base design. The rest is not ported yet | Partly: no clipboard |
 | Edit text | Yes, on the canvas | Next | Yes, on the canvas | Yes |
 | Links and styles in part of a text | Yes | Next | Planned ([#407](https://github.com/mikepaggi/Screens/issues/407)) | Yes, as [marks](../spec/format-v0.md#links-and-styles-in-a-text) in the text |
 | Draw with a pen or pencil | Yes | Next, with Apple Pencil | Planned ([#407](https://github.com/mikepaggi/Screens/issues/407)) | n/a |
@@ -98,10 +100,10 @@ on iPad.
 | Feature | Mac | iPad | Windows | Linux |
 | --- | --- | --- | --- | --- |
 | Show a breakpoint | Yes | Yes | Yes | Yes |
-| Show every breakpoint side by side | Yes | Yes | No. Undecided | No: one picture each |
-| Add or remove a breakpoint | Yes | Next | Partly: adding. Removing is undecided | Yes, MCP |
+| Show every breakpoint side by side | Yes | Yes | Not ported yet | No: one picture each |
+| Add or remove a breakpoint | Yes | Next | Partly: adding. Removing is not ported yet | Yes, MCP |
 | Show a screen's state | Yes | Yes | Yes | Yes |
-| Create, rename and remove states, and edit behavior | Yes | Next | Partly: states, but behavior can only be followed, not edited. Undecided | Yes, MCP |
+| Create, rename and remove states, and edit behavior | Yes | Next | Partly: states, but behavior can only be followed, not edited. The rest is not ported yet | Yes, MCP |
 | Preview token modes, such as dark | Yes | Yes | Yes. Doesn't follow the system's dark appearance | Yes |
 | Save a mode on a frame | Yes | Next | Yes | Yes |
 | Preview a language, the test languages and right-to-left | Yes | Yes | Planned ([#407](https://github.com/mikepaggi/Screens/issues/407)) | Yes |
@@ -113,7 +115,7 @@ on iPad.
 | Feature | Mac | iPad | Windows | Linux |
 | --- | --- | --- | --- | --- |
 | Read, add, answer and resolve comments | Yes | Yes | Yes. A place is typed as numbers, not clicked | Yes, MCP |
-| Copy comments as a request for an agent | Yes | Yes | Partly: one thread at a time. Undecided | n/a |
+| Copy comments as a request for an agent | Yes | Yes | Partly: one thread at a time. The rest is not ported yet | n/a |
 | Commit, discard, branch, pull and push | Yes | Later. iPadOS doesn't let an app run `git` ([why](decisions/ipad.md#how-changes-get-back-to-git)) | Yes | Use git |
 | Compare with an earlier version | Yes | Later | Partly: before and after pictures with a list. Outlines are planned ([#407](https://github.com/mikepaggi/Screens/issues/407)) | Use git |
 | Resolve conflicts | Yes, with both versions drawn | Later, with git | Partly: a choice for each, not drawn ([#407](https://github.com/mikepaggi/Screens/issues/407)) | Use git |
