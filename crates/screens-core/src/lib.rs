@@ -37,6 +37,7 @@ pub mod strings;
 pub mod svg;
 pub mod usages;
 pub mod validate;
+pub mod views;
 
 pub use color::Color;
 pub use colorspace::{ColorSpace, SpaceColor};

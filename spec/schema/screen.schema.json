@@ -27,6 +27,20 @@
         "null"
       ]
     },
+    "view": {
+      "description": "The view this screen is a version of, such as `main-window`: an id that\nthe screens of the same view on other platforms have too. Needs\n`platform`. An exploration has the view of the screen it explores.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "platform": {
+      "description": "The platform this version of the `view` is for: `ios`, `ipados`,\n`android`, `macos`, `windows`, `linux`, `web`, or another id. It sets no\ntoken modes.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "description": {
       "type": [
         "string",

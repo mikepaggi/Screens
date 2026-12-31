@@ -2,7 +2,7 @@
   "format": "screens/0",
   "id": "sidebar-row",
   "name": "Sidebar row",
-  "description": "A row of a source list: 32 pt high, with a symbol in a column 36 pt wide.",
+  "description": "A row of the sidebar, with a symbol in a column of its own: 32 pt high on the Mac, 52 on the iPad.",
   "props": {
     "label": {
       "type": "string",
@@ -40,10 +40,13 @@
       {
         "id": "icon",
         "type": "frame",
-        "width": 36.0,
+        "width": "{size.row-icon}",
         "height": "fill",
         "layout": {
           "direction": "row",
+          "padding": {
+            "left": "{space.row-icon}"
+          },
           "align": "center",
           "justify": "center"
         }

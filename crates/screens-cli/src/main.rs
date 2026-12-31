@@ -1149,6 +1149,15 @@ fn sections(cli: &Cli, command: &SectionsCommand) -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
+/// Adds the view a screen is a version of and its platform, if it has them.
+fn with_view(project: &Project, screen: &str, mut row: serde_json::Value) -> serde_json::Value {
+    if let Some(version) = project.version_of(screen) {
+        row["view"] = version.view.into();
+        row["platform"] = version.platform.into();
+    }
+    row
+}
+
 /// A section with its screens, and its notes where they are read.
 fn print_section(section: &SectionInfo) {
     println!("  {:<20} {}  ({})", section.id, section.name, section.file);
@@ -2008,12 +2017,12 @@ fn run(cli: &Cli) -> Result<ExitCode> {
             let screens: Vec<_> = project
                 .ordered_screens()
                 .into_iter()
-                .map(|s| serde_json::json!({ "id": s.doc.id, "name": s.doc.name, "file": s.path, "code": s.doc.code }))
+                .map(|s| with_view(&project, &s.doc.id, serde_json::json!({ "id": s.doc.id, "name": s.doc.name, "file": s.path, "code": s.doc.code })))
                 .collect();
             let explorations: Vec<_> = project
                 .explorations()
                 .into_iter()
-                .map(|s| serde_json::json!({ "id": s.doc.id, "name": s.doc.name, "file": s.path, "explores": s.doc.explores }))
+                .map(|s| with_view(&project, &s.doc.id, serde_json::json!({ "id": s.doc.id, "name": s.doc.name, "file": s.path, "explores": s.doc.explores })))
                 .collect();
             let sections = project.ordered_sections();
             let components: Vec<_> = project
@@ -2029,7 +2038,11 @@ fn run(cli: &Cli) -> Result<ExitCode> {
                 println!("{}", project.manifest.name);
                 println!("Screens:");
                 for s in project.ordered_screens() {
-                    println!("  {:<20} {}  ({})", s.doc.id, s.doc.name, s.path);
+                    let of = match project.version_of(&s.doc.id) {
+                        Some(v) => format!(", {} for {}", v.view, v.platform),
+                        None => String::new(),
+                    };
+                    println!("  {:<20} {}  ({}){of}", s.doc.id, s.doc.name, s.path);
                 }
                 if !explorations.is_empty() {
                     println!("Explorations:");

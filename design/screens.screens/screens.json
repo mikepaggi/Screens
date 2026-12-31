@@ -1,9 +1,10 @@
 {
   "format": "screens/0",
-  "name": "Screens for Mac",
-  "codeRoot": "../../apps/mac",
+  "name": "Screens",
+  "codeRoot": "../../apps",
   "screens": [
-    "main-window"
+    "main-window-mac",
+    "main-window-ipad"
   ],
   "rules": {
     "strictTokens": true,

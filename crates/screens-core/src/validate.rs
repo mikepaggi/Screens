@@ -21,6 +21,7 @@ use crate::resolve::{
 use crate::slots;
 use crate::spans;
 use crate::states;
+use crate::views;
 use std::collections::{BTreeSet, HashSet};
 use std::path::Path;
 
@@ -290,6 +291,7 @@ fn check_screen(project: &Project, screen_id: &str, measurer: &Measured) -> Vec<
         let message = format!("`explores` names `{explored}`, which is not a production screen");
         diags.push(Diagnostic::warning("explores", message).in_file(file));
     }
+    diags.extend(views::check(project, loaded));
     if let Some(src) = screen.code.as_ref().and_then(|c| c.source.as_deref()) {
         check_code_source(project, src, file, None, &mut diags);
     }

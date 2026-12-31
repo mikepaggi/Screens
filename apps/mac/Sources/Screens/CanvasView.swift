@@ -51,7 +51,7 @@ final class CanvasNSView: NSView {
     var onKeyboardFocus: ((Bool) -> Void)?
     var onMotionChange: ((CanvasMotion) -> Void)?
     /// Plays the images that move.
-    let player = MotionPlayer()
+    let player = MotionPlayer(reduced: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
 
     /// Space covered by the glass sidebar, toolbar and inspector.
     var obstructed = NSEdgeInsetsZero {
@@ -198,7 +198,7 @@ final class CanvasNSView: NSView {
     }
 
     @objc private func displayOptionsChanged() {
-        if player.displayOptionsChanged() { redraw() } else { updateOverlay() }
+        if player.reduceMotion(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion) { redraw() } else { updateOverlay() }
     }
 
     @objc private func settingsChanged() {
@@ -421,7 +421,7 @@ final class CanvasNSView: NSView {
         let problems = Set(model.textProblems.compactMap(\.node))
         textBoxesLayer.update(screen.flattened().filter { $0.0.text != nil }.map { node, _ in
             (viewRect(node.rect.cgRect), problems.contains(node.id))
-        })
+        }, contrast: NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast)
     }
 
     /// Outlines the frames around the selection, unless a layer or a spacing
@@ -542,7 +542,7 @@ final class CanvasNSView: NSView {
                 let o = origins[bp] ?? .zero
                 return layers.map { (rect: boardRect($0.rect.cgRect.offsetBy(dx: o.x, dy: o.y)), state: $0.state, title: $0.title) }
             }
-            outsideLayer.update(marks, visible: bounds, clear: clearRect, scale: window?.backingScaleFactor ?? 2)
+            outsideLayer.update(marks, visible: bounds, clear: clearRect, scale: window?.backingScaleFactor ?? 2, look: OutsideOutlines.look)
         }
         outsideLayer.show(outside.outlined, pulse: outside.pulse)
     }
@@ -1497,4 +1497,12 @@ extension CanvasNSView: NSPopoverDelegate {
         commentDraft = nil
         updateOverlay()
     }
+}
+
+extension CanvasNSView: MotionCanvas {
+    /// Something from the library can cover it.
+    var isOnShow: Bool { window != nil && !isHiddenOrHasHiddenAncestor }
+    func drawFrame() { draw() }
+    func motionChanged(_ motion: CanvasMotion) { onMotionChange?(motion) }
+    func say(_ message: String) { model?.announce(message) }
 }

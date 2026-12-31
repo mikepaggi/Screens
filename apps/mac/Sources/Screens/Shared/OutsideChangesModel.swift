@@ -159,6 +159,16 @@ final class OutsideChanges: ObservableObject {
     @Published private(set) var marks: [String: [OutsideMark]] = [:]
     /// Why Undo did nothing.
     @Published private(set) var problem: String?
+    /// What was just undone, while it can be brought back from the note. Only
+    /// for an app without a Redo command.
+    @Published private(set) var undone: Undone?
+
+    struct Undone: Equatable {
+        let steps: Int
+        /// " on Home", when it was one screen.
+        let place: String
+    }
+
     /// Set to move the keyboard to the note, which clears it. Nothing else
     /// does: a key meant for the canvas must not press Undo.
     @Published var wantsFocus = false
@@ -227,6 +237,7 @@ final class OutsideChanges: ObservableObject {
     func reset() {
         comparing?.cancel()
         comparing = nil
+        undone = nil
         hide()
     }
 
@@ -236,6 +247,7 @@ final class OutsideChanges: ObservableObject {
 
     private func show(_ reply: OutsideReport) {
         guard let group = reply.group else { return hide() }
+        undone = nil
         let more = group.id != report?.group?.id || group.steps != report?.group?.steps
         report = reply
         problem = nil
@@ -281,8 +293,12 @@ final class OutsideChanges: ObservableObject {
 
     /// Called twice a second.
     func tick() {
-        guard let group = report?.group, present else { return }
         let step = 0.5
+        if undone != nil, present {
+            sinceUse = held ? 0 : sinceUse + step
+            if sinceUse >= Self.noteTime * (Host.needsMoreTime ? 3 : 1) { undone = nil }
+        }
+        guard let group = report?.group, present else { return }
         sinceChange += step
         if sinceChange >= Self.settled, announced != group.id, let report {
             announced = group.id
@@ -322,26 +338,46 @@ final class OutsideChanges: ObservableObject {
 
     /// Keeps the changes. They are in the files already, so nothing is written.
     func dismiss() {
+        undone = nil
         close()
         hide()
     }
 
     /// Undoes the whole group, unless more came in than the note says or the
-    /// person has edited since.
-    func undo() {
+    /// person has edited since. With `offersRedo`, the note stays to bring
+    /// them back.
+    func undo(offersRedo: Bool = false) {
         guard let core = model.core, let report, let group = report.group else { return }
         do {
-            try core.call(["cmd": "undo_outside", "group": group.id, "steps": group.steps])
+            _ = try Host.write(core.root) { try core.call(["cmd": "undo_outside", "group": group.id, "steps": group.steps]) }
             let what = report.shown.count == 1 ? " on \(report.shown[0].name)" : ""
             hide()
             model.showProjectFromDisk()
-            model.announce("Undid the changes made outside the app\(what). \(group.steps == 1 ? "Redo" : "Redo \(group.steps) times") to bring them back.")
+            if offersRedo {
+                undone = Undone(steps: group.steps, place: what)
+                sinceUse = 0
+            }
+            let redo = offersRedo ? "Choose Redo" : group.steps == 1 ? "Redo" : "Redo \(group.steps) times"
+            model.announce("Undid the changes made outside the app\(what). \(redo) to bring them back.")
         } catch {
             problem = "Not undone: \(error.localizedDescription)."
             Host.beep()
             model.announce(problem ?? "")
             model.lookForChanges()
         }
+    }
+
+    /// Brings back what `undo` took away.
+    func redo() {
+        guard let core = model.core, let undone else { return }
+        self.undone = nil
+        do {
+            _ = try Host.write(core.root) { for _ in 0..<undone.steps { try core.call(["cmd": "redo"]) } }
+            model.announce("Brought back the changes made outside the app\(undone.place)")
+        } catch {
+            model.report(error, "Couldn’t bring back the changes")
+        }
+        model.showProjectFromDisk()
     }
 
     /// Opens a screen where its changes show.

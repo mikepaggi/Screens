@@ -237,6 +237,8 @@ fn on_a_screen(
         name: String::new(),
         explores: None,
         explores_version: None,
+        view: None,
+        platform: None,
         description: None,
         width: WIDTH + 2.0 * MARGIN,
         height: WIDTH,

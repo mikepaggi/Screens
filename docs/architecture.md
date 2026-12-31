@@ -55,7 +55,7 @@ Outside the crates:
 | `apps/ipad-spike` | Tests a project in a folder picked in Files on an iPad ([how](../apps/ipad-spike/README.md)), for the [iPad decision](decisions/ipad.md). Not the app |
 | `examples/starter.screens` | Starter project used by `screens init`, guided setup and the tests |
 | `examples/multi-brand.screens` | Two brands that share screens and components ([how it works](brands.md)) |
-| `examples/mac-app.screens` | The Mac app's own main window, with the system's controls as components ([how to draw them](native-controls.md)) |
+| `design/screens.screens` | The design of our own apps, with the platforms of a view side by side ([how it works](design/README.md#our-own-project)) |
 
 ### systems-core
 
@@ -89,6 +89,7 @@ See the [Systems plan](decisions/design-system-package.md) for the next steps.
 | `model` | The on-disk document types (manifest, screen, node, component, section). Field order is the order keys are written. |
 | `project` | Loads a project folder, saves files in canonical form. `screens` holds production screens and explorations; `Loaded::area` tells them apart by folder. |
 | `library` | The design system in another folder that a project uses: finds it, makes its image paths relative to the project, says which files are the project's own to write (`Project::is_own`), and attaches or detaches one, with a plan to show first. |
+| `views` | Which screens are the same view on different platforms, and their checks. |
 | `sections` | Sections as they are shown: which one a screen is in, and the order of sections, their screens and notes, from the project's screen order. |
 | `all_screens` | Where every screen, section and note sits on a canvas that shows them all, in rows, from the screen order and the sections. |
 | `modes` | Apply screen and breakpoint choices to Systems collections. Report project diagnostics across modes. |
@@ -287,6 +288,10 @@ target, so nothing in it has to be `public`. The rules for it:
 | `Shared/HostApp.swift` | What the shared code needs from the app it is in, such as the alert sound, the clipboard and VoiceOver announcements |
 | `Shared/CanvasWords.swift` | What VoiceOver reads on the canvas, in both apps: each layer, screen, section and note, in reading order |
 | `Shared/…Model.swift` | The part of a file below, such as `States.swift`, that has no interface: replies from the core, edits, and the words VoiceOver says |
+| `Shared/LayerRows.swift` | The rows of the layers list, in both apps |
+| `Shared/TextBoxOutlines.swift` | Outlining every text's box on the canvas, and marking text that doesn't fit, in both apps |
+| `Shared/MotionPlayer.swift` | Playing images that move, in both apps: the canvas's clock, which Reduce Motion stops |
+| `Shared/OutsideOutlines.swift` | Outlines on the canvas for what was changed outside the app, in both apps |
 | `Shared/AppSettings.swift`, `Shared/LayerSymbols.swift`, `Shared/Text.swift` | What is kept in Settings, the symbol for each kind of layer, and small helpers for wording |
 | `MacHost.swift` | The Mac app's answer to `HostApp`, and its panels for choosing files and folders |
 | `NewProject.swift` | The welcome screen, and the New Project sheet: what the core found in a folder, the setup it suggests, and what the person changed |
@@ -318,9 +323,8 @@ target, so nothing in it has to be `public`. The rules for it:
 | `FontPickers.swift` | A text layer's font family, weight and italic in the inspector |
 | `Spans.swift` | Links and styles inside a text: their inspector section, and styling the words selected on the canvas |
 | `Languages.swift` | Showing the canvas in another language: the Design tab's and View menu's Language |
-| `TextBoxes.swift` | Outlining every text's box on the canvas, and marking text that doesn't fit |
 | `StringEditing.swift` | Editing text that is a string, in the language shown, and making strings from plain text |
-| `Motion.swift` | Playing images that move: the canvas's clock, which Reduce Motion stops, Pause Motion, and Playback in the inspector |
+| `Motion.swift` | Images that move: Pause Motion, and Playback in the inspector |
 | `Modes.swift` | Previewing token modes over the canvas, and setting them in the inspector |
 | `Tokens.swift` | Token swatches and labels used by the pickers |
 | `Repository.swift` | Which repository the project uses: starting a local history, the row in the Changes popover, and the sheet that asks when the project was moved into another repository |
@@ -344,13 +348,18 @@ git. [The decision](decisions/ipad.md) says why, and what comes next. [What each
 supports](platform-support.md) compares it with the Mac app.
 
 - Reading a project goes through `ProjectFolder.swift` and `Host.read`, and saving a
-  comment through `Host.write`, so that there is one place to change if Files on an
+  comment or undoing an outside change through `Host.write`, so that there is one place to change if Files on an
   iPad behaves differently from the simulator. Both coordinate with other apps that
   use the files.
 - The View button chooses the breakpoint (or all of them side by side), state,
   modes and language to show, and several can be combined. As on the Mac, these
   are ways of looking: none is saved in the project. The modes and language are
   kept by the app for each project.
+- The inspector shows what a layer has, what VoiceOver gets, and the checks, to read. A
+  problem leads to its layer, at the breakpoint and in the state it is about. The
+  inspector and the comments take turns beside the canvas.
+- Undo for outside changes is the only edit to a design. The app has no Undo command
+  yet, so the note offers Redo after it.
 - A comment is saved in its screen's file. The core takes in what changed on disk
   before it writes, so a comment keeps an edit made to that screen on the computer.
   Two copies of the file that both changed, such as on two git branches, still have
@@ -362,11 +371,16 @@ supports](platform-support.md) compares it with the Mac app.
 | File | Role |
 | --- | --- |
 | `ScreensApp.swift` | The app and its menu commands, with the Mac app's keys |
-| `ContentView.swift` | The window: opening, the note about outside changes, and buttons for zooming and moving |
-| `ScreenList.swift` | The sidebar: screens, sections with their notes, and explorations |
+| `ContentView.swift` | The window: opening, buttons for zooming and moving, and the More menu that large text and narrow windows get |
+| `ScreenList.swift` | The sidebar, laid out like the Mac's with a divider to drag, and its list of screens, sections with their notes, and explorations |
+| `LayerList.swift` | The sidebar's list of the open screen's layers. Its rows are from `Shared/LayerRows.swift` |
+| `InspectorView.swift` | The inspector: properties, accessibility and checks |
+| `LayerProperties.swift` | What the inspector says about a layer or screen, in words |
 | `ProjectFolder.swift` | The folder picked in Files, permission for it, and opening it again at the next launch |
 | `CanvasUIView.swift` | The canvas: drawing with `screens_render_metal`, comment pins and areas, touch, trackpad, keyboard and VoiceOver elements |
 | `Comments.swift` | The comments panel, writing a comment, and the name put on comments. The logic it shares with the Mac app is in `Shared/CommentsModel.swift` |
+| `OutsideNote.swift` | The note about outside changes, with Undo, and Redo after it. The outlines on the canvas are from `Shared/OutsideOutlines.swift` |
+| `Export.swift` | The Export menu: writes a PNG or SVG to a temporary file, and gives it to the share sheet |
 | `ViewPanel.swift` | The View button and its panel, and the line under the title that says what is shown |
 | `BoardNames.swift` | Names over the layouts when every breakpoint is shown |
 | `AllScreensOverlay.swift` | Names, outlines and notes over All Screens |

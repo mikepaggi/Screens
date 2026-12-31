@@ -1,0 +1,211 @@
+{
+  "format": "screens/0",
+  "id": "layer-row-ipad",
+  "name": "Layer row, iPad",
+  "description": "A row of the iPad's outline: a symbol, a name that can take two lines, and the button that folds the layer at the end. The Mac's layer-row has the arrow first and guides.",
+  "props": {
+    "kind": {
+      "type": "enum",
+      "default": "open",
+      "options": [
+        "open",
+        "leaf"
+      ]
+    },
+    "label": {
+      "type": "string",
+      "default": "Page"
+    },
+    "level": {
+      "type": "enum",
+      "default": "0",
+      "options": [
+        "0",
+        "1",
+        "2",
+        "3",
+        "4"
+      ],
+      "description": "How many layers it is in"
+    }
+  },
+  "slots": {
+    "icon": {
+      "node": "icon",
+      "max": 1
+    }
+  },
+  "variants": {
+    "kind": {
+      "leaf": {
+        "fold": {
+          "visible": false
+        }
+      }
+    },
+    "level": {
+      "1": {
+        "indent-1": {
+          "visible": true
+        }
+      },
+      "2": {
+        "indent-1": {
+          "visible": true
+        },
+        "indent-2": {
+          "visible": true
+        }
+      },
+      "3": {
+        "indent-1": {
+          "visible": true
+        },
+        "indent-2": {
+          "visible": true
+        },
+        "indent-3": {
+          "visible": true
+        }
+      },
+      "4": {
+        "indent-1": {
+          "visible": true
+        },
+        "indent-2": {
+          "visible": true
+        },
+        "indent-3": {
+          "visible": true
+        },
+        "indent-4": {
+          "visible": true
+        }
+      }
+    }
+  },
+  "root": {
+    "id": "row",
+    "type": "frame",
+    "width": "fill",
+    "radius": "{radius.row}",
+    "layout": {
+      "direction": "row",
+      "padding": {
+        "right": "{space.md}"
+      },
+      "align": "center"
+    },
+    "a11y": {
+      "role": "listitem"
+    },
+    "children": [
+      {
+        "id": "indent-1",
+        "type": "frame",
+        "width": 16.0,
+        "height": 1.0,
+        "visible": false,
+        "a11y": {
+          "hidden": true
+        }
+      },
+      {
+        "id": "indent-2",
+        "type": "frame",
+        "width": 16.0,
+        "height": 1.0,
+        "visible": false,
+        "a11y": {
+          "hidden": true
+        }
+      },
+      {
+        "id": "indent-3",
+        "type": "frame",
+        "width": 16.0,
+        "height": 1.0,
+        "visible": false,
+        "a11y": {
+          "hidden": true
+        }
+      },
+      {
+        "id": "indent-4",
+        "type": "frame",
+        "width": 16.0,
+        "height": 1.0,
+        "visible": false,
+        "a11y": {
+          "hidden": true
+        }
+      },
+      {
+        "id": "icon",
+        "type": "frame",
+        "width": "{size.row-icon}",
+        "height": 52.0,
+        "layout": {
+          "direction": "row",
+          "padding": {
+            "left": "{space.row-icon}"
+          },
+          "align": "center",
+          "justify": "center"
+        }
+      },
+      {
+        "id": "name",
+        "type": "frame",
+        "width": "fill",
+        "layout": {
+          "direction": "row",
+          "padding": {
+            "top": "{space.md-tight}",
+            "bottom": "{space.md-tight}"
+          }
+        },
+        "children": [
+          {
+            "id": "label",
+            "type": "text",
+            "width": "fill",
+            "text": "{props.label}",
+            "style": {
+              "typography": "{typography.body}",
+              "color": "{color.text.primary}"
+            }
+          }
+        ]
+      },
+      {
+        "id": "fold",
+        "type": "frame",
+        "width": 44.0,
+        "height": 52.0,
+        "layout": {
+          "direction": "row",
+          "align": "center",
+          "justify": "center"
+        },
+        "a11y": {
+          "hidden": true
+        },
+        "children": [
+          {
+            "id": "arrow",
+            "type": "path",
+            "stroke": "{color.icon.accent}",
+            "strokeWidth": 1.75,
+            "d": "M0 0 L7 7 L14 0",
+            "strokeCap": "round",
+            "strokeJoin": "round",
+            "a11y": {
+              "hidden": true
+            }
+          }
+        ]
+      }
+    ]
+  }
+}
