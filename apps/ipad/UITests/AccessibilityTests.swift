@@ -27,6 +27,14 @@ final class AccessibilityTests: AppTest {
         XCTAssertEqual(try picked(), "rooms")
     }
 
+    func testViewButtonSaysWhatIsShown() {
+        open()
+        let button = app.navigationBars["Rooms"].buttons["View"]
+        XCTAssertEqual(button.value as? String, "As designed")
+        app.typeKey("]", modifierFlags: [.command, .control])
+        wait("the View button says md") { button.value as? String == "md" }
+    }
+
     func testNamesControlsInOrder() throws {
         try saveComments([["id": "c1", "text": "Too close to the edge", "author": "Sam", "x": 30, "y": 700]])
         open()
