@@ -40,6 +40,7 @@ public partial class MainWindow {
     }
 
     void InspectorChanged(object sender, RoutedEventArgs e) {
+        closeProperty?.Invoke();
         DesignPanel.Visibility = ReferenceEquals(sender, DesignTab) ? Visibility.Visible : Visibility.Collapsed;
         AccessibilityPanel.Visibility = ReferenceEquals(sender, AccessibilityTab) ? Visibility.Visible : Visibility.Collapsed;
         ChecksPanel.Visibility = ReferenceEquals(sender, ChecksTab) ? Visibility.Visible : Visibility.Collapsed;

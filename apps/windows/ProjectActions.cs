@@ -12,11 +12,12 @@ public partial class MainWindow {
     bool busy;
     int actionVersion;
 
-    async void RunAction(Func<Task> action) {
+    async void RunAction(Func<Task> action, bool keepProperty = false) {
         if (busy || closed) return;
         busy = true;
         actionVersion = outsideVersion;
         try {
+            if (!keepProperty) closeProperty?.Invoke();
             await action();
         } catch (Exception error) {
             if (!closed) Status.Text = error.Message;

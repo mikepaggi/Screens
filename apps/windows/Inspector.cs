@@ -45,6 +45,7 @@ public partial class MainWindow {
     }
 
     void Inspect(LayerRow? layer) {
+        closeProperty?.Invoke();
         PathButton.Visibility = EditTextButton.Visibility = Visibility.Collapsed;
         Fields.Children.Clear();
         AccessibilityFields.Children.Clear();
@@ -80,6 +81,8 @@ public partial class MainWindow {
             Command("Show." + target, $"Show {hidden["name"] ?? hidden["id"]}", scope.Edit(target, "visible", true), target);
         }
         if (layer.Kind == "screen") {
+            Heading("Behavior");
+            BehaviorRows(scope, null, inspection);
             if (state == null && collections.OfType<JsonObject>().Any(c => c["byWidth"]?.GetValue<bool>() != true)) Heading("View");
             ModeRows(null);
             if (breakpoint != null && state == null && inspection["document"]!["breakpoints"]?[breakpoint]?["childOrder"] is JsonArray { Count: > 0 }
@@ -114,8 +117,8 @@ public partial class MainWindow {
             string value = raw?.ToString() ?? fallback;
             if (raw is JsonValue v && v.TryGetValue<bool>(out bool flag)) value = flag ? "true" : "false";
             bool accessibility = key.StartsWith("a11y.");
-            ActionRow(accessibility ? AccessibilityFields : Fields, "Edit." + key, label,
-                () => RunAction(() => EditField(scope, id, key, label, value, options)), value.Length == 0 ? "Set…" : value);
+            PropertyRow(accessibility ? AccessibilityFields : Fields, scope, id, key, label, value,
+                options?.Select(o => new Choice(o, o == "" ? "Automatic" : o)).ToList());
             if (raw is JsonValue && !value.StartsWith('{') && value is not ("fill" or "hug") &&
                 (key is "width" or "height" or "fill" or "stroke" or "strokeWidth" or "radius" or "style.color" or "style.fontSize"
                     or "layout.gap" or "layout.padding" || key.StartsWith("layout.padding.")))
@@ -190,6 +193,8 @@ public partial class MainWindow {
             if (!BaseDesign) Command("ResetOrder", "Reset sibling order", scope.Layout(id, "reorder_node"));
         }
         Command("HideLayer", "Hide layer", scope.Edit(id, "visible", false));
+        Heading("Behavior");
+        BehaviorRows(scope, id, inspection);
         AccessibilityHint.Visibility = Visibility.Collapsed;
         Field("a11y.role", "Role", "", ["", "button", "link", "heading", "image", "text", "textfield", "checkbox",
             "switch", "radio", "slider", "tab", "list", "listitem", "navigation", "header", "main", "footer", "group", "none"]);
@@ -219,38 +224,7 @@ public partial class MainWindow {
             "string" or "enum" => Read(),
             _ => InspectorScope.Parse(field, Read()),
         };
-        var note = Note(field switch {
-            "width" or "height" => "Enter points, a {token}, hug for content or fill for a flow child.",
-            "opacity" => "Enter a number from 0 to 1.",
-            "src" => "Enter a project-relative file or a {token}.",
-            "fill" or "stroke" or "style.color" => "Enter a color or a {token}.",
-            _ => "",
-        });
         var result = Note("");
-        var choices = new ComboBox { Header = "Design token", HorizontalAlignment = HorizontalAlignment.Stretch,
-                                     PlaceholderText = "Choose a token", Visibility = Visibility.Collapsed };
-        var extras = Panel();
-        if (field is "width" or "height" or "src" or "style.lineHeight" or "fill" or "stroke" or "strokeWidth" or "radius" or "style.color" or "style.fontSize"
-            or "layout.gap" or "layout.padding" || field.StartsWith("layout.padding.")) {
-            var tokens = current.Call(JsonSerializer.Serialize(new { cmd = "tokens", field, modes }))["tokens"]!.AsArray();
-            if (tokens.Count > 0) {
-                choices.ItemsSource = tokens.Select(t => new Choice("{" + t!["path"] + "}", $"{t["path"]} · {DesignSystem.Value(t)} · {DesignSystem.Source(t)}")).ToList();
-                Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(choices, "CompatibleTokens");
-                choices.Visibility = Visibility.Visible;
-                choices.SelectionChanged += (_, _) => {
-                    if (Selected(choices) is string reference) input.Text = reference;
-                };
-            }
-            if (strictTokens) extras.Children.Add(Note("Project rules require tokens for styled values. Choose a compatible reference or preview to check the value."));
-            if (field.StartsWith("layout.")) ActionRow(extras, "SnapToken", "Snap to nearest spacing token", () => {
-                try {
-                    if (Parsed() is not double points) { result.Text = "Enter a number of points first."; return; }
-                    var snap = InspectorScope.Snap(current, field, points, true, modes);
-                    if (snap.Value is string reference) input.Text = reference;
-                    else result.Text = "No nearby spacing token.";
-                } catch (Exception error) { result.Text = error.Message; }
-            });
-        }
         AnnounceChanges(result);
         var preview = new Button { Content = "Preview" };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(preview, "PreviewProperty");
@@ -265,7 +239,7 @@ public partial class MainWindow {
             } catch (Exception error) { result.Text = error.Message; }
         };
         try {
-            if (!await ConfirmAsync(label, Panel(Note(scope.Label), editor, choices, note, extras, preview, result), "Apply")) return;
+            if (!await ConfirmAsync(label, Panel(Note(scope.Label), editor, preview, result), "Apply")) return;
         } finally {
             if (!closed && current == core) {
                 current.Call("""{"cmd":"end_preview"}""");
@@ -277,7 +251,7 @@ public partial class MainWindow {
     }
 
     async Task<JsonNode?> WriteAsync(object command, string? select = null, bool selectAdded = false,
-                                     int? pointIndex = null, bool inDialog = false) {
+                                     int? pointIndex = null, bool inDialog = false, Func<bool>? stillCurrent = null) {
         int pending = revision;
         var current = core!;
         var edit = JsonSerializer.SerializeToNode(command)!;
@@ -291,10 +265,11 @@ public partial class MainWindow {
             await ShowProjectAsync();
             // WinUI allows only one ContentDialog per window. Batch capture
             // reports the failure in its own dialog and stops the batch.
-            if (!inDialog) await ConfirmAsync("Project changed", Note("Review the latest design and try again. Your action wasn’t applied."));
+            if (!inDialog && stillCurrent == null)
+                await ConfirmAsync("Project changed", Note("Review the latest design and try again. Your action wasn’t applied."));
             return null;
         }
-        if (pending != revision) return null;
+        if (pending != revision || stillCurrent?.Invoke() == false) return null;
         var reply = await Task.Run(() => current.Call(request));
         if (current == core) {
             if (pending == revision) {

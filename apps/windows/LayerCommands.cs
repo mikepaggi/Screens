@@ -24,6 +24,7 @@ public partial class MainWindow {
 
     void AuthorKey(object sender, KeyRoutedEventArgs e) {
         if (core == null || busy) return;
+        if (propertyPanel != null && IsPropertyControl(e.OriginalSource)) return;
         // Leave menu navigation and access keys to WinUI.
         if ((Ancestor<MenuBar>(e.OriginalSource) != null || Ancestor<RadioButton>(e.OriginalSource)?.GroupName is "Sidebar" or "Inspector" or "Breakpoints"
             || Ancestor<ListView>(e.OriginalSource) == LibraryEntries) && !Down(VirtualKey.Control)) return;

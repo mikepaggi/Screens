@@ -128,6 +128,7 @@ public partial class MainWindow : Window {
         DocumentTitle.Visibility = width < 760 && !wrap ? Visibility.Collapsed : Visibility.Visible;
         SidebarToggle.IsChecked = left;
         InspectorToggle.IsChecked = right;
+        if (!right) closeProperty?.Invoke();
         Sidebar.Visibility = left ? Visibility.Visible : Visibility.Collapsed;
         Inspector.Visibility = right ? Visibility.Visible : Visibility.Collapsed;
         CanvasPane.Visibility = compactPane == null ? Visibility.Visible : Visibility.Collapsed;

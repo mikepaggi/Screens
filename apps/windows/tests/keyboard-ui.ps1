@@ -519,25 +519,86 @@ try {
     Start-Sleep -Milliseconds 450
     (Find-Entry Canvas.title).SetFocus()
     Focus-Property Edit.style.color
+    Test-Key Enter PropertyValue
+    function Pick-Last($id) {
+        Focus-Property $id
+        Send-AppKey Enter
+        Send-AppKey End
+        Send-AppKey Enter
+        Start-Sleep -Milliseconds 300
+    }
+    function Draft-Value {
+        (Find-Entry PropertyValue).GetCurrentPattern([ValuePattern]::Pattern).Current.Value
+    }
+    function Apply-Property {
+        Focus-Property ApplyProperty
+        Send-AppKey Enter
+    }
+    Set-Field PropertyValue ''
+    Pick-Last CompatibleTokens
+    if ((Draft-Value) -notmatch '^\{.+\}$') { throw 'Token picker did not set a reference' }
+    Focus-Property ColorPicker
     Send-AppKey Enter
-    $null = Find-Entry CompatibleTokens
-    Send-AppKey Escape
+    Focus-Property UseColor
+    Send-AppKey Enter
+    Start-Sleep -Milliseconds 300
+    if ((Draft-Value) -notmatch '^#[0-9a-f]{6,8}$') { throw 'Color picker did not set a color' }
+    Focus-Property PropertyValue
+    Test-Key Escape Edit.style.color
+    Focus-Property Edit.style.fontFamily
+    Test-Key Enter PropertyValue
+    Set-Field PropertyValue ''
+    Pick-Last FontPicker
+    if (!(Draft-Value)) { throw 'Font picker did not set a family' }
+    Focus-Property PropertyValue
+    Test-Key Escape Edit.style.fontFamily
     Start-Sleep -Milliseconds 450
     $hash = (Get-FileHash -LiteralPath $draft).Hash
     Write-Output 'Token details, mode preview, instance prop isolation, undo and state preview passed.'
     Focus-Property 'Edit.style.fontWeight'
     Invoke-Control 'Edit.style.fontWeight'
     Set-Field PropertyValue '600'
-    Invoke-Control PreviewProperty
+    Focus-Property PreviewProperty
+    Send-AppKey Enter
+    Start-Sleep -Milliseconds 250
     Send-AppKey Escape
     Start-Sleep -Milliseconds 400
     if ($hash -ne (Get-FileHash -LiteralPath $draft).Hash) { throw 'Preview wrote to disk' }
     Focus-Property 'Edit.opacity'
     Invoke-Control 'Edit.opacity'
     Set-Field PropertyValue '2'
-    Invoke-Control PrimaryButton
+    Apply-Property
     Start-Sleep -Milliseconds 500
+    if (!(Find-Entry PropertyValidation).Current.Name) { throw 'Missing inline refusal' }
     if ($hash -ne (Get-FileHash -LiteralPath $draft).Hash) { throw 'Invalid opacity saved' }
+    Focus-Property CancelProperty
+    Send-AppKey Enter
+    Focus-Property Edit.behavior.notes
+    Send-AppKey Enter
+    Set-Field PropertyValue 'Discard this draft'
+    (Find-Entry Canvas.card).SetFocus()
+    Start-Sleep -Milliseconds 400
+    if ($window.FindFirst([TreeScope]::Descendants,[PropertyCondition]::new([AutomationElement]::AutomationIdProperty,'ApplyProperty')) -or
+        $hash -ne (Get-FileHash -LiteralPath $draft).Hash) { throw 'Draft survived a selection change' }
+    (Find-Entry Canvas.title).SetFocus()
+    Focus-Property Edit.behavior.notes
+    Send-AppKey Enter
+    Set-Field PropertyValue 'Announce the title'
+    Apply-Property
+    Wait-Design { param($d) $d.behavior.layers.title.notes -eq 'Announce the title' }
+    $focusCondition = [PropertyCondition]::new([AutomationElement]::HasKeyboardFocusProperty,$true)
+    for ($i=0; $i -lt 40; $i++) {
+        Start-Sleep -Milliseconds 100
+        $focused = ($window.FindAll([TreeScope]::Descendants,$focusCondition) | Select-Object -Last 1).Current
+        if ($focused.AutomationId -eq 'Edit.behavior.notes' -and !$focused.IsOffscreen) { break }
+    }
+    if ($i -eq 40) { throw "After Apply, focus was on $($focused.AutomationId) $($focused.Name), offscreen $($focused.IsOffscreen)" }
+    Focus-Property Edit.behavior.notes
+    Send-AppKey Enter
+    Set-Field PropertyValue ''
+    Apply-Property
+    Wait-Design { param($d) !$d.behavior.layers.title.notes }
+    Write-Output 'Inline pickers, cancel, refusal, selection change and behavior notes passed.'
     Focus-Property InspectorText
     Send-AppKey Enter
     Send-AppKey End
@@ -554,7 +615,8 @@ try {
     Focus-Property 'Edit.layout.gap'
     Send-AppKey Enter
     Set-Field PropertyValue '{space.lg}'
-    Invoke-Control PrimaryButton
+    Focus-Property PropertyValue
+    Send-AppKey Enter
     Wait-Design { param($d) $d.breakpoints.md.overrides.card.layout.gap -eq '{space.lg}' }
     Focus-Property ResetLayer
     Send-AppKey Enter
@@ -576,7 +638,7 @@ try {
         $null = Find-Entry Canvas.logo
         Invoke-Control 'Edit.a11y.label'
         Set-Field PropertyValue 'Open account'
-        Invoke-Control PrimaryButton
+        Apply-Property
         Wait-Design { param($d) $d.states.empty.overrides.logo.a11y.label -eq 'Open account' }
         for ($i=0; $i -lt 40; $i++) {
             Start-Sleep -Milliseconds 150
