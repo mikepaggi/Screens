@@ -366,7 +366,7 @@ supports](platform-support.md) compares it with the Mac app.
 | File | Role |
 | --- | --- |
 | `ScreensApp.swift` | The app and its menu commands, with the Mac app's keys |
-| `ContentView.swift` | The window: opening, the note about outside changes, and buttons for zooming and moving |
+| `ContentView.swift` | The window: opening, the note about outside changes, buttons for zooming and moving, and the More menu that large text and narrow windows get |
 | `ScreenList.swift` | The sidebar, laid out like the Mac's with a divider to drag, and its list of screens, sections with their notes, and explorations |
 | `LayerList.swift` | The sidebar's list of the open screen's layers. Its rows are from `Shared/LayerRows.swift` |
 | `InspectorView.swift` | The inspector: properties, accessibility and checks |
@@ -374,6 +374,7 @@ supports](platform-support.md) compares it with the Mac app.
 | `ProjectFolder.swift` | The folder picked in Files, permission for it, and opening it again at the next launch |
 | `CanvasUIView.swift` | The canvas: drawing with `screens_render_metal`, comment pins and areas, touch, trackpad, keyboard and VoiceOver elements |
 | `Comments.swift` | The comments panel, writing a comment, and the name put on comments. The logic it shares with the Mac app is in `Shared/CommentsModel.swift` |
+| `Export.swift` | The Export menu: writes a PNG or SVG to a temporary file, and gives it to the share sheet |
 | `ViewPanel.swift` | The View button and its panel, and the line under the title that says what is shown |
 | `BoardNames.swift` | Names over the layouts when every breakpoint is shown |
 | `AllScreensOverlay.swift` | Names, outlines and notes over All Screens |

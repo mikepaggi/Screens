@@ -7,10 +7,12 @@ struct ContentView: View {
     @ObservedObject var folder: ProjectFolder
     let canvas: CanvasRef
     let comments: CommentPanel
+    @ObservedObject var exporter: Exporter
     @Binding var showInspector: Bool
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.scenePhase) private var phase
     @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.horizontalSizeClass) private var width
 
     var body: some View {
         NavigationSplitView {
@@ -35,6 +37,7 @@ struct ContentView: View {
         .sheet(isPresented: Binding(get: { !folder.choices.isEmpty }, set: { if !$0 { folder.cancelChoice() } })) {
             ProjectChoice(folder: folder, model: model)
         }
+        .sheet(item: $exporter.file) { ShareSheet(file: $0.url).presentationDetents([.medium, .large]).ignoresSafeArea() }
         .alert("Couldn’t Open the Project", isPresented: Binding(get: { folder.problem != nil }, set: { if !$0 { folder.problem = nil } })) {
             Button("OK") {}
         } message: {
@@ -70,7 +73,14 @@ struct ContentView: View {
                         ViewButton(model: model)
                         AddCommentMenu(model: model, panel: comments)
                         CommentsButton(model: model)
-                        InspectorButton(model: model, open: $showInspector)
+                        // The system's own menu for what doesn't fit has nothing to
+                        // call buttons made only of images, and stays closed.
+                        if textSize.isAccessibilitySize || width == .compact {
+                            MoreMenu(model: model, exporter: exporter, showInspector: $showInspector)
+                        } else {
+                            ExportMenu(model: model, exporter: exporter)
+                            InspectorButton(model: model, open: $showInspector)
+                        }
                     }
                 }
                 .inspector(isPresented: showPanel) {
@@ -128,6 +138,26 @@ struct ContentView: View {
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
         .padding(16)
+    }
+}
+
+/// Export and the inspector, where their own buttons don't fit.
+private struct MoreMenu: View {
+    @ObservedObject var model: DocumentModel
+    let exporter: Exporter
+    @Binding var showInspector: Bool
+
+    var body: some View {
+        Menu {
+            InspectorItems(model: model, showInspector: $showInspector)
+            Divider()
+            ExportItems(model: model, exporter: exporter)
+        } label: {
+            HStack { Image(systemName: "ellipsis") }
+        }
+        .accessibilityLabel("More")
+        .accessibilityValue(model.checksSummary)
+        .disabled(model.reply == nil)
     }
 }
 

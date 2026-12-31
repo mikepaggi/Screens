@@ -178,11 +178,7 @@ struct ScreensApp: App {
     private func exportPanel() {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.png]
-        // The picture shows the language and modes in view, so its name says so.
-        let language = model.viewLocale.map { ".\($0)" } ?? ""
-        let modes = model.viewModes.sorted { $0.key < $1.key }.map { ".\($0.value)" }.joined()
-        let suffix = (model.stateIsDesigned ? "-\(model.state ?? "")" : "") + (model.breakpoint.map { "@\($0)" } ?? "") + language + modes
-        panel.nameFieldStringValue = "\(model.screenID ?? "screen")\(suffix).png"
+        panel.nameFieldStringValue = model.pictureName
         if panel.runModal() == .OK, let url = panel.url { model.exportPNG(to: url) }
     }
 }

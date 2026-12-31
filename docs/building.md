@@ -210,7 +210,7 @@ apps/ipad/test-ui.sh KeyboardTests/testZoom   # one test
 ```
 
 The tests in `apps/ipad/UITests` open a project, go between screens and layers, read the
-inspector, choose what the View panel shows, comment, and press the keyboard shortcuts.
+inspector, choose what the View panel shows, comment, export, and press the keyboard shortcuts.
 They also check the names and order that VoiceOver gets. You can keep using the Mac
 meanwhile.
 

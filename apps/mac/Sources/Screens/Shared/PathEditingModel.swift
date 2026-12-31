@@ -461,15 +461,17 @@ extension DocumentModel {
         }
     }
 
-    /// Writes the screen, or one layer with everything in it.
-    func exportSVG(_ node: String? = nil, to url: URL) {
-        guard let core, var request = command("export_svg", ["path": url.path]) else { return }
+    /// Writes the screen, or one layer with everything in it. False when it
+    /// could not be written, which an alert says.
+    func exportSVG(_ node: String? = nil, to url: URL) -> Bool {
+        guard let core, var request = command("export_svg", ["path": url.path]) else { return false }
         request["node"] = node
         do {
             try core.call(request)
-            announce("Exported \(url.lastPathComponent)")
+            return true
         } catch {
             report(error, "Couldn’t export the SVG")
+            return false
         }
     }
 }
