@@ -9,6 +9,7 @@ struct ScreensApp: App {
     @StateObject private var comments: CommentPanel
     @StateObject private var folder = ProjectFolder()
     @StateObject private var canvas = CanvasRef()
+    @StateObject private var exporter = Exporter()
     @State private var showInspector = false
 
     init() {
@@ -19,13 +20,14 @@ struct ScreensApp: App {
 
     var body: some Scene {
         WindowGroup {
-            ContentView(model: model, outside: model.outside, folder: folder, canvas: canvas, comments: comments, showInspector: $showInspector)
+            ContentView(model: model, outside: model.outside, folder: folder, canvas: canvas, comments: comments, exporter: exporter, showInspector: $showInspector)
         }
         .commands {
             CommandGroup(replacing: .newItem) {
                 Button("Open Project…") { folder.picking = true }.keyboardShortcut("o")
             }
             // The same keys as in the Mac app.
+            CommandGroup(after: .saveItem) { ExportItems(model: model, exporter: exporter) }
             CommandGroup(after: .toolbar) {
                 Button("Zoom In") { canvas.view?.zoom(by: 1.25) }.keyboardShortcut("=")
                 Button("Zoom Out") { canvas.view?.zoom(by: 0.8) }.keyboardShortcut("-")
@@ -51,15 +53,7 @@ struct ScreensApp: App {
                     .keyboardShortcut("[", modifiers: [.command, .control, .shift])
                     .disabled(model.reply == nil)
                 Divider()
-                Button(showInspector ? "Hide Inspector" : "Show Inspector") { showInspector.toggle() }
-                    .keyboardShortcut("i", modifiers: [.command, .option])
-                    .disabled(model.reply == nil)
-                Button("Show Checks") {
-                    showInspector = true
-                    model.inspectorTab = .checks
-                }
-                .keyboardShortcut("c", modifiers: [.command, .option])
-                .disabled(model.reply == nil)
+                InspectorItems(model: model, showInspector: $showInspector)
                 Divider()
                 Button("Add Comment") { comments.write(on: model.selection) }
                     .keyboardShortcut("k", modifiers: [.command, .shift])

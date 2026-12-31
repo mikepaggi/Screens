@@ -10,7 +10,7 @@ A pull request that changes what an app supports [updates this page](#keeping-th
 | Platform | What there is | Biggest gaps |
 | --- | --- | --- |
 | **Mac** | The full app. macOS 26 or newer | Nothing below is missing |
-| **iPad** | An app for reviewing projects and commenting on them. iPadOS 26 or newer. Never run on a real iPad | All editing, git, creating projects, tokens and components, export |
+| **iPad** | An app for reviewing projects and commenting on them. iPadOS 26 or newer. Never run on a real iPad | All editing, git, creating projects, tokens and components |
 | **Windows** | A port in progress, with the Mac app's features as the goal. So far: most of the editing, much of it in dialogs, and git | Not ported yet: drawing paths, styles in part of a text, languages and translations ([#407](https://github.com/mikepaggi/Screens/issues/407)). Also editing what controls do, and structural edits at a breakpoint |
 | **Linux** | No app ([issue 21](https://github.com/mikepaggi/Screens/issues/21)). The [command line tool](cli.md) and [MCP server](mcp.md) | An app |
 
@@ -127,7 +127,7 @@ on iPad.
 | Feature | Mac | iPad | Windows | Linux |
 | --- | --- | --- | --- | --- |
 | Capture screens from a running web app | Yes | [Not planned](decisions/ipad.md#what-the-first-version-does) | Partly: one page at a time, and misses late content and sign-in windows ([#393](https://github.com/mikepaggi/Screens/issues/393), [#407](https://github.com/mikepaggi/Screens/issues/407)) | Yes, with [a script you run in a browser](cli.md#capture-script) |
-| Export a screen as PNG or SVG | Yes | Next | Yes | Yes |
+| Export a screen as PNG or SVG | Yes | Yes, through the share sheet | Yes | Yes |
 | Import SVG | Yes | Next | Yes | Yes |
 | Show how to connect an agent | Yes | [Not planned](decisions/ipad.md#decision): agents stay on the computer | Yes | Yes, `screens mcp setup` |
 | Tell an agent what is selected | Yes | Not planned, as above | Yes | Reads it |
@@ -147,7 +147,7 @@ on iPad.
 | | Automated | By hand | Not tried |
 | --- | --- | --- | --- |
 | **Mac** | Rust tests with Metal, [UI tests](building.md#testing-the-mac-app), and VoiceOver's words. Run nightly, except VoiceOver's words | Described in each pull request | VoiceOver by ear for much of it. [A person's check isn't required yet](voiceover-testing.md#who-checks-for-now) |
-| **iPad** | [UI tests](building.md#testing-the-ipad-app) in a simulator, nightly: opening a project, going between screens, layers, the inspector, views, comments, names and reading order, and the keyboard shortcuts | In an iPad Pro 11-inch simulator: opening, moving around, layers, the inspector, comments, views, dark appearance, largest text, and Increase Contrast except on comment pins | **A real iPad** ([#396](https://github.com/mikepaggi/Screens/issues/396), [#399](https://github.com/mikepaggi/Screens/issues/399)), so also iCloud Drive and git apps. VoiceOver, Switch Control, Voice Control, a trackpad, the Escape key, and moving through the panels with only a keyboard |
+| **iPad** | [UI tests](building.md#testing-the-ipad-app) in a simulator, nightly: opening a project, going between screens, layers, the inspector, views, comments, export up to the share sheet, names and reading order, and the keyboard shortcuts | In an iPad Pro 11-inch simulator: opening, moving around, layers, the inspector, export, comments, views, dark appearance, largest text, and Increase Contrast except on comment pins | **A real iPad** ([#396](https://github.com/mikepaggi/Screens/issues/396), [#399](https://github.com/mikepaggi/Screens/issues/399)), so also iCloud Drive and git apps. VoiceOver, Switch Control, Voice Control, a trackpad, the Escape key, and moving through the panels with only a keyboard |
 | **Windows** | Rust tests, app build, shell tests and packages in CI. Keyboard, Narrator's tree and capture with scripts someone runs on a Windows desktop | Described in each pull request | Listening to Narrator, a contrast theme and reduced motion with design systems, sections and comments. Two displays with different scaling ([#414](https://github.com/mikepaggi/Screens/issues/414)), and installing a signed package |
 | **Linux** | All Rust tests, the CLI on the example projects, and that the MCP server starts, in CI | | |
 
