@@ -1,7 +1,7 @@
 # What each app supports
 
 What works in Screens on Mac, iPad, Windows and Linux, and where the code for it is.
-Checked against the code on `main` at `0ab14ae`, 2026-12-30.
+Checked against the code on `main` at `4127112`, 2026-12-30.
 
 A pull request that changes what an app supports [updates this page](#keeping-this-page-current).
 
@@ -11,7 +11,7 @@ A pull request that changes what an app supports [updates this page](#keeping-th
 | --- | --- | --- |
 | **Mac** | The full app. macOS 26 or newer | Nothing below is missing |
 | **iPad** | An app for looking at projects and commenting on them. iPadOS 26 or newer. Never run on a real iPad | All editing, git, creating projects, tokens and components, checks, export |
-| **Windows** | An early app: looks at screens, edits text, opacity and paths, captures pages, and has git | On `main`: drawing and moving layers, most of the inspector, tokens and components, comments, modes, languages. [Four open pull requests](#windows-work-in-review) add much of this |
+| **Windows** | Most of the Mac app's editing, much of it in dialogs, and git | Drawing paths, styles in part of a text, languages and translations ([#407](https://github.com/mikepaggi/Screens/issues/407)). Editing what controls do, and structural edits at a breakpoint |
 | **Linux** | No app ([issue 21](https://github.com/mikepaggi/Screens/issues/21)). The [command line tool](cli.md) and [MCP server](mcp.md) | An app |
 
 ## How to read the tables
@@ -40,23 +40,23 @@ on iPad.
 | --- | --- | --- | --- | --- |
 | Open a project | Yes | Yes, from Files | Yes | Yes |
 | Open the last one again at launch | Yes | Yes | No | n/a |
-| Create a project, with what was found in an app's folder | Yes | Next | Partly: takes the suggested platforms, tokens and first screens as they are. Choosing them is in review ([#425](https://github.com/mikepaggi/Screens/pull/425)) | Yes |
-| Add a platform | Yes | Next | In review ([#425](https://github.com/mikepaggi/Screens/pull/425)) | Yes |
-| Create a screen | Yes | Next | In review ([#412](https://github.com/mikepaggi/Screens/pull/412)) | Yes, MCP |
-| List screens, sections and explorations | Yes | Yes | Partly: sections are a filter, and their notes don't show | Yes |
-| Edit and reorder sections and notes | Yes | Next | In review ([#425](https://github.com/mikepaggi/Screens/pull/425)) | Yes |
-| Explore a copy, promote it | Yes | Next | In review ([#425](https://github.com/mikepaggi/Screens/pull/425)) | Yes |
-| Show changes made outside the app | Yes, with outlines and Undo | Partly: a note and marks in the sidebar. No outlines or Undo | Partly: reloads without saying so. The rest is in review ([#425](https://github.com/mikepaggi/Screens/pull/425)) | n/a |
+| Create a project, with what was found in an app's folder | Yes | Next | Yes | Yes |
+| Add a platform | Yes | Next | Yes | Yes |
+| Create a screen | Yes | Next | Yes | Yes, MCP |
+| List screens, sections and explorations | Yes | Yes | Yes, with sections as a filter. Their notes are in dialogs | Yes |
+| Edit and reorder sections and notes | Yes | Next | Partly: in dialogs. Sections and notes can't be removed. Undecided | Yes |
+| Explore a copy, promote it | Yes | Next | Yes | Yes |
+| Show changes made outside the app | Yes, with outlines and Undo | Partly: a note and marks in the sidebar. No outlines or Undo | Yes, with outlines and Undo | n/a |
 
 ## Canvas
 
 | Feature | Mac | iPad | Windows | Linux |
 | --- | --- | --- | --- | --- |
 | Draw a screen | Yes, Metal | Yes, Metal | Yes, Direct3D 12 or CPU | Yes, to PNG on the CPU |
-| Pan and zoom | Yes | Yes: touch, trackpad, keys and buttons | In review ([#412](https://github.com/mikepaggi/Screens/pull/412)). On `main` the screen is always fitted | n/a |
+| Pan and zoom | Yes | Yes: touch, trackpad, keys and buttons | Yes | n/a |
 | Select a layer | Yes | Yes | Yes | n/a |
 | Layers list | Yes | Next | Yes | Yes, as JSON |
-| All Screens on one canvas | Yes | Partly: looking and picking, not rearranging | In review ([#425](https://github.com/mikepaggi/Screens/pull/425)) | n/a |
+| All Screens on one canvas | Yes | Partly: looking and picking, not rearranging | Partly: in a dialog, where each opens or can be arranged. No dragging. Undecided | n/a |
 | Play Lottie and GIF images | Yes | No: shows the still frame. Next | Partly: plays. Pause and playback settings are planned ([#407](https://github.com/mikepaggi/Screens/issues/407)) | Still frame |
 
 ## Editing
@@ -64,9 +64,9 @@ on iPad.
 | Feature | Mac | iPad | Windows | Linux |
 | --- | --- | --- | --- | --- |
 | Undo and redo | Yes | Next, with editing | Yes | Use git |
-| Add, move and resize layers | Yes | Next | In review ([#412](https://github.com/mikepaggi/Screens/pull/412)) | Yes |
-| Copy, paste, duplicate, group, reorder, delete | Yes | Next | In review ([#412](https://github.com/mikepaggi/Screens/pull/412)) | Partly: no clipboard |
-| Edit text | Yes, on the canvas | Next | Partly: in a dialog. On the canvas is in review ([#412](https://github.com/mikepaggi/Screens/pull/412)) | Yes |
+| Add, move and resize layers | Yes | Next | Partly: drawing and resizing only in the base design. Dropping in auto layout places a layer freely. Undecided | Yes |
+| Copy, paste, duplicate, group, reorder, delete | Yes | Next | Partly: only in the base design. Undecided | Partly: no clipboard |
+| Edit text | Yes, on the canvas | Next | Yes, on the canvas | Yes |
 | Links and styles in part of a text | Yes | Next | Planned ([#407](https://github.com/mikepaggi/Screens/issues/407)) | Yes, as [marks](../spec/format-v0.md#links-and-styles-in-a-text) in the text |
 | Draw with a pen or pencil | Yes | Next, with Apple Pencil | Planned ([#407](https://github.com/mikepaggi/Screens/issues/407)) | n/a |
 | Edit the points of a path | Yes, on the canvas | Next | Partly: with numbers in a dialog | Yes, MCP |
@@ -76,22 +76,22 @@ on iPad.
 
 | Feature | Mac | iPad | Windows | Linux |
 | --- | --- | --- | --- | --- |
-| See a layer's properties | Yes | Next | Yes, as text | Yes |
-| Edit size, position, fill, outline, fonts and auto layout | Yes | Next | Partly: opacity only. The rest is in review ([#422](https://github.com/mikepaggi/Screens/pull/422)) | Yes |
-| Spacing handles on the canvas | Yes | Next | In review ([#422](https://github.com/mikepaggi/Screens/pull/422)) | n/a |
-| See errors and warnings | Yes, and go to the layer | Next | Partly: a list of messages. Going to the layer is in review ([#422](https://github.com/mikepaggi/Screens/pull/422)) | Yes |
-| Edit accessibility names and roles | Yes | Next | In review ([#422](https://github.com/mikepaggi/Screens/pull/422)) | Yes |
+| See a layer's properties | Yes | Next | Yes | Yes |
+| Edit size, position, fill, outline, fonts and auto layout | Yes | Next | Yes, in dialogs. Font names are typed, not picked | Yes |
+| Spacing handles on the canvas | Yes | Next | Yes | n/a |
+| See errors and warnings | Yes, and go to the layer | Next | Yes, and go to the layer | Yes |
+| Edit accessibility names and roles | Yes | Next | Yes | Yes |
 
 ## Components, design systems and tokens
 
 | Feature | Mac | iPad | Windows | Linux |
 | --- | --- | --- | --- | --- |
 | Attach, replace or detach a shared design system | Yes | Next. Shows projects that use one, and says when it can't be reached | Yes | Yes |
-| Browse components, tokens and where they are used | Yes | Next | In review ([#424](https://github.com/mikepaggi/Screens/pull/424)) | Yes |
-| Choose a token for a field | Yes | Next | In review ([#424](https://github.com/mikepaggi/Screens/pull/424)) | Yes |
-| Make a component, place it, set its props | Yes | Next | In review ([#424](https://github.com/mikepaggi/Screens/pull/424)) | Yes |
-| Edit how a component looks in each state | Yes | Next | In review ([#424](https://github.com/mikepaggi/Screens/pull/424)) | Yes |
-| Slots | Yes | Next | In review ([#424](https://github.com/mikepaggi/Screens/pull/424)) | Yes |
+| Browse components, tokens and where they are used | Yes | Next | Yes, in dialogs | Yes |
+| Choose a token for a field | Yes | Next | Yes | Yes |
+| Make a component, place it, set its props | Yes | Next | Yes | Yes |
+| Edit how a component looks in each state | Yes | Next | Yes, in dialogs | Yes |
+| Slots | Yes | Next | Yes, changed only in the base design | Yes |
 
 ## Breakpoints, states, modes and languages
 
@@ -99,11 +99,11 @@ on iPad.
 | --- | --- | --- | --- | --- |
 | Show a breakpoint | Yes | Yes | Yes | Yes |
 | Show every breakpoint side by side | Yes | Yes | No. Undecided | No: one picture each |
-| Add or remove a breakpoint | Yes | Next | Partly, in review: adding one ([#422](https://github.com/mikepaggi/Screens/pull/422)) | Yes, MCP |
+| Add or remove a breakpoint | Yes | Next | Partly: adding. Removing is undecided | Yes, MCP |
 | Show a screen's state | Yes | Yes | Yes | Yes |
-| Create, rename and remove states, and edit behavior | Yes | Next | In review ([#425](https://github.com/mikepaggi/Screens/pull/425)) | Yes, MCP |
-| Preview token modes, such as dark | Yes | Yes | In review ([#424](https://github.com/mikepaggi/Screens/pull/424)) | Yes |
-| Save a mode on a frame | Yes | Next | In review ([#424](https://github.com/mikepaggi/Screens/pull/424)) | Yes |
+| Create, rename and remove states, and edit behavior | Yes | Next | Partly: states, but behavior can only be followed, not edited. Undecided | Yes, MCP |
+| Preview token modes, such as dark | Yes | Yes | Yes. Doesn't follow the system's dark appearance | Yes |
+| Save a mode on a frame | Yes | Next | Yes | Yes |
 | Preview a language, the test languages and right-to-left | Yes | Yes | Planned ([#407](https://github.com/mikepaggi/Screens/issues/407)) | Yes |
 | Edit strings and translations | Yes | Next | Planned ([#407](https://github.com/mikepaggi/Screens/issues/407)) | Yes |
 | Outline text boxes that overflow | Yes | Next | Planned ([#407](https://github.com/mikepaggi/Screens/issues/407)) | Partly: `validate` lists them |
@@ -112,8 +112,8 @@ on iPad.
 
 | Feature | Mac | iPad | Windows | Linux |
 | --- | --- | --- | --- | --- |
-| Read, add, answer and resolve comments | Yes | Yes | In review ([#425](https://github.com/mikepaggi/Screens/pull/425)) | Yes, MCP |
-| Copy comments as a request for an agent | Yes | Yes | In review ([#425](https://github.com/mikepaggi/Screens/pull/425)) | n/a |
+| Read, add, answer and resolve comments | Yes | Yes | Yes. A place is typed as numbers, not clicked | Yes, MCP |
+| Copy comments as a request for an agent | Yes | Yes | Partly: one thread at a time. Undecided | n/a |
 | Commit, discard, branch, pull and push | Yes | Later. iPadOS doesn't let an app run `git` ([why](decisions/ipad.md#how-changes-get-back-to-git)) | Yes | Use git |
 | Compare with an earlier version | Yes | Later | Partly: before and after pictures with a list. Outlines are planned ([#407](https://github.com/mikepaggi/Screens/issues/407)) | Use git |
 | Resolve conflicts | Yes, with both versions drawn | Later, with git | Partly: a choice for each, not drawn ([#407](https://github.com/mikepaggi/Screens/issues/407)) | Use git |
@@ -125,8 +125,8 @@ on iPad.
 | Feature | Mac | iPad | Windows | Linux |
 | --- | --- | --- | --- | --- |
 | Capture screens from a running web app | Yes | [Not planned](decisions/ipad.md#what-the-first-version-does) | Partly: one page at a time, and misses late content and sign-in windows ([#393](https://github.com/mikepaggi/Screens/issues/393), [#407](https://github.com/mikepaggi/Screens/issues/407)) | Yes, with [a script you run in a browser](cli.md#capture-script) |
-| Export a screen as PNG or SVG | Yes | Next | In review ([#412](https://github.com/mikepaggi/Screens/pull/412)) | Yes |
-| Import SVG | Yes | Next | In review ([#412](https://github.com/mikepaggi/Screens/pull/412)) | Yes |
+| Export a screen as PNG or SVG | Yes | Next | Yes | Yes |
+| Import SVG | Yes | Next | Yes | Yes |
 | Show how to connect an agent | Yes | [Not planned](decisions/ipad.md#decision): agents stay on the computer | Yes | Yes, `screens mcp setup` |
 | Tell an agent what is selected | Yes | Not planned, as above | Yes | Reads it |
 
@@ -136,8 +136,8 @@ on iPad.
 | --- | --- | --- | --- | --- |
 | Screen reader reads the canvas in reading order | Yes, VoiceOver | Yes, VoiceOver | Yes, Narrator | n/a. `screens a11y` prints it |
 | Everything it does works from a keyboard | Yes | Partly known: the canvas and menus have keys, few of them tried | Yes | Yes |
-| Larger text in the app | Yes, in Settings | Yes, Dynamic Type | Yes, Windows' text size. A setting for the inspector is in review ([#422](https://github.com/mikepaggi/Screens/pull/422)) | n/a |
-| More contrast | Yes | Yes | Partly: theme colors. A clearer outline is in review ([#412](https://github.com/mikepaggi/Screens/pull/412)) | n/a |
+| Larger text in the app | Yes, in Settings | Yes, Dynamic Type | Yes, Windows' text size, and a size for the inspector until the window closes | n/a |
+| More contrast | Yes | Yes | Yes | n/a |
 | Reduced motion | Yes | Nothing on the canvas moves by itself | Yes: images stay still | n/a |
 
 ## Tested
@@ -146,18 +146,8 @@ on iPad.
 | --- | --- | --- | --- |
 | **Mac** | Rust tests with Metal, [UI tests](building.md#testing-the-mac-app), and VoiceOver's words. Run nightly, except VoiceOver's words | Described in each pull request | VoiceOver by ear for much of it. [A person's check isn't required yet](voiceover-testing.md#who-checks-for-now) |
 | **iPad** | Only that it builds for the simulator, nightly. No tests of its own | In an iPad Pro 11-inch simulator: opening, moving around, comments, views, dark appearance, largest text, and Increase Contrast except on comment pins | **A real iPad** ([#396](https://github.com/mikepaggi/Screens/issues/396), [#399](https://github.com/mikepaggi/Screens/issues/399)), so also iCloud Drive and git apps. VoiceOver, Switch Control, Voice Control, a trackpad, and most keyboard shortcuts |
-| **Windows** | Rust tests, app build, shell tests and packages in CI. Keyboard, Narrator's tree and capture with scripts someone runs on a Windows desktop | Described in each pull request | Two displays with different scaling ([#414](https://github.com/mikepaggi/Screens/issues/414)), and installing a signed package |
+| **Windows** | Rust tests, app build, shell tests and packages in CI. Keyboard, Narrator's tree and capture with scripts someone runs on a Windows desktop | Described in each pull request | Listening to Narrator, a contrast theme and reduced motion with design systems, sections and comments. Two displays with different scaling ([#414](https://github.com/mikepaggi/Screens/issues/414)), and installing a signed package |
 | **Linux** | All Rust tests, the CLI on the example projects, and that the MCP server starts, in CI | | |
-
-### Windows work in review
-
-Four pull requests, each on top of the one before, so they merge in this order:
-[#412](https://github.com/mikepaggi/Screens/pull/412) canvas editing,
-[#422](https://github.com/mikepaggi/Screens/pull/422) the inspector,
-[#424](https://github.com/mikepaggi/Screens/pull/424) design systems, and
-[#425](https://github.com/mikepaggi/Screens/pull/425) organizing projects and comments.
-The ticks in issues 403 to 406 are about these branches, not `main`. "In review" entries
-come from the pull requests' descriptions and a search of their code, and weren't run.
 
 ## Where the code is
 
