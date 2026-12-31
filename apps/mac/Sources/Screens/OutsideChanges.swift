@@ -60,7 +60,7 @@ private struct NoteBody: View {
                 if !TextSize.stacks { Spacer(minLength: 0) }
                 HStack(spacing: 12) {
                     if report.group?.undoable == true {
-                        NoteButton(label: "Undo", hint: "Undoes everything changed outside the app", focus: $focus, target: Target.undo, action: outside.undo) {
+                        NoteButton(label: "Undo", hint: "Undoes everything changed outside the app", focus: $focus, target: Target.undo, action: { outside.undo() }) {
                             Text("Undo").fontWeight(.medium).padding(.horizontal, 10).frame(minHeight: 28)
                                 .background(.quaternary, in: .capsule)
                         }
@@ -175,129 +175,22 @@ private struct NoteButton<Target: Hashable, Face: View>: View {
 
 // MARK: - Canvas
 
-/// Outlines over the canvas for layers changed outside the app, drawn as in
-/// the comparison with the last commit: added is solid with a plus, removed
-/// dashed with a minus where the layer used to be, changed dotted with a
-/// pencil, all on a white keyline so they show on any design.
-final class OutsideOutlines: CALayer {
-    private let keyline = CAShapeLayer()
-    private var lines: [LayerState: CAShapeLayer] = [:]
-    private var badges: [CALayer] = []
-    /// The names of removed layers, whose place another layer may have now.
-    private var names: [CATextLayer] = []
-    private var pulse = 0
-    private static let symbols: [LayerState: CGImage] = Dictionary(uniqueKeysWithValues: LayerState.allCases.compactMap { s in badge(s).map { (s, $0) } })
-    /// More than this is a change to the whole screen, where badges would
-    /// hide the design. The lines still tell the kinds apart.
-    private static let mostBadges = 60
-    private static let badgeSize: CGFloat = 16
+extension OutsideOutlines {
+    private static let badges: [LayerState: CGImage] = Dictionary(uniqueKeysWithValues: LayerState.allCases.compactMap { s in badge(s).map { (s, $0) } })
 
-    override init() {
-        super.init()
-        keyline.fillColor = nil
-        keyline.strokeColor = NSColor.white.cgColor
-        addSublayer(keyline)
-        for state in LayerState.allCases {
-            let line = CAShapeLayer()
-            line.strokeColor = state.inkColor.cgColor
-            // A removed layer leaves nothing to outline but its place.
-            line.fillColor = state == .removed ? state.inkColor.withAlphaComponent(0.08).cgColor : nil
-            line.lineDashPattern = state.dash.map { NSNumber(value: Double($0)) }
-            lines[state] = line
-            addSublayer(line)
-        }
-        opacity = 0
-    }
-
-    override init(layer: Any) { super.init(layer: layer) }
-    required init?(coder: NSCoder) { fatalError() }
-
-    /// `marks` are in view points, and `clear` is the part of the canvas
-    /// that nothing covers. Call inside a transaction without actions.
     @MainActor
-    func update(_ marks: [(rect: CGRect, state: LayerState, title: String)], visible: CGRect, clear: CGRect, scale: CGFloat) {
-        let contrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
-        let width: CGFloat = contrast ? 3 : 2
-        let all = CGMutablePath()
-        var paths = Dictionary(uniqueKeysWithValues: LayerState.allCases.map { ($0, CGMutablePath()) })
-        let near = marks.filter { $0.rect.insetBy(dx: -20, dy: -20).intersects(visible) }
-        for mark in near {
-            let r = mark.rect.insetBy(dx: -2, dy: -2)
-            all.addRect(r)
-            paths[mark.state]?.addRect(r)
-        }
-        keyline.path = all
-        keyline.lineWidth = width + (contrast ? 3 : 2)
-        for (state, line) in lines {
-            line.path = paths[state]
-            line.lineWidth = width
-        }
-        paths = [:]
-        let badged = marks.count > Self.mostBadges ? [] : near
-        while badges.count < badged.count {
-            let badge = CALayer()
-            badges.append(badge)
-            addSublayer(badge)
-        }
-        while badges.count > badged.count { badges.removeLast().removeFromSuperlayer() }
-        let d = Self.badgeSize + 3
-        for (badge, mark) in zip(badges, badged) {
-            badge.contents = Self.symbols[mark.state]
-            badge.contentsScale = scale
-            badge.frame = CGRect(x: mark.rect.minX - 2 - d / 2, y: mark.rect.minY - 2 - d / 2, width: d, height: d)
-        }
-        let gone = badged.filter { $0.state == .removed }
-        while names.count < gone.count {
-            let name = CATextLayer()
-            name.alignmentMode = .center
-            name.truncationMode = .end
-            name.foregroundColor = NSColor.white.cgColor
-            name.backgroundColor = LayerState.removed.inkColor.cgColor
-            name.cornerRadius = 4
-            names.append(name)
-            addSublayer(name)
-        }
-        while names.count > gone.count { names.removeLast().removeFromSuperlayer() }
-        let font = NSFont.systemFont(ofSize: TextSize.canvas(11), weight: .medium), height = TextSize.canvas(16)
-        for (name, mark) in zip(names, gone) {
-            let text = "Removed: \(mark.title)"
-            name.font = font
-            name.fontSize = font.pointSize
-            name.string = text
-            name.contentsScale = scale
-            let width = min((text as NSString).size(withAttributes: [.font: font]).width.rounded(.up) + 10, TextSize.canvas(220), max(clear.width - 8, 40))
-            // Above the outline, beside its badge, and not under the inspector.
-            let x = mark.rect.minX + d / 2 + 2
-            name.frame = CGRect(x: x < clear.maxX ? max(min(x, clear.maxX - width - 4), clear.minX + 4) : x, y: mark.rect.minY - 4 - height, width: width, height: height)
-        }
+    static var look: Look {
+        Look(contrast: NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast,
+             font: NSFont.systemFont(ofSize: TextSize.canvas(11), weight: .medium) as CTFont,
+             nameHeight: TextSize.canvas(16), longestName: TextSize.canvas(220), badges: badges)
     }
 
-    /// Fades the outlines in or out, pulsing twice when `pulse` is new. With
-    /// Reduce Motion they just appear and go.
-    func show(_ on: Bool, pulse new: Int) {
-        let still = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        let was = opacity
-        opacity = on ? 1 : 0
-        if on, new != pulse {
-            removeAllAnimations()
-            if !still {
-                let beat = CAKeyframeAnimation(keyPath: "opacity")
-                beat.values = [0, 1, 0.3, 1, 0.3, 1]
-                beat.duration = 2
-                add(beat, forKey: "pulse")
-            }
-        } else if was != opacity, !still {
-            let fade = CABasicAnimation(keyPath: "opacity")
-            fade.fromValue = was
-            fade.duration = 0.3
-            removeAllAnimations()
-            add(fade, forKey: "fade")
-        }
-        pulse = new
+    func show(_ on: Bool, pulse: Int) {
+        show(on, pulse: pulse, still: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
     }
 
     private static func badge(_ state: LayerState) -> CGImage? {
-        let size = NSSize(width: badgeSize + 3, height: badgeSize + 3)
+        let size = NSSize(width: badgeSize, height: badgeSize)
         let config = NSImage.SymbolConfiguration(pointSize: 9, weight: .bold).applying(.init(paletteColors: [.white]))
         guard let symbol = NSImage(systemSymbolName: state.symbol, accessibilityDescription: nil)?.withSymbolConfiguration(config) else { return nil }
         let image = NSImage(size: size, flipped: false) { r in
