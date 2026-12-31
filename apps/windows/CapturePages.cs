@@ -44,13 +44,19 @@ public partial class MainWindow {
             var web = browser.CoreWebView2;
             await web.AddScriptToExecuteOnDocumentCreatedAsync(plan["watch"]!.ToString());
             int navigation = 0;
+            CancellationTokenSource? running = null;
+            // A stopped navigation can complete after the batch has reported
+            // cancellation. Only the batch should report its own results.
+            var batchNavigations = new HashSet<ulong>();
             bool capturing = false, ready = false;
             web.NavigationStarting += (_, args) => {
                 if (!WebAddress(args.Uri)) { args.Cancel = true; return; }
+                if (running != null) batchNavigations.Add(args.NavigationId);
                 navigation++;
                 capture.IsEnabled = false;
             };
             web.NavigationCompleted += (_, args) => {
+                if (batchNavigations.Remove(args.NavigationId)) return;
                 address.Text = web.Source;
                 capture.IsEnabled = !capturing && args.IsSuccess && args.HttpStatusCode < 400 && WebAddress(web.Source);
                 if (args.HttpStatusCode >= 400) message.Text = $"HTTP {args.HttpStatusCode}";
@@ -90,7 +96,6 @@ public partial class MainWindow {
                     message.Text = $"Copied request for {screens.Length} screens.";
                 } catch (Exception error) { message.Text = error.Message; }
             };
-            CancellationTokenSource? running = null;
             dialog.Closing += (_, args) => {
                 if (running == null) { args.Cancel = capturing && !ready; return; }
                 args.Cancel = true;
