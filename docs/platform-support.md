@@ -109,7 +109,7 @@ on iPad.
 | Save a mode on a frame | Yes | Next | Yes | Yes |
 | Preview a language, the test languages and right-to-left | Yes | Yes | Yes | Yes |
 | Edit strings and translations | Yes | Next | Yes | Yes |
-| Outline text boxes that overflow | Yes | Next | Yes | Partly: `validate` lists them |
+| Outline text boxes that overflow | Yes | Yes | Yes | Partly: `validate` lists them |
 
 ## Comments, git and pull requests
 
@@ -149,7 +149,7 @@ on iPad.
 | | Automated | By hand | Not tried |
 | --- | --- | --- | --- |
 | **Mac** | Rust tests with Metal, [UI tests](building.md#testing-the-mac-app), and VoiceOver's words. Run nightly, except VoiceOver's words | Described in each pull request | VoiceOver by ear for much of it. [A person's check isn't required yet](voiceover-testing.md#who-checks-for-now) |
-| **iPad** | [UI tests](building.md#testing-the-ipad-app) in a simulator, nightly: opening a project, going between screens, layers, the inspector, views, comments, export up to the share sheet, undoing outside changes, names and reading order, and the keyboard shortcuts | In an iPad Pro 11-inch simulator: opening, moving around, layers, the inspector, export, outlines and Undo for outside changes, comments, views, dark appearance, largest text, and Increase Contrast except on comment pins | **A real iPad** ([#396](https://github.com/mikepaggi/Screens/issues/396), [#399](https://github.com/mikepaggi/Screens/issues/399)), so also iCloud Drive and git apps. VoiceOver, Switch Control, Voice Control, a trackpad, the Escape key, and moving through the panels with only a keyboard |
+| **iPad** | [UI tests](building.md#testing-the-ipad-app) in a simulator, nightly: opening a project, going between screens, layers, the inspector, views, comments, export up to the share sheet, undoing outside changes, names and reading order, and the keyboard shortcuts | In an iPad Pro 11-inch simulator: opening, moving around, layers, the inspector, export, outlines and Undo for outside changes, text boxes, comments, views, dark appearance, largest text, and Increase Contrast except on comment pins | **A real iPad** ([#396](https://github.com/mikepaggi/Screens/issues/396), [#399](https://github.com/mikepaggi/Screens/issues/399)), so also iCloud Drive and git apps. VoiceOver, Switch Control, Voice Control, a trackpad, the Escape key, and moving through the panels with only a keyboard |
 | **Windows** | Rust tests, app build, shell tests and packages in CI. Desktop scripts check keyboard navigation, UI Automation names, pane toggles, breakpoint switching, zoom and loopback capture | Starter workspace reviewed in light and dark at desktop size and in dark at narrow widths | System text scaling, listening to Narrator, a contrast theme and reduced motion with design systems, sections, comments and [Phase 10](building.md#windows-capture-changes-and-paths). Two displays with different scaling ([#414](https://github.com/mikepaggi/Screens/issues/414)), and installing a signed package |
 | **Linux** | All Rust tests, the CLI on the example projects, and that the MCP server starts, in CI | | |
 

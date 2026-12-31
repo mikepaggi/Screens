@@ -162,7 +162,7 @@ final class DocumentModel: ObservableObject {
     @Published var viewLocale: String?
     /// The language picked for this project, which may since be gone from it.
     @Published var localeChoice: String?
-    /// Whether the canvas outlines every text's box; see `TextBoxes.swift`.
+    /// Whether the canvas outlines every text's box; see `TextBoxOutlines.swift`.
     @Published var showTextBoxes = UserDefaults.standard.bool(forKey: DocumentModel.textBoxesKey)
     /// The project folder, which the app keeps view choices under.
     var viewModesKey: String?

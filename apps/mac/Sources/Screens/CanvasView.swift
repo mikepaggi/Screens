@@ -421,7 +421,7 @@ final class CanvasNSView: NSView {
         let problems = Set(model.textProblems.compactMap(\.node))
         textBoxesLayer.update(screen.flattened().filter { $0.0.text != nil }.map { node, _ in
             (viewRect(node.rect.cgRect), problems.contains(node.id))
-        })
+        }, contrast: NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast)
     }
 
     /// Outlines the frames around the selection, unless a layer or a spacing

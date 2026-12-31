@@ -1,5 +1,5 @@
-import AppKit
-import SwiftUI
+import Foundation
+import QuartzCore
 
 // Showing the box of every text on the canvas, and which texts don't fit
 // theirs, in the language and modes in view. Only a way of looking: the app
@@ -17,7 +17,8 @@ final class TextBoxOutlines: CALayer {
     private let marks = CAShapeLayer()
 
     /// At least 5:1 against the white under it.
-    private static let warning = NSColor(srgbRed: 0xB3 / 255, green: 0x47 / 255, blue: 0, alpha: 1).cgColor
+    private static let warning = CGColor(srgbRed: 0xB3 / 255, green: 0x47 / 255, blue: 0, alpha: 1)
+    private static let white = CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1)
 
     override init() {
         super.init()
@@ -25,24 +26,23 @@ final class TextBoxOutlines: CALayer {
             l.fillColor = nil
             addSublayer(l)
         }
-        under.strokeColor = NSColor.white.cgColor
+        under.strokeColor = Self.white
         problems.strokeColor = Self.warning
         signs.fillColor = Self.warning
-        signs.strokeColor = NSColor.white.cgColor
+        signs.strokeColor = Self.white
         signs.lineWidth = 1.5
         signs.lineJoin = .round
-        marks.fillColor = NSColor.white.cgColor
+        marks.fillColor = Self.white
     }
 
     override init(layer: Any) { super.init(layer: layer) }
     required init?(coder: NSCoder) { fatalError() }
 
     /// Boxes are in view points. Call with Core Animation actions off.
-    func update(_ boxes: [(rect: CGRect, problem: Bool)]) {
-        let contrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+    func update(_ boxes: [(rect: CGRect, problem: Bool)], contrast: Bool) {
         let wide: CGFloat = contrast ? 3 : 2
         fits.lineWidth = contrast ? 1.5 : 1
-        fits.strokeColor = NSColor(white: contrast ? 0 : 0.35, alpha: 1).cgColor
+        fits.strokeColor = contrast ? CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 1) : CGColor(srgbRed: 0.35, green: 0.35, blue: 0.35, alpha: 1)
         problems.lineWidth = wide
         let all = CGMutablePath(), fitting = CGMutablePath(), bad = CGMutablePath()
         let triangles = CGMutablePath(), exclamations = CGMutablePath()
