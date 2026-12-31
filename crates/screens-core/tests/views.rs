@@ -104,6 +104,33 @@ fn a_screen_finds_its_other_platforms() {
 }
 
 #[test]
+fn a_view_has_one_screen_for_each_platform() {
+    let (_dir, mut p) = linked();
+    let platforms = |p: &Project, id: &str| {
+        let all = p.platforms_of(id).into_iter();
+        all.map(|o| (o.platform.to_owned(), o.screen.to_owned()))
+            .collect::<Vec<_>>()
+    };
+    let is = |all: &[(&str, &str)]| {
+        let all = all.iter();
+        all.map(|(a, b)| ((*a).to_owned(), (*b).to_owned()))
+            .collect::<Vec<_>>()
+    };
+    let both = is(&[("macos", "mac"), ("ipados", "pad")]);
+    assert_eq!(platforms(&p, "mac"), both);
+    assert_eq!(platforms(&p, "pad"), both);
+    // In the project's order, whichever is asked about.
+    edit::place_screen(&mut p, "pad", None, 0).unwrap();
+    assert_eq!(
+        platforms(&p, "mac"),
+        is(&[("ipados", "pad"), ("macos", "mac")])
+    );
+    assert!(platforms(&p, "alone").is_empty());
+    // It is an idea for one of them, not one itself.
+    assert!(platforms(&p, "pad-b").is_empty());
+}
+
+#[test]
 fn two_screens_cannot_be_the_same_version() {
     let (_dir, p) = project(
         &[

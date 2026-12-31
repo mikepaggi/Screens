@@ -204,15 +204,23 @@ final class CanvasNSView: NSView {
     @objc private func settingsChanged() {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
-            // Larger names need more room above the screens. Any other setting
+            // Larger names need more room above the screens. The canvas color
             // leaves the view where it is, such as after something was moved.
-            let resized = textScale != TextSize.scale
+            // Other settings are often saved as something else is about to be
+            // fitted. Of two draws at once, the first can stay on the display.
+            let resized = textScale != TextSize.scale, recolored = background != drawnBackground
             textScale = TextSize.scale
-            if resized, fitted { fit() } else { redraw() }
+            if resized, fitted { fit() } else if resized || recolored { redraw() }
         }
     }
 
     // MARK: Drawing
+
+    /// The color around the design, and the one last drawn.
+    private var background: UInt32? {
+        model?.canvasBackground(dark: effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua)
+    }
+    private var drawnBackground: UInt32?
 
     /// Frame times show in Instruments (Points of Interest / os_signpost,
     /// subsystem "app.screens", category "Canvas") as "Draw" intervals.
@@ -235,11 +243,13 @@ final class CanvasNSView: NSView {
         let view = ScreensViewTransform(
             offset_x: offset.x, offset_y: offset.y, zoom: zoom,
             pixel_scale: Double(window?.backingScaleFactor ?? 2))
-        let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        let pasteboard = model.canvasBackground(dark: dark)
+        let pasteboard = background ?? 0
+        drawnBackground = pasteboard
         let all = shownScreens != nil
-        player.show([all ? nil : screen, all ? nil : model.showAll ? "*" : model.breakpoint, all ? nil : model.state])
-        if let (motion, next) = core.render(screen: shownScreens == nil ? screen : nil, breakpoint: model.showAll ? "*" : model.breakpoint, state: model.state, modes: model.viewModes, locale: model.viewLocale, device: device, queue: queue, texture: drawable.texture, view: view, pasteboard: pasteboard, time: player.time) {
+        // The core's names for every one side by side.
+        let layout = model.showAllPlatforms ? "**" : model.showAll ? "*" : model.breakpoint
+        player.show([all ? nil : screen, all ? nil : layout, all ? nil : model.state])
+        if let (motion, next) = core.render(screen: shownScreens == nil ? screen : nil, breakpoint: layout, state: model.state, modes: model.viewModes, locale: model.viewLocale, device: device, queue: queue, texture: drawable.texture, view: view, pasteboard: pasteboard, time: player.time) {
             let buffer = queue.makeCommandBuffer()!
             buffer.commit()
             buffer.waitUntilScheduled()
@@ -275,14 +285,19 @@ final class CanvasNSView: NSView {
     /// distance on screen at any zoom, and never less than the core's own.
     var pickSlack: Double { max(3, 6 / zoom) }
 
-    /// With every breakpoint shown, a click picks the frame to edit, or the
+    /// With every breakpoint or platform shown, a click picks the frame to edit, or the
     /// one whose path reaches out to it. Returns false when it missed them all.
     private func activateFrame(at p: CGPoint) -> Bool {
-        guard let model, model.showAll else { return true }
+        guard let model, model.showsBoard else { return true }
         let at = docPoint(p)
         guard let frame = model.boardFrame(at: at) ?? model.boardFrame(withPathAt: at, slack: pickSlack) else { return false }
-        if frame.breakpoint != model.breakpoint { model.breakpoint = frame.breakpoint }
+        activate(frame)
         return true
+    }
+
+    private func activate(_ frame: BoardFrame) {
+        guard let model, !model.isActive(frame) else { return }
+        if frame.platform != nil { model.showPlatform(frame.screen) } else { model.breakpoint = frame.breakpoint }
     }
 
     private func updateCommentPins() {
@@ -324,7 +339,7 @@ final class CanvasNSView: NSView {
     }
 
     private func updateLabels() {
-        let frames = model?.showAll == true ? model?.board ?? [] : []
+        let frames = model?.showsBoard == true ? model?.board ?? [] : []
         let contrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
         let scale = window?.backingScaleFactor ?? 2
         func label(_ title: String, over r: CGRect, line: CGFloat = 0, width: CGFloat = 120, active: Bool = false) -> CATextLayer {
@@ -344,7 +359,7 @@ final class CanvasNSView: NSView {
         // above the one it would run into.
         var labels: [CATextLayer] = [], taken: [CGRect] = [], lines = 0
         for frame in frames {
-            let r = boardRect(frame.rect), active = frame.breakpoint == model?.breakpoint
+            let r = boardRect(frame.rect), active = model?.isActive(frame) == true
             var text = label(frame.title, over: r, active: active), line = 0
             while taken.contains(where: { $0.intersects(text.textFrame.insetBy(dx: -4, dy: 1)) }) {
                 line += 1
@@ -353,6 +368,10 @@ final class CanvasNSView: NSView {
             taken.append(text.textFrame)
             labels.append(text)
             lines = max(lines, line + 1)
+        }
+        // Beside its name in the strip, the large one has its own too.
+        if frames.isEmpty, let model, model.showsStrip, let screen = model.reply?.screen, let platform = model.currentScreen?.platform {
+            labels.append(label(platformTitle(platform), over: viewRect(CGRect(x: 0, y: 0, width: screen.width, height: screen.height)), active: true))
         }
         let outlines = CGMutablePath()
         if let model, let screen = model.reply?.screen, let title = model.openExploration {
@@ -535,7 +554,7 @@ final class CanvasNSView: NSView {
         guard let model else { return }
         let outside = model.outside
         if outside.outlined {
-            let origins = model.showAll
+            let origins = model.showsBoard
                 ? Dictionary(model.board.map { ($0.id, CGPoint(x: $0.x, y: $0.y)) }, uniquingKeysWith: { a, _ in a })
                 : [model.breakpoint ?? "": .zero]
             let marks = outside.marks.flatMap { bp, layers in
@@ -558,8 +577,8 @@ final class CanvasNSView: NSView {
     func fit() {
         guard let model, let screen = model.reply?.screen, bounds.width > 0 else { return }
         // Everything shown: every screen, one, or every frame side by side.
-        let named = model.showAll || shownScreens != nil
-        let content = shownScreens.map(\.bounds) ?? (model.showAll && !model.board.isEmpty
+        let named = model.showsBoard || model.showsStrip || shownScreens != nil
+        let content = shownScreens.map(\.bounds) ?? (model.showsBoard && !model.board.isEmpty
             ? model.board.map(\.rect).reduce(CGRect.null) { $0.union($1) }
             : CGRect(x: 0, y: 0, width: screen.width, height: screen.height))
         // Leave room at the bottom for the floating controls, and above the frames for their names.
@@ -1251,15 +1270,15 @@ final class CanvasNSView: NSView {
             return
         }
         setAccessibilityLabel(model.canvasName)
-        // With every breakpoint shown, each frame is an element that picks it for editing.
-        let frames: [CanvasElement] = (model.showAll ? model.board : []).map { f in
+        // With every breakpoint or platform shown, each frame is an element that picks it for editing.
+        let frames: [CanvasElement] = (model.showsBoard ? model.board : []).map { f in
             let el = LayerElement()
-            el.press = { [weak model] in model?.breakpoint = f.breakpoint }
+            el.press = { [weak self] in self?.activate(f) }
             el.setAccessibilityParent(self)
             el.setAccessibilityEnabled(true)
             el.setAccessibilityRole(.button)
-            el.setAccessibilityLabel(f.breakpoint.map { "Breakpoint \($0), \(formatted(f.minWidth ?? f.width)) points and wider" } ?? "Base design")
-            el.setAccessibilityValue(f.breakpoint == model.breakpoint ? "editing" : nil)
+            el.setAccessibilityLabel(f.platform != nil ? model.project?.screen(f.screen).map(model.platformScreenTitle) ?? f.title : f.breakpoint.map { "Breakpoint \($0), \(formatted(f.minWidth ?? f.width)) points and wider" } ?? "Base design")
+            el.setAccessibilityValue(model.isActive(f) ? "editing" : nil)
             el.setAccessibilityFrame(window.convertToScreen(convert(boardRect(f.rect), to: nil)))
             return el
         }

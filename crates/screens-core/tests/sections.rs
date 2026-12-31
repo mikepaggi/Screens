@@ -495,3 +495,21 @@ fn all_screens_have_room_for_notes_beside_what_they_follow() {
         assert!(n.y >= s.y && n.y + n.height <= s.y + s.height);
     }
 }
+
+#[test]
+fn screens_placed_together_stay_together() {
+    let (_dir, mut p) = project();
+    make(&mut p, "X", json!(["d", "b"]));
+    let place = |p: &mut Project, screens: &[&str], section: Option<&str>, index: usize| {
+        edit::place_screens(p, screens, section, index).unwrap();
+        (p.screen_order().join(" "), shown(p, "x").0.join(" "))
+    };
+    let is = |order: &str, screens: &str| (order.to_owned(), screens.to_owned());
+    // The index leaves both out, wherever they were.
+    assert_eq!(place(&mut p, &["a", "c"], Some("x"), 1).1, "d a c b");
+    assert_eq!(place(&mut p, &["a", "b"], Some("x"), 0).1, "a b d c");
+    assert_eq!(place(&mut p, &["a", "b"], Some("x"), 1).1, "d a b c");
+    assert_eq!(place(&mut p, &["a", "b"], Some("x"), 9).1, "d c a b");
+    assert_eq!(place(&mut p, &["a", "b"], None, 0), is("a b d c", "d c"));
+    assert_eq!(place(&mut p, &["a", "b"], None, 1), is("d c a b", "d c"));
+}

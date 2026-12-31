@@ -65,6 +65,7 @@ final class UITests {
         if ["", "states"].contains(only) { await states() }
         if ["", "explorations"].contains(only) { await explorations() }
         if ["", "sections"].contains(only) { await sections() }
+        if ["", "platforms"].contains(only) { await platforms() }
         if ["", "conflicts"].contains(only) { await conflictSheet() }
         if ["", "pulls"].contains(only) { await pullRequestsSheet() }
         if ["", "component"].contains(only) {

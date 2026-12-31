@@ -275,6 +275,9 @@ struct ProjectInfo: Decodable {
         let explores: String?
         /// The id of the section it is in, if any.
         let section: String?
+        /// The view it is one platform's version of, and that platform, if it says.
+        let view: String?
+        let platform: String?
         var isExploration: Bool { area == "exploration" }
     }
     struct ComponentInfo: Decodable, Identifiable {
@@ -684,13 +687,18 @@ struct ScreenReply: Decodable {
 
 /// Where one layout of a screen sits when every breakpoint is shown at once.
 struct BoardFrame: Decodable, Identifiable {
+    let screen: String
+    /// The platform the screen is for, when platforms are side by side.
+    let platform: String?
     /// nil for the base design.
     let breakpoint: String?
     let minWidth: Double?
     let x: Double, y: Double, width: Double, height: Double
-    var id: String { breakpoint ?? "" }
+    /// Unlike any other on the board: what tells its frames apart.
+    var id: String { platform == nil ? breakpoint ?? "" : screen }
     var rect: CGRect { CGRect(x: x, y: y, width: width, height: height) }
     var title: String {
+        if let platform { return platformTitle(platform) }
         guard let breakpoint else { return "Base · \(formatted(width))" }
         return "\(breakpoint) · \(formatted(minWidth ?? width))+"
     }

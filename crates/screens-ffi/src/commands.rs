@@ -624,10 +624,14 @@ fn drawn_path(req: &Json) -> Result<PathData, String> {
 /// Space between frames when every breakpoint is shown at once, in points.
 pub const BOARD_GAP: f64 = 120.0;
 
-/// Where one layout of a screen sits when all are shown side by side.
+/// Where one layout of a screen, or one platform's screen of a view, sits when
+/// all are shown side by side.
 #[derive(serde::Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct BoardFrame {
+    pub screen: String,
+    /// The platform it is for, when platforms are what is side by side.
+    pub platform: Option<String>,
     /// `None` for the base design.
     pub breakpoint: Option<String>,
     /// Where the breakpoint starts, from the design system.
@@ -646,6 +650,10 @@ pub enum Shown<'a> {
     Screen(&'a str, Option<&'a str>, Option<&'a str>),
     /// Every layout of a screen in a state, placed as [`Session::board`] says.
     AllBreakpoints(&'a str, Option<&'a str>),
+    /// The base design of a screen and of the others of its view, one for each
+    /// platform, in a state where they have it, placed as
+    /// [`Session::platform_board`] says.
+    AllPlatforms(&'a str, Option<&'a str>),
     /// The base design of every screen, placed as `Project::all_screens` says.
     AllScreens,
 }
@@ -983,6 +991,8 @@ impl Session {
             let (at, _) = screen_at(self.shown(), screen, name).map_err(|e| e.to_string())?;
             let (width, height) = (at.screen.width, at.screen.height);
             out.push(BoardFrame {
+                screen: screen.to_owned(),
+                platform: None,
                 breakpoint: name.map(str::to_owned),
                 min_width,
                 x,
@@ -991,6 +1001,36 @@ impl Session {
                 height,
             });
             x += width + BOARD_GAP;
+        }
+        Ok(out)
+    }
+
+    /// The base designs of a screen's view side by side, one for each platform
+    /// in display order, top-aligned with a gap between them.
+    pub fn platform_board(&self, screen: &str) -> Result<Vec<BoardFrame>, String> {
+        let project = self.shown();
+        if project.screen(screen).is_none() {
+            return Err(format!("screen `{screen}` does not exist"));
+        }
+        let mut x = 0.0;
+        let mut out = Vec::new();
+        for version in project.platforms_of(screen) {
+            let (at, _) = screen_at(project, version.screen, None).map_err(|e| e.to_string())?;
+            let (width, height) = (at.screen.width, at.screen.height);
+            out.push(BoardFrame {
+                screen: version.screen.to_owned(),
+                platform: Some(version.platform.to_owned()),
+                breakpoint: None,
+                min_width: None,
+                x,
+                y: 0.0,
+                width,
+                height,
+            });
+            x += width + BOARD_GAP;
+        }
+        if out.is_empty() {
+            return Err(format!("`{screen}` is not one platform's screen of a view"));
         }
         Ok(out)
     }
@@ -1006,6 +1046,7 @@ impl Session {
     ) -> Result<Vec<Frame>, String> {
         let board = match shown {
             Shown::AllBreakpoints(screen, _) => self.board(screen)?,
+            Shown::AllPlatforms(screen, _) => self.platform_board(screen)?,
             _ => Vec::new(),
         };
         let project = self.preview.as_ref().unwrap_or(&self.project);
@@ -1015,7 +1056,8 @@ impl Session {
             Shown::AllBreakpoints(id, state) => {
                 Shown::AllBreakpoints(id, designed(project, id, state))
             }
-            Shown::AllScreens => Shown::AllScreens,
+            // Each platform's screen has states of its own.
+            Shown::AllPlatforms(..) | Shown::AllScreens => shown,
         };
         let mut drawing = self
             .drawn
@@ -1031,6 +1073,13 @@ impl Session {
                         drawing.screen(id, f.breakpoint.as_deref(), state)?,
                         (f.x, f.y),
                     ))
+                })
+                .collect(),
+            Shown::AllPlatforms(_, state) => board
+                .iter()
+                .map(|f| {
+                    let state = designed(project, &f.screen, state);
+                    Ok((drawing.screen(&f.screen, None, state)?, (f.x, f.y)))
                 })
                 .collect(),
             Shown::AllScreens => drawing.all_screens(),
@@ -3192,12 +3241,19 @@ impl Session {
                     }
                 })
             }
-            // Where each layout of a screen sits when all are shown at once.
+            // Where each layout of a screen sits when all are shown at once, or
+            // with `platforms` each platform's screen of its view.
             "board" => {
                 // They change nothing here, but a typo in one is an error.
                 modes?;
                 locale?;
-                Ok(json!({ "frames": self.board(s("screen")?)? }))
+                let screen = s("screen")?;
+                let frames = if req.get("platforms") == Some(&json!(true)) {
+                    self.platform_board(screen)?
+                } else {
+                    self.board(screen)?
+                };
+                Ok(json!({ "frames": frames }))
             }
             // Where each screen and section sits when all are shown at once.
             "all_screens" => Ok(json!(self.shown().all_screens())),
@@ -3269,8 +3325,12 @@ impl Session {
                     .get("index")
                     .and_then(Json::as_u64)
                     .ok_or("`index` must be a whole number")? as usize;
+                let with: Vec<String> = by_id(req, "with")?;
                 self.guarded_sections(None, |p| {
-                    edit::place_screen(p, id, section, index).map_err(|e| e.to_string())
+                    let all: Vec<&str> = std::iter::once(id)
+                        .chain(with.iter().map(String::as_str).filter(|w| *w != id))
+                        .collect();
+                    edit::place_screens(p, &all, section, index).map_err(|e| e.to_string())
                 })?;
                 Ok(section.map_or_else(|| json!({ "section": null }), |s| self.section_reply(s)))
             }

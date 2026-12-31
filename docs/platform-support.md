@@ -47,7 +47,8 @@ on iPad.
 | Create a screen | Yes | Next | Yes | Yes, MCP |
 | List screens, sections and explorations | Yes | Yes | Yes, with sections as a filter. Their notes are in dialogs | Yes |
 | Edit and reorder sections and notes | Yes | Next | Partly: in dialogs. Sections and notes can't be removed. The rest is not ported yet | Yes |
-| Link the versions of a view for several platforms | Planned ([issue 459](https://github.com/mikepaggi/Screens/issues/459)) | Later | Not ported yet | Yes: the CLI lists them, MCP also sets them |
+| Link the versions of a view for several platforms | Planned ([issue 459](https://github.com/mikepaggi/Screens/issues/459)): it shows linked ones, but can't link them | Later | Not ported yet | Yes: the CLI lists them, MCP also sets them |
+| One row for a view's platforms in the list of screens | Yes, or one for each | Later | Not ported yet | n/a |
 | Explore a copy, promote it | Yes | Next | Yes | Yes |
 | Show changes made outside the app | Yes, with outlines and Undo | Yes, with outlines and Undo. Redo is in the same note, for a while | Yes, with outlines and Undo | n/a |
 
@@ -103,6 +104,7 @@ on iPad.
 | --- | --- | --- | --- | --- |
 | Show a breakpoint | Yes | Yes | Yes, with buttons or a compact picker | Yes |
 | Show every breakpoint side by side | Yes | Yes | Not ported yet | No: one picture each |
+| Switch between a view's platforms on its page, and show them in a strip or side by side | Yes | Later | Not ported yet | No: one picture each |
 | Add or remove a breakpoint | Yes | Next | Partly: adding. Removing is not ported yet | Yes, MCP |
 | Show a screen's state | Yes | Yes | Yes | Yes |
 | Create, rename and remove states, and edit behavior | Yes | Next | Partly: states, but behavior can only be followed, not edited. The rest is not ported yet | Yes, MCP |
@@ -178,7 +180,7 @@ because the logic is missing:
 | Editing | `edit`, `path`, `spans` | `DocumentModel`, `LayerActionsModel`, `PathEditingModel`, `SpacingHandlesModel` | Dragging, the text editor, the pen |
 | Inspector and checks | `validate`, `a11y` | `DocumentModel`, `TokensModel` | Fields and pickers |
 | Components and tokens | `design_system`, `library`, `component_states`, `slots`, `usages` | `DesignSystemModel`, `ComponentsModel`, `LooksModel`, `SlotsModel` | Library pages |
-| Views | `breakpoints`, `states`, `modes`, `strings` | `StatesModel`, `ModesModel`, `LanguagesModel` | Menus |
+| Views | `breakpoints`, `states`, `modes`, `strings`, `views` | `StatesModel`, `ModesModel`, `LanguagesModel`, `PlatformsModel` | Menus, the platform strip |
 | Comments | Commands in `screens-ffi` | `CommentsModel` | Pins and panel |
 | Git | `git` (runs `git` and `gh`, so not on iPad), `review`, `merge` | `GitModel`, `CompareModel`, `ConflictsModel`, `PullRequestsModel` | Changes, comparison and conflict views |
 | Capture | `capture` | None | The browser it runs in |

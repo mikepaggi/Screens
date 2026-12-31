@@ -159,7 +159,7 @@ extension UITests {
         }
         let part = ProcessInfo.processInfo.environment["SCREENS_UI_TESTS_PART"] ?? ""
         let parts: [(String, () async -> Void)] = [
-            ("sections", sectionSpeech), ("languages", languageSpeech), ("conflicts", conflictSpeech), ("pulls", pullSpeech),
+            ("sections", sectionSpeech), ("platforms", platformSpeech), ("languages", languageSpeech), ("conflicts", conflictSpeech), ("pulls", pullSpeech),
             ("component", componentSpeech), ("history", historySpeech), ("synced", syncedSpeech), ("slow", slowSpeech),
             ("setup", setupSpeech), ("import", importSpeech), ("capture", captureSpeech), ("sheets", sheetSpeech), ("images", imageSpeech),
             ("comments", commentSpeech),
@@ -200,6 +200,38 @@ extension UITests {
         model.pickScreen("home")
         await pause(2500)
         await checkSpoken("the screen opened", ["Showing Home"]) { await press(.enter) }
+    }
+
+    private func platformSpeech() async {
+        group("Speech: platforms")
+        await open(work.appendingPathComponent("platforms/mine"))
+        await wait("the project") { model.reply != nil && model.platforms.count == 3 }
+        model.setPlatformStrip(false)
+        model.setCombinesPlatforms(true)
+        model.canvasPlatform = .one("home")
+        fillMenu("View")
+        await pause(1500)
+        await checkSpoken("the row a view's platforms share", ["Home, iPhone, iPad, and Mac"]) {
+            model.pick(.section("flow"))
+            await pause(200)
+            focusSidebar()
+            await letHintPass()
+            await press(.down)
+        }
+        await letHintPass()
+        await checkSpoken("the canvas, with its platform", ["Canvas, Home, iPhone"]) { if let canvas { mainWindow?.makeFirstResponder(canvas) } }
+        await letHintPass()
+        await checkSpoken("the next platform and its checks", ["Editing Home, iPad. Checks: 2 warnings"]) { await press(.text("]"), [.command, .control, .option]) }
+        await checkSpoken("the one before", ["Editing Home, iPhone"]) { await press(.text("["), [.command, .control, .option]) }
+        await checkSpoken("that all of them show", ["Showing all platforms, editing Home, iPhone"]) { await press(.text("p"), [.command, .control]) }
+        await checkSpoken("that one does", ["Showing Home, iPhone"]) { await press(.text("p"), [.command, .control]) }
+        await checkSpoken("the strip", ["Showing the platform strip"]) { model.setPlatformStrip(true) }
+        await checkSpoken("a platform in it", ["Home, Mac"]) { _ = await tab(to: "Home, Mac") }
+        await letHintPass()
+        await checkSpoken("that it is now edited", ["Editing Home, Mac"]) { await press(.space) }
+        await checkSpoken("a row that moved with all of them", ["Home, moved to position 2 of 2 in Main flow"]) { await press(.down, [.command, .control]) }
+        await checkSpoken("that it was undone", ["Undone"]) { await press(.text("z"), .command) }
+        model.setPlatformStrip(false)
     }
 
     private func languageSpeech() async {

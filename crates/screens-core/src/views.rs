@@ -43,6 +43,31 @@ impl Project {
         }
     }
 
+    /// The production screens of a production screen's view, one for each
+    /// platform, in display order. None for a screen in no view, or a second
+    /// one for its platform.
+    pub fn platforms_of(&self, id: &str) -> Vec<OtherPlatform<'_>> {
+        let Some(this) = self.version_of(id) else {
+            return Vec::new();
+        };
+        let mut all: Vec<OtherPlatform> = Vec::new();
+        for screen in self.ordered_screens() {
+            if let Some(v) = own(&screen.doc)
+                && v.view == this.view
+                && all.iter().all(|o| o.platform != v.platform)
+            {
+                all.push(OtherPlatform {
+                    platform: v.platform,
+                    screen: &screen.doc.id,
+                });
+            }
+        }
+        if all.iter().all(|o| o.screen != id) {
+            all.clear();
+        }
+        all
+    }
+
     /// The production screens of the same view for other platforms, in display
     /// order. For an exploration, those of the screen it explores.
     pub fn other_platforms(&self, id: &str) -> Vec<OtherPlatform<'_>> {
