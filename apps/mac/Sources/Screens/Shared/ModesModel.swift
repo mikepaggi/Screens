@@ -3,6 +3,9 @@ import Foundation
 /// What "System" is saved as among the view choices.
 let systemModeChoice = "system"
 
+/// Said below the modes a layer always uses.
+let savedModesNote = "Saved with the layer, for it and everything inside."
+
 extension DocumentModel {
     /// Collections people can set and view. One picked by width follows
     /// the breakpoint instead.
@@ -113,6 +116,24 @@ extension DocumentModel {
         return screen ?? collection.default
     }
 
+    /// What leaving a mode unset on a layer or the screen (nil) gives, as a choice in a list.
+    func inheritedModeTitle(of c: TokenCollection, on node: String?) -> String {
+        if overriding, modeHere(of: c.name, on: node) == nil, let narrower = ownMode(of: c.name, on: node) {
+            return "Same as \(state == nil ? "Narrower" : "Normal Design") (\(modeTitle(narrower)))"
+        }
+        // A component may set its own.
+        if let node, sources[node]?["type"]?.string == "instance" { return "Inherited" }
+        return (node == nil ? "Default" : "Inherited") + " (\(modeTitle(inheritedMode(of: c, on: node))))"
+    }
+
+    /// What a layer can set a mode to; "" inherits it.
+    func modeChoices(of c: TokenCollection, on node: String) -> [(value: String, name: String)] {
+        [("", inheritedModeTitle(of: c, on: node))] + c.modes.map { ($0, modeTitle($0)) }
+    }
+
+    /// Whether a layer can set the modes of what is in it.
+    func setsModes(_ node: String) -> Bool { ["frame", "instance"].contains(sources[node]?["type"]?.string) }
+
     /// The mode set on a layer or the screen (nil), narrower layouts included.
     func ownMode(of collection: String, on node: String?) -> String? {
         let from = node.map { sources[$0] } ?? reply?.document
@@ -134,7 +155,7 @@ extension DocumentModel {
         ] as [String: Any]) else { return }
         let target = node.map { reply?.screen.node($0)?.displayName ?? $0 } ?? reply?.screen.name ?? "screen"
         do {
-            try core.call(request)
+            try core.save(request)
             clearRefusal()
             reload()
             announce(mode.map { "\(target) set to \(collection.title): \(modeTitle($0))" }
