@@ -51,11 +51,7 @@ struct TokenPicker: View {
     /// Also list tokens of this type that are scoped to other fields.
     @State private var showOther = false
     @AppStorage("colorFormat") private var format: ColorFormat = .authored
-    /// A raw value being typed is showing on the canvas; it ends if the
-    /// picker closes unsaved.
-    @State private var typing = false
-    /// The color being typed, shown in the color well before it is saved.
-    @State private var liveColor: Color?
+    @StateObject private var draft = RawDraft()
 
     private var selected: TokenInfo? {
         current?.string.flatMap { ref in tokens.first { $0.reference == ref } }
@@ -177,11 +173,7 @@ struct TokenPicker: View {
         .onDisappear {
             query = ""
             showOther = false
-            liveColor = nil
-            if typing {
-                typing = false
-                previewRaw?(nil)
-            }
+            draft.close()
         }
     }
 
@@ -202,90 +194,19 @@ struct TokenPicker: View {
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
-    /// A raw value: a color well and CSS text for colors, points for sizes.
-    @ViewBuilder private var rawEditor: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Raw value").font(.ui(.caption1)).foregroundStyle(.secondary).accessibilityAddTraits(.isHeader)
-            if strict && (type == "color" || type == "dimension") {
-                // Say why up front instead of refusing after the user types.
-                Text("This project only allows design tokens.")
-                    .font(.ui(.caption1)).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                if let allowRaw {
-                    Button("Allow Raw Values in This Project") { allowRaw() }
-                        .sizedButtons()
-                        .help("Turns off strictTokens in screens.json. You can turn it back on in the inspector with nothing selected.")
-                }
-            } else if type == "color" {
-                HStack {
-                    ColorPicker("\(title) color", selection: Binding(
-                        get: { liveColor ?? rawColor ?? selected?.hex.flatMap(Color.init(hex:)) ?? .gray },
-                        set: { pickedColor($0) }))
-                    .labelsHidden()
-                    RawField(title: "\(title) CSS color", prompt: "#3366ff or oklch(…)",
-                             initial: isRaw ? current?.string ?? "" : "",
-                             edited: { typed(isWholeColor($0) ? $0 : nil) }) { text in
-                        guard !text.isEmpty else { return false }
-                        commitRaw(text)
-                        return true
-                    }
-                }
-            } else if type == "dimension" {
-                RawField(title: "\(title) in points", prompt: "Points",
-                         initial: isRaw ? current?.number.map(formatted) ?? "" : "",
-                         edited: { typed(parseNumber($0)) }) { text in
-                    guard let v = parseNumber(text) else { NSSound.beep(); return false }
-                    commitRaw(v)
-                    return true
-                }
-            } else {
-                Text("Pick a \(type) token; raw \(type) values aren't supported yet.")
-                    .font(.ui(.caption1)).foregroundStyle(.secondary)
-            }
-            if let refusal { RefusalLabel(refusal: refusal).font(.ui(.caption1)) }
-        }
-    }
-
-    /// The color well changes continuously: show each color, and save once
-    /// it has rested, so a drag is one undo step.
-    @State private var pendingColor: Task<Void, Never>?
-    private func pickedColor(_ color: Color) {
-        guard let hex = color.hexString else { return }
-        liveColor = color
-        previewRaw?(hex)
-        pendingColor?.cancel()
-        pendingColor = Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(400))
-            guard !Task.isCancelled else { return }
-            chooseRaw?(hex)
-        }
-    }
-
-    private func commitRaw(_ value: Any) {
-        pendingColor?.cancel()
-        open = false
-        typing = false
-        liveColor = nil
-        chooseRaw?(value)
-    }
-
-    /// Shows a raw value on the selected layer while it is typed; nil (an
-    /// empty or unfinished value) shows the saved design again.
-    private func typed(_ value: Any?) {
-        if let value {
-            typing = true
-            if type == "color", let css = value as? String {
-                liveColor = Color(hex: css) ?? cssColor?(css)
-            }
-            previewRaw?(value)
-        } else if typing {
-            typing = false
-            liveColor = nil
-            previewRaw?(nil)
-        }
+    private var rawEditor: some View {
+        RawValueEditor(title: title, type: type, current: current, savedColor: rawColor ?? selected?.hex.flatMap(Color.init(hex:)),
+                       isStrict: strict, allowRaw: allowRaw, refusal: refusal,
+                       cssColor: { Color(hex: $0) ?? cssColor?($0) }, preview: previewRaw,
+                       pick: { chooseRaw?($0) },
+                       save: {
+                           open = false
+                           chooseRaw?($0)
+                       }, draft: draft)
     }
 
     private func pick(_ reference: String?) {
+        draft.drop()
         open = false
         choose(reference)
     }
@@ -301,31 +222,5 @@ struct RawSwatch: View {
             .strokeBorder(.secondary.opacity(0.5), lineWidth: 1)
             .frame(width: TextSize.scaled(16), height: TextSize.scaled(16))
             .accessibilityHidden(true)
-    }
-}
-
-/// A text field that saves on Return.
-private struct RawField: View {
-    let title: String
-    let prompt: String
-    let initial: String
-    /// Called with the text as it changes, for a live preview.
-    var edited: ((String) -> Void)?
-    /// Saves the text; false when it was not saved.
-    let commit: (String) -> Bool
-    @State private var text = ""
-
-    var body: some View {
-        TextField(title, text: $text, prompt: Text(prompt))
-            .labelsHidden()
-            .textFieldStyle(.roundedBorder)
-            .font(.ui(.body).monospaced())
-            .accessibilityLabel(title)
-            .onAppear { text = initial }
-            .onChange(of: text) { _, new in
-                guard new != initial else { return }
-                edited?(new.trimmingCharacters(in: .whitespaces))
-            }
-            .onSubmit { _ = commit(text.trimmingCharacters(in: .whitespaces)) }
     }
 }

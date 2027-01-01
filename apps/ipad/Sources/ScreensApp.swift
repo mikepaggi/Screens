@@ -31,38 +31,15 @@ struct ScreensApp: App {
             CommandGroup(after: .saveItem) { ExportItems(model: model, exporter: exporter) }
             CommandMenu("Layer") { LayerCommands(model: model) }
             CommandGroup(after: .toolbar) {
-                Button("Zoom In") { canvas.view?.zoom(by: 1.25) }.keyboardShortcut("=")
-                Button("Zoom Out") { canvas.view?.zoom(by: 0.8) }.keyboardShortcut("-")
-                Button("Actual Size") { canvas.view?.setZoom(1) }.keyboardShortcut("1")
-                Button("Zoom to Fit") { canvas.view?.fit() }.keyboardShortcut("0")
+                ZoomCommands(canvas: canvas)
                 Divider()
-                Button(model.showAllScreens ? "Show One Screen" : "Show All Screens") { model.showAllScreens.toggle() }
-                    .keyboardShortcut("a", modifiers: [.command, .control])
-                    .disabled(model.reply == nil)
-                Toggle("Show All Breakpoints", isOn: $model.showAll)
-                    .keyboardShortcut("b", modifiers: [.command, .option])
-                    .disabled(model.screenBreakpoints.isEmpty)
-                Button("Narrower Breakpoint") { model.stepBreakpoint(wider: false) }
-                    .keyboardShortcut("[", modifiers: [.command, .control])
-                    .disabled(model.breakpoint == nil)
-                Button("Wider Breakpoint") { model.stepBreakpoint(wider: true) }
-                    .keyboardShortcut("]", modifiers: [.command, .control])
-                    .disabled(model.breakpoint == model.screenBreakpoints.last?.name)
-                Button("Next State") { model.stepState(forward: true) }
-                    .keyboardShortcut("]", modifiers: [.command, .control, .shift])
-                    .disabled(model.reply == nil)
-                Button("Previous State") { model.stepState(forward: false) }
-                    .keyboardShortcut("[", modifiers: [.command, .control, .shift])
-                    .disabled(model.reply == nil)
-                TextBoxesToggle(model: model, title: "Show Text Boxes")
-                    .keyboardShortcut("t", modifiers: [.command, .shift])
-                    .disabled(model.reply == nil)
+                BreakpointCommands(model: model)
+                StateStepCommands(model: model)
+                TextBoxesCommand(model: model)
                 MotionCommand(canvas: canvas)
                 Divider()
-                InspectorItems(model: model, showInspector: $showInspector)
-                Button("Show Outside Changes") { model.outside.review() }
-                    .keyboardShortcut("o", modifiers: [.command, .option])
-                    .disabled(model.core == nil)
+                InspectorCommands(model: model, showInspector: $showInspector)
+                OutsideCommand(model: model)
                 Divider()
                 Button("Add Comment") { comments.write(on: model.selection) }
                     .keyboardShortcut("k", modifiers: [.command, .shift])
