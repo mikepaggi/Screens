@@ -61,20 +61,6 @@ enum Announcer {
 }
 
 extension View {
-    /// Makes a list row one text to VoiceOver: its name, then details such as
-    /// "level 2" or "expanded". They are one label because VoiceOver reads only
-    /// the value of a text that has both, and would leave out the name.
-    func spokenRow(_ name: String, _ details: String?...) -> some View {
-        accessibilityElement(children: .ignore)
-            // Without a role of its own, VoiceOver can't say what the row is.
-            .accessibilityAddTraits(.isStaticText)
-            .accessibilityLabel(([name] + details.compactMap { $0 }.filter { !$0.isEmpty }).joined(separator: ", "))
-            // Without a value, the label is given as one.
-            .accessibilityValue("")
-    }
-}
-
-extension View {
     /// What VoiceOver calls a sheet. Without it, that is the example in its
     /// first field.
     func sheetName(_ name: String) -> some View { background(SheetName(name: name)) }

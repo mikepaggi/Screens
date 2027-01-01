@@ -61,49 +61,6 @@ extension Color {
     static var component: Color { Color(nsColor: Palette.component) }
 }
 
-/// A row label whose icon keeps a fixed color instead of following the
-/// system accent, as sidebar lists otherwise tint their icons.
-struct NeutralLabel: View {
-    let title: String
-    let symbol: String
-    /// The title with its styles, when it has any.
-    var styled: AttributedString?
-    /// A second, smaller line.
-    var caption: String?
-    var isComponent = false
-    /// A darker icon, for the frames around the selected layer.
-    var isStrong = false
-
-    var body: some View {
-        if TextSize.scale == 1 {
-            Label { text } icon: { icon }
-        } else {
-            // A sidebar list keeps the space for an icon the same at any text
-            // size, so a large one would run into the title.
-            HStack(alignment: .firstTextBaseline, spacing: TextSize.panel(6)) {
-                icon.font(.ui(upTo: 1.5)).frame(minWidth: TextSize.scaled(20, upTo: 1.5))
-                text
-            }
-        }
-    }
-
-    private var text: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            // A sidebar list makes the selected row bold, which is wider, so a
-            // long name would wrap onto another line when it is picked.
-            (styled.map { Text($0) } ?? Text(title)).fontWeight(.regular)
-            if let caption { Text(caption).font(.ui(.caption1)).fontWeight(.regular).foregroundStyle(.secondary) }
-        }
-    }
-
-    private var icon: some View {
-        Image(systemName: symbol)
-            // Not `.primary`, which is the accent color for a sidebar icon.
-            .foregroundStyle(isComponent ? AnyShapeStyle(Color.component)
-                : isStrong ? AnyShapeStyle(Color(nsColor: .labelColor)) : AnyShapeStyle(.secondary))
-    }
-}
-
 /// Tabs at the top of the sidebar and inspector. A native segmented control,
 /// so it keeps its keyboard and VoiceOver behavior, but the selected segment is
 /// a neutral fill instead of the accent color, and titles follow the text size.

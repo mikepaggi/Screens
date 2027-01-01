@@ -306,6 +306,7 @@ target, so nothing in it has to be `public`. The rules for it:
 | `Shared/Views/RefusalLabel.swift`, `Shared/Views/ListDivider.swift` | In both apps: why a change was refused, and the line to drag between the screens and the layers |
 | `Shared/Views/CanvasControls.swift`, `Shared/Views/LayerShortcut.swift` | In both apps: the buttons over the canvas for zooming and for pausing images that move, and the keys of layer actions in menus |
 | `Shared/Views/ChecksViews.swift`, `Shared/Views/ViewChoices.swift`, `Shared/Views/EditPlace.swift` | In both apps: what the checks found, the states, breakpoints and modes that the canvas can show, and where changes go in a state or at a breakpoint |
+| `Shared/Views/SidebarRows.swift` | In both apps: how the rows of the sidebar look and read: screens, sections, notes and layers, with the mark for what was changed outside the app. Also `spokenRow`, how any list row reads |
 | `MacHost.swift` | The Mac app's answer to `HostApp`, and its panels for choosing files and folders |
 | `NewProject.swift` | The welcome screen, and the New Project sheet: what the core found in a folder, the setup it suggests, and what the person changed |
 | `AddPlatform.swift` | The Add Platform sheet: what another platform would change in the project, and which of it to leave out |
@@ -319,7 +320,7 @@ target, so nothing in it has to be `public`. The rules for it:
 | `PathCanvas.swift` | The pen and pencil on the canvas, dragging points and handles, their keys, overlay and VoiceOver elements |
 | `NestingCues.swift` | How deep the selection is nested: broken outlines around the frames it is in on the canvas, indent guides in the layers panel, and the level and frame VoiceOver reads |
 | `Slots.swift` | Component slots: a row in the layers panel and an outline on the canvas for each, which slot a layer is in, and what the inspector says about one |
-| `Announcements.swift` | The one place that has VoiceOver say something that isn't on the screen; the UI tests listen there. Also `spokenRow`, how a list row reads |
+| `Announcements.swift` | The one place that has VoiceOver say something that isn't on the screen; the UI tests listen there |
 | `States.swift` | Screen states: the menu beside the breakpoints and in the menu bar, the sheet that names one, its inspector section, and what a layer does |
 | `Platforms.swift` | One view on several platforms: the bar that switches between them, the strip of small ones, and their items in the View menu. `Shared/PlatformsModel.swift` also decides which screens share a sidebar row |
 | `Looks.swift` | How a component looks in each of its states, edited in the inspector on its page |
@@ -329,7 +330,7 @@ target, so nothing in it has to be `public`. The rules for it:
 | `ContentView.swift` | Window layout, toolbar, and the glass bars over the canvas: states, breakpoints and tools. Zoom is in `Shared/Views/CanvasControls.swift` |
 | `Sidebar.swift` | Screens, sections, explorations and layers, and the library of components and tokens |
 | `Explorations.swift` | Explore a Copy, which screen is the final one, and the sheet that promotes an exploration to production |
-| `Sections.swift` | Sections and their notes: rows in the sidebar, moving screens in, out and around, the Screen menu, and the sheet that names a section or writes a note |
+| `Sections.swift` | Sections and their notes: moving screens in, out and around, the Screen menu, and the sheet that names a section or writes a note |
 | `ComponentView.swift` | What the canvas shows for a component picked in the library: a list of the places that use it, and a picture of the one picked |
 | `DesignSystemView.swift` | What the canvas shows for the design system or a token picked in the library, their inspector sections, and the header it shares with `ComponentView` |
 | `TextSize.swift` | The text size from Settings, as fonts (`Font.ui`), lengths and control sizes, and versions of buttons, pop-up menus, form rows, list sections and empty states that follow it |
@@ -400,7 +401,7 @@ the Mac app.
 | `ContentView.swift` | The window: opening, and the More menu that large text and narrow windows get |
 | `ScreenList.swift` | The sidebar, laid out like the Mac's with a divider to drag, and its list of screens, sections with their notes, and explorations |
 | `LayerMenus.swift` | What can be done to a layer: its menu on the canvas and in the list, the Layer button, the Layer menu and VoiceOver's actions |
-| `LayerList.swift` | The sidebar's list of the open screen's layers. Its rows are from `Shared/LayerRows.swift` |
+| `LayerList.swift` | The sidebar's list of the open screen's layers. Which rows it has is in `Shared/LayerRows.swift`, and how they look in `Shared/Views/SidebarRows.swift` |
 | `InspectorView.swift` | The inspector: properties, accessibility and checks |
 | `LayerProperties.swift` | What the inspector says about a layer or screen, in words, and which of it can be changed |
 | `EditFields.swift` | The inspector's rows. The text fields are in `Shared/Views/CommitField.swift` and `Shared/Views/TextRow.swift`, and why a change was refused in `Shared/Views/RefusalLabel.swift` |

@@ -261,7 +261,7 @@ struct Sidebar: View {
     private var screens: some View {
         Section {
             if model.reply != nil {
-                NeutralLabel(title: "All", symbol: "square.grid.2x2")
+                RowLabel(title: "All", symbol: "square.grid.2x2")
                     .tag(SidebarItem.allScreens)
                     .spokenRow("All")
                     .accessibilityHint("Every screen on one canvas")
@@ -349,7 +349,7 @@ struct Sidebar: View {
         let moves = model.moves(ofScreen: screen.id)
         let section = screen.section.flatMap { model.project?.section($0)?.name }.map { ", in \($0)" } ?? ""
         return HStack(spacing: 4) {
-            NeutralLabel(title: name, symbol: screen.isExploration ? "flask" : platforms.isEmpty ? "iphone" : "macbook.and.iphone", caption: of)
+            RowLabel(title: name, symbol: screen.isExploration ? "flask" : platforms.isEmpty ? "iphone" : "macbook.and.iphone", caption: of)
             OutsideBadge(state: state)
         }
         .tag(SidebarItem.screen(screen.id))
@@ -390,7 +390,7 @@ struct Sidebar: View {
     @ViewBuilder private var library: some View {
         if query.isEmpty, let system = model.project?.designSystem {
             Section {
-                NeutralLabel(title: system.title, symbol: system.library?.isMissing == true ? "exclamationmark.triangle" : "swatchpalette", caption: system.source)
+                RowLabel(title: system.title, symbol: system.library?.isMissing == true ? "exclamationmark.triangle" : "swatchpalette", caption: system.source)
                     .tag(SidebarItem.library(.designSystem))
                     .spokenRow(system.title, system.source)
             } header: {
@@ -408,7 +408,7 @@ struct Sidebar: View {
         if !components.isEmpty {
             Section {
                 ForEach(components) { c in
-                    NeutralLabel(title: c.name, symbol: "square.on.square", isComponent: true).tag(SidebarItem.library(.component(c.id)))
+                    RowLabel(title: c.name, symbol: "square.on.square", isComponent: true).tag(SidebarItem.library(.component(c.id)))
                 }
             } header: {
                 header("Components" + suffix)
@@ -437,22 +437,6 @@ struct Sidebar: View {
     }
 }
 
-/// Marks a row for something changed outside the app, at its trailing edge.
-private struct OutsideBadge: View {
-    let state: LayerState?
-
-    var body: some View {
-        if let state {
-            Spacer(minLength: 4)
-            Image(systemName: "\(state.symbol).circle.fill")
-                .foregroundStyle(state.color)
-                .help(Self.spoken(state)?.capitalized ?? "")
-        }
-    }
-
-    static func spoken(_ state: LayerState?) -> String? { state.map { "\($0.rawValue) outside the app" } }
-}
-
 private struct LayerRow: View {
     let node: DocNode
     /// The frames it is inside, outermost first.
@@ -470,27 +454,18 @@ private struct LayerRow: View {
 
     var body: some View {
         HStack(alignment: TextSize.scale > 1 ? .firstTextBaseline : .center, spacing: 4) {
-            Button(action: toggle) {
-                Image(systemName: "chevron.right")
-                    .font(.ui(.caption2).bold())
-                    .rotationEffect(.degrees(isOpen ? 90 : 0))
-                    .frame(width: TextSize.panel(14, growth: 0.5), height: TextSize.scaled(20))
-                    .contentShape(.rect)
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(around.contains(node.id) ? .primary : .secondary)
-            .opacity(isGroup ? 1 : 0)
-            .disabled(!isGroup)
-            NeutralLabel(title: node.displayName, symbol: node.symbol, caption: node.unfilled, isComponent: node.component != nil || node.isSlotFrame, isStrong: around.contains(node.id))
+            FoldButton(isOpen: isOpen, toggle: toggle)
+                .foregroundStyle(around.contains(node.id) ? .primary : .secondary)
+                .opacity(isGroup ? 1 : 0)
+                .disabled(!isGroup)
+            RowLabel(title: node.displayName, symbol: node.symbol, caption: node.unfilled, isComponent: node.component != nil || node.isSlotFrame, isStrong: around.contains(node.id))
                 .lineLimit(TextSize.scale >= 1.3 ? 2 : 1)
             OutsideBadge(state: changed)
         }
         .padding(.leading, CGFloat(path.count) * IndentGuides.step)
         // Reaches past the row's own margins, so the lines of rows join up.
         .background(alignment: .leading) { IndentGuides(path: path, selected: around).padding(.vertical, -6) }
-        .spokenRow(node.displayName, "level \(path.count + 1)", isGroup ? (isOpen ? "expanded" : "collapsed") : nil, node.unfilled?.lowercased(), OutsideBadge.spoken(changed))
-        // A hint, so it comes last and people can turn it off.
-        .accessibilityHint(inside.map { "In \($0)" } ?? "")
+        .spokenLayer(node, level: path.count + 1, isOpen: isOpen, inside: inside, changed: changed)
         .accessibilityActions {
             if isGroup { Button(isOpen ? "Collapse" : "Expand", action: toggle) }
         }

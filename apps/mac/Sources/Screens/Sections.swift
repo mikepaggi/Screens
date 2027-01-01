@@ -118,46 +118,6 @@ extension View {
     }
 }
 
-/// A section in the sidebar: its name, and an arrow that closes it.
-struct SectionLabel: View {
-    let section: ProjectInfo.SectionInfo
-    let isOpen: Bool
-    let toggle: () -> Void
-
-    private var count: String { section.screens.count == 1 ? "1 screen" : "\(section.screens.count) screens" }
-
-    var body: some View {
-        HStack(alignment: TextSize.scale > 1 ? .firstTextBaseline : .center, spacing: 4) {
-            Button(action: toggle) {
-                Image(systemName: "chevron.right")
-                    .font(.ui(.caption2).bold())
-                    .rotationEffect(.degrees(isOpen ? 90 : 0))
-                    .frame(width: TextSize.panel(14, growth: 0.5), height: TextSize.scaled(20))
-                    .contentShape(.rect)
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(.secondary)
-            NeutralLabel(title: section.name, symbol: "rectangle.3.group")
-        }
-        .spokenRow(section.name, "section", count, isOpen ? "expanded" : "collapsed")
-        .accessibilityActions { Button(isOpen ? "Collapse" : "Expand", action: toggle) }
-    }
-}
-
-struct NoteLabel: View {
-    let note: ProjectInfo.SectionInfo.Note
-    let section: String
-
-    var body: some View {
-        let text = NoteText.of(note.text)
-        NeutralLabel(title: text.spoken, symbol: "note.text", styled: text.styled)
-            .lineLimit(3)
-            .help(text.spoken)
-            .spokenRow(text.spoken, "note")
-            .accessibilityHint("In \(section)")
-    }
-}
-
 // MARK: - Sheet
 
 /// Names a section, or writes a note.
