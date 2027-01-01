@@ -1,6 +1,6 @@
 # Run from the repository root after build.ps1 on an interactive Windows desktop.
 using namespace System.Windows.Automation
-param([string]$Cli, [string]$Exe = 'apps/windows/bin/Release/net*/win-x64/Screens.exe', [switch]$Organization,
+param([string]$Cli, [string]$Exe = 'apps/windows/bin/Release/net*/win-x64/Screens.exe', [switch]$Organization, [switch]$PhaseThirteen,
       [ValidateSet('cpu','d3d')][string]$Renderer, [switch]$TestClipboard, [switch]$PhaseTen)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
@@ -348,6 +348,31 @@ try {
             }
         }
         throw "Could not scroll to $id. Focus $($item.Current.HasKeyboardFocus), bounds $($item.Current.BoundingRectangle), status $((Find-Entry Status).Current.Name)"
+    }
+    if ($PhaseThirteen) {
+        $before = (Find-Entry Canvas.title).Current.BoundingRectangle.Width
+        Switch-Pane ShowWidths ([ToggleState]::On)
+        Start-Sleep -Milliseconds 600
+        if ((Find-Entry Canvas.title).Current.BoundingRectangle.Width -ge $before) { throw 'Fit did not include all widths' }
+        (Find-Entry Width.Base).SetFocus()
+        Test-Key RightArrow Width.md
+        Start-Sleep -Milliseconds 400
+        Invoke-Control RemoveWidth
+        Invoke-Control PrimaryButton
+        Wait-Design { param($d) !$d.breakpoints.md -and $d.breakpoints.lg }
+        Invoke-Control UndoButton
+        Wait-Design { param($d) $d.breakpoints.md -and $d.breakpoints.lg }
+        Invoke-Control RedoButton
+        Wait-Design { param($d) !$d.breakpoints.md -and $d.breakpoints.lg }
+        Invoke-Control UndoButton
+        Wait-Design { param($d) $d.breakpoints.md }
+        Open-AppMenu ViewMenu
+        Invoke-Control OverviewButton
+        Focus-Property Open.home
+        Send-AppKey Enter
+        $null = Find-Entry Canvas.title
+        Write-Output 'Windows breakpoint board, Fit, removal history and All Screens keyboard checks passed.'
+        return
     }
     if ($Organization) {
         function Open-ReviewAction($id) {

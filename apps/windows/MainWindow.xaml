@@ -329,6 +329,12 @@
                                 </DataTemplate>
                             </ComboBox.ItemTemplate>
                         </ComboBox>
+                        <ToggleButton x:Name="ShowWidths" Click="ToggleWidths" MinWidth="0" Padding="8,4" CornerRadius="14"
+                                      Content="All" AutomationProperties.Name="Show all breakpoints" ToolTipService.ToolTip="Show all breakpoints (Ctrl+Alt+B)"/>
+                        <Button x:Name="RemoveWidth" Style="{StaticResource CanvasButton}" Click="RemoveBreakpoint"
+                                AutomationProperties.Name="Remove active breakpoint" ToolTipService.ToolTip="Remove active breakpoint">
+                            <FontIcon FontSize="14" Glyph="&#xE738;"/>
+                        </Button>
                         <Button x:Name="AddWidthButton" Style="{StaticResource CanvasButton}" Click="ChooseNewBreakpoint"
                                 AutomationProperties.Name="Add breakpoint" ToolTipService.ToolTip="Add breakpoint" Visibility="Collapsed">
                             <FontIcon FontSize="14" Glyph="&#xE710;"/>
@@ -377,6 +383,8 @@
                             <SolidColorBrush x:Key="MarkFill" Color="{ThemeResource SystemColorHighlightColor}"/>
                         </Canvas.Resources>
                     </Canvas>
+                    <Border x:Name="ActiveWidth" BorderBrush="{ThemeResource SystemControlHighlightAccentBrush}" BorderThickness="3" Visibility="Collapsed"/>
+                    <Border x:Name="InsertLine" Background="{ThemeResource SystemControlHighlightAccentBrush}" BorderBrush="{ThemeResource SelectionEdge}" BorderThickness="1" Visibility="Collapsed"/>
                     <Grid x:Name="Outline" Visibility="Collapsed">
                         <Border BorderBrush="{ThemeResource SelectionEdge}" BorderThickness="1" Margin="-1"/>
                         <Border BorderBrush="{ThemeResource SystemControlHighlightAccentBrush}" BorderThickness="2"/>
@@ -403,6 +411,22 @@
                 <TextBlock x:Name="OpeningNote" HorizontalAlignment="Center" VerticalAlignment="Top" AutomationProperties.LiveSetting="Polite"/>
                 <TextBlock x:Name="CanvasNote" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            </Grid>
+            <Grid x:Name="OverviewPane" Grid.RowSpan="3" RowDefinitions="Auto,*" Visibility="Collapsed"
+                  Background="{ThemeResource SolidBackgroundFillColorBaseBrush}" AutomationProperties.Name="All Screens">
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="4" Margin="4">
+                    <Button x:Name="OverviewClose" Content="Back" Click="ExitOverview" AutomationProperties.Name="Close All Screens"/>
+                    <Button Content="−" Click="ShrinkOverview" AutomationProperties.Name="Zoom out of All Screens"/>
+                    <Button Content="Fit" Click="FitOverview" AutomationProperties.Name="Fit All Screens"/>
+                    <Button Content="+" Click="GrowOverview" AutomationProperties.Name="Zoom into All Screens"/>
+                </StackPanel>
+                <ScrollViewer Grid.Row="1" x:Name="MapScroll" HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Auto"
+                              ZoomMode="Enabled" MinZoomFactor="0.1" MaxZoomFactor="5" SizeChanged="OverviewSize">
+                    <Canvas x:Name="MapCanvas" HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <Border x:Name="MapLine" Visibility="Collapsed" Canvas.ZIndex="10" IsHitTestVisible="False"
+                                Background="{ThemeResource SystemControlHighlightAccentBrush}"/>
+                    </Canvas>
+                </ScrollViewer>
             </Grid>
         </Grid>
 

@@ -67,8 +67,8 @@ static class CanvasTests {
         var drop = new CanvasGesture(1, Operation.Move, 45, 60, new(40, 55.5, 60, 17), "heading", 0, 0);
         Call(drop.Finish(Tree(), viewport, 55, 135)!);
         var dropped = Tree().Source("heading")!;
-        Check(CanvasDocument.Parent(dropped) == "page" && dropped["absolute"]!.GetValue<bool>() &&
-            dropped["y"]!.GetValue<double>() == 221, "drop onto auto layout preserves preview");
+        Check(CanvasDocument.Parent(dropped) == "page" && dropped["absolute"]?.GetValue<bool>() != true,
+            "drop into auto layout joins flow");
         Call(new { cmd = "undo" });
         Check(CanvasDocument.Parent(Tree().Source("heading")) == "card", "undo auto layout drop");
         Call(new { cmd = "add_node", screen, parent = "page", node = Tree().Source("card"), copy = true });

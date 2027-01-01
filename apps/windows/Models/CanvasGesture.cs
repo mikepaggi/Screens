@@ -46,9 +46,11 @@ sealed class CanvasGesture(uint pointer, Operation mode, double startX, double s
         // Moving over the same background page shouldn't reparent a top-level card.
         var start = view.Document(startX, startY);
         var old = CanvasDocument.Parent(doc.Source(id));
-        if (breakpoint == null && state == null && parent != old &&
+        if (state == null && doc.Insertion(point.X, point.Y, id) is { } drop)
+            return new { cmd = "move_into", screen, breakpoint, node = id, parent = drop.Parent, index = drop.Index };
+        if (state == null && parent != old &&
             (old != null || parent != doc.FrameAt(start.X, start.Y, id)))
-            return new { cmd = "move_into", screen, node = id, parent, dx, dy };
+            return new { cmd = "move_into", screen, breakpoint, node = id, parent, dx, dy };
         return new { cmd = "move", screen, node = id, dx, dy, breakpoint, state, asShown = true };
     }
 }

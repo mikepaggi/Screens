@@ -178,12 +178,13 @@ public partial class MainWindow {
             LoadSpacing(scope, id);
         } else if (source["type"]!.ToString() == "frame")
             Command("AddLayout", "Add auto layout", scope.Layout(id, "add_auto_layout"));
-        if (BaseDesign) {
+        if (state == null) {
+            if (breakpoint != null) NoteRow("Grouping and moving between frames change every width. Adding, hiding and reordering apply here and wider.");
             var frame = document.Fresh("stack");
             Command("WrapLayout", "Wrap in auto layout", new {
                 cmd = "group", screen = scope.Screen, nodes = new[] { id }, id = frame, direction = "column",
             }, frame);
-        } else NoteRow("Wrapping adds a frame to every layout. Use Base and Default.");
+        } else NoteRow("Wrapping adds a frame to every layout. Choose Default.");
         if (state != null && parent?["type"] == null)
             NoteRow("A state can only reorder layers inside a frame.");
         else if (source.Parent is JsonArray siblings) {

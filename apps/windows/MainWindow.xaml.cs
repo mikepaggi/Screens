@@ -221,6 +221,7 @@ public partial class MainWindow : Window {
         if (width <= 0 || height <= 0) return; // Not laid out yet.
         double docWidth = row["width"]!.GetValue<double>();
         double docHeight = row["height"]!.GetValue<double>();
+        if (board != null) (docWidth, docHeight) = (board.Width, board.Height);
         double zoom = manualZoom ?? Math.Min(2, Math.Min(CanvasArea.ActualWidth / docWidth, CanvasArea.ActualHeight / docHeight));
         var percent = $"{zoom:P0}";
         if (!Equals(ZoomLabel.Content, percent)) {
@@ -236,7 +237,17 @@ public partial class MainWindow : Window {
             Zoom = zoom,
             PixelScale = scale,
         };
+        view.OffsetX += (board?.Active.X ?? 0) * zoom;
         if (revealSelection) RevealLayer();
+        var renderView = view;
+        if (board != null) {
+            renderView.OffsetX -= board.Active.X * zoom;
+            Canvas.SetLeft(ActiveWidth, view.OffsetX - 3);
+            Canvas.SetTop(ActiveWidth, view.OffsetY - 3);
+            ActiveWidth.Width = board.Active.Width * zoom + 6;
+            ActiveWidth.Height = board.Active.Height * zoom + 6;
+            ActiveWidth.Visibility = Visibility.Visible;
+        }
         // The pasteboard is transparent, so the canvas area's own background
         // shows through it, and the canvas matches the theme, light or dark.
         motionClock.FollowSettings(settings.AnimationsEnabled);
@@ -244,7 +255,7 @@ public partial class MainWindow : Window {
 #if CANVAS_BENCHMARK
         long started = Stopwatch.GetTimestamp();
 #endif
-        var (drew, motion, next) = DrawFrame(current, row["id"]!.ToString(), width, height, time);
+        var (drew, motion, next) = DrawFrame(current, row["id"]!.ToString(), width, height, time, renderView);
 #if CANVAS_BENCHMARK
         if (drew) BenchmarkFrame(started, width, height);
 #endif
@@ -272,7 +283,7 @@ public partial class MainWindow : Window {
         }
         if (gpu == GpuState.WaitingForFrame) {
             gpu = GpuState.Preparing;
-            _ = PrepareGpuAsync(current, row["id"]!.ToString(), breakpoint, state, width, height, view);
+            _ = PrepareGpuAsync(current, row["id"]!.ToString(), board == null ? breakpoint : "*", state, width, height, renderView);
         }
     }
 
@@ -304,10 +315,11 @@ public partial class MainWindow : Window {
         GpuCanvas.Visibility = chain == IntPtr.Zero ? Visibility.Collapsed : Visibility.Visible;
     }
 
-    (bool drew, int motion, double next) DrawFrame(Core current, string screen, int width, int height, double time) {
+    (bool drew, int motion, double next) DrawFrame(Core current, string screen, int width, int height, double time, ViewTransform renderView) {
+        var widthName = board == null ? breakpoint : "*";
         if (gpu == GpuState.Ready) {
             try {
-                var frame = current.RenderGpu(screen, breakpoint, state, width, height, view, time, AttachChain, RenderModes, locale);
+                var frame = current.RenderGpu(screen, widthName, state, width, height, renderView, time, AttachChain, RenderModes, locale);
                 if (frame.drew) {
                     if (canvasBitmap != null) ClearBitmap();
                     return frame;
@@ -320,7 +332,7 @@ public partial class MainWindow : Window {
             AttachChain(IntPtr.Zero);
         }
         EnsureCanvasBitmap(width, height);
-        var result = current.Render(screen, breakpoint, state, canvasPixels!, width, height, view, 0, time, RenderModes, locale);
+        var result = current.Render(screen, widthName, state, canvasPixels!, width, height, renderView, 0, time, RenderModes, locale);
         if (result.drew) ShowCanvasPixels();
         return result;
     }

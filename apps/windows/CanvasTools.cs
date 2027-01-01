@@ -11,6 +11,7 @@ namespace Screens;
 
 public partial class MainWindow {
     CanvasDocument? document;
+    WidthBoard? board;
     bool Editable => layerId != null && document?.Source(layerId) != null;
     bool BaseDesign => breakpoint == null && state == null;
     double? manualZoom;
@@ -36,7 +37,7 @@ public partial class MainWindow {
         return new Point(x, y);
     }
     void ResetView() { manualZoom = null; panX = panY = 0; }
-    void FitCanvas(object sender, RoutedEventArgs e) { ResetView(); DrawCanvas(true); }
+    void FitCanvas(object sender, RoutedEventArgs e) { if (InOverview) { FitOverview(sender, e); return; } ResetView(); DrawCanvas(true); }
     Point ZoomAnchor => Outline.Visibility == Visibility.Visible
         ? new Point(Canvas.GetLeft(Outline) + Outline.Width / 2, Canvas.GetTop(Outline) + Outline.Height / 2)
         : Center;
@@ -69,7 +70,7 @@ public partial class MainWindow {
         }
         drag?.Cancel();
         drag = null;
-        Preview.Visibility = Visibility.Collapsed;
+        Preview.Visibility = InsertLine.Visibility = Visibility.Collapsed;
         CanvasArea.ReleasePointerCaptures();
     }
 
@@ -83,6 +84,14 @@ public partial class MainWindow {
         var buttons = current.Properties;
         if (!buttons.IsLeftButtonPressed && !buttons.IsMiddleButtonPressed) return;
         var start = current.Position;
+        if (board != null && buttons.IsLeftButtonPressed && !Down(VirtualKey.Space)) {
+            var local = ToDocument(start);
+            int index = board.Hit(local.X, local.Y);
+            if (index >= 0 && index != Breakpoints.SelectedIndex) {
+                Breakpoints.SelectedIndex = index;
+                return;
+            }
+        }
         if (Drawing && buttons.IsLeftButtonPressed) { StartDrawing(e, ToDocument(start)); return; }
         CanvasBox box = default;
         Operation mode;
@@ -133,6 +142,19 @@ public partial class MainWindow {
         Preview.Width = box.Width;
         Preview.Height = box.Height;
         Preview.Visibility = Visibility.Visible;
+        InsertLine.Visibility = Visibility.Collapsed;
+        var p = g.Mode == Operation.Move ? end : new Point(box.X, box.Y);
+        var local = ToDocument(p);
+        if (state == null && g.Mode != Operation.Resize &&
+            document?.Insertion(local.X, local.Y, g.Mode == Operation.Move ? g.Id : null) is { } drop) {
+            var line = drop.Line;
+            var a = view.CanvasPoint(line.X, line.Y);
+            Canvas.SetLeft(InsertLine, a.X - 2);
+            Canvas.SetTop(InsertLine, a.Y - 2);
+            InsertLine.Width = Math.Max(5, line.Width * view.Zoom);
+            InsertLine.Height = Math.Max(5, line.Height * view.Zoom);
+            InsertLine.Visibility = Visibility.Visible;
+        }
     }
 
     void CanvasRelease(object sender, PointerRoutedEventArgs e) {
@@ -141,7 +163,7 @@ public partial class MainWindow {
         var end = e.GetCurrentPoint(CanvasArea).Position;
         drag = null;
         CanvasArea.ReleasePointerCapture(e.Pointer);
-        Preview.Visibility = Visibility.Collapsed;
+        Preview.Visibility = InsertLine.Visibility = Visibility.Collapsed;
         if (activeGrip is Grip grip) {
             activeGrip = null;
             double value = SpacingValue(grip, g, end);
@@ -180,7 +202,7 @@ public partial class MainWindow {
 
     void Place(Point? origin = null, double width = 0, double height = 0) {
         if (document == null) return;
-        if (!BaseDesign) { Status.Text = "Choose Base and Default to draw new layers."; return; }
+        if (state != null) { Status.Text = "Choose Default to draw new layers."; return; }
         bool frame = FrameTool.IsChecked == true;
         SelectTool.IsChecked = true;
         string? parent;
@@ -206,7 +228,9 @@ public partial class MainWindow {
         var tokens = (await CallAsync(current, new { cmd = "tokens", modes }))["tokens"]!.AsArray();
         if (doc != document) return;
         string id = doc.Fresh(text == null ? "frame" : "text");
-        await WriteAsync(doc.Add(tokens, id, parent, at.X, at.Y, w, h, text, Heading.IsChecked == true), id);
+        var drop = doc.Insertion(at.X, at.Y, null);
+        await WriteAsync(doc.Add(tokens, id, parent, at.X, at.Y, w, h, text, Heading.IsChecked == true,
+            breakpoint, drop?.Parent == parent ? drop?.Index : null), id);
     }
 
     record TextEdit(string? Id, string? Parent, Point At, double Width);

@@ -15,7 +15,7 @@ public partial class MainWindow {
     // the buttons on a screen reload so keyboard focus stays on the same width.
     void UpdateBreakpointStrip() {
         var choices = Breakpoints.Items.Cast<Choice>().ToArray();
-        LayoutBar.Visibility = Tools.Visibility = choices.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        LayoutBar.Visibility = Tools.Visibility = InOverview || choices.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         if (!choices.SequenceEqual(shownWidths)) {
             shownWidths = choices;
             BreakpointStrip.Children.Clear();
@@ -46,8 +46,25 @@ public partial class MainWindow {
         AddWidthButton.Visibility = choices.Length > 0 && extraWidths.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         AddWidthButton.IsEnabled = BaseDesign;
         ToolTipService.SetToolTip(AddWidthButton, BaseDesign ? "Add breakpoint" : "Choose Base and Default to add a breakpoint");
+        ShowWidths.Visibility = RemoveWidth.Visibility = choices.Length > 1 ? Visibility.Visible : Visibility.Collapsed;
+        if (choices.Length <= 1) ShowWidths.IsChecked = false;
+        RemoveWidth.IsEnabled = breakpoint != null && state == null;
         ArrangeBars();
     }
+
+    void ToggleWidths(object sender, RoutedEventArgs e) {
+        ResetView();
+        LoadDesign();
+    }
+
+    void RemoveBreakpoint(object sender, RoutedEventArgs e) => RunAction(async () => {
+        if (document == null || breakpoint == null || state != null) return;
+        var screen = document.Screen;
+        var name = breakpoint;
+        if (await ConfirmAsync($"Remove {name} from {screen}?",
+            Note("This deletes this width’s overrides, including visibility and sibling order. Wider layouts inherit from the next narrower design unless they have their own overrides. Shared layers, other screens and the design system stay intact. You can undo this."), "Remove"))
+            await WriteAsync(new { cmd = "remove_breakpoint", screen, name });
+    });
 
     void BreakpointKey(object sender, KeyRoutedEventArgs e) {
         if (e.Key is not (VirtualKey.Left or VirtualKey.Right)) return;
@@ -85,7 +102,7 @@ public partial class MainWindow {
             segments += button.DesiredSize.Width + BreakpointStrip.Spacing;
         }
         // Leave space for the state, design system and optional add button.
-        double reserved = 184 + (AddWidthButton.Visibility == Visibility.Visible ? 34 : 0);
+        double reserved = 184 + (shownWidths.Length > 1 ? 82 : 0) + (AddWidthButton.Visibility == Visibility.Visible ? 34 : 0);
         bool wrapPreview = width < reserved + 328;
         Grid.SetRow(PreviewStrip, wrapPreview ? 1 : 0);
         Grid.SetColumn(PreviewStrip, wrapPreview ? 0 : 2);

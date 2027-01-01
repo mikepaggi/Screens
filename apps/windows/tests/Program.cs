@@ -18,6 +18,11 @@ try {
     var folder = Remote(new { cmd = "setup_create", setup })["folder"]!.ToString();
     using var core = Core.Open(folder);
     JsonNode Call(object request) => core.Call(JsonSerializer.Serialize(request));
+    if (args.Contains("--phase13") || args.Length == 0) {
+        PhaseThirteen.Run(core);
+        Console.WriteLine("Windows Phase 13 checks passed.");
+        if (args.Contains("--phase13")) return;
+    }
     if (args.Contains("--phase10") || args.Length == 0) {
         PhaseTen.Run(folder, core, root.FullName);
         Console.WriteLine("Windows Phase 10 checks passed.");
