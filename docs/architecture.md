@@ -278,7 +278,7 @@ target, so nothing in it has to be `public`. The rules for it:
   UIKit either. Look here, and for a Mac view that could move here, before writing one
   for the iPad app. Where the systems differ, such as in what Escape does, use
   `#if os(macOS)` for those lines only. What such a view asks about text size, such as
-  `Font.control()`, each app has in its own `TextSize.swift`.
+  `Font.ui` and `Font.control()`, each app has in its own `TextSize.swift`.
 - The canvas, menus, panels, colors, and views that only one app needs stay outside.
 - `apps/mac/check-shared.sh` builds the folder alone for iPad, which fails when
   one of these is broken. Run it when you change the folder.
@@ -300,6 +300,7 @@ target, so nothing in it has to be `public`. The rules for it:
 | `Shared/AppSettings.swift`, `Shared/LayerSymbols.swift`, `Shared/Text.swift` | What is kept in Settings, the symbol for each kind of layer, and small helpers for wording |
 | `Shared/Views/CommitField.swift` | The inspector's text field, in both apps: saves on Return and when it loses the keyboard, and shows what is typed on the canvas |
 | `Shared/Views/ModesSection.swift`, `Shared/Views/SizedPicker.swift` | In both apps: the modes a frame or component always uses, and a menu whose value follows the text size |
+| `Shared/Views/CommentViews.swift`, `Shared/Views/TokenLabel.swift` | In both apps: what a thread says and its Resolve button, and a token in a list with its color or easing |
 | `MacHost.swift` | The Mac app's answer to `HostApp`, and its panels for choosing files and folders |
 | `NewProject.swift` | The welcome screen, and the New Project sheet: what the core found in a folder, the setup it suggests, and what the person changed |
 | `AddPlatform.swift` | The Add Platform sheet: what another platform would change in the project, and which of it to leave out |
@@ -334,7 +335,7 @@ target, so nothing in it has to be `public`. The rules for it:
 | `StringEditing.swift` | Editing text that is a string, in the language shown, and making strings from plain text |
 | `Motion.swift` | Images that move: Pause Motion, and Playback in the inspector |
 | `Modes.swift` | Previewing token modes, on the Design tab |
-| `Tokens.swift` | Token swatches and labels used by the pickers |
+| `Tokens.swift` | The token picker and its search field. Rows and swatches are in `Shared/Views/TokenLabel.swift` |
 | `Repository.swift` | Which repository the project uses: starting a local history, the row in the Changes popover, and the sheet that asks when the project was moved into another repository |
 | `Git.swift` | The window toolbar's Changes button (branch, lines added and removed) and popover: switch or create a branch, push and pull, changed files with line counts, screens they affect, commit and discard |
 | `Compare.swift` | The comparison opened from the Changes popover: a screen before and after, outlines and a list of the layers that differ, and the JSON diff |
@@ -403,7 +404,7 @@ the Mac app.
 | `UndoCommands.swift` | Undo and Redo, over the canvas and in the Edit and More menus |
 | `ProjectFolder.swift` | The folder picked in Files, permission for it, and opening it again at the next launch |
 | `CanvasUIView.swift` | The canvas: drawing with `screens_render_metal`, comment pins and areas, touch, trackpad, keyboard and VoiceOver elements |
-| `Comments.swift` | The comments panel, writing a comment, and the name put on comments. The logic it shares with the Mac app is in `Shared/CommentsModel.swift` |
+| `Comments.swift` | The comments panel, writing a comment, and the name put on comments. What it shares with the Mac app is in `Shared/CommentsModel.swift` and `Shared/Views/CommentViews.swift` |
 | `OutsideNote.swift` | The note about outside changes, with Undo, and Redo after it. The outlines on the canvas are from `Shared/OutsideOutlines.swift` |
 | `Export.swift` | The Export menu: writes a PNG or SVG to a temporary file, and gives it to the share sheet |
 | `ViewPanel.swift` | The View button and its panel, and the line under the title that says what is shown |

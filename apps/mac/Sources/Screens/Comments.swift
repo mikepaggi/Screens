@@ -128,14 +128,7 @@ struct CommentsPopover: View {
                     .accessibilityHint("Opens the thread")
                     .accessibilityAction(named: "Select layer") { if let node = c.node { model.selection = node } }
             }
-            Button {
-                model.resolveComment(c.id, !c.resolved)
-            } label: {
-                Image(systemName: c.resolved ? "arrow.uturn.backward" : "checkmark.circle")
-            }
-            .buttonStyle(.borderless)
-            .help(c.resolved ? "Reopen" : "Resolve")
-            .accessibilityLabel(c.resolved ? "Reopen" : "Resolve")
+            ResolveButton(model: model, comment: c)
             Button(role: .destructive) { model.removeComment(c.id) } label: { Image(systemName: "trash") }
                 .buttonStyle(.borderless)
                 .help("Delete")
@@ -176,15 +169,7 @@ struct CommentThread: View {
                 HStack {
                     Text(c.resolved ? "Resolved" : "Comment").font(.ui(.headline))
                     Spacer()
-                    Button {
-                        model.resolveComment(c.id, !c.resolved)
-                        if !c.resolved { close() }
-                    } label: {
-                        Image(systemName: c.resolved ? "arrow.uturn.backward.circle" : "checkmark.circle")
-                    }
-                    .buttonStyle(.borderless)
-                    .help(c.resolved ? "Reopen" : "Resolve")
-                    .accessibilityLabel(c.resolved ? "Reopen" : "Resolve")
+                    ResolveButton(model: model, comment: c) { if !c.resolved { close() } }
                     Button(role: .destructive) {
                         model.removeComment(c.id)
                         close()
@@ -195,11 +180,7 @@ struct CommentThread: View {
                 }
                 ScrollView {
                     VStack(alignment: .leading, spacing: 10) {
-                        message(c.author, c.text)
-                        ForEach(Array(c.replies.enumerated()), id: \.offset) { _, r in
-                            Divider()
-                            message(r.author, r.text)
-                        }
+                        CommentMessages(comment: c)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -232,15 +213,6 @@ struct CommentThread: View {
         } else {
             Text("This comment was deleted.").padding(12)
         }
-    }
-
-    private func message(_ author: String?, _ text: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(author ?? "Someone").font(.ui(.callout).weight(.semibold))
-            Text(text).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isStaticText)
     }
 
     private func send() {

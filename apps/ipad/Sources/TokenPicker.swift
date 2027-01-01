@@ -1,18 +1,5 @@
 import SwiftUI
 
-/// A color, seen on a background of the same color too.
-struct ColorDot: View {
-    let color: Color
-    @Environment(\.colorSchemeContrast) private var contrast
-
-    var body: some View {
-        Image(systemName: "circle.fill")
-            .foregroundStyle(color)
-            .overlay { Circle().strokeBorder(contrast == .increased ? Color.primary : .secondary, lineWidth: 1) }
-            .accessibilityHidden(true)
-    }
-}
-
 /// The field that a token is being chosen for.
 struct TokenChoice: Equatable {
     let title: String
@@ -158,25 +145,16 @@ struct TokenPicker: View {
 
     private func row(_ token: TokenInfo) -> some View {
         let isChosen = current?.string == token.reference
-        let detail = [token.detail(in: format), token.isWideGamut ? "outside sRGB" : nil, token.inferred == nil ? nil : "inferred"]
-            .compactMap { $0 }.joined(separator: ", ")
         return Button { pick(token.reference) } label: {
             HStack(spacing: 12) {
-                if let c = token.color?.displayP3, c.count == 4 {
-                    ColorDot(color: Color(.displayP3, red: c[0], green: c[1], blue: c[2], opacity: c[3]))
-                }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(token.name.split(separator: ".").last.map(String.init) ?? token.name)
-                    if !detail.isEmpty { Text(detail).font(.caption).foregroundStyle(.secondary) }
-                }
-                Spacer(minLength: 0)
+                TokenLabel(token: token)
                 if isChosen { Image(systemName: "checkmark").foregroundStyle(.tint) }
             }
             .contentShape(.rect)
         }
         .foregroundStyle(.primary)
         .accessibilityLabel(token.name)
-        .accessibilityValue(detail)
+        .accessibilityValue(token.spokenDetails(in: format).joined(separator: ", "))
         .accessibilityAddTraits(isChosen ? .isSelected : [])
     }
 
@@ -220,18 +198,11 @@ struct TokenPicker: View {
 
     private func savedColor(_ tokens: [TokenInfo]) -> Color {
         guard let value = current?.string else { return .gray }
-        if let c = tokens.first(where: { $0.reference == value })?.color?.displayP3, c.count == 4 {
-            return Color(.displayP3, red: c[0], green: c[1], blue: c[2], opacity: c[3])
-        }
-        return color(value) ?? .gray
+        return tokens.first { $0.reference == value }?.swatch ?? color(value) ?? .gray
     }
 
     /// Any CSS color, not just hex.
-    private func color(_ css: String) -> Color? {
-        guard let v = model.cssHex(css).flatMap(AppSettings.rgba) else { return nil }
-        func part(_ shift: UInt32) -> Double { Double(v >> shift & 0xFF) / 255 }
-        return Color(.sRGB, red: part(24), green: part(16), blue: part(8), opacity: part(0))
-    }
+    private func color(_ css: String) -> Color? { model.cssHex(css).flatMap(Color.init(hex:)) }
 
     private func preview(_ value: Any) {
         // Typing goes on in this list only while the same design is shown.

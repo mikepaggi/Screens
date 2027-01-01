@@ -1,113 +1,5 @@
 import SwiftUI
 
-struct Swatch: View {
-    let token: TokenInfo
-
-    /// Display P3 when the core gives it, so wide-gamut colors show as authored.
-    private var fill: Color {
-        if let p3 = token.color?.displayP3, p3.count == 4 {
-            return Color(.displayP3, red: p3[0], green: p3[1], blue: p3[2], opacity: p3[3])
-        }
-        return token.hex.flatMap(Color.init(hex:)) ?? .clear
-    }
-
-    var body: some View {
-        RoundedRectangle(cornerRadius: 4)
-            .fill(fill)
-            .strokeBorder(.secondary.opacity(0.5), lineWidth: 1)
-            .frame(width: TextSize.scaled(16), height: TextSize.scaled(16))
-            .accessibilityHidden(true)
-    }
-}
-
-/// The shape of an easing: how far along the change is, upward, as time passes.
-/// It keeps still.
-struct CurveSwatch: View {
-    /// x1, y1, x2 and y2.
-    let curve: [Double]
-
-    var body: some View {
-        EasingCurve(curve: curve)
-            .stroke(.secondary, style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
-            .padding(1)
-            .frame(width: TextSize.scaled(16), height: TextSize.scaled(16))
-            .accessibilityHidden(true)
-    }
-}
-
-private struct EasingCurve: Shape {
-    let curve: [Double]
-
-    func path(in rect: CGRect) -> Path {
-        guard curve.count == 4 else { return Path() }
-        // The curve stays between its points, so an overshoot fits too.
-        let low = min(0, curve[1], curve[3]), high = max(1, curve[1], curve[3])
-        func point(_ x: Double, _ y: Double) -> CGPoint {
-            CGPoint(x: rect.minX + x * rect.width, y: rect.maxY - (y - low) / (high - low) * rect.height)
-        }
-        var path = Path()
-        path.move(to: point(0, 0))
-        path.addCurve(to: point(1, 1), control1: point(curve[0], curve[1]), control2: point(curve[2], curve[3]))
-        return path
-    }
-}
-
-/// What a token looks like, for those with a look: a color, or an easing's curve.
-struct TokenPicture: View {
-    let token: TokenInfo
-
-    var body: some View {
-        if token.hex != nil { Swatch(token: token) } else if let curve = token.curve { CurveSwatch(curve: curve) }
-    }
-}
-
-extension Color {
-    /// `#rrggbb` or `#rrggbbaa`, as the core writes them.
-    init?(hex: String) {
-        let digits = hex.dropFirst(hex.hasPrefix("#") ? 1 : 0)
-        guard [6, 8].contains(digits.count), var v = UInt32(digits, radix: 16) else { return nil }
-        if digits.count == 6 { v = v << 8 | 0xFF }
-        func part(_ shift: UInt32) -> Double { Double(v >> shift & 0xFF) / 255 }
-        self.init(.sRGB, red: part(24), green: part(16), blue: part(8), opacity: part(0))
-    }
-}
-
-/// Marks a color that is wider than sRGB, so it looks different (gamut-mapped)
-/// on sRGB displays and in sRGB exports.
-struct GamutWarning: View {
-    var body: some View {
-        Image(systemName: "exclamationmark.triangle.fill")
-            .font(.ui(.caption2))
-            .foregroundStyle(.orange)
-            .help("Outside sRGB: sRGB displays and exports show the closest sRGB color")
-            .accessibilityLabel("Outside sRGB")
-    }
-}
-
-struct TokenLabel: View {
-    let token: TokenInfo
-    @AppStorage("colorFormat") private var format: ColorFormat = .authored
-
-    private var detail: String? { token.detail(in: format) }
-
-    var body: some View {
-        HStack(spacing: 8) {
-            TokenPicture(token: token)
-            Text(token.name.split(separator: ".").last.map(String.init) ?? token.name)
-            Spacer(minLength: 8)
-            if token.isWideGamut { GamutWarning() }
-            if token.inferred != nil { Text("Inferred").font(.ui(.caption1)).foregroundStyle(.secondary) }
-            if let detail {
-                Text(detail).font(.ui(.caption1)).monospacedDigit().foregroundStyle(.secondary)
-                    .lineLimit(1).truncationMode(.middle)
-            }
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(
-            [token.name, detail, token.isWideGamut ? "outside sRGB" : nil, token.inferred == nil ? nil : "inferred"].compactMap { $0 }.joined(separator: ", "))
-    }
-}
-
 struct SearchField: View {
     let prompt: String
     @Binding var text: String
@@ -191,7 +83,7 @@ struct TokenPicker: View {
         LabeledContent(title) {
             Button { open = true } label: {
                 HStack(spacing: 6) {
-                    if let selected, selected.hex != nil { Swatch(token: selected) }
+                    if let color = selected?.swatch { Swatch(color: color) }
                     if let rawColor { RawSwatch(color: rawColor) }
                     Text(isRaw && current?.number != nil ? "\(valueText) pt" : valueText)
                         .lineLimit(1).truncationMode(.head)

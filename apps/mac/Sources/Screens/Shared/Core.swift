@@ -483,6 +483,11 @@ struct TokenInfo: Decodable, Identifiable, Hashable {
     /// What the token resolves to, for showing beside its name.
     var detail: String? { detail(in: .authored) }
 
+    /// What is said after its name in a list.
+    func spokenDetails(in format: ColorFormat) -> [String] {
+        [detail(in: format), isWideGamut ? "outside sRGB" : nil, inferred == nil ? nil : "inferred"].compactMap { $0 }
+    }
+
     /// What the token resolves to, with colors written in `format`.
     func detail(in format: ColorFormat) -> String? {
         if let color {
