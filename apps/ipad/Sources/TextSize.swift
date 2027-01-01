@@ -16,6 +16,8 @@ extension Font {
         case .caption1: .caption
         case .caption2: .caption2
         case .subheadline: .subheadline
+        case .callout: .callout
+        case .headline: .headline
         default: .body
         }
     }

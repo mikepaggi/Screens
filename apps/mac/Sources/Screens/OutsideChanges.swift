@@ -33,30 +33,14 @@ private struct NoteBody: View {
     @State private var hovering = false
     @State private var expanded = false
 
-    private static let few = 3
-
-    /// Other screens are listed; so is the open one, to find its outlines again.
-    private var rows: [OutsideReport.Screen] {
-        let all = report.shown.sorted { a, b in a.id == model.screenID && b.id != model.screenID }
-        if all.count == 1, all[0].id == model.screenID || all[0].id == nil { return [] }
-        return expanded ? all : Array(all.prefix(Self.few))
-    }
-    private var hiddenRows: Int { rows.isEmpty ? 0 : report.shown.count - rows.count }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
+            let (rows, hiddenRows) = report.rows(open: model.screenID, expanded: expanded)
             // Large text needs the whole width, so the buttons go below it.
             let layout = TextSize.stacks ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
             layout {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(report.headline).font(.ui(.headline))
-                    Text(report.caption).font(.ui(.callout)).foregroundStyle(.secondary)
-                    if let note = outside.problem ?? (report.group?.undoable == false ? "Undo your own edits first to undo these." : nil) {
-                        Text(note).font(.ui(.callout)).foregroundStyle(.secondary)
-                    }
-                }
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityElement(children: .combine)
+                OutsideNoteWords(title: report.headline, caption: report.caption,
+                                 problem: outside.problem ?? (report.group?.undoable == false ? "Undo your own edits first to undo these." : nil))
                 if !TextSize.stacks { Spacer(minLength: 0) }
                 HStack(spacing: 12) {
                     if report.group?.undoable == true {
@@ -73,7 +57,7 @@ private struct NoteBody: View {
             }
             if !rows.isEmpty {
                 Divider()
-                list
+                list(rows, more: hiddenRows)
             }
         }
         .padding(.leading, 16)
@@ -104,7 +88,7 @@ private struct NoteBody: View {
 
     private func takeFocus() { focus = report.group?.undoable == true ? .undo : .dismiss }
 
-    private var list: some View {
+    private func list(_ rows: [OutsideReport.Screen], more: Int) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 2) {
                 ForEach(rows, id: \.path) { screen in
@@ -112,13 +96,13 @@ private struct NoteBody: View {
                     if screen.id == nil {
                         row(screen, open: false).accessibilityElement(children: .combine)
                     } else {
-                        NoteButton(label: "\(screen.name), \(detail(screen))", hint: open ? "Outlines the changes again" : "Opens the screen",
+                        NoteButton(label: "\(screen.name), \(screen.detail)", hint: open ? "Outlines the changes again" : "Opens the screen",
                                    focus: $focus, target: Target.screen(screen.path), action: { outside.go(to: screen) }) { row(screen, open: open) }
                     }
                 }
-                if hiddenRows > 0 {
-                    NoteButton(label: "Show \(hiddenRows) more", hint: nil, focus: $focus, target: Target.more, action: { expanded = true }) {
-                        Text("Show \(hiddenRows) More").foregroundStyle(.secondary).padding(.horizontal, 6).frame(minHeight: 24)
+                if more > 0 {
+                    NoteButton(label: "Show \(more) more", hint: nil, focus: $focus, target: Target.more, action: { expanded = true }) {
+                        Text("Show \(more) More").foregroundStyle(.secondary).padding(.horizontal, 6).frame(minHeight: 24)
                     }
                 }
             }
@@ -128,14 +112,10 @@ private struct NoteBody: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
-    private func detail(_ screen: OutsideReport.Screen) -> String {
-        [screen.kinds ?? screen.what, screen.place].compactMap { $0 }.joined(separator: " ")
-    }
-
     private func row(_ screen: OutsideReport.Screen, open: Bool) -> some View {
         HStack(spacing: 8) {
             Text(screen.name).lineLimit(1)
-            Text(open ? "\(detail(screen)) · open" : detail(screen)).foregroundStyle(.secondary).lineLimit(1)
+            Text(open ? "\(screen.detail) · open" : screen.detail).foregroundStyle(.secondary).lineLimit(1)
             Spacer(minLength: 0)
             if !open, screen.id != nil { Image(systemName: "arrow.right").foregroundStyle(.secondary) }
         }

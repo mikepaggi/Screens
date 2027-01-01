@@ -71,8 +71,6 @@ struct TokenPicker: View {
     private var isRaw: Bool { current != nil && current?.string?.hasPrefix("{") != true }
     /// Whether the design system has tokens for this field at all.
     private var hasTokens: Bool { tokens.contains { $0.type == type } }
-    /// Tokens of this type that are scoped to other fields.
-    private var other: [TokenInfo] { tokens.filter { $0.type == type && !$0.fields.contains(field) } }
     private var outOfScope: Bool { selected.map { !$0.fields.contains(field) } ?? false }
     private var rawColor: Color? {
         guard isRaw, type == "color", let s = current?.string else { return nil }
@@ -113,9 +111,7 @@ struct TokenPicker: View {
     }
 
     private var list: some View {
-        let found = { (t: TokenInfo) in query.isEmpty || t.name.localizedCaseInsensitiveContains(query) }
-        let matching = tokens.filter { $0.fields.contains(field) && found($0) } + (showOther ? other.filter(found) : [])
-        let hiddenMatches = showOther ? 0 : other.filter(found).count
+        let choices = TokenChoices(tokens, for: field, title: title, type: type, query: query, showOther: showOther)
         return VStack(spacing: 0) {
             HStack(spacing: 8) {
                 SearchField(prompt: "Filter tokens", text: $query)
@@ -140,7 +136,7 @@ struct TokenPicker: View {
                     if current != nil, type != "file" {
                         row(selected: false) { pick(nil) } label: { Text("None") }
                     }
-                    ForEach(TokenGroup.make(matching, scopedFirst: true)) { group in
+                    ForEach(choices.groups) { group in
                         Text(group.name).font(.ui(.caption1)).foregroundStyle(.secondary)
                             .padding(.horizontal, 8).padding(.top, 8)
                             .accessibilityAddTraits(.isHeader)
@@ -150,19 +146,12 @@ struct TokenPicker: View {
                             }
                         }
                     }
-                    if matching.isEmpty {
-                        Text(!hasTokens ? "No \(type) tokens in this project"
-                             : query.isEmpty ? "No tokens are meant for \(title.lowercased())" : "No matching tokens")
-                            .foregroundStyle(.secondary).padding(8)
-                    }
-                    if hiddenMatches > 0 {
-                        Button(hiddenMatches == 1 ? "Show 1 Token Meant for Other Fields"
-                                                  : "Show \(hiddenMatches) Tokens Meant for Other Fields") {
-                            showOther = true
-                        }
-                        .buttonStyle(.link)
-                        .help("Their scopes in the token file leave out \(title.lowercased())")
-                        .padding(8)
+                    if let nothing = choices.nothing { Text(nothing).foregroundStyle(.secondary).padding(8) }
+                    if let more = choices.showHidden {
+                        Button(more) { showOther = true }
+                            .buttonStyle(.link)
+                            .help("Their scopes in the token file leave out \(title.lowercased())")
+                            .padding(8)
                     }
                 }
                 .padding(.horizontal, 8)
