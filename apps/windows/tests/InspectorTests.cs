@@ -108,5 +108,51 @@ static class InspectorTests {
             && caption["fontStyle"]!.ToString() == "italic", "type");
         Check(rows["photo"]["src"]!.ToString().EndsWith("new.png") && rows["two"]["radius"]!.GetValue<double>() == 8,
             "image and appearance");
+
+        foreach (var scope in new[] { mobile, wide, empty }) {
+            var beforeEdit = Read(scope)["document"];
+            saved = File.ReadAllBytes(path);
+            Call(scope.Edit("cards", "opacity", 0.8, true));
+            Call(new { cmd = "end_preview" });
+            Check(saved.SequenceEqual(File.ReadAllBytes(path)), "cancel " + scope.Label);
+            try { Call(scope.Edit("cards", "opacity", 2)); throw new Exception("Invalid opacity accepted"); }
+            catch (CoreException) { Check(saved.SequenceEqual(File.ReadAllBytes(path)), "refuse " + scope.Label); }
+            Call(scope.Edit("cards", "opacity", scope == mobile ? 0.9 : scope == wide ? 0.8 : 0.7));
+            var afterEdit = Read(scope)["document"];
+            Check(!JsonNode.DeepEquals(beforeEdit, afterEdit), "commit " + scope.Label);
+            Call(new { cmd = "undo" });
+            Check(JsonNode.DeepEquals(beforeEdit, Read(scope)["document"]), "undo " + scope.Label);
+            Call(new { cmd = "redo" });
+            using var session = Core.Open(core.Root);
+            Check(JsonNode.DeepEquals(afterEdit, session.Call(JsonSerializer.Serialize(scope.Layout("cards", "screen")))["document"]),
+                "redo and reopen " + scope.Label);
+        }
+        JsonNode? Behavior() => Read(mobile)["document"]!["behavior"];
+        JsonNode? Does() => Behavior()?["layers"]?["one"];
+        Call(mobile.Behavior("one", "action", "Continue"));
+        Call(wide.Behavior("one", "goesTo", "home"));
+        Call(empty.Behavior("one", "shows", "empty"));
+        Call(empty.Behavior("one", "rules", "First\r\nSecond"));
+        Call(empty.Behavior("one", "notes", "Move focus"));
+        Call(wide.Behavior(null, "screenNotes", "Start\nFinish"));
+        Check(Does()?["goesTo"]?.ToString() == "home" && Does()?["shows"]?.ToString() == "empty" &&
+            Does()?["rules"]?[1]?.ToString() == "Second" && Does()?["action"]?.ToString() == "Continue" &&
+            Behavior()?["notes"]?[1]?.ToString() == "Finish", "shared behavior");
+        saved = File.ReadAllBytes(path);
+        try { Call(wide.Behavior("one", "goesTo", "missing-screen")); throw new Exception("Missing destination accepted"); }
+        catch (CoreException) { Check(saved.SequenceEqual(File.ReadAllBytes(path)), "destination refusal"); }
+        Call(empty.Behavior("one", "shows", "default"));
+        Check(Does()?["shows"]?.ToString() == "default", "normal design");
+        foreach (var field in new[] { "goesTo", "shows", "rules", "action" }) Call(wide.Behavior("one", field, ""));
+        Check(Does()?.AsObject().Count == 1 && Does()?["notes"]?.ToString() == "Move focus", "clear only selected fields");
+        Call(empty.Behavior("one", "notes", ""));
+        Call(mobile.Behavior(null, "screenNotes", ""));
+        Check(Does() == null && Behavior()?["notes"] == null, "remove empty behavior");
+        Call(new { cmd = "undo" });
+        Check(Behavior()?["notes"]?[0]?.ToString() == "Start", "undo screen notes");
+        Call(new { cmd = "redo" });
+        using var final = Core.Open(core.Root);
+        Check(final.Call(JsonSerializer.Serialize(empty.Layout("cards", "screen")))["document"]?["behavior"] == null,
+            "behavior redo and reopen");
     }
 }

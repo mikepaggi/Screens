@@ -9,6 +9,18 @@ sealed record InspectorScope(string Screen, string? Breakpoint, string? State) {
     public string Label => State != null ? $"{State} at all widths" :
         Breakpoint != null ? $"{Breakpoint} and wider" : "Base design";
 
+    // Behavior is shared by every view. Omitted siblings survive a clear.
+    public JsonObject Behavior(string? node, string field, string input) {
+        var request = new JsonObject { ["cmd"] = "set_behavior", ["screen"] = Screen };
+        if (node != null) request["node"] = node;
+        var value = input.Trim();
+        if (field is "rules" or "screenNotes") {
+            var lines = value.ReplaceLineEndings("\n").Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+            request[field] = lines.Length == 0 ? null : System.Text.Json.JsonSerializer.SerializeToNode(lines);
+        } else request[field] = value.Length == 0 ? null : value;
+        return request;
+    }
+
     public object Edit(string node, string field, object? value, bool preview = false,
                        Dictionary<string, string>? modes = null) => new {
         cmd = preview ? "preview" : "set", screen = Screen, node, field, value, modes,

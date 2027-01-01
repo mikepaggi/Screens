@@ -11,7 +11,7 @@ A pull request that changes what an app supports [updates this page](#keeping-th
 | --- | --- | --- |
 | **Mac** | The full app. macOS 26 or newer | Nothing below is missing |
 | **iPad** | An app for reviewing projects, commenting on them and changing words, sizes, colors, spacing, fonts, modes and accessibility in the inspector, and copying, grouping, ordering and deleting layers. iPadOS 26 or newer. Never run on a real iPad | Editing on the canvas, git, creating projects and components |
-| **Windows** | A port in progress, with the Mac app's features as the goal. So far: most of the editing, much of it in dialogs, and git | Still missing editing what controls do and structural edits at a breakpoint. [Phase 10](building.md#windows-capture-changes-and-paths) needs manual accessibility checks |
+| **Windows** | A port in progress, with the Mac app's features as the goal. Most editing, including [inline properties and behavior](building.md#windows-responsive-inspector), and git | Still missing structural edits at a breakpoint. [Phase 10](building.md#windows-capture-changes-and-paths) and the inline inspector need manual accessibility checks |
 | **Linux** | No app ([issue 21](https://github.com/mikepaggi/Screens/issues/21)). The [command line tool](cli.md) and [MCP server](mcp.md) | An app |
 
 ## How to read the tables
@@ -82,7 +82,7 @@ on iPad.
 | Feature | Mac | iPad | Windows | Linux |
 | --- | --- | --- | --- | --- |
 | See a layer's properties | Yes | Yes | Yes, with Design, Accessibility and Checks tabs | Yes |
-| Edit size, position, fill, outline, fonts and auto layout | Yes | Yes | Yes, in dialogs. Font names are typed, not picked | Yes |
+| Edit size, position, fill, outline, fonts and auto layout | Yes | Yes | Yes, inline with installed fonts, a color picker and token swatches | Yes |
 | Spacing handles on the canvas | Yes | Next | Yes | n/a |
 | See errors and warnings | Yes, and go to the layer | Yes, and go to the layer | Yes, and go to the layer | Yes |
 | Edit accessibility names and roles | Yes | Yes | Yes | Yes |
@@ -107,7 +107,7 @@ on iPad.
 | Switch between a view's platforms on its page, and show them in a strip or side by side | Yes | Later | Not ported yet | No: one picture each |
 | Add or remove a breakpoint | Yes | Next | Partly: adding. Removing is not ported yet | Yes, MCP |
 | Show a screen's state | Yes | Yes | Yes | Yes |
-| Create, rename and remove states, and edit behavior | Yes | Next | Partly: states, but behavior can only be followed, not edited. The rest is not ported yet | Yes, MCP |
+| Create, rename and remove states, and edit behavior | Yes | Next | Yes, including layer actions, destinations, transitions, rules and notes, and screen notes | Yes, MCP |
 | Preview token modes, such as dark | Yes | Yes | Yes. Doesn't follow the system's dark appearance | Yes |
 | Save a mode on a frame | Yes | Yes | Yes | Yes |
 | Preview a language, the test languages and right-to-left | Yes | Yes | Yes | Yes |
@@ -153,7 +153,7 @@ on iPad.
 | --- | --- | --- | --- |
 | **Mac** | Rust tests with Metal, [UI tests](building.md#testing-the-mac-app), and VoiceOver's words. Run nightly, except VoiceOver's words | Described in each pull request | VoiceOver by ear for much of it. [A person's check isn't required yet](voiceover-testing.md#who-checks-for-now) |
 | **iPad** | [UI tests](building.md#testing-the-ipad-app) in a simulator, nightly: opening a project, going between screens, layers, reading and editing in the inspector, choosing tokens and fonts, saving modes, copying, grouping, ordering and deleting layers, undo, views, comments, export up to the share sheet, undoing outside changes, pausing images that move, names and reading order, and the keyboard shortcuts | In an iPad Pro 11-inch simulator: opening, moving around, layers and their menus, the Delete key, pasting from another app, the inspector, export, outlines and Undo for outside changes, text boxes, images that move, comments, views, dark appearance, largest text, Increase Contrast except on comment pins, Reduce Motion, and Tab and the arrow keys through the canvas and the sidebar, with Device Hub's simulated keyboard | **A real iPad** ([#396](https://github.com/mikepaggi/Screens/issues/396), [#399](https://github.com/mikepaggi/Screens/issues/399)), so also iCloud Drive and git apps. VoiceOver, Switch Control, Voice Control, a trackpad, the Escape key, copying and pasting while the layers list has the keyboard, and moving through the panels with only a keyboard. Full Keyboard Access, which doesn't move its focus in the simulator, even in Settings |
-| **Windows** | Rust tests, app build, shell tests and packages in CI. Desktop scripts check keyboard navigation, UI Automation names, pane toggles, breakpoint switching, zoom and loopback capture | Starter workspace reviewed in light and dark at desktop size and in dark at narrow widths | System text scaling, listening to Narrator, a contrast theme and reduced motion with design systems, sections, comments and [Phase 10](building.md#windows-capture-changes-and-paths). Two displays with different scaling ([#414](https://github.com/mikepaggi/Screens/issues/414)), and installing a signed package |
+| **Windows** | Rust tests, app build, shell tests and packages in CI. Shell tests cover behavior and property history across base, breakpoint and state. Desktop scripts check keyboard navigation, UI Automation names, inline drafts and refusals, pane toggles, breakpoint switching, zoom and loopback capture | Starter workspace reviewed in light and dark at desktop size and in dark at narrow widths | System text scaling, listening to Narrator, a contrast theme and reduced motion with the [inline inspector](building.md#windows-responsive-inspector), design systems, sections, comments and [Phase 10](building.md#windows-capture-changes-and-paths). Two displays with different scaling ([#414](https://github.com/mikepaggi/Screens/issues/414)), and installing a signed package |
 | **Linux** | All Rust tests, the CLI on the example projects, and that the MCP server starts, in CI | | |
 
 ## Where the code is

@@ -201,6 +201,9 @@ public partial class MainWindow {
                 var restored = Fields.Children.Concat(AccessibilityFields.Children).OfType<Button>().FirstOrDefault(button =>
                     Microsoft.UI.Xaml.Automation.AutomationProperties.GetAutomationId(button) == field);
                 if (restored != null) {
+                    // A row near the end of the inspector has no scroll bounds
+                    // until WinUI measures the replacement controls.
+                    InspectorScroll.UpdateLayout();
                     restored.Focus(FocusState.Keyboard);
                     restored.StartBringIntoView();
                 } else Details.Focus(FocusState.Keyboard);

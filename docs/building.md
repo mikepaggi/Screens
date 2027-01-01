@@ -380,7 +380,7 @@ and use Space to choose **Design**, **Accessibility** or **Checks**.
 The tabs stay visible as the properties scroll. Design groups size,
 appearance, type and layout for the selection. Increase Inspector text
 under Canvas to stack values below their labels.
-The scope under the layer name also appears in property dialogs. Base edits
+The scope under the layer name also appears beside the active field. Base edits
 apply wherever no override replaces them. A breakpoint changes that width
 and wider. A state changes every width, even when previewed at a breakpoint.
 Select the screen in Base and Default to add a project breakpoint.
@@ -389,11 +389,24 @@ Select the screen in Base and Default to add a project breakpoint.
   children. Turn on Absolute position to place one freely. Width and Height
   accept points, a dimension reference, `hug` for content and `fill` for flow
   children. Component descendants belong to their component.
-- Choose a property, enter a value or pick a design token where offered.
-  Image source takes a project-relative path or file reference. Preview
-  draws a temporary change. Escape or Cancel restores the saved design.
-  Apply saves one edit. Check the status message if validation refuses it.
-  Clear an optional field to remove it at the current scope.
+- Press Enter on a property to edit it in place. Type a value or pick a
+  compatible token. Color swatches include the token name and value. Use
+  **Choose color** for a custom color or **Installed fonts** for a font family.
+  Image source takes a project-relative path or file reference. **Preview**
+  draws a temporary change. Escape, Cancel or changing the selection drops
+  the draft. **Apply** saves one edit. Enter also saves a single line.
+  A refusal appears beside the field so you can correct it. Clear an optional
+  field to remove it at the current scope.
+- Under **Behavior**, choose **Opens screen** and **Shows state** independently.
+  **Normal design** returns to the default state. **None** removes the
+  destination or transition. Edit **When used**, **Rules** and **Notes** on
+  a layer or select the screen for **Screen notes**. Enter one rule or
+  screen note per line. Ctrl+Enter saves multiline text. Behavior applies
+  at every width and in every state. Try clearing one field, undoing,
+  redoing and reopening the project to check the other fields stayed intact.
+
+![The Windows inspector edits the selected heading’s screen destination inline. The change applies at all widths and in all states.](images/windows-inline-behavior.png)
+
 - On a disposable screen, place two or more cards in a frame, then choose
   Add auto layout. The frame stacks them vertically. Wrap in auto layout
   makes a new parent in Base and Default. At md choose row, enable Wrap,
@@ -413,13 +426,15 @@ Select the screen in Base and Default to add a project breakpoint.
 ![The Intro frame selected on Windows, with blue spacing handles on the canvas and the Gap and Padding controls in extra-large inspector text.](images/windows-inspector.jpg)
 
 Run `dotnet run --project apps/windows/tests -- --inspector` for the temporary
-layout, spacing, type, appearance, image source, accessibility, rejection,
-history and reopen checks. Run the keyboard script below with `-Cli` for a
+layout, spacing, type, appearance, image source, accessibility, behavior,
+rejection, history and reopen checks. Run the keyboard script below with `-Cli` for a
 deliberately unnamed button in the empty state. The fixture reports an
 expected accessibility error until the script corrects its name. It also
-checks preview cancellation, rejection, large text focus and wide gap reset.
+checks the inline pickers, preview cancellation, rejection, selection changes,
+behavior notes, large text focus and wide gap reset.
 For manual verification, repeat the spacing drag and cancellation at two zoom
-levels, listen to the corrected reading order with Narrator and check focus
+levels. With Narrator, listen for each field's name, scope, refusal and
+restored focus after Apply or Cancel. Check the reading order and focus
 with a contrast theme, enlarged Windows text and animations disabled.
 
 ### Windows design systems and components
@@ -435,7 +450,7 @@ first project override of a shared token is tracked in [#383](https://github.com
 
 - Open **Token details and usages** for the value in each applicable mode,
   source, aliases and references. Copy the reference or follow a screen
-  usage to its layout and layer. In a property dialog, choose a compatible
+  usage to its layout and layer. In the inspector, choose a compatible
   token or snap a numeric gap or padding to the spacing scale. Use **Create
   token** beside a raw value to name it in this project. Undo restores both
   files. Project rules can require tokens. Check Preview or the status line
