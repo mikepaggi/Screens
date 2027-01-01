@@ -921,3 +921,15 @@ impl Role {
         )
     }
 }
+
+/// The keys to follow from a layer to one of its fields, such as `style` and
+/// `color` for `style.color`. What follows `props.` is the name of one prop,
+/// which can have dots of its own.
+pub fn field_keys(field: &str) -> impl Iterator<Item = &str> {
+    let most = if field.starts_with("props.") {
+        2
+    } else {
+        usize::MAX
+    };
+    field.splitn(most, '.')
+}

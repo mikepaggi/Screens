@@ -1144,6 +1144,29 @@ mod tests {
         assert_eq!(draw(&mut s, Shown::AllScreens), (count, 1));
     }
 
+    /// `props.icon.size` is the prop `icon.size`, not `size` inside `icon`.
+    #[test]
+    fn a_prop_with_a_dot_in_its_name_is_set_and_undone() {
+        use serde_json::json;
+        let dir = starter_copy();
+        let button = dir.path().join("components/button.json");
+        let doc = std::fs::read_to_string(&button).unwrap();
+        let mut doc: serde_json::Value = serde_json::from_str(&doc).unwrap();
+        doc["props"]["icon.size"] = json!({ "type": "number", "default": 16 });
+        std::fs::write(&button, doc.to_string()).unwrap();
+        let home = dir.path().join("screens/home.json");
+        let before = std::fs::read_to_string(&home).unwrap();
+        let mut s = Session::open(dir.path()).unwrap();
+        let r = s.handle(&json!({
+            "cmd": "set", "screen": "home", "node": "sign-in", "field": "props.icon.size", "value": 24
+        }));
+        assert_eq!(r["ok"], true, "{r}");
+        let after = std::fs::read_to_string(&home).unwrap();
+        assert!(after.contains("\"icon.size\": 24"), "{after}");
+        s.handle(&json!({ "cmd": "undo" }));
+        assert_eq!(std::fs::read_to_string(&home).unwrap(), before);
+    }
+
     #[test]
     fn a_span_is_one_undo_step() {
         use serde_json::json;

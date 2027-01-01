@@ -180,7 +180,7 @@ fn show(cli: &Cli, look: &Look, request: &Value) -> Result<ExitCode> {
         for field in layer["changed"].as_array().into_iter().flatten() {
             let field = text(field).unwrap_or_default();
             let mut at = &layer["shown"];
-            for key in field.split('.') {
+            for key in screens_core::model::field_keys(&field) {
                 at = &at[key];
             }
             let value = text(at).unwrap_or_else(|| match at {

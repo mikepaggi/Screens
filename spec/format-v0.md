@@ -1150,7 +1150,8 @@ the design system's defaults. `code` and `description` are not copied.
 
 - **Props** are typed (`string`, `number`, `boolean`, `enum`) so they map
   one-to-one onto component props in code. `"{props.label}"` anywhere in the
-  tree is replaced by the prop's value.
+  tree is replaced by the prop's value. A name can have dots: `props.icon.size`
+  is always the prop `icon.size`, in a reference or as the field of an edit.
 - **Variants** are keyed by an enum prop. Each value lists node ids and the
   fields to override; nested objects such as `style` and `a11y` merge.
 - **Code bindings** name the implementation per framework (`react`, `swiftui`,

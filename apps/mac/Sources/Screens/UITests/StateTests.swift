@@ -15,6 +15,7 @@ extension UITests {
         await stateSheet()
         await layerBehavior()
         await instanceStates()
+        await dottedProp()
         await reviewingStates()
         await designedStates()
     }
@@ -190,6 +191,39 @@ extension UITests {
         model.showState(nil)
         await checkSoon("and the normal design doesn’t", saved(button), is: [])
         model.undo()
+        model.selection = nil
+    }
+
+    /// A prop with a dot in its name is one prop, not a field inside another.
+    private func dottedProp() async {
+        group("Components: a prop with a dot in its name")
+        let path = "states/mine/components/button.json", file = read(path)
+        func write(_ text: String) {
+            try? text.write(to: work.appendingPathComponent(path), atomically: true, encoding: .utf8)
+        }
+        let start = #""props": {"#
+        guard let at = file.range(of: start), let button = model.reply?.screen.flattened().first(where: { $0.0.component == "button" })?.0.id else {
+            return check("home has a button with props", false)
+        }
+        write(file.replacingCharacters(in: at, with: start + #" "icon.size": { "type": "number", "default": 16 },"#))
+        func field() -> Element? { window?.first("TextField", "Icon.Size") }
+        func own() -> Double? { model.sources[button]?["props"]?.object?["icon.size"]?.number }
+        model.selection = button
+        await wait("its field") { field() != nil }
+        check("it shows the default", field()?.state, is: "16")
+        let before = home
+        field()?.focus()
+        await wait("the field to have the keyboard") { focused?.name == "Icon.Size" }
+        (mainWindow?.firstResponder as? NSTextView)?.selectAll(nil)
+        await type("24")
+        await press(.enter)
+        await checkSoon("typing a value saves it", own(), is: 24)
+        await checkSoon("the field shows it", field()?.state, is: "24")
+        model.undo()
+        await checkSoon("undo takes it back", home, is: before)
+        write(file)
+        await wait("the field to go") { field() == nil }
+        model.outside.dismiss()
         model.selection = nil
     }
 
