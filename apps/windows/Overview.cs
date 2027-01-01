@@ -34,6 +34,10 @@ public partial class MainWindow {
         CancelGesture();
         CanvasArea.Visibility = LayoutBar.Visibility = Tools.Visibility = Visibility.Collapsed;
         OverviewPane.Visibility = Visibility.Visible;
+        // The overview has its own transform and always opens on base designs.
+        if (comparePlatforms || ShowWidths.IsChecked == true || breakpoint != null || state != null)
+            ShowScreen(true);
+        else UpdatePlatforms();
         OverviewClose.Focus(FocusState.Keyboard);
         fitMap = true;
         mapFocus = null;
@@ -47,6 +51,7 @@ public partial class MainWindow {
         OverviewPane.Visibility = Visibility.Collapsed;
         CanvasArea.Visibility = Visibility.Visible;
         UpdateBreakpointStrip();
+        if (core != null && design != null) RefreshThumbnails(revision, core);
         RequestCanvasDraw();
     }
 
@@ -127,7 +132,7 @@ public partial class MainWindow {
                     note != null ? EditNote(section!, note) : SectionActions(section!));
                 tile.ArrangeItem = () => {
                     if (row == null) Open();
-                    else RunAction(() => MoveScreen(row, stay: true));
+                    else RunAction(() => MoveScreen(row, stay: true, alone: true));
                 };
                 var menu = new MenuFlyout();
                 menu.Items.Add(MenuItem("Arrange…", tile.ArrangeItem));

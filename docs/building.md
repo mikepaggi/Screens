@@ -401,6 +401,46 @@ for the board, removal history and opening a screen. Separately check the
 gestures above by hand and listen to Narrator as you Tab through sections,
 screens and notes. Repeat with a contrast theme and increased text size.
 
+### Windows linked platforms
+
+Open a disposable copy of `design/screens.screens`. The two Main window
+screens already share a view. Creating these links in the app is separate
+work ([#459](https://github.com/mikepaggi/Screens/issues/459)).
+
+- Choose Mac or iPad above the canvas. Use Left and Right on the buttons
+  or the **Platform** picker when space is tight. **View → Previous
+  platform** (Ctrl+Page Up) and **Next platform** (Ctrl+Page Down) also
+  change the active screen. A switch clears the selected layer and opens
+  the base layout. A shared designed or described state stays selected.
+  A missing state falls back to Default. Standalone screens and
+  explorations have no platform bar.
+- Choose **All platforms** (Ctrl+Alt+P) to compare base layouts at one
+  zoom. Fit with Ctrl+0, zoom with the wheel and pan with Space and drag.
+  Click another frame to edit it without changing the zoom. The outline,
+  status, layers and inspector follow the active platform. Check that an
+  edit changes only that screen, then undo. Selecting a breakpoint or
+  showing all widths ends platform comparison. **All Screens** opens the
+  project overview and returns to a single layout.
+- Toggle **Show platform strip** beside the choices or in **View**.
+  Tab to a thumbnail and press Space to edit that platform. The strip and
+  Previous and Next commands keep a comparison open.
+- Linked production screens in the same section share a sidebar row.
+  **View → Combine platforms in sidebar** switches to separate rows and
+  back. Move a combined row from Sections or **Screen → Organize** and
+  undo once. Drag just one screen in **All Screens** to split the row.
+  It remains in the platform bar. Reopen the project and check the strip,
+  grouping and last platform in each combined row. These preferences stay
+  in the user's app data, outside the project.
+
+After building, run `dotnet run --project apps/windows/tests -- --platforms`
+for model and DLL checks. On a Windows desktop,
+`./apps/windows/tests/keyboard-ui.ps1 -Platforms` checks UI Automation
+labels, keyboard navigation, comparison, resizing, grouping, reopening
+and file hashes on a copy.
+For hands-on verification, repeat the workflow on Mac and Windows,
+including frame activation after zoom and pan, keyboard focus after undo,
+Narrator's active labels, contrast themes, enlarged text and reduced motion.
+
 ### Windows responsive inspector
 
 Choose a layer and press F6 from the canvas. Tab through the inspector

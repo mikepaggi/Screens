@@ -120,6 +120,11 @@
                 </MenuBarItem>
                 <MenuBarItem x:Name="ViewMenu" Title="View" AccessKey="V" IsEnabled="False">
                     <MenuFlyoutItem x:Name="OverviewButton" Text="All Screens…" Click="Overview"/>
+                    <MenuFlyoutItem x:Name="PreviousPlatform" Text="Previous platform" KeyboardAcceleratorTextOverride="Ctrl+Page Up" Click="StepPlatform"/>
+                    <MenuFlyoutItem x:Name="NextPlatform" Text="Next platform" KeyboardAcceleratorTextOverride="Ctrl+Page Down" Click="StepPlatform"/>
+                    <ToggleMenuFlyoutItem x:Name="AllPlatforms" Text="Show all platforms" KeyboardAcceleratorTextOverride="Ctrl+Alt+P" Click="ToggleComparison"/>
+                    <ToggleMenuFlyoutItem x:Name="StripMenu" Text="Show platform strip" Click="ToggleStrip"/>
+                    <ToggleMenuFlyoutItem x:Name="CombineMenu" Text="Combine platforms in sidebar" Click="ToggleGrouping"/>
                     <MenuFlyoutItem Text="Design system…" Click="OpenSystem"/>
                     <MenuFlyoutItem Text="Comments…" KeyboardAcceleratorTextOverride="Ctrl+Shift+C" Click="Comments"/>
                     <MenuFlyoutItem Text="Changes…" Click="Changes"/>
@@ -228,7 +233,7 @@
             </Grid>
         </Grid>
 
-        <Grid x:Name="CanvasPane" SizeChanged="ArrangeCanvasBars" Grid.Row="1" Grid.Column="1" RowDefinitions="Auto,*,Auto" Background="{ThemeResource LayerFillColorDefaultBrush}">
+        <Grid x:Name="CanvasPane" SizeChanged="ArrangeCanvasBars" Grid.Row="1" Grid.Column="1" RowDefinitions="Auto,*,Auto,Auto" Background="{ThemeResource LayerFillColorDefaultBrush}">
             <Grid.Resources>
                 <Style x:Key="Island" TargetType="Border">
                     <Setter Property="Background" Value="{ThemeResource SolidBackgroundFillColorSecondaryBrush}"/>
@@ -281,7 +286,7 @@
                     </Setter>
                 </Style>
             </Grid.Resources>
-            <ContentControl Grid.Row="2" x:Name="Tools" Visibility="Collapsed" IsEnabled="False" HorizontalContentAlignment="Stretch" Margin="10,6,10,10">
+            <ContentControl Grid.Row="3" x:Name="Tools" Visibility="Collapsed" IsEnabled="False" HorizontalContentAlignment="Stretch" Margin="10,6,10,10">
                 <Grid RowDefinitions="Auto,Auto">
                     <Border x:Name="ToolStrip" Grid.Row="1" Style="{StaticResource Island}" HorizontalAlignment="Center">
                         <StackPanel Orientation="Horizontal" Spacing="2" AutomationProperties.Name="Drawing tools">
@@ -327,7 +332,7 @@
                     </Border>
                 </Grid>
             </ContentControl>
-            <Grid x:Name="LayoutBar" Visibility="Collapsed" HorizontalAlignment="Center" ColumnDefinitions="Auto,Auto,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="8" Margin="8,10,8,6">
+            <Grid x:Name="LayoutBar" Visibility="Collapsed" HorizontalAlignment="Center" ColumnDefinitions="Auto,Auto,Auto" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="8" Margin="8,10,8,6">
                 <Border Grid.Column="1" Style="{StaticResource Island}">
                     <StackPanel Orientation="Horizontal" Spacing="2">
                         <StackPanel x:Name="BreakpointStrip" Orientation="Horizontal" Spacing="2" AutomationProperties.Name="Breakpoints"/>
@@ -366,7 +371,23 @@
                         </Button>
                     </StackPanel>
                 </Border>
+                <Border Grid.Row="2" Grid.ColumnSpan="3" x:Name="PlatformBar" Visibility="Collapsed" Margin="0,4,0,0"
+                        HorizontalAlignment="Center" Style="{StaticResource Island}" AutomationProperties.Name="Platforms">
+                    <StackPanel Orientation="Horizontal" Spacing="4">
+                        <StackPanel x:Name="PlatformChoices" Orientation="Horizontal" Spacing="2"/>
+                        <ComboBox x:Name="PlatformPicker" Width="144" CornerRadius="14" DisplayMemberPath="Label"
+                                  AutomationProperties.Name="Platform" SelectionChanged="PickPlatform"/>
+                        <ToggleButton x:Name="StripToggle" Click="ToggleStrip" AutomationProperties.Name="Show platform strip"
+                                      ToolTipService.ToolTip="Show platform strip" CornerRadius="14" MinWidth="32">
+                            <FontIcon Glyph="&#xE8B9;" FontSize="16"/>
+                        </ToggleButton>
+                    </StackPanel>
+                </Border>
             </Grid>
+            <ScrollViewer Grid.Row="2" x:Name="PlatformScroll" Visibility="Collapsed" AutomationProperties.Name="Platform strip"
+                          HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                <StackPanel x:Name="PlatformStrip" Orientation="Horizontal" HorizontalAlignment="Center" Spacing="8" Margin="8,4"/>
+            </ScrollViewer>
             <Grid x:Name="CanvasArea" Grid.Row="1" Background="Transparent"
                   SizeChanged="CanvasAreaSizeChanged" PointerWheelChanged="CanvasWheel"
                   PointerPressed="CanvasPress" PointerMoved="CanvasMove" PointerReleased="CanvasRelease"
@@ -425,7 +446,7 @@
             </Grid>
             <Button x:Name="UsageBack" Grid.Row="1" VerticalAlignment="Top" Margin="8" Visibility="Collapsed"
                     Content="Return to selection" Click="ReturnCanvas" AutomationProperties.Name="Return to previous canvas selection"/>
-            <Grid x:Name="SystemPage" Grid.RowSpan="3" RowDefinitions="Auto,*" Padding="16" RowSpacing="12" Visibility="Collapsed">
+            <Grid x:Name="SystemPage" Grid.RowSpan="4" RowDefinitions="Auto,*" Padding="16" RowSpacing="12" Visibility="Collapsed">
                 <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
                     <Button x:Name="SystemBack" Content="Back to canvas" Click="ReturnCanvas"/>
                     <TextBlock x:Name="SystemTitle" Grid.Column="1" Style="{ThemeResource SubtitleTextBlockStyle}"
@@ -433,7 +454,7 @@
                 </Grid>
                 <ScrollViewer x:Name="SystemScroll" Grid.Row="1"/>
             </Grid>
-            <Grid x:Name="OverviewPane" Grid.RowSpan="3" RowDefinitions="Auto,*" Visibility="Collapsed"
+            <Grid x:Name="OverviewPane" Grid.RowSpan="4" RowDefinitions="Auto,*" Visibility="Collapsed"
                   Background="{ThemeResource SolidBackgroundFillColorBaseBrush}" AutomationProperties.Name="All Screens">
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="4" Margin="4">
                     <Button x:Name="OverviewClose" Content="Back" Click="ExitOverview" AutomationProperties.Name="Close All Screens"/>

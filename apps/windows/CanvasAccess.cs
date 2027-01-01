@@ -64,7 +64,7 @@ public partial class MainWindow {
             InOverview ? [Toolbar, Sidebar, OverviewPane, Inspector] : [Toolbar, Sidebar, LayoutBar, ReadingOrder, Inspector];
         for (var node = e.OriginalSource as DependencyObject; node != null; node = VisualTreeHelper.GetParent(node)) {
             // The tools below the canvas share a pane with the view controls above it.
-            int index = Array.IndexOf(panes, node == Tools ? LayoutBar : node);
+            int index = Array.IndexOf(panes, node == Tools || node == PlatformScroll ? LayoutBar : node);
             if (index < 0) continue;
             for (int i = 1; i < panes.Length; i++) {
                 var pane = panes[(index + step * i + panes.Length) % panes.Length];

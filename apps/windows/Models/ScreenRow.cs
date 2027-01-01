@@ -12,6 +12,18 @@ public sealed class ScreenRow(JsonNode row) {
     public bool IsExploration => row["area"]?.ToString() == "exploration";
     public string? Section => row["section"]?.ToString();
     public string? Production => row["explores"]?.ToString();
+    public string? View => row["view"]?.ToString();
+    public string? Platform => row["platform"]?.ToString();
+    public string PlatformName => Platform?.ToLowerInvariant() switch {
+        "ios" => "iPhone", "ipados" => "iPad", "macos" => "Mac", "watchos" => "Apple Watch",
+        "tvos" => "Apple TV", "visionos" => "Apple Vision Pro", _ => Words(Platform ?? ""),
+    };
+    internal static string Words(string id) => string.Join(" ", id.Split(['-', '_'], StringSplitOptions.RemoveEmptyEntries)
+        .Select(word => char.ToUpperInvariant(word[0]) + word[1..]));
+    public string? StateFor(string? name) =>
+        name != null && row["states"]?[name]?.ToString() is "designed" or "described" ? name : null;
+    public double Width => CanvasDocument.Number(row, "width");
+    public double Height => CanvasDocument.Number(row, "height");
     public bool Outside { get; init; }
     public string Label => Name + (IsExploration ? $" · Exploration of {Production ?? "no production screen"}"
         : row["explorations"] is JsonArray { Count: > 0 } ? " · Production" : "") + (Outside ? " · Changed outside" : "");

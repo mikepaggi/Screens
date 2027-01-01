@@ -57,6 +57,7 @@ public partial class MainWindow {
         LayoutPanes();
         CanvasArea.Visibility = LayoutBar.Visibility = Tools.Visibility = UsageBack.Visibility = Visibility.Collapsed;
         SystemPage.Visibility = Visibility.Visible;
+        UpdatePlatforms();
         SystemTitle.Text = title;
         SystemScroll.Content = panel;
         SystemScroll.ChangeView(null, 0, null, true);
@@ -69,6 +70,7 @@ public partial class MainWindow {
         SystemScroll.Content = null;
         CanvasArea.Visibility = Visibility.Visible;
         UpdateBreakpointStrip();
+        if (core != null && design != null) RefreshThumbnails(revision, core);
         RequestCanvasDraw();
         if (previousSelection != null) UsageBack.Visibility = Visibility.Visible;
     }

@@ -166,6 +166,7 @@ public partial class MainWindow : Window {
         ProjectActions.Visibility = Visibility.Visible;
         EditMenu.IsEnabled = ViewMenu.IsEnabled = ScreenMenu.IsEnabled = LayerActions.IsEnabled = SystemButton.IsEnabled = true;
         ResetSelection();
+        LoadPlatformPreferences(path);
         await ShowProjectAsync();
         if (opened == core) StartPolling();
     }
@@ -283,7 +284,7 @@ public partial class MainWindow : Window {
         }
         if (gpu == GpuState.WaitingForFrame) {
             gpu = GpuState.Preparing;
-            _ = PrepareGpuAsync(current, row["id"]!.ToString(), board == null ? breakpoint : "*", state, width, height, renderView);
+            _ = PrepareGpuAsync(current, row["id"]!.ToString(), board?.RenderKey ?? breakpoint, state, width, height, renderView);
         }
     }
 
@@ -316,7 +317,7 @@ public partial class MainWindow : Window {
     }
 
     (bool drew, int motion, double next) DrawFrame(Core current, string screen, int width, int height, double time, ViewTransform renderView) {
-        var widthName = board == null ? breakpoint : "*";
+        var widthName = board?.RenderKey ?? breakpoint;
         if (gpu == GpuState.Ready) {
             try {
                 var frame = current.RenderGpu(screen, widthName, state, width, height, renderView, time, AttachChain, RenderModes, locale);

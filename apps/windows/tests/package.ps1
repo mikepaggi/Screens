@@ -68,6 +68,7 @@ try {
     Write-Output "Both packages contain the same $($files.Count) files."
     if ($Interactive) {
         & "$PSScriptRoot\keyboard-ui.ps1" -Exe (Join-Path $zip 'Screens.exe')
+        & "$PSScriptRoot\keyboard-ui.ps1" -Platforms -Exe (Join-Path $zip 'Screens.exe')
         & "$PSScriptRoot\keyboard-ui.ps1" -Organization -Exe (Join-Path $zip 'Screens.exe')
         & "$PSScriptRoot\keyboard-ui.ps1" -PhaseTen -Exe (Join-Path $zip 'Screens.exe')
         & "$PSScriptRoot\capture-ui.ps1" -Exe (Join-Path $msi 'Screens.exe')
