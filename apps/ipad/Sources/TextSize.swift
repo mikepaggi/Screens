@@ -23,3 +23,8 @@ extension Font {
     /// The font for text the system sizes by itself: nil, to leave it alone.
     static func control() -> Font? { nil }
 }
+
+extension View {
+    /// Bordered buttons. Their titles follow the text size by themselves.
+    func sizedButtons() -> some View { buttonStyle(.bordered) }
+}
