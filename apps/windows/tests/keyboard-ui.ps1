@@ -1,7 +1,7 @@
 # Run from the repository root after build.ps1 on an interactive Windows desktop.
 using namespace System.Windows.Automation
 param([string]$Cli, [string]$Exe = 'apps/windows/bin/Release/net*/win-x64/Screens.exe', [switch]$Organization, [switch]$PhaseThirteen, [switch]$Platforms,
-      [ValidateSet('cpu','d3d')][string]$Renderer, [switch]$TestClipboard, [switch]$PhaseTen)
+      [ValidateSet('cpu','d3d')][string]$Renderer, [switch]$TestClipboard, [switch]$PhaseTen, $Evidence)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
 Add-Type -TypeDefinition @'
@@ -39,7 +39,11 @@ $folder = Join-Path $base ('Screens-Keys-' + [guid]::NewGuid())
 if ((Test-Path -LiteralPath $folder) -or (Test-Path -LiteralPath "$folder-state")) { throw 'Test directory already exists' }
 $fixture = if ($Platforms) { 'design/screens.screens' } else { 'examples/starter.screens' }
 Copy-Item -LiteralPath $fixture -Destination $folder -Recurse
-if ($Cli) {
+if ($Evidence.workflow -eq 'speech') {
+    $phrase = (Get-Random -Count 4 -InputObject @('amber','maple','garden','river','copper','summer','silver','apple','plum','cherry','lake','sunset')) -join ' '
+    & $Cli set -C $folder home title text $phrase
+    if ($LASTEXITCODE) { throw 'Could not seed speech heading' }
+} elseif ($Cli) {
     # Seed a deliberately unnamed button in just one state of this test copy.
     & $Cli set -C $folder home logo a11y.hidden false --state empty
     if ($LASTEXITCODE) { throw 'Could not reveal test logo' }
@@ -51,7 +55,7 @@ function Start-TestApp {
     $previous = $env:SCREENS_SHOW_RENDERER
     $stateDirectory = $env:SCREENS_STATE_DIR
     try {
-        if ($Platforms) { $env:SCREENS_STATE_DIR = "$folder-state" }
+        $env:SCREENS_STATE_DIR = "$folder-state"
         if ($Renderer) { $env:SCREENS_SHOW_RENDERER = '1' }
         Start-Process -FilePath $exe -ArgumentList ('"{0}"' -f $folder) -PassThru
     } finally {
@@ -59,34 +63,41 @@ function Start-TestApp {
         $env:SCREENS_SHOW_RENDERER = $previous
     }
 }
-function Wait-TestWindow {
-    for ($i=0; $i -lt 60 -and !$app.MainWindowHandle.ToInt64(); $i++) {
-        Start-Sleep -Milliseconds 200
-        $app.Refresh()
-    }
-    [AutomationElement]::FromHandle($app.MainWindowHandle)
-}
+. "$PSScriptRoot/test-window.ps1"
 $app = Start-TestApp
 try {
-    $window = Wait-TestWindow
+    $window = Wait-TestWindow $app
     function Find-Entry($id) {
         $condition = [PropertyCondition]::new([AutomationElement]::AutomationIdProperty,$id)
         for ($i=0; $i -lt 40; $i++) {
             $item = $window.FindFirst([TreeScope]::Descendants,$condition)
-            if ($item -and !$item.Current.BoundingRectangle.IsEmpty) { return $item }
+            if ($item -and !$item.Current.BoundingRectangle.IsEmpty) {
+                if ($Evidence) { Add-Observation control "Find $id" 'Nonempty bounds' (Get-ControlFacts $item.Current) }
+                return $item
+            }
             Start-Sleep -Milliseconds 200
+        }
+        if ($Evidence) {
+            Save-DisplayFacts
+            $Evidence.controlCount = $window.FindAll([TreeScope]::Descendants,[Condition]::TrueCondition).Count
         }
         throw "Missing $id"
     }
     function Test-Key([ConsoleKey]$key, $expected) {
-        [ScreensKeys]::Press($app.MainWindowHandle,$app.Id,[int]$key)
+        [ScreensKeys]::Press([IntPtr]$window.Current.NativeWindowHandle,$app.Id,[int]$key)
         # WinUI's host HWND can report focus as well as the actual control.
         $condition = [PropertyCondition]::new([AutomationElement]::HasKeyboardFocusProperty,$true)
         for ($i=0; $i -lt 40; $i++) {
             Start-Sleep -Milliseconds 75
             $focus = ($window.FindAll([TreeScope]::Descendants,$condition) | Select-Object -Last 1).Current
-            if ($focus.AutomationId -eq $expected -or $focus.Name -eq $expected) { return }
+            if ($Evidence) {
+                if (Test-FocusTarget $focus $expected) {
+                    Add-Observation focus "Press $key" $expected (Get-ControlFacts $focus)
+                    return
+                }
+            } elseif ($focus.AutomationId -eq $expected -or $focus.Name -eq $expected) { return }
         }
+        if ($Evidence) { Add-Observation focus "Press $key" $expected (Get-ControlFacts $focus) fail }
         throw "After $key expected $expected, got $($focus.AutomationId) $($focus.Name)"
     }
     if ($Platforms) {
@@ -95,7 +106,10 @@ try {
         function Test-ActivePlatform($id) {
             for ($i=0; $i -lt 30; $i++) {
                 $item = Find-Entry "Thumbnail.main-window-$id"
-                if ($item.Current.Name -match 'editing' -and $item.Current.ItemStatus -eq 'Editing') { return }
+                if ($item.Current.Name -match 'editing' -and $item.Current.ItemStatus -eq 'Editing') {
+                    if ($Evidence) { Add-Observation control "Active thumbnail $id" 'Editing' (Get-ControlFacts $item.Current) }
+                    return
+                }
                 Start-Sleep -Milliseconds 100
             }
             throw "Inactive $id"
@@ -109,6 +123,7 @@ try {
             throw "Expected $expected, got $status"
         }
         Wait-PlatformStatus 'Main window, Mac'
+        if ($Evidence) { Save-DisplayFacts }
         $before = Get-ChildItem $folder -File -Recurse | Get-FileHash
         $null = Find-Entry Platform.main-window-mac
         (Find-Entry StripToggle).GetCurrentPattern([TogglePattern]::Pattern).Toggle()
@@ -130,7 +145,7 @@ try {
             (Find-Entry ViewMenu).GetCurrentPattern([ExpandCollapsePattern]::Pattern).Expand()
             Start-Sleep -Milliseconds 250
             (Find-Entry $id).SetFocus()
-            [ScreensKeys]::Press($app.MainWindowHandle,$app.Id,[int][ConsoleKey]::Enter)
+            [ScreensKeys]::Press([IntPtr]$window.Current.NativeWindowHandle,$app.Id,[int][ConsoleKey]::Enter)
         }
         Invoke-PlatformMenu NextPlatform
         Wait-PlatformStatus 'All platforms · Editing Main window, iPad'
@@ -165,10 +180,10 @@ try {
         (Find-Entry Thumbnail.main-window-ipad).SetFocus()
         Test-Key Spacebar Thumbnail.main-window-ipad
         Wait-PlatformStatus 'Main window, iPad'
-        $null = $app.CloseMainWindow()
+        Close-TestWindow $app $window
         if (!$app.WaitForExit(5000)) { throw 'Could not close the test project' }
         $app = Start-TestApp
-        $window = Wait-TestWindow
+        $window = Wait-TestWindow $app
         Wait-PlatformStatus 'Main window, iPad'
         Test-ActivePlatform ipad
         $after = Get-ChildItem $folder -File -Recurse | Get-FileHash
@@ -177,27 +192,33 @@ try {
         return
     }
     $title = Find-Entry 'Canvas.title'
+    if ($Evidence) { Save-DisplayFacts }
+    if ($Evidence.workflow -eq 'speech') {
+        if ($title.Current.Name -ne $phrase) { throw 'Wrong test heading' }
+        Test-Recap
+        return
+    }
     if ($Renderer) {
         # A GPU build shows a CPU frame while it prepares Direct3D.
         for ($i=0; $i -lt 80; $i++) {
             $app.Refresh()
-            if ($app.MainWindowTitle -match "\[$Renderer \d+x\d+\]$") { break }
+            if ($window.Current.Name -match "\[$Renderer \d+x\d+\]$") { break }
             Start-Sleep -Milliseconds 100
         }
-        if ($app.MainWindowTitle -notmatch "\[$Renderer \d+x\d+\]$") {
-            throw "Expected $Renderer, got $($app.MainWindowTitle)"
+        if ($window.Current.Name -notmatch "\[$Renderer \d+x\d+\]$") {
+            throw "Expected $Renderer, got $($window.Current.Name)"
         }
-        Write-Output $app.MainWindowTitle
-        $before = $app.MainWindowTitle
+        Write-Output $window.Current.Name
+        $before = $window.Current.Name
         $bounds = $window.Current.BoundingRectangle
         $window.GetCurrentPattern([TransformPattern]::Pattern).Resize($bounds.Width - 64, $bounds.Height - 32)
         for ($i=0; $i -lt 40; $i++) {
             Start-Sleep -Milliseconds 100
             $app.Refresh()
-            if ($app.MainWindowTitle -ne $before -and $app.MainWindowTitle -match "\[$Renderer \d+x\d+\]$") { break }
+            if ($window.Current.Name -ne $before -and $window.Current.Name -match "\[$Renderer \d+x\d+\]$") { break }
         }
-        if ($i -eq 40) { throw "Resize failed: $($app.MainWindowTitle)" }
-        Write-Output $app.MainWindowTitle
+        if ($i -eq 40) { throw "Resize failed: $($window.Current.Name)" }
+        Write-Output $window.Current.Name
         $title = Find-Entry 'Canvas.title'
     }
     if ($title.Current.Name -ne 'Welcome back' -or $title.Current.LocalizedControlType -ne 'heading') {
@@ -211,7 +232,12 @@ try {
         }
         $item.Current.AutomationId
     }
-    if (($order -join ' ') -ne 'Canvas.title Canvas.subtitle Canvas.card Canvas.card-title Canvas.card-body Canvas.sign-in Canvas.create-account') {
+    $expectedOrder = 'Canvas.title Canvas.subtitle Canvas.card Canvas.card-title Canvas.card-body Canvas.sign-in Canvas.create-account'
+    if ($Evidence) {
+        $result = if (($order -join ' ') -eq $expectedOrder) { 'pass' } else { 'fail' }
+        Add-Observation control 'Canvas reading order' $expectedOrder @($items | ForEach-Object { Get-ControlFacts $_.Current }) $result
+    }
+    if (($order -join ' ') -ne $expectedOrder) {
         throw "Unexpected canvas order $order"
     }
     $button = Find-Entry 'Canvas.sign-in'
@@ -223,7 +249,10 @@ try {
         $toggle.Toggle()
         for ($i=0; $i -lt 30; $i++) {
             Start-Sleep -Milliseconds 100
-            if ($toggle.Current.ToggleState -eq $expected) { return }
+            if ($toggle.Current.ToggleState -eq $expected) {
+                if ($Evidence) { Add-Observation control "Toggle $id" "$expected" "$($toggle.Current.ToggleState)" }
+                return
+            }
         }
         throw "$id did not switch to $expected"
     }
@@ -283,6 +312,7 @@ try {
     Test-Key Tab ChecksTab
     Test-Key Tab Details
     Test-Key Tab EditTextButton
+    if ($Evidence.workflow -eq 'canvas') { Test-ToolAnnouncements }
     foreach ($id in 'PenTool','PencilTool','Languages','PlaybackButton','Span','Extract') {
         $condition = [PropertyCondition]::new([AutomationElement]::AutomationIdProperty,$id)
         $control = $window.FindFirst([TreeScope]::Descendants,$condition)
@@ -342,7 +372,7 @@ try {
         $languages.GetCurrentPattern([ExpandCollapsePattern]::Pattern).Expand()
         $null = Find-NamedControl ('ar '+[char]0xb7+' RTL') ([ControlType]::ListItem)
         foreach ($key in 'Home','DownArrow','Enter') {
-            [ScreensKeys]::Press($app.MainWindowHandle,$app.Id,[int][ConsoleKey]$key)
+            [ScreensKeys]::Press([IntPtr]$window.Current.NativeWindowHandle,$app.Id,[int][ConsoleKey]$key)
             Start-Sleep -Milliseconds 150
         }
         Start-Sleep -Milliseconds 500
@@ -359,7 +389,7 @@ try {
     }
     (Find-Entry Span).GetCurrentPattern([InvokePattern]::Pattern).Invoke()
     $null = Find-Entry PrimaryButton
-    [ScreensKeys]::Press($app.MainWindowHandle,$app.Id,[int][ConsoleKey]::Escape)
+    [ScreensKeys]::Press([IntPtr]$window.Current.NativeWindowHandle,$app.Id,[int][ConsoleKey]::Escape)
     Start-Sleep -Milliseconds 500
     (Find-Entry EditTextButton).SetFocus()
     Test-Key F6 SidebarToggle
@@ -382,7 +412,7 @@ try {
     if (!$slot.Current.Name.Contains('rows')) { throw 'Missing slot name' }
     $slot.GetCurrentPattern([InvokePattern]::Pattern).Invoke()
     $null = Find-Entry SlotComponent
-    [ScreensKeys]::Press($app.MainWindowHandle,$app.Id,[int][ConsoleKey]::Escape)
+    [ScreensKeys]::Press([IntPtr]$window.Current.NativeWindowHandle,$app.Id,[int][ConsoleKey]::Escape)
     Start-Sleep -Milliseconds 500
     (Find-Entry LibraryTab).SetFocus()
     Test-Key Tab SectionToggle
@@ -402,10 +432,11 @@ try {
             } catch [ElementNotAvailableException] { continue }
         }
         if ($i -eq 50) { throw 'Reload did not preserve the focused heading' }
+        if ($Evidence) { Add-Observation focus 'Outside edit' 'Updated heading retains focus' (Get-ControlFacts $current) }
     }
     Test-Key Escape 'title, text, level 5'
     function Send-AppKey([ConsoleKey]$key) {
-        [ScreensKeys]::Press($app.MainWindowHandle,$app.Id,[int]$key)
+        [ScreensKeys]::Press([IntPtr]$window.Current.NativeWindowHandle,$app.Id,[int]$key)
     }
     function Set-Field($id, $value) {
         $field = Find-Entry $id
@@ -416,7 +447,10 @@ try {
             Start-Sleep -Milliseconds 120
             if (Test-Path -LiteralPath $draft) {
                 $doc = Get-Content -LiteralPath $draft -Raw | ConvertFrom-Json
-                if (& $ready $doc) { return }
+                if (& $ready $doc) {
+                    if ($Evidence) { Add-Observation file ([IO.Path]::GetFileName($draft)) "$ready" 'Matched saved JSON' }
+                    return
+                }
             }
         }
         throw "Did not observe $ready"
@@ -443,7 +477,10 @@ try {
             if ($item) {
                 $item.SetFocus()
                 Start-Sleep -Milliseconds 300
-                if ($item.Current.HasKeyboardFocus -and !$item.Current.IsOffscreen) { return }
+                if ($item.Current.HasKeyboardFocus -and !$item.Current.IsOffscreen) {
+                    if ($Evidence) { Add-Observation focus "Focus $id" 'Focused and onscreen' (Get-ControlFacts $item.Current) }
+                    return
+                }
             }
         }
         throw "Could not scroll to $id. Focus $($item.Current.HasKeyboardFocus), bounds $($item.Current.BoundingRectangle), status $((Find-Entry Status).Current.Name)"
@@ -456,13 +493,40 @@ try {
         (Find-Entry Width.Base).SetFocus()
         Test-Key RightArrow Width.md
         Start-Sleep -Milliseconds 400
+        $lg = (Get-Content $draft -Raw | ConvertFrom-Json).breakpoints.lg | ConvertTo-Json -Depth 90
+        Invoke-Control RemoveWidth
+        $null = Find-Entry PrimaryButton
+        Send-AppKey Escape
+        Start-Sleep -Milliseconds 500
+        if ($hash -ne (Get-FileHash -LiteralPath $draft).Hash) { throw 'Cancel removed a breakpoint' }
+        if ($Evidence) { Add-Observation file 'Cancel removal' 'Unchanged Home' 'Same SHA-256' }
         Invoke-Control RemoveWidth
         Invoke-Control PrimaryButton
         Wait-Design { param($d) !$d.breakpoints.md -and $d.breakpoints.lg }
         Invoke-Control UndoButton
         Wait-Design { param($d) $d.breakpoints.md -and $d.breakpoints.lg }
         Invoke-Control RedoButton
-        Wait-Design { param($d) !$d.breakpoints.md -and $d.breakpoints.lg }
+        Wait-Design { param($d) !$d.breakpoints.md -and ($d.breakpoints.lg | ConvertTo-Json -Depth 90) -ceq $lg }
+        if ($Evidence) {
+            # Read the saved design in a new instance without losing the first one's undo stack.
+            $reader = Start-TestApp
+            $reopened = $null
+            try {
+                $reopened = Wait-TestWindow $reader
+                $large = [PropertyCondition]::new([AutomationElement]::AutomationIdProperty,'Width.lg')
+                $medium = [PropertyCondition]::new([AutomationElement]::AutomationIdProperty,'Width.md')
+                for ($i=0; $i -lt 40 -and !$reopened.FindFirst([TreeScope]::Descendants,$large); $i++) {
+                    Start-Sleep -Milliseconds 200
+                }
+                if ($i -eq 40 -or $reopened.FindFirst([TreeScope]::Descendants,$medium)) {
+                    throw 'Reopening the saved design did not keep only the wider breakpoint'
+                }
+                Add-Observation control 'Reopen after redo' 'lg present, md absent' 'lg present, md absent'
+            } finally {
+                Close-TestWindow $reader $reopened
+                if (!$reader.WaitForExit(5000)) { throw 'Reopened copy did not close' }
+            }
+        }
         Invoke-Control UndoButton
         Wait-Design { param($d) $d.breakpoints.md }
         Open-AppMenu ViewMenu
@@ -519,6 +583,7 @@ try {
         $focused = [PropertyCondition]::new([AutomationElement]::HasKeyboardFocusProperty,$true)
         $row = (Find-Entry ScreenList).FindFirst([TreeScope]::Descendants,$focused)
         if (!$row -or $row.Current.Name -ne 'Home') { throw "Expected focus on Home, got $($row.Current.Name)" }
+        if ($Evidence) { Add-Observation focus 'Return from All Screens' Home (Get-ControlFacts $row.Current) }
         Open-ReviewAction CommentsButton
         Open-ReviewAction PinComment
         Set-Field CommentText 'Review this pin'
@@ -678,6 +743,7 @@ try {
     Send-AppKey Enter
     Start-Sleep -Milliseconds 450
     $null = Find-Entry Prop.label
+    if ($Evidence.workflow -eq 'systems') { return }
     (Find-Entry Canvas.title).SetFocus()
     Focus-Property Edit.style.color
     Test-Key Enter PropertyValue
@@ -754,6 +820,7 @@ try {
         if ($focused.AutomationId -eq 'Edit.behavior.notes' -and !$focused.IsOffscreen) { break }
     }
     if ($i -eq 40) { throw "After Apply, focus was on $($focused.AutomationId) $($focused.Name), offscreen $($focused.IsOffscreen)" }
+    if ($Evidence) { Add-Observation focus 'Apply notes' 'Edit.behavior.notes onscreen' (Get-ControlFacts $focused) }
     Focus-Property Edit.behavior.notes
     Send-AppKey Enter
     Set-Field PropertyValue ''
@@ -810,6 +877,7 @@ try {
         Select-PanelTab DesignTab
         Write-Output 'State diagnostic navigation and accessible name passed.'
     }
+    if ($Evidence.workflow -eq 'inspector') { return }
     $draft = Join-Path $folder 'screens\keyboard.json'
     Open-AppMenu FileMenu
     (Find-Entry 'NewScreenButton').GetCurrentPattern([InvokePattern]::Pattern).Invoke()
@@ -1016,12 +1084,12 @@ try {
     Write-Output 'Windows screen, frame, inline heading, zoom and cancel checks passed.'
     Write-Output 'Windows keyboard and canvas UIA checks passed.'
 } finally {
-    if (!$app.HasExited) { $null = $app.CloseMainWindow() }
+    if (!$app.HasExited) { Close-TestWindow $app $window }
     if ($app.WaitForExit(5000)) {
         $actual = (Resolve-Path -LiteralPath $folder).Path
         if ($actual -eq $folder -and [IO.Path]::GetDirectoryName($actual) -eq $base) {
             Remove-Item -LiteralPath $actual -Recurse -Force
-            if ($Platforms -and (Test-Path -LiteralPath "$folder-state")) {
+            if (Test-Path -LiteralPath "$folder-state") {
                 $testState = (Resolve-Path -LiteralPath "$folder-state").Path
                 if ($testState -eq "$folder-state" -and [IO.Path]::GetDirectoryName($testState) -eq $base) {
                     Remove-Item -LiteralPath $testState -Recurse -Force
