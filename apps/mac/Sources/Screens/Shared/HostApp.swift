@@ -3,8 +3,9 @@ import Foundation
 /// What the code both apps share needs from the app it is in. The Mac app's is
 /// in `MacHost.swift`. It is an enum named `Host`, so each app has exactly one.
 ///
-/// Code in this folder can't use AppKit or UIKit, or anything outside the
-/// folder but `Host`; `apps/mac/check-shared.sh` builds it for iPad to make sure.
+/// Code in this folder can't use AppKit or UIKit, or anything outside the folder
+/// but `Host` and, in `Views`, the text-size helpers each app's `TextSize.swift`
+/// has; `apps/mac/check-shared.sh` builds it for iPad to make sure.
 @MainActor
 protocol HostApp {
     /// The sound for something that can't be done.

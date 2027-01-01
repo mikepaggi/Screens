@@ -271,10 +271,15 @@ too. It is a folder rather than a module: each app compiles it into its own
 target, so nothing in it has to be `public`. The rules for it:
 
 - State, replies from the core, edits, and words for people and VoiceOver go in
-  `Shared`. Views, the canvas, menus, panels and colors stay outside.
-- It can't use AppKit, UIKit or SwiftUI, or anything outside the folder except
-  `Host`. For something only the system can do, add it to `HostApp`, which each
+  `Shared`, which can't use AppKit, UIKit or SwiftUI, or anything outside the folder
+  except `Host`. For something only the system can do, add it to `HostApp`, which each
   app provides as an enum named `Host`.
+- SwiftUI views that suit both apps go in `Shared/Views`, which can't use AppKit or
+  UIKit either. Look here, and for a Mac view that could move here, before writing one
+  for the iPad app. Where the systems differ, such as in what Escape does, use
+  `#if os(macOS)` for those lines only. What such a view asks about text size, such as
+  `Font.control()`, each app has in its own `TextSize.swift`.
+- The canvas, menus, panels, colors, and views that only one app needs stay outside.
 - `apps/mac/check-shared.sh` builds the folder alone for iPad, which fails when
   one of these is broken. Run it when you change the folder.
 
@@ -293,6 +298,8 @@ target, so nothing in it has to be `public`. The rules for it:
 | `Shared/MotionPlayer.swift` | Playing images that move, in both apps: the canvas's clock, which Reduce Motion stops |
 | `Shared/OutsideOutlines.swift` | Outlines on the canvas for what was changed outside the app, in both apps |
 | `Shared/AppSettings.swift`, `Shared/LayerSymbols.swift`, `Shared/Text.swift` | What is kept in Settings, the symbol for each kind of layer, and small helpers for wording |
+| `Shared/Views/CommitField.swift` | The inspector's text field, in both apps: saves on Return and when it loses the keyboard, and shows what is typed on the canvas |
+| `Shared/Views/ModesSection.swift`, `Shared/Views/SizedPicker.swift` | In both apps: the modes a frame or component always uses, and a menu whose value follows the text size |
 | `MacHost.swift` | The Mac app's answer to `HostApp`, and its panels for choosing files and folders |
 | `NewProject.swift` | The welcome screen, and the New Project sheet: what the core found in a folder, the setup it suggests, and what the person changed |
 | `AddPlatform.swift` | The Add Platform sheet: what another platform would change in the project, and which of it to leave out |
@@ -326,7 +333,7 @@ target, so nothing in it has to be `public`. The rules for it:
 | `Languages.swift` | Showing the canvas in another language: the Design tab's and View menu's Language |
 | `StringEditing.swift` | Editing text that is a string, in the language shown, and making strings from plain text |
 | `Motion.swift` | Images that move: Pause Motion, and Playback in the inspector |
-| `Modes.swift` | Previewing token modes over the canvas, and setting them in the inspector |
+| `Modes.swift` | Previewing token modes, on the Design tab |
 | `Tokens.swift` | Token swatches and labels used by the pickers |
 | `Repository.swift` | Which repository the project uses: starting a local history, the row in the Changes popover, and the sheet that asks when the project was moved into another repository |
 | `Git.swift` | The window toolbar's Changes button (branch, lines added and removed) and popover: switch or create a branch, push and pull, changed files with line counts, screens they affect, commit and discard |
@@ -390,7 +397,8 @@ the Mac app.
 | `LayerList.swift` | The sidebar's list of the open screen's layers. Its rows are from `Shared/LayerRows.swift` |
 | `InspectorView.swift` | The inspector: properties, accessibility and checks |
 | `LayerProperties.swift` | What the inspector says about a layer or screen, in words, and which of it can be changed |
-| `EditFields.swift` | The inspector's fields, and why a change was refused |
+| `EditFields.swift` | The inspector's rows, and why a change was refused. The text field is in `Shared/Views/CommitField.swift` |
+| `TextSize.swift` | What the views in `Shared/Views` ask about text size. Dynamic Type does the rest |
 | `TokenPicker.swift` | The page of the inspector that a token or raw value is chosen on. Which tokens suit a field is in `Shared/TokensModel.swift`, and the choice of fonts in `Shared/FontsModel.swift` |
 | `UndoCommands.swift` | Undo and Redo, over the canvas and in the Edit and More menus |
 | `ProjectFolder.swift` | The folder picked in Files, permission for it, and opening it again at the next launch |

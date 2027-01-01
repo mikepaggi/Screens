@@ -115,23 +115,25 @@ struct InspectorView: View {
     @ViewBuilder private var design: some View {
         if model.selectedNode != nil { PlaceSection(model: model) }
         ForEach(Array(model.propertyGroups.enumerated()), id: \.offset) { _, group in
-            Section {
-                ForEach(Array(group.rows.enumerated()), id: \.offset) { _, row in
-                    if let edit = row.edit, let node = model.selection {
-                        EditRow(model: model, property: row, edit: edit, node: node) { choice = $0 }
-                            .accessibilityFocused($focusedField, equals: row.field ?? "")
-                    } else if let goes = row.goes {
-                        Button { go(goes) } label: { PropertyRow(property: row, icon: "chevron.right") }
-                            .tint(.primary)
-                            .accessibilityHint(goes.isScreen ? "Opens the screen" : "Shows the state")
-                    } else {
-                        PropertyRow(property: row)
+            if let node = group.modesOf {
+                ModesSection(model: model, node: node) {
+                    if let refusal = model.inspectorRefusal, refusal.node == node, refusal.field == "modes" { RefusalLabel(refusal: refusal) }
+                }
+            } else {
+                Section(group.title) {
+                    ForEach(Array(group.rows.enumerated()), id: \.offset) { _, row in
+                        if let edit = row.edit, let node = model.selection {
+                            EditRow(model: model, property: row, edit: edit, node: node) { choice = $0 }
+                                .accessibilityFocused($focusedField, equals: row.field ?? "")
+                        } else if let goes = row.goes {
+                            Button { go(goes) } label: { PropertyRow(property: row, icon: "chevron.right") }
+                                .tint(.primary)
+                                .accessibilityHint(goes.isScreen ? "Opens the screen" : "Shows the state")
+                        } else {
+                            PropertyRow(property: row)
+                        }
                     }
                 }
-            } header: {
-                Text(group.title)
-            } footer: {
-                if let note = group.note { Text(note) }
             }
         }
         if model.selection == nil { hint }
