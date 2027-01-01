@@ -82,9 +82,9 @@ struct EditRow: View {
         .accessibilityValue([property.value, property.detail].compactMap { $0 }.joined(separator: ", "))
     }
 
-    private func number(_ title: String, _ field: String, _ value: Double) -> some View {
+    private func number(_ title: String, _ field: String, _ value: Double?) -> some View {
         let place = model.editPlace
-        return CommitField(title: title, value: formatted(value), preview: { [model, node] text in
+        return CommitField(title: title, value: value.map(formatted) ?? "", preview: { [model, node] text in
             guard let text else { return model.endPreview() }
             // Half-typed text such as `-` leaves the last number shown.
             if let v = parseNumber(text) { model.preview(field, v, on: node) }

@@ -142,7 +142,7 @@ struct InspectorView: View {
             PlaceSection(model: model)
             let entry = model.reply?.readingOrder.first { $0.node == node.id }
             Section(node.displayName) {
-                ForEach(model.accessibilityProperties(of: node, read: entry?.role), id: \.title) { row in
+                ForEach(model.accessibilityFields(of: node, read: entry?.role), id: \.title) { row in
                     if let edit = row.edit { EditRow(model: model, property: row, edit: edit, node: node.id) }
                 }
                 if let hint = node.a11y.hint { PropertyRow(property: LayerProperty(title: "Hint", value: hint)) }

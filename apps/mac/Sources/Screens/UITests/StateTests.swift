@@ -11,6 +11,7 @@ extension UITests {
         model.inspectorTab = .design
         await choosingStates()
         await editingStates()
+        await notDecorativeHere()
         await stateSheet()
         await layerBehavior()
         await instanceStates()
@@ -86,6 +87,35 @@ extension UITests {
         model.screenID = "settings"
         check("another screen opens in its normal design", model.state, is: nil)
         model.screenID = "home"
+    }
+
+    /// A layer that is decorative in the base design, but not at a breakpoint.
+    private func notDecorativeHere() async {
+        group("States: turning Decorative off at a breakpoint")
+        let before = home
+        func toggle() -> Element? {
+            window?.first("CheckBox", "Decorative (hidden from VoiceOver)") ?? window?.first("Switch", "Decorative (hidden from VoiceOver)")
+        }
+        func isDecorative() -> Bool { model.reply?.screen.node("subtitle")?.a11y.hidden ?? false }
+        model.breakpoint = nil
+        model.inspectorTab = .accessibility
+        model.selection = "subtitle"
+        await wait("the switch") { toggle() != nil }
+        toggle()?.press()
+        await checkSoon("it is decorative in the base design", isDecorative(), is: true)
+        model.breakpoint = "md"
+        await checkSoon("and so at a wider one", isDecorative(), is: true)
+        // The switch does what it last drew, so it has to have drawn this.
+        await pause(300)
+        toggle()?.press()
+        await checkSoon("it can be turned off there", isDecorative(), is: false)
+        check("the breakpoint says so", saved("breakpoints", "md", "overrides", "subtitle", "a11y", "hidden") as? Bool, is: false)
+        model.breakpoint = nil
+        await checkSoon("the base design still has it", isDecorative(), is: true)
+        for _ in 0..<2 { model.undo() }
+        await checkSoon("undo takes both back", home, is: before)
+        model.selection = nil
+        model.inspectorTab = .design
     }
 
     private func stateSheet() async {
