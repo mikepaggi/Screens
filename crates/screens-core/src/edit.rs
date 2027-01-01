@@ -6,7 +6,7 @@ use crate::breakpoints::{self, BreakpointError, FIXED_FIELDS, system_breakpoints
 use crate::model::{
     Area, CHILD_ORDER, Component, Direction, FILL, HUG, Layout, Modes, Node, NodeOverrides,
     NodeType, NumValue, Padding, Playback, Screen, ScreenBreakpoint, ScreenState, Severity,
-    token_ref,
+    field_keys, token_ref,
 };
 use crate::project::{Project, ProjectError};
 use crate::resolve::{Rect, ResolvedNode, ResolvedScreen, place_from};
@@ -868,7 +868,7 @@ fn set_node_field(node: &mut Node, field: &str, value: Json) -> Result<(), EditE
         split_padding(padding);
     }
     // `style.color` style paths set nested fields.
-    let mut parts = field.split('.').peekable();
+    let mut parts = field_keys(field).peekable();
     let mut target = obj;
     while let Some(part) = parts.next() {
         if parts.peek().is_none() {
@@ -1606,7 +1606,7 @@ fn set_path(
     field: &str,
     value: Json,
 ) -> Result<(), EditError> {
-    let mut parts = field.split('.').peekable();
+    let mut parts = field_keys(field).peekable();
     let mut target = fields;
     while let Some(part) = parts.next() {
         if parts.peek().is_none() {
@@ -2883,7 +2883,7 @@ fn stored_value(
         .ok_or_else(|| EditError::NoScreen(screen_id.to_owned()))?
         .doc;
     let lookup = |mut v: &Json| {
-        for part in field.split('.') {
+        for part in field_keys(field) {
             v = v.get(part)?;
         }
         Some(v.clone())

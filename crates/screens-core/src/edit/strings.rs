@@ -2,7 +2,7 @@
 //! the text of a layer or a component's prop into a string.
 
 use super::{At, EditError, check_editable, find, layers_at, set_field_at, set_path, stored_value};
-use crate::model::{Component, Node, PropType};
+use crate::model::{Component, Node, PropType, field_keys};
 use crate::project::{Project, to_canonical_json};
 use crate::strings::{StringFile, canonical, has_string_ref, is_id, string_ref};
 use serde_json::{Map, Value as Json, json};
@@ -248,7 +248,7 @@ pub fn extract_component_string(
             })?;
             check_text_field(project, node, field)?;
             let mut json = serde_json::to_value(&*node).expect("nodes serialize");
-            let value = field.split('.').try_fold(&json, |v, part| v.get(part));
+            let value = field_keys(field).try_fold(&json, |v, part| v.get(part));
             let value = value.cloned().unwrap_or(Json::Null);
             // Props are filled in before strings are, so a string can't have one.
             if let Some(text) = value.as_str().filter(|t| t.contains("{props.")) {
@@ -352,6 +352,6 @@ pub fn replaced_string<'a>(
     }
     let mut nodes = layers_at(project, screen_id, at.into()).ok()?;
     let node = serde_json::to_value(find(&mut nodes, node_id)?).ok()?;
-    let old = field.split('.').try_fold(&node, |v, part| v.get(part))?;
+    let old = field_keys(field).try_fold(&node, |v, part| v.get(part))?;
     lost(old, value)
 }

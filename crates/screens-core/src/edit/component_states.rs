@@ -4,7 +4,7 @@
 use super::states::changed;
 use super::{EditError, find, find_ref, set_node_field};
 use crate::component_states::canonical;
-use crate::model::{Component, ComponentState, NodeOverrides, Variants, token_ref};
+use crate::model::{Component, ComponentState, NodeOverrides, Variants, field_keys, token_ref};
 use crate::project::{Project, to_canonical_json};
 use serde_json::{Map, Value as Json};
 
@@ -77,7 +77,7 @@ pub fn replaced_reference(
     let text = value.as_str()?;
     let root = &project.components.get(component_id)?.doc.root;
     let node = serde_json::to_value(find_ref(std::slice::from_ref(root), node_id)?).ok()?;
-    let old = field.split('.').try_fold(&node, |v, part| v.get(part))?;
+    let old = field_keys(field).try_fold(&node, |v, part| v.get(part))?;
     let shows = |t: &str| t.contains("{props.") || t.contains("{strings.");
     let old = old.as_str().filter(|old| shows(old) && !shows(text))?;
     Some(old.to_owned())
@@ -226,7 +226,7 @@ pub fn set_look_field(
             }
         };
         let fields = looks.entry(node_id.to_owned()).or_default();
-        let parts: Vec<&str> = field.split('.').collect();
+        let parts: Vec<&str> = field_keys(field).collect();
         match value {
             Some(value) => put(fields, &parts, value),
             None => drop_field(fields, &parts),

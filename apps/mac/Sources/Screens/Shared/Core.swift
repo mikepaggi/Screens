@@ -384,10 +384,11 @@ enum JSONValue: Decodable, Equatable {
         else { self = .object(try c.decode([String: JSONValue].self)) }
     }
 
-    /// Looks up a dotted path, such as `layout.gap`.
+    /// Looks up a dotted path, such as `layout.gap`. As in the core's
+    /// `field_keys`, what follows `props.` is one prop's name, dots and all.
     subscript(path: String) -> JSONValue? {
         var value = self
-        for key in path.split(separator: ".") {
+        for key in path.split(separator: ".", maxSplits: path.hasPrefix("props.") ? 1 : .max) {
             guard case .object(let o) = value, let next = o[String(key)] else { return nil }
             value = next
         }

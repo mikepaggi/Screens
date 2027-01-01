@@ -140,7 +140,8 @@ public partial class MainWindow {
             var row = layers[layer.SelectedIndex]!;
             changed.Text = $"Changed here · {DesignSystem.List(row["changed"])}";
             var shown = row["shown"];
-            foreach (var part in key.Split('.')) shown = (shown as JsonObject)?[part];
+            // What follows `props.` is one prop's name, as in the core's `field_keys`.
+            foreach (var part in key.Split('.', key.StartsWith("props.") ? 2 : int.MaxValue)) shown = (shown as JsonObject)?[part];
             value.Text = shown?.ToString() ?? "";
         }
         layer.SelectionChanged += (_, _) => Refresh();
