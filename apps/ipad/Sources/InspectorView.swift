@@ -18,24 +18,6 @@ struct InspectorButton: View {
     }
 }
 
-/// The inspector in menus, with the Mac app's words and keys.
-struct InspectorItems: View {
-    @ObservedObject var model: DocumentModel
-    @Binding var showInspector: Bool
-
-    var body: some View {
-        Button(showInspector ? "Hide Inspector" : "Show Inspector") { showInspector.toggle() }
-            .keyboardShortcut("i", modifiers: [.command, .option])
-            .disabled(model.reply == nil)
-        Button("Show Checks") {
-            showInspector = true
-            model.inspectorTab = .checks
-        }
-        .keyboardShortcut("c", modifiers: [.command, .option])
-        .disabled(model.reply == nil)
-    }
-}
-
 /// Chooses what a panel shows. In the largest text sizes it is a menu, as
 /// segments keep their text small.
 struct PanelTabs<Tab: Hashable>: View {

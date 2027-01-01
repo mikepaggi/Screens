@@ -70,14 +70,7 @@ struct ScreensApp: App {
                     .disabled(model.reply == nil)
             }
             CommandGroup(after: .toolbar) {
-                Button(showInspector ? "Hide Inspector" : "Show Inspector") { showInspector.toggle() }
-                    .keyboardShortcut("i", modifiers: [.command, .option])
-                Button("Show Checks") {
-                    showInspector = true
-                    model.inspectorTab = .checks
-                }
-                .keyboardShortcut("c", modifiers: [.command, .option])
-                .disabled(model.reply == nil)
+                InspectorCommands(model: model, showInspector: $showInspector)
                 Button("Show Comments") { model.showingComments = true }
                     .keyboardShortcut("c", modifiers: [.command, .shift])
                     .disabled(model.reply == nil)
@@ -86,37 +79,18 @@ struct ScreensApp: App {
                 Button("Show Changes") { model.showingGit = true }
                     .keyboardShortcut("g", modifiers: [.command, .option])
                     .disabled(model.core == nil)
-                Button("Show Outside Changes") { model.outside.review() }
-                    .keyboardShortcut("o", modifiers: [.command, .option])
-                    .disabled(model.core == nil)
+                OutsideCommand(model: model)
                 Divider()
-                Button("Zoom In") { canvas.view?.zoom(by: 1.25) }.keyboardShortcut("=")
-                Button("Zoom Out") { canvas.view?.zoom(by: 0.8) }.keyboardShortcut("-")
-                Button("Actual Size") { canvas.view?.setZoom(1) }.keyboardShortcut("1")
-                Button("Zoom to Fit") { canvas.view?.fit() }.keyboardShortcut("0")
+                ZoomCommands(canvas: canvas)
                 Divider()
-                Toggle("Show All Screens", isOn: $model.showAllScreens)
-                    // Not ⇧⌘A: Terminal has a service on it in every app, which wins.
-                    .keyboardShortcut("a", modifiers: [.command, .control])
-                    .disabled(model.reply == nil)
-                Toggle("Show All Breakpoints", isOn: $model.showAll)
-                    .keyboardShortcut("b", modifiers: [.command, .option])
-                    .disabled(model.screenBreakpoints.isEmpty)
-                Button("Narrower Breakpoint") { model.stepBreakpoint(wider: false) }
-                    .keyboardShortcut("[", modifiers: [.command, .control])
-                    .disabled(model.breakpoint == nil)
-                Button("Wider Breakpoint") { model.stepBreakpoint(wider: true) }
-                    .keyboardShortcut("]", modifiers: [.command, .control])
-                    .disabled(model.breakpoint == model.screenBreakpoints.last?.name)
+                BreakpointCommands(model: model)
                 Divider()
                 PlatformCommands(model: model)
                 Divider()
                 StateCommands(model: model)
                 Divider()
                 LanguagePicker(model: model).disabled(model.project == nil)
-                TextBoxesToggle(model: model, title: "Show Text Boxes")
-                    .keyboardShortcut("t", modifiers: [.command, .shift])
-                    .disabled(model.reply == nil)
+                TextBoxesCommand(model: model)
                 MotionCommand(canvas: canvas)
             }
             CommandMenu("Screen") { ScreenMenu(model: model) }

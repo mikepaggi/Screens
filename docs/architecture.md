@@ -308,6 +308,7 @@ target, so nothing in it has to be `public`. The rules for it:
 | `Shared/Views/ChecksViews.swift`, `Shared/Views/ViewChoices.swift`, `Shared/Views/EditPlace.swift` | In both apps: what the checks found, the states, breakpoints and modes that the canvas can show, and where changes go in a state or at a breakpoint |
 | `Shared/Views/SidebarRows.swift` | In both apps: how the rows of the sidebar look and read: screens, sections, notes and layers, with the mark for what was changed outside the app. Also `spokenRow`, how any list row reads |
 | `Shared/Views/NewNameField.swift`, `Shared/Views/OutsideNoteWords.swift` | In both apps: naming a new token or string, and what the note about outside changes says |
+| `Shared/Views/RawValueEditor.swift`, `Shared/Views/ViewCommands.swift` | In both apps: typing or picking a raw value in the token picker, and what their View menus have in common |
 | `MacHost.swift` | The Mac app's answer to `HostApp`, and its panels for choosing files and folders |
 | `NewProject.swift` | The welcome screen, and the New Project sheet: what the core found in a folder, the setup it suggests, and what the person changed |
 | `AddPlatform.swift` | The Add Platform sheet: what another platform would change in the project, and which of it to leave out |

@@ -167,7 +167,7 @@ private struct MoreMenu: View {
             UndoButtons(model: model)
             Menu("Layer Actions", systemImage: "square.on.square") { LayerActionItems(model: model, id: model.selection) }
             Divider()
-            InspectorItems(model: model, showInspector: $showInspector)
+            InspectorCommands(model: model, showInspector: $showInspector)
             Divider()
             ExportItems(model: model, exporter: exporter)
         } label: {

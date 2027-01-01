@@ -68,12 +68,7 @@ struct StateCommands: View {
 
     var body: some View {
         Menu("State") { StateItems(model: model) }.disabled(model.reply == nil)
-        Button("Next State") { model.stepState(forward: true) }
-            .keyboardShortcut("]", modifiers: [.command, .control, .shift])
-            .disabled(model.reply == nil)
-        Button("Previous State") { model.stepState(forward: false) }
-            .keyboardShortcut("[", modifiers: [.command, .control, .shift])
-            .disabled(model.reply == nil)
+        StateStepCommands(model: model)
     }
 }
 

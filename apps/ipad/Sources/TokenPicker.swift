@@ -22,14 +22,7 @@ struct TokenPicker: View {
     /// Also list tokens of this type that are scoped to other fields.
     @State private var showOther = false
     @AppStorage("colorFormat") private var format: ColorFormat = .authored
-    @State private var raw = ""
-    @State private var rawProblem: String?
-    /// A raw value that isn't saved is showing on the canvas.
-    @State private var isPreviewing = false
-    /// The color being picked or typed, shown in the color well before it is saved.
-    @State private var liveColor: Color?
-    @State private var pendingColor: Task<Void, Never>?
-    @Environment(\.self) private var environment
+    @StateObject private var draft = RawDraft()
     @Environment(\.dynamicTypeSize) private var textSize
     @AccessibilityFocusState private var isTitleFocused: Bool
 
@@ -44,7 +37,6 @@ struct TokenPicker: View {
     private var tokens: [TokenInfo] { model.tokens(for: field, on: kind).filter { $0.type == type } }
     private var takesRaw: Bool { type == "color" || type == "dimension" }
     private var isRaw: Bool { current?.number != nil || current?.string?.hasPrefix("{") == false }
-    private var rawText: String { isRaw ? current?.string ?? current?.number.map(formatted) ?? "" : "" }
 
     var body: some View {
         let tokens = tokens
@@ -70,12 +62,8 @@ struct TokenPicker: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(title) tokens")
         .accessibilityAction(.escape, close)
-        .onAppear {
-            raw = rawText
-            isTitleFocused = true
-        }
-        .onChange(of: rawText) { raw = rawText }
-        .onDisappear(perform: endPreview)
+        .onAppear { isTitleFocused = true }
+        .onDisappear(perform: draft.close)
     }
 
     private var header: some View {
@@ -148,8 +136,7 @@ struct TokenPicker: View {
     }
 
     private func pick(_ reference: String?) {
-        pendingColor?.cancel()
-        endPreview()
+        draft.drop()
         close()
         model.setToken(field, reference, on: node, at: place)
     }
@@ -157,30 +144,11 @@ struct TokenPicker: View {
     // MARK: Raw values
 
     @ViewBuilder private func rawEditor(_ tokens: [TokenInfo]) -> some View {
-        if model.needsToken(field, on: kind) {
-            // Say why up front instead of refusing after the person types.
-            Text("This project only allows design tokens.").foregroundStyle(.secondary)
-            Button("Allow Raw Values in This Project") { model.setStrictTokens(false) }
-                .accessibilityHint("Turns off strictTokens in screens.json")
-        } else {
-            HStack(spacing: 12) {
-                if type == "color" {
-                    ColorPicker(title == "Color" ? title : "\(title) color", selection: Binding(get: { liveColor ?? savedColor(tokens) }, set: picked)).labelsHidden()
-                }
-                let label = type == "color" ? "\(title) CSS color" : "\(title) in points"
-                TextField(label, text: $raw, prompt: Text(type == "color" ? "#3366ff or oklch(…)" : "Points"))
-                    .font(.body.monospaced())
-                    .autocorrectionDisabled()
-                    .textInputAutocapitalization(.never)
-                    .keyboardType(type == "color" ? .asciiCapable : .numbersAndPunctuation)
-                    .submitLabel(.done)
-                    .accessibilityLabel(label)
-                    .frame(minHeight: 32)
-                    .onChange(of: raw) { typed() }
-                    .onSubmit(saveRaw)
-            }
-            if let rawProblem { Text(rawProblem).font(.subheadline).foregroundStyle(.secondary) }
-        }
+        RawValueEditor(title: title, type: type, current: current, savedColor: savedColor(tokens),
+                       isStrict: model.needsToken(field, on: kind), allowRaw: { model.setStrictTokens(false) },
+                       cssColor: color, preview: preview,
+                       pick: { model.set(field, $0, on: node, at: place) },
+                       save: { if model.set(field, $0, on: node, at: place) { close() } }, draft: draft)
         if isRaw {
             NewNameField(title: title, kind: "token", prompt: "color.brand.primary",
                          hint: "Dot-separated, such as color.brand.primary",
@@ -191,75 +159,17 @@ struct TokenPicker: View {
         if let refusal = model.refusal, refusal.node == node, refusal.field == field { RefusalLabel(refusal: refusal) }
     }
 
-    private func savedColor(_ tokens: [TokenInfo]) -> Color {
-        guard let value = current?.string else { return .gray }
-        return tokens.first { $0.reference == value }?.swatch ?? color(value) ?? .gray
+    private func savedColor(_ tokens: [TokenInfo]) -> Color? {
+        guard let value = current?.string else { return nil }
+        return tokens.first { $0.reference == value }?.swatch ?? color(value)
     }
 
     /// Any CSS color, not just hex.
     private func color(_ css: String) -> Color? { model.cssHex(css).flatMap(Color.init(hex:)) }
 
-    private func preview(_ value: Any) {
+    private func preview(_ value: Any?) {
+        guard let value else { return model.endPreview() }
         // Typing goes on in this list only while the same design is shown.
-        guard place == model.editPlace else { return }
-        isPreviewing = true
-        model.preview(field, value, on: node)
-    }
-
-    private func endPreview() {
-        guard isPreviewing else { return }
-        isPreviewing = false
-        model.endPreview()
-    }
-
-    /// Shows what is typed on the canvas. An empty or unfinished value shows
-    /// the saved design again.
-    private func typed() {
-        rawProblem = nil
-        guard raw != rawText else { return }
-        let text = raw.trimmingCharacters(in: .whitespaces)
-        if type == "color", isWholeColor(text) {
-            liveColor = color(text)
-            preview(text)
-        } else if type == "dimension", let number = parseNumber(text) {
-            preview(number)
-        } else {
-            liveColor = nil
-            endPreview()
-        }
-    }
-
-    private func saveRaw() {
-        let text = raw.trimmingCharacters(in: .whitespaces)
-        guard !text.isEmpty, text != rawText else { return }
-        let value: Any? = type == "color" ? text : parseNumber(text)
-        guard let value else {
-            rawProblem = "\(text) is not a number"
-            model.announce("\(text) is not a number")
-            return
-        }
-        pendingColor?.cancel()
-        // The write replaces the preview.
-        isPreviewing = false
-        liveColor = nil
-        if model.set(field, value, on: node, at: place) { close() }
-    }
-
-    /// The color well changes continuously: show each color, and save once it
-    /// has rested, so a drag is one undo step.
-    private func picked(_ color: Color) {
-        let c = color.resolve(in: environment)
-        let parts = [c.red, c.green, c.blue] + (c.opacity < 1 ? [c.opacity] : [])
-        let hex = "#" + parts.map { String(format: "%02x", Int((min(max($0, 0), 1) * 255).rounded())) }.joined()
-        liveColor = color
-        preview(hex)
-        pendingColor?.cancel()
-        pendingColor = Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(400))
-            guard !Task.isCancelled else { return }
-            isPreviewing = false
-            model.set(field, hex, on: node, at: place)
-            liveColor = nil
-        }
+        if place == model.editPlace { model.preview(field, value, on: node) }
     }
 }
