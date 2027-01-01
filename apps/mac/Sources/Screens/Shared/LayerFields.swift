@@ -32,6 +32,8 @@ struct LayerProperty {
     var field: String?
     /// Something to know about it, shown below.
     var note: String?
+    /// Two fields can have the same title, such as props whose names differ only in case.
+    var id: String { "\(title) \(field ?? "")" }
 
     enum Destination: Equatable {
         case screen(String)

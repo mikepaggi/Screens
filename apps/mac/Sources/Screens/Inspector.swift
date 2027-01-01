@@ -227,7 +227,7 @@ private struct DesignSections: View {
     }
 
     private func rows(_ all: [LayerProperty]) -> some View {
-        ForEach(all, id: \.title) { FieldRow(model: model, property: $0, node: node, source: source) }
+        ForEach(all, id: \.id) { FieldRow(model: model, property: $0, node: node, source: source) }
     }
 
     private func token(_ title: String, _ field: String, type: String) -> some View {
@@ -345,7 +345,7 @@ private struct AccessibilitySection: View {
 
     var body: some View {
         Section(node.displayName) {
-            ForEach(model.accessibilityFields(of: node, read: nil), id: \.title) { field in
+            ForEach(model.accessibilityFields(of: node, read: nil), id: \.id) { field in
                 if field.field == "a11y.level" {
                     Stepper("Heading level \(node.a11y.level ?? 1)", value: Binding(
                         get: { node.a11y.level ?? 1 },
