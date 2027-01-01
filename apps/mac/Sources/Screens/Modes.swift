@@ -1,4 +1,3 @@
-import AppKit
 import SwiftUI
 
 // Token modes, such as light and dark or compact and comfortable. Which ones
@@ -6,40 +5,6 @@ import SwiftUI
 // on the Design tab and kept by the app, never in a file: people using the
 // product pick their own, as they set light or dark on their Mac. Setting a
 // mode on a layer is an edit, in the inspector.
-
-// MARK: - Setting
-
-/// The modes a frame or an instance uses. Unlike the view modes, these are
-/// saved in the design, for parts that always look one way, such as a dark
-/// player in a light app.
-struct ModesSection: View {
-    @ObservedObject var model: DocumentModel
-    let node: String
-
-    var body: some View {
-        if !model.collections.isEmpty {
-            Section {
-                ForEach(model.collections) { c in
-                    let choices = model.modeChoices(of: c, on: node)
-                    SizedPicker(c.title, selection: Binding(
-                        get: { model.modeHere(of: c.name, on: node) ?? "" },
-                        set: { model.setMode($0.isEmpty ? nil : $0, of: c, on: node) }),
-                        value: model.modeHere(of: c.name, on: node).map(modeTitle) ?? choices[0].name) {
-                        Text(choices[0].name).tag("")
-                        Divider()
-                        ForEach(choices.dropFirst(), id: \.value) { Text($0.name).tag($0.value) }
-                    }
-                    .help(c.description ?? "The \(c.title.lowercased()) this uses")
-                }
-            } header: {
-                Text("Modes")
-            } footer: {
-                Text(savedModesNote)
-                    .foregroundStyle(.secondary)
-            }
-        }
-    }
-}
 
 // MARK: - Viewing
 

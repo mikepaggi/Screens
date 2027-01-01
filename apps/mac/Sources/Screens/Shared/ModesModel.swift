@@ -3,9 +3,6 @@ import Foundation
 /// What "System" is saved as among the view choices.
 let systemModeChoice = "system"
 
-/// Said below the modes a layer always uses.
-let savedModesNote = "Saved with the layer, for it and everything inside."
-
 extension DocumentModel {
     /// Collections people can set and view. One picked by width follows
     /// the breakpoint instead.
