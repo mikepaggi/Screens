@@ -111,26 +111,16 @@ struct EditRow: View {
 struct PlaceSection: View {
     @ObservedObject var model: DocumentModel
 
-    var body: some View {
-        if let state = model.state {
-            Section("\(stateTitle(state)) State") {
-                Text(model.stateIsDesigned
-                    ? "Changes here show only in this state, at every width."
-                    : "This looks like the normal design until you change something. Changes here show only in this state.")
-                reset
-            }
-        } else if let breakpoint = model.breakpoint {
-            let from = model.systemBreakpoints.first { $0.name == breakpoint }?.minWidth ?? 0
-            Section("Breakpoint \(breakpoint)") {
-                Text("Changes here apply from \(formatted(from)) points wide and up, and leave narrower layouts alone.")
-                reset
-            }
-        }
+    private var title: String? {
+        model.state.map { "\(stateTitle($0)) State" } ?? model.breakpoint.map { "Breakpoint \($0)" }
     }
 
-    @ViewBuilder private var reset: some View {
-        if let node = model.selection, model.reply?.overrides[node]?.object?.isEmpty == false {
-            Button(model.state == nil ? "Reset Layer to Narrower Layout" : "Reset Layer to Normal Design") { model.resetOverrides(on: node) }
+    var body: some View {
+        if let title {
+            Section(title) {
+                EditPlaceNote(model: model)
+                ResetLayer(model: model)
+            }
         }
     }
 }

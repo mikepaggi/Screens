@@ -43,8 +43,7 @@ struct StateItems: View {
 
     var body: some View {
         Picker("State", selection: Binding(get: { model.state }, set: { model.showState($0) })) {
-            Text("Normal design").tag(String?.none)
-            ForEach(model.stateNames, id: \.self) { Text(model.stateChoiceTitle($0)).tag(String?.some($0)) }
+            StateOptions(model: model)
         }
         .pickerStyle(.inline)
         .labelsHidden()
@@ -195,11 +194,7 @@ struct StateSection: View {
                     .sizedButtons()
                     .help("Take away the reason, so that the state can be designed")
             } else {
-                Label(progress == .designed
-                    ? "Changes here show only in this state, at every width."
-                    : "This looks like the normal design until you change something. Changes here show only in this state.",
-                      systemImage: "square.stack.3d.down.right")
-                    .foregroundStyle(.secondary)
+                EditPlaceNote(model: model)
                 field("When", "when", prompt: "What causes it")
                 // With no design and no description there is nothing to announce.
                 if progress != .notMentioned {
@@ -236,13 +231,7 @@ struct StateSection: View {
     }
 
     @ViewBuilder private var changes: some View {
-        if let node = model.selection, let fields = model.reply?.overrides[node]?.object, !fields.isEmpty {
-            LabeledContent("Changed here", value: fields.keys.sorted()
-                .map { $0 == "childOrder" ? "layer order" : $0 }.joined(separator: ", "))
-            Button("Reset Layer to Normal Design") { model.resetOverrides(on: node) }
-                .sizedButtons()
-                .help("Remove this state’s changes to the layer")
-        }
+        ResetLayer(model: model)
         ForEach(model.hiddenHere, id: \.self) { id in
             LabeledContent {
                 Button("Show") { model.set("visible", nil, on: id) }

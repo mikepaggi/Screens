@@ -114,7 +114,7 @@ struct ScreensApp: App {
                 StateCommands(model: model)
                 Divider()
                 LanguagePicker(model: model).disabled(model.project == nil)
-                Toggle("Show Text Boxes", isOn: Binding(get: { model.showTextBoxes }, set: { model.setTextBoxes($0) }))
+                TextBoxesToggle(model: model, title: "Show Text Boxes")
                     .keyboardShortcut("t", modifiers: [.command, .shift])
                     .disabled(model.reply == nil)
                 MotionCommand(canvas: canvas)

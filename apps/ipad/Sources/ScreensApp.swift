@@ -54,7 +54,7 @@ struct ScreensApp: App {
                 Button("Previous State") { model.stepState(forward: false) }
                     .keyboardShortcut("[", modifiers: [.command, .control, .shift])
                     .disabled(model.reply == nil)
-                Toggle("Show Text Boxes", isOn: Binding(get: { model.showTextBoxes }, set: { model.setTextBoxes($0) }))
+                TextBoxesToggle(model: model, title: "Show Text Boxes")
                     .keyboardShortcut("t", modifiers: [.command, .shift])
                     .disabled(model.reply == nil)
                 MotionCommand(canvas: canvas)

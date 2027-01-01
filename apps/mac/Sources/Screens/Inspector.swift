@@ -104,17 +104,7 @@ struct Inspector: View {
                 Button("Locate…") { model.chooseLibrary() }.sizedButtons()
             }
         }
-        // Text can fit in one language and not in another.
-        if let locale = model.viewLocale, !model.languageProblems.isEmpty {
-            Section("In \(languageName(locale))") { ForEach(model.languageProblems) { problem($0) } }
-        }
-        Section(model.reply?.screen.name ?? "Checks") {
-            if let diags = model.reply?.diagnostics, !diags.isEmpty {
-                ForEach(diags) { problem($0) }
-            } else {
-                Label("No problems", systemImage: "checkmark.seal").foregroundStyle(.secondary)
-            }
-        }
+        ProblemSections(model: model) { problem($0) }
     }
 
     /// Selects the layer it is about.
@@ -130,47 +120,15 @@ struct Inspector: View {
     }
 }
 
-/// A problem in words, with where it is.
-struct DiagnosticLabel: View {
-    let diagnostic: Diagnostic
-
-    var body: some View {
-        let d = diagnostic
-        HStack(alignment: .firstTextBaseline) {
-            Image(systemName: d.isError ? "xmark.octagon.fill" : "exclamationmark.triangle.fill")
-                .foregroundStyle(d.isError ? .red : .orange)
-                .accessibilityLabel(d.isError ? "Error" : "Warning")
-            VStack(alignment: .leading, spacing: 2) {
-                Text(d.message)
-                Text([d.code, d.node, d.state.map { "in \(stateTitle($0))" }, d.breakpoint.map { "at \($0)" },
-                      d.modes.flatMap { $0.isEmpty ? nil : "in \(modesSummary($0))" }].compactMap { $0 }.joined(separator: " · "))
-                    .font(.ui(.caption1)).foregroundStyle(.secondary)
-            }
-        }
-    }
-}
-
 /// What editing at a breakpoint means, what it changes on the selection, and
 /// the layers it hides (which the canvas cannot show).
 private struct BreakpointSection: View {
     @ObservedObject var model: DocumentModel
 
-    private var minWidth: Double {
-        model.systemBreakpoints.first { $0.name == model.breakpoint }?.minWidth ?? 0
-    }
-
     var body: some View {
         Section("Breakpoint \(model.breakpoint ?? "")") {
-            Label("Changes here apply from \(formatted(minWidth)) points wide and up, and leave narrower layouts alone.",
-                  systemImage: "rectangle.split.3x1")
-                .foregroundStyle(.secondary)
-            if let node = model.selection, let fields = model.reply?.overrides[node]?.object, !fields.isEmpty {
-                LabeledContent("Changed here", value: fields.keys.sorted()
-                    .map { $0 == "childOrder" ? "layer order" : $0 }.joined(separator: ", "))
-                Button("Reset Layer to Narrower Layout") { model.resetOverrides(on: node) }
-                    .sizedButtons()
-                    .help("Remove this breakpoint’s changes to the layer")
-            }
+            EditPlaceNote(model: model)
+            ResetLayer(model: model)
             if model.reordersScreen {
                 LabeledContent("Screen’s layer order") {
                     Button("Reset") { model.resetScreenOrder() }

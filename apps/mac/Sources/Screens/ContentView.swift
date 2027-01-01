@@ -177,7 +177,10 @@ struct ContentView: View {
             // The id keeps this item in place when the toolbar updates. Without it,
             // SwiftUI replaces the item, which closes the popover anchored to it.
             ToolbarItem(id: "git", placement: .primaryAction) { GitToolbarButton(model: model) }
-            ToolbarItem(id: "comments", placement: .primaryAction) { CommentsToolbarButton(model: model) }
+            ToolbarItem(id: "comments", placement: .primaryAction) {
+                CommentsButton(model: model)
+                    .popover(isPresented: $model.showingComments, arrowEdge: .bottom) { CommentsPopover(model: model) }
+            }
             ToolbarSpacer(.fixed, placement: .primaryAction)
             ToolbarItem(placement: .primaryAction) {
                 Button { showInspector.toggle() } label: {
@@ -278,7 +281,7 @@ struct BreakpointBar: View {
 
     private var menu: some View {
         Menu {
-            Picker("Breakpoints", selection: $model.canvasBreakpoint) { options }
+            Picker("Breakpoints", selection: $model.canvasBreakpoint) { BreakpointOptions(model: model) }
                 .pickerStyle(.inline)
                 .labelsHidden()
         } label: {
@@ -298,16 +301,6 @@ struct BreakpointBar: View {
         .accessibilityValue(model.showAll ? "All breakpoints" : model.breakpoint.map(model.breakpointChoiceTitle) ?? "Base design")
     }
 
-    @ViewBuilder private var options: some View {
-        Text("Base design").tag(DocumentModel.CanvasBreakpoint.one(nil))
-        ForEach(model.screenBreakpoints, id: \.name) { bp in
-            Text(model.breakpointChoiceTitle(bp.name)).tag(DocumentModel.CanvasBreakpoint.one(bp.name))
-        }
-        if !model.screenBreakpoints.isEmpty {
-            Text("All breakpoints").tag(DocumentModel.CanvasBreakpoint.all)
-        }
-    }
-
     /// Base, each breakpoint, and All: one single-select group. VoiceOver
     /// reads it as a radio group; the edit menu is outside it.
     private var choices: some View {
@@ -324,7 +317,7 @@ struct BreakpointBar: View {
             .help("Show the base design and every breakpoint side by side (Option-Cmd-B). Click a frame to edit it.")
         }
         .accessibilityRepresentation {
-            Picker("Breakpoints", selection: $model.canvasBreakpoint) { options }
+            Picker("Breakpoints", selection: $model.canvasBreakpoint) { BreakpointOptions(model: model) }
                 .pickerStyle(.radioGroup)
                 .labelsHidden()
         }

@@ -35,30 +35,6 @@ struct CommentComposer: View {
     }
 }
 
-/// The window toolbar's comments button, with how many are open on this
-/// screen. Opens the comments popover.
-struct CommentsToolbarButton: View {
-    @ObservedObject var model: DocumentModel
-
-    var body: some View {
-        let count = model.comments.filter { !$0.resolved }.count
-        Button { model.showingComments.toggle() } label: {
-            HStack(spacing: 4) {
-                Image(systemName: "text.bubble")
-                if count > 0 { Text("\(count)").font(.control(upTo: 1.3)).monospacedDigit().foregroundStyle(.secondary) }
-            }
-            .padding(.horizontal, 4)
-        }
-        .help("Comments (Shift-Cmd-C): read and resolve this screen’s comments, or copy them for an agent")
-        .accessibilityLabel("Comments")
-        .accessibilityValue(count == 0 ? "No open comments" : "\(count) open")
-        .popover(isPresented: $model.showingComments, arrowEdge: .bottom) {
-            CommentsPopover(model: model)
-        }
-        .disabled(model.reply == nil)
-    }
-}
-
 /// The screen's comments: open a thread, resolve, delete, and hand the open
 /// ones to an agent.
 struct CommentsPopover: View {
@@ -76,9 +52,7 @@ struct CommentsPopover: View {
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
                 Button("Copy for Agent") {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(model.agentPrompt, forType: .string)
-                    model.announce(open.count == 1 ? "Copied 1 comment for an agent" : "Copied \(open.count) comments for an agent")
+                    model.copyCommentsForAgent()
                 }
                 .controlSize(TextSize.control(.small))
                 .sizedButtons()
@@ -120,9 +94,9 @@ struct CommentsPopover: View {
         HStack(alignment: .firstTextBaseline) {
             if c.resolved {
                 // Resolved comments have no pin to open a thread over.
-                summary(c).accessibilityElement(children: .combine)
+                CommentSummary(model: model, comment: c).accessibilityElement(children: .combine)
             } else {
-                Button { model.threadRequest = c.id } label: { summary(c).contentShape(.rect) }
+                Button { model.threadRequest = c.id } label: { CommentSummary(model: model, comment: c).contentShape(.rect) }
                     .buttonStyle(.plain)
                     .help("Open the thread at its pin")
                     .accessibilityHint("Opens the thread")
@@ -134,17 +108,6 @@ struct CommentsPopover: View {
                 .help("Delete")
                 .accessibilityLabel("Delete")
         }
-    }
-
-    /// What a comment says, then its layer, author and number of replies.
-    private func summary(_ c: DocComment) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(c.text).foregroundStyle(c.resolved ? .secondary : .primary)
-                .fixedSize(horizontal: false, vertical: true)
-            Text(model.details(of: c))
-                .font(.ui(.caption1)).foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

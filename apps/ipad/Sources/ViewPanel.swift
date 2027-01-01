@@ -29,13 +29,7 @@ struct ViewPanel: View {
             if !model.showAllScreens {
                 Section {
                     Picker(selection: $model.canvasBreakpoint) {
-                        Text("Base design").tag(DocumentModel.CanvasBreakpoint.one(nil))
-                        ForEach(model.screenBreakpoints, id: \.name) { bp in
-                            Text(model.breakpointChoiceTitle(bp.name)).tag(DocumentModel.CanvasBreakpoint.one(bp.name))
-                        }
-                        if !model.screenBreakpoints.isEmpty {
-                            Text("All breakpoints").tag(DocumentModel.CanvasBreakpoint.all)
-                        }
+                        BreakpointOptions(model: model)
                     } label: {
                         Text("Breakpoint")
                     } currentValueLabel: {
@@ -43,8 +37,7 @@ struct ViewPanel: View {
                               short: model.showAll ? "All" : model.breakpoint ?? "Base")
                     }
                     Picker(selection: Binding(get: { model.state }, set: { model.showState($0) })) {
-                        Text("Normal design").tag(String?.none)
-                        ForEach(model.stateNames, id: \.self) { Text(model.stateChoiceTitle($0)).tag(String?.some($0)) }
+                        StateOptions(model: model)
                     } label: {
                         Text("State")
                     } currentValueLabel: {
@@ -58,21 +51,11 @@ struct ViewPanel: View {
             }
             Section {
                 ForEach(model.collections) { c in
-                    Picker(selection: Binding(
-                        get: { model.viewChoices[c.name] ?? "" },
-                        set: { model.setViewMode($0.isEmpty ? nil : $0, of: c.name) })) {
-                        if model.followsSystem(c) { Text(model.modeChoiceTitle(systemModeChoice, c)).tag(systemModeChoice) }
-                        Text(model.modeChoiceTitle(nil, c)).tag("")
-                        Divider()
-                        ForEach(c.modes, id: \.self) { Text(modeTitle($0)).tag($0) }
-                    } label: {
-                        Text(c.title)
-                    } currentValueLabel: {
-                        value(model.modeChoiceTitle(model.viewChoices[c.name], c), short: modeTitle(model.viewModes[c.name] ?? c.default))
-                    }
+                    ViewModePicker(model: model, collection: c, value: textSize.isAccessibilitySize
+                        ? modeTitle(model.viewModes[c.name] ?? c.default) : model.modeChoiceTitle(model.viewChoices[c.name], c))
                 }
                 LanguagePicker(model: model)
-                Toggle("Text boxes", isOn: Binding(get: { model.showTextBoxes }, set: { model.setTextBoxes($0) }))
+                TextBoxesToggle(model: model)
                     .accessibilityHint("Outlines every text’s box, and marks text that doesn’t fit")
             } header: {
                 Text("Every Screen")

@@ -95,24 +95,6 @@ struct AddCommentMenu: View {
     }
 }
 
-/// Shows and hides the panel, with how many comments are open on this screen.
-struct CommentsButton: View {
-    @ObservedObject var model: DocumentModel
-
-    var body: some View {
-        let count = model.openComments.count
-        Button { model.showingComments.toggle() } label: {
-            HStack(spacing: 4) {
-                Image(systemName: "text.bubble")
-                if count > 0 { Text("\(count)").monospacedDigit() }
-            }
-        }
-        .accessibilityLabel("Comments")
-        .accessibilityValue(count == 0 ? "No open comments" : "\(count) open")
-        .disabled(model.reply == nil)
-    }
-}
-
 /// Over the canvas while the next tap says where a comment goes.
 struct PlaceNote: View {
     let model: DocumentModel
@@ -201,8 +183,7 @@ struct CommentsView: View {
             Section {
                 if !open.isEmpty {
                     Button("Copy for Agent", systemImage: "doc.on.doc") {
-                        Host.copy(model.agentPrompt)
-                        model.announce("Copied \(counted(open.count, "comment")) for an agent")
+                        model.copyCommentsForAgent()
                     }
                     .accessibilityHint("Copies the open comments as a request for an agent connected to Screens")
                 }
@@ -222,12 +203,7 @@ struct CommentsView: View {
     private func row(_ c: DocComment) -> some View {
         HStack {
             Button { panel.open(c.id) } label: {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(c.text).foregroundStyle(c.resolved ? .secondary : .primary)
-                    Text(model.details(of: c)).font(.caption).foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(.rect)
+                CommentSummary(model: model, comment: c).contentShape(.rect)
             }
             .buttonStyle(.plain)
             .accessibilityHint("Opens the thread")

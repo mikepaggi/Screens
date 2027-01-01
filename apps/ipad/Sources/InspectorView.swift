@@ -186,28 +186,18 @@ struct InspectorView: View {
                 Text("Can’t reach \(library.path). Tokens and components that come from it are errors until it is there.")
             }
         }
-        // Text can fit in one language and not in another.
-        if let locale = model.viewLocale, !model.languageProblems.isEmpty {
-            Section("In \(languageName(locale))") { ForEach(model.languageProblems) { problem($0) } }
-        }
-        Section(model.reply?.screen.name ?? "Checks") {
-            if let found = model.reply?.diagnostics, !found.isEmpty {
-                ForEach(found) { problem($0) }
-            } else {
-                Label("No problems", systemImage: "checkmark.seal").foregroundStyle(.secondary)
-            }
-        }
+        ProblemSections(model: model) { problem($0) }
     }
 
     @ViewBuilder private func problem(_ d: Diagnostic) -> some View {
         if d.node == nil && d.state == nil && d.breakpoint == nil {
-            ProblemRow(problem: d)
+            DiagnosticLabel(diagnostic: d)
         } else {
             Button {
                 model.show(d)
                 canvas.view?.revealSelection()
             } label: {
-                ProblemRow(problem: d)
+                DiagnosticLabel(diagnostic: d)
             }
             .tint(.primary)
             .accessibilityHint(d.node == nil ? "Shows where it is" : "Selects the layer")
@@ -270,30 +260,5 @@ struct PropertyRow: View {
             }
             .multilineTextAlignment(side == .trailing ? .trailing : .leading)
         }
-    }
-}
-
-/// A problem in words, with where it is.
-private struct ProblemRow: View {
-    let problem: Diagnostic
-
-    private var place: String {
-        [problem.node, problem.state.map { "in \(stateTitle($0))" }, problem.breakpoint.map { "at \($0)" },
-         problem.modes.flatMap { $0.isEmpty ? nil : "in \(modesSummary($0))" }, problem.code].compactMap { $0 }.joined(separator: " · ")
-    }
-
-    var body: some View {
-        Label {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(problem.message)
-                Text(place).font(.caption).foregroundStyle(.secondary)
-            }
-        } icon: {
-            Image(systemName: problem.isError ? "xmark.octagon.fill" : "exclamationmark.triangle.fill")
-                .foregroundStyle(problem.isError ? .red : .orange)
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(problem.isError ? "Error" : "Warning"), \(problem.message)")
-        .accessibilityValue(place)
     }
 }
