@@ -437,61 +437,6 @@ struct Sidebar: View {
     }
 }
 
-/// The line between the screens and the layers. Drag it, or press Up and Down
-/// Arrow on it, to give either more room. Double-click it or press Return to
-/// fit the screens again.
-private struct ListDivider: View {
-    let height: CGFloat
-    let range: ClosedRange<CGFloat>
-    /// 0 to fit the rows.
-    @Binding var chosen: Double
-    /// The height when the drag began.
-    @State private var start: CGFloat?
-
-    var body: some View {
-        Divider()
-            .overlay {
-                Color.clear
-                    .frame(height: 10)
-                    .contentShape(.rect)
-                    .pointerStyle(.rowResize)
-                    .gesture(
-                        // The divider moves with the drag, so not its own coordinates.
-                        DragGesture(minimumDistance: 1, coordinateSpace: .global)
-                            .onChanged { drag in
-                                let from = start ?? height
-                                start = from
-                                set(from + drag.translation.height)
-                            }
-                            .onEnded { _ in start = nil })
-                    .simultaneousGesture(TapGesture(count: 2).onEnded { chosen = 0 })
-                    .help("Drag to resize. Double-click to fit the screens.")
-                    // Only from the keyboard, so a drag leaves the focus where it was.
-                    .focusable(interactions: .activate)
-                    .onKeyPress(.upArrow) { step(-1) }
-                    .onKeyPress(.downArrow) { step(1) }
-                    .onKeyPress(.return) { chosen = 0; return .handled }
-                    .accessibilityRepresentation {
-                        Slider(value: Binding(get: { min(max(height, range.lowerBound), range.upperBound) }, set: { set($0) }), in: sliderRange, step: 20) {
-                            Text("Height of Screens list")
-                        }
-                        .accessibilityValue("\(Int(height)) points")
-                        .accessibilityAction(named: "Fit the screens") { chosen = 0 }
-                    }
-            }
-    }
-
-    /// A slider can't have an empty range, as before the first layout.
-    private var sliderRange: ClosedRange<CGFloat> { range.lowerBound...max(range.upperBound, range.lowerBound + 20) }
-
-    private func set(_ height: CGFloat) { chosen = min(max(height, range.lowerBound), range.upperBound) }
-
-    private func step(_ direction: CGFloat) -> KeyPress.Result {
-        set(height + direction * 20)
-        return .handled
-    }
-}
-
 /// Marks a row for something changed outside the app, at its trailing edge.
 private struct OutsideBadge: View {
     let state: LayerState?

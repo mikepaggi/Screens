@@ -151,25 +151,6 @@ private struct WordsField: View {
     private func note(_ text: String) -> some View { Text(text).font(.caption).foregroundStyle(.secondary) }
 }
 
-/// Why a change was refused, or would be if saved.
-struct RefusalLabel: View {
-    let refusal: Refusal
-
-    var body: some View {
-        Label {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(refusal.title).font(.subheadline.bold())
-                ForEach(refusal.reasons, id: \.self) { Text($0).font(.subheadline) }
-            }
-            .fixedSize(horizontal: false, vertical: true)
-        } icon: {
-            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(refusal.title). \(refusal.reasons.joined(separator: " "))")
-    }
-}
-
 /// Where changes go, when that isn't the whole design.
 struct PlaceSection: View {
     @ObservedObject var model: DocumentModel

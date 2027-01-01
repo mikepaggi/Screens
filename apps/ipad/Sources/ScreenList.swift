@@ -23,6 +23,7 @@ struct Sidebar: View {
                 .frame(height: model.reply == nil ? nil : shownHeight)
             if model.reply != nil {
                 ListDivider(height: shownHeight, range: heights, chosen: $chosenHeight)
+                    .foregroundStyle(Color(.secondaryLabel))
                 LayerList(model: model, outside: outside, canvas: canvas)
                     .accessibilityLabel("Layers")
             }
@@ -42,65 +43,6 @@ struct Sidebar: View {
         let wanted = chosenHeight > 0 ? chosenHeight : min(screensHeight, height / 2)
         return min(max(wanted, heights.lowerBound), heights.upperBound)
     }
-}
-
-/// The line between the screens and the layers. Drag it to give either more room.
-/// Its menu, the arrow keys and VoiceOver's actions do the same.
-private struct ListDivider: View {
-    static let thickness: CGFloat = 28
-
-    let height: CGFloat
-    let range: ClosedRange<CGFloat>
-    /// 0 to fit the rows.
-    @Binding var chosen: Double
-    /// The height when the drag began.
-    @State private var start: CGFloat?
-    @FocusState private var focused: Bool
-
-    var body: some View {
-        ZStack {
-            Divider()
-            Capsule()
-                .fill(focused ? Color.accentColor : Color(.secondaryLabel))
-                .frame(width: 36, height: 5)
-        }
-        .frame(maxWidth: .infinity)
-        .frame(height: Self.thickness)
-        // A finger needs more than the line; this reaches over the lists' edges.
-        .contentShape(Rectangle().inset(by: -8))
-        .contextMenu { items }
-        .highPriorityGesture(
-            // The divider moves with the drag, so not its own coordinates.
-            DragGesture(minimumDistance: 2, coordinateSpace: .global)
-                .onChanged { drag in
-                    let from = start ?? height
-                    start = from
-                    set(from + drag.translation.height)
-                }
-                .onEnded { _ in start = nil })
-        .simultaneousGesture(TapGesture(count: 2).onEnded { chosen = 0 })
-        .focusable()
-        .focused($focused)
-        .onKeyPress(.upArrow) { step(-1); return .handled }
-        .onKeyPress(.downArrow) { step(1); return .handled }
-        .onKeyPress(.return) { chosen = 0; return .handled }
-        // Over the lists, which are beside it.
-        .zIndex(1)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Height of Screens list")
-        .accessibilityValue("\(Int(height)) points")
-        .accessibilityAdjustableAction { step($0 == .increment ? 1 : -1) }
-        .accessibilityActions { items }
-    }
-
-    @ViewBuilder private var items: some View {
-        Button("More Room for Screens", systemImage: "arrow.down") { step(3) }
-        Button("More Room for Layers", systemImage: "arrow.up") { step(-3) }
-        Button("Fit the Screens", systemImage: "arrow.up.and.line.horizontal.and.arrow.down") { chosen = 0 }
-    }
-
-    private func set(_ height: CGFloat) { chosen = min(max(height, range.lowerBound), range.upperBound) }
-    private func step(_ steps: CGFloat) { set(height + steps * 30) }
 }
 
 /// A heading in the sidebar. The system's gray has too little contrast in light appearance.
