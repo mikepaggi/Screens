@@ -109,6 +109,8 @@ struct ScreensApp: App {
                     .keyboardShortcut("]", modifiers: [.command, .control])
                     .disabled(model.breakpoint == model.screenBreakpoints.last?.name)
                 Divider()
+                PlatformCommands(model: model)
+                Divider()
                 StateCommands(model: model)
                 Divider()
                 LanguagePicker(model: model).disabled(model.project == nil)

@@ -28,7 +28,7 @@ final class UITests {
     static func heard(_ message: String) { running?.said.append(message) }
 
     /// What the app had VoiceOver say since `checkSaid` last started.
-    private var said: [String] = []
+    private(set) var said: [String] = []
 
     let model: DocumentModel
     /// The scratch folder, with a project for each scenario.
@@ -65,6 +65,7 @@ final class UITests {
         if ["", "states"].contains(only) { await states() }
         if ["", "explorations"].contains(only) { await explorations() }
         if ["", "sections"].contains(only) { await sections() }
+        if ["", "platforms"].contains(only) { await platforms() }
         if ["", "conflicts"].contains(only) { await conflictSheet() }
         if ["", "pulls"].contains(only) { await pullRequestsSheet() }
         if ["", "component"].contains(only) {

@@ -16,6 +16,9 @@ protocol HostApp {
     /// Text on the clipboard.
     static var copiedText: String? { get }
     static func copy(_ text: String)
+    /// Whether reading the clipboard can ask the person first, so nothing may
+    /// read it only to see what is there.
+    static var pastingAsks: Bool { get }
     /// The name to put on a comment.
     static var personName: String { get }
     /// Adds a project to the system's list of recent ones.
@@ -26,12 +29,14 @@ protocol HostApp {
     static var needsUnlimitedTime: Bool { get }
     /// Whether getting around by keyboard is on, so a note has to stay longer.
     static var needsMoreTime: Bool { get }
+    /// "this Mac", for words about what is on it.
+    static var device: String { get }
     /// Whether it can run `git`. Without it, nothing asks about the project's history.
     static var hasGit: Bool { get }
     /// Runs `work`, which reads the project's files, on whichever thread this is.
     /// The one place for what a system wants around that.
     nonisolated static func read<T>(_ project: URL, _ work: () throws -> T) throws -> T
-    /// The same for `work` that writes comments, on the main thread.
+    /// The same for `work` that writes them, on the main thread.
     static func write<T>(_ project: URL, _ work: () throws -> T) throws -> T
     /// Has the screen reader say something. `DocumentModel.announce` says what
     /// the rest is for.

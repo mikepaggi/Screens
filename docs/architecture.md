@@ -308,6 +308,7 @@ target, so nothing in it has to be `public`. The rules for it:
 | `Slots.swift` | Component slots: a row in the layers panel and an outline on the canvas for each, which slot a layer is in, and what the inspector says about one |
 | `Announcements.swift` | The one place that has VoiceOver say something that isn't on the screen; the UI tests listen there. Also `spokenRow`, how a list row reads |
 | `States.swift` | Screen states: the menu beside the breakpoints and in the menu bar, the sheet that names one, its inspector section, and what a layer does |
+| `Platforms.swift` | One view on several platforms: the bar that switches between them, the strip of small ones, and their items in the View menu. `Shared/PlatformsModel.swift` also decides which screens share a sidebar row |
 | `Looks.swift` | How a component looks in each of its states, edited in the inspector on its page |
 | `AllScreens.swift` | Every screen and section note on the canvas: names and outlines, picking and opening one, its keys and VoiceOver elements |
 | `SectionCanvas.swift` | Dragging screens, sections and notes on that canvas, and the handle on a section's edge for its screens per row |
@@ -320,7 +321,7 @@ target, so nothing in it has to be `public`. The rules for it:
 | `DesignSystemView.swift` | What the canvas shows for the design system or a token picked in the library, their inspector sections, and the header it shares with `ComponentView` |
 | `TextSize.swift` | The text size from Settings, as fonts (`Font.ui`), lengths and control sizes, and versions of buttons, pop-up menus, form rows, list sections and empty states that follow it |
 | `Inspector.swift` | Properties and checks for the selection |
-| `FontPickers.swift` | A text layer's font family, weight and italic in the inspector |
+| `FontPickers.swift` | A text layer's font family, weight and italic in the inspector. The choices are in `Shared/FontsModel.swift` |
 | `Spans.swift` | Links and styles inside a text: their inspector section, and styling the words selected on the canvas |
 | `Languages.swift` | Showing the canvas in another language: the Design tab's and View menu's Language |
 | `StringEditing.swift` | Editing text that is a string, in the language shown, and making strings from plain text |
@@ -343,25 +344,37 @@ an agent or the CLI, it goes in Rust and the app calls it.
 
 `apps/ipad` is an Xcode project that compiles `apps/mac/Sources/Screens/Shared`
 and its own `Sources`, and links the Rust library built for iPad. It shows a
-project and handles its comments. It has no other commands that change one, and no
-git. [The decision](decisions/ipad.md) says why, and what comes next. [What each app
-supports](platform-support.md) compares it with the Mac app.
+project, handles its comments, changes what its inspector has fields for, and copies,
+groups, orders and deletes layers. It has no git. [The decision](decisions/ipad.md) says
+why, and what comes next. [What each app supports](platform-support.md) compares it with
+the Mac app.
 
-- Reading a project goes through `ProjectFolder.swift` and `Host.read`, and saving a
-  comment or undoing an outside change through `Host.write`, so that there is one place to change if Files on an
+- Reading a project goes through `ProjectFolder.swift` and `Host.read`, and every save
+  the app offers through `Host.write`, mostly by `Core.save`, so that there is one place to change if Files on an
   iPad behaves differently from the simulator. Both coordinate with other apps that
   use the files.
 - The View button chooses the breakpoint (or all of them side by side), state,
   modes and language to show, and several can be combined. As on the Mac, these
   are ways of looking: none is saved in the project. The modes and language are
   kept by the app for each project.
-- The inspector shows what a layer has, what VoiceOver gets, and the checks, to read. A
-  problem leads to its layer, at the breakpoint and in the state it is about. The
-  inspector and the comments take turns beside the canvas.
-- Undo for outside changes is the only edit to a design. The app has no Undo command
-  yet, so the note offers Redo after it.
-- A comment is saved in its screen's file. The core takes in what changed on disk
-  before it writes, so a comment keeps an edit made to that screen on the computer.
+- The inspector shows what a layer has, what VoiceOver gets, and the checks. A row that
+  can be changed has a `LayerProperty.Edit`. The rest are to read. A problem leads to its
+  layer, at the breakpoint and in the state it is about. The inspector and the comments
+  take turns beside the canvas.
+- Tokens are chosen on a page over the inspector's list, not in a popover as on the Mac.
+  With the keyboard on screen, iPadOS resizes a popover without end, and closes it when the
+  row it is from scrolls off.
+- A tap in a list doesn't take the keyboard from a field, so what was typed can be saved
+  after another screen, breakpoint or state is shown. A field keeps the `EditPlace` it was
+  started in, and saves there.
+- Undo and Redo are over the canvas, or in the inspector while it is open, as that can cover
+  the canvas. They are in the Edit menu too. While text is being typed, the
+  keys belong to it. The note about outside changes has its own Undo, then Redo.
+- What can be done to a layer is the list in `Shared/LayerAction.swift`, with the Mac app's
+  names and keys. Each app's menus are built from it. iPadOS asks the person before the app
+  reads what another app copied, so nothing reads the clipboard until they choose Paste.
+- Comments and edits are saved in their screen's file. The core takes in what changed on disk
+  before it writes, so they keep an edit made to that screen on the computer.
   Two copies of the file that both changed, such as on two git branches, still have
   to be merged.
 - iPadOS gives permission for the folder that was picked and what is in it. A
@@ -373,9 +386,13 @@ supports](platform-support.md) compares it with the Mac app.
 | `ScreensApp.swift` | The app and its menu commands, with the Mac app's keys |
 | `ContentView.swift` | The window: opening, buttons for zooming and moving, and the More menu that large text and narrow windows get |
 | `ScreenList.swift` | The sidebar, laid out like the Mac's with a divider to drag, and its list of screens, sections with their notes, and explorations |
+| `LayerMenus.swift` | What can be done to a layer: its menu on the canvas and in the list, the Layer button, the Layer menu and VoiceOver's actions |
 | `LayerList.swift` | The sidebar's list of the open screen's layers. Its rows are from `Shared/LayerRows.swift` |
 | `InspectorView.swift` | The inspector: properties, accessibility and checks |
-| `LayerProperties.swift` | What the inspector says about a layer or screen, in words |
+| `LayerProperties.swift` | What the inspector says about a layer or screen, in words, and which of it can be changed |
+| `EditFields.swift` | The inspector's fields, and why a change was refused |
+| `TokenPicker.swift` | The page of the inspector that a token or raw value is chosen on. Which tokens suit a field is in `Shared/TokensModel.swift`, and the choice of fonts in `Shared/FontsModel.swift` |
+| `UndoCommands.swift` | Undo and Redo, over the canvas and in the Edit and More menus |
 | `ProjectFolder.swift` | The folder picked in Files, permission for it, and opening it again at the next launch |
 | `CanvasUIView.swift` | The canvas: drawing with `screens_render_metal`, comment pins and areas, touch, trackpad, keyboard and VoiceOver elements |
 | `Comments.swift` | The comments panel, writing a comment, and the name put on comments. The logic it shares with the Mac app is in `Shared/CommentsModel.swift` |

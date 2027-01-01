@@ -444,15 +444,12 @@ private struct DesignSections: View {
                         if let value { model.preview(field, value, on: id) } else { model.endPreview() }
                     },
                     cssColor: { [model] in model.cssHex($0).flatMap(Color.init(hex:)) },
-                    // A path's line is part of its drawing, so its width can be
-                    // raw. So can how far an outline is from its layer.
-                    strict: model.strictTokens && field != "outline.offset" && !(node.kind == "path" && field == "strokeWidth"),
+                    strict: model.needsToken(field, on: node.kind),
                     allowRaw: { [model] in model.setStrictTokens(false) },
                     promote: { [model, id = node.id] in model.promoteToToken(field, on: id, token: $0) },
                     refusal: model.refusal.flatMap { $0.node == node.id && $0.field == field ? $0 : nil },
                     picking: { [model] in model.picker(field, open: $0) }) {
-            // An outline can't do without its color.
-            model.set(field == "outline.color" && $0 == nil ? "outline" : field, $0, on: node.id)
+            model.setToken(field, $0, on: node.id)
         }
     }
 

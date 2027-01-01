@@ -198,8 +198,7 @@ struct LookEditor: View {
         TokenPicker(title: title, field: field, type: type, current: layer.shown[field], tokens: model.tokens(for: field, on: layer.kind),
                     chooseRaw: { [model, id = component.id] in model.setLook(field, $0, of: id) },
                     cssColor: { [model] in model.cssHex($0).flatMap(Color.init(hex:)) },
-                    // As on a screen, these two can be raw.
-                    strict: model.strictTokens && field != "outline.offset" && !(layer.kind == "path" && field == "strokeWidth"),
+                    strict: model.needsToken(field, on: layer.kind),
                     allowRaw: { [model] in model.setStrictTokens(false) },
                     refusal: model.refusal.flatMap { $0.node == layer.id && $0.field == field ? $0 : nil },
                     picking: { [model] in model.picker(field, open: $0) }) {

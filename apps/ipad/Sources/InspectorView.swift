@@ -62,12 +62,41 @@ struct PanelTabs<Tab: Hashable>: View {
     }
 }
 
-/// The selection's properties and accessibility, and the screen's checks, to read.
+/// The selection's properties and accessibility, and the screen's checks.
 struct InspectorView: View {
     @ObservedObject var model: DocumentModel
     let canvas: CanvasRef
+    @State private var choice: TokenChoice?
+    /// The field whose row VoiceOver goes back to.
+    @AccessibilityFocusState private var focusedField: String?
 
     var body: some View {
+        // The list stays where it is scrolled to while tokens are over it.
+        ZStack {
+            panel
+                .opacity(choice == nil ? 1 : 0)
+                .disabled(choice != nil)
+                .accessibilityHidden(choice != nil)
+            if let choice { TokenPicker(model: model, choice: choice, close: close) }
+        }
+        // The tokens show their own refusals while they are open.
+        .onChange(of: choice) { old, new in
+            if let old { model.picker(old.field, open: false) }
+            if let new { model.picker(new.field, open: true) }
+        }
+        .onChange(of: model.selection) { choice = nil }
+        .onChange(of: model.editPlace) { choice = nil }
+        .onChange(of: model.inspectorTab) { choice = nil }
+        .onDisappear { if let choice { model.picker(choice.field, open: false) } }
+    }
+
+    private func close() {
+        let field = choice?.field
+        choice = nil
+        DispatchQueue.main.async { focusedField = field }
+    }
+
+    private var panel: some View {
         VStack(spacing: 0) {
             PanelTabs("Inspector", InspectorTab.allCases, selection: $model.inspectorTab) { $0 == .checks ? model.checksTabTitle : $0.rawValue }
                 .padding(.horizontal, 16).padding(.vertical, 8)
@@ -84,17 +113,25 @@ struct InspectorView: View {
     // MARK: Design
 
     @ViewBuilder private var design: some View {
+        if model.selectedNode != nil { PlaceSection(model: model) }
         ForEach(Array(model.propertyGroups.enumerated()), id: \.offset) { _, group in
-            Section(group.title) {
+            Section {
                 ForEach(Array(group.rows.enumerated()), id: \.offset) { _, row in
-                    if let goes = row.goes {
-                        Button { go(goes) } label: { PropertyRow(property: row) }
+                    if let edit = row.edit, let node = model.selection {
+                        EditRow(model: model, property: row, edit: edit, node: node) { choice = $0 }
+                            .accessibilityFocused($focusedField, equals: row.field ?? "")
+                    } else if let goes = row.goes {
+                        Button { go(goes) } label: { PropertyRow(property: row, icon: "chevron.right") }
                             .tint(.primary)
                             .accessibilityHint(goes.isScreen ? "Opens the screen" : "Shows the state")
                     } else {
                         PropertyRow(property: row)
                     }
                 }
+            } header: {
+                Text(group.title)
+            } footer: {
+                if let note = group.note { Text(note) }
             }
         }
         if model.selection == nil { hint }
@@ -118,13 +155,13 @@ struct InspectorView: View {
 
     @ViewBuilder private var accessibility: some View {
         if let node = model.selectedNode {
+            PlaceSection(model: model)
             let entry = model.reply?.readingOrder.first { $0.node == node.id }
             Section(node.displayName) {
-                PropertyRow(property: LayerProperty(title: "Role", value: node.a11y.role?.capitalizedFirst ?? "Automatic", detail: node.a11y.role == nil ? entry?.role.capitalizedFirst : nil))
-                if let level = node.a11y.level { PropertyRow(property: LayerProperty(title: "Heading level", value: "\(level)")) }
-                PropertyRow(property: LayerProperty(title: "Label", value: node.a11y.label ?? entry?.name ?? "None"))
+                ForEach(model.accessibilityProperties(of: node, read: entry?.role), id: \.title) { row in
+                    if let edit = row.edit { EditRow(model: model, property: row, edit: edit, node: node.id) }
+                }
                 if let hint = node.a11y.hint { PropertyRow(property: LayerProperty(title: "Hint", value: hint)) }
-                if node.a11y.hidden == true { PropertyRow(property: LayerProperty(title: "Decorative", value: "Hidden from VoiceOver")) }
             }
         } else {
             hint
@@ -191,22 +228,26 @@ private extension DocumentModel {
 }
 
 /// A name and its value, beside each other, or below when they don't fit.
-private struct PropertyRow: View {
+struct PropertyRow: View {
     let property: LayerProperty
-    @Environment(\.colorSchemeContrast) private var contrast
+    /// Says that it leads somewhere.
+    var icon: String?
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
-                title.fixedSize()
-                Spacer(minLength: 0)
-                value(.trailing).fixedSize()
+        HStack(spacing: 8) {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    title.fixedSize()
+                    Spacer(minLength: 0)
+                    value(.trailing).fixedSize()
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    title
+                    value(.leading)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            VStack(alignment: .leading, spacing: 2) {
-                title
-                value(.leading)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            if let icon { Image(systemName: icon).imageScale(.small) }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(property.title)
@@ -218,17 +259,13 @@ private struct PropertyRow: View {
     private func value(_ side: HorizontalAlignment) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             if let c = property.color, c.count == 4 {
-                Image(systemName: "circle.fill")
-                    .foregroundStyle(Color(.displayP3, red: c[0], green: c[1], blue: c[2], opacity: c[3]))
-                    // Seen on a background of the same color too.
-                    .overlay { Circle().strokeBorder(contrast == .increased ? Color.primary : .secondary, lineWidth: 1) }
+                ColorDot(color: Color(.displayP3, red: c[0], green: c[1], blue: c[2], opacity: c[3]))
             }
             VStack(alignment: side, spacing: 0) {
-                Text(property.value).foregroundStyle(property.goes == nil ? .secondary : .primary)
+                Text(property.value).foregroundStyle(icon == nil ? .secondary : .primary)
                 if let detail = property.detail { Text(detail).font(.caption).foregroundStyle(.secondary) }
             }
             .multilineTextAlignment(side == .trailing ? .trailing : .leading)
-            if property.goes != nil { Image(systemName: "chevron.right").imageScale(.small) }
         }
     }
 }

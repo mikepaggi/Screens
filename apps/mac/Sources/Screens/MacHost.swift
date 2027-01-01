@@ -15,6 +15,7 @@ enum Host: HostApp {
     }
 
     static var copiedText: String? { NSPasteboard.general.string(forType: .string) }
+    static let pastingAsks = false
 
     static func copy(_ text: String) {
         NSPasteboard.general.clearContents()
@@ -36,6 +37,7 @@ enum Host: HostApp {
 
     static var needsMoreTime: Bool { NSApp.isFullKeyboardAccessEnabled }
 
+    static let device = "this Mac"
     static var hasGit: Bool { true }
 
     nonisolated static func read<T>(_ project: URL, _ work: () throws -> T) throws -> T { try work() }

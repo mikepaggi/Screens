@@ -52,7 +52,7 @@ struct Sidebar: View {
                 // Stays picked while a screen is picked on the canvas, so that
                 // each screen's own row opens it.
                 if model.showAllScreens { return .allScreens }
-                return model.screenID.map(SidebarItem.screen)
+                return model.screenID.map { .screen(model.row(of: $0)[0]) }
             },
             set: { item in
                 if case .section(let row)? = item { return model.pick(row) }
@@ -64,7 +64,7 @@ struct Sidebar: View {
                 case .screen(let id)?:
                     model.libraryItem = nil
                     model.selection = nil
-                    model.openScreen(id)
+                    model.openRow(id)
                 case .layer(let id)?:
                     model.libraryItem = nil
                     model.selection = id
@@ -266,7 +266,7 @@ struct Sidebar: View {
                     .spokenRow("All")
                     .accessibilityHint("Every screen on one canvas")
             }
-            let list = model.project?.screenList(closed: closedSections) ?? []
+            let list = model.project?.screenList(closed: closedSections, combined: model.combinesPlatforms) ?? []
             ForEach(list) { listRow($0) }
                 // Dragging a screen reorders it; the order is saved in screens.json.
                 .onMove { from, to in
@@ -336,21 +336,28 @@ struct Sidebar: View {
         MoveItems(moves: model.moves(of: row))
     }
 
-    /// A screen, which says so when it is an exploration, and of what.
+    /// A screen, which says so when it is an exploration, and of what. One row
+    /// can stand for a view's screens on several platforms.
     private func screenRow(_ screen: ProjectInfo.ScreenInfo) -> some View {
         let of = screen.isExploration ? model.explorationTitle(screen) : nil
-        let changed = OutsideBadge.spoken(outside.state(ofScreen: screen.id))
+        let row = model.row(of: screen.id), opened = model.screen(openedBy: screen.id)
+        let platforms = row.count > 1 ? row.compactMap { model.project?.screen($0)?.platform.map(platformTitle) } : []
+        let name = model.project.map { model.rowName(screen.id, in: $0) } ?? screen.name
+        let copies = platforms.isEmpty ? "" : model.project?.screen(opened)?.platform.map { " of \(platformTitle($0))" } ?? ""
+        let state = row.lazy.compactMap { outside.state(ofScreen: $0) }.first
+        let changed = OutsideBadge.spoken(state)
         let moves = model.moves(ofScreen: screen.id)
         let section = screen.section.flatMap { model.project?.section($0)?.name }.map { ", in \($0)" } ?? ""
         return HStack(spacing: 4) {
-            NeutralLabel(title: screen.name, symbol: screen.isExploration ? "flask" : "iphone", caption: of)
-            OutsideBadge(state: outside.state(ofScreen: screen.id))
+            NeutralLabel(title: name, symbol: screen.isExploration ? "flask" : platforms.isEmpty ? "iphone" : "macbook.and.iphone", caption: of)
+            OutsideBadge(state: state)
         }
         .tag(SidebarItem.screen(screen.id))
-        .spokenRow(screen.name, of?.lowercasedFirst, changed)
-        .accessibilityHint("\(Int(screen.width)) by \(Int(screen.height)) points\(section)")
+        .spokenRow(name, platforms.isEmpty ? nil : platforms.formatted(.list(type: .and)), of?.lowercasedFirst, changed)
+        .accessibilityHint(platforms.isEmpty ? "\(Int(screen.width)) by \(Int(screen.height)) points\(section)" : "\(platforms.count) platforms\(section)")
+        .help(platforms.isEmpty ? "" : platforms.formatted(.list(type: .and)))
         .contextMenu {
-            Button("Explore a Copy") { model.exploreCopy(of: screen.id) }
+            Button("Explore a Copy\(copies)") { model.exploreCopy(of: opened) }
             if screen.isExploration { Button("Promote to Production…") { model.startPromoting(screen.id) } }
             Divider()
             ScreenSectionItems(model: model, screen: screen)
@@ -362,7 +369,7 @@ struct Sidebar: View {
         .moveActions(moves)
         .sectionActions(model, screen)
         .accessibilityActions {
-            Button("Explore a copy") { model.exploreCopy(of: screen.id) }
+            Button("Explore a copy\(copies)") { model.exploreCopy(of: opened) }
             if screen.isExploration { Button("Promote to production") { model.startPromoting(screen.id) } }
         }
     }

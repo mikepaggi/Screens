@@ -34,7 +34,7 @@ struct ScreenSectionItems: View {
         }
         if let section = screen.section {
             Button("Move Out of Section") { model.moveOutOfSection(screen.id) }
-            Button("Add Note After…") { model.sectionSheet = .newNote(section: section, after: screen.id) }
+            Button("Add Note After…") { model.sectionSheet = .newNote(section: section, after: model.row(of: screen.id).last) }
         }
     }
 }

@@ -37,7 +37,8 @@ extension DocumentModel {
     func canvasName(editing: Bool) -> String {
         guard let reply else { return "Canvas" }
         if showAllScreens, allScreens != nil { return "Canvas, all screens" }
-        let name = [reply.screen.name, openExploration?.lowercasedFirst, state.map { "\(stateTitle($0)) state" }].compactMap { $0 }.joined(separator: ", ")
+        let name = [currentScreen.map(platformScreenTitle) ?? reply.screen.name, openExploration?.lowercasedFirst, state.map { "\(stateTitle($0)) state" }].compactMap { $0 }.joined(separator: ", ")
+        if showAllPlatforms { return "Canvas, all platforms, \(editing ? "editing " : "")\(name)" }
         return showAll ? "Canvas, \(name), all breakpoints\(editing ? ", editing \(breakpointTitle)" : "")" : "Canvas, \(name)"
     }
 
