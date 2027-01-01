@@ -48,13 +48,7 @@ struct EditRow: View {
                 ForEach(options, id: \.value) { Text($0.name).tag($0.value) }
             }
         case .font(let choice):
-            Picker(choice.title, selection: Binding(get: { choice.chosen }, set: { new in
-                if new != choice.chosen { model.set(choice.field, choice.saves(new), on: node) }
-            })) {
-                ForEach(Array(choice.groups.enumerated()), id: \.offset) { _, group in
-                    Section(group.title ?? "") { ForEach(group.options, id: \.value) { Text($0.name).tag($0.value) } }
-                }
-            }
+            FontPicker(model: model, choice: choice, node: node)
         case .token(let type):
             Button {
                 pickToken(TokenChoice(title: property.title, field: property.field ?? "", type: type, node: node, place: model.editPlace))

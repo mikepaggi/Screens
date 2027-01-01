@@ -4,28 +4,6 @@ import SwiftUI
 // the token modes in view it is the designer's own way of looking: chosen on
 // the Design tab or in the View menu, kept by the app, never in a file.
 
-/// Every language, for the Design tab and the View menu.
-struct LanguagePicker: View {
-    @ObservedObject var model: DocumentModel
-
-    private var source: String { "\(model.sourceLanguage) (Source)" }
-
-    var body: some View {
-        SizedPicker("Language", selection: Binding(
-            get: { model.viewLocale ?? "" },
-            set: { model.setViewLocale($0.isEmpty ? nil : $0) }), value: model.viewLocale.map(languageName) ?? source) {
-            Text(source).tag("")
-            Divider()
-            ForEach(model.locales.filter { !$0.source }) { l in
-                Text(languageName(l.locale)).tag(l.locale)
-            }
-            Divider()
-            Text(languageName(testLocale)).tag(testLocale)
-            Text(languageName(rightToLeftTestLocale)).tag(rightToLeftTestLocale)
-        }
-    }
-}
-
 /// The language on the Design tab, with what needs explaining about it.
 struct LanguageRow: View {
     @ObservedObject var model: DocumentModel

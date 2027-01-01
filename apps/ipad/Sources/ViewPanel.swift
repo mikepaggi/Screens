@@ -23,8 +23,6 @@ struct ViewPanel: View {
     @ObservedObject var model: DocumentModel
     @Environment(\.dynamicTypeSize) private var textSize
 
-    private var source: String { "\(model.sourceLanguage) (Source)" }
-
     var body: some View {
         Form {
             // All Screens shows each screen's base design.
@@ -73,16 +71,7 @@ struct ViewPanel: View {
                         value(model.modeChoiceTitle(model.viewChoices[c.name], c), short: modeTitle(model.viewModes[c.name] ?? c.default))
                     }
                 }
-                Picker("Language", selection: Binding(
-                    get: { model.viewLocale ?? "" },
-                    set: { model.setViewLocale($0.isEmpty ? nil : $0) })) {
-                    Text(source).tag("")
-                    Divider()
-                    ForEach(model.locales.filter { !$0.source }) { Text(languageName($0.locale)).tag($0.locale) }
-                    Divider()
-                    Text(languageName(testLocale)).tag(testLocale)
-                    Text(languageName(rightToLeftTestLocale)).tag(rightToLeftTestLocale)
-                }
+                LanguagePicker(model: model)
                 Toggle("Text boxes", isOn: Binding(get: { model.showTextBoxes }, set: { model.setTextBoxes($0) }))
                     .accessibilityHint("Outlines every text’s box, and marks text that doesn’t fit")
             } header: {

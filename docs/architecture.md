@@ -301,6 +301,7 @@ target, so nothing in it has to be `public`. The rules for it:
 | `Shared/Views/CommitField.swift` | The inspector's text field, in both apps: saves on Return and when it loses the keyboard, and shows what is typed on the canvas |
 | `Shared/Views/ModesSection.swift`, `Shared/Views/SizedPicker.swift` | In both apps: the modes a frame or component always uses, and a menu whose value follows the text size |
 | `Shared/Views/CommentViews.swift`, `Shared/Views/TokenLabel.swift` | In both apps: what a thread says and its Resolve button, and a token in a list with its color or easing |
+| `Shared/Views/LanguagePicker.swift`, `Shared/Views/FontPicker.swift` | In both apps: the menus for the language that screens are shown in, and for a font or its weight |
 | `MacHost.swift` | The Mac app's answer to `HostApp`, and its panels for choosing files and folders |
 | `NewProject.swift` | The welcome screen, and the New Project sheet: what the core found in a folder, the setup it suggests, and what the person changed |
 | `AddPlatform.swift` | The Add Platform sheet: what another platform would change in the project, and which of it to leave out |
@@ -329,7 +330,7 @@ target, so nothing in it has to be `public`. The rules for it:
 | `DesignSystemView.swift` | What the canvas shows for the design system or a token picked in the library, their inspector sections, and the header it shares with `ComponentView` |
 | `TextSize.swift` | The text size from Settings, as fonts (`Font.ui`), lengths and control sizes, and versions of buttons, pop-up menus, form rows, list sections and empty states that follow it |
 | `Inspector.swift` | Properties and checks for the selection |
-| `FontPickers.swift` | A text layer's font family, weight and italic in the inspector. The choices are in `Shared/FontsModel.swift` |
+| `FontPickers.swift` | A text layer's font family, weight and italic in the inspector. The choices are in `Shared/FontsModel.swift`, and their menu in `Shared/Views/FontPicker.swift` |
 | `Spans.swift` | Links and styles inside a text: their inspector section, and styling the words selected on the canvas |
 | `Languages.swift` | Showing the canvas in another language: the Design tab's and View menu's Language |
 | `StringEditing.swift` | Editing text that is a string, in the language shown, and making strings from plain text |
