@@ -304,6 +304,7 @@ target, so nothing in it has to be `public`. The rules for it:
 | `Shared/Views/CommentViews.swift`, `Shared/Views/TokenLabel.swift` | In both apps: what a thread says and its Resolve button, and a token in a list with its color or easing |
 | `Shared/Views/LanguagePicker.swift`, `Shared/Views/FontPicker.swift` | In both apps: the menus for the language that screens are shown in, and for a font or its weight |
 | `Shared/Views/RefusalLabel.swift`, `Shared/Views/ListDivider.swift` | In both apps: why a change was refused, and the line to drag between the screens and the layers |
+| `Shared/Views/CanvasControls.swift`, `Shared/Views/LayerShortcut.swift` | In both apps: the buttons over the canvas for zooming and for pausing images that move, and the keys of layer actions in menus |
 | `MacHost.swift` | The Mac app's answer to `HostApp`, and its panels for choosing files and folders |
 | `NewProject.swift` | The welcome screen, and the New Project sheet: what the core found in a folder, the setup it suggests, and what the person changed |
 | `AddPlatform.swift` | The Add Platform sheet: what another platform would change in the project, and which of it to leave out |
@@ -324,7 +325,7 @@ target, so nothing in it has to be `public`. The rules for it:
 | `AllScreens.swift` | Every screen and section note on the canvas: names and outlines, picking and opening one, its keys and VoiceOver elements |
 | `SectionCanvas.swift` | Dragging screens, sections and notes on that canvas, and the handle on a section's edge for its screens per row |
 | `NoteText.swift` | A section note's Markdown, as styled text and as words for VoiceOver, and the card it is drawn on |
-| `ContentView.swift` | Window layout, toolbar, and the glass bars over the canvas: states, breakpoints, tools and zoom |
+| `ContentView.swift` | Window layout, toolbar, and the glass bars over the canvas: states, breakpoints and tools. Zoom is in `Shared/Views/CanvasControls.swift` |
 | `Sidebar.swift` | Screens, sections, explorations and layers, and the library of components and tokens |
 | `Explorations.swift` | Explore a Copy, which screen is the final one, and the sheet that promotes an exploration to production |
 | `Sections.swift` | Sections and their notes: rows in the sidebar, moving screens in, out and around, the Screen menu, and the sheet that names a section or writes a note |
@@ -336,7 +337,7 @@ target, so nothing in it has to be `public`. The rules for it:
 | `Spans.swift` | Links and styles inside a text: their inspector section, and styling the words selected on the canvas |
 | `Languages.swift` | Showing the canvas in another language: the Design tab's and View menu's Language |
 | `StringEditing.swift` | The button beside a text for the string behind it, and making strings from plain text. The field is in `Shared/Views/TextRow.swift` |
-| `Motion.swift` | Images that move: Pause Motion, and Playback in the inspector |
+| `Motion.swift` | Playback in the inspector, for an image that moves. Pause Motion is in `Shared/Views/CanvasControls.swift` |
 | `Modes.swift` | Previewing token modes, on the Design tab |
 | `Tokens.swift` | The token picker and its search field. Rows and swatches are in `Shared/Views/TokenLabel.swift` |
 | `Repository.swift` | Which repository the project uses: starting a local history, the row in the Changes popover, and the sheet that asks when the project was moved into another repository |
@@ -395,7 +396,7 @@ the Mac app.
 | File | Role |
 | --- | --- |
 | `ScreensApp.swift` | The app and its menu commands, with the Mac app's keys |
-| `ContentView.swift` | The window: opening, buttons for zooming and moving, and the More menu that large text and narrow windows get |
+| `ContentView.swift` | The window: opening, and the More menu that large text and narrow windows get |
 | `ScreenList.swift` | The sidebar, laid out like the Mac's with a divider to drag, and its list of screens, sections with their notes, and explorations |
 | `LayerMenus.swift` | What can be done to a layer: its menu on the canvas and in the list, the Layer button, the Layer menu and VoiceOver's actions |
 | `LayerList.swift` | The sidebar's list of the open screen's layers. Its rows are from `Shared/LayerRows.swift` |

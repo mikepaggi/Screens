@@ -43,3 +43,5 @@ final class CanvasRef: ObservableObject {
     /// A section or note to bring into view the next time the canvas updates.
     var wanted: SectionRow?
 }
+
+extension CanvasRef: CanvasHolder {}
