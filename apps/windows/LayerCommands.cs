@@ -33,7 +33,7 @@ public partial class MainWindow {
         }
         if (propertyPanel != null && IsPropertyControl(e.OriginalSource)) return;
         // Leave menu navigation and access keys to WinUI.
-        if ((Ancestor<MenuBar>(e.OriginalSource) != null || Ancestor<RadioButton>(e.OriginalSource)?.GroupName is "Sidebar" or "Inspector" or "Breakpoints"
+        if ((Ancestor<MenuBar>(e.OriginalSource) != null || Ancestor<RadioButton>(e.OriginalSource)?.GroupName is "Sidebar" or "Inspector" or "Breakpoints" or "Platforms"
             || Ancestor<ListView>(e.OriginalSource) == LibraryEntries) && !Down(VirtualKey.Control)) return;
         var key = e.Key;
         if (InlinePanel.Visibility == Visibility.Visible) {
@@ -51,7 +51,11 @@ public partial class MainWindow {
             e.Handled = true;
             return;
         }
-        if (ctrl && alt && key == VirtualKey.B && shownWidths.Length > 1) {
+        if (!InOverview && ctrl && !shift && PlatformKey(key, alt)) {
+            e.Handled = true;
+            return;
+        }
+        if (!InOverview && ctrl && alt && key == VirtualKey.B && shownWidths.Length > 1) {
             ShowWidths.IsChecked = ShowWidths.IsChecked != true;
             ToggleWidths(sender, e);
             e.Handled = true;

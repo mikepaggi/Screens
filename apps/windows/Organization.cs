@@ -27,9 +27,9 @@ public partial class MainWindow {
         binding = true;
         LayersTab.IsChecked = true;
         SectionList.SelectedIndex = 0;
-        ScreenList.ItemsSource = screens;
-        ScreenList.SelectedItem = row;
-        ScreenList.ScrollIntoView(row);
+        comparePlatforms = false;
+        ShowWidths.IsChecked = false;
+        BindScreens(screen);
         Choose(Breakpoints, row.Breakpoints(), width);
         breakpoint = Selected(Breakpoints);
         state = look == "default" ? null : look;
@@ -37,9 +37,7 @@ public partial class MainWindow {
         binding = false;
         ResetView();
         ResetPlayback();
-        ScreenList.UpdateLayout();
-        if (ScreenList.ContainerFromItem(row) is ListViewItem item) item.Focus(FocusState.Keyboard);
-        else ScreenList.Focus(FocusState.Keyboard);
+        FocusScreen();
         LoadDesign();
         return Task.CompletedTask;
     }
@@ -48,8 +46,8 @@ public partial class MainWindow {
         Browse("Organize project", Panel(), add => {
             add("AddPlatform", "Add platform…", AddPlatform);
             add("NewSection", "New section…", () => EditSection(null));
-            if (ScreenList.SelectedItem is ScreenRow row) {
-                add("MoveScreen", $"Move {row.Name}…", () => MoveScreen(row));
+            if (CurrentScreen is ScreenRow row) {
+                add("MoveScreen", $"Move {platformRows.Label(row)}…", () => MoveScreen(row));
                 if (!row.IsExploration) {
                     add("ExploreCopy", $"Explore a copy of {row.Name}", async () => {
                         var result = await WriteAsync(new { cmd = "new_screen", from = row.Id, area = "exploration" });
@@ -69,6 +67,10 @@ public partial class MainWindow {
 
     async Task<Image> Thumbnail(string screen, double scale) {
         var png = (await SessionAsync(new { cmd = "render", screen, scale }))["png"]!;
+        return new Image { Source = await DecodeThumbnail(png), MaxHeight = 260 };
+    }
+
+    static async Task<BitmapImage> DecodeThumbnail(JsonNode png) {
         using var stream = new InMemoryRandomAccessStream();
         using var writer = new DataWriter(stream);
         writer.WriteBytes(Convert.FromBase64String(png.ToString()));
@@ -76,7 +78,7 @@ public partial class MainWindow {
         stream.Seek(0);
         var bitmap = new BitmapImage();
         await bitmap.SetSourceAsync(stream);
-        return new Image { Source = bitmap, MaxHeight = 260 };
+        return bitmap;
     }
 
     async Task Promote(ScreenRow row, bool asNew) {
@@ -139,8 +141,8 @@ public partial class MainWindow {
         Button Row(string id, string title, Func<Task> action) =>
             ActionRow(SectionRows, id, title, () => RunAction(action));
         Row("CreateSection", "New section…", () => EditSection(null));
-        if (ScreenList.SelectedItem is ScreenRow selected)
-            Row("FileScreen", $"Move {selected.Name}…", () => MoveScreen(selected, true));
+        if (CurrentScreen is ScreenRow selected)
+            Row("FileScreen", $"Move {platformRows.Label(selected)}…", () => MoveScreen(selected, true));
         foreach (var item in sections.OfType<JsonObject>()) {
             string section = item["id"]!.ToString();
             var notes = item["notes"]!.AsArray().OfType<JsonObject>().ToLookup(n => n["after"]?.ToString());
@@ -162,8 +164,9 @@ public partial class MainWindow {
             }
             Notes(null);
             foreach (var id in members) {
-                if (byId.TryGetValue(id!.ToString(), out var row)) {
-                    var button = Row($"Open.{section}.{row.Id}", row.Label, () => Jump(row.Id));
+                if (byId.TryGetValue(id!.ToString(), out var row) && platformRows.First(row)) {
+                    var button = Row($"Open.{section}.{row.Id}", platformRows.Label(row),
+                        () => Jump(platformRows.Open(row, CurrentScreen?.Id, preferences).Id));
                     button.Margin = new Thickness(12, 0, 0, 0);
                 }
                 Notes(id!.ToString());
@@ -211,7 +214,7 @@ public partial class MainWindow {
     static ComboBox Position(IEnumerable<ScreenRow> rows) =>
         Options("Position", [.. rows.Select(r => $"Before {r.Name}"), "At the end"]);
 
-    async Task MoveScreen(ScreenRow row, bool stay = false) {
+    async Task MoveScreen(ScreenRow row, bool stay = false, bool alone = false) {
         var destination = Picker("Destination", "Destination", new[] { new Choice(null, "Unsectioned") }
             .Concat(sections.Select(s => new Choice(s!["id"]!.ToString(), s["name"]!.ToString()))), row.Section);
         if (!await ConfirmAsync("Move screen", destination, "Continue")) return;
@@ -221,12 +224,17 @@ public partial class MainWindow {
                 if (!stay) await Jump(row.Id);
             return;
         }
-        var rows = screens.Where(s => !s.IsExploration && s.Id != row.Id);
-        var position = section == null ? Options("Position", [.. rows.DistinctBy(s => s.Section ?? s.Id)
-            .Select(s => $"Before {s.Section ?? s.Name}"), "At the end"]) : Position(rows.Where(s => s.Section == section));
-        if (await ConfirmAsync("Place screen", position, "Move") &&
-            await WriteAsync(new { cmd = "place_screen", screen = row.Id, section, index = position.SelectedIndex }) != null)
+        var placement = alone ? new PlatformRows(screens, false) : platformRows;
+        var positions = placement.Positions(screens, row, section).ToArray();
+        var position = Options("Position", [.. positions.Select(p => p.Name)]);
+        if (await ConfirmAsync("Place screen", position, "Move") && position.SelectedIndex >= 0 &&
+            await WriteAsync(placement.Move(row, section, positions[position.SelectedIndex].Index)) != null) {
             if (!stay) await Jump(row.Id);
+            else if (!alone && CurrentScreen?.Id != row.Id) {
+                ShowScreensFor(row.Id);
+                PopulateSections();
+            }
+        }
     }
 
     async Task EditNote(JsonNode item, JsonNode? note) {

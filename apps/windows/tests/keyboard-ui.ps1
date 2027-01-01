@@ -1,6 +1,6 @@
 # Run from the repository root after build.ps1 on an interactive Windows desktop.
 using namespace System.Windows.Automation
-param([string]$Cli, [string]$Exe = 'apps/windows/bin/Release/net*/win-x64/Screens.exe', [switch]$Organization, [switch]$PhaseThirteen,
+param([string]$Cli, [string]$Exe = 'apps/windows/bin/Release/net*/win-x64/Screens.exe', [switch]$Organization, [switch]$PhaseThirteen, [switch]$Platforms,
       [ValidateSet('cpu','d3d')][string]$Renderer, [switch]$TestClipboard, [switch]$PhaseTen)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
@@ -36,8 +36,9 @@ public static class ScreensKeys {
 '@
 $base = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\')
 $folder = Join-Path $base ('Screens-Keys-' + [guid]::NewGuid())
-if (Test-Path -LiteralPath $folder) { throw 'Test directory already exists' }
-Copy-Item -LiteralPath examples/starter.screens -Destination $folder -Recurse
+if ((Test-Path -LiteralPath $folder) -or (Test-Path -LiteralPath "$folder-state")) { throw 'Test directory already exists' }
+$fixture = if ($Platforms) { 'design/screens.screens' } else { 'examples/starter.screens' }
+Copy-Item -LiteralPath $fixture -Destination $folder -Recurse
 if ($Cli) {
     # Seed a deliberately unnamed button in just one state of this test copy.
     & $Cli set -C $folder home logo a11y.hidden false --state empty
@@ -46,19 +47,28 @@ if ($Cli) {
     if ($LASTEXITCODE) { throw 'Could not create test diagnostic' }
 }
 $exe = (Get-Item $Exe).FullName
-$previous = $env:SCREENS_SHOW_RENDERER
-try {
-    if ($Renderer) { $env:SCREENS_SHOW_RENDERER = '1' }
-    $app = Start-Process -FilePath $exe -ArgumentList ('"{0}"' -f $folder) -PassThru
-} finally {
-    $env:SCREENS_SHOW_RENDERER = $previous
+function Start-TestApp {
+    $previous = $env:SCREENS_SHOW_RENDERER
+    $stateDirectory = $env:SCREENS_STATE_DIR
+    try {
+        if ($Platforms) { $env:SCREENS_STATE_DIR = "$folder-state" }
+        if ($Renderer) { $env:SCREENS_SHOW_RENDERER = '1' }
+        Start-Process -FilePath $exe -ArgumentList ('"{0}"' -f $folder) -PassThru
+    } finally {
+        $env:SCREENS_STATE_DIR = $stateDirectory
+        $env:SCREENS_SHOW_RENDERER = $previous
+    }
 }
-try {
+function Wait-TestWindow {
     for ($i=0; $i -lt 60 -and !$app.MainWindowHandle.ToInt64(); $i++) {
         Start-Sleep -Milliseconds 200
         $app.Refresh()
     }
-    $window = [AutomationElement]::FromHandle($app.MainWindowHandle)
+    [AutomationElement]::FromHandle($app.MainWindowHandle)
+}
+$app = Start-TestApp
+try {
+    $window = Wait-TestWindow
     function Find-Entry($id) {
         $condition = [PropertyCondition]::new([AutomationElement]::AutomationIdProperty,$id)
         for ($i=0; $i -lt 40; $i++) {
@@ -78,6 +88,93 @@ try {
             if ($focus.AutomationId -eq $expected -or $focus.Name -eq $expected) { return }
         }
         throw "After $key expected $expected, got $($focus.AutomationId) $($focus.Name)"
+    }
+    if ($Platforms) {
+        $resize = $window.GetCurrentPattern([TransformPattern]::Pattern)
+        $resize.Resize(1500,900)
+        function Test-ActivePlatform($id) {
+            for ($i=0; $i -lt 30; $i++) {
+                $item = Find-Entry "Thumbnail.main-window-$id"
+                if ($item.Current.Name -match 'editing' -and $item.Current.ItemStatus -eq 'Editing') { return }
+                Start-Sleep -Milliseconds 100
+            }
+            throw "Inactive $id"
+        }
+        function Wait-PlatformStatus($expected) {
+            for ($i=0; $i -lt 50; $i++) {
+                $status = (Find-Entry Status).Current.Name
+                if ($status -like "$expected*") { return }
+                Start-Sleep -Milliseconds 100
+            }
+            throw "Expected $expected, got $status"
+        }
+        Wait-PlatformStatus 'Main window, Mac'
+        $before = Get-ChildItem $folder -File -Recurse | Get-FileHash
+        $null = Find-Entry Platform.main-window-mac
+        (Find-Entry StripToggle).GetCurrentPattern([TogglePattern]::Pattern).Toggle()
+        Test-ActivePlatform mac
+        (Find-Entry Platform.main-window-mac).SetFocus()
+        Test-Key RightArrow Platform.main-window-ipad
+        Test-ActivePlatform ipad
+        Wait-PlatformStatus 'Main window, iPad'
+        Test-Key RightArrow Platform.All
+        Wait-PlatformStatus 'All platforms · Editing Main window, iPad'
+        (Find-Entry Thumbnail.main-window-mac).GetCurrentPattern([InvokePattern]::Pattern).Invoke()
+        Test-ActivePlatform mac
+        if (!(Find-Entry Platform.All).GetCurrentPattern([SelectionItemPattern]::Pattern).Current.IsSelected) {
+            throw 'Thumbnail left comparison'
+        }
+        Wait-PlatformStatus 'All platforms · Editing Main window, Mac'
+        function Invoke-PlatformMenu($id) {
+            Start-Sleep -Milliseconds 400
+            (Find-Entry ViewMenu).GetCurrentPattern([ExpandCollapsePattern]::Pattern).Expand()
+            Start-Sleep -Milliseconds 250
+            (Find-Entry $id).SetFocus()
+            [ScreensKeys]::Press($app.MainWindowHandle,$app.Id,[int][ConsoleKey]::Enter)
+        }
+        Invoke-PlatformMenu NextPlatform
+        Wait-PlatformStatus 'All platforms · Editing Main window, iPad'
+        Invoke-PlatformMenu PreviousPlatform
+        Wait-PlatformStatus 'All platforms · Editing Main window, Mac'
+        $resize.Resize(260,900)
+        $null = Find-Entry PlatformPicker
+        $resize.Resize(1500,900)
+        $null = Find-Entry Platform.All
+        Test-ActivePlatform mac
+        Invoke-PlatformMenu OverviewButton
+        (Find-Entry OverviewClose).GetCurrentPattern([InvokePattern]::Pattern).Invoke()
+        Wait-PlatformStatus 'Main window, Mac'
+        if (!(Find-Entry Platform.main-window-mac).GetCurrentPattern([SelectionItemPattern]::Pattern).Current.IsSelected) {
+            throw 'All Screens did not return to one platform'
+        }
+        function Wait-PlatformRows($expected) {
+            $condition = [PropertyCondition]::new([AutomationElement]::ControlTypeProperty,[ControlType]::ListItem)
+            for ($i=0; $i -lt 30; $i++) {
+                $rows = (Find-Entry ScreenList).FindAll([TreeScope]::Descendants,$condition)
+                $names = @($rows | ForEach-Object { $_.Current.Name } | Where-Object { $_ -like 'Main window*' })
+                if ($names.Count -eq $expected) { return }
+                Start-Sleep -Milliseconds 100
+            }
+            throw "Expected $expected Main window rows, got $names"
+        }
+        Wait-PlatformRows 1
+        Invoke-PlatformMenu CombineMenu
+        Wait-PlatformRows 2
+        Invoke-PlatformMenu CombineMenu
+        Wait-PlatformRows 1
+        (Find-Entry Thumbnail.main-window-ipad).SetFocus()
+        Test-Key Spacebar Thumbnail.main-window-ipad
+        Wait-PlatformStatus 'Main window, iPad'
+        $null = $app.CloseMainWindow()
+        if (!$app.WaitForExit(5000)) { throw 'Could not close the test project' }
+        $app = Start-TestApp
+        $window = Wait-TestWindow
+        Wait-PlatformStatus 'Main window, iPad'
+        Test-ActivePlatform ipad
+        $after = Get-ChildItem $folder -File -Recurse | Get-FileHash
+        if (Compare-Object $before $after -Property Path,Hash) { throw 'Browsing changed project files' }
+        Write-Output 'Windows platform keyboard, comparison, strip labels, compact picker, reopen and read-only browsing passed.'
+        return
     }
     $title = Find-Entry 'Canvas.title'
     if ($Renderer) {
@@ -924,6 +1021,12 @@ try {
         $actual = (Resolve-Path -LiteralPath $folder).Path
         if ($actual -eq $folder -and [IO.Path]::GetDirectoryName($actual) -eq $base) {
             Remove-Item -LiteralPath $actual -Recurse -Force
+            if ($Platforms -and (Test-Path -LiteralPath "$folder-state")) {
+                $testState = (Resolve-Path -LiteralPath "$folder-state").Path
+                if ($testState -eq "$folder-state" -and [IO.Path]::GetDirectoryName($testState) -eq $base) {
+                    Remove-Item -LiteralPath $testState -Recurse -Force
+                }
+            }
         }
     } else {
         Write-Warning "Test window still open. Kept $folder."

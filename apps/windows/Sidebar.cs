@@ -29,6 +29,8 @@ public partial class MainWindow {
     }
 
     void ResetSelection() {
+        comparePlatforms = false;
+        ShowWidths.IsChecked = false;
         previousSelection = null;
         UsageBack.Visibility = Visibility.Collapsed;
         CloseSystem();
@@ -65,6 +67,7 @@ public partial class MainWindow {
         }
         binding = true;
         SectionList.Visibility = choices.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
+        platformRows = new(screens, preferences.Combine);
         ChooseLanguages(project);
         Choose(SectionList, choices, Selected(SectionList));
         binding = false;
@@ -77,35 +80,57 @@ public partial class MainWindow {
         if (!binding) ShowScreens();
     }
 
+    ScreenRow? CurrentScreen => (ScreenList.SelectedItem as SidebarEntry)?.Screen;
+
+    bool ScreenListFocused => FocusManager.GetFocusedElement(Content.XamlRoot) is DependencyObject focused &&
+        Ancestor<ListView>(focused) == ScreenList;
+
     void ShowScreens() {
+        var previous = CurrentScreen?.Id;
+        bool focused = ScreenListFocused;
+        binding = true;
+        BindScreens(previous);
+        binding = false;
+        ShowScreen(previous != CurrentScreen?.Id);
+        if (focused) FocusScreen();
+    }
+
+    void FocusScreen() {
+        ScreenList.UpdateLayout();
+        if (ScreenList.SelectedItem is { } entry && ScreenList.ContainerFromItem(entry) is ListViewItem item)
+            item.Focus(FocusState.Keyboard);
+        else ScreenList.Focus(FocusState.Keyboard);
+    }
+
+    void BindScreens(string? previous) {
         var filter = Selected(SectionList);
-        var previous = (ScreenList.SelectedItem as ScreenRow)?.Id;
-        var rows = screens.Where(row => filter switch {
+        var rows = screens.Where(platformRows.First).Where(row => filter switch {
             null => true,
             Ideas => row.IsExploration,
             Unfiled => !row.IsExploration && row.Section is null,
             var section => row.Section == section,
-        }).ToList();
-        binding = true;
+        }).Select(row => new SidebarEntry(platformRows.Open(row, previous, preferences), platformRows.Label(row))).ToList();
         ScreenList.ItemsSource = rows;
-        ScreenList.SelectedItem = rows.FirstOrDefault(row => row.Id == previous) ?? rows.FirstOrDefault();
-        binding = false;
-        ShowScreen(previous != (ScreenList.SelectedItem as ScreenRow)?.Id);
+        ScreenList.SelectedItem = rows.FirstOrDefault(row => row.Screen.Id == previous) ?? rows.FirstOrDefault();
+        if (ScreenList.SelectedItem != null) ScreenList.ScrollIntoView(ScreenList.SelectedItem);
     }
 
     void ScreenSelected(object sender, SelectionChangedEventArgs e) {
         if (!binding) { CloseSystem(); CloseOverview(); ShowScreen(true); }
     }
 
-    void ShowScreen(bool changed) {
+    void ShowScreen(bool changed, bool switching = false) {
         if (changed) {
-            ResetView();
-            breakpoint = state = layerId = null;
+            if (!switching) comparePlatforms = false;
+            ShowWidths.IsChecked = false;
+            if (!comparePlatforms) ResetView();
+            breakpoint = layerId = null;
+            state = switching ? CurrentScreen?.StateFor(state) : null;
             ResetPlayback();
         }
         binding = true;
         States.ItemsSource = null;
-        if (ScreenList.SelectedItem is ScreenRow row) {
+        if (CurrentScreen is ScreenRow row) {
             Choose(Breakpoints, row.Breakpoints(), breakpoint);
             breakpoint = Selected(Breakpoints);
         } else {
@@ -117,7 +142,8 @@ public partial class MainWindow {
 
     void LayoutSelected(object sender, SelectionChangedEventArgs e) {
         if (binding) return;
-        if (ShowWidths.IsChecked != true) ResetView();
+        if (ReferenceEquals(sender, Breakpoints)) comparePlatforms = false;
+        if (!comparePlatforms && ShowWidths.IsChecked != true) ResetView();
         SelectTool.IsChecked = true;
         breakpoint = Selected(Breakpoints);
         state = Selected(States);
@@ -149,6 +175,7 @@ public partial class MainWindow {
 
     // A slow screen reply must never populate the inspector for a later selection.
     async void LoadDesign(string? focusField = null) {
+        if (breakpoint != null || platformRows.Versions(CurrentScreen).Length == 0) comparePlatforms = false;
         UpdateBreakpointStrip();
         var resume = resumePoints;
         resumePoints = null;
@@ -163,7 +190,7 @@ public partial class MainWindow {
         ClearDesign();
         var fallback = FocusManager.GetFocusedElement(Content.XamlRoot);
         var current = core;
-        if (current is null || ScreenList.SelectedItem is not ScreenRow row) {
+        if (current is null || CurrentScreen is not ScreenRow row) {
             CanvasNote.Text = "No screens in this view.";
             Status.Text = "";
             return;
@@ -180,10 +207,10 @@ public partial class MainWindow {
                 if (pending != revision || current != core) return;
                 marks = changed["layers"]!.AsArray();
             }
-            if (ShowWidths.IsChecked == true) {
-                var frames = await CallAsync(current, new { cmd = "board", screen = row.Id });
+            if (comparePlatforms || ShowWidths.IsChecked == true) {
+                var frames = await CallAsync(current, new { cmd = "board", screen = row.Id, platforms = comparePlatforms });
                 if (pending != revision || current != core) return;
-                board = new WidthBoard(frames["frames"]!.AsArray(), breakpoint);
+                board = new WidthBoard(frames["frames"]!.AsArray(), comparePlatforms ? row.Id : breakpoint, comparePlatforms);
             }
             design = reply["screen"]!;
             inspection = reply;
@@ -193,6 +220,7 @@ public partial class MainWindow {
             Choose(States, ScreenRow.States(reply), state);
             state = Selected(States);
             binding = false;
+            RefreshThumbnails(pending, current);
             var rows = LayerRow.Flatten(design).ToList();
             Layers.ItemsSource = rows;
             var order = ReadingEntry.From(reply, rows).ToList();
@@ -209,7 +237,7 @@ public partial class MainWindow {
             }
             var diagnostics = reply["diagnostics"]!.AsArray();
             var count = diagnostics.Count == 1 ? "1 diagnostic" : $"{diagnostics.Count} diagnostics";
-            Status.Text = $"{row.Name}    {design["width"]} × {design["height"]}    {rows.Count - 1} layers    {count}" +
+            Status.Text = (comparePlatforms ? "All platforms · Editing " : "") + $"{platformRows.Title(row)}    {design["width"]} × {design["height"]}    {rows.Count - 1} layers    {count}" +
                 (outside == null ? "" : $" · {outsideSummary}");
             ShowChecks(diagnostics);
             if (field != null && FocusManager.GetFocusedElement(Content.XamlRoot) == fallback) {

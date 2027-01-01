@@ -87,7 +87,11 @@ public partial class MainWindow {
         if (board != null && buttons.IsLeftButtonPressed && !Down(VirtualKey.Space)) {
             var local = ToDocument(start);
             int index = board.Hit(local.X, local.Y);
-            if (index >= 0 && index != Breakpoints.SelectedIndex) {
+            if (index >= 0 && board.Platforms && board.Screen(index) != document.Screen) {
+                SwitchPlatform(board.Screen(index));
+                return;
+            }
+            if (index >= 0 && !board.Platforms && index != Breakpoints.SelectedIndex) {
                 Breakpoints.SelectedIndex = index;
                 return;
             }

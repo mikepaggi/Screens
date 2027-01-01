@@ -28,7 +28,7 @@ public partial class MainWindow {
                 AutomationProperties.SetAutomationId(button, "Width." + name);
                 AutomationProperties.SetName(button, choice.Label);
                 ToolTipService.SetToolTip(button, choice.Label + " pt");
-                button.PreviewKeyDown += BreakpointKey;
+                button.PreviewKeyDown += SegmentKey;
                 button.Checked += (_, _) => {
                     if (Selected(Breakpoints) != choice.Id)
                         Breakpoints.SelectedItem = Breakpoints.Items.Cast<Choice>().FirstOrDefault(c => c.Id == choice.Id);
@@ -49,10 +49,12 @@ public partial class MainWindow {
         ShowWidths.Visibility = RemoveWidth.Visibility = choices.Length > 1 ? Visibility.Visible : Visibility.Collapsed;
         if (choices.Length <= 1) ShowWidths.IsChecked = false;
         RemoveWidth.IsEnabled = breakpoint != null && state == null;
+        UpdatePlatforms();
         ArrangeBars();
     }
 
     void ToggleWidths(object sender, RoutedEventArgs e) {
+        comparePlatforms = false;
         ResetView();
         LoadDesign();
     }
@@ -66,9 +68,9 @@ public partial class MainWindow {
             await WriteAsync(new { cmd = "remove_breakpoint", screen, name });
     });
 
-    void BreakpointKey(object sender, KeyRoutedEventArgs e) {
+    void SegmentKey(object sender, KeyRoutedEventArgs e) {
         if (e.Key is not (VirtualKey.Left or VirtualKey.Right)) return;
-        var buttons = BreakpointStrip.Children;
+        var buttons = ((RadioButton)sender).GroupName == "Platforms" ? PlatformChoices.Children : BreakpointStrip.Children;
         int index = buttons.IndexOf((RadioButton)sender) + (e.Key == VirtualKey.Right ? 1 : -1);
         if (index >= 0 && index < buttons.Count) {
             var next = (RadioButton)buttons[index];
@@ -96,6 +98,7 @@ public partial class MainWindow {
         double width = CanvasPane.ActualWidth;
         if (width <= 0) return;
         var unbounded = new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity);
+        ArrangePlatforms(width, unbounded);
         double segments = 0;
         foreach (var button in BreakpointStrip.Children) {
             button.Measure(unbounded);
