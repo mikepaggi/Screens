@@ -115,7 +115,7 @@ struct InspectorView: View {
     @ViewBuilder private var design: some View {
         if model.selectedNode != nil { PlaceSection(model: model) }
         ForEach(Array(model.propertyGroups.enumerated()), id: \.offset) { _, group in
-            Section(group.title) {
+            Section {
                 ForEach(Array(group.rows.enumerated()), id: \.offset) { _, row in
                     if let edit = row.edit, let node = model.selection {
                         EditRow(model: model, property: row, edit: edit, node: node) { choice = $0 }
@@ -128,6 +128,10 @@ struct InspectorView: View {
                         PropertyRow(property: row)
                     }
                 }
+            } header: {
+                Text(group.title)
+            } footer: {
+                if let note = group.note { Text(note) }
             }
         }
         if model.selection == nil { hint }

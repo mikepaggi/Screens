@@ -39,6 +39,8 @@ struct LayerProperty {
 struct PropertyGroup {
     let title: String
     var rows: [LayerProperty]
+    /// What to know about all of them, shown below.
+    var note: String?
 }
 
 /// What the inspector says about the selected layer, or the screen without one.
@@ -216,7 +218,7 @@ extension DocumentModel {
             PropertyGroup(title: "Links and Styles", rows: spans),
             PropertyGroup(title: "Appearance", rows: look.compactMap { $0 }),
             PropertyGroup(title: "Auto Layout", rows: layout.compactMap { $0 }),
-            modes(source),
+            setsModes(node.id) ? modes(on: node.id) : modes(source),
             PropertyGroup(title: "Behavior", rows: behavior(of: node.id)),
         ]
     }
@@ -326,6 +328,16 @@ extension DocumentModel {
             let words = editableText(field, of: node, inherited: prop.default?.string)
             return LayerProperty(title: title, value: words.shown, edit: .words(words, prompt: nil, previews: true), field: field)
         }
+    }
+
+    /// The modes a frame or an instance always uses. View has the ones only to look with.
+    private func modes(on node: String) -> PropertyGroup {
+        let rows = collections.map { c in
+            LayerProperty(title: c.title, value: "", edit: .choice(modeHere(of: c.name, on: node) ?? "", modeChoices(of: c, on: node)) { [weak self] in
+                self?.setMode($0.isEmpty ? nil : $0, of: c, on: node)
+            }, field: c.id == collections.last?.id ? "modes" : nil)
+        }
+        return PropertyGroup(title: "Modes", rows: rows, note: savedModesNote)
     }
 
     private func modes(_ source: JSONValue) -> PropertyGroup {

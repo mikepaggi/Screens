@@ -68,6 +68,69 @@ final class EditTests: AppTest {
         wait("md is like the base design") { layer("title").label == "Choose a room" }
     }
 
+    func testAStateChangesOnlyItself() throws {
+        inspect("“Choose a room”, level 4")
+        app.typeKey("]", modifierFlags: [.command, .control, .shift])
+        wait("a state is shown") { canvas.label.hasSuffix("state") }
+        type("No rooms", in: "Text")
+        app.typeText("\n")
+        wait("the state has it") { layer("title").label == "No rooms" }
+        try wait("it is saved in the state") { try inStates("title", "text") as? [String] == ["No rooms"] }
+        XCTAssertEqual(try saved("title")["text"] as? String, "Choose a room")
+        app.typeKey("[", modifierFlags: [.command, .control, .shift])
+        wait("the normal design doesn’t") { layer("title").label == "Choose a room" }
+    }
+
+    /// What each state that changes a layer's field has for it.
+    private func inStates(_ node: String, _ field: String) throws -> [Any] {
+        let screen = try XCTUnwrap(JSONSerialization.jsonObject(with: file()) as? [String: Any])
+        return (screen["states"] as? [String: [String: Any]] ?? [:]).values.compactMap {
+            ($0["overrides"] as? [String: [String: Any]])?[node]?[field]
+        }
+    }
+
+    // MARK: Modes
+
+    /// Picks a mode for the selected layer, whose menu can be below what the inspector shows.
+    private func choose(_ mode: String, for collection: String) {
+        let menu = button(startingWith: "\(collection), ")
+        for _ in 0..<4 where !(menu.exists && menu.isHittable) { app.staticTexts["Position and Size"].firstMatch.swipeUp() }
+        waitFor(menu)
+        menu.tap()
+        waitFor(app.buttons[mode])
+        app.buttons[mode].tap()
+        wait("\(collection) is \(mode)") { button(startingWith: "\(collection), ").label == "\(collection), \(mode)" }
+    }
+
+    func testAModeIsSavedOnALayer() throws {
+        inspect("garden, level 4")
+        let before = try file()
+        choose("Dark", for: "Color mode")
+        try wait("it is saved") { try saved("garden")["modes"] as? [String: String] == ["color-mode": "dark"] }
+        XCTAssertNil(try saved("corner")["modes"])
+        undo.tap()
+        try wait("one undo takes it back") { try file() == before }
+        redo.tap()
+        try wait("it is back") { try saved("garden")["modes"] != nil }
+        choose("Inherited", for: "Color mode")
+        try wait("nothing is left of it") { try file() == before }
+    }
+
+    func testAModeIsInheritedAndCanDifferInAState() throws {
+        inspect("top, level 2, expanded")
+        choose("Compact", for: "Density")
+        try wait("the frame has it") { try saved("top")["modes"] as? [String: String] == ["density": "compact"] }
+        app.typeKey("]", modifierFlags: [.command, .control, .shift])
+        wait("a state is shown") { canvas.label.hasSuffix("state") }
+        wait("it says where the mode is from") { button(startingWith: "Density, ").label == "Density, Same as Normal Design (Compact)" }
+        choose("Comfortable", for: "Density")
+        try wait("the state has its own") { try inStates("top", "modes") as? [[String: String]] == [["density": "comfortable"]] }
+        XCTAssertEqual(try saved("top")["modes"] as? [String: String], ["density": "compact"])
+        app.typeKey("[", modifierFlags: [.command, .control, .shift])
+        app.collectionViews["Layers"].descendants(matching: .any)["intro, level 3, expanded"].firstMatch.tap()
+        wait("a frame inside says what it inherits") { button(startingWith: "Density, ").label == "Density, Inherited (Compact)" }
+    }
+
     /// A button can't be too small to tap.
     func testARefusedChangeSaysWhy() throws {
         inspect("Logo, level 3")
