@@ -47,6 +47,8 @@ struct EditRow: View {
                 if !options.contains(where: { $0.value == chosen }) { Text(chosen.isEmpty ? "None" : chosen).tag(chosen) }
                 ForEach(options, id: \.value) { Text($0.name).tag($0.value) }
             }
+        case .steps(let now, let range, let save):
+            Stepper("\(property.title) \(now)", value: Binding(get: { now }, set: save), in: range)
         case .font(let choice):
             FontPicker(model: model, choice: choice, node: node)
         case .token(let type):

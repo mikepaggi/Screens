@@ -27,7 +27,8 @@ final class InspectorTests: AppTest {
 
         // What is picked on the canvas shows in the list, in a group that was closed.
         let group = element("intro, level 3, expanded")
-        group.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        // Its arrow, before its name.
+        group.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)).withOffset(CGVector(dx: 60, dy: 0)).tap()
         waitFor(element("intro, level 3, collapsed"))
         XCTAssertFalse(element("“Choose a room”, level 4").exists)
         layer("title").tap()
@@ -73,7 +74,7 @@ final class InspectorTests: AppTest {
         waitFor(button(startingWith: "Weight, From style (Bold 700)"))
         app.buttons["Accessibility"].tap()
         waitFor(button(startingWith: "Role, Heading"))
-        waitFor(button(startingWith: "Heading level, 1"))
+        waitFor(button(startingWith: "Heading level 1, Increment"))
         says("1. Harbor", "image")
     }
 

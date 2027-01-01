@@ -115,6 +115,9 @@ extension UITests {
         await checkSoon("the base design still has it", isDecorative(), is: true)
         for _ in 0..<2 { model.undo() }
         await checkSoon("undo takes both back", home, is: before)
+        model.selection = "title"
+        await checkSoon("a role reads as a name", window?.first("PopUpButton", "Role")?.state, is: "Heading")
+        await screenshot("inspector-role")
         model.selection = nil
         model.inspectorTab = .design
     }

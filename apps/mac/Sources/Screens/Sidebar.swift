@@ -328,7 +328,7 @@ struct Sidebar: View {
     }
 
     /// Lines a section's rows up with its name.
-    private static var sectionIndent: CGFloat { TextSize.panel(14, growth: 0.5) + 4 }
+    private static var sectionIndent: CGFloat { FoldButton.width + 4 }
 
     @ViewBuilder private func sectionMenu(_ row: SectionRow) -> some View {
         SectionItems(model: model, row: row)

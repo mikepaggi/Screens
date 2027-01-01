@@ -94,7 +94,7 @@ final class EditTests: AppTest {
     /// Picks a mode for the selected layer, whose menu can be below what the inspector shows.
     private func choose(_ mode: String, for collection: String) {
         let menu = button(startingWith: "\(collection), ")
-        for _ in 0..<4 where !(menu.exists && menu.isHittable) { app.staticTexts["Position and Size"].firstMatch.swipeUp() }
+        for _ in 0..<4 where !(menu.exists && menu.isHittable) { app.staticTexts["Position and size"].firstMatch.swipeUp() }
         waitFor(menu)
         menu.tap()
         waitFor(app.buttons[mode])

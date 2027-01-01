@@ -24,6 +24,8 @@ struct LayerProperty {
         case size(String, shown: Double, mode: String, modes: [String], isTyped: Bool)
         case toggle(Bool, hint: String?, save: (Bool) -> Void)
         case choice(String, [(value: String, name: String)], save: (String) -> Void)
+        /// A whole number that goes up and down by one.
+        case steps(Int, in: ClosedRange<Int>, save: (Int) -> Void)
         case font(FontChoice)
         /// A design token of a type, or a raw value.
         case token(String)
@@ -48,7 +50,7 @@ extension DocumentModel {
         let roles = ["button", "link", "heading", "image", "text", "textfield", "checkbox", "switch", "radio", "slider", "tab",
                      "list", "listitem", "navigation", "header", "main", "footer", "group", "none"]
         #if os(macOS)
-        let options = [("", "Automatic")] + roles.map { ($0, $0) }, decorative = "Decorative (hidden from VoiceOver)", hides: String? = nil
+        let options = [("", "Automatic")] + roles.map { ($0, $0.capitalizedFirst) }, decorative = "Decorative (hidden from VoiceOver)", hides: String? = nil
         #else
         let automatic = node.a11y.role == nil ? read.map { "Automatic (\($0))" } : nil
         let options = [("", automatic ?? "Automatic")] + roles.map { ($0, $0.capitalizedFirst) }, decorative = "Decorative", hides: String? = "Hides it from VoiceOver"
@@ -57,8 +59,8 @@ extension DocumentModel {
             self?.set("a11y.role", $0.isEmpty ? nil : $0, on: node.id)
         }, field: "a11y.role")]
         if node.a11y.role == "heading" {
-            rows.append(LayerProperty(title: "Heading level", value: "", edit: .choice("\(node.a11y.level ?? 1)", (1...6).map { ("\($0)", "\($0)") }) { [weak self] in
-                self?.set("a11y.level", Int($0), on: node.id)
+            rows.append(LayerProperty(title: "Heading level", value: "", edit: .steps(node.a11y.level ?? 1, in: 1...6) { [weak self] in
+                self?.set("a11y.level", $0, on: node.id)
             }, field: "a11y.level"))
         }
         let label = editableText("a11y.label", of: node.id)
@@ -171,11 +173,7 @@ extension DocumentModel {
 
     /// A prop or one of its options, as the inspector calls it.
     private static func fieldName(_ name: String) -> String {
-        #if os(macOS)
-        name.capitalized
-        #else
-        name.capitalizedFirst
-        #endif
+        name.capitalizedWords
     }
 
     func points(_ v: Double) -> String { "\(formatted(v)) pt" }

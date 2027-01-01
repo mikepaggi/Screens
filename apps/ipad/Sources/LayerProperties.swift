@@ -37,7 +37,7 @@ extension DocumentModel {
                 LayerProperty(title: "Size", value: "\(formatted(screen.width)) × \(formatted(screen.height))"),
                 property("Fill", document["fill"], isColor: true),
             ].compactMap { $0 }),
-            PropertyGroup(title: "Hidden Here", rows: hiddenHere.map { LayerProperty(title: "Layer", value: $0) }),
+            PropertyGroup(title: "Hidden here", rows: hiddenHere.map { LayerProperty(title: "Layer", value: $0) }),
             modes(document),
             PropertyGroup(title: "Behavior", rows: notes.map { LayerProperty(title: "Note", value: $0) }),
         ]
@@ -85,8 +85,6 @@ extension DocumentModel {
         let look = [
             lookFields(of: node, source),
             [field("Opacity", "opacity"), !isText && source["clip"]?.bool == false ? LayerProperty(title: "Clips its layers", value: "Off") : nil].compactMap { $0 },
-            pathFields(of: node, source),
-            [mirrorField(of: node)].compactMap { $0 },
         ].flatMap { $0 }
         let playback = node.kind != "image" ? [] : motion(of: node).map { motion in [
             LayerProperty(title: "Length", value: motion.length),
@@ -110,14 +108,16 @@ extension DocumentModel {
             PropertyGroup(title: node.displayName, rows: about),
             PropertyGroup(title: "Props", rows: propFields(of: node, source)),
             PropertyGroup(title: "States", rows: stateFields(of: node, source)),
-            PropertyGroup(title: "Position and Size", rows: place),
+            PropertyGroup(title: "Position and size", rows: place),
             PropertyGroup(title: "Image", rows: node.kind == "image" ? [tokenField("File", "src", "file", node, source)] : []),
             PropertyGroup(title: "Playback", rows: playback),
             PropertyGroup(title: "Type", rows: type.compactMap { $0 }),
-            PropertyGroup(title: "Links and Styles", rows: spans),
+            PropertyGroup(title: "Links and styles", rows: spans),
             PropertyGroup(title: "Appearance", rows: look),
-            PropertyGroup(title: "Auto Layout", rows: layout.compactMap { $0 }),
+            PropertyGroup(title: "Path", rows: pathFields(of: node, source)),
+            PropertyGroup(title: "Right to left", rows: [mirrorField(of: node)].compactMap { $0 }),
             setsModes(node.id) ? PropertyGroup(title: "Modes", rows: [], modesOf: node.id) : modes(source),
+            PropertyGroup(title: "Auto layout", rows: layout.compactMap { $0 }),
             PropertyGroup(title: "Behavior", rows: behavior(of: node.id)),
         ]
     }

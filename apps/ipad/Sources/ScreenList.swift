@@ -138,7 +138,7 @@ struct ScreenList: View {
         switch row {
         case .screen(let id):
             if let info = model.project?.screen(id) {
-                screen(info).padding(.leading, info.section == nil ? 0 : 20).tag(Item.row(row))
+                screen(info).padding(.leading, info.section == nil ? 0 : Self.sectionIndent).tag(Item.row(row))
             }
         case .section(let id):
             if let info = model.project?.section(id) {
@@ -151,11 +151,14 @@ struct ScreenList: View {
         case .note(let section, let id):
             if let note = model.project?.note(id, in: section) {
                 NoteLabel(note: note, section: model.project?.section(section)?.name ?? section)
-                    .padding(.leading, 20)
+                    .padding(.leading, Self.sectionIndent)
                     .tag(Item.row(row))
             }
         }
     }
+
+    /// Lines a section's rows up with its name.
+    private static let sectionIndent = FoldButton.width + 4
 
     private func screen(_ info: ProjectInfo.ScreenInfo) -> some View {
         let of = info.isExploration ? model.explorationTitle(info) : nil

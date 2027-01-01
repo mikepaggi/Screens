@@ -150,7 +150,7 @@ struct InspectorView: View {
         } else {
             hint
         }
-        Section("VoiceOver Reading Order") {
+        Section("VoiceOver reading order") {
             ForEach(Array((model.reply?.readingOrder ?? []).enumerated()), id: \.offset) { i, entry in
                 let language = entry.lang.flatMap { $0 == model.viewLocale ? nil : languageName($0) }
                 let role = [entry.level.map { "\(entry.role) \($0)" } ?? entry.role, language].compactMap { $0 }.joined(separator: ", ")

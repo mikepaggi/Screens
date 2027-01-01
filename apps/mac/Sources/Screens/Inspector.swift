@@ -284,6 +284,8 @@ private struct FieldRow: View {
                         value: options.first { $0.value == chosen }?.name ?? chosen) {
                 ForEach(options, id: \.value) { Text($0.name).tag($0.value) }
             }
+        case .steps(let now, let range, let save):
+            Stepper("\(property.title) \(now)", value: Binding(get: { now }, set: save), in: range)
         case .token(let type):
             TokenRow(model: model, title: property.title, field: property.field ?? "", type: type, node: node, source: source)
         // Fonts have their own pickers.
@@ -346,14 +348,7 @@ private struct AccessibilitySection: View {
     var body: some View {
         Section(node.displayName) {
             ForEach(model.accessibilityFields(of: node, read: nil), id: \.id) { field in
-                if field.field == "a11y.level" {
-                    Stepper("Heading level \(node.a11y.level ?? 1)", value: Binding(
-                        get: { node.a11y.level ?? 1 },
-                        set: { model.set("a11y.level", $0, on: node.id) }
-                    ), in: 1...6)
-                } else {
-                    FieldRow(model: model, property: field, node: node, source: source)
-                }
+                FieldRow(model: model, property: field, node: node, source: source)
             }
         }
         if let refusal = model.refusal, refusal.node == node.id { RefusalSection(refusal: refusal) }

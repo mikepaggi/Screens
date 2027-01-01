@@ -56,11 +56,11 @@ struct LayerList: View {
         let node = row.node, open = !closed.contains(node.id)
         let changed = outside.state(ofLayer: node.id)
         func toggle() { if closed.remove(node.id) == nil { closed.insert(node.id) } }
-        return HStack {
+        return HStack(spacing: 4) {
+            // Nothing but room in the others, as a hidden button would take taps.
+            if row.isGroup { FoldButton(isOpen: open, toggle: toggle) } else { Color.clear.frame(width: FoldButton.width, height: 1) }
             RowLabel(title: node.displayName, symbol: node.symbol, caption: node.unfilled).lineLimit(2)
-            if changed == nil { Spacer(minLength: 4) }
             OutsideBadge(state: changed)
-            if row.isGroup { FoldButton(isOpen: open, toggle: toggle) }
         }
         // Deep layers keep room for their names.
         .padding(.leading, CGFloat(min(row.depth, 8)) * 16)
