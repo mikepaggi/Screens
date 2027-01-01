@@ -75,7 +75,7 @@ struct Inspector: View {
                     if let lang = e.lang, lang != model.viewLocale {
                         Text(languageName(lang)).font(.ui(.caption1)).foregroundStyle(.secondary)
                     }
-                    Text(e.level.map { "\(e.role) \($0)" } ?? e.role).font(.ui(.caption1)).foregroundStyle(.secondary)
+                    Text(e.roleTitle).font(.ui(.caption1)).foregroundStyle(.secondary)
                 }
                 .accessibilityElement(children: .combine)
             }

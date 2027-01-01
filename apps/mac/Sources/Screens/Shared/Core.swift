@@ -650,6 +650,8 @@ struct ReadingEntry: Decodable, Identifiable {
     let name: String
     let level: Int?
     let hint: String?
+    /// Its role as people read it, such as "Heading 1".
+    var roleTitle: String { [role.capitalizedFirst, level.map(String.init)].compactMap { $0 }.joined(separator: " ") }
     /// The language of `name`, when the screen is shown in a chosen one.
     let lang: String?
     /// Where a link inside a text is, on each line it is on.

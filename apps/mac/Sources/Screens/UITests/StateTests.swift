@@ -117,6 +117,8 @@ extension UITests {
         await checkSoon("undo takes both back", home, is: before)
         model.selection = "title"
         await checkSoon("a role reads as a name", window?.first("PopUpButton", "Role")?.state, is: "Heading")
+        check("and in the reading order", window?.all.contains { $0.line.contains("Heading 1") } == true)
+        await pause(500)
         await screenshot("inspector-role")
         model.selection = nil
         model.inspectorTab = .design

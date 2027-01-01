@@ -75,7 +75,7 @@ final class InspectorTests: AppTest {
         app.buttons["Accessibility"].tap()
         waitFor(button(startingWith: "Role, Heading"))
         waitFor(button(startingWith: "Heading level 1, Increment"))
-        says("1. Harbor", "image")
+        says("1. Harbor", "Image")
     }
 
     func testBehaviorLeadsToTheScreen() throws {
