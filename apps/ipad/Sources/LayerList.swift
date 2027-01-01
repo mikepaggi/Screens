@@ -57,34 +57,17 @@ struct LayerList: View {
         let changed = outside.state(ofLayer: node.id)
         func toggle() { if closed.remove(node.id) == nil { closed.insert(node.id) } }
         return HStack {
-            Label {
-                VStack(alignment: .leading) {
-                    Text(node.displayName).lineLimit(2)
-                    if let unfilled = node.unfilled { Text(unfilled).font(.caption).foregroundStyle(.secondary) }
-                }
-            } icon: {
-                Image(systemName: node.symbol)
-            }
-            Spacer(minLength: 4)
-            if let changed { Image(systemName: "\(changed.symbol).circle.fill") }
-            if row.isGroup {
-                Button(open ? "Collapse" : "Expand", systemImage: open ? "chevron.down" : "chevron.right", action: toggle)
-                    .labelStyle(.iconOnly)
-                    .buttonStyle(.borderless)
-                    .frame(minWidth: 44)
-            }
+            RowLabel(title: node.displayName, symbol: node.symbol, caption: node.unfilled).lineLimit(2)
+            if changed == nil { Spacer(minLength: 4) }
+            OutsideBadge(state: changed)
+            if row.isGroup { FoldButton(isOpen: open, toggle: toggle) }
         }
         // Deep layers keep room for their names.
         .padding(.leading, CGFloat(min(row.depth, 8)) * 16)
         .tag(node.id)
         .contentShape(.rect)
         .contextMenu { LayerActionItems(model: model, id: node.id) }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel([
-            node.displayName, "level \(row.depth + 1)", row.isGroup ? (open ? "expanded" : "collapsed") : nil,
-            node.unfilled?.lowercased(), changed.map { "\($0.rawValue) outside the app" },
-        ].compactMap { $0 }.joined(separator: ", "))
-        .accessibilityHint(model.parents[node.id].map { "In \(model.layerName($0))" } ?? "")
+        .spokenLayer(node, level: row.depth + 1, isOpen: open, inside: model.parents[node.id].map(model.layerName), changed: changed)
         .accessibilityActions {
             if row.isGroup { Button(open ? "Collapse" : "Expand", action: toggle) }
             LayerSpokenActions(model: model, id: node.id)

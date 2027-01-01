@@ -141,16 +141,18 @@ struct ScreenList: View {
                 screen(info).padding(.leading, info.section == nil ? 0 : 20).tag(Item.row(row))
             }
         case .section(let id):
-            if let info = model.project?.section(id) { section(info).tag(Item.row(row)) }
+            if let info = model.project?.section(id) {
+                SectionLabel(section: info, isOpen: !closed.contains(id)) {
+                    if closed.remove(id) == nil { closed.insert(id) }
+                }
+                .accessibilityHint("Shows it on All Screens")
+                .tag(Item.row(row))
+            }
         case .note(let section, let id):
             if let note = model.project?.note(id, in: section) {
-                let text = NoteText.of(note.text)
-                Label { Text(text.spoken).lineLimit(3) } icon: { Image(systemName: "note.text") }
+                NoteLabel(note: note, section: model.project?.section(section)?.name ?? section)
                     .padding(.leading, 20)
                     .tag(Item.row(row))
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("\(text.spoken), note")
-                    .accessibilityHint("In \(model.project?.section(section)?.name ?? section)")
             }
         }
     }
@@ -160,38 +162,10 @@ struct ScreenList: View {
         let changed = outside.state(ofScreen: info.id)
         let section = info.section.flatMap { model.project?.section($0)?.name }.map { ", in \($0)" } ?? ""
         return HStack {
-            Label {
-                VStack(alignment: .leading) {
-                    Text(info.name)
-                    if let of { Text(of).font(.caption).foregroundStyle(.secondary) }
-                }
-            } icon: {
-                Image(systemName: info.isExploration ? "flask" : "iphone")
-            }
-            if let changed {
-                Spacer(minLength: 4)
-                Image(systemName: "\(changed.symbol).circle.fill")
-            }
+            RowLabel(title: info.name, symbol: info.isExploration ? "flask" : "iphone", caption: of)
+            OutsideBadge(state: changed)
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel([info.name, of?.lowercasedFirst, changed.map { "\($0.rawValue) outside the app" }].compactMap { $0 }.joined(separator: ", "))
+        .spokenRow(info.name, of?.lowercasedFirst, OutsideBadge.spoken(changed))
         .accessibilityHint("\(Int(info.width)) by \(Int(info.height)) points\(section)")
-    }
-
-    private func section(_ info: ProjectInfo.SectionInfo) -> some View {
-        let open = !closed.contains(info.id)
-        func toggle() { if closed.remove(info.id) == nil { closed.insert(info.id) } }
-        return HStack {
-            Label(info.name, systemImage: "rectangle.3.group")
-            Spacer(minLength: 4)
-            Button(open ? "Collapse" : "Expand", systemImage: open ? "chevron.down" : "chevron.right", action: toggle)
-                .labelStyle(.iconOnly)
-                .buttonStyle(.borderless)
-                .frame(minWidth: 44)
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(info.name), section, \(counted(info.screens.count, "screen")), \(open ? "expanded" : "collapsed")")
-        .accessibilityHint("Shows it on All Screens")
-        .accessibilityAction(named: open ? "Collapse" : "Expand", toggle)
     }
 }
