@@ -302,6 +302,7 @@ target, so nothing in it has to be `public`. The rules for it:
 | `Shared/Views/ModesSection.swift`, `Shared/Views/SizedPicker.swift` | In both apps: the modes a frame or component always uses, and a menu whose value follows the text size |
 | `Shared/Views/CommentViews.swift`, `Shared/Views/TokenLabel.swift` | In both apps: what a thread says and its Resolve button, and a token in a list with its color or easing |
 | `Shared/Views/LanguagePicker.swift`, `Shared/Views/FontPicker.swift` | In both apps: the menus for the language that screens are shown in, and for a font or its weight |
+| `Shared/Views/RefusalLabel.swift`, `Shared/Views/ListDivider.swift` | In both apps: why a change was refused, and the line to drag between the screens and the layers |
 | `MacHost.swift` | The Mac app's answer to `HostApp`, and its panels for choosing files and folders |
 | `NewProject.swift` | The welcome screen, and the New Project sheet: what the core found in a folder, the setup it suggests, and what the person changed |
 | `AddPlatform.swift` | The Add Platform sheet: what another platform would change in the project, and which of it to leave out |
@@ -399,7 +400,7 @@ the Mac app.
 | `LayerList.swift` | The sidebar's list of the open screen's layers. Its rows are from `Shared/LayerRows.swift` |
 | `InspectorView.swift` | The inspector: properties, accessibility and checks |
 | `LayerProperties.swift` | What the inspector says about a layer or screen, in words, and which of it can be changed |
-| `EditFields.swift` | The inspector's rows, and why a change was refused. The text field is in `Shared/Views/CommitField.swift` |
+| `EditFields.swift` | The inspector's rows. The text field is in `Shared/Views/CommitField.swift`, and why a change was refused in `Shared/Views/RefusalLabel.swift` |
 | `TextSize.swift` | What the views in `Shared/Views` ask about text size. Dynamic Type does the rest |
 | `TokenPicker.swift` | The page of the inspector that a token or raw value is chosen on. Which tokens suit a field is in `Shared/TokensModel.swift`, and the choice of fonts in `Shared/FontsModel.swift` |
 | `UndoCommands.swift` | Undo and Redo, over the canvas and in the Edit and More menus |

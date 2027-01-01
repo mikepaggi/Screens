@@ -201,25 +201,6 @@ struct RefusalSection: View {
     }
 }
 
-/// The same words, for the inspector and for a picker's popover.
-struct RefusalLabel: View {
-    let refusal: Refusal
-
-    var body: some View {
-        Label {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(refusal.title).font(.ui(.headline))
-                ForEach(refusal.reasons, id: \.self) {
-                    Text($0).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                }
-            }
-        } icon: {
-            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
-        }
-        .accessibilityElement(children: .combine)
-    }
-}
-
 private struct DesignSections: View {
     @ObservedObject var model: DocumentModel
     let node: DocNode
