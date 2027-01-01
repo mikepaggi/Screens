@@ -24,7 +24,7 @@ struct EditRow: View {
     @ViewBuilder private var control: some View {
         switch edit {
         case .words(let target, let prompt, let previews):
-            WordsField(model: model, title: property.title, target: target, prompt: prompt, previews: previews)
+            TextRow(title: property.title, model: model, target: target, prompt: prompt, previews: previews)
         case .number(let field, let value):
             beside { number(property.title, field, value) }
         case .size(let field, let shown, let mode, let modes, let isTyped):
@@ -105,50 +105,6 @@ struct EditRow: View {
         let place: DocumentModel.EditPlace?
         let node: String, field: String
     }
-}
-
-/// A layer's words, with what needs knowing about their translation.
-private struct WordsField: View {
-    @ObservedObject var model: DocumentModel
-    let title: String
-    let target: EditableText
-    let prompt: String?
-    let previews: Bool
-
-    /// Says which language is being typed, when there is a choice.
-    private var label: String {
-        guard target.string != nil, model.viewLocale != nil else { return title }
-        return "\(title) (\(target.locale.map(languageName) ?? model.sourceLanguage))"
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(label).font(.caption).foregroundStyle(.secondary).accessibilityHidden(true)
-            CommitField(title: label, value: target.value, prompt: target.value.isEmpty ? target.string?.text ?? prompt : prompt,
-                        preview: previews ? { [model, target] in model.preview($0, in: target) } : nil, wraps: true) { [model, target] in
-                model.save($0, to: target)
-            }
-            .frame(minHeight: 32)
-            .id(target.id)
-            if let string = target.string { notes(string) }
-        }
-    }
-
-    @ViewBuilder private func notes(_ string: StringInfo) -> some View {
-        if string.todo == "untranslated" {
-            note("Not translated yet, so it shows the \(model.sourceLanguage).")
-        } else if string.todo == "stale" {
-            note("The \(model.sourceLanguage) changed since this was translated. It is now “\(string.text)”.")
-            Button("Translation Is Still Right") { model.save(target.value, to: target) }
-                .buttonStyle(.bordered)
-                .accessibilityHint("Keeps the translation for the new text")
-        } else if let from = string.from {
-            note("From \(languageName(from)). Typing makes one for \(languageName(target.locale ?? from)).")
-        }
-        if string.uses > 1 { note("Used in \(string.uses) places. Changing it changes them all.") }
-    }
-
-    private func note(_ text: String) -> some View { Text(text).font(.caption).foregroundStyle(.secondary) }
 }
 
 /// Where changes go, when that isn't the whole design.

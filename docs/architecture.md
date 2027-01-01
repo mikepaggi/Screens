@@ -299,6 +299,7 @@ target, so nothing in it has to be `public`. The rules for it:
 | `Shared/OutsideOutlines.swift` | Outlines on the canvas for what was changed outside the app, in both apps |
 | `Shared/AppSettings.swift`, `Shared/LayerSymbols.swift`, `Shared/Text.swift` | What is kept in Settings, the symbol for each kind of layer, and small helpers for wording |
 | `Shared/Views/CommitField.swift` | The inspector's text field, in both apps: saves on Return and when it loses the keyboard, and shows what is typed on the canvas |
+| `Shared/Views/TextRow.swift` | In both apps: the field for a text that can be a string, in the language shown, with what needs knowing about its translation |
 | `Shared/Views/ModesSection.swift`, `Shared/Views/SizedPicker.swift` | In both apps: the modes a frame or component always uses, and a menu whose value follows the text size |
 | `Shared/Views/CommentViews.swift`, `Shared/Views/TokenLabel.swift` | In both apps: what a thread says and its Resolve button, and a token in a list with its color or easing |
 | `Shared/Views/LanguagePicker.swift`, `Shared/Views/FontPicker.swift` | In both apps: the menus for the language that screens are shown in, and for a font or its weight |
@@ -334,7 +335,7 @@ target, so nothing in it has to be `public`. The rules for it:
 | `FontPickers.swift` | A text layer's font family, weight and italic in the inspector. The choices are in `Shared/FontsModel.swift`, and their menu in `Shared/Views/FontPicker.swift` |
 | `Spans.swift` | Links and styles inside a text: their inspector section, and styling the words selected on the canvas |
 | `Languages.swift` | Showing the canvas in another language: the Design tab's and View menu's Language |
-| `StringEditing.swift` | Editing text that is a string, in the language shown, and making strings from plain text |
+| `StringEditing.swift` | The button beside a text for the string behind it, and making strings from plain text. The field is in `Shared/Views/TextRow.swift` |
 | `Motion.swift` | Images that move: Pause Motion, and Playback in the inspector |
 | `Modes.swift` | Previewing token modes, on the Design tab |
 | `Tokens.swift` | The token picker and its search field. Rows and swatches are in `Shared/Views/TokenLabel.swift` |
@@ -400,7 +401,7 @@ the Mac app.
 | `LayerList.swift` | The sidebar's list of the open screen's layers. Its rows are from `Shared/LayerRows.swift` |
 | `InspectorView.swift` | The inspector: properties, accessibility and checks |
 | `LayerProperties.swift` | What the inspector says about a layer or screen, in words, and which of it can be changed |
-| `EditFields.swift` | The inspector's rows. The text field is in `Shared/Views/CommitField.swift`, and why a change was refused in `Shared/Views/RefusalLabel.swift` |
+| `EditFields.swift` | The inspector's rows. The text fields are in `Shared/Views/CommitField.swift` and `Shared/Views/TextRow.swift`, and why a change was refused in `Shared/Views/RefusalLabel.swift` |
 | `TextSize.swift` | What the views in `Shared/Views` ask about text size. Dynamic Type does the rest |
 | `TokenPicker.swift` | The page of the inspector that a token or raw value is chosen on. Which tokens suit a field is in `Shared/TokensModel.swift`, and the choice of fonts in `Shared/FontsModel.swift` |
 | `UndoCommands.swift` | Undo and Redo, over the canvas and in the Edit and More menus |
