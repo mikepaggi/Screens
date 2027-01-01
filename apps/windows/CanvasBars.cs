@@ -15,7 +15,7 @@ public partial class MainWindow {
     // the buttons on a screen reload so keyboard focus stays on the same width.
     void UpdateBreakpointStrip() {
         var choices = Breakpoints.Items.Cast<Choice>().ToArray();
-        LayoutBar.Visibility = Tools.Visibility = InOverview || choices.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        LayoutBar.Visibility = Tools.Visibility = InOverview || InSystem || choices.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         if (!choices.SequenceEqual(shownWidths)) {
             shownWidths = choices;
             BreakpointStrip.Children.Clear();

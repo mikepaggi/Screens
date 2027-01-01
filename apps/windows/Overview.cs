@@ -29,6 +29,7 @@ public partial class MainWindow {
     MapButton? capturedTile;
 
     void Overview(object sender, RoutedEventArgs e) {
+        CloseSystem();
         if (InOverview) { ExitOverview(sender, e); return; }
         CancelGesture();
         CanvasArea.Visibility = LayoutBar.Visibility = Tools.Visibility = Visibility.Collapsed;

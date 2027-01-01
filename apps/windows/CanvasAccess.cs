@@ -57,10 +57,11 @@ sealed partial class ReadingPeer(ReadingTarget target) : FrameworkElementAutomat
 public partial class MainWindow {
     // F6 skips the controls within a pane. Leave ordinary Tab and Shift+Tab to WinUI.
     void PaneKey(object sender, KeyRoutedEventArgs e) {
-        if (e.Key != VirtualKey.F6 || design is null) return;
+        if (e.Key != VirtualKey.F6 || (design is null && !InSystem)) return;
         var shift = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift);
         int step = shift.HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down) ? -1 : 1;
-        UIElement[] panes = InOverview ? [Toolbar, Sidebar, OverviewPane, Inspector] : [Toolbar, Sidebar, LayoutBar, ReadingOrder, Inspector];
+        UIElement[] panes = InSystem ? [Toolbar, Sidebar, SystemPage, Inspector] :
+            InOverview ? [Toolbar, Sidebar, OverviewPane, Inspector] : [Toolbar, Sidebar, LayoutBar, ReadingOrder, Inspector];
         for (var node = e.OriginalSource as DependencyObject; node != null; node = VisualTreeHelper.GetParent(node)) {
             // The tools below the canvas share a pane with the view controls above it.
             int index = Array.IndexOf(panes, node == Tools ? LayoutBar : node);

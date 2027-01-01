@@ -360,6 +360,7 @@ public partial class MainWindow : Window {
         AttachChain(IntPtr.Zero);
         ReadingOrder.Children.Clear();
         ReviewMarks.Children.Clear();
+        CommentPins.Children.Clear();
         Handle.Visibility = Outline.Visibility = Visibility.Collapsed;
         ClearBitmap();
         motionTimer.Stop();

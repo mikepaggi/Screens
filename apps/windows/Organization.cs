@@ -19,7 +19,9 @@ public partial class MainWindow {
     }
 
     Task Jump(string screen, string? look = null, string? width = null, string? layer = null) {
+        CloseSystem();
         CloseOverview();
+        ShowSectionPane(false);
         var row = screens.FirstOrDefault(r => r.Id == screen)
             ?? throw new ArgumentException($"Screen {screen} is unavailable.");
         binding = true;
@@ -116,19 +118,93 @@ public partial class MainWindow {
             section = item?["id"], name = name.Text.Trim(), columns = count });
     }
 
+    void ToggleSections(object sender, RoutedEventArgs e) {
+        ShowSectionPane(SectionToggle.IsChecked == true);
+    }
+
+    void ShowSectionPane(bool show) {
+        SectionToggle.IsChecked = show;
+        SectionPane.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        ScreenRows.Visibility = show ? Visibility.Collapsed : Visibility.Visible;
+        if (show) PopulateSections();
+    }
+
+    void PopulateSections() {
+        var focus = Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(Content.XamlRoot) as Button;
+        string? restore = focus != null && SectionRows.Children.Contains(focus)
+            ? AutomationProperties.GetAutomationId(focus) : null;
+        SectionRows.Children.Clear();
+        if (core == null) return;
+        var byId = screens.ToDictionary(s => s.Id);
+        Button Row(string id, string title, Func<Task> action) =>
+            ActionRow(SectionRows, id, title, () => RunAction(action));
+        Row("CreateSection", "New section…", () => EditSection(null));
+        if (ScreenList.SelectedItem is ScreenRow selected)
+            Row("FileScreen", $"Move {selected.Name}…", () => MoveScreen(selected, true));
+        foreach (var item in sections.OfType<JsonObject>()) {
+            string section = item["id"]!.ToString();
+            var notes = item["notes"]!.AsArray().OfType<JsonObject>().ToLookup(n => n["after"]?.ToString());
+            var members = item["screens"]!.AsArray();
+            var heading = Row($"Arrange.{section}", $"{item["name"]} · {members.Count} {(members.Count == 1 ? "screen" : "screens")}",
+                () => SectionActions(item));
+            heading.Margin = new Thickness(0, 8, 0, 0);
+            AutomationProperties.SetHelpText(heading, "Edit, move or remove this section and manage its notes.");
+            void Notes(string? after) {
+                foreach (var note in notes[after]) {
+                    var button = ActionRow(SectionRows, $"Arrange.{section}.{note["id"]}", $"Note · {note["text"]}",
+                        () => RunAction(() => EditNote(item, note)));
+                    button.Margin = new Thickness(12, 0, 0, 0);
+                    var menu = new MenuFlyout();
+                    menu.Items.Add(MenuItem("Edit or move note…", () => RunAction(() => EditNote(item, note))));
+                    menu.Items.Add(MenuItem("Remove note…", () => RunAction(() => RemoveNote(section, note))));
+                    button.ContextFlyout = menu;
+                }
+            }
+            Notes(null);
+            foreach (var id in members) {
+                if (byId.TryGetValue(id!.ToString(), out var row)) {
+                    var button = Row($"Open.{section}.{row.Id}", row.Label, () => Jump(row.Id));
+                    button.Margin = new Thickness(12, 0, 0, 0);
+                }
+                Notes(id!.ToString());
+            }
+            var add = Row($"AddNote.{section}", "Add note…", () => EditNote(item, null));
+            AutomationProperties.SetName(add, $"Add note to {item["name"]}");
+        }
+        if (restore != null) {
+            var target = SectionRows.Children.OfType<Button>().FirstOrDefault(b => AutomationProperties.GetAutomationId(b) == restore);
+            if (target != null) target.Focus(FocusState.Keyboard);
+            else SectionToggle.Focus(FocusState.Keyboard);
+        }
+    }
+
+    async Task RemoveNote(string section, JsonNode note) {
+        if (await ConfirmAsync("Remove note?", Note(note["text"]!.ToString()), "Remove"))
+            await WriteAsync(new { cmd = "set_section", section,
+                notes = new Dictionary<string, object?> { [note["id"]!.ToString()] = null } });
+    }
+
     Task SectionActions(JsonNode item) {
         var section = item["id"]!.ToString();
         var ids = item["screens"]!.AsArray().Select(s => s!.ToString()).ToHashSet();
         return Browse(item["name"]!.ToString(), Panel(), add => {
             add("EditSection", "Rename or change screens per row…", () => EditSection(item));
-            if (ids.Count > 0) add("ReorderSection", "Move section…", async () => {
+            if (screens.Any(s => !s.IsExploration && ids.Contains(s.Id))) add("ReorderSection", "Move section…", async () => {
                 var position = Position(screens.Where(s => !s.IsExploration && !ids.Contains(s.Id)));
                 if (await ConfirmAsync("Move section", position, "Move"))
                     await WriteAsync(new { cmd = "reorder_section", section, index = position.SelectedIndex });
             });
             add("AddNote", "Add note…", () => EditNote(item, null));
-            foreach (var note in item["notes"]!.AsArray())
+            foreach (var note in item["notes"]!.AsArray()) {
                 add($"Note.{note!["id"]}", $"Edit or move · {note["text"]}", () => EditNote(item, note));
+                add($"RemoveNote.{note["id"]}", $"Remove note · {note["text"]}…", () => RemoveNote(section, note));
+            }
+            add("RemoveSection", "Remove section…", async () => {
+                var warning = $"This removes the section and its notes ({item["notes"]!.AsArray().Count}). " +
+                    $"All screens stay in the project.\n{string.Join(", ", ids)}";
+                if (await ConfirmAsync($"Remove {item["name"]}?", Note(warning), "Remove"))
+                    await WriteAsync(new { cmd = "remove_section", section });
+            });
         });
     }
 

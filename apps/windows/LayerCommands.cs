@@ -24,6 +24,13 @@ public partial class MainWindow {
 
     void AuthorKey(object sender, KeyRoutedEventArgs e) {
         if (core == null || busy) return;
+        if (InSystem) {
+            if (e.Key == VirtualKey.Escape && Ancestor<ComboBox>(e.OriginalSource)?.IsDropDownOpen != true) {
+                ReturnCanvas(sender, e);
+                e.Handled = true;
+            }
+            return;
+        }
         if (propertyPanel != null && IsPropertyControl(e.OriginalSource)) return;
         // Leave menu navigation and access keys to WinUI.
         if ((Ancestor<MenuBar>(e.OriginalSource) != null || Ancestor<RadioButton>(e.OriginalSource)?.GroupName is "Sidebar" or "Inspector" or "Breakpoints"
@@ -39,6 +46,11 @@ public partial class MainWindow {
         }
         if (Ancestor<TextBox>(e.OriginalSource) != null || Ancestor<ComboBox>(e.OriginalSource)?.IsDropDownOpen == true) return;
         bool ctrl = Down(VirtualKey.Control), shift = Down(VirtualKey.Shift), alt = Down(VirtualKey.Menu);
+        if (ctrl && shift && key == VirtualKey.C) {
+            Comments(sender, e);
+            e.Handled = true;
+            return;
+        }
         if (ctrl && alt && key == VirtualKey.B && shownWidths.Length > 1) {
             ShowWidths.IsChecked = ShowWidths.IsChecked != true;
             ToggleWidths(sender, e);
@@ -68,6 +80,9 @@ public partial class MainWindow {
             e.Handled = true;
             return;
         }
+        // Let the note context menu handle Shift+F10. Never apply a
+        // sidebar Delete or arrow shortcut to the hidden layer selection.
+        if (Ancestor<ScrollViewer>(e.OriginalSource) == SectionPane || ReferenceEquals(e.OriginalSource, SectionToggle)) return;
         if (document == null) return;
         int step = shift ? 10 : 1;
         var (dx, dy) = key switch {
@@ -100,13 +115,17 @@ public partial class MainWindow {
         if (action != null) { Execute(action); e.Handled = true; return; }
         if (ctrl || alt) return;
         switch (key) {
-            case VirtualKey.C: CommentOnSelection(sender, e); break;
+            case VirtualKey.C: CommentTool.IsChecked = true; break;
             case VirtualKey.P: PenTool.IsChecked = true; break;
             case VirtualKey.F: FrameTool.IsChecked = true; break;
             case VirtualKey.T: TextTool.IsChecked = true; break;
             case VirtualKey.V: SelectTool.IsChecked = true; break;
             case VirtualKey.Enter when Ancestor<Microsoft.UI.Xaml.Controls.Primitives.ButtonBase>(e.OriginalSource)
                     is { } button && button is not RadioButton: return;
+            case VirtualKey.Enter when CommentTool.IsChecked == true:
+                SelectTool.IsChecked = true;
+                CommentOnSelection(sender, e);
+                break;
             case VirtualKey.Enter when FrameTool.IsChecked == true || TextTool.IsChecked == true: Place(); break;
             case VirtualKey.Enter when Ancestor<ListView>(e.OriginalSource) == Layers ||
                                         e.OriginalSource is ReadingTarget: EditSelectedText(); break;
