@@ -95,7 +95,21 @@ extension OutsideReport.Screen {
     }
 }
 
+extension OutsideReport.Screen {
+    /// What was done to it and where, for its row in the note.
+    var detail: String { [kinds ?? what, place].compactMap { $0 }.joined(separator: " ") }
+}
+
 extension OutsideReport {
+    /// The screens the note lists, and how many more there are. Other screens are
+    /// listed; so is the open one, to find its outlines again.
+    func rows(open: String?, expanded: Bool) -> (shown: [Screen], more: Int) {
+        let all = shown.sorted { a, b in a.id == open && b.id != open }
+        if all.count == 1, all[0].id == open || all[0].id == nil { return ([], 0) }
+        let rows = expanded ? all : Array(all.prefix(3))
+        return (rows, all.count - rows.count)
+    }
+
     /// The screens worth naming: ones that look different or whose file came,
     /// went or broke.
     var shown: [Screen] { screens.filter { $0.different || $0.unreadable } }

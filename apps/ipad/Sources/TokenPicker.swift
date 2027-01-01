@@ -29,8 +29,6 @@ struct TokenPicker: View {
     /// The color being picked or typed, shown in the color well before it is saved.
     @State private var liveColor: Color?
     @State private var pendingColor: Task<Void, Never>?
-    @State private var name = ""
-    @State private var nameProblem: String?
     @Environment(\.self) private var environment
     @Environment(\.dynamicTypeSize) private var textSize
     @AccessibilityFocusState private var isTitleFocused: Bool
@@ -74,7 +72,6 @@ struct TokenPicker: View {
         .accessibilityAction(.escape, close)
         .onAppear {
             raw = rawText
-            name = newTokenName(for: field, type: type, among: model.tokens(for: field, on: kind))
             isTitleFocused = true
         }
         .onChange(of: rawText) { raw = rawText }
@@ -121,24 +118,16 @@ struct TokenPicker: View {
     // MARK: Tokens
 
     @ViewBuilder private func choices(_ tokens: [TokenInfo]) -> some View {
-        let found = tokens.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }
-        let matching = found.filter { showOther || $0.fields.contains(field) }
-        let hidden = found.count - matching.count
+        let choices = TokenChoices(tokens, for: field, title: title, type: type, query: query, showOther: showOther)
         // An image has to have a file.
         if current != nil, type != "file" { Section { Button("None") { pick(nil) }.tint(.primary) } }
-        ForEach(TokenGroup.make(matching, scopedFirst: true)) { group in
+        ForEach(choices.groups) { group in
             Section(group.name) { ForEach(group.tokens) { row($0) } }
         }
-        if matching.isEmpty || hidden > 0 {
+        if choices.nothing != nil || choices.hidden > 0 {
             Section {
-                if matching.isEmpty {
-                    Text(tokens.isEmpty ? "No \(type) tokens in this project"
-                         : query.isEmpty ? "No tokens are meant for \(title.lowercased())" : "No matching tokens")
-                        .foregroundStyle(.secondary)
-                }
-                if hidden > 0 {
-                    Button(hidden == 1 ? "Show 1 Token Meant for Other Fields" : "Show \(hidden) Tokens Meant for Other Fields") { showOther = true }
-                }
+                if let nothing = choices.nothing { Text(nothing).foregroundStyle(.secondary) }
+                if let more = choices.showHidden { Button(more) { showOther = true } }
             }
         }
     }
@@ -192,7 +181,13 @@ struct TokenPicker: View {
             }
             if let rawProblem { Text(rawProblem).font(.subheadline).foregroundStyle(.secondary) }
         }
-        if isRaw { newToken }
+        if isRaw {
+            NewNameField(title: title, kind: "token", prompt: "color.brand.primary",
+                         hint: "Dot-separated, such as color.brand.primary",
+                         help: "Adds this value to the design system and uses the token here",
+                         suggested: newTokenName(for: field, type: type, among: model.tokens(for: field, on: kind)),
+                         create: { model.promoteToToken(field, on: node, token: $0) }, done: close)
+        }
         if let refusal = model.refusal, refusal.node == node, refusal.field == field { RefusalLabel(refusal: refusal) }
     }
 
@@ -265,38 +260,6 @@ struct TokenPicker: View {
             isPreviewing = false
             model.set(field, hex, on: node, at: place)
             liveColor = nil
-        }
-    }
-
-    // MARK: A new token
-
-    @ViewBuilder private var newToken: some View {
-        Text("Save as token").font(.subheadline).foregroundStyle(.secondary).accessibilityAddTraits(.isHeader)
-        TextField("New token name for \(title)", text: $name, prompt: Text("color.brand.primary"))
-            .font(.body.monospaced())
-            .autocorrectionDisabled()
-            .textInputAutocapitalization(.never)
-            .keyboardType(.asciiCapable)
-            .submitLabel(.done)
-            .accessibilityLabel("New token name for \(title)")
-            .accessibilityHint("Dot-separated, such as color.brand.primary")
-            .frame(minHeight: 32)
-            .onChange(of: name) { nameProblem = nil }
-            .onSubmit(create)
-        Button("Create Token", action: create)
-            .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
-            .accessibilityHint("Adds this value to the design system and uses the token here")
-        if let nameProblem { Text(nameProblem).font(.subheadline).foregroundStyle(.secondary) }
-    }
-
-    private func create() {
-        let path = name.trimmingCharacters(in: .whitespaces)
-        guard !path.isEmpty else { return }
-        if let reason = model.promoteToToken(field, on: node, token: path) {
-            nameProblem = reason
-            model.announce("Token not created. \(reason)")
-        } else {
-            close()
         }
     }
 }

@@ -307,6 +307,7 @@ target, so nothing in it has to be `public`. The rules for it:
 | `Shared/Views/CanvasControls.swift`, `Shared/Views/LayerShortcut.swift` | In both apps: the buttons over the canvas for zooming and for pausing images that move, and the keys of layer actions in menus |
 | `Shared/Views/ChecksViews.swift`, `Shared/Views/ViewChoices.swift`, `Shared/Views/EditPlace.swift` | In both apps: what the checks found, the states, breakpoints and modes that the canvas can show, and where changes go in a state or at a breakpoint |
 | `Shared/Views/SidebarRows.swift` | In both apps: how the rows of the sidebar look and read: screens, sections, notes and layers, with the mark for what was changed outside the app. Also `spokenRow`, how any list row reads |
+| `Shared/Views/NewNameField.swift`, `Shared/Views/OutsideNoteWords.swift` | In both apps: naming a new token or string, and what the note about outside changes says |
 | `MacHost.swift` | The Mac app's answer to `HostApp`, and its panels for choosing files and folders |
 | `NewProject.swift` | The welcome screen, and the New Project sheet: what the core found in a folder, the setup it suggests, and what the person changed |
 | `AddPlatform.swift` | The Add Platform sheet: what another platform would change in the project, and which of it to leave out |
@@ -406,7 +407,7 @@ the Mac app.
 | `LayerProperties.swift` | What the inspector says about a layer or screen, in words, and which of it can be changed |
 | `EditFields.swift` | The inspector's rows. The text fields are in `Shared/Views/CommitField.swift` and `Shared/Views/TextRow.swift`, and why a change was refused in `Shared/Views/RefusalLabel.swift` |
 | `TextSize.swift` | What the views in `Shared/Views` ask about text size. Dynamic Type does the rest |
-| `TokenPicker.swift` | The page of the inspector that a token or raw value is chosen on. Which tokens suit a field is in `Shared/TokensModel.swift`, and the choice of fonts in `Shared/FontsModel.swift` |
+| `TokenPicker.swift` | The page of the inspector that a token or raw value is chosen on. Which tokens it lists is in `Shared/TokensModel.swift`, and the choice of fonts in `Shared/FontsModel.swift` |
 | `UndoCommands.swift` | Undo and Redo, over the canvas and in the Edit and More menus |
 | `ProjectFolder.swift` | The folder picked in Files, permission for it, and opening it again at the next launch |
 | `CanvasUIView.swift` | The canvas: drawing with `screens_render_metal`, comment pins and areas, touch, trackpad, keyboard and VoiceOver elements |

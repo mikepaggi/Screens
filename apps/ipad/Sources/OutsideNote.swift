@@ -16,12 +16,11 @@ struct OutsideNote: View {
     @State private var hovering = false
     @State private var expanded = false
 
-    private static let few = 3
-
     var body: some View {
         ZStack {
             if let report = outside.report {
-                note(report.headline, report.caption, problem(report), rows: rows(report), more: hidden(report)) {
+                let (rows, more) = report.rows(open: model.screenID, expanded: expanded)
+                note(report.headline, report.caption, problem(report), rows: rows, more: more) {
                     if report.group?.undoable == true {
                         main("Undo", "Undoes everything changed outside the app") { outside.undo(offersRedo: true) }
                     }
@@ -53,31 +52,13 @@ struct OutsideNote: View {
         outside.problem ?? (report.group?.undoable == false ? "They can’t be undone here, as you have changed something since." : nil)
     }
 
-    /// Other screens are listed; so is the open one, to find its outlines again.
-    private func rows(_ report: OutsideReport) -> [OutsideReport.Screen] {
-        let all = report.shown.sorted { a, b in a.id == model.screenID && b.id != model.screenID }
-        if all.count == 1, all[0].id == model.screenID || all[0].id == nil { return [] }
-        return expanded ? all : Array(all.prefix(Self.few))
-    }
-
-    private func hidden(_ report: OutsideReport) -> Int {
-        let shown = rows(report).count
-        return shown == 0 ? 0 : report.shown.count - shown
-    }
-
     private func note(_ title: String, _ caption: String, _ problem: String?, rows: [OutsideReport.Screen], more: Int,
                       @ViewBuilder button: () -> some View) -> some View {
         // Large text needs the whole width, so the buttons go below it.
         let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 12))
         return VStack(alignment: .leading, spacing: 4) {
             layout {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.headline)
-                    Text(caption).font(.callout).foregroundStyle(.secondary)
-                    if let problem { Text(problem).font(.callout).foregroundStyle(.secondary) }
-                }
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityElement(children: .combine)
+                OutsideNoteWords(title: title, caption: caption, problem: problem)
                 if !textSize.isAccessibilitySize { Spacer(minLength: 0) }
                 HStack(spacing: 4) {
                     button()
@@ -134,7 +115,7 @@ struct OutsideNote: View {
 
     @ViewBuilder private func row(_ screen: OutsideReport.Screen) -> some View {
         let open = screen.id == model.screenID && !model.showAllScreens
-        let detail = [screen.kinds ?? screen.what, screen.place].compactMap { $0 }.joined(separator: " ")
+        let detail = screen.detail
         let face = VStack(alignment: .leading, spacing: 0) {
             Text(screen.name)
             Text(open ? "\(detail) · open" : detail).font(.callout).foregroundStyle(.secondary)

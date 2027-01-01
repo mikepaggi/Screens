@@ -27,6 +27,45 @@ struct TokenGroup: Identifiable {
     }
 }
 
+/// The tokens a picker lists for a field, and what it says about the others.
+struct TokenChoices {
+    /// What the field is called.
+    let title: String
+    let type: String
+    let query: String
+    let listed: [TokenInfo]
+    /// Whether the project has tokens of the type at all.
+    let hasAny: Bool
+    /// How many that match are meant for other fields, and so left out.
+    let hidden: Int
+
+    /// `showOther` also lists tokens that are meant for other fields.
+    init(_ tokens: [TokenInfo], for field: String, title: String, type: String, query: String, showOther: Bool) {
+        self.title = title
+        self.type = type
+        self.query = query
+        hasAny = tokens.contains { $0.type == type }
+        let found = tokens.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }
+        let others = found.filter { $0.type == type && !$0.fields.contains(field) }
+        listed = found.filter { $0.fields.contains(field) } + (showOther ? others : [])
+        hidden = showOther ? 0 : others.count
+    }
+
+    var groups: [TokenGroup] { TokenGroup.make(listed, scopedFirst: true) }
+
+    /// Says so when there is none to list.
+    var nothing: String? {
+        guard listed.isEmpty else { return nil }
+        return !hasAny ? "No \(type) tokens in this project"
+            : query.isEmpty ? "No tokens are meant for \(title.lowercased())" : "No matching tokens"
+    }
+
+    /// Lists those for other fields too.
+    var showHidden: String? {
+        hidden == 0 ? nil : hidden == 1 ? "Show 1 Token Meant for Other Fields" : "Show \(hidden) Tokens Meant for Other Fields"
+    }
+}
+
 /// A name for a new token: in the first group listed for a field (such as
 /// `color.surface`), else under the type.
 func newTokenName(for field: String, type: String, among tokens: [TokenInfo]) -> String {
