@@ -96,6 +96,11 @@ public partial class MainWindow {
         CanvasBox box = default;
         Operation mode;
         if (buttons.IsMiddleButtonPressed || Down(VirtualKey.Space)) mode = Operation.Pan;
+        else if (CommentTool.IsChecked == true) {
+            var at = ToDocument(start);
+            if (at.X < 0 || at.Y < 0 || at.X > Number(design!, "width") || at.Y > Number(design!, "height")) return;
+            mode = Operation.Comment;
+        }
         else if (SelectTool.IsChecked != true) mode = FrameTool.IsChecked == true ? Operation.Frame : Operation.Text;
         else if (e.OriginalSource is Border { Tag: Grip grip }) {
             if (CanvasArea.CapturePointer(e.Pointer)) {
@@ -143,6 +148,7 @@ public partial class MainWindow {
         Preview.Height = box.Height;
         Preview.Visibility = Visibility.Visible;
         InsertLine.Visibility = Visibility.Collapsed;
+        if (g.Mode == Operation.Comment) return;
         var p = g.Mode == Operation.Move ? end : new Point(box.X, box.Y);
         var local = ToDocument(p);
         if (state == null && g.Mode != Operation.Resize &&
@@ -164,6 +170,11 @@ public partial class MainWindow {
         drag = null;
         CanvasArea.ReleasePointerCapture(e.Pointer);
         Preview.Visibility = InsertLine.Visibility = Visibility.Collapsed;
+        if (g.FinishPin(view, end.X, end.Y) is { } pin) {
+            SelectTool.IsChecked = true;
+            RunAction(() => AddComment(document.Screen, null, pin));
+            return;
+        }
         if (activeGrip is Grip grip) {
             activeGrip = null;
             double value = SpacingValue(grip, g, end);
@@ -192,6 +203,10 @@ public partial class MainWindow {
     void ToolChanged(object sender, RoutedEventArgs e) {
         if (document == null) return;
         ResetDrawing();
+        if (ReferenceEquals(sender, CommentTool)) {
+            Status.Text = "Click to pin a point or drag an area. Enter comments on the selection. Escape cancels.";
+            return;
+        }
         if (Drawing) {
             Status.Text = PenTool.IsChecked == true ? "Click anchors or use arrows and Space. Enter finishes, C closes, Escape cancels." : "Drag a stroke. Escape cancels.";
             return;

@@ -30,6 +30,7 @@ public partial class MainWindow {
         AccessibilityTab.Checked += InspectorChanged;
         ChecksTab.Checked += InspectorChanged;
         AnnounceChanges(LibrarySummary);
+        AnnounceChanges(SystemTitle);
     }
 
     void SidebarChanged(object sender, RoutedEventArgs e) {

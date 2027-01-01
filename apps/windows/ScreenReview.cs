@@ -78,21 +78,26 @@ public partial class MainWindow {
             if (selected != null)
                 add("LayerComment", $"Comment on layer {selected}…", () => AddComment(screen, selected));
             add("PinComment", "Pin a point or area…", () => AddComment(screen, null));
-            foreach (var thread in Threads) {
-                var status = thread!["resolved"]?.GetValue<bool>() == true ? "Resolved" : "Open";
+            var open = Threads.OfType<JsonObject>().Count(ReviewText.IsOpen);
+            if (open > 0) add("CopyOpen", $"Copy all open threads for Agent ({open})", () => {
+                CopyRequest(ReviewText.OpenThreads(screen, Threads));
+                return Task.CompletedTask;
+            });
+            foreach (var thread in Threads.OfType<JsonObject>().OrderByDescending(ReviewText.IsOpen)) {
+                var status = ReviewText.IsOpen(thread) ? "Open" : "Resolved";
                 add($"Thread.{thread["id"]}", $"{status} · {thread["id"]} · {thread["text"]}", () => ThreadActions(screen, thread));
             }
         });
     });
 
-    async Task AddComment(string screen, string? node) {
+    async Task AddComment(string screen, string? node, CanvasBox? pin = null) {
         var text = Entry("CommentText", "Comment");
         text.AcceptsReturn = true;
         var panel = Panel(text);
-        var x = Entry("PinX", "X", "20");
-        var y = Entry("PinY", "Y", "20");
-        var w = Entry("PinWidth", "Area width · optional");
-        var h = Entry("PinHeight", "Area height · optional");
+        var x = Entry("PinX", "X", pin?.X.ToString() ?? "20");
+        var y = Entry("PinY", "Y", pin?.Y.ToString() ?? "20");
+        var w = Entry("PinWidth", "Area width · optional", pin is { Width: > 0 } area ? area.Width.ToString() : null);
+        var h = Entry("PinHeight", "Area height · optional", pin is { Height: > 0 } box ? box.Height.ToString() : null);
         if (node == null) panel.Children.Add(Panel(x, y, w, h));
         if (!await ConfirmAsync(node == null ? "Pin comment" : $"Comment on {node}", panel, "Add")) return;
         static double? Number(TextBox field) => string.IsNullOrWhiteSpace(field.Text) ? null : double.Parse(field.Text);
@@ -102,12 +107,35 @@ public partial class MainWindow {
             x = node == null ? Number(x) : null, y = node == null ? Number(y) : null, w = Number(w), h = Number(h) });
     }
 
+    void CopyRequest(string request) {
+        var data = new DataPackage();
+        data.SetText(request);
+        Clipboard.SetContent(data);
+        Status.Text = "Copied comments for an agent.";
+    }
+
+    void RevealThread(JsonNode thread) {
+        if (!HasCanvas || ThreadRect(thread) is not { } rect) return;
+        var pin = PinPosition(rect);
+        var dx = ViewTransform.Reveal(pin.X - 16, 32, CanvasArea.ActualWidth);
+        var dy = ViewTransform.Reveal(pin.Y - 16, 32, CanvasArea.ActualHeight);
+        if (dx == 0 && dy == 0) return;
+        panX += dx;
+        panY += dy;
+        DrawCanvas(true);
+    }
+
     Task ThreadActions(string screen, JsonNode thread) {
+        RevealThread(thread);
         string comment = thread["id"]!.ToString();
-        var resolved = thread["resolved"]?.GetValue<bool>() == true;
+        var resolved = !ReviewText.IsOpen(thread);
         var request = ReviewText.Agent(screen, thread);
         var panel = Panel(Note(request));
         return Browse($"Thread {comment}", panel, add => {
+            var rows = Threads.OfType<JsonObject>().OrderByDescending(ReviewText.IsOpen).ToList();
+            var index = rows.FindIndex(t => t == thread);
+            if (index > 0) add("PreviousThread", "Previous thread", () => ThreadActions(screen, rows[index - 1]));
+            if (index + 1 < rows.Count) add("NextThread", "Next thread", () => ThreadActions(screen, rows[index + 1]));
             add("ReplyComment", "Reply…", async () => {
                 var text = Entry("ReplyText", "Reply");
                 text.AcceptsReturn = true;
@@ -115,10 +143,7 @@ public partial class MainWindow {
                     await WriteAsync(new { cmd = "reply_comment", screen, comment, text = text.Text.Trim() });
             });
             add("CopyAgent", "Copy for Agent", () => {
-                var data = new DataPackage();
-                data.SetText(request);
-                Clipboard.SetContent(data);
-                Status.Text = "Copied the comment thread for an agent.";
+                CopyRequest(request);
                 return Task.CompletedTask;
             });
             add("ResolveComment", resolved ? "Reopen" : "Resolve", () =>

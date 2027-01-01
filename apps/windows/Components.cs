@@ -92,7 +92,7 @@ public partial class MainWindow {
         pick.SelectionChanged += (_, _) => ZoomToVariant();
         panel.Children.Add(pick);
         panel.Children.Add(viewport);
-        await Browse(contract["name"]!.ToString(), panel, add => {
+        ShowSystemPage(contract["name"]!.ToString(), panel, add => {
             if (state == null && ScreenList.SelectedItem != null)
                 add("PlaceInstance", "Place instance…", () => PlaceInstance(component));
             else panel.Children.Add(Note("Choose Default on a screen to place an instance."));

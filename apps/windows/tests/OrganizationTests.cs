@@ -70,6 +70,18 @@ static class OrganizationTests {
             var unfiled = Call(new { cmd = "project" })["screens"]![0]!;
             Check(unfiled["id"]!.ToString() == "settings" && unfiled["section"] == null, "move out of a section");
             Call(new { cmd = "place_screen", screen = "settings", section, index = 0 });
+            var saved = Call(new { cmd = "project" });
+            Call(new { cmd = "set_section", section, notes = new Dictionary<string, object?> { [note] = null } });
+            Check(Call(new { cmd = "all_screens" })["notes"]!.AsArray().Count == 0, "remove note");
+            Call(new { cmd = "undo" });
+            Call(new { cmd = "remove_section", section });
+            var remaining = Call(new { cmd = "project" });
+            Check(remaining["sections"]!.AsArray().All(s => s!["id"]!.ToString() != section) &&
+                remaining["screens"]!.AsArray().Where(s => s!["id"]!.ToString() is "home" or "settings")
+                    .Count(s => s!["section"] == null) == 2, "removal keeps both screens unsectioned");
+            Call(new { cmd = "undo" });
+            Check(JsonNode.DeepEquals(saved["sections"], Call(new { cmd = "project" })["sections"]), "restore section and notes");
+
             var copy = Call(new { cmd = "new_screen", from = screen, area = "exploration" })["id"]!.ToString();
             Call(new { cmd = "set_state", screen = copy, name = "empty", notNeeded = "Always has content" });
             Check(Call(new { cmd = "screen", screen = copy })["states"]!["empty"]!.ToString() == "notNeeded", "not needed");
@@ -86,9 +98,24 @@ static class OrganizationTests {
             Call(new { cmd = "screen", screen = copy, state = target, asShown = true });
             Check(Call(new { cmd = "promote", screen = copy, check = true })["ready"]!.GetValue<bool>(), "promotion preview");
             Call(new { cmd = "promote", screen = copy });
+            var view = new ViewTransform { Zoom = 2, OffsetX = -20, OffsetY = 10, PixelScale = 1.5 };
+            CanvasGesture Pin() => new(1, Operation.Comment, 128, 180, default, null, 0, 0);
+            var gesture = Pin();
+            Check(gesture.FinishPin(view, 28, 60) == new CanvasBox(24, 25, 50, 60), "reverse zoomed area");
+            Check(gesture.FinishPin(view, 28, 60) == null, "single commit");
+            gesture = Pin();
+            gesture.Cancel();
+            Check(gesture.FinishPin(view, 28, 60) == null, "cancelled pin");
+            Check(Pin().FinishPin(view, 130, 182) == new CanvasBox(75, 86, 0, 0), "point with jitter");
             var comment = Call(new { cmd = "add_comment", screen, x = 24, y = 25, w = 50, h = 60, text = "Check spacing" })["comment"]!;
             Call(new { cmd = "reply_comment", screen, comment, text = "Done" });
             Call(new { cmd = "resolve_comment", screen, comment });
+            Call(new { cmd = "add_comment", screen, node = "title", text = "Review title" });
+            Call(new { cmd = "add_comment", screen, x = 75, y = 86, text = "Review point" });
+            var open = ReviewText.OpenThreads(screen, Call(new { cmd = "screen", screen })["document"]!["comments"]!.AsArray());
+            Check(open.Contains("Review title") && open.Contains("Review point") && !open.Contains("Check spacing"), "only open threads");
+            Call(new { cmd = "undo" });
+            Call(new { cmd = "undo" });
             Call(new { cmd = "reload_if_changed", track = true });
             using var editor = Core.Open(folder);
             void External() {
@@ -100,6 +127,10 @@ static class OrganizationTests {
                 return Call(new { cmd = "outside_changes" });
             }
             External();
+            try {
+                Call(new { cmd = "remove_section", section, ifUnchanged = true });
+                throw new Exception("Stale section removal accepted");
+            } catch (CoreException e) when (e.Message.Contains("Project changed")) { }
             try {
                 Call(new { cmd = "remove_comment", screen, comment, ifUnchanged = true });
                 throw new Exception("Stale dialog accepted");

@@ -268,6 +268,7 @@ try {
     Test-Key F6 SidebarToggle
     Test-Key F6 LayersTab
     Test-Key Tab LibraryTab
+    Test-Key Tab SectionToggle
     Test-Key Tab Home
     Test-Key DownArrow Settings
     for ($i=0; $i -lt 40; $i++) {
@@ -287,6 +288,7 @@ try {
     [ScreensKeys]::Press($app.MainWindowHandle,$app.Id,[int][ConsoleKey]::Escape)
     Start-Sleep -Milliseconds 500
     (Find-Entry LibraryTab).SetFocus()
+    Test-Key Tab SectionToggle
     Test-Key Tab Settings
     Test-Key UpArrow Home
     $null = Find-Entry 'Canvas.title'
@@ -396,11 +398,22 @@ try {
         Set-Field SectionName Journey
         Set-Field Columns 2
         Save-ReviewDialog
-        Open-ReviewAction OrganizeButton
-        Open-ReviewAction Section.journey
-        Open-ReviewAction AddNote
+        Switch-Pane SectionToggle ([ToggleState]::On)
+        Open-ReviewAction AddNote.journey
         Set-Field NoteText 'Check flow'
         Save-ReviewDialog
+        $null = Find-Entry Arrange.journey.note
+        Open-ReviewAction Arrange.journey
+        Open-ReviewAction RemoveNote.note
+        Save-ReviewDialog
+        Invoke-Control UndoButton
+        $null = Find-Entry Arrange.journey.note
+        Open-ReviewAction Arrange.journey
+        Open-ReviewAction RemoveSection
+        Save-ReviewDialog
+        Invoke-Control UndoButton
+        $null = Find-Entry Arrange.journey.note
+        Switch-Pane SectionToggle ([ToggleState]::Off)
         Open-ReviewAction OverviewButton
         # On a smaller window the note starts below the viewport.
         Focus-Property Read.journey.note
@@ -414,14 +427,37 @@ try {
         Set-Field CommentText 'Review this pin'
         Save-ReviewDialog
         Wait-Design { param($d) $d.comments[0].text -eq 'Review this pin' }
-        Open-ReviewAction CommentsButton
-        Open-ReviewAction Thread.c1
+        $pin = Find-Entry Pin.c1
+        if ($pin.Current.Name -notmatch 'Review this pin') { throw 'Missing accessible pin name' }
+        Open-ReviewAction Pin.c1
         Open-ReviewAction ReplyComment
         Set-Field ReplyText 'Confirmed'
         Save-ReviewDialog
         Wait-Design { param($d) $d.comments[0].replies[0].text -eq 'Confirmed' }
         Open-ReviewAction CommentsButton
+        Open-ReviewAction PinComment
+        Set-Field CommentText 'Second pin'
+        Set-Field PinX 180
+        Save-ReviewDialog
+        function Get-PinDistance {
+            (Find-Entry Pin.c2).Current.BoundingRectangle.Left - (Find-Entry Pin.c1).Current.BoundingRectangle.Left
+        }
+        $distance = Get-PinDistance
+        Invoke-Control ZoomOutButton
+        Start-Sleep -Milliseconds 450
+        if ($distance -le 0 -or [Math]::Abs((Get-PinDistance) - 0.8 * $distance) -gt 2) {
+            throw 'Zoom did not keep both pins anchored to the screen'
+        }
+        Open-ReviewAction CommentsButton
+        if ((Find-Entry CopyOpen).Current.Name -notmatch '2') { throw 'Missing open threads' }
+        if ($TestClipboard) {
+            Open-ReviewAction CopyOpen
+            if ((Get-Clipboard -Raw) -notmatch '(?s)home.*Review this pin.*Confirmed.*Second pin') { throw 'Incomplete request' }
+            Open-ReviewAction CommentsButton
+        }
         Open-ReviewAction Thread.c1
+        Open-ReviewAction NextThread
+        Open-ReviewAction PreviousThread
         if ((Find-Entry CopyAgent).Current.Name -ne 'Copy for Agent') { throw 'Missing copy action' }
         if ($TestClipboard) {
             Open-ReviewAction CopyAgent
@@ -541,7 +577,10 @@ try {
     Send-AppKey Enter
     Focus-Property Usage.0
     Send-AppKey Enter
+    Focus-Property UsageBack
+    Send-AppKey Enter
     Start-Sleep -Milliseconds 450
+    $null = Find-Entry Prop.label
     (Find-Entry Canvas.title).SetFocus()
     Focus-Property Edit.style.color
     Test-Key Enter PropertyValue
@@ -737,7 +776,10 @@ try {
     Invoke-Control ZoomOutButton
     Start-Sleep -Milliseconds 300
     if ((Find-Entry ZoomLabel).Current.Name -notmatch '100') { throw 'Zoom out should return to 100%' }
-    Invoke-Control CommentTool
+    $heading.SetFocus()
+    Send-AppKey C
+    Start-Sleep -Milliseconds 250
+    Send-AppKey Enter
     $null = Find-Entry CommentText
     Send-AppKey Escape
     Start-Sleep -Milliseconds 450

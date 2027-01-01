@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Media;
 using Screens.Models;
 
@@ -59,6 +60,12 @@ public partial class MainWindow {
         });
     });
 
+    JsonNode? ThreadRect(JsonNode thread) => thread["node"] is JsonNode node
+        ? Layers.Items.Cast<LayerRow>().FirstOrDefault(r => r.Id == node.ToString())?.Node["rect"] : thread;
+
+    (double X, double Y) PinPosition(JsonNode rect) => view.CanvasPoint(
+        CanvasDocument.Number(rect, "x") + (rect["w"]?.GetValue<double>() ?? 0), CanvasDocument.Number(rect, "y"));
+
     void DrawReviewMarks() {
         ReviewMarks.Children.Clear();
         if (!HasCanvas || inspection == null) return;
@@ -86,11 +93,29 @@ public partial class MainWindow {
                 Mark(box, "!");
         }
         foreach (var changed in marks) Mark(changed!["rect"]!);
-        foreach (var thread in Threads) {
-            if (thread!["resolved"]?.GetValue<bool>() == true) continue;
-            var rect = thread["node"] is JsonNode node
-                ? Layers.Items.Cast<LayerRow>().FirstOrDefault(r => r.Id == node.ToString())?.Node["rect"] : thread;
-            if (rect?["x"] != null) Mark(rect, thread["id"]!.ToString());
+        // Keep the same controls through zoom, playback and focus changes.
+        int index = 0;
+        foreach (var thread in Threads.OfType<JsonObject>().Where(ReviewText.IsOpen)) {
+            if (ThreadRect(thread) is not { } rect) continue;
+            if (thread["w"] != null) Mark(rect);
+            var position = PinPosition(rect);
+            if (index == CommentPins.Children.Count) {
+                var button = new Button { Content = thread["id"]!.ToString(), Padding = new Thickness(4, 0, 4, 0),
+                    Height = 32, MinWidth = 32, CornerRadius = new CornerRadius(16),
+                    Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
+                string label = $"Open comment {thread["id"]} · {thread["text"]}";
+                AutomationProperties.SetName(button, label);
+                AutomationProperties.SetAutomationId(button, $"Pin.{thread["id"]}");
+                ToolTipService.SetToolTip(button, label);
+                button.GotFocus += (_, _) => {
+                    if (button.FocusState == FocusState.Keyboard) RevealThread(thread);
+                };
+                button.Click += (_, _) => RunAction(() => ThreadActions(document!.Screen, thread));
+                CommentPins.Children.Add(button);
+            }
+            var pin = CommentPins.Children[index++];
+            Canvas.SetLeft(pin, position.X - 16);
+            Canvas.SetTop(pin, position.Y - 16);
         }
     }
 }

@@ -1,6 +1,6 @@
 namespace Screens.Models;
 
-enum Operation { Pan, Move, Resize, Frame, Text, Spacing }
+enum Operation { Pan, Move, Resize, Frame, Text, Spacing, Comment }
 
 readonly record struct CanvasBox(double X, double Y, double Width, double Height);
 
@@ -24,6 +24,18 @@ sealed class CanvasGesture(uint pointer, Operation mode, double startX, double s
             Operation.Resize => box with { Width = Math.Max(1, box.Width + dx), Height = Math.Max(1, box.Height + dy) },
             _ => new(Math.Min(startX, x), Math.Min(startY, y), Math.Abs(dx), Math.Abs(dy)),
         };
+    }
+
+    public CanvasBox? FinishPin(ViewTransform view, double x, double y) {
+        if (ended || mode != Operation.Comment) return null;
+        ended = true;
+        var bounds = Preview(x, y);
+        bool area = bounds.Width * bounds.Width + bounds.Height * bounds.Height >= 16 &&
+            bounds.Width > 0 && bounds.Height > 0;
+        var point = view.Document(area ? bounds.X : x, area ? bounds.Y : y);
+        return new(Math.Round(point.X), Math.Round(point.Y),
+            area ? Math.Max(1, Math.Round(bounds.Width / view.Zoom)) : 0,
+            area ? Math.Max(1, Math.Round(bounds.Height / view.Zoom)) : 0);
     }
 
     public void Cancel() => ended = true;

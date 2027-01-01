@@ -29,7 +29,11 @@ public partial class MainWindow {
     }
 
     void ResetSelection() {
+        previousSelection = null;
+        UsageBack.Visibility = Visibility.Collapsed;
+        CloseSystem();
         CloseOverview();
+        ShowSectionPane(false);
         locale = null;
         modes.Clear();
         LibrarySearch.Text = "";
@@ -41,6 +45,7 @@ public partial class MainWindow {
     }
 
     void ShowSections(JsonNode project) {
+        CloseSystem();
         UpdateSystem(project);
         if (LibraryTab.IsChecked == true) RefreshLibrary();
         strictTokens = project["strictTokens"]?.GetValue<bool>() == true;
@@ -64,6 +69,7 @@ public partial class MainWindow {
         Choose(SectionList, choices, Selected(SectionList));
         binding = false;
         ShowScreens();
+        if (SectionToggle.IsChecked == true) PopulateSections();
         if (InOverview) RefreshOverview();
     }
 
@@ -88,7 +94,7 @@ public partial class MainWindow {
     }
 
     void ScreenSelected(object sender, SelectionChangedEventArgs e) {
-        if (!binding) { CloseOverview(); ShowScreen(true); }
+        if (!binding) { CloseSystem(); CloseOverview(); ShowScreen(true); }
     }
 
     void ShowScreen(bool changed) {

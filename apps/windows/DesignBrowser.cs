@@ -45,6 +45,50 @@ public partial class MainWindow {
         if (!closed && next != null) await next();
     }
 
+    bool InSystem => SystemPage.Visibility == Visibility.Visible;
+    (string Screen, string? State, string? Width, string? Layer)? previousSelection;
+
+    void ShowSystemPage(string title, StackPanel panel, Action<Action<string, string, Func<Task>>> build) {
+        if (closed || actionVersion != outsideVersion) return;
+        build((key, label, action) => ActionRow(panel, key, label, () => RunAction(action)));
+        CloseOverview();
+        CancelGesture();
+        compactPane = null;
+        LayoutPanes();
+        CanvasArea.Visibility = LayoutBar.Visibility = Tools.Visibility = UsageBack.Visibility = Visibility.Collapsed;
+        SystemPage.Visibility = Visibility.Visible;
+        SystemTitle.Text = title;
+        SystemScroll.Content = panel;
+        SystemScroll.ChangeView(null, 0, null, true);
+        SystemBack.Focus(FocusState.Keyboard);
+    }
+
+    void CloseSystem() {
+        if (!InSystem) return;
+        SystemPage.Visibility = Visibility.Collapsed;
+        SystemScroll.Content = null;
+        CanvasArea.Visibility = Visibility.Visible;
+        UpdateBreakpointStrip();
+        RequestCanvasDraw();
+        if (previousSelection != null) UsageBack.Visibility = Visibility.Visible;
+    }
+
+    void ReturnCanvas(object sender, RoutedEventArgs e) {
+        if (busy) return;
+        CloseSystem();
+        if (previousSelection is { } saved) {
+            previousSelection = null;
+            UsageBack.Visibility = Visibility.Collapsed;
+            if (screens.Any(s => s.Id == saved.Screen)) {
+                RunAction(() => Jump(saved.Screen, saved.State, saved.Width, saved.Layer));
+                return;
+            }
+        }
+        LayersTab.IsChecked = true;
+        ShowSectionPane(false);
+        if (!Layers.Focus(FocusState.Keyboard)) SelectTool.Focus(FocusState.Keyboard);
+    }
+
     void OpenSystem(object sender, RoutedEventArgs e) => RunAction(async () => {
         var project = await SessionAsync(new { cmd = "project" });
         var system = project["designSystem"]!;
@@ -55,7 +99,7 @@ public partial class MainWindow {
             $"\nProject overrides · {DesignSystem.List(library["overrides"])}"));
         var tokens = (await SessionAsync(new { cmd = "tokens", modes }))["tokens"]!.AsArray();
         var problems = (await SessionAsync(new { cmd = "validate" }))["diagnostics"]!.AsArray();
-        await Browse("Design system", panel, add => {
+        ShowSystemPage("Design system", panel, add => {
             if (tokens.Count > 0) {
                 var token = Picker("SystemToken", "Token", tokens.Select(t =>
                     new Choice(t!["path"]!.ToString(), $"{t["path"]} · {DesignSystem.Value(t)}")));
@@ -99,7 +143,7 @@ public partial class MainWindow {
             foreach (var row in c["values"]!.AsArray().OfType<JsonObject>())
                 panel.Children.Add(Note($"{c["name"]} · {row["mode"]} · {DesignSystem.Describe(row["token"])}"));
         if (reply["breakpoint"] != null) panel.Children.Add(Note($"Breakpoint · {reply["breakpoint"]}"));
-        await Browse(path, panel, add => {
+        ShowSystemPage(path, panel, add => {
             if (token["alias"] is JsonValue alias)
                 add("TokenAlias", $"View source token · {alias}", () => TokenDetails(alias.ToString()));
             foreach (var name in reply["tokens"]!.AsArray().OfType<JsonValue>())
@@ -113,21 +157,8 @@ public partial class MainWindow {
         foreach (var usage in Usage.Read(reply)) {
             var key = $"Usage.{index++}";
             if (usage.Kind == "screen") add(key, usage.Label, () => {
-                var row = screens.Single(s => s.Id == usage.Id);
-                binding = true;
-                SectionList.SelectedIndex = 0;
-                ScreenList.ItemsSource = screens;
-                ScreenList.SelectedItem = row;
-                ScreenList.ScrollIntoView(row);
-                ResetView();
-                breakpoint = usage.Breakpoint;
-                state = usage.State;
-                layerId = usage.Layer;
-                Choose(Breakpoints, row.Breakpoints(), breakpoint);
-                binding = false;
-                LayersTab.IsChecked = true;
-                LoadDesign("Details");
-                return Task.CompletedTask;
+                if (document != null) previousSelection ??= (document.Screen, state, breakpoint, layerId);
+                return Jump(usage.Id, usage.State, usage.Breakpoint, usage.Layer);
             });
             else if (usage.Kind == "component") add(key, usage.Label, () => ComponentDetails(usage.Id));
             else panel.Children.Add(Note(usage.Label));

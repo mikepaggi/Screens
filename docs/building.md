@@ -469,8 +469,11 @@ with a contrast theme, enlarged Windows text and animations disabled.
 
 ![The Windows Library sidebar lists components and tokens. Accessibility shows the selected heading’s role and the screen’s reading order.](images/windows-library.png)
 
-Open **View → Design system**. Type the first letters in a token or
-component picker and press Enter to select it. The dialog lists collections,
+Open **View → Design system** or search in the **Library** sidebar. Details
+open in the workspace. Use **Back to canvas** or Escape to leave. After
+following a screen usage, choose **Return to selection** to restore the
+previous screen, breakpoint, state and layer. Type the first letters in a token or
+component picker and press Enter to select it. The page lists collections,
 defaults, file sources, project overrides and validation problems. **Manage
 library** and **Library** both show the proposed changes before you attach,
 replace or detach a folder. Library definitions are read-only. Creating the
@@ -502,8 +505,6 @@ first project override of a shared token is tracked in [#383](https://github.com
   The frame and text tools also accept a slot as their destination.
   Slot content belongs to this instance, including for library components.
 
-![The Windows Design system dialog shows Starter’s tokens, components and mode collections. The inspector shows props and states for the selected Sign in instance.](images/windows-design-system.png)
-
 Run `dotnet run --project apps/windows/tests -- --system` for disposable
 Shop and Starter checks. Shop tests attachment, overrides, usages, promotion
 and refusals. Starter supplies the mode collections, component states and
@@ -523,9 +524,12 @@ following a usage and after undo. Record these observations separately.
   content, size and optional code link before creating the project.
 - Open **Screen → Organize → Add platform** to preview changes. Uncheck changes to
   exclude them and review the remaining set. Cancel leaves the project alone.
-- **Organize** creates sections and lets you change their name, position and
-  screens per row. Move a screen by choosing a section or Unsectioned, then
-  its position. Place notes before the first screen or after a named screen.
+- Choose **Sections** in Layers to list screens and notes in reading order.
+  Create a section, move the selected screen, or open a section to rename,
+  reorder or remove it. A section needs a production screen to have a position.
+  Removing a section deletes its notes and keeps its screens. Select a note
+  to edit its text or position it before the first screen or after a named screen.
+  Remove individual notes from the section’s actions. Ctrl+Z restores removals.
   **View → All Screens** [lets you rearrange the canvas](#windows-responsive-canvas). Tab to a section, note or screen
   and press Enter to arrange it, edit the note or return to the screen list.
 - Use **Organize → Explore a copy** to try a design. The sidebar identifies
@@ -535,12 +539,12 @@ following a usage and after undo. Record these observations separately.
 - In **Screen → States and behavior**, create and rename states, explain why one
   isn't needed or remove it. Review changed and hidden layers in the current
   layout, reset a layer or follow a control's screen or state target.
-- Press C or use **Add comment** beside Text to comment on the selected
-  layer. With no selected layer, enter a point or area. Use **Comments**
-  to review threads, comment on the selected layer or enter a point in
-  screen coordinates. Give both width and height to mark an area. Open a
-  thread to reply, copy the request for an agent, resolve, reopen or remove
-  it. Resolved threads stay in the list and their pins disappear.
+- Press C or choose **Add comment** to click a point or drag an area on
+  the active canvas. Escape cancels. Press C then Enter on a layer to
+  comment on it. **View → Comments** (Ctrl+Shift+C) also accepts coordinates.
+  Select a pin or a thread to read replies and move between threads. Copy
+  one thread or choose **Copy all open threads for Agent** in Comments.
+  Resolved threads stay in the list for reopening and lose their pins.
 - **Outside changes** announces a batch and marks affected screens and
   layers. Choose a screen to inspect it. Undo the batch while it is still
   last in history or dismiss it to keep the edits. If a dialog reports
@@ -550,12 +554,17 @@ Run `dotnet run --project apps/windows/tests -- --organization` after
 building. The test uses disposable projects and a second editor session.
 Run `apps/windows/tests/keyboard-ui.ps1 -Organization` for keyboard and
 UI Automation checks on a temporary Starter copy. Add `-TestClipboard`
-only when it is OK to replace the clipboard with the test thread.
+only when it is OK to replace the clipboard with the test requests. The
+standard run checks the pin names and thread controls without copying.
 
 Record manual results separately. With Narrator, check the name and status
 of a thread, the outside-change announcement and focus after opening a
 screen from All Screens. Repeat with a contrast theme and animations off.
 Check pin and outline visibility, keyboard focus and menu access at narrow widths.
+Repeat the same tasks on Mac with the same projects. Follow a shared token
+usage and return, move a note, remove a populated section, undo and reopen.
+Zoom and pan before placing a point and dragging an area in both directions.
+Check that an outside edit during confirmation prevents a stale removal.
 
 ### Windows GPU canvas
 

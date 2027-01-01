@@ -45,8 +45,8 @@ on iPad.
 | Create a project, with what was found in an app's folder | Yes | Next | Yes | Yes |
 | Add a platform | Yes | Next | Yes | Yes |
 | Create a screen | Yes | Next | Yes | Yes, MCP |
-| List screens, sections and explorations | Yes | Yes | Yes, with sections as a filter. Their notes are in dialogs | Yes |
-| Edit and reorder sections and notes | Yes | Next | Partly: in dialogs. Sections and notes can't be removed. The rest is not ported yet | Yes |
+| List screens, sections and explorations | Yes | Yes | Yes, with a section filter and sidebar notes | Yes |
+| Edit and reorder sections and notes | Yes | Next | Yes, in the [Sections sidebar](building.md#windows-project-organization-and-review). Removing a section keeps its screens | Yes |
 | Link the versions of a view for several platforms | Planned ([issue 459](https://github.com/mikepaggi/Screens/issues/459)): it shows linked ones, but can't link them | Later | Not ported yet | Yes: the CLI lists them, MCP also sets them |
 | One row for a view's platforms in the list of screens | Yes, or one for each | Later | Not ported yet | n/a |
 | Explore a copy, promote it | Yes | Next | Yes | Yes |
@@ -92,7 +92,7 @@ on iPad.
 | Feature | Mac | iPad | Windows | Linux |
 | --- | --- | --- | --- | --- |
 | Attach, replace or detach a shared design system | Yes | Next. Shows projects that use one, and says when it can't be reached | Yes | Yes |
-| Browse components, tokens and where they are used | Yes | Next | Yes, with a searchable Library sidebar and details and usages in dialogs | Yes |
+| Browse components, tokens and where they are used | Yes | Next | Yes, with [workspace details and usages](building.md#windows-design-systems-and-components) and a return to the previous selection | Yes |
 | Choose a token for a field | Yes | Yes, or a raw value, which can become a new token | Yes | Yes |
 | Make a component, place it, set its props | Yes | Partly: props and which states an instance shows. The rest is next | Yes | Yes |
 | Edit how a component looks in each state | Yes | Next | Yes, in dialogs | Yes |
@@ -118,8 +118,8 @@ on iPad.
 
 | Feature | Mac | iPad | Windows | Linux |
 | --- | --- | --- | --- | --- |
-| Read, add, answer and resolve comments | Yes | Yes | Yes. A place is typed as numbers, not clicked | Yes, MCP |
-| Copy comments as a request for an agent | Yes | Yes | Partly: one thread at a time. The rest is not ported yet | n/a |
+| Read, add, answer and resolve comments | Yes | Yes | Yes, including clickable pins, dragged areas and keyboard entry | Yes, MCP |
+| Copy comments as a request for an agent | Yes | Yes | Yes, one thread or all open threads on the screen | n/a |
 | Commit, discard, branch, pull and push | Yes | Later. iPadOS doesn't let an app run `git` ([why](decisions/ipad.md#how-changes-get-back-to-git)) | Yes | Use git |
 | Compare with an earlier version | Yes | Later | Yes, with layer outlines | Use git |
 | Resolve conflicts | Yes, with both versions drawn | Later, with git | Yes, with both versions of conflicted screens | Use git |
@@ -153,7 +153,7 @@ on iPad.
 | --- | --- | --- | --- |
 | **Mac** | Rust tests with Metal, [UI tests](building.md#testing-the-mac-app), and VoiceOver's words. Run nightly, except VoiceOver's words | Described in each pull request | VoiceOver by ear for much of it. [A person's check isn't required yet](voiceover-testing.md#who-checks-for-now) |
 | **iPad** | [UI tests](building.md#testing-the-ipad-app) in a simulator, nightly: opening a project, going between screens, layers, reading and editing in the inspector, choosing tokens and fonts, saving modes, copying, grouping, ordering and deleting layers, undo, views, comments, export up to the share sheet, undoing outside changes, pausing images that move, names and reading order, and the keyboard shortcuts | In an iPad Pro 11-inch simulator: opening, moving around, layers and their menus, the Delete key, pasting from another app, the inspector, export, outlines and Undo for outside changes, text boxes, images that move, comments, views, dark appearance, largest text, Increase Contrast except on comment pins, Reduce Motion, and Tab and the arrow keys through the canvas and the sidebar, with Device Hub's simulated keyboard | **A real iPad** ([#396](https://github.com/mikepaggi/Screens/issues/396), [#399](https://github.com/mikepaggi/Screens/issues/399)), so also iCloud Drive and git apps. VoiceOver, Switch Control, Voice Control, a trackpad, the Escape key, copying and pasting while the layers list has the keyboard, and moving through the panels with only a keyboard. Full Keyboard Access, which doesn't move its focus in the simulator, even in Settings |
-| **Windows** | Rust tests, app build, shell tests and packages in CI. Shell tests cover behavior and property history across base, breakpoint and state, breakpoint removal and order, and All Screens drop destinations. Desktop scripts check keyboard navigation, UI Automation names, inline drafts and refusals, pane toggles, breakpoint switching, zoom and loopback capture | Starter workspace reviewed in light and dark at desktop size and in dark at narrow widths | Pointer gestures and Narrator order on the [responsive canvas](building.md#windows-responsive-canvas). System text scaling, listening to Narrator, a contrast theme and reduced motion with the [inline inspector](building.md#windows-responsive-inspector), design systems, sections, comments and [Phase 10](building.md#windows-capture-changes-and-paths). Two displays with different scaling ([#414](https://github.com/mikepaggi/Screens/issues/414)), and installing a signed package |
+| **Windows** | Rust tests, app build, shell tests and packages in CI. Shell tests cover behavior and property history across base, breakpoint and state, breakpoint removal and order, All Screens drop destinations, section and note removal with undo, zoomed pin coordinates and open-thread requests. Desktop scripts check keyboard navigation, UI Automation names, inline drafts and refusals, pane toggles, breakpoint switching, Library navigation and return from a usage, sidebar removal and undo, pin and thread navigation, zoom and loopback capture | Starter workspace reviewed in light and dark at desktop size and in dark at narrow widths | Hands-on comparison with Mac for the [Library, sidebar and comment pins](building.md#windows-project-organization-and-review). Pointer gestures and Narrator order on the [responsive canvas](building.md#windows-responsive-canvas). System text scaling, listening to Narrator, a contrast theme and reduced motion with the [inline inspector](building.md#windows-responsive-inspector), design systems, sections, comments and [Phase 10](building.md#windows-capture-changes-and-paths). Two displays with different scaling ([#414](https://github.com/mikepaggi/Screens/issues/414)), and installing a signed package |
 | **Linux** | All Rust tests, the CLI on the example projects, and that the MCP server starts, in CI | | |
 
 ## Where the code is
