@@ -14,27 +14,17 @@ import SwiftUI
 struct ViewModesSection: View {
     @ObservedObject var model: DocumentModel
 
-    /// What is chosen, by its name in the list.
-    private func shown(_ c: TokenCollection) -> String { model.modeChoiceTitle(model.viewChoices[c.name], c) }
-
     var body: some View {
         if model.project != nil {
             Section {
                 LanguageRow(model: model)
-                Toggle("Text boxes", isOn: Binding(get: { model.showTextBoxes }, set: { model.setTextBoxes($0) }))
+                TextBoxesToggle(model: model)
                     .help("Outline every text’s box, and mark text that doesn’t fit (⇧⌘T)")
                     .accessibilityHint("Changes only what you see. Nothing is saved in the design.")
                 ForEach(model.collections) { c in
-                    SizedPicker(c.title, selection: Binding(
-                        get: { model.viewChoices[c.name] ?? "" },
-                        set: { model.setViewMode($0.isEmpty ? nil : $0, of: c.name) }), value: shown(c)) {
-                        if model.followsSystem(c) { Text(model.modeChoiceTitle(systemModeChoice, c)).tag(systemModeChoice) }
-                        Text(model.modeChoiceTitle(nil, c)).tag("")
-                        Divider()
-                        ForEach(c.modes, id: \.self) { Text(modeTitle($0)).tag($0) }
-                    }
-                    .help(c.description ?? "The \(c.title.lowercased()) every screen is shown in")
-                    .accessibilityHint("Changes only what you see. Nothing is saved in the design.")
+                    ViewModePicker(model: model, collection: c, value: model.modeChoiceTitle(model.viewChoices[c.name], c))
+                        .help(c.description ?? "The \(c.title.lowercased()) every screen is shown in")
+                        .accessibilityHint("Changes only what you see. Nothing is saved in the design.")
                     // Older files may set one on the screen, which the view wins over.
                     if let saved = model.ownMode(of: c.name, on: nil) {
                         HStack {

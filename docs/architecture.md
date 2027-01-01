@@ -301,10 +301,11 @@ target, so nothing in it has to be `public`. The rules for it:
 | `Shared/Views/CommitField.swift` | The inspector's text field, in both apps: saves on Return and when it loses the keyboard, and shows what is typed on the canvas |
 | `Shared/Views/TextRow.swift` | In both apps: the field for a text that can be a string, in the language shown, with what needs knowing about its translation |
 | `Shared/Views/ModesSection.swift`, `Shared/Views/SizedPicker.swift` | In both apps: the modes a frame or component always uses, and a menu whose value follows the text size |
-| `Shared/Views/CommentViews.swift`, `Shared/Views/TokenLabel.swift` | In both apps: what a thread says and its Resolve button, and a token in a list with its color or easing |
+| `Shared/Views/CommentViews.swift`, `Shared/Views/TokenLabel.swift` | In both apps: the comments button, a comment in the list, what a thread says and its Resolve button, and a token in a list with its color or easing |
 | `Shared/Views/LanguagePicker.swift`, `Shared/Views/FontPicker.swift` | In both apps: the menus for the language that screens are shown in, and for a font or its weight |
 | `Shared/Views/RefusalLabel.swift`, `Shared/Views/ListDivider.swift` | In both apps: why a change was refused, and the line to drag between the screens and the layers |
 | `Shared/Views/CanvasControls.swift`, `Shared/Views/LayerShortcut.swift` | In both apps: the buttons over the canvas for zooming and for pausing images that move, and the keys of layer actions in menus |
+| `Shared/Views/ChecksViews.swift`, `Shared/Views/ViewChoices.swift`, `Shared/Views/EditPlace.swift` | In both apps: what the checks found, the states, breakpoints and modes that the canvas can show, and where changes go in a state or at a breakpoint |
 | `MacHost.swift` | The Mac app's answer to `HostApp`, and its panels for choosing files and folders |
 | `NewProject.swift` | The welcome screen, and the New Project sheet: what the core found in a folder, the setup it suggests, and what the person changed |
 | `AddPlatform.swift` | The Add Platform sheet: what another platform would change in the project, and which of it to leave out |

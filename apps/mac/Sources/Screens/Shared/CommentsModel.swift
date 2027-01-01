@@ -180,6 +180,11 @@ extension DocumentModel {
         }
     }
 
+    func copyCommentsForAgent() {
+        Host.copy(agentPrompt)
+        announce("Copied \(counted(openComments.count, "comment")) for an agent")
+    }
+
     /// Open comments as a request an agent can act on through the Screens
     /// MCP tools, for pasting into any agent chat.
     var agentPrompt: String {

@@ -67,3 +67,47 @@ struct ResolveButton: View {
 
     private var symbol: String { comment.resolved ? "arrow.uturn.backward.circle" : "checkmark.circle" }
 }
+
+/// What a comment says, then its layer, author and number of replies.
+struct CommentSummary: View {
+    let model: DocumentModel
+    let comment: DocComment
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(comment.text).foregroundStyle(comment.resolved ? .secondary : .primary)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(model.details(of: comment)).font(.ui(.caption1)).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// Shows and hides the comments, with how many are open on this screen.
+struct CommentsButton: View {
+    @ObservedObject var model: DocumentModel
+
+    var body: some View {
+        let count = model.openComments.count
+        Button { model.showingComments.toggle() } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "text.bubble")
+                if count > 0 {
+                    Text("\(count)").monospacedDigit()
+                        #if os(macOS)
+                        .font(.control(upTo: 1.3)).foregroundStyle(.secondary)
+                        #endif
+                }
+            }
+            #if os(macOS)
+            .padding(.horizontal, 4)
+            #endif
+        }
+        #if os(macOS)
+        .help("Comments (Shift-Cmd-C): read and resolve this screen’s comments, or copy them for an agent")
+        #endif
+        .accessibilityLabel("Comments")
+        .accessibilityValue(count == 0 ? "No open comments" : "\(count) open")
+        .disabled(model.reply == nil)
+    }
+}
