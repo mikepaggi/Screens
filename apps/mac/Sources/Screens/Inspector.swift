@@ -60,8 +60,8 @@ struct Inspector: View {
     }
 
     @ViewBuilder private var accessibility: some View {
-        if let node = model.selectedNode, model.sources[node.id] != nil {
-            AccessibilitySection(model: model, node: node).id(node.id)
+        if let node = model.selectedNode, let source = model.sources[node.id] {
+            AccessibilitySection(model: model, node: node, source: source).id(node.id)
         } else {
             hint
         }
@@ -176,17 +176,11 @@ private struct DesignSections: View {
             }
         }
         if let refusal = model.inspectorRefusal, refusal.node == node.id { RefusalSection(refusal: refusal) }
-        if let component { props(component) }
-        if let component { states(component) }
+        if component != nil { Section("Props") { rows(model.propFields(of: node, source)) } }
+        fields("States", model.stateFields(of: node, source))
         Section("Position and size") {
-            if model.isPlacedByLayout(node.id) {
-                LabeledContent("Position", value: "Set by auto layout")
-            } else {
-                number("X", "x", shown: node.rect.x)
-                number("Y", "y", shown: node.rect.y)
-            }
-            size("Width", "width", shown: node.rect.w)
-            size("Height", "height", shown: node.rect.h)
+            if model.isPlacedByLayout(node.id) { LabeledContent("Position", value: "Set by auto layout") }
+            rows(model.placeFields(of: node, source))
         }
         if node.kind == "image" {
             // A photo is usually a file of its own; a token suits a logo that
@@ -198,44 +192,18 @@ private struct DesignSections: View {
             Section("Type") {
                 token("Style", "style.typography", type: "typography")
                 FontPickers(model: model, node: node, source: source)
-                Toggle("Underline", isOn: Binding(
-                    get: { node.text?.underline ?? false },
-                    set: { model.set("style.underline", $0 || model.overriding ? $0 : nil, on: node.id) }
-                ))
+                rows([model.toggleField("Underline", "style.underline", node.text?.underline == true, on: node.id)])
                 token("Color", "style.color", type: "color")
             }
             SpansSection(model: model, node: node, source: source) { AnyView(token($0, $1, type: $2)) }
-        } else if component == nil {
-            Section("Appearance") {
-                if node.kind != "image" { token("Fill", "fill", type: "color") }
-                token("Stroke", "stroke", type: "color")
-                if source["stroke"] != nil {
-                    token("Stroke width", "strokeWidth", type: "dimension")
-                }
-                token("Outline", "outline.color", type: "color")
-                if source["outline.color"] != nil {
-                    token("Outline width", "outline.width", type: "dimension")
-                    token("Outline offset", "outline.offset", type: "dimension")
-                }
-                if !["ellipse", "path"].contains(node.kind) { token("Corner radius", "radius", type: "dimension") }
-            }
         }
+        fields("Appearance", model.lookFields(of: node, source))
         if node.kind == "path" { pathSection }
-        if component != nil || ["path", "image", "frame"].contains(node.kind) {
-            Section("Right to left") { mirror }
-        }
+        fields("Right to left", [model.mirrorField(of: node)].compactMap { $0 })
         if node.kind == "frame" || component != nil { ModesSection(model: model, node: node.id) }
         if source["layout"] != nil {
             Section("Auto layout") {
-                SizedPicker("Direction", selection: Binding(
-                    get: { source["layout.direction"]?.string ?? "column" },
-                    set: { model.set("layout.direction", $0, on: node.id) }
-                ), value: source["layout.direction"]?.string == "row" ? "Row" : "Column") {
-                    Text("Row").tag("row")
-                    Text("Column").tag("column")
-                }
-                wrap
-                token("Gap", "layout.gap", type: "dimension")
+                rows(model.layoutFields(of: node, source))
                 token("Padding", "layout.padding", type: "dimension")
             }
         }
@@ -244,13 +212,7 @@ private struct DesignSections: View {
 
     private var pathSection: some View {
         Section("Path") {
-            if source["stroke"] != nil {
-                choice("Line ends", "strokeCap", [("butt", "Flat"), ("round", "Round"), ("square", "Square")])
-                choice("Line corners", "strokeJoin", [("miter", "Sharp"), ("round", "Round"), ("bevel", "Cut off")])
-            }
-            if source["fill"] != nil {
-                choice("Overlaps", "fillRule", [("nonzero", "Filled"), ("evenodd", "Cut out")])
-            }
+            rows(model.pathFields(of: node, source))
             let editing = model.editingPath == node.id
             Button(editing ? "Done Editing Points" : "Edit Points") {
                 if editing { model.stopEditingPath() } else { model.editPoints(of: node.id) }
@@ -259,51 +221,28 @@ private struct DesignSections: View {
         }
     }
 
-    /// One of a few named values, the first being the default.
-    private func choice(_ title: String, _ field: String, _ options: [(value: String, name: String)]) -> some View {
-        let chosen = source[field]?.string ?? options[0].value
-        return SizedPicker(title, selection: Binding(
-            get: { chosen },
-            // At a breakpoint, leaving it out means what narrower layouts have.
-            set: { model.set(field, $0 == options[0].value && !model.overriding ? nil : $0, on: node.id) }
-        ), value: options.first { $0.value == chosen }?.name ?? chosen) {
-            ForEach(options, id: \.value) { Text($0.name).tag($0.value) }
-        }
+    /// A section for fields the layer has, if it has any.
+    @ViewBuilder private func fields(_ title: String, _ all: [LayerProperty]) -> some View {
+        if !all.isEmpty { Section(title) { rows(all) } }
     }
 
-    /// Off is the default, so the base design leaves it out. A breakpoint says
-    /// so, as a narrower layout may have it on.
-    @ViewBuilder private var wrap: some View {
-        let column = source["layout.direction"]?.string != "row"
-        let what = column ? "Layers that don’t fit the height flow into a new column"
-                          : "Layers that don’t fit the width flow onto a new line"
-        let on = source["layout.wrap"]?.bool ?? false
-        Toggle("Wrap", isOn: Binding(
-            get: { on },
-            set: { model.set("layout.wrap", $0 ? true : !model.overriding ? nil : false, on: node.id) }))
-            .help(what)
-            .accessibilityHint(what)
-        if on, column, source["height"] == nil || source["height"]?.string == "hug" {
-            Text("This column hugs its height, so it never runs out of room. Give it a height to wrap.")
-                .font(.ui(.caption1))
-                .foregroundStyle(.secondary)
-        }
-    }
-
-    /// Off is the default, so it is left out where that means the same. A
-    /// component, a layer around this one or a narrower layout can have it on.
-    private var mirror: some View {
-        let what = "Turns icons that point somewhere, such as a back arrow, around in Arabic, Hebrew and other right-to-left languages. Leave it off for logos and photos."
-        let around = model.ancestors(of: node.id).first.flatMap { model.reply?.screen.node($0) }?.mirrored ?? false
-        let says = component != nil || around || model.overriding
-        return Toggle("Mirror drawing", isOn: Binding(
-            get: { node.mirrored ?? false },
-            set: { model.set("mirror", $0 ? true : says ? false : nil, on: node.id) }))
-            .help(what)
-            .accessibilityHint(what)
+    private func rows(_ all: [LayerProperty]) -> some View {
+        ForEach(all, id: \.title) { FieldRow(model: model, property: $0, node: node, source: source) }
     }
 
     private func token(_ title: String, _ field: String, type: String) -> some View {
+        TokenRow(model: model, title: title, field: field, type: type, node: node, source: source)
+    }
+}
+
+/// A token picker for a layer's field.
+private struct TokenRow: View {
+    @ObservedObject var model: DocumentModel
+    let title: String, field: String, type: String
+    let node: DocNode
+    let source: JSONValue
+
+    var body: some View {
         TokenPicker(title: title, field: field, type: type, current: source[field], tokens: model.tokens(for: field, on: node.kind),
                     chooseRaw: { [model, id = node.id] value in _ = model.set(field, value, on: id) },
                     previewRaw: { [model, id = node.id] value in
@@ -318,11 +257,43 @@ private struct DesignSections: View {
             model.setToken(field, $0, on: node.id)
         }
     }
+}
 
-    private func number(_ title: String, _ field: String, shown: Double) -> some View {
-        CommitField(title: title, value: formatted(source[field]?.number ?? shown), preview: numberPreview(field)) {
-            setNumber(field, $0)
+/// A field of a layer that can be changed. What it saves is in `Shared/LayerFields.swift`.
+private struct FieldRow: View {
+    @ObservedObject var model: DocumentModel
+    let property: LayerProperty
+    let node: DocNode
+    let source: JSONValue
+
+    var body: some View {
+        switch property.edit {
+        case .words(let target, let prompt, let previews):
+            TextRow(title: property.title, model: model, target: target, prompt: prompt, previews: previews)
+        case .number(let field, let value):
+            number(property.title, field, value)
+        case .size(let field, let shown, let mode, let modes, let isTyped):
+            size(field, shown: shown, mode: mode, modes: modes, isTyped: isTyped)
+        case .toggle(let on, let hint, let save):
+            Toggle(property.title, isOn: Binding(get: { on }, set: save))
+                .help(hint ?? "")
+                .accessibilityHint(hint ?? "")
+            if let note = property.note { Text(note).font(.ui(.caption1)).foregroundStyle(.secondary) }
+        case .choice(let chosen, let options, let save):
+            SizedPicker(property.title, selection: Binding(get: { chosen }, set: save),
+                        value: options.first { $0.value == chosen }?.name ?? chosen) {
+                ForEach(options, id: \.value) { Text($0.name).tag($0.value) }
+            }
+        case .token(let type):
+            TokenRow(model: model, title: property.title, field: property.field ?? "", type: type, node: node, source: source)
+        // Fonts have their own pickers.
+        case .font, nil:
+            LabeledContent(property.title, value: property.value)
         }
+    }
+
+    private func number(_ title: String, _ field: String, _ value: Double?) -> some View {
+        CommitField(title: title, value: value.map(formatted) ?? "", preview: numberPreview(field)) { setNumber(field, $0) }
     }
 
     /// Shows a number on the canvas while it is typed: half-typed text such
@@ -345,77 +316,23 @@ private struct DesignSections: View {
     }
 
     /// A size is fixed, hugs its content, or fills its auto layout parent.
-    @ViewBuilder private func size(_ title: String, _ field: String, shown: Double) -> some View {
-        let raw = source[field]
-        let mode = raw?.string == "fill" ? "fill" : raw == nil || raw?.string == "hug" ? "hug" : "fixed"
-        LabeledContent(title) {
+    private func size(_ field: String, shown: Double, mode: String, modes: [String], isTyped: Bool) -> some View {
+        LabeledContent(property.title) {
             HStack(spacing: 8) {
-                if mode == "fixed" && raw?.string == nil {
-                    number("\(title) in points", field, shown: shown)
+                if isTyped {
+                    number("\(property.title) in points", field, shown)
                         .labelsHidden()
                         .frame(width: TextSize.scaled(64))
                 } else {
                     Text(formatted(shown)).monospacedDigit()
                 }
-                SizedPicker("\(title) sizing", selection: Binding(get: { mode }, set: { new in
+                SizedPicker("\(property.title) sizing", selection: Binding(get: { mode }, set: { new in
                     model.set(field, new == "fixed" ? shown.rounded() as Any : new, on: node.id)
                 }), value: mode.capitalized) {
-                    Text("Fixed").tag("fixed")
-                    if mode == "hug" || source["layout"] != nil || ["text", "path"].contains(node.kind) || node.component != nil {
-                        Text("Hug").tag("hug")
-                    }
-                    if mode == "fill" || model.isPlacedByLayout(node.id) { Text("Fill").tag("fill") }
+                    ForEach(modes, id: \.self) { Text($0.capitalized).tag($0) }
                 }
                 .labelsHidden()
                 .fixedSize()
-            }
-        }
-    }
-
-    /// Which of its component's states the instance shows. Several can be on.
-    /// One it lists that the component doesn't have can only be turned off.
-    @ViewBuilder
-    private func states(_ component: ProjectInfo.ComponentInfo) -> some View {
-        let on = (source["states"]?.array ?? []).compactMap(\.string)
-        let all = component.ownStates + on.filter { !component.ownStates.contains($0) }
-        if !all.isEmpty {
-            Section("States") {
-                ForEach(all, id: \.self) { name in
-                    Toggle(stateTitle(name), isOn: Binding(
-                        get: { on.contains(name) },
-                        set: { shown in
-                            let states = all.filter { $0 == name ? shown : on.contains($0) }
-                            // In a state of the screen, none is a choice too.
-                            model.set("states", states.isEmpty && !model.overriding ? nil : states, on: node.id)
-                        }))
-                }
-            }
-        }
-    }
-
-    private func props(_ component: ProjectInfo.ComponentInfo) -> some View {
-        Section("Props") {
-            ForEach((component.props ?? [:]).sorted { $0.key < $1.key }, id: \.key) { name, prop in
-                let value = source["props.\(name)"] ?? prop.default
-                switch prop.type {
-                case "enum":
-                    SizedPicker(name.capitalized, selection: Binding(
-                        get: { value?.string ?? "" }, set: { model.set("props.\(name)", $0, on: node.id) }
-                    ), value: (value?.string ?? "").capitalized) {
-                        ForEach(prop.options ?? [], id: \.self) { Text($0.capitalized).tag($0) }
-                    }
-                case "boolean":
-                    Toggle(name.capitalized, isOn: Binding(
-                        get: { value?.bool ?? false }, set: { model.set("props.\(name)", $0, on: node.id) }))
-                case "number":
-                    CommitField(title: name.capitalized, value: value?.number.map(formatted) ?? "",
-                                preview: numberPreview("props.\(name)")) {
-                        setNumber("props.\(name)", $0)
-                    }
-                default:
-                    TextRow(title: name.capitalized, model: model,
-                            target: model.editableText("props.\(name)", of: node.id, inherited: prop.default?.string))
-                }
             }
         }
     }
@@ -424,31 +341,20 @@ private struct DesignSections: View {
 private struct AccessibilitySection: View {
     @ObservedObject var model: DocumentModel
     let node: DocNode
+    let source: JSONValue
 
     var body: some View {
         Section(node.displayName) {
-            SizedPicker("Role", selection: Binding(
-                get: { node.a11y.role ?? "" },
-                set: { model.set("a11y.role", $0.isEmpty ? nil : $0, on: node.id) }
-            ), value: node.a11y.role ?? "Automatic") {
-                Text("Automatic").tag("")
-                ForEach(["button", "link", "heading", "image", "text", "textfield", "checkbox", "switch", "radio",
-                         "slider", "tab", "list", "listitem", "navigation", "header", "main", "footer", "group", "none"],
-                        id: \.self) { Text($0).tag($0) }
+            ForEach(model.accessibilityFields(of: node, read: nil), id: \.title) { field in
+                if field.field == "a11y.level" {
+                    Stepper("Heading level \(node.a11y.level ?? 1)", value: Binding(
+                        get: { node.a11y.level ?? 1 },
+                        set: { model.set("a11y.level", $0, on: node.id) }
+                    ), in: 1...6)
+                } else {
+                    FieldRow(model: model, property: field, node: node, source: source)
+                }
             }
-            if node.a11y.role == "heading" {
-                Stepper("Heading level \(node.a11y.level ?? 1)", value: Binding(
-                    get: { node.a11y.level ?? 1 },
-                    set: { model.set("a11y.level", $0, on: node.id) }
-                ), in: 1...6)
-            }
-            TextRow(title: "Label", model: model, target: model.editableText("a11y.label", of: node.id),
-                    // With no label of its own, an image has its token's.
-                    prompt: node.a11y.label ?? "Read by VoiceOver", previews: false)
-            Toggle("Decorative (hidden from VoiceOver)", isOn: Binding(
-                get: { node.a11y.hidden ?? false },
-                set: { model.set("a11y.hidden", $0 ? true : nil, on: node.id) }
-            ))
         }
         if let refusal = model.refusal, refusal.node == node.id { RefusalSection(refusal: refusal) }
     }

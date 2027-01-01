@@ -294,6 +294,7 @@ target, so nothing in it has to be `public`. The rules for it:
 | `Shared/CanvasWords.swift` | What VoiceOver reads on the canvas, in both apps: each layer, screen, section and note, in reading order |
 | `Shared/…Model.swift` | The part of a file below, such as `States.swift`, that has no interface: replies from the core, edits, and the words VoiceOver says |
 | `Shared/LayerRows.swift` | The rows of the layers list, in both apps |
+| `Shared/LayerFields.swift` | The fields of a layer that the inspectors of both apps change: their names, when a layer has them, what there is to choose and what is saved. Add a field here, and each app draws it |
 | `Shared/TextBoxOutlines.swift` | Outlining every text's box on the canvas, and marking text that doesn't fit, in both apps |
 | `Shared/MotionPlayer.swift` | Playing images that move, in both apps: the canvas's clock, which Reduce Motion stops |
 | `Shared/OutsideOutlines.swift` | Outlines on the canvas for what was changed outside the app, in both apps |
@@ -336,7 +337,7 @@ target, so nothing in it has to be `public`. The rules for it:
 | `ComponentView.swift` | What the canvas shows for a component picked in the library: a list of the places that use it, and a picture of the one picked |
 | `DesignSystemView.swift` | What the canvas shows for the design system or a token picked in the library, their inspector sections, and the header it shares with `ComponentView` |
 | `TextSize.swift` | The text size from Settings, as fonts (`Font.ui`), lengths and control sizes, and versions of buttons, pop-up menus, form rows, list sections and empty states that follow it |
-| `Inspector.swift` | Properties and checks for the selection |
+| `Inspector.swift` | Properties and checks for the selection. Most of a layer's fields are in `Shared/LayerFields.swift` |
 | `FontPickers.swift` | A text layer's font family, weight and italic in the inspector. The choices are in `Shared/FontsModel.swift`, and their menu in `Shared/Views/FontPicker.swift` |
 | `Spans.swift` | Links and styles inside a text: their inspector section, and styling the words selected on the canvas |
 | `Languages.swift` | Showing the canvas in another language: the Design tab's and View menu's Language |
@@ -405,7 +406,7 @@ the Mac app.
 | `LayerMenus.swift` | What can be done to a layer: its menu on the canvas and in the list, the Layer button, the Layer menu and VoiceOver's actions |
 | `LayerList.swift` | The sidebar's list of the open screen's layers. Which rows it has is in `Shared/LayerRows.swift`, and how they look in `Shared/Views/SidebarRows.swift` |
 | `InspectorView.swift` | The inspector: properties, accessibility and checks |
-| `LayerProperties.swift` | What the inspector says about a layer or screen, in words, and which of it can be changed |
+| `LayerProperties.swift` | What the inspector says about a layer or screen, in words, and in which groups. The fields that can be changed are in `Shared/LayerFields.swift` |
 | `EditFields.swift` | The inspector's rows. The text fields are in `Shared/Views/CommitField.swift` and `Shared/Views/TextRow.swift`, and why a change was refused in `Shared/Views/RefusalLabel.swift` |
 | `TextSize.swift` | What the views in `Shared/Views` ask about text size. Dynamic Type does the rest |
 | `TokenPicker.swift` | The page of the inspector that a token or raw value is chosen on. Which tokens it lists is in `Shared/TokensModel.swift`, and the choice of fonts in `Shared/FontsModel.swift` |
