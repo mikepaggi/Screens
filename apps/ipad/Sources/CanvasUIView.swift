@@ -657,7 +657,7 @@ final class CanvasUIView: UIView {
     }
 }
 
-extension CanvasUIView: MotionCanvas {
+extension CanvasUIView: ControlledCanvas {
     var isOnShow: Bool { window != nil }
     func displayLink(target: Any, selector: Selector) -> CADisplayLink { CADisplayLink(target: target, selector: selector) }
     func drawFrame() { draw(traitCollection.displayScale) }

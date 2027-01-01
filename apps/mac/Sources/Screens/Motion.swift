@@ -1,44 +1,9 @@
 import AppKit
 import SwiftUI
 
-// Images that move, such as Lottie animations: the button that pauses them on
-// the canvas, and how one plays in the inspector. `Shared/MotionPlayer.swift`
-// plays them.
-
-/// Pauses and plays the images that move. On glass over the canvas, only there
-/// while the canvas has any.
-struct MotionControl: View {
-    @ObservedObject var canvas: CanvasRef
-
-    var body: some View {
-        if canvas.motion != .none {
-            let playing = canvas.motion.isPlaying
-            Button { canvas.view?.player.toggle() } label: {
-                Label(playing ? "Pause Motion" : "Play Motion", systemImage: playing ? "pause.fill" : "play.fill")
-                    .labelStyle(.iconOnly)
-                    .font(.ui(upTo: barScale))
-                    .frame(width: TextSize.scaled(28, upTo: barScale), height: TextSize.scaled(28, upTo: barScale))
-                    .contentShape(.rect)
-            }
-            .help(playing ? "Pause Motion (⌥⌘P)" : "Play Motion (⌥⌘P)")
-            .buttonStyle(.plain)
-            .padding(4)
-            .fixedSize()
-            .canvasBarGlass()
-        }
-    }
-}
-
-/// The same in the View menu.
-struct MotionCommand: View {
-    @ObservedObject var canvas: CanvasRef
-
-    var body: some View {
-        Button(canvas.motion.isPlaying ? "Pause Motion" : "Play Motion") { canvas.view?.player.toggle() }
-            .keyboardShortcut("p", modifiers: [.command, .option])
-            .disabled(canvas.motion == .none)
-    }
-}
+// Images that move, such as Lottie animations, in the inspector.
+// `Shared/MotionPlayer.swift` plays them, and `Shared/Views/CanvasControls.swift`
+// has the button that pauses them.
 
 /// How an image that moves plays.
 struct PlaybackSection: View {

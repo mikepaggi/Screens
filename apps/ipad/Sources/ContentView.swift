@@ -148,7 +148,7 @@ struct ContentView: View {
                     UndoBar(model: model)
                 }
                 MotionControl(canvas: canvas)
-                ZoomBar(canvas: canvas)
+                ZoomControl(canvas: canvas)
             }
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
@@ -193,80 +193,5 @@ private struct ProjectChoice: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { folder.cancelChoice() } } }
         }
-    }
-}
-
-/// Pauses and plays the images that move, while the canvas has any.
-private struct MotionControl: View {
-    @ObservedObject var canvas: CanvasRef
-    @Environment(\.dynamicTypeSize) private var textSize
-
-    var body: some View {
-        if canvas.motion != .none {
-            let playing = canvas.motion.isPlaying
-            Button { canvas.view?.player.toggle() } label: {
-                Label(playing ? "Pause Motion" : "Play Motion", systemImage: playing ? "pause.fill" : "play.fill")
-                    .labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44).contentShape(.rect)
-            }
-            .foregroundStyle(.primary)
-            .padding(.horizontal, textSize.isAccessibilitySize ? 14 : 0)
-            .glassEffect(.regular, in: .capsule)
-        }
-    }
-}
-
-/// The same in the View menu.
-struct MotionCommand: View {
-    @ObservedObject var canvas: CanvasRef
-
-    var body: some View {
-        Button(canvas.motion.isPlaying ? "Pause Motion" : "Play Motion") { canvas.view?.player.toggle() }
-            .keyboardShortcut("p", modifiers: [.command, .option])
-            .disabled(canvas.motion == .none)
-    }
-}
-
-/// Buttons for what pinching and dragging do.
-private struct ZoomBar: View {
-    @ObservedObject var canvas: CanvasRef
-
-    private var percent: String { "\(Int((canvas.zoom * 100).rounded()))%" }
-
-    var body: some View {
-        HStack(spacing: 0) {
-            Menu {
-                // Stays open, to move more than once.
-                Group {
-                    Button("Move Up", systemImage: "arrow.up") { canvas.view?.page(dx: 0, dy: -1) }
-                    Button("Move Down", systemImage: "arrow.down") { canvas.view?.page(dx: 0, dy: 1) }
-                    Button("Move Left", systemImage: "arrow.left") { canvas.view?.page(dx: -1, dy: 0) }
-                    Button("Move Right", systemImage: "arrow.right") { canvas.view?.page(dx: 1, dy: 0) }
-                }
-                .menuActionDismissBehavior(.disabled)
-            } label: {
-                label("Move Around", "arrow.up.and.down.and.arrow.left.and.right")
-            }
-            Button { canvas.view?.zoom(by: 0.8) } label: { label("Zoom Out", "minus") }
-            Menu {
-                Button("Zoom to Fit") { canvas.view?.fit() }
-                ForEach([50, 100, 200, 400], id: \.self) { p in
-                    Button("\(p)%") { canvas.view?.setZoom(CGFloat(p) / 100) }
-                }
-            } label: {
-                Text(percent).monospacedDigit().frame(minWidth: 64, minHeight: 44).contentShape(.rect)
-            }
-            .accessibilityLabel("Zoom")
-            .accessibilityValue(percent)
-            Button { canvas.view?.zoom(by: 1.25) } label: { label("Zoom In", "plus") }
-        }
-        .foregroundStyle(.primary)
-        .padding(.horizontal, 6)
-        .glassEffect(.regular, in: .capsule)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Zoom controls")
-    }
-
-    private func label(_ title: String, _ symbol: String) -> some View {
-        Label(title, systemImage: symbol).labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44).contentShape(.rect)
     }
 }

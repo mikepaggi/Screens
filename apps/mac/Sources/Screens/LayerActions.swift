@@ -19,21 +19,6 @@ extension LayerAction {
         return (key, modifiers)
     }
 
-    /// The same shortcut for SwiftUI menus.
-    var shortcut: KeyboardShortcut {
-        var modifiers: EventModifiers = []
-        if keys.command { modifiers.insert(.command) }
-        if keys.option { modifiers.insert(.option) }
-        if keys.shift { modifiers.insert(.shift) }
-        let key: KeyEquivalent = switch keys.key {
-        case .character(let c): KeyEquivalent(c)
-        case .delete: .delete
-        case .leftArrow: .leftArrow
-        case .rightArrow: .rightArrow
-        }
-        return KeyboardShortcut(key, modifiers: modifiers)
-    }
-
     /// The context menu for a layer, or for empty canvas when `id` is nil.
     /// On empty canvas, `commentHere` adds a comment where the menu was opened.
     @MainActor static func menu(for id: String?, model: DocumentModel,

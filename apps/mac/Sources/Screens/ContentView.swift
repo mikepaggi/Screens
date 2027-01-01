@@ -503,58 +503,6 @@ private struct CornerControls: View {
     }
 }
 
-/// Zoom buttons and the current level, on glass over the canvas. Its width is
-/// the same at every zoom level, so the buttons stay put under the pointer.
-struct ZoomControl: View {
-    @ObservedObject var canvas: CanvasRef
-
-    private var percent: String { "\(Int((canvas.zoom * 100).rounded()))%" }
-
-    var body: some View {
-        HStack(spacing: 2) {
-            Button { canvas.view?.zoom(by: 0.8) } label: {
-                Label("Zoom Out", systemImage: "minus").frame(width: TextSize.scaled(28, upTo: barScale), height: TextSize.scaled(28, upTo: barScale)).contentShape(.rect)
-            }
-            .help("Zoom Out")
-            Menu {
-                Button("Zoom to Fit") { canvas.view?.fit() }
-                Divider()
-                ForEach([50, 100, 200, 400], id: \.self) { p in
-                    Button("\(p)%") { canvas.view?.setZoom(CGFloat(p) / 100) }
-                }
-            } label: {
-                // Sized by the widest level (zoom stops at 3200%), so it also
-                // follows the system text size.
-                Text("3200%").hidden()
-                    .overlay { Text(percent) }
-                    .font(.ui(upTo: barScale))
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .padding(.horizontal, 4)
-                    .frame(height: TextSize.scaled(28, upTo: barScale))
-                    .contentShape(.rect)
-            }
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .help("Zoom level")
-            .accessibilityLabel("Zoom")
-            .accessibilityValue(percent)
-            Button { canvas.view?.zoom(by: 1.25) } label: {
-                Label("Zoom In", systemImage: "plus").frame(width: TextSize.scaled(28, upTo: barScale), height: TextSize.scaled(28, upTo: barScale)).contentShape(.rect)
-            }
-            .help("Zoom In")
-        }
-        .labelStyle(.iconOnly)
-        .font(.ui(upTo: barScale))
-        .buttonStyle(.plain)
-        .padding(4)
-        .fixedSize()
-        .canvasBarGlass()
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Zoom controls")
-    }
-}
-
 private struct RenameTarget: Identifiable { let id: String }
 
 /// Renames a layer from a menu. Return saves, Escape cancels.

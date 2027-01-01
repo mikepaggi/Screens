@@ -1503,6 +1503,8 @@ final class CanvasRef: ObservableObject {
     @Published var keyboardFocus = false
 }
 
+extension CanvasRef: CanvasHolder {}
+
 extension CanvasNSView: NSPopoverDelegate {
     func popoverDidShow(_ notification: Notification) {
         if (notification.object as? NSPopover) === threadPopover { threadState?.isOpen = true }
@@ -1518,7 +1520,7 @@ extension CanvasNSView: NSPopoverDelegate {
     }
 }
 
-extension CanvasNSView: MotionCanvas {
+extension CanvasNSView: ControlledCanvas {
     /// Something from the library can cover it.
     var isOnShow: Bool { window != nil && !isHiddenOrHasHiddenAncestor }
     func drawFrame() { draw() }
