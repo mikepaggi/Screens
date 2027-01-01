@@ -14,43 +14,30 @@ import SwiftUI
 /// player in a light app.
 struct ModesSection: View {
     @ObservedObject var model: DocumentModel
-    let node: String?
-
-    private var isInstance: Bool { node.flatMap { model.sources[$0]?["type"]?.string } == "instance" }
+    let node: String
 
     var body: some View {
         if !model.collections.isEmpty {
             Section {
                 ForEach(model.collections) { c in
+                    let choices = model.modeChoices(of: c, on: node)
                     SizedPicker(c.title, selection: Binding(
                         get: { model.modeHere(of: c.name, on: node) ?? "" },
                         set: { model.setMode($0.isEmpty ? nil : $0, of: c, on: node) }),
-                        value: model.modeHere(of: c.name, on: node).map(modeTitle) ?? inherited(c)) {
-                        Text(inherited(c)).tag("")
+                        value: model.modeHere(of: c.name, on: node).map(modeTitle) ?? choices[0].name) {
+                        Text(choices[0].name).tag("")
                         Divider()
-                        ForEach(c.modes, id: \.self) { Text(modeTitle($0)).tag($0) }
+                        ForEach(choices.dropFirst(), id: \.value) { Text($0.name).tag($0.value) }
                     }
                     .help(c.description ?? "The \(c.title.lowercased()) this uses")
                 }
             } header: {
                 Text("Modes")
             } footer: {
-                Text(node == nil ? "Saved with the screen, for everything in it that doesn’t set its own."
-                     : "Saved with the layer, for it and everything inside.")
+                Text(savedModesNote)
                     .foregroundStyle(.secondary)
             }
         }
-    }
-
-    /// What leaving the mode unset gives.
-    private func inherited(_ c: TokenCollection) -> String {
-        if model.overriding, model.modeHere(of: c.name, on: node) == nil,
-           let narrower = model.ownMode(of: c.name, on: node) {
-            return "Same as \(model.state == nil ? "Narrower" : "Normal Design") (\(modeTitle(narrower)))"
-        }
-        // A component may set its own.
-        if isInstance { return "Inherited" }
-        return (node == nil ? "Default" : "Inherited") + " (\(modeTitle(model.inheritedMode(of: c, on: node))))"
     }
 }
 

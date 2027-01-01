@@ -10,7 +10,7 @@ A pull request that changes what an app supports [updates this page](#keeping-th
 | Platform | What there is | Biggest gaps |
 | --- | --- | --- |
 | **Mac** | The full app. macOS 26 or newer | Nothing below is missing |
-| **iPad** | An app for reviewing projects and commenting on them. iPadOS 26 or newer. Never run on a real iPad | All editing, git, creating projects, tokens and components |
+| **iPad** | An app for reviewing projects, commenting on them and changing words, sizes, colors, spacing, fonts, modes and accessibility in the inspector, and copying, grouping, ordering and deleting layers. iPadOS 26 or newer. Never run on a real iPad | Editing on the canvas, git, creating projects and components |
 | **Windows** | A port in progress, with the Mac app's features as the goal. Most editing, including [inline properties and behavior](building.md#windows-responsive-inspector), and git | The [responsive canvas](building.md#windows-responsive-canvas) needs pointer and Narrator checks. [Phase 10](building.md#windows-capture-changes-and-paths) and the inline inspector need manual accessibility checks |
 | **Linux** | No app ([issue 21](https://github.com/mikepaggi/Screens/issues/21)). The [command line tool](cli.md) and [MCP server](mcp.md) | An app |
 
@@ -47,7 +47,8 @@ on iPad.
 | Create a screen | Yes | Next | Yes | Yes, MCP |
 | List screens, sections and explorations | Yes | Yes | Yes, with sections as a filter. Their notes are in dialogs | Yes |
 | Edit and reorder sections and notes | Yes | Next | Partly: in dialogs. Sections and notes can't be removed. The rest is not ported yet | Yes |
-| Link the versions of a view for several platforms | Planned ([issue 459](https://github.com/mikepaggi/Screens/issues/459)) | Later | Not ported yet | Yes: the CLI lists them, MCP also sets them |
+| Link the versions of a view for several platforms | Planned ([issue 459](https://github.com/mikepaggi/Screens/issues/459)): it shows linked ones, but can't link them | Later | Not ported yet | Yes: the CLI lists them, MCP also sets them |
+| One row for a view's platforms in the list of screens | Yes, or one for each | Later | Not ported yet | n/a |
 | Explore a copy, promote it | Yes | Next | Yes | Yes |
 | Show changes made outside the app | Yes, with outlines and Undo | Yes, with outlines and Undo. Redo is in the same note, for a while | Yes, with outlines and Undo | n/a |
 
@@ -59,7 +60,7 @@ on iPad.
 | Pan and zoom | Yes | Yes: touch, trackpad, keys and buttons | Yes, with zoom buttons, presets and Fit | n/a |
 | Show or hide the sidebar and inspector | Yes | Yes | Yes, one panel at a time in narrow windows | n/a |
 | Select a layer | Yes | Yes | Yes | n/a |
-| Layers list | Yes | Yes, to look and select | Yes | Yes, as JSON |
+| Layers list | Yes | Partly: selecting, and a menu for each layer. Dragging and renaming are next | Yes | Yes, as JSON |
 | All Screens on one canvas | Yes | Partly: looking and picking, not rearranging | Yes, drag screens, sections and notes or use Ctrl+M | n/a |
 | Play Lottie and GIF images | Yes | Yes. Playback settings are shown, not edited | Yes, including pause, resume, loop and stills | Still frame |
 
@@ -67,10 +68,10 @@ on iPad.
 
 | Feature | Mac | iPad | Windows | Linux |
 | --- | --- | --- | --- | --- |
-| Undo and redo | Yes | Next, with editing | Yes | Use git |
+| Undo and redo | Yes | Yes | Yes | Use git |
 | Add, move and resize layers | Yes | Next | Yes, with auto layout insertion lines. Resize at a breakpoint in the inspector | Yes |
-| Copy, paste, duplicate, group, reorder, delete | Yes | Next | Yes, including breakpoint order and hiding | Partly: no clipboard |
-| Edit text | Yes, on the canvas | Next | Yes, on the canvas | Yes |
+| Copy, paste, duplicate, group, reorder, delete | Yes | Yes, from menus and keys. Dragging in the layers list is next | Yes, including breakpoint order and hiding | Partly: no clipboard |
+| Edit text | Yes, on the canvas | Partly: in the inspector. On the canvas is next | Yes, on the canvas | Yes |
 | Links and styles in part of a text | Yes | Next | Yes | Yes, as [marks](../spec/format-v0.md#links-and-styles-in-a-text) in the text |
 | Draw with a pen or pencil | Yes | Next, with Apple Pencil | Yes | n/a |
 | Edit the points of a path | Yes, on the canvas | Next | Yes, on the canvas and by number | Yes, MCP |
@@ -81,10 +82,10 @@ on iPad.
 | Feature | Mac | iPad | Windows | Linux |
 | --- | --- | --- | --- | --- |
 | See a layer's properties | Yes | Yes | Yes, with Design, Accessibility and Checks tabs | Yes |
-| Edit size, position, fill, outline, fonts and auto layout | Yes | Next | Yes, inline with installed fonts, a color picker and token swatches | Yes |
+| Edit size, position, fill, outline, fonts and auto layout | Yes | Yes | Yes, inline with installed fonts, a color picker and token swatches | Yes |
 | Spacing handles on the canvas | Yes | Next | Yes | n/a |
 | See errors and warnings | Yes, and go to the layer | Yes, and go to the layer | Yes, and go to the layer | Yes |
-| Edit accessibility names and roles | Yes | Next | Yes | Yes |
+| Edit accessibility names and roles | Yes | Yes | Yes | Yes |
 
 ## Components, design systems and tokens
 
@@ -92,8 +93,8 @@ on iPad.
 | --- | --- | --- | --- | --- |
 | Attach, replace or detach a shared design system | Yes | Next. Shows projects that use one, and says when it can't be reached | Yes | Yes |
 | Browse components, tokens and where they are used | Yes | Next | Yes, with a searchable Library sidebar and details and usages in dialogs | Yes |
-| Choose a token for a field | Yes | Next | Yes | Yes |
-| Make a component, place it, set its props | Yes | Next | Yes | Yes |
+| Choose a token for a field | Yes | Yes, or a raw value, which can become a new token | Yes | Yes |
+| Make a component, place it, set its props | Yes | Partly: props and which states an instance shows. The rest is next | Yes | Yes |
 | Edit how a component looks in each state | Yes | Next | Yes, in dialogs | Yes |
 | Slots | Yes | Next | Yes, including placement at a breakpoint | Yes |
 
@@ -103,13 +104,14 @@ on iPad.
 | --- | --- | --- | --- | --- |
 | Show a breakpoint | Yes | Yes | Yes, with buttons or a compact picker | Yes |
 | Show every breakpoint side by side | Yes | Yes | Yes, with Fit and active layout selection | No: one picture each |
+| Switch between a view's platforms on its page, and show them in a strip or side by side | Yes | Later | Not ported yet | No: one picture each |
 | Add or remove a breakpoint | Yes | Next | Yes, with confirmation before removal | Yes, MCP |
 | Show a screen's state | Yes | Yes | Yes | Yes |
 | Create, rename and remove states, and edit behavior | Yes | Next | Yes, including layer actions, destinations, transitions, rules and notes, and screen notes | Yes, MCP |
 | Preview token modes, such as dark | Yes | Yes | Yes. Doesn't follow the system's dark appearance | Yes |
-| Save a mode on a frame | Yes | Next | Yes | Yes |
+| Save a mode on a frame | Yes | Yes | Yes | Yes |
 | Preview a language, the test languages and right-to-left | Yes | Yes | Yes | Yes |
-| Edit strings and translations | Yes | Next | Yes | Yes |
+| Edit strings and translations | Yes | Partly: the words of a layer that has a string. The rest is next | Yes | Yes |
 | Outline text boxes that overflow | Yes | Yes | Yes | Partly: `validate` lists them |
 
 ## Comments, git and pull requests
@@ -139,7 +141,7 @@ on iPad.
 | Feature | Mac | iPad | Windows | Linux |
 | --- | --- | --- | --- | --- |
 | Screen reader reads the canvas in reading order | Yes, VoiceOver | Yes, VoiceOver | Yes, Narrator | n/a. `screens a11y` prints it |
-| Application menus | Yes, macOS menu bar | Yes, for opening and viewing projects and commenting | Yes, File, Edit, View, Screen and Layer in the window | n/a |
+| Application menus | Yes, macOS menu bar | Yes, for opening and viewing projects, undo and commenting | Yes, File, Edit, View, Screen and Layer in the window | n/a |
 | Everything it does works from a keyboard | Yes | Partly known: the canvas's and menus' keys are tested, the panels aren't | Yes | Yes |
 | Larger text in the app | Yes, in Settings | Yes, Dynamic Type | Yes, Windows' text size, and a size for the inspector until the window closes | n/a |
 | More contrast | Yes | Yes | Yes | n/a |
@@ -150,7 +152,7 @@ on iPad.
 | | Automated | By hand | Not tried |
 | --- | --- | --- | --- |
 | **Mac** | Rust tests with Metal, [UI tests](building.md#testing-the-mac-app), and VoiceOver's words. Run nightly, except VoiceOver's words | Described in each pull request | VoiceOver by ear for much of it. [A person's check isn't required yet](voiceover-testing.md#who-checks-for-now) |
-| **iPad** | [UI tests](building.md#testing-the-ipad-app) in a simulator, nightly: opening a project, going between screens, layers, the inspector, views, comments, export up to the share sheet, undoing outside changes, pausing images that move, names and reading order, and the keyboard shortcuts | In an iPad Pro 11-inch simulator: opening, moving around, layers, the inspector, export, outlines and Undo for outside changes, text boxes, images that move, comments, views, dark appearance, largest text, Increase Contrast except on comment pins, Reduce Motion, and Tab and the arrow keys through the canvas and the sidebar, with Device Hub's simulated keyboard | **A real iPad** ([#396](https://github.com/mikepaggi/Screens/issues/396), [#399](https://github.com/mikepaggi/Screens/issues/399)), so also iCloud Drive and git apps. VoiceOver, Switch Control, Voice Control, a trackpad, the Escape key, and moving through the panels with only a keyboard. Full Keyboard Access, which doesn't move its focus in the simulator, even in Settings |
+| **iPad** | [UI tests](building.md#testing-the-ipad-app) in a simulator, nightly: opening a project, going between screens, layers, reading and editing in the inspector, choosing tokens and fonts, saving modes, copying, grouping, ordering and deleting layers, undo, views, comments, export up to the share sheet, undoing outside changes, pausing images that move, names and reading order, and the keyboard shortcuts | In an iPad Pro 11-inch simulator: opening, moving around, layers and their menus, the Delete key, pasting from another app, the inspector, export, outlines and Undo for outside changes, text boxes, images that move, comments, views, dark appearance, largest text, Increase Contrast except on comment pins, Reduce Motion, and Tab and the arrow keys through the canvas and the sidebar, with Device Hub's simulated keyboard | **A real iPad** ([#396](https://github.com/mikepaggi/Screens/issues/396), [#399](https://github.com/mikepaggi/Screens/issues/399)), so also iCloud Drive and git apps. VoiceOver, Switch Control, Voice Control, a trackpad, the Escape key, copying and pasting while the layers list has the keyboard, and moving through the panels with only a keyboard. Full Keyboard Access, which doesn't move its focus in the simulator, even in Settings |
 | **Windows** | Rust tests, app build, shell tests and packages in CI. Shell tests cover behavior and property history across base, breakpoint and state, breakpoint removal and order, and All Screens drop destinations. Desktop scripts check keyboard navigation, UI Automation names, inline drafts and refusals, pane toggles, breakpoint switching, zoom and loopback capture | Starter workspace reviewed in light and dark at desktop size and in dark at narrow widths | Pointer gestures and Narrator order on the [responsive canvas](building.md#windows-responsive-canvas). System text scaling, listening to Narrator, a contrast theme and reduced motion with the [inline inspector](building.md#windows-responsive-inspector), design systems, sections, comments and [Phase 10](building.md#windows-capture-changes-and-paths). Two displays with different scaling ([#414](https://github.com/mikepaggi/Screens/issues/414)), and installing a signed package |
 | **Linux** | All Rust tests, the CLI on the example projects, and that the MCP server starts, in CI | | |
 
@@ -178,7 +180,7 @@ because the logic is missing:
 | Editing | `edit`, `path`, `spans` | `DocumentModel`, `LayerActionsModel`, `PathEditingModel`, `SpacingHandlesModel` | Dragging, the text editor, the pen |
 | Inspector and checks | `validate`, `a11y` | `DocumentModel`, `TokensModel` | Fields and pickers |
 | Components and tokens | `design_system`, `library`, `component_states`, `slots`, `usages` | `DesignSystemModel`, `ComponentsModel`, `LooksModel`, `SlotsModel` | Library pages |
-| Views | `breakpoints`, `states`, `modes`, `strings` | `StatesModel`, `ModesModel`, `LanguagesModel` | Menus |
+| Views | `breakpoints`, `states`, `modes`, `strings`, `views` | `StatesModel`, `ModesModel`, `LanguagesModel`, `PlatformsModel` | Menus, the platform strip |
 | Comments | Commands in `screens-ffi` | `CommentsModel` | Pins and panel |
 | Git | `git` (runs `git` and `gh`, so not on iPad), `review`, `merge` | `GitModel`, `CompareModel`, `ConflictsModel`, `PullRequestsModel` | Changes, comparison and conflict views |
 | Capture | `capture` | None | The browser it runs in |

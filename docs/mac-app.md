@@ -183,11 +183,28 @@ follows Reduce Transparency, Increase Contrast and Reduce Motion.
   hides the layer instead, and reordering layers there (by dragging, or Cmd-]
   and Cmd-[) leaves narrower layouts as they were. Control-Cmd-[ and ] step narrower and wider.
   Show All (Option-Cmd-B) lays the base design and every breakpoint side by
-  side; click a frame to edit it.
+  side; click a frame to edit it. For a view on several platforms, the
+  breakpoints are a menu.
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="images/app-breakpoints-dark.webp">
     <img src="images/app-breakpoints-light.webp" alt="Show All on the Home screen: the base design at 390 points, md from 768 and lg from 1024 side by side. The two buttons are stacked in the base design and sit in a row in the wider ones.">
   </picture>
+- Platforms: screens that are [one view on several platforms](../spec/format-v0.md#one-view-on-several-platforms)
+  share a page. The bar over the canvas has a button for each platform and All, or a
+  menu where those don't fit. A button makes that platform's screen the one on the
+  canvas, with its layers and inspector, in the same state. All (Control-Cmd-P) lays every
+  platform side by side at one zoom, in its base design, to compare them; click one to edit it.
+  The last button, or View > Show Platform Strip, shows every platform small in a strip
+  under the canvas, with the one being edited outlined and its name in bold; click
+  another to edit that. The app remembers whether the strip shows. View > Next and
+  Previous Platform (Option-Control-Cmd-] and [) go between them. An edit stays on the platform
+  it was made on; only shared components and tokens change them all.
+  In the sidebar, a view's platforms in the same section share one row, with the words
+  their names start with. It opens the platform last worked on, which the app remembers for
+  each project, or else the first. Moving the row, or using a menu to move one of
+  its screens, moves them together, in one undo step; dragging a screen on All
+  Screens moves only that one. Turn off View > Combine Platforms in Sidebar for a
+  row for each. An exploration is not on the page of the view it is for yet.
 - States: the State menu beside the breakpoints, also in View > State, switches the
   canvas between a screen's normal design and its [states](../spec/format-v0.md#screen-states),
   such as loading, empty and error. It lists the usual ones that a screen has no

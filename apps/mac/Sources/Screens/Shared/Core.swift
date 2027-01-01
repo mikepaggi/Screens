@@ -71,6 +71,13 @@ final class Core {
         return (try JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
     }
 
+    /// Runs a command that writes the project's files, so that other apps that
+    /// use them can finish first.
+    @MainActor @discardableResult
+    func save(_ request: [String: Any]) throws -> [String: Any] {
+        try Host.write(root) { try call(request) }
+    }
+
     private func callData(_ request: [String: Any]) throws -> Data {
         let json = try JSONSerialization.data(withJSONObject: request)
         let text = String(decoding: json, as: UTF8.self)
@@ -268,6 +275,9 @@ struct ProjectInfo: Decodable {
         let explores: String?
         /// The id of the section it is in, if any.
         let section: String?
+        /// The view it is one platform's version of, and that platform, if it says.
+        let view: String?
+        let platform: String?
         var isExploration: Bool { area == "exploration" }
     }
     struct ComponentInfo: Decodable, Identifiable {
@@ -486,6 +496,12 @@ struct TokenInfo: Decodable, Identifiable, Hashable {
     var isWideGamut: Bool { color.map { !$0.inSrgb } ?? false }
 }
 
+/// Whether there is something to undo and redo, from `history`.
+struct HistoryReply: Decodable, Equatable {
+    var undo = false
+    var redo = false
+}
+
 struct TokensReply: Decodable { let tokens: [TokenInfo] }
 
 func formatted(_ v: Double) -> String {
@@ -671,13 +687,18 @@ struct ScreenReply: Decodable {
 
 /// Where one layout of a screen sits when every breakpoint is shown at once.
 struct BoardFrame: Decodable, Identifiable {
+    let screen: String
+    /// The platform the screen is for, when platforms are side by side.
+    let platform: String?
     /// nil for the base design.
     let breakpoint: String?
     let minWidth: Double?
     let x: Double, y: Double, width: Double, height: Double
-    var id: String { breakpoint ?? "" }
+    /// Unlike any other on the board: what tells its frames apart.
+    var id: String { platform == nil ? breakpoint ?? "" : screen }
     var rect: CGRect { CGRect(x: x, y: y, width: width, height: height) }
     var title: String {
+        if let platform { return platformTitle(platform) }
         guard let breakpoint else { return "Base · \(formatted(width))" }
         return "\(breakpoint) · \(formatted(minWidth ?? width))+"
     }

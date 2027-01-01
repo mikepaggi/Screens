@@ -68,12 +68,12 @@ final class InspectorTests: AppTest {
         element("“Choose a room”, level 4").tap()
         says("Text", "Choose a room")
         says("Position", "Set by auto layout")
-        says("Width", "342 pt, Fills the space")
+        says("Width", "342 pt")
         says("Style", "typography.title")
-        says("Weight", "700")
+        waitFor(button(startingWith: "Weight, From style (Bold 700)"))
         app.buttons["Accessibility"].tap()
-        says("Role", "Heading")
-        says("Heading level", "1")
+        waitFor(button(startingWith: "Role, Heading"))
+        waitFor(button(startingWith: "Heading level, 1"))
         says("1. Harbor", "image")
     }
 

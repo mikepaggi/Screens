@@ -74,6 +74,8 @@ final class CanvasUIView: UIView {
         pinch.delegate = self
         [pan, pinch, UITapGestureRecognizer(target: self, action: #selector(tapped))].forEach(addGestureRecognizer)
 
+        addInteraction(UIContextMenuInteraction(delegate: self))
+
         accessibilityContainerType = .semanticGroup
         for name in [UIAccessibility.darkerSystemColorsStatusDidChangeNotification, UIContentSizeCategory.didChangeNotification,
                      UIAccessibility.reduceMotionStatusDidChangeNotification] {
@@ -442,6 +444,7 @@ final class CanvasUIView: UIView {
         if allScreens == nil {
             if model.selection != nil || isPlacing { keys.append((UIKeyCommand.inputEscape, [])) }
             keys.append(("c", []))
+            if LayerAction.delete.isOffered(model, on: model.selection) { keys.append(("\u{8}", [])) }
         }
         return keys.map { input, modifiers in
             let key = UIKeyCommand(input: input, modifierFlags: modifiers, action: #selector(pressed))
@@ -473,6 +476,8 @@ final class CanvasUIView: UIView {
             if input == "\t" {
                 model.selectNext(backwards: backwards)
                 if let node = model.selectedNode { reveal(viewRect(node.rect.cgRect)) }
+            } else if input == "\u{8}" {
+                delete(nil)
             } else if input == "c" {
                 comments?.choosePlace()
             } else if input == "\r" {
@@ -493,6 +498,24 @@ final class CanvasUIView: UIView {
         guard let next else { return }
         model.pick(next)
         reveal(viewRect(next.rect))
+    }
+
+    // MARK: The Edit menu acts on the selected layer
+
+    override func cut(_ sender: Any?) { LayerAction.cut.run(model, on: model.selection) }
+    override func copy(_ sender: Any?) { LayerAction.copy.run(model, on: model.selection) }
+    override func paste(_ sender: Any?) { LayerAction.paste.run(model, on: model.selection) }
+    override func delete(_ sender: Any?) { LayerAction.delete.run(model, on: model.selection) }
+
+    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        let layerAction: LayerAction? = switch action {
+        case #selector(cut(_:)): .cut
+        case #selector(copy(_:)): .copy
+        case #selector(paste(_:)): .paste
+        case #selector(delete(_:)): .delete
+        default: nil
+        }
+        return layerAction.map { $0.isOffered(model, on: model.selection) } ?? super.canPerformAction(action, withSender: sender)
     }
 
     // MARK: Elements for assistive technology
@@ -560,6 +583,13 @@ final class CanvasUIView: UIView {
                 read.formUnion(on.map(\.id))
                 let hint = [on.isEmpty ? nil : counted(on.count, "open comment"), layer.help].compactMap { $0 }
                 el.accessibilityHint = hint.isEmpty ? nil : hint.joined(separator: ". ")
+                let layerID = layer.layer
+                el.layerActions = { [weak self] in
+                    guard let model = self?.model else { return [] }
+                    return LayerAction.onIPad.joined().filter { $0.isOffered(model, on: layerID) }.map { action in
+                        UIAccessibilityCustomAction(name: action.title(model)) { _ in action.run(model, on: layerID); return true }
+                    }
+                }
                 el.accessibilityCustomActions = on.map { c in
                     UIAccessibilityCustomAction(name: "Open comment: \(c.text)") { [weak self] _ in self?.comments?.open(c.id); return true }
                 } + [UIAccessibilityCustomAction(name: "Add comment") { [weak self] _ in self?.comments?.write(on: layer.layer); return true }]
@@ -643,10 +673,32 @@ extension CanvasUIView: UIGestureRecognizerDelegate {
     }
 }
 
+extension CanvasUIView: UIContextMenuInteractionDelegate {
+    func contextMenuInteraction(_ interaction: UIContextMenuInteraction, configurationForMenuAtLocation p: CGPoint) -> UIContextMenuConfiguration? {
+        guard allScreens == nil, !isPlacing, model.reply != nil else { return nil }
+        becomeFirstResponder()
+        pickLayout(at: p)
+        model.select(at: localPoint(p), slack: max(3, 12 / zoom))
+        return UIContextMenuConfiguration { [model] _ in LayerAction.menu(for: model.selection, model) }
+    }
+
+    /// The menu is beside the layer. Without this, the whole canvas would lift.
+    func contextMenuInteraction(_ interaction: UIContextMenuInteraction, configuration: UIContextMenuConfiguration,
+                                highlightPreviewForItemWithIdentifier identifier: NSCopying) -> UITargetedPreview? {
+        let parameters = UIPreviewParameters()
+        parameters.backgroundColor = .clear
+        parameters.shadowPath = UIBezierPath()
+        let point = UIView(frame: CGRect(x: 0, y: 0, width: 1, height: 1))
+        return UITargetedPreview(view: point, parameters: parameters, target: UIPreviewTarget(container: self, center: interaction.location(in: self)))
+    }
+}
+
 /// A layer, screen, section or note as assistive technology sees it.
 final class CanvasElement: UIAccessibilityElement {
     weak var canvas: CanvasUIView?
     var press: (() -> Void)?
+    /// What can be done to a layer, asked for only when it is needed.
+    var layerActions: (() -> [UIAccessibilityCustomAction])?
     /// In canvas points, so that it follows as the canvas moves.
     var rect = CGRect.zero
     /// Where a section starts, for the element of its name above that.
@@ -663,6 +715,11 @@ final class CanvasElement: UIAccessibilityElement {
     override var accessibilityFrame: CGRect {
         get { canvas.map { UIAccessibility.convertToScreenCoordinates(place, in: $0) } ?? .zero }
         set {}
+    }
+
+    override var accessibilityCustomActions: [UIAccessibilityCustomAction]? {
+        get { (super.accessibilityCustomActions ?? []) + (layerActions?() ?? []) }
+        set { super.accessibilityCustomActions = newValue }
     }
 
     override func accessibilityActivate() -> Bool {

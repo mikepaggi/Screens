@@ -2,12 +2,12 @@
 # Tests the Mac app's keyboard use and accessibility, and takes screenshots to
 # look over. Prints pass or fail for each check; exits 1 when one fails.
 #   ./build.sh && ./test-ui.sh
-#   ./test-ui.sh conflicts    one part: main, languages, states, explorations, sections, conflicts, pulls, component, slots, images, repository, setup, import or slow
+#   ./test-ui.sh conflicts    one part: main, languages, states, explorations, sections, platforms, conflicts, pulls, component, slots, images, repository, setup, import or slow
 #   ./test-ui.sh listen sections    no tests: opens a practice project to try by hand with
 #                             VoiceOver (docs/voiceover-testing.md); the script there says which
 #   ./test-ui.sh session      all of those one after another, with their steps, and saves how each went
 #   ./test-ui.sh speech       checks what VoiceOver really says; turn it on first (docs/voiceover-testing.md)
-#   ./test-ui.sh speech pulls    one part of that: sections, languages, conflicts, pulls, setup, import, capture, history, synced, component, images, slow, sheets or comments
+#   ./test-ui.sh speech pulls    one part of that: sections, platforms, languages, conflicts, pulls, setup, import, capture, history, synced, component, images, slow, sheets or comments
 # Takes about two minutes. The app comes to the front and needs the keyboard, so
 # leave the Mac alone meanwhile.
 #
@@ -31,8 +31,8 @@ if [ "${1:-}" = listen ]; then
     shift 2
 fi
 case "${1:-}" in
-"" | main | languages | states | explorations | sections | conflicts | pulls | component | slots | images | repository | setup | import | slow | speech) ;;
-*) echo "usage: test-ui.sh [main|languages|states|explorations|sections|conflicts|pulls|component|slots|images|repository|setup|import|slow|speech]" >&2; exit 2 ;;
+"" | main | languages | states | explorations | sections | platforms | conflicts | pulls | component | slots | images | repository | setup | import | slow | speech) ;;
+*) echo "usage: test-ui.sh [main|languages|states|explorations|sections|platforms|conflicts|pulls|component|slots|images|repository|setup|import|slow|speech]" >&2; exit 2 ;;
 esac
 
 built=.build/Screens.app
@@ -83,6 +83,7 @@ make_synced synced
 make_languages languages
 make_explorations explorations
 make_sections sections
+make_platforms platforms
 make_slow slow
 make_app app
 make_native_app native

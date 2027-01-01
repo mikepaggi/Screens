@@ -83,11 +83,15 @@ extension UITests {
         check("importing is offered, and off", sheet?.all.first { $0.name.hasPrefix("Then choose screens to import") }?.state, is: "0")
         setup.importsScreens = true
 
-        await checkSaid("that the project is made", ["Creating Till", "Created Till. Import Screens from App. No screens found"]) {
+        // What was found is said on its own when looking takes longer than the sheet does to close.
+        await checkSaid("that the project is made", said.count > 2
+            ? ["Creating Till", "Created Till", "Import Screens from App. No screens found"]
+            : ["Creating Till", "Created Till. Import Screens from App. No screens found"]) {
             sheet?.first("Button", "Create")?.press()
             await wait("the project") { model.core?.root.lastPathComponent == "Till.screens" }
             await wait("the sheet closing") { model.newProject == nil }
             await wait("the app's screens to import") { model.importingScreens && sheet?.first("Button", "Copy for Agent") != nil }
+            await wait("what it found to be said") { said.last?.hasSuffix("No screens found") == true }
         }
         check("it opens on its first screen", model.screenID ?? "", is: "home")
         check("the welcome screen is gone", !model.welcoming)

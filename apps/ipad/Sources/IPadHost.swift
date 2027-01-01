@@ -26,6 +26,8 @@ enum Host: HostApp {
 
     static var copiedText: String? { UIPasteboard.general.string }
     static func copy(_ text: String) { UIPasteboard.general.string = text }
+    /// When it was copied in another app.
+    static let pastingAsks = true
 
     /// Asked for with the first comment.
     static var personName: String { PersonName.saved }
@@ -37,6 +39,7 @@ enum Host: HostApp {
     /// There is no way to ask about Full Keyboard Access.
     static let needsMoreTime = true
 
+    static let device = "this iPad"
     static let hasGit = false
 
     /// Tells the app that owns the folder, such as iCloud Drive, so that it can

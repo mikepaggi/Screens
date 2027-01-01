@@ -45,11 +45,14 @@ final class DocumentModel: ObservableObject {
                 sectionRow = nil
                 libraryItem = nil
                 selection = nil
-                // Each screen opens on its base design.
+                // Each screen opens on its base design. Another platform of the
+                // same view keeps its state, and its place beside the others.
                 switchingScreens = true
-                state = nil
+                if !switchingPlatforms { state = nil }
+                if let oldValue, !platforms.contains(where: { $0.id == oldValue }) { showAllPlatforms = false }
                 switchingScreens = false
-                if breakpoint != nil { breakpoint = nil } else { reload(fit: !showAllScreens) }
+                rememberPlatform()
+                if breakpoint != nil { breakpoint = nil } else { reload(fit: !showAllScreens && !showAllPlatforms) }
             }
         }
     }
@@ -62,10 +65,13 @@ final class DocumentModel: ObservableObject {
             }
             if oldValue != breakpoint {
                 libraryItem = nil
-                if breakpoint != nil { showAllScreens = false }
+                if breakpoint != nil {
+                    showAllScreens = false
+                    quietly { showAllPlatforms = false }
+                }
                 // With every breakpoint shown, the view stays put and the
                 // highlighted frame changes.
-                reload(fit: !showAll && !showAllScreens)
+                reload(fit: !showsBoard && !showAllScreens)
                 if !switchingQuietly { announce(breakpointTitle) }
             }
         }
@@ -84,6 +90,8 @@ final class DocumentModel: ObservableObject {
     }
     /// Set while another screen opens, which reloads once for everything.
     private var switchingScreens = false
+    /// Set while that is another platform of the same view.
+    var switchingPlatforms = false
     /// The sheet that names a state or says why it isn't needed.
     @Published var stateSheet: StateSheet?
 
@@ -120,12 +128,43 @@ final class DocumentModel: ObservableObject {
         didSet {
             if oldValue != showAll {
                 libraryItem = nil
-                if showAll { showAllScreens = false }
+                if showAll {
+                    showAllScreens = false
+                    quietly { showAllPlatforms = false }
+                }
                 reload(fit: true)
                 if !switchingQuietly { announce(showAll ? "Showing all breakpoints" : "Showing \(breakpointTitle)") }
             }
         }
     }
+    /// Shows the base design of the open view on every platform, at one zoom.
+    /// Edits go to the open screen, which a click on any frame changes. Never
+    /// on along with `showAll`.
+    @Published var showAllPlatforms = false {
+        didSet {
+            guard oldValue != showAllPlatforms, !switchingScreens else { return }
+            if showAllPlatforms, platforms.isEmpty {
+                showAllPlatforms = false
+                return Host.beep()
+            }
+            libraryItem = nil
+            if showAllPlatforms {
+                quietly {
+                    showAllScreens = false
+                    showAll = false
+                    breakpoint = nil
+                }
+            }
+            reload(fit: true)
+            if !switchingQuietly, let title = currentScreen.map(platformScreenTitle) {
+                announce(showAllPlatforms ? "Showing all platforms, editing \(title)" : "Showing \(title)")
+            }
+        }
+    }
+    /// Whether every platform shows small under the canvas, and whether a
+    /// view's platforms share a row in the sidebar. See `PlatformsModel.swift`.
+    @Published var showsPlatformStrip = UserDefaults.standard.bool(forKey: DocumentModel.platformStripKey)
+    @Published var combinesPlatforms = UserDefaults.standard.object(forKey: DocumentModel.combinesPlatformsKey) as? Bool ?? true
     /// Shows the base design of every screen; see `AllScreens.swift`.
     @Published var showAllScreens = false {
         didSet {
@@ -134,6 +173,7 @@ final class DocumentModel: ObservableObject {
             if showAllScreens {
                 switchingQuietly = true
                 showAll = false
+                showAllPlatforms = false
                 breakpoint = nil
                 state = nil
                 switchingQuietly = false
@@ -171,16 +211,16 @@ final class DocumentModel: ObservableObject {
     private(set) var tokenModes: [String: String] = [:]
     /// The spacing last read for the canvas's handles, and what it was read for.
     var spacingCache: (node: String, revision: Int, spacing: Spacing?)?
-    /// The frames shown when `showAll` is on, in document points.
+    /// The frames shown when `showAll` or `showAllPlatforms` is on, in document points.
     @Published private(set) var board: [BoardFrame] = []
 
     /// Where the frame being edited sits on the canvas.
     var activeOrigin: CGPoint {
-        guard showAll, let f = board.first(where: { $0.breakpoint == breakpoint }) else { return .zero }
+        guard showsBoard, let f = board.first(where: isActive) else { return .zero }
         return CGPoint(x: f.x, y: f.y)
     }
 
-    /// The frame under a canvas point when every breakpoint is shown.
+    /// The frame under a canvas point when every breakpoint or platform is shown.
     func boardFrame(at p: CGPoint) -> BoardFrame? {
         board.first { $0.rect.contains(p) }
     }
@@ -188,7 +228,7 @@ final class DocumentModel: ObservableObject {
     /// The frame with a path that shows beyond its edges at a canvas point,
     /// the one being edited first.
     func boardFrame(withPathAt p: CGPoint, slack: Double) -> BoardFrame? {
-        (board.filter { $0.breakpoint == breakpoint } + board.filter { $0.breakpoint != breakpoint }).first {
+        (board.filter(isActive) + board.filter { !isActive($0) }).first {
             layer(at: CGPoint(x: p.x - $0.x, y: p.y - $0.y), slack: slack, in: $0).map(isPath) == true
         }
     }
@@ -264,6 +304,8 @@ final class DocumentModel: ObservableObject {
         if open { picking = (field, refusal) } else if picking?.field == field { picking = nil }
     }
     var errorTitle = ""
+    /// Whether there is something to undo and redo.
+    @Published private(set) var history = HistoryReply()
     @Published private(set) var tokens: [TokenInfo] = []
     /// The project's strings by id, with their words in the language shown.
     @Published var strings: [String: StringInfo] = [:]
@@ -466,7 +508,7 @@ final class DocumentModel: ObservableObject {
         do {
             for field in fields.keys.sorted() {
                 guard let request = command("set", ["node": node, "field": field, "value": NSNull()]) else { return }
-                try core.call(request)
+                try core.save(request)
             }
             reload()
             announce(state == nil ? "Reset at \(breakpoint ?? "")" : placed("Reset"))
@@ -500,6 +542,14 @@ final class DocumentModel: ObservableObject {
     var hiddenHere: [String] {
         (reply?.overrides ?? [:]).filter { $0.value["visible"]?.bool == false }.keys.sorted()
     }
+
+    /// The design that edits change: a screen, from a breakpoint up or in a state.
+    struct EditPlace: Hashable {
+        let screen: String
+        let breakpoint: String?
+        let state: String?
+    }
+    var editPlace: EditPlace? { screenID.map { EditPlace(screen: $0, breakpoint: breakpoint, state: state) } }
 
     /// A command for the open screen, at the breakpoint and in the state shown.
     func command(_ cmd: String, _ fields: [String: Any] = [:]) -> [String: Any]? {
@@ -605,6 +655,9 @@ final class DocumentModel: ObservableObject {
             libraryItem = nil
             sectionRow = nil
             showAllScreens = false
+            switchingScreens = true
+            showAllPlatforms = false
+            switchingScreens = false
             localeChoice = nil
             project = try core.call(["cmd": "project"], as: ProjectInfo.self)
             // "System" follows the Mac into and out of dark mode.
@@ -628,7 +681,7 @@ final class DocumentModel: ObservableObject {
             renaming = nil
             UserDefaults.standard.set(url.path, forKey: "lastProject")
             Host.noteOpened(url)
-            screenID = project?.allScreens.first?.id
+            screenID = (project?.allScreens.first?.id).map { screen(openedBy: $0, opening: true) }
             loadViewModes()
             loadViewLocale()
             reload(fit: true)
@@ -641,6 +694,13 @@ final class DocumentModel: ObservableObject {
     }
 
     func reload(fit: Bool = false) {
+        if showAllPlatforms, platforms.isEmpty {
+            // The others are gone, or no longer the same view. This reloads.
+            quietly { showAllPlatforms = false }
+            return
+        }
+        let steps = (try? core?.call(["cmd": "history"], as: HistoryReply.self)) ?? HistoryReply()
+        if steps != history { history = steps }
         guard let core, let request = command("screen") else { reply = nil; board = []; return }
         do {
             reply = try core.call(request, as: ScreenReply.self)
@@ -649,7 +709,7 @@ final class DocumentModel: ObservableObject {
                 self.state = nil
                 return
             }
-            board = showAll ? (try core.call(boardRequest(request), as: BoardReply.self)).frames : []
+            board = showsBoard ? (try core.call(boardRequest(request), as: BoardReply.self)).frames : []
             loadAllScreens()
             indexSources()
             loadStrings()
@@ -665,7 +725,7 @@ final class DocumentModel: ObservableObject {
     }
 
     private func boardRequest(_ request: [String: Any]) -> [String: Any] {
-        ["cmd": "board", "screen": request["screen"] as Any, "modes": viewModes, "locale": viewLocale ?? NSNull()]
+        ["cmd": "board", "screen": request["screen"] as Any, "platforms": showAllPlatforms, "modes": viewModes, "locale": viewLocale ?? NSNull()]
     }
 
     func loadTokens() {
@@ -864,10 +924,13 @@ final class DocumentModel: ObservableObject {
 
     /// The topmost layer at a point in screen points, without selecting it.
     /// Clicks up to `slack` points from a path's line pick it. `frame` looks in
-    /// another breakpoint than the one edited.
+    /// another breakpoint or platform than the one edited.
     func layer(at point: CGPoint, slack: Double, in frame: BoardFrame? = nil) -> String? {
         guard let core, var request = command("hit", ["x": point.x, "y": point.y, "slack": slack]) else { return nil }
-        if let frame { request["breakpoint"] = frame.breakpoint }
+        if let frame {
+            request["breakpoint"] = frame.breakpoint
+            request["screen"] = frame.screen
+        }
         return (try? core.call(request, as: HitReply.self))?.node
     }
 
@@ -892,12 +955,36 @@ final class DocumentModel: ObservableObject {
     /// Sets a field on a layer (`nil` removes it). The core refuses changes that
     /// break the design system or accessibility rules; the inspector then
     /// says why, and VoiceOver reads it. Returns whether the change was saved.
+    /// `place` is where the change was started, if something else may be shown
+    /// by now. A layer there can have the same id.
     @discardableResult
-    func set(_ field: String, _ value: Any?, on node: String) -> Bool {
+    func set(_ field: String, _ value: Any?, on node: String, at place: EditPlace? = nil) -> Bool {
+        if let place, place != editPlace { return setElsewhere(field, value, on: node, at: place) }
         // The layer can be gone when a field commits late.
         guard sources[node] != nil,
               let request = command("set", ["node": node, "field": field, "value": value ?? NSNull()]) else { return false }
         return apply(request, field, on: node)
+    }
+
+    /// Saves a change to what isn't shown anymore, so a refusal can't go beside its field.
+    private func setElsewhere(_ field: String, _ value: Any?, on node: String, at place: EditPlace) -> Bool {
+        guard let core else { return false }
+        var request: [String: Any] = ["cmd": "set", "screen": place.screen, "node": node, "field": field, "value": value ?? NSNull()]
+        request["breakpoint"] = place.breakpoint
+        if let state = place.state {
+            request["state"] = state
+            request["asShown"] = true
+        }
+        defer { reload() }
+        do {
+            try core.save(request)
+            return true
+        } catch CoreError.rejected(let reasons) {
+            report(CoreError.message(reasons.joined(separator: "\n")), "Change not applied")
+        } catch {
+            report(error, "Change not applied")
+        }
+        return false
     }
 
     /// Runs an edit to what a layer's field shows. False when it was refused,
@@ -905,7 +992,7 @@ final class DocumentModel: ObservableObject {
     func apply(_ request: [String: Any], _ field: String, on node: String) -> Bool {
         guard let core else { return false }
         do {
-            try core.call(request)
+            try core.save(request)
             refusal = nil
             reload()
             return true
@@ -1092,7 +1179,7 @@ final class DocumentModel: ObservableObject {
         }
         let name = reply?.screen.node(id)?.displayName ?? id
         do {
-            try core.call(request)
+            try core.save(request)
             reload()
             // In a state or at a breakpoint the layer is hidden there, not deleted.
             announce(overriding ? placed("Hid \(name)") : "Deleted \(name)")
@@ -1102,15 +1189,22 @@ final class DocumentModel: ObservableObject {
     }
 
     /// While the pen is drawing, undo takes back its last point.
-    func undo() {
-        if penDraft != nil { removePenPoint() } else { step("undo", "Undone", "Undid") }
+    /// Returns why it failed, or nil once it is done.
+    @discardableResult
+    func undo() -> String? {
+        if penDraft != nil {
+            removePenPoint()
+            return nil
+        }
+        return step("undo", "Undone", "Undid")
     }
-    func redo() { step("redo", "Redone", "Redid") }
+    @discardableResult
+    func redo() -> String? { step("redo", "Redone", "Redid") }
 
-    private func step(_ command: String, _ done: String, _ verb: String) {
-        guard let core else { return }
+    private func step(_ command: String, _ done: String, _ verb: String) -> String? {
+        guard let core else { return nil }
         do {
-            let reply = try core.call(["cmd": command])
+            let reply = try core.save(["cmd": command])
             // Undo can change the project too, such as the screen order or a
             // language, which the canvas has to know before it asks for it.
             let before = project
@@ -1125,9 +1219,11 @@ final class DocumentModel: ObservableObject {
             } else {
                 announce(done)
             }
+            return nil
         } catch {
             Host.beep()
             announce(error.localizedDescription)
+            return error.localizedDescription
         }
     }
 
@@ -1205,7 +1301,7 @@ final class DocumentModel: ObservableObject {
     func setStrictTokens(_ on: Bool) {
         guard let core else { return }
         do {
-            try core.call(["cmd": "set_strict_tokens", "on": on])
+            try core.save(["cmd": "set_strict_tokens", "on": on])
             refreshProject()
             announce(on ? "Only design tokens allowed" : "Raw values allowed")
         } catch {

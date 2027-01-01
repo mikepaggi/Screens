@@ -289,6 +289,26 @@ pub fn reorder_section(project: &mut Project, id: &str, index: usize) -> Result<
     Ok(())
 }
 
+/// Puts screens in a section, or in none, one after another from `index`, which
+/// counts as in [`place_screen`] but leaves all of them out.
+pub fn place_screens(
+    project: &mut Project,
+    screens: &[&str],
+    section: Option<&str>,
+    index: usize,
+) -> Result<(), EditError> {
+    if screens.len() > 1 {
+        // Out of the way first, so that `index` counts only the others.
+        for screen in screens {
+            place_screen(project, screen, section, usize::MAX)?;
+        }
+    }
+    for (i, screen) in screens.iter().enumerate() {
+        place_screen(project, screen, section, index.saturating_add(i))?;
+    }
+    Ok(())
+}
+
 /// Puts a screen in a section, or in none, at `index` among the production
 /// screens there. With no section, those are the screens in none and the
 /// sections, as each stands in one place. Sections other than the one a screen
