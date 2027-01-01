@@ -729,8 +729,85 @@ to check that an outside text edit updates the focused heading in place.
   level-one heading. Arrow through the text and group to “Sign in” and
   “Create account”. Each button should be read once. The decorative logo
   should be skipped. Check the focus indicator with a Windows contrast theme,
-  then try Shift+F6 and listen for the layout controls. The automated checks
-  do not verify spoken output.
+  then try Shift+F6 and listen for the layout controls. The optional Speech
+  Recap test below checks two phrases when Narrator makes them available.
+
+#### Windows accessibility reports
+
+Use PowerShell 7 on Windows with Visual Studio C++ tools and the Windows SDK.
+The first run builds a small UI Automation and Windows OCR probe. Run from
+the repository root.
+
+```powershell
+./apps/windows/tests/accessibility.ps1 -SelfTest
+./apps/windows/build.ps1
+cargo build --locked -p screens-cli
+./apps/windows/tests/accessibility.ps1 -Isolated -Workflow canvas
+./apps/windows/tests/accessibility.ps1 -Isolated
+```
+
+Only `-SelfTest` runs in CI. It raises zero, one and two real live region events
+on hidden Windows Forms controls, includes an unrelated sender, and checks
+that wrong focus, missing or repeated events and wrong text fail. It tests
+English OCR on a synthetic image if available. None of these steps opens
+Screens or measures Narrator.
+
+The other commands need a signed-in Windows desktop. **Without `-Isolated`
+the test windows take focus.** Leave the keyboard alone during those runs.
+`-Isolated` creates a temporary Windows desktop in the same session without
+switching to it. This still uses your Windows account and accessibility
+settings. It does not simulate a fresh account or a physical display change.
+The tests post keys only to the disposable app's focused window.
+
+Choose one workflow or omit `-Workflow` for all except speech. Each starts
+from a temporary project. The keyboard paths share setup and checks.
+
+| Workflow | Checks |
+| --- | --- |
+| `canvas` | Reading order, pane focus, compact layouts, drawing tools, authoring, zoom and undo |
+| `inspector` | Outside edit with focus, inline validation, Apply and Cancel, inspector text size and diagnostics |
+| `systems` | Library search, mode preview, instance edits and usage navigation |
+| `organization` | Sections, notes, return from All Screens, pins, threads and outside changes |
+| `platforms` | Linked views, active labels, narrow picker, grouping and reopen |
+| `breakpoints` | Fit, cancel and confirm removal, undo, redo and All Screens |
+| `playback` | Playback controls, text spans, translation and overflow |
+| `capture`, `batch` | Loopback WebView2 capture, Changes and batch retry |
+
+The script prints the JSON path under `apps/windows/tests/bin`. Use
+`-Report path.json` to choose another. A failed workflow records the error,
+skips its remaining steps and lets other workflows run before returning
+failure. Check each result, including skipped and inconclusive steps.
+The report records the checkout and app DLL hash, Windows settings,
+window DPI, renderer when available, control properties, keyboard focus
+and bounds. In `canvas`, selecting Pen and Select must each produce exactly
+one Status live region event and the expected status text. Events are
+counted from the app window, with 750 ms for duplicates. Text is read from
+the control separately. Neither proves speech.
+
+To check larger system text, a contrast theme or reduced motion, rerun the
+same workflow in a session with that setting enabled. Compare the recorded
+settings and bounds. The runner changes no system preferences. Restore any
+settings you changed by hand. Record visual clipping, contrast, pointer use
+and listening separately.
+
+#### Optional Narrator Speech Recap
+
+Use a clean, dedicated desktop session with English Narrator, no unrelated
+speech and no open recap. Start Narrator and turn scan mode off. Run
+`./apps/windows/tests/accessibility.ps1 -Workflow speech`. After the random
+heading and “Create account” have been read, press **Narrator+Alt+X** and
+leave Speech Recap in front for the probe. Close it afterward, restore scan
+mode and turn off Narrator if you started it.
+
+On build 26300 UI Automation exposed panes without transcript text. The probe
+only asks the foreground Speech Recap window owned by Windows Narrator to
+paint its client area into memory. It never reads the desktop or clipboard.
+Local Windows OCR returns only counts for the random test heading, “Create
+account” and an absent phrase. Each digit in `110` is a count capped at two.
+Only that result passes. An unavailable reader is skipped and empty, partial,
+duplicate or unexpected matches are inconclusive. A match shows words in
+the recap. It cannot establish timing, intelligibility or whether a person
+heard them.
 
 ### Windows capture, Changes and paths
 

@@ -1,6 +1,6 @@
 # Run from the repository root after build.ps1, in an interactive Windows session.
 # Serve a page or a selected batch on loopback, then check the import through UIA.
-param([string]$Exe = 'apps/windows/bin/Release/net*/win-x64/Screens.exe', [switch]$Batch)
+param([string]$Exe = 'apps/windows/bin/Release/net*/win-x64/Screens.exe', [switch]$Batch, $Evidence)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
 $folder=Join-Path ([System.IO.Path]::GetTempPath()) ('Screens-UI-'+[guid]::NewGuid())
@@ -32,12 +32,8 @@ $url="http://127.0.0.1:$($listener.LocalEndpoint.Port)/sample"
 $exe=(Get-Item $Exe).FullName
 $app=Start-Process -FilePath $exe -ArgumentList ('"{0}"' -f $folder) -PassThru
 try {
-    for ($i=0; $i -lt 50 -and $app.MainWindowHandle -eq [IntPtr]::Zero; $i++) {
-        Start-Sleep -Milliseconds 200
-        $app.Refresh()
-    }
-    if ($app.MainWindowHandle -eq [IntPtr]::Zero) {throw 'Screens did not open a window.'}
-    $window=[Windows.Automation.AutomationElement]::FromHandle($app.MainWindowHandle)
+    . "$PSScriptRoot/test-window.ps1"
+    $window = Wait-TestWindow $app
     function Find-Control([string]$name) {
         $condition=[Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty,$name)
         if ($name -eq 'View') {
@@ -49,7 +45,13 @@ try {
         $attempts = if ($name -eq 'Capture' -or $name -like 'Imported *') { 60 } else { 24 }
         for ($i=0;$i -lt $attempts;$i++) {
             $control=$window.FindFirst([Windows.Automation.TreeScope]::Descendants,$condition)
-            if ($control -and $control.Current.IsEnabled) {return $control}
+            if ($control -and $control.Current.IsEnabled) {
+                if ($Evidence) {
+                    if (!$Evidence.display -or $Evidence.display.renderer -eq 'unknown') { Save-DisplayFacts }
+                    Add-Observation control "Find $name" 'Enabled' (Get-ControlFacts $control.Current)
+                }
+                return $control
+            }
             Start-Sleep -Milliseconds 300
         }
         $window.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition) | ForEach-Object {$_.Current.Name} | Select-Object -First 60 | Out-Host
@@ -149,7 +151,7 @@ try {
     Write-Output 'UI smoke passed'
 } finally {
     $listener.Stop()
-    if (!$app.HasExited) {$null=$app.CloseMainWindow()}
+    if (!$app.HasExited) {Close-TestWindow $app $window}
     if ($app.WaitForExit(5000)) {
         $actual = (Resolve-Path -LiteralPath $folder).Path
         if ($actual -eq $folder -and [System.IO.Path]::GetDirectoryName($actual) -eq $tempRoot) {
