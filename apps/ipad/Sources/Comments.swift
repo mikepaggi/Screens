@@ -236,28 +236,6 @@ struct CommentsView: View {
     }
 }
 
-private struct ResolveButton: View {
-    let model: DocumentModel
-    let comment: DocComment
-    var done: () -> Void = {}
-
-    var body: some View {
-        Button {
-            Task {
-                await model.waitForFiles()
-                if model.resolveComment(comment.id, !comment.resolved) { done() }
-            }
-        } label: {
-            Label(comment.resolved ? "Reopen" : "Resolve", systemImage: comment.resolved ? "arrow.uturn.backward.circle" : "checkmark.circle")
-                .frame(minWidth: 44, minHeight: 44)
-                .contentShape(.rect)
-        }
-        .buttonStyle(.borderless)
-        // The check mark in it would say that it is.
-        .accessibilityRemoveTraits(.isSelected)
-    }
-}
-
 /// Text to send, asking for the person's name the first time.
 private struct Writing: View {
     let model: DocumentModel
@@ -336,8 +314,7 @@ private struct CommentThread: View {
         if let c = model.comments.first(where: { $0.id == id }) {
             Form {
                 Section(model.details(of: c)) {
-                    message(c.author, c.text)
-                    ForEach(Array(c.replies.enumerated()), id: \.offset) { message($1.author, $1.text) }
+                    CommentMessages(comment: c)
                 }
                 Section {
                     Writing(model: model, label: "Reply to comment", prompt: "Reply", action: "Reply",
@@ -366,13 +343,5 @@ private struct CommentThread: View {
         } else {
             ContentUnavailableView("This comment was deleted", systemImage: "text.bubble")
         }
-    }
-
-    private func message(_ author: String?, _ text: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(author ?? "Someone").font(.subheadline.weight(.semibold))
-            Text(text).textSelection(.enabled)
-        }
-        .accessibilityElement(children: .combine)
     }
 }

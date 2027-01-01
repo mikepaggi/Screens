@@ -260,8 +260,9 @@ struct PropertyRow: View {
 
     private func value(_ side: HorizontalAlignment) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            if let c = property.color, c.count == 4 {
-                ColorDot(color: Color(.displayP3, red: c[0], green: c[1], blue: c[2], opacity: c[3]))
+            if let color = property.color.flatMap(Color.init(displayP3:)) {
+                // Level with the middle of the first line.
+                Swatch(color: color).alignmentGuide(.firstTextBaseline) { $0.height * 0.8 }
             }
             VStack(alignment: side, spacing: 0) {
                 Text(property.value).foregroundStyle(icon == nil ? .secondary : .primary)

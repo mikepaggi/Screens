@@ -273,6 +273,11 @@ extension UITests {
             default: canvas.mouseUp(with: event)
             }
         }
+        /// Once the mouse is up, Escape leaves All Screens, so one that comes late must not.
+        func cancelDrag() async {
+            await press(.escape)
+            await settle { canvas.canvasDrag == nil }
+        }
         func drag(_ from: CGPoint, _ to: CGPoint, shot: String? = nil, cancel: Bool = false) async {
             mouse(.leftMouseDown, from)
             for part in 1...4 {
@@ -280,7 +285,7 @@ extension UITests {
             }
             await pause(100)
             if let shot { await screenshots(shot) }
-            if cancel { await press(.escape) }
+            if cancel { await cancelDrag() }
             mouse(.leftMouseUp, to)
             await pause(300)
         }
@@ -321,7 +326,7 @@ extension UITests {
             check("a note keeps its shape when pressed", canvas.noteFrame(goal), is: before)
             mouse(.leftMouseDragged, CGPoint(x: at.x + 40, y: at.y + 30))
             check("and while it is dragged", canvas.noteFrame(goal), is: before)
-            await press(.escape)
+            await cancelDrag()
             mouse(.leftMouseUp, at)
             // One already picked may be larger, and stays so.
             await pause(200)
@@ -329,7 +334,7 @@ extension UITests {
             mouse(.leftMouseDown, at)
             mouse(.leftMouseDragged, CGPoint(x: at.x + 40, y: at.y + 30))
             check("as does a picked one", canvas.noteFrame(goal), is: picked)
-            await press(.escape)
+            await cancelDrag()
             mouse(.leftMouseUp, at)
             await pause(200)
         }
