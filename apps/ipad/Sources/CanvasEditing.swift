@@ -276,7 +276,7 @@ extension CanvasUIView {
 
     func drawEdit(_ scale: CGFloat, color: CGColor, contrast: Bool) {
         let font = UIFontMetrics(forTextStyle: .footnote).scaledFont(for: .systemFont(ofSize: 13, weight: .medium), maximumPointSize: 28)
-        let look = EditOverlay.Look(color: color, contrast: contrast, font: font, scale: scale)
+        let look = EditOverlay.Look(color: color.onDesign, contrast: contrast, font: font, scale: scale)
         let node = editedNode, selected = node.map { viewRect($0.rect.cgRect) }
         var ghost: CGRect?, drop: LayerDrop?, into: DocNode?, label = note, isMoving = false
         switch edit {

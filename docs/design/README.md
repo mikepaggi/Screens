@@ -78,3 +78,5 @@ Components and their instances use a fixed purple (`Palette.component` in `apps/
 | Dark, Increase Contrast | `#C4A3FF` | 6.1:1 |
 
 WCAG asks for 3:1 for icons and outlines.
+
+The selection outline, its handles and the drop line sit on the design, not on the app's background. There, both colors are darkened to at least 4.5:1 against white (`onDesign` in `Shared/SelectionOutline.swift`), and the outline has a white edge for dark designs.

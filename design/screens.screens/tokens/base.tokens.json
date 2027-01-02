@@ -242,6 +242,14 @@
         "$value": "{color.control.accent}",
         "$description": "Symbols in the iPad's lists"
       },
+      "on-design": {
+        "$value": "#0076df",
+        "$description": "The selection's outline and handles: the accent, dark enough for a white design"
+      },
+      "on-design-edge": {
+        "$value": "#ffffff",
+        "$description": "Under the selection's outline, so it shows on a dark design"
+      },
       "strong": {
         "$value": "{color.text.primary}"
       },
@@ -638,6 +646,13 @@
         "value": 1,
         "unit": "px"
       }
+    },
+    "keyline": {
+      "$value": {
+        "value": 4,
+        "unit": "px"
+      },
+      "$description": "White edge under the selection's outline"
     },
     "selected": {
       "$value": {
