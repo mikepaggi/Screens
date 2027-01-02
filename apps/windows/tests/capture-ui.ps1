@@ -30,7 +30,13 @@ $listener=[Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,0)
 $listener.Start()
 $url="http://127.0.0.1:$($listener.LocalEndpoint.Port)/sample"
 $exe=(Get-Item $Exe).FullName
-$app=Start-Process -FilePath $exe -ArgumentList ('"{0}"' -f $folder) -PassThru
+$stateDirectory = $env:SCREENS_STATE_DIR
+try {
+    $env:SCREENS_STATE_DIR = Join-Path $folder '.git/screens-state'
+    $app=Start-Process -FilePath $exe -ArgumentList ('"{0}"' -f $folder) -PassThru
+} finally {
+    $env:SCREENS_STATE_DIR = $stateDirectory
+}
 try {
     . "$PSScriptRoot/test-window.ps1"
     $window = Wait-TestWindow $app

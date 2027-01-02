@@ -112,6 +112,8 @@
                     <MenuFlyoutSeparator/>
                     <MenuFlyoutItem x:Name="LibraryButton" Text="Library…" Click="Library"/>
                     <MenuFlyoutItem x:Name="AgentButton" Text="Connect agent…" Click="ConnectAgent"/>
+                    <MenuFlyoutSeparator/>
+                    <MenuFlyoutItem x:Name="SettingsButton" Text="Settings…" Click="OpenSettings"/>
                 </MenuBarItem>
                 <MenuBarItem x:Name="EditMenu" Title="Edit" AccessKey="E" IsEnabled="False">
                     <MenuFlyoutItem x:Name="UndoButton" Text="Undo" KeyboardAcceleratorTextOverride="Ctrl+Z" Click="Undo"/>
@@ -492,7 +494,7 @@
                         <TextBlock Text="Canvas" Style="{StaticResource GroupTitle}"/>
                         <Border Style="{StaticResource PanelCard}">
                             <StackPanel Spacing="10">
-                                <ComboBox Header="Appearance" x:Name="CanvasTheme" SelectedIndex="0" SelectionChanged="ChangeCanvasTheme" HorizontalAlignment="Stretch">
+                                <ComboBox Header="Appearance" x:Name="CanvasTheme" SelectedIndex="0" HorizontalAlignment="Stretch">
                                     <x:String>Windows default</x:String>
                                     <x:String>Light</x:String>
                                     <x:String>Dark</x:String>

@@ -38,6 +38,7 @@ public partial class MainWindow {
         ShowSectionPane(false);
         locale = null;
         modes.Clear();
+        explicitModes.Clear();
         LibrarySearch.Text = "";
         LayersTab.IsChecked = DesignTab.IsChecked = true;
         binding = true;
@@ -48,6 +49,7 @@ public partial class MainWindow {
 
     void ShowSections(JsonNode project) {
         CloseSystem();
+        UpdateCanvasColors(project["canvas"]);
         UpdateSystem(project);
         if (LibraryTab.IsChecked == true) RefreshLibrary();
         strictTokens = project["strictTokens"]?.GetValue<bool>() == true;

@@ -99,6 +99,7 @@ commands are in
 | `comments` | | Open (or all) comments across the project |
 | `add_comment`, `reply_comment`, `resolve_comment`, `remove_comment` | yes | Review comments and their threads on a screen |
 | `create_component` | yes | Turn a layer into a component and an instance, as one undo step over both files. Texts become props, and an accessible name that repeats one follows its prop. `props` is an object of names, each with the `node` it is made from and a `field`, `text` (the default) or `a11y.label`; other texts are named after their layers. Replies with all the `props` |
+| `set_project_settings` | yes | Set `strictTokens` (boolean), `light` and `dark` (CSS colors or `null`) together in one guarded undo step. All three fields are required. |
 | `set_canvas_background` | yes | Set or clear (`null`) the project's canvas color for `appearance` `light` or `dark` in `screens.json`; not an undo step |
 | `promote_to_token` | yes | Turn a layer's raw color or size (`field`) into a new token (`token`) and point the field at it, as one undo step over the screen and the token file; replies with `file` and `reference`. The file is always the project's own |
 | `create_tokens` | yes | Create `tokens`, an object of values by path, each in the token file and group of its nearest neighbors, as one edit; replies with the `files`. A value is a CSS color, a number of points, a `{token}`, which can be another of them, or an object with a `$value` and, if needed, a `$type` and `$description`. Refused when one exists, or when a value can't be used |

@@ -19,10 +19,7 @@ public partial class MainWindow {
     void LoadPlatformPreferences(string path) {
         var project = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)).ToUpperInvariant();
         var key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(project)));
-        var root = Environment.GetEnvironmentVariable("SCREENS_STATE_DIR");
-        if (string.IsNullOrEmpty(root))
-            root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Screens");
-        preferencePath = Path.Combine(root, "Platforms", key + ".json");
+        preferencePath = Path.Combine(WindowPreferences.StateDirectory, "Platforms", key + ".json");
         preferences = PlatformPreferences.Load(preferencePath);
     }
 

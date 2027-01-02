@@ -18,6 +18,27 @@ try {
     var folder = Remote(new { cmd = "setup_create", setup })["folder"]!.ToString();
     using var core = Core.Open(folder);
     JsonNode Call(object request) => core.Call(JsonSerializer.Serialize(request));
+    if (args.Contains("--settings") || args.Length == 0) {
+        var prefs = new WindowPreferences(true, folder, 2, true);
+        prefs.Save();
+        Check(WindowPreferences.Load() == prefs, "Saved appearance and startup settings");
+        Check(prefs.LaunchFolder(["Screens"]) == folder, "Reopen the saved project");
+        Check(prefs.LaunchFolder(["Screens", root.FullName]) == root.FullName, "Explicit folder wins");
+        var missing = Path.Combine(root.FullName, "missing");
+        Check(prefs.LaunchFolder(["Screens", missing]) == null, "No fallback for missing argument");
+        Check((prefs with { LastProject = missing }).LaunchFolder(["Screens"]) == null, "Missing project");
+        Check((prefs with { Reopen = false }).LaunchFolder(["Screens"]) == null, "Reopen disabled");
+        var colors = JsonNode.Parse("""{"modes":["Light","Dark"]}""")!;
+        Check(prefs.AutomaticMode(colors, true) == "Dark" && prefs.AutomaticMode(colors, false) == "Light",
+            "Use the collection's original mode names");
+        Check(new WindowPreferences().AutomaticMode(colors, true) == null, "Mode following is opt-in");
+        colors["byWidth"] = true;
+        Check(prefs.AutomaticMode(colors, true) == null, "Keep width-based modes");
+        File.WriteAllText(Path.Combine(WindowPreferences.StateDirectory, "window.json"), "{");
+        Check(WindowPreferences.Load() == new WindowPreferences(), "Recover from malformed preferences");
+        Console.WriteLine("Windows settings checks passed.");
+        if (args.Contains("--settings")) return;
+    }
     if (args.Contains("--platforms") || args.Length == 0) {
         PlatformTests.Run(root.FullName, Remote);
         Console.WriteLine("Windows linked platform checks passed.");
