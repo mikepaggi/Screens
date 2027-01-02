@@ -7,10 +7,12 @@ enum LayerAction: CaseIterable {
     case group, ungroup, addAutoLayout, wrapInAutoLayout, createComponent
     case moveIntoFrameAbove, moveOutOfFrame
     case bringToFront, bringForward, sendBackward, sendToBack
+    case editText
     case editPoints, union, subtract, intersect, exclude
     case addComment, rename
 
-    /// Menu sections, separated by dividers.
+    /// Menu sections, separated by dividers. `editText` is only in the iPad app's: on the
+    /// Mac a double-click or Return is enough.
     static let sections: [[LayerAction]] = [
         [.cut, .copy, .paste, .duplicate, .delete],
         [.group, .ungroup, .addAutoLayout, .wrapInAutoLayout, .createComponent],
@@ -49,6 +51,7 @@ enum LayerAction: CaseIterable {
         case .bringForward: "Bring Forward"
         case .sendBackward: "Send Backward"
         case .sendToBack: "Send to Back"
+        case .editText: "Edit Text"
         case .editPoints: "Edit Points"
         case .union: "Union with Shape Below"
         case .subtract: "Subtract from Shape Below"
@@ -61,7 +64,7 @@ enum LayerAction: CaseIterable {
 
     /// Its keys, the same in every app.
     struct Shortcut {
-        enum Key { case character(Character), delete, leftArrow, rightArrow }
+        enum Key { case character(Character), delete, `return`, leftArrow, rightArrow }
         let key: Key
         var command = true, option = false, shift = false
     }
@@ -87,6 +90,7 @@ enum LayerAction: CaseIterable {
         case .bringForward: key("]")
         case .sendBackward: key("[")
         case .sendToBack: key("[", option: true)
+        case .editText: Shortcut(key: .return, command: false)
         case .editPoints: key("e", option: true)
         case .union: key("u", option: true, shift: true)
         case .subtract: key("s", option: true, shift: true)
@@ -111,6 +115,7 @@ enum LayerAction: CaseIterable {
         case .createComponent: return model.sources[id]?["type"]?.string != "instance"
         case .moveIntoFrameAbove: return model.frameAbove(id) != nil
         case .moveOutOfFrame: return model.parents[id] != nil
+        case .editText: return model.canType(in: id)
         case .editPoints: return model.isPath(id) || model.isShape(id)
         case .union, .subtract, .intersect, .exclude: return model.shapeBelow(id) != nil
         case .bringToFront, .bringForward: return position.map { $0.index < $0.count - 1 } ?? false
@@ -140,6 +145,9 @@ enum LayerAction: CaseIterable {
         case .bringForward: model.reorder(id, to: (position?.index ?? 0) + 1, "Brought forward")
         case .sendBackward: model.reorder(id, to: max((position?.index ?? 0) - 1, 0), "Sent backward")
         case .sendToBack: model.reorder(id, to: 0, "Sent to back")
+        case .editText:
+            model.selection = id
+            model.typingRequest = id
         case .editPoints: model.editPoints(of: id)
         case .union, .subtract, .intersect, .exclude: if let operation { model.combine(id, operation) }
         case .addComment: model.commentRequest = id

@@ -210,7 +210,7 @@ apps/ipad/test-ui.sh KeyboardTests/testZoom   # one test
 ```
 
 The tests in `apps/ipad/UITests` open a project, go between screens and layers, read and
-edit in the inspector, add, drag and resize layers on the canvas, undo, choose what the View panel shows, comment, export, undo outside changes, pause images that move, and press the keyboard shortcuts.
+edit in the inspector, type on the canvas, add, drag and resize layers there, undo, choose what the View panel shows, comment, export, undo outside changes, pause images that move, and press the keyboard shortcuts.
 They also check the names and order that VoiceOver gets. You can keep using the Mac
 meanwhile.
 
@@ -223,6 +223,8 @@ meanwhile.
   it. Try Escape itself with a keyboard.
 - They can't put a second finger down during a drag, or press a key during one. So the test
   of canceling a drag has the app cancel it after two seconds (`TestProject.swift`).
+- The simulator hides its keyboard once a test presses a key. So the test that text stays above
+  the keyboard presses none, and is skipped where the simulator uses the Mac's.
 - The report is `target/ipad/ui-tests.xcresult`. Open it in Xcode to see a failure's steps
   and screenshot.
 

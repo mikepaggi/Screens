@@ -1072,6 +1072,51 @@
                           ]
                         }
                       ]
+                    },
+                    {
+                      "id": "typing-in",
+                      "type": "frame",
+                      "name": "The text being typed",
+                      "x": 0.0,
+                      "y": 0.0,
+                      "absolute": true,
+                      "width": 286.6,
+                      "height": 620.0,
+                      "visible": false,
+                      "a11y": {
+                        "hidden": true
+                      },
+                      "children": [
+                        {
+                          "id": "typing-keyline",
+                          "type": "rect",
+                          "x": 14.5,
+                          "y": 94.0,
+                          "width": 257.5,
+                          "height": 29.0,
+                          "stroke": "{color.icon.on-design-edge}",
+                          "strokeWidth": "{border.keyline}"
+                        },
+                        {
+                          "id": "typing-outline",
+                          "type": "rect",
+                          "x": 15.5,
+                          "y": 95.0,
+                          "width": 255.5,
+                          "height": 27.0,
+                          "stroke": "{color.icon.on-design}",
+                          "strokeWidth": "{border.selected}"
+                        },
+                        {
+                          "id": "typing-cursor",
+                          "type": "rect",
+                          "x": 166.5,
+                          "y": 97.5,
+                          "width": 2.0,
+                          "height": 22.0,
+                          "fill": "{color.icon.on-design}"
+                        }
+                      ]
                     }
                   ]
                 },
@@ -1333,6 +1378,203 @@
                               "a11y": {
                                 "hidden": true
                               }
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "id": "typing-bar",
+                      "type": "frame",
+                      "name": "Typing, in place of the tools and zoom",
+                      "width": "fill",
+                      "visible": false,
+                      "layout": {
+                        "direction": "row",
+                        "justify": "center"
+                      },
+                      "children": [
+                        {
+                          "id": "typing-controls",
+                          "type": "instance",
+                          "component": "canvas-bar",
+                          "props": {
+                            "label": "Typing"
+                          },
+                          "children": [
+                            {
+                              "id": "typing-link",
+                              "type": "instance",
+                              "slot": "items",
+                              "width": 44.0,
+                              "height": 44.0,
+                              "component": "icon-button",
+                              "props": {
+                                "name": "Link"
+                              },
+                              "children": [
+                                {
+                                  "id": "typing-link-symbol",
+                                  "type": "path",
+                                  "slot": "symbol",
+                                  "width": 18.0,
+                                  "height": 18.0,
+                                  "stroke": "{color.text.primary}",
+                                  "strokeWidth": 1.75,
+                                  "d": "M7.5 10.5 C6 9 6 6.8 7.5 5.3 L11.3 1.5 C12.8 0 15 0 16.5 1.5 C18 3 18 5.2 16.5 6.7 L14.5 8.7 M10.5 7.5 C12 9 12 11.2 10.5 12.7 L6.7 16.5 C5.2 18 3 18 1.5 16.5 C0 15 0 12.8 1.5 11.3 L3.5 9.3",
+                                  "strokeCap": "round",
+                                  "strokeJoin": "round",
+                                  "opacity": 0.4,
+                                  "a11y": {
+                                    "hidden": true
+                                  }
+                                }
+                              ]
+                            },
+                            {
+                              "id": "typing-bold",
+                              "type": "instance",
+                              "slot": "items",
+                              "width": 44.0,
+                              "height": 44.0,
+                              "component": "icon-button",
+                              "props": {
+                                "name": "Bold"
+                              },
+                              "children": [
+                                {
+                                  "id": "typing-bold-symbol",
+                                  "type": "path",
+                                  "slot": "symbol",
+                                  "width": 10.0,
+                                  "height": 14.0,
+                                  "stroke": "{color.text.primary}",
+                                  "strokeWidth": 1.75,
+                                  "d": "M0 0 L5 0 C9.5 0 9.5 6.5 5 6.5 L0 6.5 M5 6.5 C11 6.5 11 14 5 14 L0 14 L0 0 M1.5 0 L1.5 14",
+                                  "strokeCap": "round",
+                                  "strokeJoin": "round",
+                                  "opacity": 0.4,
+                                  "a11y": {
+                                    "hidden": true
+                                  }
+                                }
+                              ]
+                            },
+                            {
+                              "id": "typing-italic",
+                              "type": "instance",
+                              "slot": "items",
+                              "width": 44.0,
+                              "height": 44.0,
+                              "component": "icon-button",
+                              "props": {
+                                "name": "Italic"
+                              },
+                              "children": [
+                                {
+                                  "id": "typing-italic-symbol",
+                                  "type": "path",
+                                  "slot": "symbol",
+                                  "width": 10.0,
+                                  "height": 14.0,
+                                  "stroke": "{color.text.primary}",
+                                  "strokeWidth": 1.75,
+                                  "d": "M4 0 L10 0 M0 14 L6 14 M7 0 L3 14",
+                                  "strokeCap": "round",
+                                  "strokeJoin": "round",
+                                  "opacity": 0.4,
+                                  "a11y": {
+                                    "hidden": true
+                                  }
+                                }
+                              ]
+                            },
+                            {
+                              "id": "typing-underline",
+                              "type": "instance",
+                              "slot": "items",
+                              "width": 44.0,
+                              "height": 44.0,
+                              "component": "icon-button",
+                              "props": {
+                                "name": "Underline"
+                              },
+                              "children": [
+                                {
+                                  "id": "typing-underline-symbol",
+                                  "type": "path",
+                                  "slot": "symbol",
+                                  "width": 12.0,
+                                  "height": 18.0,
+                                  "stroke": "{color.text.primary}",
+                                  "strokeWidth": 1.75,
+                                  "d": "M1 0 L1 8 C1 15 11 15 11 8 L11 0 M0 17.5 L12 17.5",
+                                  "strokeCap": "round",
+                                  "strokeJoin": "round",
+                                  "opacity": 0.4,
+                                  "a11y": {
+                                    "hidden": true
+                                  }
+                                }
+                              ]
+                            },
+                            {
+                              "id": "typing-new-line",
+                              "type": "instance",
+                              "slot": "items",
+                              "width": 44.0,
+                              "height": 44.0,
+                              "component": "icon-button",
+                              "props": {
+                                "name": "New Line"
+                              },
+                              "children": [
+                                {
+                                  "id": "typing-new-line-symbol",
+                                  "type": "path",
+                                  "slot": "symbol",
+                                  "width": 16.0,
+                                  "height": 14.0,
+                                  "stroke": "{color.text.primary}",
+                                  "strokeWidth": 1.75,
+                                  "d": "M16 0 L16 6 C16 8.5 15 9.5 12.5 9.5 L0.5 9.5 M5 5 L0.5 9.5 L5 14",
+                                  "strokeCap": "round",
+                                  "strokeJoin": "round",
+                                  "a11y": {
+                                    "hidden": true
+                                  }
+                                }
+                              ]
+                            },
+                            {
+                              "id": "typing-done",
+                              "type": "frame",
+                              "slot": "items",
+                              "height": 44.0,
+                              "layout": {
+                                "direction": "row",
+                                "padding": {
+                                  "right": "{space.bar}",
+                                  "left": "{space.bar}"
+                                },
+                                "align": "center",
+                                "justify": "center"
+                              },
+                              "a11y": {
+                                "role": "button",
+                                "label": "Done"
+                              },
+                              "children": [
+                                {
+                                  "id": "typing-done-label",
+                                  "type": "text",
+                                  "text": "Done",
+                                  "style": {
+                                    "typography": "{typography.body}",
+                                    "color": "{color.text.primary}"
+                                  }
+                                }
+                              ]
                             }
                           ]
                         }
@@ -2549,6 +2791,64 @@
         },
         "selection": {
           "visible": true
+        }
+      }
+    },
+    "typing": {
+      "when": "A text layer is tapped twice, or Return or Edit Text is used on it. The keyboard comes up, and the text stays above it. Done, Escape and a tap elsewhere save the text. The inspector's fields for a text aren't drawn here yet.",
+      "overrides": {
+        "canvas-tools": {
+          "visible": false
+        },
+        "hint-box": {
+          "visible": false
+        },
+        "home-group": {
+          "visible": false
+        },
+        "layer-actions-button": {
+          "props": {
+            "name": "Layer Actions, Title"
+          }
+        },
+        "layer-direction-title": {
+          "visible": false
+        },
+        "layer-height-value": {
+          "text": "34 pt"
+        },
+        "layer-inspector": {
+          "visible": true
+        },
+        "layer-look": {
+          "visible": false
+        },
+        "layer-section": {
+          "a11y": {
+            "label": "Title"
+          }
+        },
+        "layer-t1": {
+          "states": [
+            "selected"
+          ]
+        },
+        "layer-title": {
+          "props": {
+            "label": "Title"
+          }
+        },
+        "layer-type-value": {
+          "text": "Text"
+        },
+        "typing-bar": {
+          "visible": true
+        },
+        "typing-in": {
+          "visible": true
+        },
+        "zoom-bar": {
+          "visible": false
         }
       }
     }

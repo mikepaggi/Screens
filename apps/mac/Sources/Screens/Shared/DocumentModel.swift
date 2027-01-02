@@ -347,6 +347,8 @@ final class DocumentModel: ObservableObject {
     /// A layer to start a new comment on, from Add Comment in a menu. The
     /// canvas opens the comment box beside it.
     @Published var commentRequest: String?
+    /// The text layer a menu asked to type in, on the canvas.
+    @Published var typingRequest: String?
     /// The layer whose name is being edited, from Rename in a menu.
     @Published var renaming: String?
     /// The project being set up in the New Project sheet.
