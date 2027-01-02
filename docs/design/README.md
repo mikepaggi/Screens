@@ -50,6 +50,12 @@ The design and the code change together:
 - **A view that isn't drawn yet** can stay that way. Say so in the pull request, and leave its task
   in #496.
 
+Agents use the [Screens CLI](../cli.md) to edit the design project. From the repository root,
+run `screens -C design/screens.screens list` to find the screen IDs. After editing, run
+`screens -C design/screens.screens validate` and `screens -C design/screens.screens fmt --check`.
+Render each changed screen and compare it with the running app or a current capture. For example,
+`screens -C design/screens.screens render main-window-windows -o target/main-window-windows.png`.
+
 [Drawing native controls](../native-controls.md) says how to measure an app and draw it.
 
 ## App icon
