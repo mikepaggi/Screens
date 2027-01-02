@@ -159,6 +159,13 @@ status that fits the work that is left.
 
 ## Checks
 
+On pull requests and pushes to `main`, CI skips the Rust and Windows builds
+when only documentation changes. This covers root Markdown files, READMEs,
+the pull request template, and Markdown and screenshots under `docs/`.
+Test inputs such as `docs/mcp.md`, `docs/voiceover-testing.md` and
+`spec/format-v0.md` still trigger the full suite, as do scripts, design
+projects and changes that mix documentation with code.
+
 CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs these on Linux:
 
 ```sh
