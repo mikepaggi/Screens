@@ -4,7 +4,8 @@ import QuartzCore
 import UIKit
 
 /// The canvas: the design drawn by the core with Metal, outlines and names over
-/// it, touch, trackpad and keyboard, and an element for each layer.
+/// it, touch, trackpad and keyboard, and an element for each layer. Adding, moving
+/// and resizing layers is in `CanvasEditing.swift`.
 final class CanvasUIView: UIView {
     override class var layerClass: AnyClass { CAMetalLayer.self }
 
@@ -24,6 +25,18 @@ final class CanvasUIView: UIView {
     private let textBoxesLayer = TextBoxOutlines()
     /// Layers just changed outside the app.
     private let outsideLayer = OutsideOutlines()
+    let editOverlay = EditOverlay()
+    /// What a drag is doing to the design.
+    var edit: CanvasEdit?
+    /// What the last edit here did or couldn't do, beside the selected layer until the next one.
+    var note: String? { didSet { if oldValue != note { setNeedsLayout() } } }
+    /// A drag was canceled, and the finger is still down.
+    var ignoresDrag = false
+    /// Where the first finger went down. A pan's translation leaves out how far it
+    /// went before it counted as one.
+    private var touchStart = CGPoint.zero
+    /// It was a click of a trackpad or mouse.
+    private var touchIsPointer = false
     private let pinsLayer = CAShapeLayer(), commentAreasLayer = CAShapeLayer(), draftLayer = CAShapeLayer()
     /// Where a drag that outlines an area for a comment began and is.
     private var drawn: (from: CGPoint, to: CGPoint)?
@@ -42,6 +55,10 @@ final class CanvasUIView: UIView {
     private var fitsAgain = false
 
     private var elements: [String: CanvasElement] = [:]
+    /// The layer `note` is about.
+    private var noted: String?
+    /// How much of the bottom the buttons over the canvas cover.
+    var barRoom: CGFloat = 84 { didSet { if oldValue != barRoom { setNeedsLayout() } } }
     private var shown: (revision: Int, screen: String?, all: Bool)?
 
     init(_ model: DocumentModel) {
@@ -57,6 +74,7 @@ final class CanvasUIView: UIView {
         layer.addSublayer(overlay)
         layer.addSublayer(boardNames)
         layer.addSublayer(selectionLayer)
+        layer.addSublayer(editOverlay)
         layer.addSublayer(textBoxesLayer)
         layer.addSublayer(outsideLayer)
         // They come and go with the design as it was. VoiceOver says them too.
@@ -92,15 +110,17 @@ final class CanvasUIView: UIView {
         setNeedsLayout()
     }
 
-    private var allScreens: AllScreensReply? { model.showAllScreens ? model.allScreens : nil }
+    var allScreens: AllScreensReply? { model.showAllScreens ? model.allScreens : nil }
 
     /// The canvas without what the sidebar and toolbar cover.
-    private var clear: CGRect { bounds.inset(by: safeAreaInsets) }
+    var clear: CGRect { bounds.inset(by: safeAreaInsets) }
 
     // MARK: Drawing
 
     /// Draws again, once, however often this is called before the next frame.
     func documentChanged() {
+        dropStaleEdit()
+        if model.selection != noted { (noted, note) = (model.selection, nil) }
         setNeedsLayout()
         updateElements()
         if revealed != comments?.target {
@@ -156,9 +176,11 @@ final class CanvasUIView: UIView {
         boardNames.isHidden = !model.showAll
         if model.showAll { boardNames.update(model, view: self, scale: scale) }
         let node = allScreens == nil ? model.selectedNode : nil
+        let contrast = traitCollection.accessibilityContrast == .high, color = tintColor.resolvedColor(with: traitCollection).cgColor
         selectionLayer.path = node.map { CGPath(rect: viewRect($0.rect.cgRect).insetBy(dx: -1, dy: -1), transform: nil) }
-        selectionLayer.strokeColor = tintColor.resolvedColor(with: traitCollection).cgColor
-        selectionLayer.lineWidth = traitCollection.accessibilityContrast == .high ? 4 : 2
+        selectionLayer.strokeColor = color
+        selectionLayer.lineWidth = contrast ? 4 : 2
+        drawEdit(scale, color: color, contrast: contrast)
         drawTextBoxes()
         drawOutside(scale)
         drawComments()
@@ -237,13 +259,13 @@ final class CanvasUIView: UIView {
     }
 
     /// A view point in the layout that is picked.
-    private func localPoint(_ p: CGPoint) -> CGPoint {
+    func localPoint(_ p: CGPoint) -> CGPoint {
         let d = docPoint(p), o = model.activeOrigin
         return CGPoint(x: d.x - o.x, y: d.y - o.y)
     }
 
     /// With every breakpoint shown, picks the one at a point.
-    private func pickLayout(at p: CGPoint) {
+    func pickLayout(at p: CGPoint) {
         guard model.showAll, let frame = model.boardFrame(at: docPoint(p)), frame.breakpoint != model.breakpoint else { return }
         model.breakpoint = frame.breakpoint
     }
@@ -272,7 +294,7 @@ final class CanvasUIView: UIView {
         // Room at the bottom for the buttons, and above for names.
         var area = clear.insetBy(dx: 40, dy: 0)
         area.origin.y += top
-        area.size.height -= top + 84
+        area.size.height -= top + barRoom
         guard area.width > 0, area.height > 0, content.width > 0, content.height > 0 else { return }
         zoom = max(min(area.width / content.width, area.height / content.height, most), 0.05)
         offset = CGPoint(x: area.midX - content.midX * zoom, y: area.midY - content.midY * zoom)
@@ -326,7 +348,7 @@ final class CanvasUIView: UIView {
             area.size.height = min(area.maxY, top) - area.minY
         }
         // The buttons at the bottom, and the ring around a point.
-        area.size.height -= 84
+        area.size.height -= barRoom
         guard !area.contains(r), !r.contains(area) else { return }
         func shift(_ from: CGFloat, _ to: CGFloat, _ low: CGFloat, _ high: CGFloat) -> CGFloat {
             if from < low || to - from > high - low { return low - from }
@@ -367,9 +389,8 @@ final class CanvasUIView: UIView {
         // One finger outlines an area for a comment. Two still move the canvas,
         // as does a trackpad, which has no touches.
         if g.state == .began, isPlacing, g.numberOfTouches == 1 {
-            let at = g.location(in: self), d = g.translation(in: self), start = CGPoint(x: at.x - d.x, y: at.y - d.y)
-            pickLayout(at: start)
-            drawn = (localPoint(start), localPoint(at))
+            pickLayout(at: touchStart)
+            drawn = (localPoint(touchStart), localPoint(g.location(in: self)))
         }
         if let from = drawn?.from {
             if g.numberOfTouches == 1 { drawn = (from, localPoint(g.location(in: self))) }
@@ -378,6 +399,26 @@ final class CanvasUIView: UIView {
             let area = drawnArea
             drawn = nil
             if g.state == .ended, let area { comments?.write(at: .area(area)) }
+            return
+        }
+        if ignoresDrag, g.state != .began {
+            if [.ended, .cancelled, .failed].contains(g.state) { ignoresDrag = false }
+            return
+        }
+        ignoresDrag = false
+        if g.state == .began, g.numberOfTouches == 1, allScreens == nil {
+            beginEdit(at: touchStart, pointer: touchIsPointer)
+        }
+        if edit != nil {
+            switch g.state {
+            case .cancelled, .failed: cancelEdit(ignoringRest: false)
+            case .ended: finishEdit()
+            case _ where g.numberOfTouches > 1:
+                // The canvas moves with both from here.
+                cancelEdit(ignoringRest: false)
+                g.setTranslation(.zero, in: self)
+            default: updateEdit(to: g.location(in: self), free: g.modifierFlags.contains(.control))
+            }
             return
         }
         let d = g.translation(in: self)
@@ -399,6 +440,10 @@ final class CanvasUIView: UIView {
                 pickLayout(at: p)
                 comments?.write(at: .point(localPoint(p)))
                 return
+            }
+            if model.tool.addsLayer {
+                pickLayout(at: p)
+                return add(CGRect(origin: localPoint(p), size: .zero))
             }
             // The nearest pin within what a finger covers.
             let near = model.commentPlaces.map { place in (place.comment.id, hypot(viewPoint(place.pin).x - p.x, viewPoint(place.pin).y - p.y)) }
@@ -436,14 +481,17 @@ final class CanvasUIView: UIView {
     }
 
     override var keyCommands: [UIKeyCommand]? {
-        var keys = [UIKeyCommand.inputLeftArrow, UIKeyCommand.inputRightArrow, UIKeyCommand.inputUpArrow, UIKeyCommand.inputDownArrow].map { ($0, UIKeyModifierFlags()) }
+        let arrows = [UIKeyCommand.inputLeftArrow, UIKeyCommand.inputRightArrow, UIKeyCommand.inputUpArrow, UIKeyCommand.inputDownArrow]
+        // They move the selected layer, with Shift further, and with Option resize it.
+        let uses: [UIKeyModifierFlags] = nudges ? [[], .shift, .alternate, [.alternate, .shift]] : [[]]
+        var keys = uses.flatMap { modifiers in arrows.map { ($0, modifiers) } }
         // Tab goes through the layers, or screens, then on to the next control.
         if hasNext(backwards: false) { keys.append(("\t", [])) }
         if hasNext(backwards: true) { keys.append(("\t", .shift)) }
-        if allScreens != nil || isPlacing { keys.append(("\r", [])) }
+        if allScreens != nil || isPlacing || model.tool.addsLayer { keys.append(("\r", [])) }
         if allScreens == nil {
-            if model.selection != nil || isPlacing { keys.append((UIKeyCommand.inputEscape, [])) }
-            keys.append(("c", []))
+            if edit != nil || model.selection != nil || model.tool != .select { keys.append((UIKeyCommand.inputEscape, [])) }
+            keys += ["c", "v", "f", "t"].map { ($0, []) }
             if LayerAction.delete.isOffered(model, on: model.selection) { keys.append(("\u{8}", [])) }
         }
         return keys.map { input, modifiers in
@@ -452,6 +500,9 @@ final class CanvasUIView: UIView {
             return key
         }
     }
+
+    /// Whether the arrow keys are for the selected layer, or else move the canvas.
+    private var nudges: Bool { allScreens == nil && model.tool == .select && model.selection.map { model.sources[$0] != nil } == true }
 
     private func hasNext(backwards: Bool) -> Bool {
         allScreens == nil ? model.hasNext(backwards: backwards) : itemBeside(backwards: backwards) != nil
@@ -472,6 +523,9 @@ final class CanvasUIView: UIView {
         ]
         let input = key.input ?? "", backwards = key.modifierFlags.contains(.shift)
         guard allScreens != nil else {
+            if let (dx, dy) = arrows[input], nudges {
+                return nudge(dx: dx, dy: dy, resizes: key.modifierFlags.contains(.alternate), far: backwards)
+            }
             if let (dx, dy) = arrows[input] { return pan(dx: -dx * 60, dy: -dy * 60) }
             if input == "\t" {
                 model.selectNext(backwards: backwards)
@@ -480,10 +534,16 @@ final class CanvasUIView: UIView {
                 delete(nil)
             } else if input == "c" {
                 comments?.choosePlace()
+            } else if let tool = ["v": Tool.select, "f": .frame, "t": .text][input] {
+                model.tool = tool
+            } else if input == "\r", model.tool.addsLayer {
+                add()
             } else if input == "\r" {
                 // Without pointing: on the selected layer, or the screen.
                 comments?.write(on: model.selection)
-            } else if isPlacing {
+            } else if edit != nil {
+                cancelEdit(ignoringRest: true)
+            } else if model.tool != .select {
                 model.tool = .select
             } else {
                 model.selection = nil
@@ -533,7 +593,7 @@ final class CanvasUIView: UIView {
     /// Makes an element for each layer, in reading order. One that is still
     /// there is kept, so that VoiceOver stays on it.
     private func updateElements() {
-        accessibilityLabel = model.canvasName(editing: false)
+        accessibilityLabel = model.canvasName
         var kept: [String: CanvasElement] = [:], order: [CanvasElement] = []
         func element(_ key: String, _ rect: CGRect) -> CanvasElement {
             let el = elements[key] ?? CanvasElement(accessibilityContainer: self)
@@ -581,12 +641,15 @@ final class CanvasUIView: UIView {
                 el.accessibilityLabel = layer.label
                 let on = places.map(\.comment).filter { $0.node != nil && $0.node == layer.layer }
                 read.formUnion(on.map(\.id))
-                let hint = [on.isEmpty ? nil : counted(on.count, "open comment"), layer.help].compactMap { $0 }
+                let adds = model.tool.addsLayer
+                let hint = [adds ? "Places the new layer here" : nil, on.isEmpty ? nil : counted(on.count, "open comment"), layer.help].compactMap { $0 }
                 el.accessibilityHint = hint.isEmpty ? nil : hint.joined(separator: ". ")
                 let layerID = layer.layer
                 el.layerActions = { [weak self] in
                     guard let model = self?.model else { return [] }
-                    return LayerAction.onIPad.joined().filter { $0.isOffered(model, on: layerID) }.map { action in
+                    return LayerNudge.moves.filter { $0.isEnabled(model, on: layerID) }.map { nudge in
+                        UIAccessibilityCustomAction(name: nudge.title) { _ in layerID.map { nudge.perform(model, on: $0) } ?? false }
+                    } + LayerAction.onIPad.joined().filter { $0.isOffered(model, on: layerID) }.map { action in
                         UIAccessibilityCustomAction(name: action.title(model)) { _ in action.run(model, on: layerID); return true }
                     }
                 }
@@ -595,8 +658,12 @@ final class CanvasUIView: UIView {
                 } + [UIAccessibilityCustomAction(name: "Add comment") { [weak self] _ in self?.comments?.write(on: layer.layer); return true }]
                 el.accessibilityLanguage = layer.language
                 el.accessibilityIdentifier = layer.node
-                el.press = { [weak self] in self?.model.selection = layer.layer }
+                el.press = { [weak self] in
+                    self?.model.selection = layer.layer
+                    if adds { self?.add() }
+                }
             }
+            addSliders(element)
             // Those on a place, an area, or a layer that isn't read itself.
             for place in places where !read.contains(place.comment.id) {
                 let c = place.comment
@@ -615,6 +682,25 @@ final class CanvasUIView: UIView {
         let now = (model.revision, model.screenID, allScreens != nil)
         if let shown, shown != now { UIAccessibility.post(notification: .layoutChanged, argument: nil) }
         shown = now
+    }
+
+    /// The selected layer's width and height, as sliders. Like the Mac's for spacing, they
+    /// come after the layers, as they aren't part of the design.
+    private func addSliders(_ element: (String, CGRect) -> CanvasElement) {
+        guard model.tool == .select, let id = model.selection, let node = model.selectedNode else { return }
+        for edge in model.resizeEdges(of: id) where edge != .both {
+            let isWidth = edge == .width, name = isWidth ? "Width" : "Height"
+            let el = element("\(model.screenID ?? "")/\(name)", node.rect.cgRect)
+            el.edge = edge
+            el.accessibilityTraits = .adjustable
+            el.accessibilityLabel = "\(name), \(node.displayName)"
+            el.accessibilityValue = "\(formatted((isWidth ? node.rect.w : node.rect.h).rounded())) points"
+            el.accessibilityIdentifier = "size/\(name.lowercased())"
+            el.step = { [weak self] up in
+                guard let self else { return }
+                (isWidth ? up ? LayerNudge.wider : .narrower : up ? .taller : .shorter).perform(model, on: id)
+            }
+        }
     }
 
     private func activate(_ item: AllScreensReply.Item) {
@@ -664,6 +750,7 @@ extension CanvasUIView: ControlledCanvas {
     func redraw() { setNeedsLayout() }
     func motionChanged(_ motion: CanvasMotion) { onMotionChange?(motion) }
     func say(_ message: String) { model.announce(message) }
+    func takeKeyboard() { becomeFirstResponder() }
 }
 
 extension CanvasUIView: UIGestureRecognizerDelegate {
@@ -671,15 +758,30 @@ extension CanvasUIView: UIGestureRecognizerDelegate {
     func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
         g.view === self && other.view === self && !(other is UITapGestureRecognizer)
     }
+
+    func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        if g is UIPanGestureRecognizer, g.numberOfTouches == 0 {
+            touchStart = touch.location(in: self)
+            touchIsPointer = touch.type == .indirectPointer
+        }
+        return true
+    }
 }
 
 extension CanvasUIView: UIContextMenuInteractionDelegate {
     func contextMenuInteraction(_ interaction: UIContextMenuInteraction, configurationForMenuAtLocation p: CGPoint) -> UIContextMenuConfiguration? {
-        guard allScreens == nil, !isPlacing, model.reply != nil else { return nil }
-        becomeFirstResponder()
-        pickLayout(at: p)
-        model.select(at: localPoint(p), slack: max(3, 12 / zoom))
-        return UIContextMenuConfiguration { [model] _ in LayerAction.menu(for: model.selection, model) }
+        guard allScreens == nil, model.tool == .select, edit == nil, model.reply != nil else { return nil }
+        // This is asked as soon as a finger rests, which may be the start of a slow drag.
+        // So the layer is picked only when the menu opens.
+        return UIContextMenuConfiguration(actionProvider: { [weak self] _ in
+            UIMenu(children: [UIDeferredMenuElement.uncached { done in
+                guard let self, self.edit == nil else { return done([]) }
+                self.becomeFirstResponder()
+                self.pickLayout(at: p)
+                self.model.select(at: self.localPoint(p), slack: max(3, 12 / self.zoom))
+                done(LayerAction.menu(for: self.model.selection, self.model).children)
+            }])
+        })
     }
 
     /// The menu is beside the layer. Without this, the whole canvas would lift.
@@ -703,11 +805,15 @@ final class CanvasElement: UIAccessibilityElement {
     var rect = CGRect.zero
     /// Where a section starts, for the element of its name above that.
     var isName: CGFloat?
+    /// The handle this is, for a slider of a layer's size.
+    var edge: ResizeEdge?
+    var step: ((_ up: Bool) -> Void)?
     /// A point, which has no size of its own.
     var isPin = false
 
     private var place: CGRect {
         guard let r = canvas?.viewRect(rect) else { return .zero }
+        if let edge, let canvas, let id = canvas.model.selection { return ResizeHandle(edge, on: r, growsLeft: canvas.model.growsLeft(id)).target }
         if isPin { return r.insetBy(dx: -22, dy: -22) }
         return isName == nil ? r : CGRect(x: r.minX, y: r.minY - 22, width: r.width, height: 22)
     }
@@ -726,6 +832,9 @@ final class CanvasElement: UIAccessibilityElement {
         press?()
         return press != nil
     }
+
+    override func accessibilityIncrement() { step?(true) }
+    override func accessibilityDecrement() { step?(false) }
 
     /// What VoiceOver goes to comes into view.
     override func accessibilityElementDidBecomeFocused() { canvas?.reveal(place) }

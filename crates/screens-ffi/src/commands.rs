@@ -156,6 +156,7 @@ const TAKES_STATE: &[&str] = &[
     "export_svg",
     "export_png",
     "move",
+    "resize_node",
     "set",
     "set_mode",
     "add_node",
@@ -174,6 +175,18 @@ const TAKES_STATE: &[&str] = &[
     "git_render",
     "publish_state",
 ];
+
+/// The `width` and `height` of a request, of which one can be left out.
+fn size_in(req: &Json) -> Result<(Option<f64>, Option<f64>), String> {
+    let side = |key: &str| match req.get(key) {
+        None | Some(Json::Null) => Ok(None),
+        Some(v) => v
+            .as_f64()
+            .map(Some)
+            .ok_or_else(|| format!("`{key}` must be a number of points")),
+    };
+    Ok((side("width")?, side("height")?))
+}
 
 /// The state, if the screen has a look of its own for it.
 fn designed<'a>(project: &Project, screen: &str, state: Option<&'a str>) -> Option<&'a str> {
@@ -2186,6 +2199,11 @@ impl Session {
                     let texts = by_id(req, "strings")?;
                     edit::set_strings(&mut draft, written, &texts, &BTreeMap::new())
                         .map_err(|e| e.to_string())?;
+                } else if req.get("field").is_none() {
+                    // A size, as `resize_node` has.
+                    let (width, height) = size_in(req)?;
+                    edit::resize_node_at(&mut draft, screen, node, width, height, at)
+                        .map_err(|e| e.to_string())?;
                 } else {
                     let value = req.get("value").cloned().unwrap_or(Json::Null);
                     edit::set_field_at(&mut draft, screen, node, s("field")?, value, at)
@@ -2246,14 +2264,13 @@ impl Session {
                 let slack = slack.unwrap_or(edit::PATH_SLACK);
                 Ok(json!({ "node": edit::hit_test(&resolved, n("x")?, n("y")?, slack) }))
             }
+            // `width`, `height` or both, as one undo step.
             "resize_node" => {
-                let (screen, node) = (s("screen")?, s("node")?);
-                let (width, height) = (n("width")?, n("height")?);
-                if bp.is_some() {
-                    return Err("Resize in the base design".into());
-                }
+                let (screen, node, at) = (s("screen")?, s("node")?, at?);
+                let (width, height) = size_in(req)?;
                 self.guarded(screen, force, |p| {
-                    edit::resize_node(p, screen, node, width, height).map_err(|e| e.to_string())
+                    edit::resize_node_at(p, screen, node, width, height, at)
+                        .map_err(|e| e.to_string())
                 })
             }
             "move" => {

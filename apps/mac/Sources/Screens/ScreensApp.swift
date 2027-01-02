@@ -95,19 +95,7 @@ struct ScreensApp: App {
             }
             CommandMenu("Screen") { ScreenMenu(model: model) }
             CommandMenu("Layer") {
-                Button("Select Tool") { model.tool = .select }
-                Button("Frame Tool") { model.tool = .frame }
-                Button("Text Tool") { model.tool = .text }
-                Button("Pen Tool") { model.tool = .pen }
-                Button("Pencil Tool") { model.tool = .pencil }
-                Menu("Component Tool") {
-                    ForEach(model.project?.components ?? []) { c in
-                        Button(c.name) { model.tool = .component(c.id) }
-                    }
-                }
-                Button("Place Layer") { model.place() }
-                    .keyboardShortcut(.return)
-                    .disabled(model.tool == .select)
+                ToolCommands(model: model)
                 Divider()
                 Button(model.deleteTitle) { model.deleteSelection() }
                     .disabled(model.selection == nil)

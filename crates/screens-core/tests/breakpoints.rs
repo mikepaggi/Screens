@@ -214,6 +214,20 @@ fn edits_at_a_breakpoint_write_overrides() {
         Err(edit::EditError::InLayout(_))
     ));
 
+    // So does resizing, which leaves a side that isn't given alone.
+    edit::resize_node_at(&mut p, "s", "a", None, Some(30.0), Some("lg")).unwrap();
+    assert_eq!(
+        p.screens["s"].doc.breakpoints["lg"].overrides["a"],
+        *json!({ "height": 30.0 }).as_object().unwrap()
+    );
+    for (width, height) in [
+        (Some(10.0), Some(0.0)),
+        (Some(f64::NAN), None),
+        (None, None),
+    ] {
+        edit::resize_node_at(&mut p, "s", "a", width, height, Some("lg")).unwrap_err();
+    }
+
     // Null removes the override, and empty overrides are dropped.
     edit::set_field_at(&mut p, "s", "title", "x", json!(null), Some("md")).unwrap();
     assert!(

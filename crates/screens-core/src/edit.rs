@@ -782,29 +782,38 @@ pub fn set_field(
     })
 }
 
-/// Resize both axes together so validation and observers only see the final box.
-pub fn resize_node(
+/// Sets a layer's width, its height, or both as one edit, so that a drag of its
+/// corner is checked only for the size it ends at. At a breakpoint or in a state
+/// they are overrides. A side that isn't given keeps what it has, such as `fill`.
+pub fn resize_node_at<'a>(
     project: &mut Project,
     screen_id: &str,
     node_id: &str,
-    width: f64,
-    height: f64,
+    width: Option<f64>,
+    height: Option<f64>,
+    at: impl Into<At<'a>>,
 ) -> Result<(), EditError> {
-    check_editable(node_id)?;
-    with_screen(project, screen_id, |screen| {
-        let node = find(&mut screen.children, node_id)
-            .ok_or_else(|| EditError::NoNode(node_id.to_owned()))?;
-        for (field, size) in [("width", width), ("height", height)] {
-            if !size.is_finite() || size <= 0.0 {
-                return Err(EditError::Invalid {
-                    field: field.into(),
-                    reason: "must be positive".into(),
-                });
-            }
-            set_node_field(node, field, Json::from(size))?;
-        }
-        Ok(())
-    })
+    let at = at.into();
+    let sizes: Vec<(&str, f64)> = [("width", width), ("height", height)]
+        .into_iter()
+        .filter_map(|(field, size)| Some((field, size?)))
+        .collect();
+    if sizes.is_empty() {
+        return Err(EditError::Invalid {
+            field: "width".into(),
+            reason: "give a width, a height or both".into(),
+        });
+    }
+    if let Some((field, _)) = sizes.iter().find(|(_, v)| !v.is_finite() || *v <= 0.0) {
+        return Err(EditError::Invalid {
+            field: (*field).into(),
+            reason: "must be positive".into(),
+        });
+    }
+    for (field, size) in sizes {
+        set_field_at(project, screen_id, node_id, field, Json::from(size), at)?;
+    }
+    Ok(())
 }
 
 /// Give a pasted subtree noncolliding ids and place it beside the original.

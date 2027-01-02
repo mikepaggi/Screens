@@ -95,17 +95,34 @@ struct AddCommentMenu: View {
     }
 }
 
-/// Over the canvas while the next tap says where a comment goes.
+/// Over the canvas while the next tap says where a comment or new layer goes.
 struct PlaceNote: View {
     let model: DocumentModel
+    let canvas: CanvasRef
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
-        HStack(spacing: 12) {
-            Text("Tap a place, or drag over an area")
+        let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout()) : AnyLayout(HStackLayout(spacing: 12))
+        layout {
+            Text(model.placeWords)
+            // Without pointing: in the selected frame, or beside the selected layer.
+            if model.tool.addsLayer { Button("Place") { canvas.view?.add() }.frame(minHeight: 44).accessibilityHint("In the selected frame, or beside the selected layer") }
             Button("Cancel") { model.tool = .select }.frame(minHeight: 44)
         }
         .padding(.horizontal, 16)
-        .glassEffect(.regular, in: .capsule)
+        .glassEffect(.regular, in: .rect(cornerRadius: 22))
+    }
+}
+
+extension DocumentModel {
+    /// What to do on the canvas with the tool that is chosen.
+    var placeWords: String {
+        switch tool {
+        case .frame: "Tap where the frame goes, or drag its size"
+        case .text: "Tap where the text goes, or drag its width"
+        case .component(let id): "Tap where \(project?.components.first { $0.id == id }?.name ?? "the component") goes"
+        default: "Tap a place, or drag over an area"
+        }
     }
 }
 

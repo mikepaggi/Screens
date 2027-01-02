@@ -11,6 +11,8 @@ protocol ControlledCanvas: MotionCanvas {
     func zoom(by factor: CGFloat, around point: CGPoint?)
     func setZoom(_ zoom: CGFloat)
     func fit()
+    /// Gives the canvas the keyboard, so that Return and Escape are about the tool just chosen.
+    func takeKeyboard()
     #if !os(macOS)
     /// Moves by half of what is in view.
     func page(dx: CGFloat, dy: CGFloat)
@@ -153,7 +155,7 @@ struct ZoomControl<Holder: CanvasHolder>: View {
 }
 
 /// The symbol of a button over the canvas, in a space that is easy to hit.
-@MainActor private func barLabel(_ title: String, _ symbol: String) -> some View {
+@MainActor func barLabel(_ title: String, _ symbol: String) -> some View {
     Label(title, systemImage: symbol)
         .labelStyle(.iconOnly)
         #if os(macOS)

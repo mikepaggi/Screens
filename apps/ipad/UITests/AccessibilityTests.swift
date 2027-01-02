@@ -18,7 +18,7 @@ final class AccessibilityTests: AppTest {
     func testReadsAllScreensAndBreakpointsInOrder() throws {
         open()
         app.typeKey("b", modifierFlags: [.command, .option])
-        see("Canvas, Rooms, all breakpoints")
+        see("Canvas, Rooms, all breakpoints, editing Base design")
         XCTAssertEqual(try namesOnCanvas().prefix(4), ["Base design", "Breakpoint md, 768 points and wider", "Breakpoint lg, 1024 points and wider", "Harbor"])
         XCTAssertEqual(try picked(), "layout/")
         app.typeKey("a", modifierFlags: [.command, .control])

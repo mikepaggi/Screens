@@ -112,6 +112,7 @@ struct ContentView: View {
                 .navigationSubtitle(model.viewSummary ?? "")
                 .navigationBarTitleDisplayMode(.inline)
                 .onChange(of: model.screenID) { comments.reset() }
+                .onChange(of: model.tool) { if model.tool.addsLayer { model.announce(model.placeWords) } }
                 .onChange(of: model.core?.root) { comments.reset() }
         } else if let name = model.openingName {
             VStack(spacing: 16) {
@@ -149,21 +150,49 @@ struct ContentView: View {
 
     private var bars: some View {
         VStack(alignment: .trailing, spacing: 12) {
-            if model.tool == .comment { PlaceNote(model: model) }
+            if model.tool != .select { PlaceNote(model: model, canvas: canvas) }
             OutsideNote(outside: outside, model: model)
-            // Large text leaves no room beside the zoom buttons.
-            let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .trailing, spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
-            layout {
-                if !usesMoreMenu, !showInspector {
-                    LayerMenuButton(model: model)
-                    UndoBar(model: model)
+            Group {
+                // Large text leaves no room beside the zoom buttons.
+                if textSize.isAccessibilitySize {
+                    VStack(alignment: .trailing, spacing: 12) {
+                        MotionControl(canvas: canvas)
+                        ZoomControl(canvas: canvas)
+                        if !model.showAllScreens { ToolBar(model: model, canvas: canvas) }
+                    }
+                } else if model.showAllScreens {
+                    corner
+                } else {
+                    // As on the Mac: the tools in the middle, or under the rest where the canvas is narrow.
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 12) {
+                            Spacer(minLength: 0)
+                            ToolBar(model: model, canvas: canvas)
+                            Spacer(minLength: 0)
+                            corner
+                        }
+                        VStack(alignment: .trailing, spacing: 12) {
+                            corner
+                            ToolBar(model: model, canvas: canvas).frame(maxWidth: .infinity)
+                        }
+                    }
                 }
-                MotionControl(canvas: canvas)
-                ZoomControl(canvas: canvas)
             }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { canvas.barRoom = $0 + 40 }
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
         .padding(16)
+    }
+
+    private var corner: some View {
+        HStack(spacing: 12) {
+            if !usesMoreMenu, !showInspector {
+                LayerMenuButton(model: model)
+                UndoBar(model: model)
+            }
+            MotionControl(canvas: canvas)
+            ZoomControl(canvas: canvas)
+        }
     }
 }
 

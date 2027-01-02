@@ -45,7 +45,14 @@ extension LayerAction {
 
     /// The menu of a layer on the canvas, or of empty canvas when `id` is nil.
     @MainActor static func menu(for id: String?, _ model: DocumentModel) -> UIMenu {
-        UIMenu(children: (id == nil ? [[.paste]] : onIPad).map { section in
+        let sizes = id.map { id in
+            UIMenu(title: LayerNudgeItems.title, image: UIImage(systemName: LayerNudgeItems.symbol), children: [LayerNudge.moves, LayerNudge.sizes].map { section in
+                UIMenu(options: .displayInline, children: section.map { nudge in
+                    UIAction(title: nudge.title, attributes: nudge.isEnabled(model, on: id) ? .keepsMenuPresented : .disabled) { _ in nudge.perform(model, on: id) }
+                })
+            })
+        }
+        return UIMenu(children: (id == nil ? [[.paste]] : onIPad).map { section in
             UIMenu(options: .displayInline, children: section.map { action in
                 var attributes: UIMenuElement.Attributes = action.isOffered(model, on: id) ? [] : .disabled
                 if action == .delete { attributes.insert(.destructive) }
@@ -53,7 +60,31 @@ extension LayerAction {
                     action.run(model, on: id)
                 }
             })
-        })
+        } + [sizes].compactMap { $0 })
+    }
+}
+
+/// Moving and resizing a layer without dragging it.
+struct LayerNudgeItems: View {
+    static let title = "Position and Size"
+    static let symbol = "arrow.up.left.and.down.right.and.arrow.up.right.and.down.left"
+    @ObservedObject var model: DocumentModel
+    let id: String?
+
+    var body: some View {
+        Menu(Self.title, systemImage: Self.symbol) {
+            ForEach([LayerNudge.moves, LayerNudge.sizes], id: \.self) { section in
+                Section {
+                    ForEach(section, id: \.self) { nudge in
+                        Button(nudge.title) { if let id { nudge.perform(model, on: id) } }
+                            .disabled(!nudge.isEnabled(model, on: id))
+                    }
+                }
+            }
+            // Stays open, to go on.
+            .menuActionDismissBehavior(.disabled)
+        }
+        .disabled(id == nil)
     }
 }
 
@@ -70,6 +101,7 @@ struct LayerActionItems: View {
                 }
             }
         }
+        LayerNudgeItems(model: model, id: id)
     }
 }
 
@@ -111,6 +143,8 @@ struct LayerCommands: View {
     @ObservedObject var model: DocumentModel
 
     var body: some View {
+        ToolCommands(model: model).disabled(model.reply == nil || model.showAllScreens)
+        Divider()
         ForEach(LayerAction.onIPad, id: \.self) { section in
             Section {
                 ForEach(section.filter { !$0.inEditMenu }, id: \.self) { action in
@@ -120,5 +154,6 @@ struct LayerCommands: View {
                 }
             }
         }
+        LayerNudgeItems(model: model, id: model.selection)
     }
 }

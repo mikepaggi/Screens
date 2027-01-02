@@ -16,6 +16,15 @@ enum TestProject {
         #endif
     }()
 
+    /// Cancels a drag after a moment for a test that asked for that, as Escape or a second
+    /// finger would. A test can do neither while its finger is down.
+    static func cancelSoon(_ cancel: @escaping @MainActor () -> Void) {
+        #if targetEnvironment(simulator)
+        guard ProcessInfo.processInfo.environment["SCREENS_TEST_CANCELS_DRAGS"] != nil else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { cancel() }
+        #endif
+    }
+
     /// False when no test asked for one.
     static func open(in folder: ProjectFolder, _ model: DocumentModel) -> Bool {
         #if targetEnvironment(simulator)
