@@ -102,6 +102,8 @@ final class DocumentModel: ObservableObject {
     var switchingPlatforms = false
     /// The sheet that names a state or says why it isn't needed.
     @Published var stateSheet: StateSheet?
+    /// The text whose string is shown or named in a sheet, on iPad.
+    @Published var stringSheet: EditableText?
 
     /// Set while one bar choice changes both `breakpoint` and `showAll`, so
     /// VoiceOver hears the change once.

@@ -4,13 +4,11 @@ import UIKit
 /// for fields of one line, but in one that wraps it types a tab.
 @MainActor
 enum FieldOrder {
-    static let mover = FieldMover { move(forward: $0) }
+    static let mover = FieldMover(move: { move(forward: $0) }, leave: { focused?.resignFirstResponder() })
 
     /// Goes to the next field, or the one before. Past the last one, the keyboard goes.
     static func move(forward: Bool) {
-        let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
-        guard let window = windows.first(where: \.isKeyWindow),
-              let field = first(in: window, where: \.isFirstResponder) else { return }
+        guard let field = focused else { return }
         guard let cell = field.ancestor(UICollectionViewCell.self), let list = cell.ancestor(UICollectionView.self),
               let here = list.indexPath(for: cell) else {
             field.resignFirstResponder()
@@ -31,6 +29,11 @@ enum FieldOrder {
         }
         list.contentOffset = start
         field.resignFirstResponder()
+    }
+
+    private static var focused: UIView? {
+        let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
+        return windows.first(where: \.isKeyWindow).flatMap { first(in: $0, where: \.isFirstResponder) }
     }
 
     private static func input(in view: UIView) -> UIView? {

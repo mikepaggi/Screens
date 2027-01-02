@@ -144,12 +144,49 @@ class AppTest: XCTestCase {
     func type(_ text: String, in name: String) {
         let field = field(name)
         waitFor(field)
-        field.tap()
-        // The simulator can lose Command-A, which leaves the old text in.
+        // Not selected with Command-A: XCTest can then wait a minute for every step
+        // after, for an animation it never sees end. The simulator can lose keys.
         for _ in 0..<3 where field.value as? String != text {
-            field.typeKey("a", modifierFlags: .command)
-            field.typeText(text)
+            // At the end, where the last line ends.
+            field.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.8)).tap()
+            let old = (field.value as? String ?? "").count
+            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old) + text)
         }
         XCTAssertEqual(field.value as? String, text)
+    }
+
+    // MARK: Strings
+
+    /// A string's words in a language's file.
+    func string(_ language: String, _ id: String = "choose") throws -> String? {
+        let data = try Data(contentsOf: project.appending(path: "strings/\(language).arb"))
+        return (try JSONSerialization.jsonObject(with: data) as? [String: Any])?[id] as? String
+    }
+
+    /// Opens it with the title in two languages, showing German.
+    func openInGerman() throws {
+        try FileManager.default.createDirectory(at: project.appending(path: "strings"), withIntermediateDirectories: true)
+        for (language, words) in [("en", "Choose a room"), ("de", "Zimmer wählen")] {
+            try JSONSerialization.data(withJSONObject: ["@@locale": language, "choose": words]).write(to: project.appending(path: "strings/\(language).arb"))
+        }
+        let screen = project.appending(path: "screens/rooms.json")
+        try String(contentsOf: screen, encoding: .utf8).replacingOccurrences(of: "\"Choose a room\"", with: "\"{strings.choose}\"")
+            .write(to: screen, atomically: true, encoding: .utf8)
+        open()
+        show("German")
+        wait("the German") { layer("title").label == "Zimmer wählen" }
+    }
+
+    /// Chooses a language in the View panel, and closes it.
+    func show(_ name: String) {
+        app.buttons["View"].tap()
+        let language = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Language'")).firstMatch
+        waitFor(language)
+        language.tap()
+        waitFor(app.buttons[name])
+        app.buttons[name].tap()
+        // The first tap outside only closes the panel.
+        canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98)).tap()
+        XCTAssert(language.waitForNonExistence(timeout: 5))
     }
 }

@@ -5,7 +5,7 @@ import SwiftUI
 // everywhere it is used, and never puts plain text over the reference.
 
 /// A layer's text in the inspector, and what needs knowing about its translation.
-/// On the Mac, a button beside it has the string behind it, or makes one.
+/// A button beside it has the string behind it, or makes one.
 struct TextRow: View {
     let title: String
     @ObservedObject var model: DocumentModel
@@ -32,7 +32,10 @@ struct TextRow: View {
         #else
         VStack(alignment: .leading, spacing: 4) {
             note(label).accessibilityHidden(true)
-            field.frame(minHeight: 32)
+            HStack(spacing: 4) {
+                field.frame(minHeight: 32)
+                StringButton(title: title, model: model, target: target)
+            }
             notes
         }
         #endif
