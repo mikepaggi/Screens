@@ -297,6 +297,7 @@ target, so nothing in it has to be `public`. The rules for it:
 | `Shared/…Model.swift` | The part of a file below, such as `States.swift`, that has no interface: replies from the core, edits, and the words VoiceOver says |
 | `Shared/LayerRows.swift` | The rows of the layers list, in both apps |
 | `Shared/LayerFields.swift` | The fields of a layer that the inspectors of both apps change: their names, when a layer has them, what there is to choose and what is saved. Add a field here, and each app draws it |
+| `Shared/SelectionOutline.swift` | The selected layer's outline on the canvas, in both apps, and making the accent color dark enough for marks on a design |
 | `Shared/NestingOutlines.swift` | Broken outlines on the canvas around the frames the selection is in, in both apps |
 | `Shared/TextBoxOutlines.swift` | Outlining every text's box on the canvas, and marking text that doesn't fit, in both apps |
 | `Shared/MotionPlayer.swift` | Playing images that move, in both apps: the canvas's clock, which Reduce Motion stops |

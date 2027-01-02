@@ -306,6 +306,6 @@ final class DropLine: CAShapeLayer {
             return path
         }
         lineWidth = contrast ? 4 : 2.5
-        strokeColor = color
+        strokeColor = color.onDesign
     }
 }
