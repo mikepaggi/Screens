@@ -106,7 +106,16 @@
       },
       "control": {
         "track": {
-          "$value": "#1c1c1f"
+          "$value": {
+            "colorSpace": "srgb",
+            "components": [
+              0.4627,
+              0.4627,
+              0.502
+            ],
+            "alpha": 0.2392,
+            "hex": "#767680"
+          }
         },
         "segment": {
           "$value": "#5a5a5f"

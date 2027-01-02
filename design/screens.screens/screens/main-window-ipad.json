@@ -223,6 +223,54 @@
               ]
             },
             {
+              "id": "sidebar-tabs-row",
+              "type": "frame",
+              "width": "fill",
+              "layout": {
+                "direction": "row",
+                "padding": {
+                  "top": "{space.control-tall}",
+                  "right": "{space.canvas}",
+                  "bottom": "{space.control-tall}",
+                  "left": "{space.canvas}"
+                }
+              },
+              "children": [
+                {
+                  "id": "sidebar-tabs",
+                  "type": "instance",
+                  "component": "segmented-control",
+                  "a11y": {
+                    "role": "navigation",
+                    "label": "Sidebar"
+                  },
+                  "children": [
+                    {
+                      "id": "tab-layers",
+                      "type": "instance",
+                      "slot": "segments",
+                      "component": "segment",
+                      "props": {
+                        "label": "Layers"
+                      },
+                      "states": [
+                        "selected"
+                      ]
+                    },
+                    {
+                      "id": "tab-library",
+                      "type": "instance",
+                      "slot": "segments",
+                      "component": "segment",
+                      "props": {
+                        "label": "Library"
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
               "id": "screens-section",
               "type": "frame",
               "width": "fill",
@@ -616,33 +664,6 @@
                           "stroke": "{color.icon.accent}",
                           "strokeWidth": 1.75,
                           "d": "M0 4 L0 2 L2 0 L4 0 M7 0 L11 0 M14 0 L16 0 L18 2 L18 4 M18 6.5 L18 8.5 M18 11 L18 13 L16 15 L14 15 M11 15 L7 15 M4 15 L2 15 L0 13 L0 11 M0 8.5 L0 6.5",
-                          "strokeCap": "round",
-                          "strokeJoin": "round",
-                          "a11y": {
-                            "hidden": true
-                          }
-                        }
-                      ]
-                    },
-                    {
-                      "id": "layer-t3",
-                      "type": "instance",
-                      "component": "layer-row-ipad",
-                      "props": {
-                        "label": "“Shared libraries”",
-                        "kind": "leaf",
-                        "level": "4"
-                      },
-                      "children": [
-                        {
-                          "id": "layer-t3-symbol",
-                          "type": "path",
-                          "slot": "icon",
-                          "width": 24.0,
-                          "height": 15.5,
-                          "stroke": "{color.icon.accent}",
-                          "strokeWidth": 1.75,
-                          "d": "M0 11 L4.25 0 L8.5 11 M1.55 7 L6.95 7 M14 4.5 L14 4.5 C15.79 4.5 17.25 5.96 17.25 7.75 L17.25 7.75 C17.25 9.54 15.79 11 14 11 L14 11 C12.21 11 10.75 9.54 10.75 7.75 L10.75 7.75 C10.75 5.96 12.21 4.5 14 4.5 Z M17.25 4.5 L17.25 11",
                           "strokeCap": "round",
                           "strokeJoin": "round",
                           "a11y": {
