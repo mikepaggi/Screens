@@ -1088,13 +1088,23 @@
                       },
                       "children": [
                         {
+                          "id": "typing-keyline",
+                          "type": "rect",
+                          "x": 14.5,
+                          "y": 94.0,
+                          "width": 257.5,
+                          "height": 29.0,
+                          "stroke": "{color.icon.on-design-edge}",
+                          "strokeWidth": "{border.keyline}"
+                        },
+                        {
                           "id": "typing-outline",
                           "type": "rect",
                           "x": 15.5,
                           "y": 95.0,
                           "width": 255.5,
                           "height": 27.0,
-                          "stroke": "{color.icon.accent}",
+                          "stroke": "{color.icon.on-design}",
                           "strokeWidth": "{border.selected}"
                         },
                         {
@@ -1104,7 +1114,7 @@
                           "y": 97.5,
                           "width": 2.0,
                           "height": 22.0,
-                          "fill": "{color.icon.accent}"
+                          "fill": "{color.icon.on-design}"
                         }
                       ]
                     }

@@ -49,7 +49,15 @@ final class CanvasTextEditor: UITextView, UITextViewDelegate {
 
     override func tintColorDidChange() {
         super.tintColorDidChange()
-        layer.borderColor = tintColor.resolvedColor(with: traitCollection).cgColor
+        layer.borderColor = tintColor.resolvedColor(with: traitCollection).cgColor.onDesign
+    }
+
+    /// The cursor and the selection's handles are on the design, unless this draws the text
+    /// on a background of its own.
+    override func didMoveToSuperview() {
+        super.didMoveToSuperview()
+        guard !typing.drawsText, let tint = superview?.tintColor else { return }
+        tintColor = UIColor { UIColor(cgColor: tint.resolvedColor(with: $0).cgColor.onDesign) }
     }
 
     // MARK: Where it is

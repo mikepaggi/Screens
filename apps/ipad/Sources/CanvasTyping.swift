@@ -113,13 +113,15 @@ struct TypingBar: View {
     @ObservedObject var model: DocumentModel
     let canvas: CanvasRef
     let typing: Typing
+    /// Above the keyboard it is over the design, which can be white while the app is dark.
+    private let glass = Glass.regular.tint(Color(.systemBackground).opacity(0.8))
 
     var body: some View {
         VStack(spacing: 12) {
             if let refusal = model.refusal, refusal.pending, refusal.node == typing.node {
                 RefusalLabel(refusal: refusal)
                     .padding(12)
-                    .glassEffect(.regular, in: .rect(cornerRadius: 16))
+                    .glassEffect(glass, in: .rect(cornerRadius: 16))
             }
             HStack(spacing: 0) {
                 ForEach(SpanKind.allCases) { kind in
@@ -138,7 +140,7 @@ struct TypingBar: View {
             }
             .foregroundStyle(.primary)
             .padding(.horizontal, 6)
-            .glassEffect(.regular, in: .capsule)
+            .glassEffect(glass, in: .capsule)
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Typing")
         }

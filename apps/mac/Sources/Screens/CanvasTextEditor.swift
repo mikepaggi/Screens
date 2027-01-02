@@ -73,7 +73,7 @@ final class CanvasTextEditor: NSTextView, NSTextViewDelegate {
         focusRingType = .exterior
         wantsLayer = true
         layer?.borderWidth = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast ? 2 : 1
-        layer?.borderColor = NSColor.controlAccentColor.cgColor
+        layer?.borderColor = NSColor.controlAccentColor.cgColor.onDesign
         delegate = self
         setAccessibilityLabel(typing.label)
         selectAll(nil)
