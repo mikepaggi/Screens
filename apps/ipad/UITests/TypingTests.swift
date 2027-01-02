@@ -13,14 +13,14 @@ final class TypingTests: AppTest {
         try wait("\(id) is picked") { try picked() == id }
     }
 
-    /// With the keyboard, as most of what is tested isn't how typing starts.
+    /// With the keyboard, as most of what is tested isn't how typing starts. All of the text is
+    /// selected then. Don't select it with Command-A: XCTest then waits a minute for every step
+    /// after, for an animation it never sees end.
     private func startTyping(in id: String = "title") throws {
         try pick(id)
         app.typeKey("\n", modifierFlags: [])
         waitFor(editor)
     }
-
-    private func selectAll() { editor.typeKey("a", modifierFlags: .command) }
 
     private func inFile(_ path: String...) throws -> Any? {
         var value: Any? = try JSONSerialization.jsonObject(with: file())
@@ -74,8 +74,9 @@ final class TypingTests: AppTest {
         let before = try file()
         try startTyping()
         editor.typeText("One")
-        editor.typeKey("z", modifierFlags: .command)
-        wait("the old words are back") { editor.value as? String == "Choose a room" }
+        // The system can take a word back in more than one step.
+        for _ in 0..<3 where editor.value as? String != "Choose a room" { editor.typeKey("z", modifierFlags: .command) }
+        XCTAssertEqual(editor.value as? String, "Choose a room")
         bar.buttons["Done"].tap()
         XCTAssert(editor.waitForNonExistence(timeout: 5))
         XCTAssertEqual(try file(), before)
@@ -194,8 +195,10 @@ final class TypingTests: AppTest {
         language.tap()
         waitFor(app.buttons["German"])
         app.buttons["German"].tap()
-        app.typeKey(".", modifierFlags: .command)
         wait("the German") { layer("title").label == "Zimmer wählen" }
+        // The first tap outside only closes the panel.
+        canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98)).tap()
+        XCTAssert(language.waitForNonExistence(timeout: 5))
     }
 
     func testATranslationChangesOnlyItsLanguage() throws {
@@ -210,8 +213,9 @@ final class TypingTests: AppTest {
         undo.tap()
         try wait("one undo takes it back") { try string("de") == "Zimmer wählen" }
         try startTyping()
-        editor.typeText("Zimmer")
-        selectAll()
+        editor.typeText("Zimmer\n")
+        try wait("the German is changed again") { try string("de") == "Zimmer" }
+        try startTyping()
         editor.typeKey("k", modifierFlags: .command)
         try wait("the German has the link") { try string("de") == "<zimmer>Zimmer</zimmer>" }
     }
@@ -223,7 +227,9 @@ final class TypingTests: AppTest {
         try startTyping()
         editor.typeText("Room")
         XCTAssertFalse(bar.buttons["Bold"].isEnabled, "nothing is selected")
-        selectAll()
+        editor.typeText("\n")
+        try wait("it is saved") { try text() == "Room" }
+        try startTyping()
         wait("words are selected") { bar.buttons["Bold"].isEnabled }
         bar.buttons["Bold"].tap()
         XCTAssert(editor.waitForNonExistence(timeout: 5))
@@ -235,7 +241,6 @@ final class TypingTests: AppTest {
         undo.tap()
         try wait("and then the words") { try text() == "Choose a room" }
         try startTyping()
-        selectAll()
         editor.typeKey("k", modifierFlags: .command)
         try wait("with a key they are a link") { ((try saved("title")["spans"] as? [String: [String: Any]])?.values.first?["link"] as? Bool) == true }
     }
@@ -246,10 +251,10 @@ final class TypingTests: AppTest {
         for _ in 0..<8 where !add.exists || !add.isHittable { list.swipeUp(velocity: .slow) }
         add.tap()
         type("nowhere", in: "Words to style")
-        app.navigationBars.buttons["Add"].tap()
+        app.navigationBars["Style Some of the Text"].buttons["Add"].tap()
         waitFor(app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Not added: '")).firstMatch)
         type("room", in: "Words to style")
-        app.navigationBars.buttons["Add"].tap()
+        app.navigationBars["Style Some of the Text"].buttons["Add"].tap()
         try wait("the word is a link") { try text() == "Choose a <room>room</room>" }
         let row = app.buttons["room, Link"]
         waitFor(row)
