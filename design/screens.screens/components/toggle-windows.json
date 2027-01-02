@@ -1,0 +1,61 @@
+{
+  "format": "screens/0",
+  "id": "toggle-windows",
+  "name": "Toggle button, Windows",
+  "description": "A button that stays on. It is the accent color while on.",
+  "props": {
+    "name": {
+      "type": "string",
+      "default": "Sidebar",
+      "description": "What Narrator reads"
+    }
+  },
+  "slots": {
+    "content": {
+      "node": "button",
+      "max": 1
+    }
+  },
+  "states": {
+    "focus": {
+      "overrides": {
+        "button": {
+          "outline": {
+            "color": "{color.text.primary}"
+          }
+        }
+      }
+    },
+    "selected": {
+      "overrides": {
+        "button": {
+          "fill": "{color.control.accent}"
+        }
+      }
+    }
+  },
+  "code": {
+    "winui": {
+      "name": "ToggleButton"
+    }
+  },
+  "root": {
+    "id": "button",
+    "type": "frame",
+    "width": 42.0,
+    "height": 28.0,
+    "fill": "{color.windows.surface.button}",
+    "stroke": "{color.windows.line.control}",
+    "strokeWidth": "{border.thin}",
+    "radius": "{radius.control}",
+    "layout": {
+      "direction": "row",
+      "align": "center",
+      "justify": "center"
+    },
+    "a11y": {
+      "role": "button",
+      "label": "{props.name}"
+    }
+  }
+}

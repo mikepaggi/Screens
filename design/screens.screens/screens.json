@@ -4,7 +4,8 @@
   "codeRoot": "../../apps",
   "screens": [
     "main-window-mac",
-    "main-window-ipad"
+    "main-window-ipad",
+    "main-window-windows"
   ],
   "rules": {
     "strictTokens": true,

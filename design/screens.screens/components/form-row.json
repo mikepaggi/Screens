@@ -10,9 +10,12 @@
       "options": [
         "control",
         "text",
-        "stacked"
+        "stacked",
+        "top",
+        "tall",
+        "field"
       ],
-      "description": "`text` has words at the other side, which need more room above and below than a control. `stacked` has them below the label, when they are too long for one line"
+      "description": "`text` has words at the other side, which need more room above and below than a control. `stacked` has them below the label, when they are too long for one line. `top` lines the label up with the first line of a control that has two. `tall` has a switch or a color well, which has a little more room on the Mac. `field` has a text field with room of its own"
     },
     "label": {
       "type": "string",
@@ -26,6 +29,18 @@
   },
   "variants": {
     "kind": {
+      "field": {
+        "row": {
+          "layout": {
+            "padding": {
+              "top": "{space.sm}",
+              "bottom": "{space.sm}",
+              "left": "{space.md}",
+              "right": "{space.md}"
+            }
+          }
+        }
+      },
       "stacked": {
         "row": {
           "layout": {
@@ -42,6 +57,18 @@
           }
         }
       },
+      "tall": {
+        "row": {
+          "layout": {
+            "padding": {
+              "top": "{space.control-tall}",
+              "bottom": "{space.control-tall}",
+              "left": "{space.md}",
+              "right": "{space.md}"
+            }
+          }
+        }
+      },
       "text": {
         "row": {
           "layout": {
@@ -50,6 +77,19 @@
               "bottom": "{space.md}",
               "left": "{space.md}",
               "right": "{space.md}"
+            }
+          }
+        }
+      },
+      "top": {
+        "row": {
+          "layout": {
+            "align": "start",
+            "padding": {
+              "top": "{space.control}",
+              "right": "{space.md}",
+              "bottom": "{space.control}",
+              "left": "{space.md}"
             }
           }
         }

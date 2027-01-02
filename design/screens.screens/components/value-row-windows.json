@@ -1,0 +1,75 @@
+{
+  "format": "screens/0",
+  "id": "value-row-windows",
+  "name": "Value row, Windows",
+  "description": "A button as wide as the inspector, with a property's name and its value. Pressing it opens the editor in its place.",
+  "props": {
+    "label": {
+      "type": "string",
+      "default": "Color mode"
+    },
+    "value": {
+      "type": "string",
+      "default": "Inherit"
+    }
+  },
+  "states": {
+    "focus": {
+      "overrides": {
+        "row": {
+          "outline": {
+            "color": "{color.text.primary}"
+          }
+        }
+      }
+    }
+  },
+  "code": {
+    "winui": {
+      "name": "Button"
+    }
+  },
+  "root": {
+    "id": "row",
+    "type": "frame",
+    "width": "fill",
+    "height": 32.0,
+    "fill": "{color.windows.surface.button}",
+    "stroke": "{color.windows.line.control}",
+    "strokeWidth": "{border.thin}",
+    "radius": "{radius.control}",
+    "layout": {
+      "direction": "row",
+      "gap": "{space.row}",
+      "padding": {
+        "right": "{space.md}",
+        "left": "{space.md}"
+      },
+      "align": "center"
+    },
+    "a11y": {
+      "role": "button"
+    },
+    "children": [
+      {
+        "id": "label",
+        "type": "text",
+        "width": "fill",
+        "text": "{props.label}",
+        "style": {
+          "typography": "{typography.body}",
+          "color": "{color.text.primary}"
+        }
+      },
+      {
+        "id": "value",
+        "type": "text",
+        "text": "{props.value}",
+        "style": {
+          "typography": "{typography.headline}",
+          "color": "{color.text.primary}"
+        }
+      }
+    ]
+  }
+}

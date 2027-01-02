@@ -99,6 +99,9 @@
         },
         "selected": {
           "$value": "#383c42"
+        },
+        "bar-panel": {
+          "$value": "#202020"
         }
       },
       "control": {
@@ -110,6 +113,9 @@
         },
         "accent": {
           "$value": "#0091ff"
+        },
+        "accent-soft": {
+          "$value": "#0091ff40"
         }
       },
       "text": {
@@ -124,6 +130,81 @@
         "separator": {
           "$value": "#ffffff2b"
         }
+      }
+    },
+    "windows": {
+      "surface": {
+        "sidebar": {
+          "$value": "#202020"
+        },
+        "toolbar": {
+          "$value": "#202020"
+        },
+        "canvas": {
+          "$value": "#272727"
+        },
+        "inspector": {
+          "$value": "#202020"
+        },
+        "group": {
+          "$value": "#2b2b2b"
+        },
+        "bar": {
+          "$value": "#1c1c1c"
+        },
+        "selected": {
+          "$value": "#2d2d2d"
+        },
+        "button": {
+          "$value": "#2d2d2d"
+        },
+        "field": {
+          "$value": "#373737"
+        },
+        "title-bar": {
+          "$value": "#f0f3f9"
+        }
+      },
+      "control": {
+        "track": {
+          "$value": "#323232"
+        },
+        "segment": {
+          "$value": "#3e3e3e"
+        },
+        "accent": {
+          "$value": "#4cc2ff"
+        }
+      },
+      "text": {
+        "secondary": {
+          "$value": "#ffffffc5"
+        },
+        "tertiary": {
+          "$value": "#ffffff8b"
+        },
+        "onAccent": {
+          "$value": "#000000"
+        },
+        "title-bar": {
+          "$value": "#000000"
+        }
+      },
+      "line": {
+        "separator": {
+          "$value": "#ffffff15"
+        },
+        "glass": {
+          "$value": "#00000019"
+        },
+        "control": {
+          "$value": "#ffffff12"
+        }
+      }
+    },
+    "icon": {
+      "secondary-soft": {
+        "$value": "#ffffff1d"
       }
     }
   }

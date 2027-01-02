@@ -9,7 +9,7 @@ an agent that only reads the code gets the wording right and the controls wrong.
 needs Xcode's command line tools, and works for any Mac app that is running.
 
 [`design/screens.screens`](../design/screens.screens) has the main window of Screens drawn
-this way, for the Mac and the iPad. The sidebar, toolbar, canvas and inspector are frames in one auto layout, so when
+this way, for the Mac, the iPad and Windows. The sidebar, toolbar, canvas and inspector are frames in one auto layout, so when
 one changes size the others make room. Its symbols are simple ones drawn for it, not
 SF Symbols, so you can copy them. The accessibility warnings left in it are how macOS and the
 app look, such as gray section titles, and lists that scroll in the app but not in a drawing.

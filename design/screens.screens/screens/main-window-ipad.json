@@ -48,7 +48,7 @@
               "height": 32.0,
               "layout": {
                 "direction": "row",
-                "gap": "{space.bar}",
+                "gap": "{space.md-tight}",
                 "padding": {
                   "left": "{space.status}"
                 },
@@ -58,7 +58,7 @@
                 {
                   "id": "time",
                   "type": "text",
-                  "text": "7:27 AM",
+                  "text": "9:41 AM",
                   "style": {
                     "typography": "{typography.status}",
                     "color": "{color.text.primary}"
@@ -67,7 +67,7 @@
                 {
                   "id": "date",
                   "type": "text",
-                  "text": "Thu Dec 31",
+                  "text": "Fri Jan 1",
                   "style": {
                     "typography": "{typography.status}",
                     "color": "{color.text.primary}"
@@ -93,21 +93,19 @@
                 "direction": "row",
                 "gap": "{space.bar}",
                 "padding": {
-                  "right": "{space.md-tight}"
+                  "right": "{space.md-tight}",
+                  "left": "{space.canvas}"
                 },
-                "align": "start",
-                "justify": "end"
+                "align": "start"
               },
               "children": [
                 {
                   "id": "project-title",
                   "type": "frame",
+                  "width": "fill",
                   "height": 44.0,
                   "layout": {
                     "direction": "row",
-                    "padding": {
-                      "right": "{space.md-tight}"
-                    },
                     "align": "center"
                   },
                   "children": [
@@ -132,10 +130,36 @@
                   "component": "toolbar-group",
                   "children": [
                     {
+                      "id": "add",
+                      "type": "instance",
+                      "slot": "items",
+                      "width": 46.0,
+                      "height": 44.0,
+                      "component": "icon-button",
+                      "props": {
+                        "name": "Add"
+                      },
+                      "children": [
+                        {
+                          "id": "add-symbol",
+                          "type": "path",
+                          "slot": "symbol",
+                          "stroke": "{color.text.primary}",
+                          "strokeWidth": 1.75,
+                          "d": "M8.5 0 L8.5 17 M0 8.5 L17 8.5",
+                          "strokeCap": "round",
+                          "strokeJoin": "round",
+                          "a11y": {
+                            "hidden": true
+                          }
+                        }
+                      ]
+                    },
+                    {
                       "id": "open-project",
                       "type": "instance",
                       "slot": "items",
-                      "width": 44.0,
+                      "width": 60.0,
                       "height": 44.0,
                       "component": "icon-button",
                       "props": {
@@ -273,9 +297,10 @@
                           "slot": "icon",
                           "width": 13.5,
                           "height": 23.0,
+                          "fill": "{color.icon.accent-soft}",
                           "stroke": "{color.icon.accent}",
                           "strokeWidth": 1.75,
-                          "d": "M2.5 0 L7.5 0 C8.88 0 10 1.12 10 2.5 L10 14.5 C10 15.88 8.88 17 7.5 17 L2.5 17 C1.12 17 0 15.88 0 14.5 L0 2.5 C0 1.12 1.12 0 2.5 0 Z M3.5 14.5 L6.5 14.5",
+                          "d": "M2.5 0 L7.5 0 C8.88 0 10 1.12 10 2.5 L10 14.5 C10 15.88 8.88 17 7.5 17 L2.5 17 C1.12 17 0 15.88 0 14.5 L0 2.5 C0 1.12 1.12 0 2.5 0 Z M3.5 14.5 L6.5 14.5 M4 2.5 L6 2.5",
                           "strokeCap": "round",
                           "strokeJoin": "round",
                           "a11y": {
@@ -298,9 +323,10 @@
                           "slot": "icon",
                           "width": 13.5,
                           "height": 23.0,
+                          "fill": "{color.icon.accent-soft}",
                           "stroke": "{color.icon.accent}",
                           "strokeWidth": 1.75,
-                          "d": "M2.5 0 L7.5 0 C8.88 0 10 1.12 10 2.5 L10 14.5 C10 15.88 8.88 17 7.5 17 L2.5 17 C1.12 17 0 15.88 0 14.5 L0 2.5 C0 1.12 1.12 0 2.5 0 Z M3.5 14.5 L6.5 14.5",
+                          "d": "M2.5 0 L7.5 0 C8.88 0 10 1.12 10 2.5 L10 14.5 C10 15.88 8.88 17 7.5 17 L2.5 17 C1.12 17 0 15.88 0 14.5 L0 2.5 C0 1.12 1.12 0 2.5 0 Z M3.5 14.5 L6.5 14.5 M4 2.5 L6 2.5",
                           "strokeCap": "round",
                           "strokeJoin": "round",
                           "a11y": {
@@ -323,9 +349,10 @@
                           "slot": "icon",
                           "width": 13.5,
                           "height": 23.0,
+                          "fill": "{color.icon.accent-soft}",
                           "stroke": "{color.icon.accent}",
                           "strokeWidth": 1.75,
-                          "d": "M2.5 0 L7.5 0 C8.88 0 10 1.12 10 2.5 L10 14.5 C10 15.88 8.88 17 7.5 17 L2.5 17 C1.12 17 0 15.88 0 14.5 L0 2.5 C0 1.12 1.12 0 2.5 0 Z M3.5 14.5 L6.5 14.5",
+                          "d": "M2.5 0 L7.5 0 C8.88 0 10 1.12 10 2.5 L10 14.5 C10 15.88 8.88 17 7.5 17 L2.5 17 C1.12 17 0 15.88 0 14.5 L0 2.5 C0 1.12 1.12 0 2.5 0 Z M3.5 14.5 L6.5 14.5 M4 2.5 L6 2.5",
                           "strokeCap": "round",
                           "strokeJoin": "round",
                           "a11y": {
@@ -548,7 +575,7 @@
                       "type": "instance",
                       "component": "layer-row-ipad",
                       "props": {
-                        "label": "“Sign in to pick up where”",
+                        "label": "“Sign in to pick\nup where”",
                         "kind": "leaf",
                         "level": "3"
                       },
@@ -1102,6 +1129,9 @@
                   "id": "actions-group",
                   "type": "instance",
                   "component": "toolbar-group",
+                  "props": {
+                    "over": "panel"
+                  },
                   "children": [
                     {
                       "id": "view",
@@ -1266,6 +1296,7 @@
               "id": "inspector-content",
               "type": "frame",
               "width": "fill",
+              "height": "fill",
               "layout": {
                 "direction": "column",
                 "gap": "{space.sections}",
@@ -1414,22 +1445,9 @@
                               "component": "form-row",
                               "props": {
                                 "label": "Fill",
-                                "kind": "control"
+                                "kind": "top"
                               },
                               "children": [
-                                {
-                                  "id": "fill-color",
-                                  "type": "ellipse",
-                                  "slot": "control",
-                                  "width": 19.0,
-                                  "height": 19.0,
-                                  "fill": "{color.design.page}",
-                                  "stroke": "{color.icon.muted}",
-                                  "strokeWidth": "{border.thin}",
-                                  "a11y": {
-                                    "hidden": true
-                                  }
-                                },
                                 {
                                   "id": "fill-words",
                                   "type": "frame",
@@ -1440,20 +1458,44 @@
                                   },
                                   "children": [
                                     {
-                                      "id": "fill-value",
-                                      "type": "text",
-                                      "text": "color.surface.default",
-                                      "style": {
-                                        "typography": "{typography.body}",
-                                        "color": "{color.text.secondary}"
-                                      }
+                                      "id": "fill-first",
+                                      "type": "frame",
+                                      "layout": {
+                                        "direction": "row",
+                                        "gap": "{space.sm}",
+                                        "align": "center"
+                                      },
+                                      "children": [
+                                        {
+                                          "id": "fill-color",
+                                          "type": "rect",
+                                          "width": 20.0,
+                                          "height": 20.0,
+                                          "fill": "{color.design.page}",
+                                          "stroke": "{color.line.separator}",
+                                          "strokeWidth": "{border.thin}",
+                                          "radius": "{radius.swatch}",
+                                          "a11y": {
+                                            "hidden": true
+                                          }
+                                        },
+                                        {
+                                          "id": "fill-value",
+                                          "type": "text",
+                                          "text": "color.surface.default",
+                                          "style": {
+                                            "typography": "{typography.body}",
+                                            "color": "{color.text.secondary}"
+                                          }
+                                        }
+                                      ]
                                     },
                                     {
                                       "id": "fill-detail",
                                       "type": "text",
                                       "text": "oklch(1 0 0)",
                                       "style": {
-                                        "typography": "{typography.subheadline}",
+                                        "typography": "{typography.caption}",
                                         "color": "{color.text.secondary}"
                                       }
                                     }
@@ -1487,6 +1529,124 @@
                         "typography": "{typography.body}",
                         "color": "{color.text.secondary}"
                       }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "inspector-bottom",
+              "type": "frame",
+              "width": "fill",
+              "layout": {
+                "direction": "row",
+                "gap": "{space.bar}",
+                "padding": {
+                  "right": "{space.canvas}",
+                  "bottom": "{space.canvas-bottom}"
+                },
+                "justify": "end"
+              },
+              "children": [
+                {
+                  "id": "layer-actions",
+                  "type": "instance",
+                  "component": "canvas-bar",
+                  "props": {
+                    "label": "Layer",
+                    "over": "panel"
+                  },
+                  "children": [
+                    {
+                      "id": "layer-actions-button",
+                      "type": "instance",
+                      "slot": "items",
+                      "width": 44.0,
+                      "height": 44.0,
+                      "component": "icon-button",
+                      "props": {
+                        "name": "Layer Actions, no layer selected"
+                      },
+                      "children": [
+                        {
+                          "id": "layer-actions-symbol",
+                          "type": "path",
+                          "slot": "symbol",
+                          "stroke": "{color.text.primary}",
+                          "strokeWidth": 1.75,
+                          "d": "M7 5 L14 5 C15.1 5 16 5.9 16 7 L16 14 C16 15.1 15.1 16 14 16 L7 16 C5.9 16 5 15.1 5 14 L5 7 C5 5.9 5.9 5 7 5 Z M2.5 11 L2 11 C0.9 11 0 10.1 0 9 L0 2 C0 0.9 0.9 0 2 0 L9 0 C10.1 0 11 0.9 11 2 L11 2.5",
+                          "strokeCap": "round",
+                          "strokeJoin": "round",
+                          "a11y": {
+                            "hidden": true
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "id": "undo-bar",
+                  "type": "instance",
+                  "component": "canvas-bar",
+                  "props": {
+                    "label": "Undo and redo",
+                    "over": "panel"
+                  },
+                  "children": [
+                    {
+                      "id": "undo",
+                      "type": "instance",
+                      "slot": "items",
+                      "width": 44.0,
+                      "height": 44.0,
+                      "component": "icon-button",
+                      "props": {
+                        "name": "Undo, off: nothing to undo"
+                      },
+                      "children": [
+                        {
+                          "id": "undo-symbol",
+                          "type": "path",
+                          "slot": "symbol",
+                          "stroke": "{color.text.primary}",
+                          "strokeWidth": 1.75,
+                          "d": "M4.5 0 L0 4.5 L4.5 9 M0 4.5 L10.5 4.5 C13.5 4.5 15.5 6.7 15.5 9.5 C15.5 12.3 13.5 14.5 10.5 14.5 L7.5 14.5",
+                          "strokeCap": "round",
+                          "strokeJoin": "round",
+                          "opacity": 0.4,
+                          "a11y": {
+                            "hidden": true
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "id": "redo",
+                      "type": "instance",
+                      "slot": "items",
+                      "width": 44.0,
+                      "height": 44.0,
+                      "component": "icon-button",
+                      "props": {
+                        "name": "Redo, off: nothing to redo"
+                      },
+                      "children": [
+                        {
+                          "id": "redo-symbol",
+                          "type": "path",
+                          "slot": "symbol",
+                          "stroke": "{color.text.primary}",
+                          "strokeWidth": 1.75,
+                          "d": "M11 0 L15.5 4.5 L11 9 M15.5 4.5 L5 4.5 C2 4.5 0 6.7 0 9.5 C0 12.3 2 14.5 5 14.5 L8 14.5",
+                          "strokeCap": "round",
+                          "strokeJoin": "round",
+                          "opacity": 0.4,
+                          "a11y": {
+                            "hidden": true
+                          }
+                        }
+                      ]
                     }
                   ]
                 }

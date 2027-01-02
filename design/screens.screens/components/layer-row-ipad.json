@@ -2,7 +2,7 @@
   "format": "screens/0",
   "id": "layer-row-ipad",
   "name": "Layer row, iPad",
-  "description": "A row of the iPad's outline: a symbol, a name that can take two lines, and the button that folds the layer at the end. The Mac's layer-row has the arrow first and guides.",
+  "description": "A row of the iPad's outline: the arrow that folds the layer, a symbol, and a name that can take two lines. The Mac's layer-row is lower and has guides.",
   "props": {
     "kind": {
       "type": "enum",
@@ -38,7 +38,7 @@
   "variants": {
     "kind": {
       "leaf": {
-        "fold": {
+        "arrow": {
           "visible": false
         }
       }
@@ -92,7 +92,7 @@
     "layout": {
       "direction": "row",
       "padding": {
-        "right": "{space.md}"
+        "left": "{space.md}"
       },
       "align": "center"
     },
@@ -141,47 +141,9 @@
         }
       },
       {
-        "id": "icon",
-        "type": "frame",
-        "width": "{size.row-icon}",
-        "height": 52.0,
-        "layout": {
-          "direction": "row",
-          "padding": {
-            "left": "{space.row-icon}"
-          },
-          "align": "center",
-          "justify": "center"
-        }
-      },
-      {
-        "id": "name",
-        "type": "frame",
-        "width": "fill",
-        "layout": {
-          "direction": "row",
-          "padding": {
-            "top": "{space.md-tight}",
-            "bottom": "{space.md-tight}"
-          }
-        },
-        "children": [
-          {
-            "id": "label",
-            "type": "text",
-            "width": "fill",
-            "text": "{props.label}",
-            "style": {
-              "typography": "{typography.body}",
-              "color": "{color.text.primary}"
-            }
-          }
-        ]
-      },
-      {
         "id": "fold",
         "type": "frame",
-        "width": 44.0,
+        "width": 20.0,
         "height": 52.0,
         "layout": {
           "direction": "row",
@@ -195,13 +157,50 @@
           {
             "id": "arrow",
             "type": "path",
-            "stroke": "{color.icon.accent}",
+            "stroke": "{color.text.primary}",
             "strokeWidth": 1.75,
-            "d": "M0 0 L7 7 L14 0",
+            "d": "M0 0 L6.5 6 L13 0",
             "strokeCap": "round",
             "strokeJoin": "round",
+            "opacity": 0.5,
             "a11y": {
               "hidden": true
+            }
+          }
+        ]
+      },
+      {
+        "id": "icon",
+        "type": "frame",
+        "width": 32.0,
+        "height": 52.0,
+        "layout": {
+          "direction": "row",
+          "align": "center",
+          "justify": "center"
+        }
+      },
+      {
+        "id": "name",
+        "type": "frame",
+        "width": "fill",
+        "layout": {
+          "direction": "row",
+          "padding": {
+            "top": "{space.md-tight}",
+            "bottom": "{space.md-tight}",
+            "left": "{space.sm}"
+          }
+        },
+        "children": [
+          {
+            "id": "label",
+            "type": "text",
+            "width": "fill",
+            "text": "{props.label}",
+            "style": {
+              "typography": "{typography.body}",
+              "color": "{color.text.primary}"
             }
           }
         ]

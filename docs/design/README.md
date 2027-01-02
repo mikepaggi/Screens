@@ -17,7 +17,7 @@ Screenshots kept next to the code as visual references for the Mac app.
 Open it in the app, or give it to an agent with `screens mcp -C design/screens.screens`.
 
 - **A section for each view,** such as Main window, with a screen for each platform, such as
-  `main-window-mac` and `main-window-ipad`. All Screens shows them side by side. The section's
+  `main-window-mac`, `main-window-ipad` and `main-window-windows`. All Screens shows them side by side. The section's
   notes say what differs on purpose.
 - **Screens of one view are linked** with `view` and `platform`, as in
   `"view": "main-window", "platform": "ipados"`, so agents find the other versions.
@@ -26,12 +26,29 @@ Open it in the app, or give it to an agent with `screens mcp -C design/screens.s
   most components are shared. One that is built differently has its own, such as `layer-row-ipad`.
 - **iPad colors** are in `color.ipad`, with a light and a dark value. `tokens/platform/ipados.tokens.json`
   points the shared names at them, so dark works on both platforms.
+- **Windows colors** are in `color.windows` the same way, with the sizes and text in
+  `tokens/platform/windows.tokens.json`. Dark is measured from captures of the app. Light is from
+  WinUI's own values. We can't run the Windows app on a Mac, so draw what is in the window from
+  `apps/windows/MainWindow.xaml`, then compare it with a capture from a Windows PC.
 - **Try an idea as an exploration of each platform's screen,** in the same section.
 - **To compare ideas for one screen,** put them in a section of their own, such as "Idea: platforms
   side by side", with a note on each. Explorations are shown by file name, so number them, as in
   `platforms-1-row`. The note on the one we picked says so.
 - **The target size is 24,** the Mac's, as a project has one for all its platforms. On the iPad,
   check for 44 yourself.
+- **The views still to draw** are listed in [#496](https://github.com/mikepaggi/Screens/issues/496).
+
+### Keeping it in step with the apps
+
+The design and the code change together:
+
+- **A change to how an app looks** updates that app's screen here in the same pull request, when
+  the view is drawn. Draw it from the running app, not from memory. If the same change belongs on
+  the other platforms, update them too, or say in the section's notes why they differ.
+- **A design that comes first** is an exploration until the code has it. Promote it in the pull
+  request that builds it, so the screens always show the apps as they are on `main`.
+- **A view that isn't drawn yet** can stay that way. Say so in the pull request, and leave its task
+  in #496.
 
 [Drawing native controls](../native-controls.md) says how to measure an app and draw it.
 

@@ -403,11 +403,11 @@ screens and notes. Repeat with a contrast theme and increased text size.
 
 ### Windows linked platforms
 
-Open a disposable copy of `design/screens.screens`. The two Main window
-screens already share a view. Creating these links in the app is separate
+Open a disposable copy of `design/screens.screens`. The three
+Main window screens already share a view. Creating these links in the app is separate
 work ([#459](https://github.com/mikepaggi/Screens/issues/459)).
 
-- Choose Mac or iPad above the canvas. Use Left and Right on the buttons
+- Choose Mac, iPad or Windows above the canvas. Use Left and Right on the buttons
   or the **Platform** picker when space is tight. **View → Previous
   platform** (Ctrl+Page Up) and **Next platform** (Ctrl+Page Down) also
   change the active screen. A switch clears the selected layer and opens

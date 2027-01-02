@@ -38,6 +38,10 @@
       "inspector": {
         "$value": "#e8e7e8",
         "$description": "Inspector"
+      },
+      "bar-panel": {
+        "$value": "{color.surface.bar}",
+        "$description": "Glass buttons over a panel"
       }
     },
     "control": {
@@ -199,6 +203,9 @@
         },
         "selected": {
           "$value": "#ccd0d6"
+        },
+        "bar-panel": {
+          "$value": "#f6f6fb"
         }
       },
       "control": {
@@ -210,6 +217,9 @@
         },
         "accent": {
           "$value": "#0088ff"
+        },
+        "accent-soft": {
+          "$value": "#0088ff40"
         }
       },
       "text": {
@@ -237,6 +247,85 @@
       },
       "muted": {
         "$value": "{color.text.secondary}"
+      },
+      "accent-soft": {
+        "$value": "{color.ipad.control.accent-soft}",
+        "$description": "Inside a phone in the iPad's lists"
+      },
+      "secondary-soft": {
+        "$value": "#00000023",
+        "$description": "Inside a phone in the Mac's lists"
+      }
+    },
+    "windows": {
+      "$description": "Windows 11 values, for the platform collection. Dark is measured from the app; light is WinUI's own. Use color.surface, color.control, color.text and color.line where the other platforms have the same part.",
+      "surface": {
+        "sidebar": {
+          "$value": "#f3f3f3"
+        },
+        "toolbar": {
+          "$value": "#f3f3f3"
+        },
+        "canvas": {
+          "$value": "#f9f9f9"
+        },
+        "inspector": {
+          "$value": "#f3f3f3"
+        },
+        "group": {
+          "$value": "#fbfbfb"
+        },
+        "bar": {
+          "$value": "#eeeeee"
+        },
+        "selected": {
+          "$value": "#eaeaea"
+        },
+        "button": {
+          "$value": "#fbfbfb"
+        },
+        "field": {
+          "$value": "#fefefe"
+        },
+        "title-bar": {
+          "$value": "#f0f3f9"
+        }
+      },
+      "control": {
+        "track": {
+          "$value": "#f6f6f6"
+        },
+        "segment": {
+          "$value": "#fdfdfd"
+        },
+        "accent": {
+          "$value": "#0067c0"
+        }
+      },
+      "text": {
+        "secondary": {
+          "$value": "#0000009e"
+        },
+        "tertiary": {
+          "$value": "#00000072"
+        },
+        "onAccent": {
+          "$value": "#ffffff"
+        },
+        "title-bar": {
+          "$value": "#000000"
+        }
+      },
+      "line": {
+        "separator": {
+          "$value": "#0000000f"
+        },
+        "glass": {
+          "$value": "#0000000f"
+        },
+        "control": {
+          "$value": "#0000000f"
+        }
       }
     }
   },
@@ -284,6 +373,13 @@
         "unit": "px"
       },
       "$description": "Above and below a control in a form row"
+    },
+    "control-tall": {
+      "$value": {
+        "value": 8,
+        "unit": "px"
+      },
+      "$description": "Above and below a switch or a color well in a form row"
     },
     "row": {
       "$value": {
@@ -340,6 +436,13 @@
         "unit": "px"
       },
       "$description": "24 points in the design, at 71%"
+    },
+    "design-xl": {
+      "$value": {
+        "value": 22.7,
+        "unit": "px"
+      },
+      "$description": "32 points in the design, at 71%"
     },
     "design-top": {
       "$value": {
@@ -443,6 +546,14 @@
         "unit": "px"
       },
       "$description": "Between sections of a form on the iPad"
+    },
+    "toolbar-x": {
+      "$type": "dimension",
+      "$value": {
+        "value": 8,
+        "unit": "px"
+      },
+      "$description": "Beside the buttons of the Windows toolbar"
     }
   },
   "radius": {
@@ -491,6 +602,14 @@
         "unit": "px"
       },
       "$description": "Battery in the status bar"
+    },
+    "swatch": {
+      "$type": "dimension",
+      "$value": {
+        "value": 4,
+        "unit": "px"
+      },
+      "$description": "A color beside its name"
     }
   },
   "border": {
@@ -650,6 +769,32 @@
         "lineHeight": 1.2
       },
       "$description": "The app's name in the status bar"
+    },
+    "row-selected": {
+      "$type": "typography",
+      "$value": {
+        "fontFamily": "system-ui",
+        "fontSize": {
+          "value": 13,
+          "unit": "px"
+        },
+        "fontWeight": 400,
+        "lineHeight": 1.2307692307692308
+      },
+      "$description": "Name of the selected row in a sidebar"
+    },
+    "caption": {
+      "$type": "typography",
+      "$value": {
+        "fontFamily": "system-ui",
+        "fontSize": {
+          "value": 11,
+          "unit": "px"
+        },
+        "fontWeight": 400,
+        "lineHeight": 1.2727272727272727
+      },
+      "$description": "Under a value, such as the color of a token"
     }
   },
   "size": {

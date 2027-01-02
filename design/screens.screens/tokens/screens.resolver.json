@@ -31,6 +31,11 @@
           {
             "$ref": "platform/ipados.tokens.json"
           }
+        ],
+        "windows": [
+          {
+            "$ref": "platform/windows.tokens.json"
+          }
         ]
       },
       "default": "macos"

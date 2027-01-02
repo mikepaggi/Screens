@@ -2,13 +2,14 @@
   "format": "screens/0",
   "id": "segmented-control",
   "name": "Segmented control",
-  "description": "NSSegmentedControl or UISegmentedControl, as tabs at the top of a panel. Put segments in it.",
+  "description": "NSSegmentedControl or UISegmentedControl, as tabs at the top of a panel. Put segments in it, or tab-windows for Windows.",
   "slots": {
     "segments": {
       "node": "control",
       "allow": [
         "segment",
-        "segment-line"
+        "segment-line",
+        "tab-windows"
       ]
     }
   },

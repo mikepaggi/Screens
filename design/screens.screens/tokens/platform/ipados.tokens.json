@@ -25,6 +25,9 @@
       },
       "selected": {
         "$value": "{color.ipad.surface.selected}"
+      },
+      "bar-panel": {
+        "$value": "{color.ipad.surface.bar-panel}"
       }
     },
     "control": {
@@ -147,6 +150,30 @@
         },
         "fontWeight": 600,
         "lineHeight": 1.4
+      }
+    },
+    "row-selected": {
+      "$type": "typography",
+      "$value": {
+        "fontFamily": "system-ui",
+        "fontSize": {
+          "value": 17,
+          "unit": "px"
+        },
+        "fontWeight": 500,
+        "lineHeight": 1.2941176470588236
+      }
+    },
+    "caption": {
+      "$type": "typography",
+      "$value": {
+        "fontFamily": "system-ui",
+        "fontSize": {
+          "value": 12,
+          "unit": "px"
+        },
+        "fontWeight": 400,
+        "lineHeight": 1.3333333333333333
       }
     }
   },

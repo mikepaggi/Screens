@@ -1,0 +1,2294 @@
+{
+  "format": "screens/0",
+  "id": "main-window-windows",
+  "name": "Main window, Windows",
+  "view": "main-window",
+  "platform": "windows",
+  "description": "The app on Windows 11, open on a screen. Its contents are from the XAML on main at 0caabaf. Sizes and dark colors are measured from captures of Dec 31; light colors are WinUI's own. Not yet compared with a capture of that build.",
+  "width": 1144.0,
+  "height": 827.0,
+  "fill": "{color.surface.canvas}",
+  "modes": {
+    "platform": "windows"
+  },
+  "code": {
+    "route": "MainWindow",
+    "source": "windows/MainWindow.xaml"
+  },
+  "children": [
+    {
+      "id": "window",
+      "type": "frame",
+      "x": 0.0,
+      "y": 0.0,
+      "width": 1144.0,
+      "height": 827.0,
+      "layout": {
+        "direction": "column"
+      },
+      "children": [
+        {
+          "id": "title-bar",
+          "type": "frame",
+          "width": "fill",
+          "height": 31.0,
+          "fill": "{color.windows.surface.title-bar}",
+          "layout": {
+            "direction": "row",
+            "padding": {
+              "left": "{space.md}"
+            },
+            "align": "center"
+          },
+          "children": [
+            {
+              "id": "app-icon",
+              "type": "rect",
+              "width": 14.0,
+              "height": 14.0,
+              "fill": "{color.control.accent}",
+              "radius": "{radius.control}",
+              "a11y": {
+                "hidden": true
+              }
+            },
+            {
+              "id": "title-gap",
+              "type": "frame",
+              "width": 7.0,
+              "height": 1.0,
+              "a11y": {
+                "hidden": true
+              }
+            },
+            {
+              "id": "window-title",
+              "type": "text",
+              "width": "fill",
+              "text": "Starter — Screens",
+              "style": {
+                "typography": "{typography.subheadline}",
+                "color": "{color.windows.text.title-bar}"
+              }
+            },
+            {
+              "id": "minimize",
+              "type": "frame",
+              "width": 45.0,
+              "height": "fill",
+              "layout": {
+                "direction": "row",
+                "align": "center",
+                "justify": "center"
+              },
+              "a11y": {
+                "role": "button",
+                "label": "Minimize"
+              },
+              "children": [
+                {
+                  "id": "minimize-symbol",
+                  "type": "path",
+                  "stroke": "{color.windows.text.title-bar}",
+                  "strokeWidth": 1.0,
+                  "d": "M0 0 L10 0",
+                  "strokeCap": "round",
+                  "strokeJoin": "round",
+                  "a11y": {
+                    "hidden": true
+                  }
+                }
+              ]
+            },
+            {
+              "id": "maximize",
+              "type": "frame",
+              "width": 45.0,
+              "height": "fill",
+              "layout": {
+                "direction": "row",
+                "align": "center",
+                "justify": "center"
+              },
+              "a11y": {
+                "role": "button",
+                "label": "Maximize"
+              },
+              "children": [
+                {
+                  "id": "maximize-symbol",
+                  "type": "path",
+                  "stroke": "{color.windows.text.title-bar}",
+                  "strokeWidth": 1.0,
+                  "d": "M0 0 L10 0 L10 10 L0 10 Z",
+                  "strokeCap": "round",
+                  "strokeJoin": "round",
+                  "a11y": {
+                    "hidden": true
+                  }
+                }
+              ]
+            },
+            {
+              "id": "close",
+              "type": "frame",
+              "width": 45.0,
+              "height": "fill",
+              "layout": {
+                "direction": "row",
+                "align": "center",
+                "justify": "center"
+              },
+              "a11y": {
+                "role": "button",
+                "label": "Close"
+              },
+              "children": [
+                {
+                  "id": "close-symbol",
+                  "type": "path",
+                  "stroke": "{color.windows.text.title-bar}",
+                  "strokeWidth": 1.0,
+                  "d": "M0 0 L10 10 M10 0 L0 10",
+                  "strokeCap": "round",
+                  "strokeJoin": "round",
+                  "a11y": {
+                    "hidden": true
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "toolbar",
+          "type": "frame",
+          "width": "fill",
+          "height": 48.0,
+          "fill": "{color.surface.toolbar}",
+          "layout": {
+            "direction": "row",
+            "padding": {
+              "right": "{space.toolbar-x}",
+              "left": "{space.toolbar-x}"
+            },
+            "align": "center"
+          },
+          "a11y": {
+            "role": "header",
+            "label": "Toolbar"
+          },
+          "children": [
+            {
+              "id": "sidebar-toggle",
+              "type": "instance",
+              "component": "toggle-windows",
+              "props": {
+                "name": "Sidebar"
+              },
+              "states": [
+                "selected"
+              ],
+              "children": [
+                {
+                  "id": "sidebar-toggle-symbol",
+                  "type": "path",
+                  "slot": "content",
+                  "stroke": "{color.text.onAccent}",
+                  "strokeWidth": 1.5,
+                  "d": "M0 0 L17 0 L17 13 L0 13 Z M5.5 0 L5.5 13",
+                  "strokeCap": "round",
+                  "strokeJoin": "round",
+                  "a11y": {
+                    "hidden": true
+                  }
+                }
+              ]
+            },
+            {
+              "id": "document-title",
+              "type": "frame",
+              "layout": {
+                "direction": "column",
+                "padding": {
+                  "right": "{space.canvas}",
+                  "left": "{space.lg}"
+                }
+              },
+              "children": [
+                {
+                  "id": "project",
+                  "type": "text",
+                  "text": "Starter",
+                  "style": {
+                    "typography": "{typography.headline}",
+                    "color": "{color.text.primary}"
+                  },
+                  "a11y": {
+                    "role": "heading",
+                    "level": 1
+                  }
+                },
+                {
+                  "id": "screen-name",
+                  "type": "text",
+                  "text": "Home",
+                  "style": {
+                    "typography": "{typography.subheadline}",
+                    "color": "{color.text.secondary}"
+                  }
+                }
+              ]
+            },
+            {
+              "id": "menus",
+              "type": "frame",
+              "width": "fill",
+              "layout": {
+                "direction": "row",
+                "align": "center"
+              },
+              "a11y": {
+                "role": "navigation",
+                "label": "Application menus"
+              },
+              "children": [
+                {
+                  "id": "menu-file",
+                  "type": "frame",
+                  "height": 32.0,
+                  "layout": {
+                    "direction": "row",
+                    "padding": {
+                      "right": "{space.md}",
+                      "left": "{space.md}"
+                    },
+                    "align": "center"
+                  },
+                  "a11y": {
+                    "role": "button",
+                    "label": "File menu"
+                  },
+                  "children": [
+                    {
+                      "id": "menu-file-label",
+                      "type": "text",
+                      "text": "File",
+                      "style": {
+                        "typography": "{typography.body}",
+                        "color": "{color.text.primary}"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "id": "menu-edit",
+                  "type": "frame",
+                  "height": 32.0,
+                  "layout": {
+                    "direction": "row",
+                    "padding": {
+                      "right": "{space.md}",
+                      "left": "{space.md}"
+                    },
+                    "align": "center"
+                  },
+                  "a11y": {
+                    "role": "button",
+                    "label": "Edit menu"
+                  },
+                  "children": [
+                    {
+                      "id": "menu-edit-label",
+                      "type": "text",
+                      "text": "Edit",
+                      "style": {
+                        "typography": "{typography.body}",
+                        "color": "{color.text.primary}"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "id": "menu-view",
+                  "type": "frame",
+                  "height": 32.0,
+                  "layout": {
+                    "direction": "row",
+                    "padding": {
+                      "right": "{space.md}",
+                      "left": "{space.md}"
+                    },
+                    "align": "center"
+                  },
+                  "a11y": {
+                    "role": "button",
+                    "label": "View menu"
+                  },
+                  "children": [
+                    {
+                      "id": "menu-view-label",
+                      "type": "text",
+                      "text": "View",
+                      "style": {
+                        "typography": "{typography.body}",
+                        "color": "{color.text.primary}"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "id": "menu-screen",
+                  "type": "frame",
+                  "height": 32.0,
+                  "layout": {
+                    "direction": "row",
+                    "padding": {
+                      "right": "{space.md}",
+                      "left": "{space.md}"
+                    },
+                    "align": "center"
+                  },
+                  "a11y": {
+                    "role": "button",
+                    "label": "Screen menu"
+                  },
+                  "children": [
+                    {
+                      "id": "menu-screen-label",
+                      "type": "text",
+                      "text": "Screen",
+                      "style": {
+                        "typography": "{typography.body}",
+                        "color": "{color.text.primary}"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "id": "menu-layer",
+                  "type": "frame",
+                  "height": 32.0,
+                  "layout": {
+                    "direction": "row",
+                    "padding": {
+                      "right": "{space.md}",
+                      "left": "{space.md}"
+                    },
+                    "align": "center"
+                  },
+                  "a11y": {
+                    "role": "button",
+                    "label": "Layer menu"
+                  },
+                  "children": [
+                    {
+                      "id": "menu-layer-label",
+                      "type": "text",
+                      "text": "Layer",
+                      "style": {
+                        "typography": "{typography.body}",
+                        "color": "{color.text.primary}"
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "changes",
+              "type": "frame",
+              "width": 44.0,
+              "height": 32.0,
+              "layout": {
+                "direction": "row",
+                "align": "center",
+                "justify": "center"
+              },
+              "a11y": {
+                "role": "button",
+                "label": "Changes…"
+              },
+              "children": [
+                {
+                  "id": "changes-symbol",
+                  "type": "path",
+                  "stroke": "{color.text.primary}",
+                  "strokeWidth": 1.5,
+                  "d": "M0 8 C0 3.5 3.5 0.5 8 0.5 C11 0.5 13.5 2 15 4.5 M15.5 0.5 L15.5 5 L11 5 M16 8.5 C16 13 12.5 16 8 16 C5 16 2.5 14.5 1 12 M0.5 16 L0.5 11.5 L5 11.5",
+                  "strokeCap": "round",
+                  "strokeJoin": "round",
+                  "a11y": {
+                    "hidden": true
+                  }
+                }
+              ]
+            },
+            {
+              "id": "comments",
+              "type": "frame",
+              "width": 44.0,
+              "height": 32.0,
+              "layout": {
+                "direction": "row",
+                "align": "center",
+                "justify": "center"
+              },
+              "a11y": {
+                "role": "button",
+                "label": "Comments…"
+              },
+              "children": [
+                {
+                  "id": "comments-symbol",
+                  "type": "path",
+                  "stroke": "{color.text.primary}",
+                  "strokeWidth": 1.5,
+                  "d": "M1.5 0 L14.5 0 C15.33 0 16 0.67 16 1.5 L16 10.5 C16 11.33 15.33 12 14.5 12 L7.5 12 L4 15.5 L4 12 L1.5 12 C0.67 12 0 11.33 0 10.5 L0 1.5 C0 0.67 0.67 0 1.5 0 Z",
+                  "strokeCap": "round",
+                  "strokeJoin": "round",
+                  "a11y": {
+                    "hidden": true
+                  }
+                }
+              ]
+            },
+            {
+              "id": "inspector-toggle",
+              "type": "instance",
+              "component": "toggle-windows",
+              "props": {
+                "name": "Inspector"
+              },
+              "states": [
+                "selected"
+              ],
+              "children": [
+                {
+                  "id": "inspector-toggle-symbol",
+                  "type": "path",
+                  "slot": "content",
+                  "stroke": "{color.text.onAccent}",
+                  "strokeWidth": 1.5,
+                  "d": "M0 0 L17 0 L17 13 L0 13 Z M11.5 0 L11.5 13",
+                  "strokeCap": "round",
+                  "strokeJoin": "round",
+                  "a11y": {
+                    "hidden": true
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "toolbar-line",
+          "type": "rect",
+          "width": "fill",
+          "height": 1.0,
+          "fill": "{color.line.separator}",
+          "a11y": {
+            "hidden": true
+          }
+        },
+        {
+          "id": "panes",
+          "type": "frame",
+          "width": "fill",
+          "height": "fill",
+          "layout": {
+            "direction": "row"
+          },
+          "children": [
+            {
+              "id": "sidebar",
+              "type": "frame",
+              "width": 231.0,
+              "height": "fill",
+              "fill": "{color.surface.sidebar}",
+              "layout": {
+                "direction": "column"
+              },
+              "a11y": {
+                "role": "navigation",
+                "label": "Sidebar"
+              },
+              "children": [
+                {
+                  "id": "sidebar-tabs-box",
+                  "type": "frame",
+                  "width": "fill",
+                  "layout": {
+                    "direction": "row",
+                    "padding": {
+                      "top": "{space.md}",
+                      "right": "{space.md}",
+                      "bottom": "{space.sm}",
+                      "left": "{space.md}"
+                    }
+                  },
+                  "children": [
+                    {
+                      "id": "sidebar-tabs",
+                      "type": "instance",
+                      "component": "segmented-control",
+                      "a11y": {
+                        "role": "navigation",
+                        "label": "Sidebar"
+                      },
+                      "children": [
+                        {
+                          "id": "sidebar-tabs-layers",
+                          "type": "instance",
+                          "slot": "segments",
+                          "component": "tab-windows",
+                          "props": {
+                            "label": "Layers"
+                          },
+                          "states": [
+                            "selected"
+                          ]
+                        },
+                        {
+                          "id": "sidebar-tabs-library",
+                          "type": "instance",
+                          "slot": "segments",
+                          "component": "tab-windows",
+                          "props": {
+                            "label": "Library"
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "id": "layer-panel",
+                  "type": "frame",
+                  "width": "fill",
+                  "height": "fill",
+                  "layout": {
+                    "direction": "column",
+                    "gap": "{space.xs}",
+                    "padding": {
+                      "right": "{space.row}",
+                      "left": "{space.row}"
+                    }
+                  },
+                  "children": [
+                    {
+                      "id": "screens-header",
+                      "type": "frame",
+                      "width": "fill",
+                      "layout": {
+                        "direction": "row",
+                        "padding": {
+                          "left": "{space.2xs}"
+                        },
+                        "align": "center"
+                      },
+                      "children": [
+                        {
+                          "id": "screens-title",
+                          "type": "text",
+                          "width": "fill",
+                          "text": "Screens",
+                          "style": {
+                            "typography": "{typography.section}",
+                            "color": "{color.text.secondary}"
+                          },
+                          "a11y": {
+                            "role": "heading",
+                            "level": 2
+                          }
+                        },
+                        {
+                          "id": "sections-toggle",
+                          "type": "frame",
+                          "height": 32.0,
+                          "fill": "{color.windows.surface.button}",
+                          "stroke": "{color.windows.line.control}",
+                          "strokeWidth": "{border.thin}",
+                          "radius": "{radius.control}",
+                          "layout": {
+                            "direction": "row",
+                            "padding": {
+                              "right": "{space.md}",
+                              "left": "{space.md}"
+                            },
+                            "align": "center"
+                          },
+                          "a11y": {
+                            "role": "button",
+                            "label": "Organize sections and notes"
+                          },
+                          "children": [
+                            {
+                              "id": "sections-label",
+                              "type": "text",
+                              "text": "Sections",
+                              "style": {
+                                "typography": "{typography.body}",
+                                "color": "{color.text.primary}"
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "id": "screen-list",
+                      "type": "frame",
+                      "width": "fill",
+                      "height": 155.0,
+                      "layout": {
+                        "direction": "column",
+                        "gap": "{space.xs}",
+                        "padding": {
+                          "top": "{space.2xs}",
+                          "right": "{space.xs}",
+                          "left": "{space.xs}"
+                        }
+                      },
+                      "a11y": {
+                        "role": "list",
+                        "label": "Screens"
+                      },
+                      "children": [
+                        {
+                          "id": "home",
+                          "type": "instance",
+                          "component": "list-row-windows",
+                          "props": {
+                            "label": "Home"
+                          },
+                          "states": [
+                            "selected"
+                          ],
+                          "children": [
+                            {
+                              "id": "home-symbol",
+                              "type": "path",
+                              "slot": "icon",
+                              "stroke": "{color.text.primary}",
+                              "strokeWidth": 1.0,
+                              "d": "M1.5 0 L7.5 0 C8.33 0 9 0.67 9 1.5 L9 12.5 C9 13.33 8.33 14 7.5 14 L1.5 14 C0.67 14 0 13.33 0 12.5 L0 1.5 C0 0.67 0.67 0 1.5 0 Z M3.5 11.5 L5.5 11.5",
+                              "strokeCap": "round",
+                              "strokeJoin": "round",
+                              "a11y": {
+                                "hidden": true
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "id": "settings",
+                          "type": "instance",
+                          "component": "list-row-windows",
+                          "props": {
+                            "label": "Settings"
+                          },
+                          "children": [
+                            {
+                              "id": "settings-symbol",
+                              "type": "path",
+                              "slot": "icon",
+                              "stroke": "{color.text.primary}",
+                              "strokeWidth": 1.0,
+                              "d": "M1.5 0 L7.5 0 C8.33 0 9 0.67 9 1.5 L9 12.5 C9 13.33 8.33 14 7.5 14 L1.5 14 C0.67 14 0 13.33 0 12.5 L0 1.5 C0 0.67 0.67 0 1.5 0 Z M3.5 11.5 L5.5 11.5",
+                              "strokeCap": "round",
+                              "strokeJoin": "round",
+                              "a11y": {
+                                "hidden": true
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "id": "whats-new",
+                          "type": "instance",
+                          "component": "list-row-windows",
+                          "props": {
+                            "label": "What's new"
+                          },
+                          "children": [
+                            {
+                              "id": "whats-new-symbol",
+                              "type": "path",
+                              "slot": "icon",
+                              "stroke": "{color.text.primary}",
+                              "strokeWidth": 1.0,
+                              "d": "M1.5 0 L7.5 0 C8.33 0 9 0.67 9 1.5 L9 12.5 C9 13.33 8.33 14 7.5 14 L1.5 14 C0.67 14 0 13.33 0 12.5 L0 1.5 C0 0.67 0.67 0 1.5 0 Z M3.5 11.5 L5.5 11.5",
+                              "strokeCap": "round",
+                              "strokeJoin": "round",
+                              "a11y": {
+                                "hidden": true
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "id": "layers-title",
+                      "type": "frame",
+                      "width": "fill",
+                      "layout": {
+                        "direction": "row",
+                        "padding": {
+                          "top": "{space.row}",
+                          "right": "{space.2xs}",
+                          "bottom": "{space.2xs}",
+                          "left": "{space.2xs}"
+                        }
+                      },
+                      "children": [
+                        {
+                          "id": "layers-title-label",
+                          "type": "text",
+                          "width": "fill",
+                          "text": "Layers",
+                          "style": {
+                            "typography": "{typography.section}",
+                            "color": "{color.text.secondary}"
+                          },
+                          "a11y": {
+                            "role": "heading",
+                            "level": 2
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "id": "layer-list",
+                      "type": "frame",
+                      "width": "fill",
+                      "height": "fill",
+                      "layout": {
+                        "direction": "column",
+                        "gap": "{space.xs}",
+                        "padding": {
+                          "top": "{space.2xs}",
+                          "right": "{space.xs}",
+                          "left": "{space.xs}"
+                        }
+                      },
+                      "a11y": {
+                        "role": "list",
+                        "label": "Layers"
+                      },
+                      "children": [
+                        {
+                          "id": "layer-home",
+                          "type": "instance",
+                          "component": "list-row-windows",
+                          "props": {
+                            "label": "Home",
+                            "level": "1"
+                          },
+                          "states": [
+                            "selected"
+                          ],
+                          "children": [
+                            {
+                              "id": "layer-home-symbol",
+                              "type": "path",
+                              "slot": "icon",
+                              "width": 9.0,
+                              "height": 13.0,
+                              "stroke": "{color.text.secondary}",
+                              "strokeWidth": 1.0,
+                              "d": "M1.5 0 L7.5 0 C8.33 0 9 0.67 9 1.5 L9 12.5 C9 13.33 8.33 14 7.5 14 L1.5 14 C0.67 14 0 13.33 0 12.5 L0 1.5 C0 0.67 0.67 0 1.5 0 Z M3.5 11.5 L5.5 11.5",
+                              "strokeCap": "round",
+                              "strokeJoin": "round",
+                              "a11y": {
+                                "hidden": true
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "id": "layer-page",
+                          "type": "instance",
+                          "component": "list-row-windows",
+                          "props": {
+                            "label": "Page",
+                            "level": "1"
+                          },
+                          "children": [
+                            {
+                              "id": "layer-page-symbol",
+                              "type": "path",
+                              "slot": "icon",
+                              "width": 12.0,
+                              "height": 12.0,
+                              "stroke": "{color.text.secondary}",
+                              "strokeWidth": 1.0,
+                              "d": "M0 0 L13 0 L13 13 L0 13 Z",
+                              "strokeCap": "round",
+                              "strokeJoin": "round",
+                              "a11y": {
+                                "hidden": true
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "id": "layer-intro",
+                          "type": "instance",
+                          "component": "list-row-windows",
+                          "props": {
+                            "label": "Intro",
+                            "level": "2"
+                          },
+                          "children": [
+                            {
+                              "id": "layer-intro-symbol",
+                              "type": "path",
+                              "slot": "icon",
+                              "width": 12.0,
+                              "height": 12.0,
+                              "stroke": "{color.text.secondary}",
+                              "strokeWidth": 1.0,
+                              "d": "M0 0 L13 0 L13 13 L0 13 Z",
+                              "strokeCap": "round",
+                              "strokeJoin": "round",
+                              "a11y": {
+                                "hidden": true
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "id": "layer-logo",
+                          "type": "instance",
+                          "component": "list-row-windows",
+                          "props": {
+                            "label": "Logo mark",
+                            "level": "3"
+                          },
+                          "children": [
+                            {
+                              "id": "layer-logo-symbol",
+                              "type": "path",
+                              "slot": "icon",
+                              "width": 12.0,
+                              "height": 12.0,
+                              "stroke": "{color.text.secondary}",
+                              "strokeWidth": 1.0,
+                              "d": "M0 0 L13 0 L13 13 L0 13 Z",
+                              "strokeCap": "round",
+                              "strokeJoin": "round",
+                              "a11y": {
+                                "hidden": true
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "id": "layer-content",
+                          "type": "instance",
+                          "component": "list-row-windows",
+                          "props": {
+                            "label": "Content",
+                            "level": "3"
+                          },
+                          "children": [
+                            {
+                              "id": "layer-content-symbol",
+                              "type": "path",
+                              "slot": "icon",
+                              "width": 12.0,
+                              "height": 12.0,
+                              "stroke": "{color.text.secondary}",
+                              "strokeWidth": 1.0,
+                              "d": "M0 0 L13 0 L13 13 L0 13 Z",
+                              "strokeCap": "round",
+                              "strokeJoin": "round",
+                              "a11y": {
+                                "hidden": true
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "id": "layer-t1",
+                          "type": "instance",
+                          "component": "list-row-windows",
+                          "props": {
+                            "label": "“Welcome back”",
+                            "level": "4"
+                          },
+                          "children": [
+                            {
+                              "id": "layer-t1-symbol",
+                              "type": "path",
+                              "slot": "icon",
+                              "width": 13.0,
+                              "height": 12.0,
+                              "stroke": "{color.text.secondary}",
+                              "strokeWidth": 1.0,
+                              "d": "M0 9 L3.75 0 L7.5 9 M1.4 6 L6.1 6 M5.5 13 L9.5 3.5 L13.5 13 M6.9 10 L12.1 10",
+                              "strokeCap": "round",
+                              "strokeJoin": "round",
+                              "a11y": {
+                                "hidden": true
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "id": "layer-t2",
+                          "type": "instance",
+                          "component": "list-row-windows",
+                          "props": {
+                            "label": "“Sign in to pick up…",
+                            "level": "4"
+                          },
+                          "children": [
+                            {
+                              "id": "layer-t2-symbol",
+                              "type": "path",
+                              "slot": "icon",
+                              "width": 13.0,
+                              "height": 12.0,
+                              "stroke": "{color.text.secondary}",
+                              "strokeWidth": 1.0,
+                              "d": "M0 9 L3.75 0 L7.5 9 M1.4 6 L6.1 6 M5.5 13 L9.5 3.5 L13.5 13 M6.9 10 L12.1 10",
+                              "strokeCap": "round",
+                              "strokeJoin": "round",
+                              "a11y": {
+                                "hidden": true
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "id": "layer-news",
+                          "type": "instance",
+                          "component": "list-row-windows",
+                          "props": {
+                            "label": "What's new",
+                            "level": "4"
+                          },
+                          "children": [
+                            {
+                              "id": "layer-news-symbol",
+                              "type": "path",
+                              "slot": "icon",
+                              "width": 12.0,
+                              "height": 12.0,
+                              "stroke": "{color.text.secondary}",
+                              "strokeWidth": 1.0,
+                              "d": "M0 0 L13 0 L13 13 L0 13 Z",
+                              "strokeCap": "round",
+                              "strokeJoin": "round",
+                              "a11y": {
+                                "hidden": true
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "id": "layer-t3",
+                          "type": "instance",
+                          "component": "list-row-windows",
+                          "props": {
+                            "label": "“Shared libraries”",
+                            "level": "5"
+                          },
+                          "children": [
+                            {
+                              "id": "layer-t3-symbol",
+                              "type": "path",
+                              "slot": "icon",
+                              "width": 13.0,
+                              "height": 12.0,
+                              "stroke": "{color.text.secondary}",
+                              "strokeWidth": 1.0,
+                              "d": "M0 9 L3.75 0 L7.5 9 M1.4 6 L6.1 6 M5.5 13 L9.5 3.5 L13.5 13 M6.9 10 L12.1 10",
+                              "strokeCap": "round",
+                              "strokeJoin": "round",
+                              "a11y": {
+                                "hidden": true
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "id": "layer-t4",
+                          "type": "instance",
+                          "component": "list-row-windows",
+                          "props": {
+                            "label": "“Your team's d…",
+                            "level": "5"
+                          },
+                          "children": [
+                            {
+                              "id": "layer-t4-symbol",
+                              "type": "path",
+                              "slot": "icon",
+                              "width": 13.0,
+                              "height": 12.0,
+                              "stroke": "{color.text.secondary}",
+                              "strokeWidth": 1.0,
+                              "d": "M0 9 L3.75 0 L7.5 9 M1.4 6 L6.1 6 M5.5 13 L9.5 3.5 L13.5 13 M6.9 10 L12.1 10",
+                              "strokeCap": "round",
+                              "strokeJoin": "round",
+                              "a11y": {
+                                "hidden": true
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "id": "layer-actions",
+                          "type": "instance",
+                          "component": "list-row-windows",
+                          "props": {
+                            "label": "Actions",
+                            "level": "2"
+                          },
+                          "children": [
+                            {
+                              "id": "layer-actions-symbol",
+                              "type": "path",
+                              "slot": "icon",
+                              "width": 12.0,
+                              "height": 12.0,
+                              "stroke": "{color.text.secondary}",
+                              "strokeWidth": 1.0,
+                              "d": "M0 0 L13 0 L13 13 L0 13 Z",
+                              "strokeCap": "round",
+                              "strokeJoin": "round",
+                              "a11y": {
+                                "hidden": true
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "id": "layer-signin",
+                          "type": "instance",
+                          "component": "list-row-windows",
+                          "props": {
+                            "label": "sign-in",
+                            "level": "3"
+                          },
+                          "children": [
+                            {
+                              "id": "layer-signin-symbol",
+                              "type": "path",
+                              "slot": "icon",
+                              "width": 12.0,
+                              "height": 12.0,
+                              "stroke": "{color.text.secondary}",
+                              "strokeWidth": 1.0,
+                              "d": "M0 0 L13 0 L13 13 L0 13 Z",
+                              "strokeCap": "round",
+                              "strokeJoin": "round",
+                              "a11y": {
+                                "hidden": true
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "id": "layer-signin-label",
+                          "type": "instance",
+                          "component": "list-row-windows",
+                          "props": {
+                            "label": "“Sign in”",
+                            "level": "4"
+                          },
+                          "children": [
+                            {
+                              "id": "layer-signin-label-symbol",
+                              "type": "path",
+                              "slot": "icon",
+                              "width": 13.0,
+                              "height": 12.0,
+                              "stroke": "{color.text.secondary}",
+                              "strokeWidth": 1.0,
+                              "d": "M0 9 L3.75 0 L7.5 9 M1.4 6 L6.1 6 M5.5 13 L9.5 3.5 L13.5 13 M6.9 10 L12.1 10",
+                              "strokeCap": "round",
+                              "strokeJoin": "round",
+                              "a11y": {
+                                "hidden": true
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "id": "layer-create",
+                          "type": "instance",
+                          "component": "list-row-windows",
+                          "props": {
+                            "label": "create-account",
+                            "level": "3"
+                          },
+                          "children": [
+                            {
+                              "id": "layer-create-symbol",
+                              "type": "path",
+                              "slot": "icon",
+                              "width": 12.0,
+                              "height": 12.0,
+                              "stroke": "{color.text.secondary}",
+                              "strokeWidth": 1.0,
+                              "d": "M0 0 L13 0 L13 13 L0 13 Z",
+                              "strokeCap": "round",
+                              "strokeJoin": "round",
+                              "a11y": {
+                                "hidden": true
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "sidebar-line",
+              "type": "rect",
+              "width": 1.0,
+              "height": "fill",
+              "fill": "{color.line.separator}",
+              "a11y": {
+                "hidden": true
+              }
+            },
+            {
+              "id": "canvas",
+              "type": "frame",
+              "width": "fill",
+              "height": "fill",
+              "fill": "{color.surface.canvas}",
+              "layout": {
+                "direction": "column",
+                "padding": {
+                  "top": "{space.md}",
+                  "right": "{space.md}",
+                  "bottom": "{space.md}",
+                  "left": "{space.md}"
+                },
+                "align": "center",
+                "justify": "space-between"
+              },
+              "a11y": {
+                "role": "main",
+                "label": "Canvas"
+              },
+              "children": [
+                {
+                  "id": "layout-bar",
+                  "type": "frame",
+                  "layout": {
+                    "direction": "row",
+                    "gap": "{space.row}",
+                    "align": "center"
+                  },
+                  "children": [
+                    {
+                      "id": "state",
+                      "type": "instance",
+                      "width": 110.0,
+                      "height": 40.0,
+                      "component": "combo-box-windows",
+                      "props": {
+                        "name": "State",
+                        "value": "Default",
+                        "kind": "pill"
+                      }
+                    },
+                    {
+                      "id": "breakpoints",
+                      "type": "instance",
+                      "component": "canvas-bar",
+                      "props": {
+                        "label": "Breakpoints"
+                      },
+                      "children": [
+                        {
+                          "id": "bp-base",
+                          "type": "instance",
+                          "slot": "items",
+                          "component": "bar-button",
+                          "props": {
+                            "label": "Base",
+                            "name": "Base · 390"
+                          },
+                          "states": [
+                            "selected"
+                          ]
+                        },
+                        {
+                          "id": "bp-md",
+                          "type": "instance",
+                          "slot": "items",
+                          "component": "bar-button",
+                          "props": {
+                            "label": "md",
+                            "name": "md · 768"
+                          }
+                        },
+                        {
+                          "id": "bp-lg",
+                          "type": "instance",
+                          "slot": "items",
+                          "component": "bar-button",
+                          "props": {
+                            "label": "lg",
+                            "name": "lg · 1024"
+                          }
+                        },
+                        {
+                          "id": "bp-all",
+                          "type": "instance",
+                          "slot": "items",
+                          "component": "bar-button",
+                          "props": {
+                            "label": "All",
+                            "name": "Show all breakpoints"
+                          }
+                        },
+                        {
+                          "id": "bp-remove",
+                          "type": "instance",
+                          "slot": "items",
+                          "width": 32.0,
+                          "height": 28.0,
+                          "component": "icon-button",
+                          "props": {
+                            "name": "Remove active breakpoint, off: base is shown"
+                          },
+                          "children": [
+                            {
+                              "id": "bp-remove-symbol",
+                              "type": "path",
+                              "slot": "symbol",
+                              "stroke": "{color.text.primary}",
+                              "strokeWidth": 1.25,
+                              "d": "M0 0 L11 0",
+                              "strokeCap": "round",
+                              "strokeJoin": "round",
+                              "opacity": 0.36,
+                              "a11y": {
+                                "hidden": true
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "id": "bp-line",
+                          "type": "rect",
+                          "slot": "items",
+                          "width": 1.0,
+                          "height": 24.0,
+                          "fill": "{color.line.separator}",
+                          "a11y": {
+                            "hidden": true
+                          }
+                        },
+                        {
+                          "id": "design-system",
+                          "type": "instance",
+                          "slot": "items",
+                          "width": 32.0,
+                          "height": 28.0,
+                          "component": "icon-button",
+                          "props": {
+                            "name": "Design system…"
+                          },
+                          "children": [
+                            {
+                              "id": "design-system-symbol",
+                              "type": "path",
+                              "slot": "symbol",
+                              "width": 16.0,
+                              "height": 12.0,
+                              "stroke": "{color.text.primary}",
+                              "strokeWidth": 1.25,
+                              "d": "M0 2 L6 2 M10 2 L13 2 M8 0 L8 0 C9.1 0 10 0.9 10 2 L10 2 C10 3.1 9.1 4 8 4 L8 4 C6.9 4 6 3.1 6 2 L6 2 C6 0.9 6.9 0 8 0 Z M0 8 L3 8 M7 8 L13 8 M5 6 L5 6 C6.1 6 7 6.9 7 8 L7 8 C7 9.1 6.1 10 5 10 L5 10 C3.9 10 3 9.1 3 8 L3 8 C3 6.9 3.9 6 5 6 Z",
+                              "strokeCap": "round",
+                              "strokeJoin": "round",
+                              "a11y": {
+                                "hidden": true
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "id": "preview",
+                      "type": "instance",
+                      "component": "canvas-bar",
+                      "props": {
+                        "label": "Preview"
+                      },
+                      "children": [
+                        {
+                          "id": "language",
+                          "type": "instance",
+                          "slot": "items",
+                          "width": 154.0,
+                          "component": "combo-box-windows",
+                          "props": {
+                            "name": "Preview language",
+                            "value": "Source · en",
+                            "kind": "pill"
+                          }
+                        },
+                        {
+                          "id": "playback",
+                          "type": "instance",
+                          "slot": "items",
+                          "width": 32.0,
+                          "height": 28.0,
+                          "component": "icon-button",
+                          "props": {
+                            "name": "Playback"
+                          },
+                          "children": [
+                            {
+                              "id": "playback-symbol",
+                              "type": "path",
+                              "slot": "symbol",
+                              "stroke": "{color.text.primary}",
+                              "strokeWidth": 1.25,
+                              "d": "M0 0 L10 6 L0 12 Z",
+                              "strokeCap": "round",
+                              "strokeJoin": "round",
+                              "a11y": {
+                                "hidden": true
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "id": "design",
+                  "type": "frame",
+                  "name": "Design on the canvas",
+                  "width": 280.0,
+                  "height": 608.0,
+                  "fill": "{color.design.page}",
+                  "stroke": "{color.line.separator}",
+                  "strokeWidth": "{border.hairline}",
+                  "layout": {
+                    "direction": "column",
+                    "padding": {
+                      "top": "{space.design-top}",
+                      "right": "{space.design-lg}",
+                      "bottom": "{space.canvas-top}",
+                      "left": "{space.design-lg}"
+                    },
+                    "justify": "space-between"
+                  },
+                  "a11y": {
+                    "role": "image",
+                    "label": "The screen Home: Welcome back, with a card and two buttons"
+                  },
+                  "children": [
+                    {
+                      "id": "d-intro",
+                      "type": "frame",
+                      "width": "fill",
+                      "layout": {
+                        "direction": "column",
+                        "gap": "{space.design-lg}"
+                      },
+                      "children": [
+                        {
+                          "id": "d-logo",
+                          "type": "ellipse",
+                          "width": 28.8,
+                          "height": 28.8,
+                          "fill": "{color.design.brand}",
+                          "a11y": {
+                            "hidden": true
+                          }
+                        },
+                        {
+                          "id": "d-content",
+                          "type": "frame",
+                          "width": "fill",
+                          "layout": {
+                            "direction": "column",
+                            "gap": "{space.design-md}"
+                          },
+                          "children": [
+                            {
+                              "id": "d-title",
+                              "type": "text",
+                              "width": "fill",
+                              "text": "Welcome back",
+                              "style": {
+                                "typography": "{typography.design-title}",
+                                "color": "{color.design.ink}"
+                              }
+                            },
+                            {
+                              "id": "d-subtitle",
+                              "type": "text",
+                              "width": "fill",
+                              "text": "Sign in to pick up where you left off.",
+                              "style": {
+                                "typography": "{typography.design-body}",
+                                "color": "{color.design.muted}"
+                              }
+                            },
+                            {
+                              "id": "d-card",
+                              "type": "frame",
+                              "width": "fill",
+                              "fill": "{color.design.card}",
+                              "radius": "{radius.design}",
+                              "layout": {
+                                "direction": "column",
+                                "gap": "{space.design-sm}",
+                                "padding": "{space.design-md}"
+                              },
+                              "children": [
+                                {
+                                  "id": "d-card-title",
+                                  "type": "text",
+                                  "width": "fill",
+                                  "text": "Shared libraries",
+                                  "style": {
+                                    "typography": "{typography.design-label}",
+                                    "color": "{color.design.ink}"
+                                  }
+                                },
+                                {
+                                  "id": "d-card-text",
+                                  "type": "text",
+                                  "width": "fill",
+                                  "text": "Your team's design system now loads straight from the repo.",
+                                  "style": {
+                                    "typography": "{typography.design-body}",
+                                    "color": "{color.design.muted}"
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "id": "d-actions",
+                      "type": "frame",
+                      "width": "fill",
+                      "layout": {
+                        "direction": "column",
+                        "gap": "{space.design-sm}"
+                      },
+                      "children": [
+                        {
+                          "id": "d-signin",
+                          "type": "frame",
+                          "width": "fill",
+                          "height": 34.5,
+                          "fill": "{color.design.brand}",
+                          "radius": "{radius.design}",
+                          "layout": {
+                            "direction": "row",
+                            "align": "center",
+                            "justify": "center"
+                          },
+                          "children": [
+                            {
+                              "id": "d-signin-label",
+                              "type": "text",
+                              "text": "Sign in",
+                              "style": {
+                                "typography": "{typography.design-label}",
+                                "color": "{color.design.page}"
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "id": "d-create",
+                          "type": "frame",
+                          "width": "fill",
+                          "height": 34.5,
+                          "stroke": "{color.design.border}",
+                          "strokeWidth": "{border.thin}",
+                          "radius": "{radius.design}",
+                          "layout": {
+                            "direction": "row",
+                            "align": "center",
+                            "justify": "center"
+                          },
+                          "children": [
+                            {
+                              "id": "d-create-label",
+                              "type": "text",
+                              "text": "Create account",
+                              "style": {
+                                "typography": "{typography.design-label}",
+                                "color": "{color.design.brand}"
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "id": "canvas-bottom",
+                  "type": "frame",
+                  "width": "fill",
+                  "layout": {
+                    "direction": "row",
+                    "align": "center"
+                  },
+                  "children": [
+                    {
+                      "id": "tools-side",
+                      "type": "frame",
+                      "width": "fill",
+                      "height": 1.0,
+                      "layout": {
+                        "direction": "row"
+                      },
+                      "a11y": {
+                        "hidden": true
+                      }
+                    },
+                    {
+                      "id": "tools",
+                      "type": "instance",
+                      "component": "canvas-bar",
+                      "props": {
+                        "label": "Drawing tools"
+                      },
+                      "children": [
+                        {
+                          "id": "tool-select",
+                          "type": "instance",
+                          "slot": "items",
+                          "width": 34.0,
+                          "height": 28.0,
+                          "component": "icon-button",
+                          "props": {
+                            "name": "Select"
+                          },
+                          "states": [
+                            "selected"
+                          ],
+                          "children": [
+                            {
+                              "id": "tool-select-symbol",
+                              "type": "path",
+                              "slot": "symbol",
+                              "fill": "{color.text.onAccent}",
+                              "d": "M0 0 L13 8 L7.5 9 L4.5 14.5 Z",
+                              "a11y": {
+                                "hidden": true
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "id": "tool-frame",
+                          "type": "instance",
+                          "slot": "items",
+                          "width": 34.0,
+                          "height": 28.0,
+                          "component": "icon-button",
+                          "props": {
+                            "name": "Frame"
+                          },
+                          "children": [
+                            {
+                              "id": "tool-frame-symbol",
+                              "type": "path",
+                              "slot": "symbol",
+                              "width": 16.0,
+                              "height": 16.0,
+                              "stroke": "{color.text.primary}",
+                              "strokeWidth": 1.25,
+                              "d": "M0 4 L0 0 L4 0 M6.5 0 L9.5 0 M12 0 L16 0 L16 4 M16 6.5 L16 9.5 M16 12 L16 16 L12 16 M9.5 16 L6.5 16 M4 16 L0 16 L0 12 M0 9.5 L0 6.5",
+                              "strokeCap": "round",
+                              "strokeJoin": "round",
+                              "a11y": {
+                                "hidden": true
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "id": "tool-text",
+                          "type": "instance",
+                          "slot": "items",
+                          "width": 34.0,
+                          "height": 28.0,
+                          "component": "icon-button",
+                          "props": {
+                            "name": "Text"
+                          },
+                          "children": [
+                            {
+                              "id": "tool-text-symbol",
+                              "type": "path",
+                              "slot": "symbol",
+                              "width": 15.5,
+                              "height": 14.5,
+                              "stroke": "{color.text.primary}",
+                              "strokeWidth": 1.25,
+                              "d": "M0 9 L3.75 0 L7.5 9 M1.4 6 L6.1 6 M5.5 13 L9.5 3.5 L13.5 13 M6.9 10 L12.1 10",
+                              "strokeCap": "round",
+                              "strokeJoin": "round",
+                              "a11y": {
+                                "hidden": true
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "id": "tool-pen",
+                          "type": "instance",
+                          "slot": "items",
+                          "width": 34.0,
+                          "height": 28.0,
+                          "component": "icon-button",
+                          "props": {
+                            "name": "Pen"
+                          },
+                          "children": [
+                            {
+                              "id": "tool-pen-symbol",
+                              "type": "path",
+                              "slot": "symbol",
+                              "stroke": "{color.text.primary}",
+                              "strokeWidth": 1.25,
+                              "d": "M5.5 16 L1 7 L3.5 3 L7.5 3 L10 7 Z M3 0 L8 0 M5.5 16 L5.5 9 M4.3 8 L6.7 8",
+                              "strokeCap": "round",
+                              "strokeJoin": "round",
+                              "a11y": {
+                                "hidden": true
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "id": "tool-pencil",
+                          "type": "instance",
+                          "slot": "items",
+                          "width": 34.0,
+                          "height": 28.0,
+                          "component": "icon-button",
+                          "props": {
+                            "name": "Pencil"
+                          },
+                          "children": [
+                            {
+                              "id": "tool-pencil-symbol",
+                              "type": "path",
+                              "slot": "symbol",
+                              "stroke": "{color.text.primary}",
+                              "strokeWidth": 1.25,
+                              "d": "M0 15 L1 11 L11.5 0.5 C12.5 -0.3 15.3 2.5 14.5 3.5 L4 14 Z M10 2 L13 5",
+                              "strokeCap": "round",
+                              "strokeJoin": "round",
+                              "a11y": {
+                                "hidden": true
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "id": "tool-comment",
+                          "type": "instance",
+                          "slot": "items",
+                          "width": 34.0,
+                          "height": 28.0,
+                          "component": "icon-button",
+                          "props": {
+                            "name": "Add comment"
+                          },
+                          "children": [
+                            {
+                              "id": "tool-comment-symbol",
+                              "type": "path",
+                              "slot": "symbol",
+                              "width": 15.0,
+                              "height": 14.5,
+                              "stroke": "{color.text.primary}",
+                              "strokeWidth": 1.25,
+                              "d": "M1.5 0 L14.5 0 C15.33 0 16 0.67 16 1.5 L16 10.5 C16 11.33 15.33 12 14.5 12 L7.5 12 L4 15.5 L4 12 L1.5 12 C0.67 12 0 11.33 0 10.5 L0 1.5 C0 0.67 0.67 0 1.5 0 Z",
+                              "strokeCap": "round",
+                              "strokeJoin": "round",
+                              "a11y": {
+                                "hidden": true
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "id": "tools-line",
+                          "type": "rect",
+                          "slot": "items",
+                          "width": 1.0,
+                          "height": 24.0,
+                          "fill": "{color.line.separator}",
+                          "a11y": {
+                            "hidden": true
+                          }
+                        },
+                        {
+                          "id": "layer-menu",
+                          "type": "instance",
+                          "slot": "items",
+                          "width": 34.0,
+                          "height": 28.0,
+                          "component": "icon-button",
+                          "props": {
+                            "name": "Layer"
+                          },
+                          "children": [
+                            {
+                              "id": "layer-menu-symbol",
+                              "type": "path",
+                              "slot": "symbol",
+                              "stroke": "{color.text.primary}",
+                              "strokeWidth": 1.25,
+                              "d": "M0 4 L7.5 0 L15 4 L7.5 8 Z M0 7.5 L7.5 11.5 L15 7.5 M0 11 L7.5 15 L15 11",
+                              "strokeCap": "round",
+                              "strokeJoin": "round",
+                              "a11y": {
+                                "hidden": true
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "id": "zoom-side",
+                      "type": "frame",
+                      "width": "fill",
+                      "layout": {
+                        "direction": "row",
+                        "justify": "end"
+                      },
+                      "children": [
+                        {
+                          "id": "zoom-bar",
+                          "type": "instance",
+                          "component": "canvas-bar",
+                          "props": {
+                            "label": "Zoom controls"
+                          },
+                          "children": [
+                            {
+                              "id": "zoom-out",
+                              "type": "instance",
+                              "slot": "items",
+                              "width": 32.0,
+                              "height": 28.0,
+                              "component": "icon-button",
+                              "props": {
+                                "name": "Zoom out"
+                              },
+                              "children": [
+                                {
+                                  "id": "zoom-out-symbol",
+                                  "type": "path",
+                                  "slot": "symbol",
+                                  "stroke": "{color.text.primary}",
+                                  "strokeWidth": 1.25,
+                                  "d": "M0 0 L11 0",
+                                  "strokeCap": "round",
+                                  "strokeJoin": "round",
+                                  "a11y": {
+                                    "hidden": true
+                                  }
+                                }
+                              ]
+                            },
+                            {
+                              "id": "zoom",
+                              "type": "frame",
+                              "slot": "items",
+                              "width": 60.0,
+                              "height": 28.0,
+                              "layout": {
+                                "direction": "row",
+                                "align": "center",
+                                "justify": "center"
+                              },
+                              "a11y": {
+                                "role": "button",
+                                "label": "Zoom level, 72%"
+                              },
+                              "children": [
+                                {
+                                  "id": "zoom-level",
+                                  "type": "text",
+                                  "text": "72%",
+                                  "style": {
+                                    "typography": "{typography.body}",
+                                    "color": "{color.text.primary}"
+                                  }
+                                }
+                              ]
+                            },
+                            {
+                              "id": "zoom-in",
+                              "type": "instance",
+                              "slot": "items",
+                              "width": 32.0,
+                              "height": 28.0,
+                              "component": "icon-button",
+                              "props": {
+                                "name": "Zoom in"
+                              },
+                              "children": [
+                                {
+                                  "id": "zoom-in-symbol",
+                                  "type": "path",
+                                  "slot": "symbol",
+                                  "stroke": "{color.text.primary}",
+                                  "strokeWidth": 1.25,
+                                  "d": "M5.5 0 L5.5 11 M0 5.5 L11 5.5",
+                                  "strokeCap": "round",
+                                  "strokeJoin": "round",
+                                  "a11y": {
+                                    "hidden": true
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "inspector-line",
+              "type": "rect",
+              "width": 1.0,
+              "height": "fill",
+              "fill": "{color.line.separator}",
+              "a11y": {
+                "hidden": true
+              }
+            },
+            {
+              "id": "inspector",
+              "type": "frame",
+              "width": 303.0,
+              "height": "fill",
+              "fill": "{color.surface.inspector}",
+              "layout": {
+                "direction": "column"
+              },
+              "a11y": {
+                "role": "group",
+                "label": "Inspector"
+              },
+              "children": [
+                {
+                  "id": "inspector-tabs-box",
+                  "type": "frame",
+                  "width": "fill",
+                  "layout": {
+                    "direction": "row",
+                    "padding": {
+                      "top": "{space.md}",
+                      "right": "{space.md}",
+                      "bottom": "{space.sm}",
+                      "left": "{space.md}"
+                    }
+                  },
+                  "children": [
+                    {
+                      "id": "inspector-tabs",
+                      "type": "instance",
+                      "component": "segmented-control",
+                      "a11y": {
+                        "role": "navigation",
+                        "label": "Inspector"
+                      },
+                      "children": [
+                        {
+                          "id": "inspector-tabs-design",
+                          "type": "instance",
+                          "slot": "segments",
+                          "component": "tab-windows",
+                          "props": {
+                            "label": "Design"
+                          },
+                          "states": [
+                            "selected"
+                          ]
+                        },
+                        {
+                          "id": "inspector-tabs-accessibility",
+                          "type": "instance",
+                          "slot": "segments",
+                          "component": "tab-windows",
+                          "props": {
+                            "label": "Accessibility"
+                          }
+                        },
+                        {
+                          "id": "inspector-tabs-checks",
+                          "type": "instance",
+                          "slot": "segments",
+                          "component": "tab-windows",
+                          "props": {
+                            "label": "Checks (1)"
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "id": "inspector-content",
+                  "type": "frame",
+                  "width": "fill",
+                  "height": "fill",
+                  "layout": {
+                    "direction": "column",
+                    "gap": "{space.xs}",
+                    "padding": {
+                      "right": "{space.bar}",
+                      "left": "{space.bar}"
+                    }
+                  },
+                  "children": [
+                    {
+                      "id": "selection-title",
+                      "type": "frame",
+                      "width": "fill",
+                      "layout": {
+                        "direction": "row",
+                        "padding": {
+                          "top": "{space.row}",
+                          "right": "{space.2xs}",
+                          "bottom": "{space.2xs}",
+                          "left": "{space.2xs}"
+                        }
+                      },
+                      "children": [
+                        {
+                          "id": "selection-title-label",
+                          "type": "text",
+                          "width": "fill",
+                          "text": "Home",
+                          "style": {
+                            "typography": "{typography.section}",
+                            "color": "{color.text.secondary}"
+                          },
+                          "a11y": {
+                            "role": "heading",
+                            "level": 2
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "id": "selection-card",
+                      "type": "frame",
+                      "width": "fill",
+                      "fill": "{color.surface.group}",
+                      "stroke": "{color.line.glass}",
+                      "strokeWidth": "{border.thin}",
+                      "radius": "{radius.group}",
+                      "layout": {
+                        "direction": "column",
+                        "padding": "{space.md}"
+                      },
+                      "children": [
+                        {
+                          "id": "size",
+                          "type": "text",
+                          "text": "Size     390 × 844",
+                          "style": {
+                            "typography": "{typography.body}",
+                            "color": "{color.text.primary}"
+                          }
+                        },
+                        {
+                          "id": "scope",
+                          "type": "text",
+                          "text": "Base design",
+                          "style": {
+                            "typography": "{typography.body}",
+                            "color": "{color.text.primary}"
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "id": "behavior-title",
+                      "type": "frame",
+                      "width": "fill",
+                      "layout": {
+                        "direction": "row",
+                        "padding": {
+                          "top": "{space.row}",
+                          "right": "{space.2xs}",
+                          "bottom": "{space.2xs}",
+                          "left": "{space.2xs}"
+                        }
+                      },
+                      "children": [
+                        {
+                          "id": "behavior-title-label",
+                          "type": "text",
+                          "width": "fill",
+                          "text": "Behavior",
+                          "style": {
+                            "typography": "{typography.section}",
+                            "color": "{color.text.secondary}"
+                          },
+                          "a11y": {
+                            "role": "heading",
+                            "level": 2
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "id": "screen-notes",
+                      "type": "instance",
+                      "component": "value-row-windows",
+                      "props": {
+                        "label": "Screen notes",
+                        "value": "Set…"
+                      }
+                    },
+                    {
+                      "id": "view-title",
+                      "type": "frame",
+                      "width": "fill",
+                      "layout": {
+                        "direction": "row",
+                        "padding": {
+                          "top": "{space.row}",
+                          "right": "{space.2xs}",
+                          "bottom": "{space.2xs}",
+                          "left": "{space.2xs}"
+                        }
+                      },
+                      "children": [
+                        {
+                          "id": "view-title-label",
+                          "type": "text",
+                          "width": "fill",
+                          "text": "View",
+                          "style": {
+                            "typography": "{typography.section}",
+                            "color": "{color.text.secondary}"
+                          },
+                          "a11y": {
+                            "role": "heading",
+                            "level": 2
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "id": "color-mode",
+                      "type": "instance",
+                      "component": "value-row-windows",
+                      "props": {
+                        "label": "Color mode",
+                        "value": "Inherit"
+                      }
+                    },
+                    {
+                      "id": "density",
+                      "type": "instance",
+                      "component": "value-row-windows",
+                      "props": {
+                        "label": "Density",
+                        "value": "Inherit"
+                      }
+                    },
+                    {
+                      "id": "canvas-title",
+                      "type": "frame",
+                      "width": "fill",
+                      "layout": {
+                        "direction": "row",
+                        "padding": {
+                          "top": "{space.row}",
+                          "right": "{space.2xs}",
+                          "bottom": "{space.2xs}",
+                          "left": "{space.2xs}"
+                        }
+                      },
+                      "children": [
+                        {
+                          "id": "canvas-title-label",
+                          "type": "text",
+                          "width": "fill",
+                          "text": "Canvas",
+                          "style": {
+                            "typography": "{typography.section}",
+                            "color": "{color.text.secondary}"
+                          },
+                          "a11y": {
+                            "role": "heading",
+                            "level": 2
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "id": "canvas-card",
+                      "type": "frame",
+                      "width": "fill",
+                      "fill": "{color.surface.group}",
+                      "stroke": "{color.line.glass}",
+                      "strokeWidth": "{border.thin}",
+                      "radius": "{radius.group}",
+                      "layout": {
+                        "direction": "column",
+                        "gap": "{space.md}",
+                        "padding": "{space.md}"
+                      },
+                      "children": [
+                        {
+                          "id": "appearance",
+                          "type": "frame",
+                          "width": "fill",
+                          "layout": {
+                            "direction": "column",
+                            "gap": "{space.row}"
+                          },
+                          "children": [
+                            {
+                              "id": "appearance-label",
+                              "type": "text",
+                              "text": "Appearance",
+                              "style": {
+                                "typography": "{typography.body}",
+                                "color": "{color.text.primary}"
+                              }
+                            },
+                            {
+                              "id": "appearance-box",
+                              "type": "instance",
+                              "component": "combo-box-windows",
+                              "props": {
+                                "name": "Appearance",
+                                "value": "Windows default"
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "id": "inspector-text",
+                          "type": "frame",
+                          "width": "fill",
+                          "layout": {
+                            "direction": "column",
+                            "gap": "{space.row}"
+                          },
+                          "children": [
+                            {
+                              "id": "inspector-text-label",
+                              "type": "text",
+                              "text": "Inspector text",
+                              "style": {
+                                "typography": "{typography.body}",
+                                "color": "{color.text.primary}"
+                              }
+                            },
+                            {
+                              "id": "inspector-text-box",
+                              "type": "instance",
+                              "component": "combo-box-windows",
+                              "props": {
+                                "name": "Inspector text",
+                                "value": "Windows default"
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "id": "hint-box",
+                      "type": "frame",
+                      "width": "fill",
+                      "layout": {
+                        "direction": "row",
+                        "padding": {
+                          "top": "{space.row}",
+                          "right": "{space.xs}",
+                          "left": "{space.xs}"
+                        }
+                      },
+                      "children": [
+                        {
+                          "id": "hint",
+                          "type": "text",
+                          "width": "fill",
+                          "text": "Select a layer on the canvas or in Layers to edit its properties.",
+                          "style": {
+                            "typography": "{typography.body}",
+                            "color": "{color.text.secondary}"
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "status",
+          "type": "frame",
+          "width": "fill",
+          "height": 28.0,
+          "fill": "{color.surface.sidebar}",
+          "layout": {
+            "direction": "row",
+            "padding": {
+              "left": "{space.bar}"
+            },
+            "align": "center"
+          },
+          "a11y": {
+            "role": "group",
+            "label": "Status"
+          },
+          "children": [
+            {
+              "id": "status-text",
+              "type": "text",
+              "text": "Home   390.0 × 844.0   14 layers   1 diagnostic",
+              "style": {
+                "typography": "{typography.body}",
+                "color": "{color.text.secondary}"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
