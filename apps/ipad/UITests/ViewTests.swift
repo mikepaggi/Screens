@@ -25,7 +25,7 @@ final class ViewTests: AppTest {
         XCTAssertFalse(layer("garden").exists)
         XCTAssert(subtitle("md · Error").exists)
         choose("All breakpoints", for: "Breakpoint")
-        see("Canvas, Rooms, Error state, all breakpoints, editing Base design")
+        see("Canvas, Rooms, Error state, all breakpoints, editing md, 768 points and wider")
         XCTAssertEqual(try savedDifferences(), [])
     }
 
