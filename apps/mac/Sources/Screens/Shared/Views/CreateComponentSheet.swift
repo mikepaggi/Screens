@@ -3,6 +3,7 @@ import SwiftUI
 /// Layer > Create Component (Option-Cmd-K): names the new component.
 struct CreateComponentSheet: View {
     @ObservedObject var model: DocumentModel
+    /// The layer it is made from.
     let id: String
     @State private var name = ""
     @FocusState private var focused: Bool
@@ -17,36 +18,40 @@ struct CreateComponentSheet: View {
     private var taken: Bool { model.project?.components.contains { $0.id == componentID } == true }
 
     var body: some View {
-        Form {
+        FormSheet(title: "Create Component", action: "Create", isReady: !name.isEmpty && !taken, width: 380, save: create) {
             Section {
-                TextField("Name", text: $name)
-                    .focused($focused)
+                NamedField("Name") {
+                    TextField("Name", text: $name)
+                        .focused($focused)
+                }
                 LabeledContent("File", value: "components/\(componentID).json")
-                    .foregroundStyle(taken ? .red : .secondary)
+                    .foregroundStyle(fileColor)
                     .accessibilityValue(taken ? "components/\(componentID).json, already exists" : "components/\(componentID).json")
                 if taken {
-                    Text("A component with this name already exists.").font(.ui(.caption1)).foregroundStyle(.red)
+                    SheetProblem("A component with this name already exists.")
                 }
             } header: {
-                Text("Create Component")
+                SheetHeading("Create Component")
             } footer: {
                 Text("The layer is replaced by an instance. Each text inside becomes a property that instances can change.")
+                    #if os(macOS)
+                    // iPadOS makes it lighter by itself, and this would do it twice.
                     .foregroundStyle(.secondary)
-            }
-        }
-        .formStyle(.grouped)
-        .followsTextSize()
-        .frame(width: TextSize.panel(380, growth: 0.6))
-        .toolbar {
-            ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.sizedButtons() }
-            ToolbarItem(placement: .confirmationAction) {
-                Button("Create", action: create).sizedButtons(prominent: true).disabled(name.isEmpty || taken)
+                    #endif
             }
         }
         .onAppear {
             name = model.sources[id]?["name"]?.string ?? model.reply?.screen.node(id)?.displayName ?? ""
             focused = true
         }
+    }
+
+    private var fileColor: Color {
+        #if os(macOS)
+        taken ? .red : .secondary
+        #else
+        .secondary
+        #endif
     }
 
     private func create() {

@@ -7,7 +7,8 @@ extension LayerAction {
     /// The ones this app has so far, in the Mac app's order.
     static let onIPad: [[LayerAction]] = {
         let has: Set<LayerAction> = [
-            .cut, .copy, .paste, .duplicate, .delete, .group, .ungroup, .moveIntoFrameAbove, .moveOutOfFrame,
+            .cut, .copy, .paste, .duplicate, .delete, .group, .ungroup, .createComponent,
+            .moveIntoFrameAbove, .moveOutOfFrame,
             .bringToFront, .bringForward, .sendBackward, .sendToBack,
         ]
         return [[.editText]] + sections.map { $0.filter(has.contains) }.filter { !$0.isEmpty }
@@ -23,6 +24,7 @@ extension LayerAction {
         case .editText: "character.cursor.ibeam"
         case .group: "rectangle.3.group"
         case .ungroup: "rectangle.dashed"
+        case .createComponent: "plus.square.dashed"
         case .moveIntoFrameAbove: "arrow.down.right.square"
         case .moveOutOfFrame: "arrow.up.left.square"
         case .bringToFront: "square.3.layers.3d.top.filled"

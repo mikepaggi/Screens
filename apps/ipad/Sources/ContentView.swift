@@ -44,6 +44,9 @@ struct ContentView: View {
         .sheet(item: $exporter.file) { ShareSheet(file: $0.url).presentationDetents([.medium, .large]).ignoresSafeArea() }
         .sheet(isPresented: $model.creatingScreen) { NewScreenSheet(model: model) }
         .sheet(item: $model.sectionSheet) { SectionSheet(model: model, target: $0) }
+        .sheet(item: Binding(get: { model.componentizing.map(ComponentSource.init) }, set: { model.componentizing = $0?.id })) {
+            CreateComponentSheet(model: model, id: $0.id)
+        }
         .sheet(item: $model.stateSheet) { StateSheetView(model: model, sheet: $0) }
         .alert("Couldn’t Open the Project", isPresented: Binding(get: { folder.problem != nil }, set: { if !$0 { folder.problem = nil } })) {
             Button("OK") {}
@@ -230,6 +233,9 @@ struct ContentView: View {
         }
     }
 }
+
+/// The layer a component is being made from.
+private struct ComponentSource: Identifiable { let id: String }
 
 /// One bar over the canvas while a text on it is typed in, and others when not.
 private struct WhileTyping<Bar: View, Rest: View>: View {

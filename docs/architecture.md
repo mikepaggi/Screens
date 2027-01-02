@@ -321,6 +321,7 @@ target, so nothing in it has to be `public`. The rules for it:
 | `Shared/Views/NewNameField.swift`, `Shared/Views/OutsideNoteWords.swift` | In both apps: naming a new token or string, and what the note about outside changes says |
 | `Shared/Views/RawValueEditor.swift`, `Shared/Views/ViewCommands.swift` | In both apps: typing or picking a raw value in the token picker, and what their View menus have in common |
 | `Shared/Views/FormSheet.swift` | In both apps: a sheet with a few fields and a button that saves, with each app's way of naming the sheet and its fields |
+| `Shared/Views/CreateComponentSheet.swift` | In both apps: the sheet that names a component made from a layer |
 | `Shared/Views/NewScreenSheet.swift`, `Shared/Views/Sections.swift` | In both apps: the New Screen sheet, and sections and their notes: moving screens in, out and around, the Screen menu, and the sheet that names a section or writes a note |
 | `Shared/Views/StateViews.swift`, `Shared/Views/BreakpointEditItems.swift` | In both apps: the menus that make, change and remove a screen's states and breakpoints, the sheet that names a state, and its inspector section |
 | `Shared/Views/BehaviorViews.swift` | In both apps: the inspector's sections for what a layer does when it is used, and for notes on the whole screen |
