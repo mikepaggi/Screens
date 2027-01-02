@@ -15,6 +15,7 @@ struct CanvasView: UIViewRepresentable {
             DispatchQueue.main.async { if canvas?.motion != motion { canvas?.motion = motion } }
         }
         view.comments = comments
+        view.barRoom = canvas.barRoom
         canvas.view = view
         return view
     }
@@ -40,6 +41,8 @@ final class CanvasRef: ObservableObject {
     weak var view: CanvasUIView?
     @Published var zoom: CGFloat = 1
     @Published var motion = CanvasMotion.none
+    /// How much of the bottom the buttons over the canvas cover.
+    var barRoom: CGFloat = 84 { didSet { view?.barRoom = barRoom } }
     /// A section or note to bring into view the next time the canvas updates.
     var wanted: SectionRow?
 }

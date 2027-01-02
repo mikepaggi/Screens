@@ -287,6 +287,7 @@ target, so nothing in it has to be `public`. The rules for it:
 | --- | --- |
 | `Shared/Core.swift` | Wraps the C interface: opens the project, sends commands, decodes replies |
 | `Shared/DocumentModel.swift` | App state: the open screen, selection, breakpoint, state, tools. Opens projects in the background. Polls `reload_if_changed` every half second to show outside edits, and has changed files read in the background |
+| `Shared/LayerDragModel.swift` | Dragging layers, in both apps: where one would land, moving and resizing as one undo step, moving and resizing by steps, and the line that shows where it drops |
 | `Shared/FlowSlot.swift` | Where a layer dragged over an auto layout frame drops, including between the lines of a wrapping one |
 | `Shared/GitReader.swift` | Compares the project with its history in the background, in a session of its own |
 | `Shared/GitChecks.swift` | Reads the git state in the background, one check at a time, and drops answers that are out of date |
@@ -295,6 +296,7 @@ target, so nothing in it has to be `public`. The rules for it:
 | `Shared/…Model.swift` | The part of a file below, such as `States.swift`, that has no interface: replies from the core, edits, and the words VoiceOver says |
 | `Shared/LayerRows.swift` | The rows of the layers list, in both apps |
 | `Shared/LayerFields.swift` | The fields of a layer that the inspectors of both apps change: their names, when a layer has them, what there is to choose and what is saved. Add a field here, and each app draws it |
+| `Shared/NestingOutlines.swift` | Broken outlines on the canvas around the frames the selection is in, in both apps |
 | `Shared/TextBoxOutlines.swift` | Outlining every text's box on the canvas, and marking text that doesn't fit, in both apps |
 | `Shared/MotionPlayer.swift` | Playing images that move, in both apps: the canvas's clock, which Reduce Motion stops |
 | `Shared/OutsideOutlines.swift` | Outlines on the canvas for what was changed outside the app, in both apps |
@@ -306,6 +308,7 @@ target, so nothing in it has to be `public`. The rules for it:
 | `Shared/Views/LanguagePicker.swift`, `Shared/Views/FontPicker.swift` | In both apps: the menus for the language that screens are shown in, and for a font or its weight |
 | `Shared/Views/RefusalLabel.swift`, `Shared/Views/ListDivider.swift` | In both apps: why a change was refused, and the line to drag between the screens and the layers |
 | `Shared/Views/CanvasControls.swift`, `Shared/Views/LayerShortcut.swift` | In both apps: the buttons over the canvas for zooming and for pausing images that move, and the keys of layer actions in menus |
+| `Shared/Views/ToolBar.swift` | In both apps: the bar of tools over the canvas, and their menu items |
 | `Shared/Views/ChecksViews.swift`, `Shared/Views/ViewChoices.swift`, `Shared/Views/EditPlace.swift` | In both apps: what the checks found, the states, breakpoints and modes that the canvas can show, and where changes go in a state or at a breakpoint |
 | `Shared/Views/SidebarRows.swift` | In both apps: how the rows of the sidebar look and read: screens, sections, notes and layers, with the mark for what was changed outside the app. Also `spokenRow`, how any list row reads |
 | `Shared/Views/NewNameField.swift`, `Shared/Views/OutsideNoteWords.swift` | In both apps: naming a new token or string, and what the note about outside changes says |
@@ -324,7 +327,7 @@ target, so nothing in it has to be `public`. The rules for it:
 | `SpacingHandles.swift` | Changing the selected auto layout frame's gap and padding on the canvas: handles that snap to tokens (and rest between them when raw values are allowed), the Layer menu's Spacing items, and sliders for VoiceOver |
 | `PathEditing.swift` | Vector paths in the app: which path and points are being edited, the pen's draft, combining shapes, SVG files, and the Layer menu's Points items |
 | `PathCanvas.swift` | The pen and pencil on the canvas, dragging points and handles, their keys, overlay and VoiceOver elements |
-| `NestingCues.swift` | How deep the selection is nested: broken outlines around the frames it is in on the canvas, indent guides in the layers panel, and the level and frame VoiceOver reads |
+| `NestingCues.swift` | Indent guides in the layers panel, which show how deep the selection is nested |
 | `Slots.swift` | Component slots: a row in the layers panel and an outline on the canvas for each, which slot a layer is in, and what the inspector says about one |
 | `Announcements.swift` | The one place that has VoiceOver say something that isn't on the screen; the UI tests listen there |
 | `States.swift` | The menu of states beside the breakpoints, and what a layer does when it is used. The rest about states is in `Shared/Views/StateViews.swift` |
@@ -333,7 +336,7 @@ target, so nothing in it has to be `public`. The rules for it:
 | `AllScreens.swift` | Every screen and section note on the canvas: names and outlines, picking and opening one, its keys and VoiceOver elements |
 | `SectionCanvas.swift` | Dragging screens, sections and notes on that canvas, and the handle on a section's edge for its screens per row |
 | `NoteText.swift` | A section note's Markdown, as styled text and as words for VoiceOver, and the card it is drawn on |
-| `ContentView.swift` | Window layout, toolbar, and the glass bars over the canvas: states, breakpoints and tools. Zoom is in `Shared/Views/CanvasControls.swift` |
+| `ContentView.swift` | Window layout, toolbar, and the glass bars over the canvas: states and breakpoints. Zoom is in `Shared/Views/CanvasControls.swift`, and the tools in `Shared/Views/ToolBar.swift` |
 | `Sidebar.swift` | Screens, sections, explorations and layers, and the library of components and tokens |
 | `Explorations.swift` | Explore a Copy, which screen is the final one, and the sheet that promotes an exploration to production |
 | `ComponentView.swift` | What the canvas shows for a component picked in the library: a list of the places that use it, and a picture of the one picked |
@@ -363,8 +366,8 @@ an agent or the CLI, it goes in Rust and the app calls it.
 
 `apps/ipad` is an Xcode project that compiles `apps/mac/Sources/Screens/Shared`
 and its own `Sources`, and links the Rust library built for iPad. It shows a
-project, handles its comments, changes what its inspector has fields for, copies,
-groups, orders and deletes layers, and creates and arranges screens, sections, notes,
+project, handles its comments, changes what its inspector has fields for, adds,
+moves, resizes, copies, groups, orders and deletes layers, and creates and arranges screens, sections, notes,
 states and breakpoints. It has no git. [The decision](decisions/ipad.md) says
 why, and what comes next. [What each app supports](platform-support.md) compares it with
 the Mac app.
@@ -395,6 +398,13 @@ the Mac app.
 - What can be done to a layer is the list in `Shared/LayerAction.swift`, with the Mac app's
   names and keys. Each app's menus are built from it. iPadOS asks the person before the app
   reads what another app copied, so nothing reads the clipboard until they choose Paste.
+- One finger moves around the canvas, except on the selected layer and its handles, which it
+  drags. So a layer is tapped first. One that covers the whole screen or view doesn't move, or
+  there would be nowhere to move the canvas from. A trackpad or mouse has other ways to move
+  around, so its pointer drags any layer at once, as on the Mac. Two fingers always move the
+  canvas. A second finger, or Escape, cancels a drag, and nothing is saved.
+- UIKit asks for the menu of a held layer as soon as a finger rests, which can also be the
+  start of a slow drag. So nothing is selected until the menu opens.
 - Comments and edits are saved in their screen's file. The core takes in what changed on disk
   before it writes, so they keep an edit made to that screen on the computer.
   Two copies of the file that both changed, such as on two git branches, still have
@@ -418,6 +428,7 @@ the Mac app.
 | `UndoCommands.swift` | Undo and Redo, over the canvas and in the Edit and More menus |
 | `ProjectFolder.swift` | The folder picked in Files, permission for it, and opening it again at the next launch |
 | `CanvasUIView.swift` | The canvas: drawing with `screens_render_metal`, comment pins and areas, touch, trackpad, keyboard and VoiceOver elements |
+| `CanvasEditing.swift` | Adding, moving and resizing layers on the canvas: what a finger or pointer takes hold of, the handles, and the labels that say what a drag does and where it is saved. What a drag changes is in `Shared/LayerDragModel.swift` |
 | `Comments.swift` | The comments panel, writing a comment, and the name put on comments. What it shares with the Mac app is in `Shared/CommentsModel.swift` and `Shared/Views/CommentViews.swift` |
 | `OutsideNote.swift` | The note about outside changes, with Undo, and Redo after it. The outlines on the canvas are from `Shared/OutsideOutlines.swift` |
 | `Export.swift` | The Export menu: writes a PNG or SVG to a temporary file, and gives it to the share sheet |

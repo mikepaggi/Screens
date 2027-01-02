@@ -69,18 +69,13 @@ final class CanvasNSView: NSView {
                height: max(bounds.height - obstructed.top - obstructed.bottom, 1))
     }
 
-    private var dragStart: CGPoint?
-    private var dragDelta = CGSize.zero
-    /// Where a drag began on a layer that auto layout places. Such a drag
-    /// reorders the layer among its siblings instead of moving it.
-    private var reorderStart: CGPoint?
-    /// The frame and place among the layers shown there that the dragged
-    /// layer would land at, shown by `dropLayer`.
-    private var reorderTarget: (frame: String, index: Int)?
+    /// The selected layer while it is dragged.
+    private var layerDrag: LayerDrag?
+    private var dragDelta: CGSize { layerDrag?.delta ?? .zero }
     /// The mouse went down on the selected path, which a drag moves. Without
     /// one, it was a click, and picks what is there.
     private var pressedSelection = false
-    private let dropLayer = CAShapeLayer()
+    private let dropLayer = DropLine()
     /// The selected auto layout frame's gap and padding, to drag.
     private let spacingLayer = SpacingOverlay()
     private var spacingHandles: [SpacingHandle] = []
@@ -132,8 +127,6 @@ final class CanvasNSView: NSView {
         layer?.addSublayer(explorationLayer)
         layer?.addSublayer(spacingLayer)
         layer?.addSublayer(paths.overlay)
-        dropLayer.fillColor = nil
-        dropLayer.lineCap = .round
         layer?.addSublayer(dropLayer)
         layer?.addSublayer(outsideLayer)
         layer?.addSublayer(labelsLayer)
@@ -422,6 +415,7 @@ final class CanvasNSView: NSView {
         } else {
             selectionLayer.path = nil
         }
+        updateDropLine()
         updateTextBoxes()
         updateNesting()
         updateSlots()
@@ -446,13 +440,14 @@ final class CanvasNSView: NSView {
     /// Outlines the frames around the selection, unless a layer or a spacing
     /// handle is being dragged: the drop line and the areas matter more then.
     private func updateNesting() {
-        let dragging = dragDelta != .zero || reorderTarget != nil || spacingDrag?.field != nil
+        let dragging = dragDelta != .zero || layerDrag?.drop != nil || spacingDrag?.field != nil
         guard !dragging, let model, let node = model.selectedNode, let screen = model.reply?.screen else {
             nestingLayer.isHidden = true
             return
         }
         let frames = model.ancestors(of: node.id).compactMap { screen.node($0)?.rect.cgRect }
-        nestingLayer.update(frames.map(viewRect), around: viewRect(node.rect.cgRect))
+        nestingLayer.update(frames.map(viewRect), around: viewRect(node.rect.cgRect),
+                            contrast: NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast)
         nestingLayer.isHidden = false
     }
 
@@ -689,14 +684,8 @@ final class CanvasNSView: NSView {
         startDrag(at: p)
     }
 
-    /// Auto layout decides where its layers go, so dragging one reorders it
-    /// among its siblings; any other layer moves.
     private func startDrag(at p: CGPoint) {
-        let inLayout = model?.selection.map { model?.isPlacedByLayout($0) == true } == true
-        dragStart = inLayout || model?.selection == nil ? nil : p
-        reorderStart = inLayout ? p : nil
-        reorderTarget = nil
-        dragDelta = .zero
+        layerDrag = model?.startDrag(at: localPoint(p))
         updateOverlay()
     }
 
@@ -718,95 +707,22 @@ final class CanvasNSView: NSView {
             dragSpacing(to: p, allSides: event.modifierFlags.contains(.option))
             return
         }
-        if let start = reorderStart {
-            // A few points of slack so a click never reorders.
-            guard reorderTarget != nil || hypot(p.x - start.x, p.y - start.y) > 4,
-                  let id = model?.selection, let slot = reorderSlot(for: id, at: localPoint(p)) else { return }
-            reorderTarget = (slot.frame, slot.index)
-            dragDelta = CGSize(width: (p.x - start.x) / zoom, height: (p.y - start.y) / zoom)
-            let other = slot.frame != model?.parents[id]
-            showDropLine(slot.line, outlining: other ? model?.reply?.screen.node(slot.frame)?.dropArea : nil)
-            updateOverlay()
-            return
-        }
-        guard let start = dragStart, let model, let id = model.selection else { return }
-        // A few points of slack so a click never moves the selected path.
-        guard !pressedSelection || dragDelta != .zero || hypot(p.x - start.x, p.y - start.y) > 3 else { return }
-        dragDelta = CGSize(width: ((p.x - start.x) / zoom).rounded(), height: ((p.y - start.y) / zoom).rounded())
-        // Over an auto layout frame, a loose layer goes into its flow. Holding
-        // Control moves it freely instead.
-        let slot = event.modifierFlags.contains(.control) || hypot(p.x - start.x, p.y - start.y) <= 4
-            ? nil : flowFrame(for: id, at: localPoint(p)).flatMap { insertSlot(for: id, in: $0, at: localPoint(p)) }
-        reorderTarget = slot.map { ($0.frame, $0.index) }
-        showDropLine(slot?.line, outlining: slot.flatMap { model.reply?.screen.node($0.frame)?.dropArea })
+        guard var drag = layerDrag, let model else { return }
+        // Holding Control moves a loose layer freely over auto layout. A few points
+        // of slack so a click never moves the selected path.
+        model.drag(&drag, to: localPoint(p), zoom: zoom, free: event.modifierFlags.contains(.control), slack: pressedSelection ? 3 : 0)
+        layerDrag = drag
         updateOverlay()
-    }
-
-    /// Where a layer placed by auto layout would land if dropped at `p` (in
-    /// the edited frame's coordinates): the auto layout frame under the
-    /// pointer, or else its own, its place among the other layers shown
-    /// there, and a line in the gap it would take.
-    private func reorderSlot(for id: String, at p: CGPoint) -> (frame: String, index: Int, line: CGRect)? {
-        guard let model, let parent = model.parents[id] else { return nil }
-        return insertSlot(for: id, in: dropFrame(for: id, at: p) ?? parent, at: p)
-    }
-
-    /// The auto layout frame a loose layer dropped at `p` goes into: the
-    /// innermost frame there, if it has auto layout. A layer set to ignore
-    /// auto layout stays loose.
-    private func flowFrame(for id: String, at p: CGPoint) -> String? {
-        guard let model, model.sources[id]?["absolute"]?.bool != true else { return nil }
-        guard let frame = model.reply?.screen.frame(at: p, moving: id)?.id, model.hasLayout(frame),
-              model.canMove(id, into: frame) else { return nil }
-        return frame
-    }
-
-    /// The place at `p` in an auto layout frame's flow, for the layer `id`.
-    private func insertSlot(for id: String, in frame: String, at p: CGPoint) -> (frame: String, index: Int, line: CGRect)? {
-        guard let model, let node = model.reply?.screen.node(frame) else { return nil }
-        let others = node.listedChildren.filter { $0.id != id }
-        if let slot = model.flowSlot(among: others, in: frame, at: p) {
-            return (frame, slot.index, slot.line)
-        }
-        // A frame with nothing in its flow takes the layer first.
-        guard frame != model.parents[id] else { return nil }
-        let r = node.dropArea.insetBy(dx: 4, dy: 4)
-        let row = model.isRow(frame)
-        let start = model.reply?.screen.rightToLeft == true ? r.maxX : r.minX
-        let line = row ? CGRect(x: start, y: r.minY, width: 0, height: r.height)
-            : CGRect(x: r.minX, y: r.minY, width: r.width, height: 0)
-        return (frame, 0, line)
-    }
-
-    /// The topmost, innermost auto layout frame under `p` that the layer `id`
-    /// can go into: not the layer itself, nor inside it, and in an
-    /// instance only a slot.
-    private func dropFrame(for id: String, at p: CGPoint) -> String? {
-        guard let model else { return nil }
-        return model.reply?.screen.frame(at: p, moving: id) { model.hasLayout($0.id) && model.canMove(id, into: $0.id) }?.id
     }
 
     /// Draws where a dragged layer would land, and outlines the frame it
     /// would move into when that is not its own.
-    private func showDropLine(_ line: CGRect?, outlining frame: CGRect? = nil) {
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        if let line {
-            let contrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
-            let v = viewRect(line)
-            let path = CGMutablePath()
-            path.move(to: CGPoint(x: v.minX, y: v.minY))
-            path.addLine(to: CGPoint(x: v.maxX, y: v.maxY))
-            if let frame { path.addRect(viewRect(frame)) }
-            dropLayer.path = path
-            dropLayer.lineWidth = contrast ? 4 : 2.5
-            effectiveAppearance.performAsCurrentDrawingAppearance {
-                dropLayer.strokeColor = NSColor.controlAccentColor.cgColor
-            }
-        } else {
-            dropLayer.path = nil
+    private func updateDropLine() {
+        let drop = layerDrag?.drop, frame = layerDrag.flatMap { drag in drop.flatMap { model?.frame(of: $0, for: drag.id) } }
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            dropLayer.show(drop.map { viewRect($0.line) }, around: frame.map { viewRect($0.dropArea) }, color: NSColor.controlAccentColor.cgColor,
+                           contrast: NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast)
         }
-        CATransaction.commit()
     }
 
     private func drawPreview(to p: CGPoint, from start: CGPoint) {
@@ -937,46 +853,17 @@ final class CanvasNSView: NSView {
         }
         let clicked = pressedSelection, up = convert(event.locationInWindow, from: nil)
         pressedSelection = false
-        if reorderStart != nil {
-            let target = reorderTarget
-            reorderStart = nil
-            reorderTarget = nil
-            dragDelta = .zero
-            showDropLine(nil)
-            updateOverlay()
-            if let target { drop(on: target) } else if clicked { pick(at: up) }
-            return
-        }
-        let target = reorderTarget
-        reorderTarget = nil
-        showDropLine(nil)
-        defer { dragStart = nil; dragDelta = .zero; updateOverlay() }
-        guard dragStart != nil, dragDelta != .zero else {
-            if clicked { pick(at: up) }
-            return
-        }
-        if let target { return drop(on: target) }
-        model?.moveSelection(dx: dragDelta.width, dy: dragDelta.height)
+        let drag = layerDrag
+        layerDrag = nil
+        let moved = drag.map { model?.finish($0) == true } ?? false
+        updateOverlay()
+        if clicked, !moved { pick(at: up) }
     }
 
     /// A click selects the layer there.
     private func pick(at p: CGPoint) {
         if activateFrame(at: p) { model?.select(at: localPoint(p), slack: pickSlack) } else { model?.selection = nil }
         updateOverlay()
-    }
-
-    /// Puts the dragged layer in its new place in an auto layout frame.
-    private func drop(on target: (frame: String, index: Int)) {
-        guard let model, let id = model.selection else { return }
-        let name = model.selectedNode?.displayName ?? "layer"
-        if target.frame == model.parents[id] {
-            if model.shownPosition(of: id)?.index != target.index {
-                model.reorder(id, to: target.index, "Moved \(name)")
-            }
-        } else {
-            let into = model.reply?.screen.node(target.frame)?.displayName ?? "the frame"
-            model.moveInto(id, frame: target.frame, place: target.index, "Moved \(name) into \(into)")
-        }
     }
 
     /// A right-click picks the layer under the pointer, then offers its actions.
@@ -1524,6 +1411,7 @@ extension CanvasNSView: ControlledCanvas {
     /// Something from the library can cover it.
     var isOnShow: Bool { window != nil && !isHiddenOrHasHiddenAncestor }
     func drawFrame() { draw() }
+    func takeKeyboard() { window?.makeFirstResponder(self) }
     func motionChanged(_ motion: CanvasMotion) { onMotionChange?(motion) }
     func say(_ message: String) { model?.announce(message) }
 }

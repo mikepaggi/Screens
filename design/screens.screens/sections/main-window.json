@@ -13,8 +13,12 @@
       "text": "**iPad, on purpose:** taller rows, View in place of the top bars, and Layer and Undo beside the zoom.",
       "after": "main-window-ipad"
     },
+    "ipad-handles": {
+      "text": "**Only on iPad:** a selected layer has handles to resize it, 44 points to touch. On the Mac, its size is in the inspector.",
+      "after": "main-window-ipad"
+    },
     "ipad-later": {
-      "text": "**Not on iPad yet:** editing on the canvas, so there is no tool bar.",
+      "text": "**Not on iPad yet:** typing on the canvas, spacing handles and the pen, so its tool bar is shorter. Comment is at the top.",
       "after": "main-window-ipad"
     },
     "same": {

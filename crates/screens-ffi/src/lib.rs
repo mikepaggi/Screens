@@ -4258,6 +4258,30 @@ mod tests {
         call(h, json!({"cmd":"undo"}));
         assert_eq!(stored_layer(h, "mark"), before);
 
+        // In a state, one side, shown before it is saved.
+        let mut wider = json!({"cmd":"preview","screen":"home","node":"mark",
+            "state":"error","asShown":true,"width":40});
+        let shown = call(h, wider.clone());
+        assert_eq!(shown["rejected"], json!([]), "{shown}");
+        let box_of = |reply: &serde_json::Value| {
+            let layers = reply["screen"]["children"].as_array().unwrap();
+            layers.iter().find(|n| n["id"] == "mark").unwrap()["rect"].clone()
+        };
+        assert_eq!(box_of(&shown)["w"], 40.0);
+        assert_eq!(box_of(&shown)["h"], 20.0);
+        call(h, json!({"cmd":"end_preview"}));
+        assert_eq!(stored_layer(h, "mark"), before);
+        wider["cmd"] = json!("resize_node");
+        let saved = call(h, wider);
+        assert_eq!(saved["ok"], true, "{saved}");
+        assert_eq!(stored_layer(h, "mark"), before);
+        let doc = call(h, json!({"cmd":"document","screen":"home"}));
+        assert_eq!(
+            doc["document"]["states"]["error"]["overrides"]["mark"],
+            json!({"width":40.0})
+        );
+        call(h, json!({"cmd":"undo"}));
+
         let r = call(
             h,
             json!({"cmd":"move_into","screen":"home","node":"mark",

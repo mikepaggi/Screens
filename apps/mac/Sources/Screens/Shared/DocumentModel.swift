@@ -15,6 +15,14 @@ enum Tool: Hashable {
         case .comment: "comment"
         }
     }
+
+    /// Whether it adds a layer where the canvas is clicked, or one as large as what is dragged over.
+    var addsLayer: Bool {
+        switch self {
+        case .frame, .text, .component: true
+        case .select, .pen, .pencil, .comment: false
+        }
+    }
 }
 
 enum InspectorTab: String, CaseIterable, Identifiable {
@@ -941,20 +949,24 @@ final class DocumentModel: ObservableObject {
     }
 
     /// Moves the selection by whole points. Nodes placed by auto layout refuse.
-    func moveSelection(dx: Double, dy: Double) {
+    /// Returns whether it moved.
+    @discardableResult
+    func moveSelection(dx: Double, dy: Double) -> Bool {
         guard let core, let selection, sources[selection] != nil, dx != 0 || dy != 0,
-              let request = command("move", ["node": selection, "dx": dx, "dy": dy]) else { return }
+              let request = command("move", ["node": selection, "dx": dx, "dy": dy]) else { return false }
         if isPlacedByLayout(selection) {
             Host.beep()
             announce("Placed by auto layout")
-            return
+            return false
         }
         do {
-            try core.call(request)
+            try core.save(request)
             reload()
+            return true
         } catch {
             report(error, "Change not applied")
             Host.beep()
+            return false
         }
     }
 
@@ -1131,7 +1143,7 @@ final class DocumentModel: ObservableObject {
         for variant in variants {
             request["node"] = variant
             do {
-                try core.call(request)
+                try core.save(request)
                 tool = .select
                 reload()
                 selection = variant["id"] as? String
