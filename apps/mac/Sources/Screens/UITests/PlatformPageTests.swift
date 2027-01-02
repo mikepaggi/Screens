@@ -50,6 +50,8 @@ extension UITests {
         let bar = window?.first("Group", "Platforms")
         check("it is there", bar != nil)
         save(bar?.outline() ?? "", as: "platforms-bar.txt")
+        check("a mode named for a system is written as Apple does, and others as words", ["ios", "ipados", "macos", "windows", "color-mode"].map(modeTitle),
+              is: ["iOS", "iPadOS", "macOS", "Windows", "Color mode"])
         await checkSaid("another platform says its name", ["Editing Home, iPad. Checks: \(model.checksSummary)"]) { model.canvasPlatform = .one("home-ipad") }
         check("it is the open screen", model.screenID, is: "home-ipad")
         check("the sidebar's row stays picked", model.row(of: "home-ipad").first, is: "home")
