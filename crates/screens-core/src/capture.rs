@@ -36,7 +36,12 @@ pub use dark::{Dark, DarkPlace, LeftInDark, dark_files, dark_place, set_dark};
 /// returns a [`Capture`] as JSON text.
 pub const SCRIPT: &str = include_str!("capture/page.js");
 /// Runs before a page's own scripts, and tells when what it asked for has come.
-pub const WATCH: &str = include_str!("capture/watch.js");
+pub const WATCH: &str = concat!(
+    include_str!("capture/watch.js"),
+    include_str!("capture/same-window.js")
+);
+/// Hosts that handle new windows themselves must preserve the page's opener.
+pub const WATCH_WITH_POPUPS: &str = include_str!("capture/watch.js");
 
 /// The version of [`SCRIPT`]'s reply this reads.
 const VERSION: u32 = 1;

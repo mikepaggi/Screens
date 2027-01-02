@@ -12,7 +12,7 @@
     };
   };
 
-  const { fetch, open } = window;
+  const { fetch } = window;
   window.fetch = function (...args) {
     const end = start();
     const reply = fetch.apply(this, args);
@@ -32,14 +32,6 @@
   };
   new MutationObserver(() => { changed = performance.now(); })
     .observe(document, { childList: true, subtree: true, characterData: true });
-
-  // There are no other windows, such as one to sign in with another site. It
-  // opens here instead: once it is done, the person can open the app again.
-  window.open = function (url, ...rest) {
-    if (!url || !navigator.userActivation?.isActive) return open.call(this, url, ...rest);
-    location.href = new URL(url, document.baseURI).href;
-    return null;
-  };
 
   Object.defineProperty(window, "__screensQuiet", {
     value: () => {

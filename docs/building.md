@@ -849,6 +849,11 @@ settings and bounds. The runner changes no system preferences. Restore any
 settings you changed by hand. Record visual clipping, contrast, pointer use
 and listening separately.
 
+Run `./apps/windows/tests/keyboard-ui.ps1 -ToolContrast` before and after
+switching to a contrast theme. It switches between Select and Pen, returns
+focus to the heading and checks that each button visibly changes in the
+test window. It keeps the images in memory and leaves Windows settings alone.
+
 #### Optional Narrator Speech Recap
 
 Use a clean, dedicated desktop session with English Narrator, no unrelated
@@ -873,6 +878,8 @@ heard them.
 After building, run `apps/windows/tests/capture-ui.ps1` from the repository
 root in an interactive desktop session. It opens a disposable starter copy,
 serves a page on loopback and uses UI Automation to import and compare it.
+Run it again with `-Popup` on the input desktop to check that a sign-in page
+can notify its opener and close. Leave the keyboard alone during this check.
 
 - Capture pages needs the WebView2 Runtime. Enter an HTTP or HTTPS address,
   choose Go and navigate in the preview. Choose Capture for the current page,
@@ -884,8 +891,11 @@ serves a page on loopback and uses UI Automation to import and compare it.
   routes and source files for an agent. Capture selected uses the address's
   origin for web routes. Check the destination and privacy notice first.
   The reader waits for requests and page changes to settle, up to a limit.
-  User-initiated sign-in links open in the same view. Sign in, return to the
-  app and retry. Flows requiring a separate window can still fail.
+  When you open a sign-in window, the dialog shows its site above a separate
+  web view. The original page stays open to receive the result. The dialog
+  returns to that page when the sign-in window closes. Choose **Return to page**
+  to leave it yourself. Only the original page can be captured. Automatic
+  popups and additional windows from the sign-in page are blocked.
   Cancel batch stops remaining work. Imported pages stay. Review losses
   and failures, then use Capture selected again to retry checked pages.
 - Changes uses Git for Windows. Start local history if the project is outside

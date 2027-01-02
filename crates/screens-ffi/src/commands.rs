@@ -3489,7 +3489,7 @@ impl Session {
             // the page from its start, and how large to show the page.
             "capture_script" => Ok(json!({
                 "script": capture::SCRIPT,
-                "watch": capture::WATCH,
+                "watch": if req["popups"] == true { capture::WATCH_WITH_POPUPS } else { capture::WATCH },
                 "size": capture::page_size(&self.project),
                 "sizes": capture::page_sizes(&self.project),
             })),
