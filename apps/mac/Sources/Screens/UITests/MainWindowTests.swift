@@ -25,6 +25,7 @@ extension UITests {
         await textSize()
         await canvasText()
         await selectionOutline()
+        await spacingHandles()
         await commentKeyboard()
         await newScreenKeyboard()
     }

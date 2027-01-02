@@ -7,11 +7,15 @@ import UIKit
 // which it drags. So a layer is picked with a tap first. A pointer has the trackpad
 // or wheel to move around with, so as on the Mac it drags any layer at once. Two
 // fingers always move the canvas, and putting a second one down cancels a drag.
+//
+// The selected frame's padding and gaps have handles too. Those for its size come
+// first, and there is always somewhere left to take the frame itself.
 
 /// What a finger or pointer is doing to the design.
 enum CanvasEdit {
     case move(LayerDrag)
     case resize(LayerResize)
+    case spacing(SpacingDrag)
     /// Outlining a new layer, in the coordinates of the design being edited.
     case add(from: CGPoint, to: CGPoint)
 }
@@ -23,8 +27,7 @@ struct ResizeHandle {
     /// Where a finger can take it.
     let target: CGRect
 
-    /// The smallest space a finger hits well.
-    static let reach: CGFloat = 44
+    static let reach = SpacingHandle.reach
 
     /// The handles of a layer that is at `r`. Most of each is outside the layer, so that
     /// a small one can still be dragged by its middle. The sides get handles of
@@ -145,6 +148,28 @@ extension CanvasUIView {
         return ResizeHandle.all(model.resizeEdges(of: node.id), on: viewRect(node.rect.cgRect), growsLeft: model.growsLeft(node.id))
     }
 
+    /// The selected frame's padding and gaps. None where they would leave a finger no
+    /// room to move the frame: zooming in makes some, and the menu and sliders always work.
+    var spacingHandles: [SpacingHandle] {
+        guard let node = editedNode, let spacing = model.selectedSpacing() else { return [] }
+        let frame = viewRect(node.rect.cgRect), sizes = resizeHandles.map(\.target)
+        let handles = SpacingHandle.all(for: spacing, frame: frame, zoom: zoom, size: .finger, avoiding: sizes, viewRect: viewRect)
+        // A drag keeps the handles it began with, however small the frame gets.
+        if case .spacing = edit { return handles }
+        return canMove(node) && !Self.hasRoom(in: frame, besides: handles.map(\.touchTarget) + sizes) ? [] : handles
+    }
+
+    /// Whether a finger can take a layer at `r` somewhere clear of its handles.
+    static func hasRoom(in r: CGRect, besides taken: [CGRect]) -> Bool {
+        let size = CGSize(width: min(r.width, ResizeHandle.reach), height: min(r.height, ResizeHandle.reach)), step = ResizeHandle.reach / 4
+        return stride(from: r.minY, through: r.maxY - size.height, by: step).contains { y in
+            stride(from: r.minX, through: r.maxX - size.width, by: step).contains { x in
+                let spot = CGRect(origin: CGPoint(x: x, y: y), size: size)
+                return !taken.contains { $0.intersects(spot) }
+            }
+        }
+    }
+
     /// Whether a layer is all there is to put a finger on, such as a screen's
     /// background. A drag there moves the canvas, as it would anywhere else.
     private func coversView(_ node: DocNode) -> Bool {
@@ -167,6 +192,8 @@ extension CanvasUIView {
         } else if model.tool == .select {
             if let handle = resizeHandles.filter({ $0.target.contains(p) }).min(by: { $0.center.distance(to: p) < $1.center.distance(to: p) }) {
                 edit = model.startResize(handle.edge, at: localPoint(p)).map(CanvasEdit.resize)
+            } else if let handle = spacingHandles.at(p, touch: !pointer) {
+                edit = model.startSpacing(handle, at: p).map(CanvasEdit.spacing)
             } else if pointer {
                 let before = (model.breakpoint, model.selection)
                 pickLayout(at: p)
@@ -186,8 +213,8 @@ extension CanvasUIView {
         if edit != nil { TestProject.cancelSoon { [weak self] in self?.cancelEdit(ignoringRest: true) } }
     }
 
-    /// `free` keeps a loose layer out of auto layout.
-    func updateEdit(to p: CGPoint, free: Bool) {
+    /// `free` keeps a loose layer out of auto layout, and `allSides` changes the whole padding.
+    func updateEdit(to p: CGPoint, free: Bool, allSides: Bool) {
         let at = localPoint(p)
         switch edit {
         case .move(var drag):
@@ -196,6 +223,9 @@ extension CanvasUIView {
         case .resize(var resize):
             model.drag(&resize, to: at, zoom: zoom, slack: 8)
             edit = .resize(resize)
+        case .spacing(var drag):
+            model.drag(&drag, to: p, zoom: zoom, allSides: allSides)
+            edit = .spacing(drag)
         case .add(let from, _): edit = .add(from: from, to: at)
         case nil: break
         }
@@ -220,6 +250,12 @@ extension CanvasUIView {
             }
         case .resize(let resize):
             if model.finish(resize), model.overriding { note = model.placed("Resized") }
+        case .spacing(let drag):
+            if model.finish(drag) {
+                if model.overriding { note = model.placed("Changed") }
+            } else if drag.changes {
+                model.explainRefusal()
+            }
         case .add(let from, let to):
             add(CGRect(x: min(from.x, to.x), y: min(from.y, to.y), width: abs(from.x - to.x), height: abs(from.y - to.y)))
         }
@@ -232,7 +268,11 @@ extension CanvasUIView {
         guard let dropped = edit else { return }
         edit = nil
         ignoresDrag = ignoringRest
-        if case .resize = dropped { model.endPreview() }
+        switch dropped {
+        case .resize: model.endPreview()
+        case .spacing(let drag): model.cancel(drag)
+        case .move, .add: break
+        }
         model.announce("Canceled")
         setNeedsLayout()
     }
@@ -242,6 +282,7 @@ extension CanvasUIView {
         let id: String? = switch edit {
         case .move(let drag): drag.id
         case .resize(let resize): resize.id
+        case .spacing(let drag): drag.node
         case .add, nil: nil
         }
         if let id, id != model.selection { cancelEdit(ignoringRest: true) }
@@ -278,7 +319,8 @@ extension CanvasUIView {
         let font = UIFontMetrics(forTextStyle: .footnote).scaledFont(for: .systemFont(ofSize: 13, weight: .medium), maximumPointSize: 28)
         let look = EditOverlay.Look(color: color.onDesign, contrast: contrast, font: font, scale: scale)
         let node = editedNode, selected = node.map { viewRect($0.rect.cgRect) }
-        var ghost: CGRect?, drop: LayerDrop?, into: DocNode?, label = note, isMoving = false
+        let spacing = spacingHandles
+        var ghost: CGRect?, drop: LayerDrop?, into: DocNode?, label = note, isMoving = false, hold: SpacingHandle?, fields: Set<SpacingField> = []
         switch edit {
         case .move(let drag):
             isMoving = true
@@ -292,6 +334,12 @@ extension CanvasUIView {
         case .resize(let resize):
             label = model.placed(model.sizeWords(of: resize.id))
             if model.refusal?.pending == true { label = "Can’t be saved: \(model.sizeWords(of: resize.id))" }
+        case .spacing(let drag):
+            hold = spacing.first { ($0.field, $0.index) == (drag.handle.field, drag.handle.index) } ?? drag.handle
+            let field = drag.field ?? drag.handle.field
+            fields = field == .padding ? Set(SpacingField.sides) : [field]
+            let words = model.spacingWords(field, drag.step, of: drag.before, on: drag.node)
+            label = model.refusal?.pending == true ? "Can’t be saved: \(words)" : model.placed(words)
         case .add(let from, let to):
             let r = CGRect(x: min(from.x, to.x), y: min(from.y, to.y), width: abs(from.x - to.x), height: abs(from.y - to.y))
             ghost = viewRect(r)
@@ -303,7 +351,28 @@ extension CanvasUIView {
         editOverlay.show(ghost: ghost, look: look)
         editOverlay.show(drop: drop.map { viewRect($0.line) }, around: into.map { viewRect($0.dropArea) }, look: look)
         editOverlay.show(isMoving ? [] : resizeHandles, look: look)
-        editOverlay.show(allScreens == nil ? label : nil, beside: ghost ?? selected, within: clear, look: look)
+        // The label is the one all drags have, which a finger doesn't cover.
+        spacingLayer.update(isMoving ? [] : spacing, active: hold, fields: fields, text: nil, within: clear,
+                            look: SpacingOverlay.Look(color: color, contrast: contrast, font: font as CTFont, scale: scale))
+        editOverlay.show(allScreens == nil ? label : nil, beside: hold.map { $0.touchTarget } ?? ghost ?? selected, within: clear, look: look)
+    }
+}
+
+extension DocumentModel {
+    /// Steps a frame's gap or padding, from a menu, a key or VoiceOver.
+    func changeSpacing(_ field: SpacingField, up: Bool, on id: String?) {
+        guard let id, hasLayout(id) else { return }
+        selection = id
+        clearRefusal()
+        stepSpacing(field, up: up)
+        explainRefusal()
+    }
+
+    /// Says why the last edit was refused. The inspector does too, but may be closed.
+    func explainRefusal() {
+        guard let refusal, !refusal.pending else { return }
+        errorTitle = refusal.title
+        errorMessage = refusal.reasons.joined(separator: " ")
     }
 }
 
