@@ -10,7 +10,7 @@ extension LayerAction {
             .cut, .copy, .paste, .duplicate, .delete, .group, .ungroup, .moveIntoFrameAbove, .moveOutOfFrame,
             .bringToFront, .bringForward, .sendBackward, .sendToBack,
         ]
-        return sections.map { $0.filter(has.contains) }.filter { !$0.isEmpty }
+        return [[.editText]] + sections.map { $0.filter(has.contains) }.filter { !$0.isEmpty }
     }()
 
     var symbol: String {
@@ -20,6 +20,7 @@ extension LayerAction {
         case .paste: "document.on.clipboard"
         case .duplicate: "plus.square.on.square"
         case .delete: "trash"
+        case .editText: "character.cursor.ibeam"
         case .group: "rectangle.3.group"
         case .ungroup: "rectangle.dashed"
         case .moveIntoFrameAbove: "arrow.down.right.square"
@@ -149,7 +150,8 @@ struct LayerCommands: View {
             Section {
                 ForEach(section.filter { !$0.inEditMenu }, id: \.self) { action in
                     Button(action.title(model)) { action.run(model, on: model.selection) }
-                        .keyboardShortcut(action.shortcut)
+                        // Return is the canvas's own, as elsewhere it has other uses.
+                        .keyboardShortcut(action == .editText ? nil : action.shortcut)
                         .disabled(!action.isOffered(model, on: model.selection))
                 }
             }

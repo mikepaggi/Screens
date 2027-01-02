@@ -10,6 +10,7 @@ extension LayerAction {
         let key: KeyEquivalent = switch keys.key {
         case .character(let c): KeyEquivalent(c)
         case .delete: .delete
+        case .return: .return
         case .leftArrow: .leftArrow
         case .rightArrow: .rightArrow
         }

@@ -29,6 +29,15 @@ enum SpanKind: String, CaseIterable, Identifiable {
         }
     }
 
+    var symbol: String {
+        switch self {
+        case .link: "link"
+        case .bold: "bold"
+        case .italic: "italic"
+        case .underlined: "underline"
+        }
+    }
+
     /// With Command, while typing on the canvas.
     var key: String {
         switch self {
@@ -48,6 +57,29 @@ enum SpanKind: String, CaseIterable, Identifiable {
         case .italic: ["style": ["fontStyle": "italic"]]
         case .underlined: ["style": ["underline": true]]
         }
+    }
+}
+
+/// Some words selected in a text's editor.
+struct SelectedWords {
+    let words: String
+    /// Which of the places in the text that have them.
+    let nth: Int
+
+    /// Without the spaces around them. Nil when nothing is left.
+    init?(_ range: NSRange, in text: String) {
+        guard let range = Range(range, in: text) else { return nil }
+        let words = text[range].trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !words.isEmpty, let start = text.range(of: words, range: range)?.lowerBound else { return nil }
+        self.words = words
+        var before = 0
+        var from = text.startIndex
+        // As the core counts them, which never overlap.
+        while let found = text.range(of: words, options: .literal, range: from..<text.endIndex), found.lowerBound < start {
+            before += 1
+            from = found.upperBound
+        }
+        nth = before
     }
 }
 

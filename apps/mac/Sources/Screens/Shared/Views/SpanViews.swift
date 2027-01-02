@@ -3,30 +3,7 @@ import SwiftUI
 // Parts of a text layer with a look of their own, and links in it. The core
 // keeps the marks in the text and each look in the layer's `spans`.
 
-/// Some words selected in a text's editor.
-struct SelectedWords {
-    let words: String
-    /// Which of the places in the text that have them.
-    let nth: Int
-
-    /// Without the spaces around them. Nil when nothing is left.
-    init?(_ range: NSRange, in text: String) {
-        guard let range = Range(range, in: text) else { return nil }
-        let words = text[range].trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !words.isEmpty, let start = text.range(of: words, range: range)?.lowerBound else { return nil }
-        self.words = words
-        var before = 0
-        var from = text.startIndex
-        // As the core counts them, which never overlap.
-        while let found = text.range(of: words, options: .literal, range: from..<text.endIndex), found.lowerBound < start {
-            before += 1
-            from = found.upperBound
-        }
-        nth = before
-    }
-}
-
-/// The parts of a text that look different, in the inspector.
+/// The parts of a text that look different, in the inspectors of both apps.
 struct SpansSection: View {
     @ObservedObject var model: DocumentModel
     let node: DocNode
@@ -53,9 +30,15 @@ struct SpansSection: View {
                 SpanRow(model: model, node: node, source: source, name: name, token: token)
             }
             Button("Style Some of the Text…") { adding = true }
+                #if os(macOS)
                 .sizedButtons()
                 .help("Make words in this text a link, bold, italic or underlined")
                 .popover(isPresented: $adding) { AddSpanPanel(model: model, node: node.id, open: $adding) }
+                #else
+                .accessibilityHint("Makes words in this text a link, bold, italic or underlined")
+                // The keyboard would leave a popover too little room.
+                .sheet(isPresented: $adding) { AddSpanPanel(model: model, node: node.id, open: $adding) }
+                #endif
         }
     }
 }
@@ -103,6 +86,11 @@ private struct SpanRow: View {
             FontPickers(model: model, node: node, source: source, span: name)
             toggle("Underline", "\(path).style.underline", on: shown?.underline ?? source["\(path).style.underline"]?.bool ?? false)
             token("Color", "\(path).style.color", "color")
+            #if !os(macOS)
+            // The rows of tokens say it themselves.
+            if let refusal = model.inspectorRefusal, refusal.node == node.id, refusal.field.hasPrefix("\(path)."),
+               !["typography", "color"].contains(where: { refusal.field == "\(path).style.\($0)" }) { RefusalLabel(refusal: refusal) }
+            #endif
             Button("Remove") { model.removeSpan(name, words: words, from: node.id) }
                 .sizedButtons()
                 .accessibilityLabel("Remove the style of \(words)")
@@ -125,23 +113,21 @@ private struct AddSpanPanel: View {
     @State private var kind = SpanKind.link
     @State private var problem: String?
 
+    private var isBlank: Bool { words.trimmingCharacters(in: .whitespaces).isEmpty }
+
     var body: some View {
+        #if os(macOS)
         VStack(alignment: .leading, spacing: 8) {
             Text("Style some of the text").font(.ui(.caption1)).foregroundStyle(.secondary).accessibilityAddTraits(.isHeader)
-            TextField("Words", text: $words, prompt: Text("Words in the text"))
+            field
                 .labelsHidden()
                 .textFieldStyle(.roundedBorder)
                 .accessibilityLabel("Words to style")
-                .accessibilityHint("As they are written in the text")
-                .onChange(of: words) { problem = nil }
-                .onSubmit(add)
             HStack {
-                SizedPicker("Make them", selection: $kind, value: kind.title) {
-                    ForEach(SpanKind.allCases) { Text($0.title).tag($0) }
-                }
+                kinds
                 Button("Add", action: add)
                     .sizedButtons()
-                    .disabled(words.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .disabled(isBlank)
             }
             if let problem {
                 Label(problem, systemImage: "exclamationmark.triangle")
@@ -150,15 +136,49 @@ private struct AddSpanPanel: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityLabel("Not added: \(problem)")
             }
-            Text("You can also select words while typing on the canvas, then press ⌘K, ⌘B, ⌘I or ⌘U.")
-                .font(.ui(.caption1)).foregroundStyle(.secondary)
-                .accessibilityLabel("You can also select words while typing on the canvas, then press Command K for a link, B for bold, I for italic or U for underline.")
+            tip.font(.ui(.caption1)).foregroundStyle(.secondary)
         }
         .multilineTextAlignment(.leading)
         .fixedSize(horizontal: false, vertical: true)
         .padding(12)
         .followsTextSize()
         .frame(width: TextSize.panel(300, growth: 0.6), alignment: .leading)
+        #else
+        FormSheet(title: "Style Some of the Text", action: "Add", isReady: !isBlank, width: 300, save: add) {
+            Section {
+                NamedField("Words to style") {
+                    field.autocorrectionDisabled().textInputAutocapitalization(.never).submitLabel(.done)
+                }
+                kinds
+                if let problem { SheetProblem(problem).accessibilityLabel("Not added: \(problem)") }
+            } footer: {
+                tip
+            }
+        }
+        #endif
+    }
+
+    private var field: some View {
+        TextField("Words", text: $words, prompt: Text("Words in the text"))
+            .accessibilityHint("As they are written in the text")
+            .onChange(of: words) { problem = nil }
+            .onSubmit(add)
+    }
+
+    private var kinds: some View {
+        SizedPicker("Make them", selection: $kind, value: kind.title) {
+            ForEach(SpanKind.allCases) { Text($0.title).tag($0) }
+        }
+    }
+
+    private var tip: some View {
+        #if os(macOS)
+        let keys = "press"
+        #else
+        let keys = "choose a style over the canvas, or press"
+        #endif
+        return Text("You can also select words while typing on the canvas, then \(keys) ⌘K, ⌘B, ⌘I or ⌘U.")
+            .accessibilityLabel("You can also select words while typing on the canvas, then \(keys) Command K for a link, B for bold, I for italic or U for underline.")
     }
 
     private func add() {
@@ -166,7 +186,7 @@ private struct AddSpanPanel: View {
         guard !words.isEmpty else { return }
         if let reason = model.addSpan(words, as: kind, to: node) {
             problem = reason
-            postAnnouncement("Not added. \(reason)")
+            model.announce("Not added. \(reason)")
         } else {
             open = false
         }

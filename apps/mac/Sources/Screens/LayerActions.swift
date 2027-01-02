@@ -13,6 +13,7 @@ extension LayerAction {
         let key = switch keys.key {
         case .character(let c): String(c)
         case .delete: "\u{8}"
+        case .return: "\r"
         case .leftArrow: String(UnicodeScalar(NSLeftArrowFunctionKey)!)
         case .rightArrow: String(UnicodeScalar(NSRightArrowFunctionKey)!)
         }

@@ -994,15 +994,9 @@ final class CanvasNSView: NSView {
 
     /// Opens an editor over the selected text layer (double-click or Return).
     func beginTextEditing() {
-        guard textEditor == nil, let model, let node = model.selectedNode, node.kind == "text",
-              model.sources[node.id]?["text"]?.string != nil else { return }
-        // A string is changed in the language shown, starting from the words
-        // on the canvas when it has no translation.
-        let target = model.editableText("text", of: node.id)
-        let language = target.locale.map(languageName)
-        let editor = CanvasTextEditor(nodeID: node.id, text: target.shown, name: node.displayName, language: language,
-                                      drawsText: target.shown != node.text?.content,
-                                      style: node.text, fontFiles: model.fontFiles(for: node.text?.fontFamily), zoom: zoom)
+        guard textEditor == nil, let model, let typing = model.typing() else { return }
+        let target = typing.target
+        let editor = CanvasTextEditor(typing, zoom: zoom)
         editor.onChange = { [weak model] draft in model?.preview(draft, in: target) }
         editor.onFinish = { [weak self, weak model] final in
             guard let self else { return }
@@ -1015,7 +1009,7 @@ final class CanvasNSView: NSView {
         editor.onStyle = { [weak self, weak model] words, kind in
             // What was typed is saved first, so the words are in the text.
             self?.finishTextEditing()
-            guard let model, let problem = model.addSpan(words.words, nth: words.nth, as: kind, to: node.id) else { return }
+            guard let model, let problem = model.addSpan(words.words, nth: words.nth, as: kind, to: target.node) else { return }
             NSSound.beep()
             model.announce("Not changed. \(problem)")
         }
@@ -1023,8 +1017,7 @@ final class CanvasNSView: NSView {
         addSubview(editor)
         positionTextEditor()
         window?.makeFirstResponder(editor)
-        let uses = target.string?.uses ?? 1
-        model.announce("Editing \(language.map { "\($0) " } ?? "")text\(uses > 1 ? ", used in \(uses) places" : ""). Return to save.")
+        model.announce(typing.opening)
     }
 
     /// Saves text being edited in place, as a click elsewhere does.
