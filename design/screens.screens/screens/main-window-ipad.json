@@ -916,6 +916,19 @@
                       "visible": false,
                       "children": [
                         {
+                          "id": "selected-keyline",
+                          "type": "rect",
+                          "x": 14.5,
+                          "y": 157.0,
+                          "width": 257.5,
+                          "height": 85.5,
+                          "stroke": "{color.icon.on-design-edge}",
+                          "strokeWidth": "{border.keyline}",
+                          "a11y": {
+                            "hidden": true
+                          }
+                        },
+                        {
                           "id": "around-page",
                           "type": "path",
                           "name": "Around Page",
@@ -970,7 +983,7 @@
                           "y": 158.0,
                           "width": 255.5,
                           "height": 83.5,
-                          "stroke": "{color.icon.accent}",
+                          "stroke": "{color.icon.on-design}",
                           "strokeWidth": "{border.selected}",
                           "a11y": {
                             "hidden": true
@@ -1018,7 +1031,7 @@
                               "width": 26.0,
                               "height": 8.0,
                               "fill": "{color.control.knob}",
-                              "stroke": "{color.icon.accent}",
+                              "stroke": "{color.icon.on-design}",
                               "strokeWidth": "{border.selected}",
                               "radius": "{radius.swatch}",
                               "a11y": {
@@ -1050,7 +1063,7 @@
                               "width": 14.0,
                               "height": 14.0,
                               "fill": "{color.control.knob}",
-                              "stroke": "{color.icon.accent}",
+                              "stroke": "{color.icon.on-design}",
                               "strokeWidth": "{border.selected}",
                               "a11y": {
                                 "hidden": true

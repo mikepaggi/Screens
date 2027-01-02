@@ -19,7 +19,7 @@ final class CanvasUIView: UIView {
     private let device = MTLCreateSystemDefaultDevice()!
     private lazy var queue = device.makeCommandQueue()!
     private var metalLayer: CAMetalLayer { layer as! CAMetalLayer }
-    private let selectionLayer = CAShapeLayer()
+    private let selectionLayer = SelectionOutline()
     private let overlay = AllScreensOverlay()
     private let boardNames = BoardNames()
     private let textBoxesLayer = TextBoxOutlines()
@@ -70,7 +70,6 @@ final class CanvasUIView: UIView {
         metalLayer.framebufferOnly = false
         // Keeps the outlines on the design while it moves.
         metalLayer.presentsWithTransaction = true
-        selectionLayer.fillColor = nil
         layer.addSublayer(overlay)
         layer.addSublayer(boardNames)
         layer.addSublayer(selectionLayer)
@@ -177,9 +176,7 @@ final class CanvasUIView: UIView {
         if model.showAll { boardNames.update(model, view: self, scale: scale) }
         let node = allScreens == nil ? model.selectedNode : nil
         let contrast = traitCollection.accessibilityContrast == .high, color = tintColor.resolvedColor(with: traitCollection).cgColor
-        selectionLayer.path = node.map { CGPath(rect: viewRect($0.rect.cgRect).insetBy(dx: -1, dy: -1), transform: nil) }
-        selectionLayer.strokeColor = color
-        selectionLayer.lineWidth = contrast ? 4 : 2
+        selectionLayer.show(node.map { viewRect($0.rect.cgRect) }, color: color, width: contrast ? 4 : 2)
         drawEdit(scale, color: color, contrast: contrast)
         drawTextBoxes()
         drawOutside(scale)

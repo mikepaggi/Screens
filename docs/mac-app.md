@@ -303,7 +303,9 @@ follows Reduce Transparency, Increase Contrast and Reduce Motion.
   </picture>
 - VoiceOver reads the canvas layers in the screen's reading order with their
   roles and names, then how deep each is and the frame it is in. Increase
-  Contrast thickens the selection outline and the lines that show nesting.
+  Contrast thickens the selection outline and the lines that show nesting. The
+  selection outline has a white edge and is darker than a light accent color, so it
+  shows on light and dark designs, whatever the app's own appearance.
 - Connecting an agent: File > Connect an Agent shows how to connect one, such as
   Claude Code, Codex or VS Code, to the open project: the command to run, or the
   JSON and the file it goes in, with the project's own path, and a link to what to

@@ -13,7 +13,7 @@ final class CanvasNSView: NSView {
     private let device = MTLCreateSystemDefaultDevice()!
     private lazy var queue = device.makeCommandQueue()!
     private let metalLayer = CAMetalLayer()
-    private let selectionLayer = CAShapeLayer()
+    private let selectionLayer = SelectionOutline()
     private let hoverLayer = CAShapeLayer()
     /// The frames the selected layer is inside.
     /// Every text's box, when they are shown.
@@ -115,10 +115,9 @@ final class CanvasNSView: NSView {
         layer?.addSublayer(metalLayer)
         layer?.addSublayer(textBoxesLayer)
         layer?.addSublayer(nestingLayer)
-        for l in [hoverLayer, selectionLayer] {
-            l.fillColor = nil
-            layer?.addSublayer(l)
-        }
+        hoverLayer.fillColor = nil
+        layer?.addSublayer(hoverLayer)
+        layer?.addSublayer(selectionLayer)
         // Above the selection, whose outline would go through a slot's name.
         layer?.addSublayer(slotsLayer)
         hoverLayer.lineDashPattern = [4, 3]
@@ -404,16 +403,15 @@ final class CanvasNSView: NSView {
             return
         }
         let contrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
-        selectionLayer.lineWidth = contrast ? 3 : 1.5
         // A path being edited shows its own outline instead of a box.
         if let node = model?.selectedNode, node.id != model?.editingPath {
             // Component instances are outlined in the component purple, as in the layers panel.
             let color: NSColor = node.component != nil || node.slot != nil ? Palette.component : (contrast ? .systemBlue : .controlAccentColor)
-            effectiveAppearance.performAsCurrentDrawingAppearance { selectionLayer.strokeColor = color.cgColor }
             let r = viewRect(node.dropArea).offsetBy(dx: dragDelta.width * zoom, dy: dragDelta.height * zoom)
-            selectionLayer.path = CGPath(rect: r.insetBy(dx: -1, dy: -1), transform: nil)
+            effectiveAppearance.performAsCurrentDrawingAppearance { selectionLayer.show(r, color: color.cgColor, width: contrast ? 3 : 1.5) }
+            selectionLayer.isHidden = false
         } else {
-            selectionLayer.path = nil
+            selectionLayer.isHidden = true
         }
         updateDropLine()
         updateTextBoxes()
@@ -736,7 +734,7 @@ final class CanvasNSView: NSView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         effectiveAppearance.performAsCurrentDrawingAppearance {
-            hoverLayer.strokeColor = NSColor.controlAccentColor.cgColor
+            hoverLayer.strokeColor = NSColor.controlAccentColor.cgColor.onDesign
         }
         hoverLayer.lineWidth = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast ? 3 : 1.5
         hoverLayer.path = CGPath(rect: CGRect(origin: start, size: .zero).union(CGRect(origin: p, size: .zero)), transform: nil)

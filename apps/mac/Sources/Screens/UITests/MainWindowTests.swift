@@ -24,6 +24,7 @@ extension UITests {
         await tokenPicker()
         await textSize()
         await canvasText()
+        await selectionOutline()
         await commentKeyboard()
         await newScreenKeyboard()
     }
