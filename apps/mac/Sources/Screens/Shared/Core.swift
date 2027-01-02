@@ -238,8 +238,11 @@ struct TokenCollection: Decodable, Identifiable, Hashable {
     var title: String { modeTitle(name) }
 }
 
-/// "color-mode" as people read it: "Color mode".
+/// "color-mode" as people read it: "Color mode". An operating system is written
+/// as Apple does, so `ipados` is "iPadOS".
 func modeTitle(_ name: String) -> String {
+    let systems = ["iOS", "iPadOS", "macOS", "watchOS", "tvOS", "visionOS"]
+    if let system = systems.first(where: { $0.lowercased() == name.lowercased() }) { return system }
     let words = name.replacingOccurrences(of: "-", with: " ").replacingOccurrences(of: "_", with: " ")
     return words.prefix(1).uppercased() + words.dropFirst()
 }
