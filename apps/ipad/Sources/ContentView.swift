@@ -30,6 +30,8 @@ struct ContentView: View {
             detail
         }
         .navigationSplitViewStyle(.balanced)
+        // What is typed belongs to the project that is open now.
+        .onChange(of: folder.picking) { if folder.picking { canvas.view?.finishTyping() } }
         .fileImporter(isPresented: $folder.picking, allowedContentTypes: [.folder]) { result in
             switch result {
             case .success(let url): folder.pick(url, in: model)
@@ -152,7 +154,7 @@ struct ContentView: View {
         VStack(alignment: .trailing, spacing: 12) {
             if model.tool != .select { PlaceNote(model: model, canvas: canvas) }
             OutsideNote(outside: outside, model: model)
-            Group {
+            WhileTyping(canvas: canvas) { TypingBar(model: model, canvas: canvas, typing: $0) } otherwise: {
                 // Large text leaves no room beside the zoom buttons.
                 if textSize.isAccessibilitySize {
                     VStack(alignment: .trailing, spacing: 12) {
@@ -193,6 +195,17 @@ struct ContentView: View {
             MotionControl(canvas: canvas)
             ZoomControl(canvas: canvas)
         }
+    }
+}
+
+/// One bar over the canvas while a text on it is typed in, and others when not.
+private struct WhileTyping<Bar: View, Rest: View>: View {
+    @ObservedObject var canvas: CanvasRef
+    @ViewBuilder let bar: (Typing) -> Bar
+    @ViewBuilder let otherwise: Rest
+
+    var body: some View {
+        if let typing = canvas.typing { bar(typing) } else { otherwise }
     }
 }
 

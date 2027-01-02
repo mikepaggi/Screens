@@ -138,7 +138,7 @@ final class EditOverlay: CALayer {
 extension CanvasUIView {
     // MARK: What can be taken hold of
 
-    private var editedNode: DocNode? { allScreens == nil && model.tool == .select ? model.selectedNode : nil }
+    private var editedNode: DocNode? { allScreens == nil && model.tool == .select && editor == nil ? model.selectedNode : nil }
 
     var resizeHandles: [ResizeHandle] {
         guard let node = editedNode else { return [] }

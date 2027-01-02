@@ -106,6 +106,12 @@ struct InspectorView: View {
                 ModesSection(model: model, node: node) {
                     if let refusal = model.inspectorRefusal, refusal.node == node, refusal.field == "modes" { RefusalLabel(refusal: refusal) }
                 }
+            } else if let node = group.spansOf, let source = model.sources[node.id] {
+                SpansSection(model: model, node: node, source: source) { title, field, type in
+                    AnyView(EditRow(model: model, property: model.tokenField(title, field, type, node, source), edit: .token(type), node: node.id) { choice = $0 }
+                        .accessibilityFocused($focusedField, equals: field))
+                }
+                .id(node.id)
             } else {
                 Section(group.title) {
                     ForEach(Array(group.rows.enumerated()), id: \.offset) { _, row in

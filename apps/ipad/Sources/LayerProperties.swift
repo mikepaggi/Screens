@@ -5,6 +5,8 @@ struct PropertyGroup {
     var rows: [LayerProperty]
     /// The layer whose modes it has fields for, in place of rows.
     var modesOf: String?
+    /// The text whose links and styles it has fields for, in place of rows.
+    var spansOf: DocNode?
 }
 
 /// What the inspector says about the selected layer, or the screen without one.
@@ -24,7 +26,7 @@ extension DocumentModel {
         } else {
             groups = screenProperties
         }
-        return groups.filter { !$0.rows.isEmpty || $0.modesOf != nil }
+        return groups.filter { !$0.rows.isEmpty || $0.modesOf != nil || $0.spansOf != nil }
     }
 
     private var screenProperties: [PropertyGroup] {
@@ -75,12 +77,6 @@ extension DocumentModel {
                 tokenField("Color", "style.color", "color", node, source),
             ]
         }
-        let spans = (node.text?.spans ?? []).map { span in
-            let looks = [span.link == true ? "Link" : nil, span.fontWeight.map { "weight \(formatted($0))" },
-                         span.fontStyle == "italic" ? "italic" : nil, span.underline == true ? "underlined" : nil].compactMap { $0 }
-            return LayerProperty(title: span.name, value: span.text, detail: looks.isEmpty ? nil : looks.joined(separator: ", ").capitalizedFirst)
-        }
-
         let look = [
             lookFields(of: node, source),
             [field("Opacity", "opacity"), !isText && source["clip"]?.bool == false ? LayerProperty(title: "Clips its layers", value: "Off") : nil].compactMap { $0 },
@@ -111,7 +107,7 @@ extension DocumentModel {
             PropertyGroup(title: "Image", rows: node.kind == "image" ? [tokenField("File", "src", "file", node, source)] : []),
             PropertyGroup(title: "Playback", rows: playback),
             PropertyGroup(title: "Type", rows: type.compactMap { $0 }),
-            PropertyGroup(title: "Links and styles", rows: spans),
+            PropertyGroup(title: "Links and styles", rows: [], spansOf: isText ? node : nil),
             PropertyGroup(title: "Appearance", rows: look),
             PropertyGroup(title: "Path", rows: pathFields(of: node, source)),
             PropertyGroup(title: "Right to left", rows: [mirrorField(of: node)].compactMap { $0 }),
