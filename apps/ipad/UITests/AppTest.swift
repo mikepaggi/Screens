@@ -144,11 +144,13 @@ class AppTest: XCTestCase {
     func type(_ text: String, in name: String) {
         let field = field(name)
         waitFor(field)
-        field.tap()
-        // The simulator can lose Command-A, which leaves the old text in.
+        // Not selected with Command-A: XCTest can then wait a minute for every step
+        // after, for an animation it never sees end. The simulator can lose keys.
         for _ in 0..<3 where field.value as? String != text {
-            field.typeKey("a", modifierFlags: .command)
-            field.typeText(text)
+            // At the end, where the last line ends.
+            field.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.8)).tap()
+            let old = (field.value as? String ?? "").count
+            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old) + text)
         }
         XCTAssertEqual(field.value as? String, text)
     }
