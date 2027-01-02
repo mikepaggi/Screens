@@ -45,7 +45,7 @@ This file is only a router. Load the one row that matches the task, and nothing 
 - Logic an agent or the CLI could use goes in Rust, not Swift.
 - Project file edits go through `Session::guarded`; never add a write that skips validation.
 - Behavior changes update the matching doc in the same change.
-- A change to how an app looks updates its screen in `design/screens.screens` in the same pull request, and a design isn't promoted before the code has it (`docs/design/README.md` § Keeping it in step with the apps).
+- When changing how an app looks, use the Screens CLI to update the affected screens in `design/screens.screens` in the same pull request. Promote a design only when the code implements it (`docs/design/README.md` § Keeping it in step with the apps).
 - A change to what an app supports, or how far that was tested, updates `docs/platform-support.md` in the same pull request (§ Keeping this page current).
 - Whenever you touch a GitHub issue, set its Status field to match: In progress when work starts, In review when its pull request opens, and so on. Never use labels for either. When you start work on an issue, also assign it to the user (`gh issue edit N --add-assignee @me`); never assign one that nobody has picked up (`CONTRIBUTING.md` § Issue state).
 - After every push to an issue's branch, tick the tasks in the issue and the pull request that are now done and checked, and leave the rest (`CONTRIBUTING.md` § Ticking off tasks).
