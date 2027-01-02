@@ -84,6 +84,20 @@
       }
     }
   },
+  "states": {
+    "selected": {
+      "overrides": {
+        "label": {
+          "style": {
+            "typography": "{typography.row-selected}"
+          }
+        },
+        "row": {
+          "fill": "{color.surface.selected}"
+        }
+      }
+    }
+  },
   "root": {
     "id": "row",
     "type": "frame",
