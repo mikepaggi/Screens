@@ -115,6 +115,11 @@ extension UITests {
         await checkSoon("the base design still has it", isDecorative(), is: true)
         for _ in 0..<2 { model.undo() }
         await checkSoon("undo takes both back", home, is: before)
+        model.selection = "title"
+        await checkSoon("a role reads as a name", window?.first("PopUpButton", "Role")?.state, is: "Heading")
+        check("and in the reading order", window?.all.contains { $0.line.contains("Heading 1") } == true)
+        await pause(500)
+        await screenshots("inspector-role")
         model.selection = nil
         model.inspectorTab = .design
     }
@@ -212,8 +217,12 @@ extension UITests {
         await wait("its field") { field() != nil }
         check("it shows the default", field()?.state, is: "16")
         let before = home
-        field()?.focus()
-        await wait("the field to have the keyboard") { focused?.name == "Icon.Size" }
+        // Asked again, as the inspector can be drawing the new field the first time.
+        await wait("the field to have the keyboard") {
+            if focused?.name == "Icon.Size" { return true }
+            field()?.focus()
+            return false
+        }
         (mainWindow?.firstResponder as? NSTextView)?.selectAll(nil)
         await type("24")
         await press(.enter)

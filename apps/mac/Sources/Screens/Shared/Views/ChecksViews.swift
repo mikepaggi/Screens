@@ -26,13 +26,8 @@ struct DiagnosticLabel: View {
 
     private var place: String {
         let d = diagnostic
-        let places = [d.node, d.state.map { "in \(stateTitle($0))" }, d.breakpoint.map { "at \($0)" },
-                      d.modes.flatMap { $0.isEmpty ? nil : "in \(modesSummary($0))" }]
-        #if os(macOS)
-        let all = [d.code] + places
-        #else
-        let all = places + [d.code]
-        #endif
+        let all = [d.code, d.node, d.state.map { "in \(stateTitle($0))" }, d.breakpoint.map { "at \($0)" },
+                   d.modes.flatMap { $0.isEmpty ? nil : "in \(modesSummary($0))" }]
         return all.compactMap { $0 }.joined(separator: " · ")
     }
 

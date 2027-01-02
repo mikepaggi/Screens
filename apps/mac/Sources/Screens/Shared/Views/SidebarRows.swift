@@ -1,8 +1,8 @@
 import SwiftUI
 
 // The rows of the sidebar's lists. Each app adds what its rows do: its menu,
-// and what can be done with VoiceOver. The Mac has the arrow that closes a row
-// before its name, and the iPad after it.
+// and what can be done with VoiceOver. The arrow that closes a row is before its
+// name, and rows without one keep its room, so names line up.
 
 extension View {
     /// Makes a list row one text to VoiceOver: its name, then details such as
@@ -82,13 +82,19 @@ struct FoldButton: View {
     let isOpen: Bool
     let toggle: () -> Void
 
+    #if os(macOS)
+    static var width: CGFloat { TextSize.panel(14, growth: 0.5) }
+    #else
+    static let width: CGFloat = 20
+    #endif
+
     var body: some View {
         #if os(macOS)
         Button(action: toggle) {
             Image(systemName: "chevron.right")
                 .font(.ui(.caption2).bold())
                 .rotationEffect(.degrees(isOpen ? 90 : 0))
-                .frame(width: TextSize.panel(14, growth: 0.5), height: TextSize.scaled(20))
+                .frame(width: Self.width, height: TextSize.scaled(20))
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -96,7 +102,10 @@ struct FoldButton: View {
         Button(isOpen ? "Collapse" : "Expand", systemImage: isOpen ? "chevron.down" : "chevron.right", action: toggle)
             .labelStyle(.iconOnly)
             .buttonStyle(.borderless)
-            .frame(minWidth: 44)
+            .foregroundStyle(.secondary)
+            // Room for a finger, which reaches past what it takes up in the row.
+            .frame(width: 44)
+            .padding(.horizontal, (Self.width - 44) / 2)
         #endif
     }
 }
@@ -139,10 +148,9 @@ struct SectionLabel: View {
             label
         }
         #else
-        HStack {
-            label
-            Spacer(minLength: 4)
+        HStack(spacing: 4) {
             FoldButton(isOpen: isOpen, toggle: toggle)
+            label
         }
         #endif
     }
