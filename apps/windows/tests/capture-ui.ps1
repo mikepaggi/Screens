@@ -1,6 +1,6 @@
 # Run from the repository root after build.ps1, in an interactive Windows session.
 # Serve a page or a selected batch on loopback, then check the import through UIA.
-param([string]$Exe = 'apps/windows/bin/Release/net*/win-x64/Screens.exe', [switch]$Batch, $Evidence)
+param([string]$Exe = 'apps/windows/bin/Release/net*/win-x64/Screens.exe', [switch]$Batch, $Evidence, [switch]$Popup)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
 $folder=Join-Path ([System.IO.Path]::GetTempPath()) ('Screens-UI-'+[guid]::NewGuid())
@@ -68,29 +68,54 @@ try {
     (Find-Control 'File').GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
     Invoke-Control ('Capture pages'+[char]0x2026)
     (Find-Control 'Page address').GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($url)
+    function Send-PageResponse([string]$expected, [int]$code, [string]$body = "<h1>$expected</h1>") {
+        # WebView2 can preconnect and then close an unused socket.
+        do {
+            $next = $listener.AcceptTcpClientAsync()
+            if (!$next.Wait(30000)) { throw "No request for $expected" }
+            $connection = $next.Result
+            try {
+                $stream = $connection.GetStream()
+                $stream.ReadTimeout = 5000
+                $request = [IO.StreamReader]::new($stream).ReadLine()
+                if (!$request) { continue }
+                Write-Output $request
+                if ($request -notlike "GET /$expected *") { throw "Unexpected request $request" }
+                $html = "<html><head><title>$expected</title><link rel='icon' href='data:,'></head><body>$body</body></html>"
+                $response = [Text.Encoding]::ASCII.GetBytes("HTTP/1.1 $code Test`r`nContent-Type: text/html`r`nConnection: close`r`n`r`n$html")
+                $stream.Write($response,0,$response.Length)
+            } finally { $connection.Close() }
+        } while (!$request)
+    }
+    if ($Popup) {
+        # Requires the input desktop. A real user gesture is necessary for window.open.
+        Add-Type -AssemblyName System.Windows.Forms
+        Add-Type 'public class CaptureFocus {
+            [System.Runtime.InteropServices.DllImport("user32.dll")] public static extern System.IntPtr GetForegroundWindow();
+        }'
+        Invoke-Control Go
+        Send-PageResponse sample 200 @'
+<button onclick="window.open('/authorize', 'popup', 'width=400,height=500')">Sign in</button>
+<script>onmessage = e => { if (e.origin === location.origin && e.data === 'ok') location = '/done' }</script>
+'@
+        (Find-Control Capture).SetFocus()
+        foreach ($key in '{TAB}','{ENTER}') {
+            Start-Sleep -Milliseconds 400
+            if ([CaptureFocus]::GetForegroundWindow() -ne $window.Current.NativeWindowHandle) { throw 'Lost test window' }
+            [Windows.Forms.SendKeys]::SendWait($key)
+        }
+        Send-PageResponse authorize 200 "<script>opener.postMessage('ok', location.origin); close()</script>"
+        Send-PageResponse done 200
+        $null = Find-Control Capture
+        $address = (Find-Control 'Page address').GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
+        if ($address.Current.Value -ne $url.Replace('/sample','/done')) { throw 'Did not return to the opener' }
+        Write-Output 'Sign-in popup notified its opener and closed.'
+        return
+    }
     if ($Batch) {
         Invoke-Control 'Discover app screens'
         foreach ($name in "/cart $([char]0xb7) app/cart/page.tsx","/orders $([char]0xb7) app/orders/page.tsx",'Include all breakpoints','Include dark colors') {
             (Find-Control $name).GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle()
-        }
-        function Send-PageResponse([string]$expected, [int]$code) {
-            # WebView2 can preconnect and then close an unused socket.
-            do {
-                $next = $listener.AcceptTcpClientAsync()
-                if (!$next.Wait(30000)) { throw "No request for $expected" }
-                $connection = $next.Result
-                try {
-                    $stream = $connection.GetStream()
-                    $stream.ReadTimeout = 5000
-                    $request = [IO.StreamReader]::new($stream).ReadLine()
-                    if (!$request) { continue }
-                    Write-Output $request
-                    if ($request -notlike "GET /$expected *") { throw "Unexpected request $request" }
-                    $html = "<html><head><title>$expected</title><link rel='icon' href='data:,'></head><body><h1>$expected</h1></body></html>"
-                    $response = [Text.Encoding]::ASCII.GetBytes("HTTP/1.1 $code Test`r`nContent-Type: text/html`r`nConnection: close`r`n`r`n$html")
-                    $stream.Write($response,0,$response.Length)
-                } finally { $connection.Close() }
-            } while (!$request)
         }
         Invoke-Control 'Capture selected'
         Send-PageResponse cart 200

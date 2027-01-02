@@ -9,7 +9,7 @@ namespace Screens;
 
 public partial class MainWindow {
     void CapturePages(object sender, RoutedEventArgs e) => RunAction(async () => {
-        var plan = await SessionAsync(new { cmd = "capture_script" });
+        var plan = await SessionAsync(new { cmd = "capture_script", popups = true });
         var address = new TextBox { Header = "Page address", PlaceholderText = "http://localhost:3000" };
         var go = new Button { Content = "Go" };
         var widths = new CheckBox { Content = "Include all breakpoints" };
@@ -29,12 +29,15 @@ public partial class MainWindow {
         var reportText = Note("");
         var selection = Panel(choices, copy, batch);
         selection.Visibility = Visibility.Collapsed;
+        var pages = new ScrollViewer { Content = Panel(address, go, widths, dark,
+            Note($"Destination · {core!.Root} · Imported. Visible personal data may be saved in Git."),
+            discover, selection, message, stop, reportText, done, capture, browser) };
+        var host = new Grid { Children = { pages } };
         var dialog = new ContentDialog {
             XamlRoot = Content.XamlRoot, Title = "Capture pages", CloseButtonText = "Close",
-            Content = new ScrollViewer { Content = Panel(address, go, widths, dark,
-                Note($"Destination · {core!.Root} · Imported. Visible personal data may be saved in Git."),
-                discover, selection, message, stop, reportText, done, capture, browser) },
+            Content = host,
         };
+        WebView2? popup = null;
         try {
             // Keep browsing data out of the install folder, including on portable drives.
             var profile = System.IO.Path.Combine(
@@ -62,9 +65,51 @@ public partial class MainWindow {
                 if (args.HttpStatusCode >= 400) message.Text = $"HTTP {args.HttpStatusCode}";
                 if (!args.IsSuccess) message.Text = $"Navigation failed ({args.WebErrorStatus}).";
             };
-            web.NewWindowRequested += (_, args) => {
+            // Keep the opener alive so a sign-in site can post its result and close.
+            // Only the original page can be captured.
+            web.NewWindowRequested += async (_, args) => {
                 args.Handled = true;
-                if (!capturing && args.IsUserInitiated && WebAddress(args.Uri)) web.Navigate(args.Uri);
+                if (capturing || popup != null || !args.IsUserInitiated || !WebAddress(args.Uri)) return;
+                var child = new WebView2 { Height = browser.Height };
+                AutomationProperties.SetName(child, "Sign-in page");
+                var origin = Note(new Uri(args.Uri).GetLeftPart(UriPartial.Authority));
+                var back = new Button { Content = "Return to page" };
+                var pane = new ScrollViewer { Content = Panel(origin, child, back) };
+                void ReturnToPage() {
+                    if (popup != child) return;
+                    popup = null;
+                    host.Children.Remove(pane);
+                    child.Close();
+                    pages.Visibility = Visibility.Visible;
+                    browser.Focus(FocusState.Programmatic);
+                }
+                var deferral = args.GetDeferral();
+                popup = child;
+                try {
+                    pages.Visibility = Visibility.Collapsed;
+                    host.Children.Add(pane);
+                    back.Click += (_, _) => ReturnToPage();
+                    await child.EnsureCoreWebView2Async(environment);
+                    if (popup != child) return;
+                    var signIn = child.CoreWebView2;
+                    signIn.NavigationStarting += (_, request) => {
+                        if (!WebAddress(request.Uri)) request.Cancel = true;
+                    };
+                    signIn.SourceChanged += (_, _) => {
+                        if (WebAddress(signIn.Source)) origin.Text = new Uri(signIn.Source).GetLeftPart(UriPartial.Authority);
+                    };
+                    signIn.NewWindowRequested += (_, request) => request.Handled = true;
+                    signIn.WindowCloseRequested += (_, _) => DispatcherQueue.TryEnqueue(ReturnToPage);
+                    args.NewWindow = signIn;
+                    child.Focus(FocusState.Programmatic);
+                } catch (Exception error) {
+                    if (popup == child) {
+                        ReturnToPage();
+                        message.Text = error.Message;
+                    }
+                } finally {
+                    deferral.Complete();
+                }
             };
             var rows = new List<(CheckBox Pick, JsonNode Page, bool Web)>();
             discover.Click += async (_, _) => {
@@ -212,6 +257,9 @@ public partial class MainWindow {
                 await ConfirmAsync("Page added", summary);
             }
         } finally {
+            var child = popup;
+            popup = null;
+            child?.Close();
             browser.Close();
         }
     });

@@ -130,7 +130,7 @@ on iPad.
 
 | Feature | Mac | iPad | Windows | Linux |
 | --- | --- | --- | --- | --- |
-| Capture screens from a running web app | Yes | [Not planned](decisions/ipad.md#what-the-first-version-does) | Partly: single pages and selected batches. Separate sign-in windows and very late loads remain limited ([#393](https://github.com/mikepaggi/Screens/issues/393)) | Yes, with [a script you run in a browser](cli.md#capture-script) |
+| Capture screens from a running web app | Yes | [Not planned](decisions/ipad.md#what-the-first-version-does) | [Single pages and selected batches](building.md#windows-capture-changes-and-paths), with one user-initiated sign-in window at a time. The wait for late data is bounded. | Yes, with [a script you run in a browser](cli.md#capture-script) |
 | Export a screen as PNG or SVG | Yes | Yes, through the share sheet | Yes | Yes |
 | Import SVG | Yes | Next | Yes | Yes |
 | Show how to connect an agent | Yes | [Not planned](decisions/ipad.md#decision): agents stay on the computer | Yes | Yes, `screens mcp setup` |

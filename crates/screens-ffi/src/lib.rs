@@ -880,6 +880,11 @@ mod tests {
         assert_eq!(script["size"]["width"], 390.0, "{script}");
         assert!(script["script"].as_str().unwrap().contains("return"));
         assert!(script["watch"].as_str().unwrap().contains("__screensQuiet"));
+        assert!(script["watch"].as_str().unwrap().contains("window.open ="));
+        let popup = call(json!({ "cmd": "capture_script", "popups": true }));
+        let watch = popup["watch"].as_str().unwrap();
+        assert!(watch.contains("__screensQuiet"));
+        assert!(!watch.contains("window.open ="));
 
         // Pale words, which any other edit would be refused for.
         let read = json!({
