@@ -37,7 +37,8 @@ extension DocumentModel {
                 LayerProperty(title: "Size", value: "\(formatted(screen.width)) × \(formatted(screen.height))"),
                 property("Fill", document["fill"], isColor: true),
             ].compactMap { $0 }),
-            PropertyGroup(title: "Hidden here", rows: hiddenHere.map { LayerProperty(title: "Layer", value: $0) }),
+            // A state has a section of its own, which lists them.
+            PropertyGroup(title: "Hidden here", rows: (state == nil ? hiddenHere : []).map { LayerProperty(title: "Layer", value: $0) }),
             modes(document),
             PropertyGroup(title: "Behavior", rows: notes.map { LayerProperty(title: "Note", value: $0) }),
         ]

@@ -100,11 +100,12 @@ extension DocumentModel {
         if all.indices.contains(j) { state = all[j] } else { Host.beep() }
     }
 
-    /// Changes what a state says, besides its look. Nil removes a field.
+    /// Changes what a state says, besides its look. Nil removes a field. `screen`
+    /// is where the change was started, if another may be open by now.
     @discardableResult
-    func describeState(_ name: String, _ change: [String: Any]) -> Bool {
-        guard let screenID else { return false }
-        let request = change.merging(["cmd": "set_state", "screen": screenID, "name": name]) { $1 }
+    func describeState(_ name: String, _ change: [String: Any], in screen: String? = nil) -> Bool {
+        guard let screen = screen ?? screenID else { return false }
+        let request = change.merging(["cmd": "set_state", "screen": screen, "name": name]) { $1 }
         return apply(request, "states.\(name)", on: "")
     }
 
@@ -125,7 +126,7 @@ extension DocumentModel {
     func removeState(_ name: String) {
         guard let core, let screenID else { return }
         do {
-            try core.call(["cmd": "remove_state", "screen": screenID, "name": name])
+            try core.save(["cmd": "remove_state", "screen": screenID, "name": name])
             switchingQuietly = true
             state = nil
             switchingQuietly = false
@@ -143,11 +144,11 @@ extension DocumentModel {
         do {
             switch sheet {
             case .new:
-                try core.call(["cmd": "set_state", "screen": screenID, "name": name, "when": text])
+                try core.save(["cmd": "set_state", "screen": screenID, "name": name, "when": text])
             case .rename(let old):
-                try core.call(["cmd": "rename_state", "screen": screenID, "name": old, "to": name])
+                try core.save(["cmd": "rename_state", "screen": screenID, "name": old, "to": name])
             case .notNeeded(let name):
-                try core.call(["cmd": "set_state", "screen": screenID, "name": name, "notNeeded": text,
+                try core.save(["cmd": "set_state", "screen": screenID, "name": name, "notNeeded": text,
                                "when": NSNull(), "announce": NSNull(), "focus": NSNull()])
             case .component: break
             }

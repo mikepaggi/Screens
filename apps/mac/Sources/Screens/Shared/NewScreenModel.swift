@@ -35,7 +35,7 @@ extension DocumentModel {
     func newScreen(id: String, name: String, template: String, size: ScreenType) -> Bool {
         guard let core else { return false }
         do {
-            try core.call(["cmd": "new_screen", "id": id, "name": name, "template": template,
+            try core.save(["cmd": "new_screen", "id": id, "name": name, "template": template,
                            "width": size.width, "height": size.height])
             refreshProject()
             screenID = id

@@ -45,6 +45,7 @@ struct SectionItems: View {
     /// As VoiceOver actions, which can only be buttons. With a picker among
     /// them, the row loses its name.
     var asActions = false
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         switch row {
@@ -56,12 +57,16 @@ struct SectionItems: View {
                     Text("Automatic").tag(Int?.none)
                     ForEach(model.columnChoices(section), id: \.self) { Text("\($0)").tag(Optional($0)) }
                 }
+                #if !os(macOS)
+                // A menu of its own, as on the Mac, and not its choices among these.
+                .pickerStyle(.menu)
+                #endif
             }
             Button("Remove Section") { model.removeSection(id) }
         case .note(let section, let id):
             Button("Edit Note…") { model.sectionSheet = .note(section: section, id: id) }
             ForEach(NoteText.of(model.project?.note(id, in: section)?.text ?? "").links, id: \.self) { link in
-                Button("Open \(link.absoluteString)") { NSWorkspace.shared.open(link) }
+                Button("Open \(link.absoluteString)") { openURL(link) }
             }
             Button("Delete Note") { model.deleteNote(id, in: section) }
         }
@@ -160,14 +165,16 @@ struct SectionSheet: View {
     }
 
     var body: some View {
-        Form {
-            Section(title) {
+        FormSheet(title: title, action: action, isReady: !trimmed.isEmpty, width: 380, save: save) {
+            Section {
                 if let section {
-                    TextField("Note", text: $text, prompt: Text("Three steps at most"), axis: .vertical)
-                        .lineLimit(3...8)
-                        .focused($focused)
-                        .onSubmit(save)
-                    Text("Markdown works for bold, italics, lists, links and code. Option-Return starts a new line.")
+                    NamedField("Note") {
+                        TextField("Note", text: $text, prompt: Text("Three steps at most"), axis: .vertical)
+                            .lineLimit(3...8)
+                            .focused($focused)
+                            .onSubmit(save)
+                    }
+                    Text(about)
                         .font(.ui(.callout))
                         .foregroundStyle(.secondary)
                     SizedPicker("Place", selection: $after, value: name(after)) {
@@ -175,28 +182,32 @@ struct SectionSheet: View {
                         ForEach(section.screens, id: \.self) { Text(name($0)).tag(Optional($0)) }
                     }
                 } else {
-                    TextField("Name", text: $text, prompt: Text("Onboarding flow"))
-                        .focused($focused)
-                        .onSubmit(save)
+                    NamedField("Name") {
+                        TextField("Name", text: $text, prompt: Text("Onboarding flow"))
+                            .focused($focused)
+                            .onSubmit(save)
+                    }
                 }
                 if case .new(let id?) = target, let screen = model.project?.screen(id) {
                     Toggle("Start with \(screen.name)", isOn: $includesScreen)
                 }
-            }
-        }
-        .formStyle(.grouped)
-        .followsTextSize()
-        .frame(width: TextSize.panel(380, growth: 0.6))
-        .sheetName(title)
-        .toolbar {
-            ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.sizedButtons() }
-            ToolbarItem(placement: .confirmationAction) {
-                Button(action, action: save).sizedButtons(prominent: true).disabled(trimmed.isEmpty)
+            } header: {
+                SheetHeading(title)
             }
         }
         .onAppear(perform: fill)
         // Gone, as when an agent removed it.
         .onChange(of: model.project?.sections) { if !exists { dismiss() } }
+    }
+
+    /// Return saves a note on the Mac, and starts a line on iPad.
+    private var about: String {
+        let markdown = "Markdown works for bold, italics, lists, links and code."
+        #if os(macOS)
+        return markdown + " Option-Return starts a new line."
+        #else
+        return markdown
+        #endif
     }
 
     private var exists: Bool {
