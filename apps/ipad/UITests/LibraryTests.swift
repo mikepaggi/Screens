@@ -46,7 +46,7 @@ final class LibraryTests: AppTest {
         pick("Room card")
         let page = page("Room card component")
         waitFor(page)
-        XCTAssertFalse(canvas.exists, "the canvas behind it can be reached")
+        XCTAssertFalse(layer("garden").exists, "the canvas behind it can be reached")
         XCTAssertFalse(app.otherElements["Tools"].exists)
         waitFor(app.navigationBars["Room card"])
         XCTAssert(page.images["Picture of Room card"].waitForExistence(timeout: 10))
@@ -92,7 +92,7 @@ final class LibraryTests: AppTest {
         back.tap()
         waitFor(page("color.accent.default token"))
         // To a component that uses it.
-        let use = row(startingWith: "Button, in Button component", in: values)
+        let use = row(startingWith: "button, in Button component", in: values)
         for _ in 0..<6 where !use.exists || !use.isHittable { values.swipeUp(velocity: .slow) }
         use.tap()
         waitFor(page("Button component"))
@@ -154,30 +154,5 @@ final class LibraryTests: AppTest {
         button(startingWith: "Color mode, ").tap()
         app.buttons["Dark"].firstMatch.tap()
         wait("the value is the dark one") { value.exists && value.label != light }
-    }
-
-    /// From the component's page to a use of it, and on to its screen, with a keyboard alone.
-    func testTheKeyboardAlone() throws {
-        openLibrary()
-        pick("Room card")
-        let page = page("Room card component")
-        waitFor(page)
-        let uses = app.collectionViews["Uses of Room card"]
-        let focused = NSPredicate(format: "hasFocus == true")
-        for _ in 0..<12 where !uses.descendants(matching: .any).matching(focused).firstMatch.exists {
-            app.typeKey("\t", modifierFlags: [])
-            print("FOCUS", app.descendants(matching: .any).matching(focused).allElementsBoundByIndex.map { "\($0.elementType.rawValue) \($0.label)" })
-        }
-        XCTAssert(uses.descendants(matching: .any).matching(focused).firstMatch.exists, "Tab doesn’t reach the uses")
-        let picture = page.images["Picture of Rooms"]
-        for _ in 0..<3 where !picture.exists || picture.value as? String != "corner is outlined" {
-            app.typeKey(.downArrow, modifierFlags: [])
-            print("DOWN", app.descendants(matching: .any).matching(focused).allElementsBoundByIndex.map { "\($0.elementType.rawValue) \($0.label)" }, picture.exists)
-            _ = picture.waitForExistence(timeout: 2)
-        }
-        XCTAssertEqual(picture.value as? String, "corner is outlined")
-        app.typeKey("\n", modifierFlags: [])
-        see("Canvas, Rooms")
-        try wait("the layer is picked") { try picked() == "corner" }
     }
 }

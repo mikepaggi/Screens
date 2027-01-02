@@ -62,18 +62,18 @@ struct LibraryRow<Icon: View>: View {
             layout {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(title).font(.ui())
-                    if let detail { Text(detail).font(.ui(.caption1)).foregroundStyle(.secondary) }
+                    if let detail { Text(detail).font(.ui(.caption1)).rowDetail() }
                 }
                 if !stacks { Spacer(minLength: 0) }
                 if let trailing {
-                    Text(trailing).font(.ui()).monospacedDigit().foregroundStyle(.secondary)
+                    Text(trailing).font(.ui()).monospacedDigit().rowDetail()
                         .multilineTextAlignment(stacks ? .leading : .trailing)
                 }
             }
             #if !os(macOS)
             if opens {
                 if stacks { Spacer(minLength: 0) }
-                Image(systemName: "chevron.right").imageScale(.small).foregroundStyle(.secondary)
+                Image(systemName: "chevron.right").imageScale(.small).rowDetail()
             }
             #endif
         }

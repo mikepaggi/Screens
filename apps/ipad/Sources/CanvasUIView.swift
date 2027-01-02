@@ -513,9 +513,11 @@ final class CanvasUIView: UIView {
     override var canBecomeFocused: Bool { !isHidden }
 
     /// A page from the library is in place of the canvas, which then gets no keys.
+    /// `documentChanged` has to follow, for what VoiceOver finds.
     func cover(_ covered: Bool) {
         guard isHidden != covered else { return }
         isHidden = covered
+        accessibilityElementsHidden = covered
         guard covered else { return }
         // Giving up the keyboard asks SwiftUI about its views, which never answers while it updates them.
         DispatchQueue.main.async { [self] in
@@ -658,6 +660,8 @@ final class CanvasUIView: UIView {
     /// there is kept, so that VoiceOver stays on it.
     private func updateElements() {
         accessibilityLabel = model.canvasName
+        // Hiding the view leaves these to be found.
+        if isHidden { return accessibilityElements = [] }
         var kept: [String: CanvasElement] = [:], order: [Any] = []
         func element(_ key: String, _ rect: CGRect) -> CanvasElement {
             let el = elements[key] ?? CanvasElement(accessibilityContainer: self)

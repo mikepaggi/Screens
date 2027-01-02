@@ -137,7 +137,7 @@ struct ComponentView<Holder: CanvasHolder>: View {
             ComponentIcon().font(.ui(upTo: 1.5))
             VStack(alignment: .leading, spacing: 1) {
                 Text(title).font(.ui())
-                if !detail.isEmpty { Text(detail).font(.ui(.caption1)).foregroundStyle(.secondary) }
+                if !detail.isEmpty { Text(detail).font(.ui(.caption1)).rowDetail() }
             }
         }
         // Each says its screen, as VoiceOver can land here without the heading.

@@ -20,6 +20,24 @@ extension View {
     }
 }
 
+extension View {
+    /// The quieter words of a row.
+    func rowDetail() -> some View { modifier(RowDetail()) }
+}
+
+private struct RowDetail: ViewModifier {
+    #if os(macOS)
+    func body(content: Content) -> some View { content.foregroundStyle(.secondary) }
+    #else
+    @Environment(\.backgroundProminence) private var prominence
+
+    /// White on the row that has the keyboard, where iPadOS's own is hard to see on the accent color.
+    func body(content: Content) -> some View {
+        content.foregroundStyle(prominence == .increased ? AnyShapeStyle(.white) : AnyShapeStyle(.secondary))
+    }
+    #endif
+}
+
 /// A row's symbol and name.
 struct RowLabel: View {
     let title: String
@@ -68,7 +86,7 @@ struct RowLabel: View {
         Label {
             VStack(alignment: .leading) {
                 Text(title)
-                if let caption { Text(caption).font(.ui(.caption1)).foregroundStyle(.secondary) }
+                if let caption { Text(caption).font(.ui(.caption1)).rowDetail() }
             }
         } icon: {
             if isComponent { ComponentIcon() } else { Image(systemName: symbol) }

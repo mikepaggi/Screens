@@ -221,6 +221,8 @@ meanwhile.
   an iPad. So the tests don't cover picking a folder, or permission for it.
 - The tests can't send the Escape key, so they press Command-period, which iPadOS takes for
   it. Try Escape itself with a keyboard.
+- Tab doesn't move the keyboard's focus in a test. Check lists with Device Hub's simulated
+  keyboard: Tab to the list, arrow keys, then Return.
 - They can't put a second finger down during a drag, or press a key during one. So the test
   of canceling a drag has the app cancel it after two seconds (`TestProject.swift`).
 - The simulator hides its keyboard once a test presses a key. So the test that text stays above
