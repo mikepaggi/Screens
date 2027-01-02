@@ -431,6 +431,7 @@ the Mac app.
 | `InspectorView.swift` | The inspector: properties, accessibility and checks |
 | `LayerProperties.swift` | What the inspector says about a layer or screen, in words, and in which groups. The fields that can be changed are in `Shared/LayerFields.swift` |
 | `EditFields.swift` | The inspector's rows. The text fields are in `Shared/Views/CommitField.swift` and `Shared/Views/TextRow.swift`, and why a change was refused in `Shared/Views/RefusalLabel.swift` |
+| `FieldOrder.swift` | Tab and Shift-Tab between text fields that wrap, where iPadOS types a tab |
 | `TextSize.swift` | What the views in `Shared/Views` ask about text size. Dynamic Type does the rest |
 | `TokenPicker.swift` | The page of the inspector that a token or raw value is chosen on. Which tokens it lists is in `Shared/TokensModel.swift`, and the choice of fonts in `Shared/FontsModel.swift` |
 | `UndoCommands.swift` | Undo and Redo, over the canvas and in the Edit and More menus |

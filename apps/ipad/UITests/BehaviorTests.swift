@@ -87,14 +87,20 @@ final class BehaviorTests: AppTest {
         try wait("clearing one takes it away") { try rules() == ["Two weeks at most"] }
     }
 
+    /// In a field that wraps, iPadOS would type a tab.
     func testTabGoesFromFieldToField() throws {
         inspect(title)
         type(more: "Any date from today", in: "New rule")
+        let start = Date()
         app.typeKey(.tab, modifierFlags: [])
+        XCTAssertLessThan(Date().timeIntervalSince(start), 30, "Tab doesn't hold the app up")
         try wait("leaving the field saves it") { try rules() == ["Any date from today"] }
         app.typeText("Call ahead")
-        app.typeText("\n")
+        app.typeKey(.tab, modifierFlags: .shift)
         try wait("the next field had the keyboard") { try does("title")["notes"] as? String == "Call ahead" }
+        app.typeText("Two weeks at most")
+        app.typeText("\n")
+        try wait("Shift-Tab went back") { try rules() == ["Any date from today", "Two weeks at most"] }
     }
 
     func testScreenNotes() throws {

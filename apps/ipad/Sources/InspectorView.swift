@@ -66,6 +66,7 @@ struct InspectorView: View {
             if let old { model.picker(old.field, open: false) }
             if let new { model.picker(new.field, open: true) }
         }
+        .environment(\.fieldMover, FieldOrder.mover)
         .onChange(of: model.selection) { choice = nil }
         .onChange(of: model.editPlace) { choice = nil }
         .onChange(of: model.inspectorTab) { choice = nil }

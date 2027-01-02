@@ -21,6 +21,7 @@ struct CommitField: View {
     @FocusState private var focused: Bool
     #if os(iOS)
     @Environment(\.scenePhase) private var phase
+    @Environment(\.fieldMover) private var fieldMover
     #endif
 
     var body: some View {
@@ -36,11 +37,20 @@ struct CommitField: View {
             .onChange(of: draft) { old, new in
                 guard focused else { return }
                 #if os(iOS)
-                // Return only adds a line to a field that has several.
-                if wraps, new.count == old.count + 1, new.filter(\.isNewline).count == old.filter(\.isNewline).count + 1 {
-                    draft = old
-                    focused = false
-                    return
+                // Return only adds a line to a field that has several, and the
+                // Tab on the screen's keyboard a tab.
+                if wraps, new.count == old.count + 1 {
+                    func count(_ isOne: (Character) -> Bool) -> Int { new.filter(isOne).count - old.filter(isOne).count }
+                    if count(\.isNewline) == 1 {
+                        draft = old
+                        focused = false
+                        return
+                    }
+                    if count({ $0 == "\t" }) == 1 {
+                        draft = old
+                        fieldMover?.move(true)
+                        return
+                    }
                 }
                 #endif
                 guard let preview else { return }
@@ -63,6 +73,11 @@ struct CommitField: View {
             .onKeyPress(.escape) {
                 putBack()
                 focused = false
+                return .handled
+            }
+            .onKeyPress(keys: [.tab], phases: .down) { press in
+                guard wraps else { return .ignored }
+                fieldMover?.move(!press.modifiers.contains(.shift))
                 return .handled
             }
             // iPadOS can end the app without another word once it is away.
@@ -95,3 +110,18 @@ struct CommitField: View {
         preview?(nil)
     }
 }
+
+#if os(iOS)
+/// Moves the keyboard to the next text field, or the one before. iPadOS does
+/// that for a field of one line only. The app says how.
+@MainActor
+final class FieldMover {
+    let move: (_ forward: Bool) -> Void
+
+    init(move: @escaping (_ forward: Bool) -> Void) { self.move = move }
+}
+
+extension EnvironmentValues {
+    @Entry var fieldMover: FieldMover?
+}
+#endif
