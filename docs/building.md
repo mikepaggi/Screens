@@ -210,7 +210,7 @@ apps/ipad/test-ui.sh KeyboardTests/testZoom   # one test
 ```
 
 The tests in `apps/ipad/UITests` open a project, go between screens and layers, read and
-edit in the inspector, type on the canvas, add, drag and resize layers there, undo, choose what the View panel shows, comment, export, undo outside changes, pause images that move, and press the keyboard shortcuts.
+edit in the inspector, look through the library, type on the canvas, add, drag and resize layers there, undo, choose what the View panel shows, comment, export, undo outside changes, pause images that move, and press the keyboard shortcuts.
 They also check the names and order that VoiceOver gets. You can keep using the Mac
 meanwhile.
 

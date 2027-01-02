@@ -2,11 +2,15 @@ import SwiftUI
 
 /// The sidebar, laid out like the Mac app's: two lists, so that many screens
 /// scroll by themselves and leave the layers in view. The screens take the height
-/// of their rows, up to half, until the person moves the divider.
+/// of their rows, up to half, until the person moves the divider. The library of
+/// components and tokens takes the place of both.
 struct Sidebar: View {
+    enum Tab: String, CaseIterable { case layers = "Layers", library = "Library" }
+
     @ObservedObject var model: DocumentModel
     @ObservedObject var outside: OutsideChanges
     let canvas: CanvasRef
+    @State private var tab = Tab.layers
     /// The height of the rows of screens, and of the space for both lists.
     @State private var screensHeight: CGFloat = 200
     @State private var height: CGFloat = 0
@@ -16,6 +20,26 @@ struct Sidebar: View {
     @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
+        VStack(spacing: 0) {
+            if model.reply != nil {
+                PanelTabs("Sidebar", Tab.allCases, selection: $tab, title: \.rawValue)
+                    .padding(.horizontal, 16).padding(.vertical, 8)
+            }
+            switch tab {
+            case .layers: screensAndLayers
+            case .library: LibraryList(model: model)
+            }
+        }
+        // Words in the largest sizes need the room.
+        .navigationSplitViewColumnWidth(textSize.isAccessibilitySize ? 480 : 320)
+        // As on the Mac: back to Layers is back to the screen, and a use of a component
+        // or token opened on its screen is a layer.
+        .onChange(of: tab) { if tab == .layers { model.closeLibraryItem() } }
+        .onChange(of: model.libraryItem) { if model.libraryItem == nil, model.selection != nil { tab = .layers } }
+        .onChange(of: model.core?.root) { tab = .layers }
+    }
+
+    private var screensAndLayers: some View {
         VStack(spacing: 0) {
             ScreenList(model: model, outside: outside, canvas: canvas)
                 .accessibilityLabel("Screens")
@@ -29,8 +53,6 @@ struct Sidebar: View {
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
-        // Words in the largest sizes need the room.
-        .navigationSplitViewColumnWidth(textSize.isAccessibilitySize ? 480 : 320)
     }
 
     /// How tall the screens can be, with some of both lists in view.

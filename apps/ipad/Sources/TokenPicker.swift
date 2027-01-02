@@ -85,21 +85,8 @@ struct TokenPicker: View {
                     .frame(minWidth: 44, minHeight: 44)
                 }
             }
-            HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
-                TextField("Filter tokens", text: $query)
-                    .accessibilityLabel("Filter tokens")
-                    .submitLabel(.done)
-                if !query.isEmpty {
-                    Button("Clear", systemImage: "xmark.circle.fill") { query = "" }.labelStyle(.iconOnly).tint(.secondary)
-                }
-            }
-            .padding(.horizontal, 12)
-            .frame(minHeight: 44)
-            .background(Color(.tertiarySystemFill), in: .capsule)
+            FilterField(prompt: "Filter tokens", text: $query)
         }
-        .autocorrectionDisabled()
-        .textInputAutocapitalization(.never)
         .padding(.horizontal, 16).padding(.bottom, 8)
     }
 
@@ -171,5 +158,28 @@ struct TokenPicker: View {
         guard let value else { return model.endPreview() }
         // Typing goes on in this list only while the same design is shown.
         if place == model.editPlace { model.preview(field, value, on: node) }
+    }
+}
+
+/// Narrows the list under it to what has these words in its name.
+struct FilterField: View {
+    let prompt: String
+    @Binding var text: String
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
+            TextField(prompt, text: $text)
+                .accessibilityLabel(prompt)
+                .submitLabel(.done)
+            if !text.isEmpty {
+                Button("Clear", systemImage: "xmark.circle.fill") { text = "" }.labelStyle(.iconOnly).tint(.secondary)
+            }
+        }
+        .padding(.horizontal, 12)
+        .frame(minHeight: 44)
+        .background(Color(.tertiarySystemFill), in: .capsule)
+        .autocorrectionDisabled()
+        .textInputAutocapitalization(.never)
     }
 }

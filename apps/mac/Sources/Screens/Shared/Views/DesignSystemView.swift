@@ -1,145 +1,5 @@
 import SwiftUI
 
-/// Everything about one token, from `token`.
-struct TokenReply: Decodable {
-    /// What the token is in the modes in view.
-    struct At: Decodable {
-        /// As the library lists it, for its swatch and color format.
-        let info: TokenInfo
-        let alias: String?
-        let file: String
-        let text: String?
-        let problem: String?
-        let description: String?
-
-        private enum Keys: String, CodingKey { case alias, file, text, problem, description }
-        init(from decoder: Decoder) throws {
-            info = try TokenInfo(from: decoder)
-            let c = try decoder.container(keyedBy: Keys.self)
-            alias = try c.decodeIfPresent(String.self, forKey: .alias)
-            file = try c.decode(String.self, forKey: .file)
-            text = try c.decodeIfPresent(String.self, forKey: .text)
-            problem = try c.decodeIfPresent(String.self, forKey: .problem)
-            description = try c.decodeIfPresent(String.self, forKey: .description)
-        }
-
-        func value(in format: ColorFormat) -> String { info.detail(in: format) ?? text ?? problem ?? "No value" }
-    }
-    struct Collection: Decodable, Identifiable {
-        struct Value: Decodable {
-            let mode: String
-            /// Nil when this mode doesn't have the token.
-            let token: At?
-        }
-        let name: String
-        let values: [Value]
-        var id: String { name }
-    }
-    struct Place: Decodable, Identifiable {
-        /// A field of a layer, or of the screen itself when `id` is nil.
-        struct Use: Decodable, Hashable {
-            let id: String?
-            let name: String?
-            let field: String
-            /// Breakpoints or prop values; nil for the base design.
-            let at: [String]?
-        }
-        let kind: ComponentPlace.Kind
-        let placeID: String
-        let name: String
-        let layers: [Use]
-        var id: String { "\(kind.rawValue)/\(placeID)" }
-        var title: String { kind == .screen ? name : "\(name) \(kind.rawValue)" }
-        private enum CodingKeys: String, CodingKey { case kind = "in", placeID = "id", name, layers }
-    }
-
-    let token: At
-    let collections: [Collection]
-    let uses: [Place]
-    let tokens: [String]
-    let breakpoint: String?
-
-    /// "Used in 3 screens, 1 component, 2 tokens".
-    var summary: String {
-        var parts = [ComponentPlace.Kind.screen, .component, .template].compactMap { kind -> String? in
-            let n = uses.filter { $0.kind == kind }.count
-            return n == 0 ? nil : counted(n, kind.rawValue)
-        }
-        if !tokens.isEmpty { parts.append(counted(tokens.count, "token")) }
-        if !parts.isEmpty { return "Used in \(parts.joined(separator: ", "))" }
-        return breakpoint.map { "Sets the \($0) breakpoint" } ?? "Not used anywhere"
-    }
-}
-
-/// The name of what is shown from the library, a line about it, and the way
-/// back to the screen.
-struct LibraryHeader<Icon: View>: View {
-    @ObservedObject var model: DocumentModel
-    let title: String
-    let detail: String
-    @ViewBuilder let icon: Icon
-
-    var body: some View {
-        // The button goes below in large text, where it would squeeze the name.
-        let layout = TextSize.stacks ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
-        layout {
-            VStack(alignment: .leading, spacing: 2) {
-                Label { Text(title) } icon: { icon }
-                    .font(.ui(.headline))
-                Text(detail).font(.ui(.subheadline)).foregroundStyle(.secondary)
-            }
-            .lineLimit(TextSize.stacks ? 3 : 1)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(title), \(detail.lowercasedFirst)")
-            .accessibilityAddTraits(.isHeader)
-            if !TextSize.stacks { Spacer(minLength: 0) }
-            if let screen = model.reply?.screen.name {
-                Button("Back to \(screen)") { model.closeLibraryItem() }
-                    .sizedButtons()
-                    .lineLimit(1)
-                    .help("Show the screen that was open (Escape)")
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-    }
-}
-
-/// A row of the lists below: its words, and what is beside them.
-struct LibraryRow<Icon: View>: View {
-    let title: String
-    var detail: String?
-    var trailing: String?
-    /// What VoiceOver says for the title, when that needs the heading.
-    var spoken: String?
-    @ViewBuilder let icon: Icon
-
-    var body: some View {
-        // Large text puts the value below, where it has room.
-        let layout = TextSize.stacks ? AnyLayout(VStackLayout(alignment: .leading, spacing: 1)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            icon
-            layout {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(title).font(.ui())
-                    if let detail { Text(detail).font(.ui(.caption1)).foregroundStyle(.secondary) }
-                }
-                if !TextSize.stacks { Spacer(minLength: 0) }
-                if let trailing {
-                    Text(trailing).font(.ui()).monospacedDigit().foregroundStyle(.secondary)
-                        .multilineTextAlignment(TextSize.stacks ? .leading : .trailing)
-                }
-            }
-        }
-        .spokenRow(spoken ?? title, trailing, detail)
-    }
-}
-
-@MainActor private func listHeading(_ title: String) -> some View {
-    Text(title).font(.control(.subheadline).map { $0.weight(.semibold) }).accessibilityAddTraits(.isHeader)
-}
-
 /// The design system the project uses: its files, and what it varies. Its
 /// tokens and components are in the sidebar.
 struct DesignSystemView: View {
@@ -159,24 +19,32 @@ struct DesignSystemView: View {
             if system.files.isEmpty, system.library == nil {
                 SizedUnavailableView("No tokens yet", systemImage: "swatchpalette",
                                      text: "Add a DTCG token file to the project’s tokens folder, or make a token from a value in the inspector.") {
+                    #if os(macOS)
                     Button("Attach Design System…") { model.chooseLibrary() }.sizedButtons()
+                    #endif
                 }
             } else {
                 list
             }
         }
-        .followsTextSize()
-        .background(Color(nsColor: .windowBackgroundColor), ignoresSafeAreaEdges: .all)
-        .onExitCommand { model.closeLibraryItem() }
         .onAppear { model.announce("Showing \(system.fullTitle), \(summary)") }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(system.fullTitle)
+        .libraryPage(model, name: system.fullTitle)
     }
 
     private var list: some View {
         List {
             if let about = system.description { Text(about).font(.ui()) }
+            #if os(macOS)
             LibrarySection(model: model, library: system.library)
+            #else
+            if let library = system.library {
+                Section {
+                    LibraryRow(title: library.path, detail: library.about) {
+                        Image(systemName: library.isMissing ? "exclamationmark.triangle" : "folder").foregroundStyle(.secondary)
+                    }
+                } header: { listHeading("Shared folder") }
+            }
+            #endif
             if !system.files.isEmpty {
                 Section {
                     if let resolver = system.resolver {
@@ -199,7 +67,7 @@ struct DesignSystemView: View {
                 } header: { listHeading("Modes") }
             }
         }
-        .listStyle(.inset)
+        .libraryList()
         .accessibilityLabel("Files and modes")
     }
 
@@ -208,10 +76,10 @@ struct DesignSystemView: View {
 
 /// What the canvas shows while a token is picked in the library: its value in
 /// each mode, and what uses it. Opening a use goes to its layer.
-struct TokenView: View {
+struct TokenView<Holder: CanvasHolder>: View {
     @ObservedObject var model: DocumentModel
     let token: TokenInfo
-    let canvas: CanvasRef
+    let canvas: Holder
 
     private enum Item: Hashable {
         case value(collection: String, mode: String)
@@ -238,9 +106,6 @@ struct TokenView: View {
             }
             Spacer(minLength: 0)
         }
-        .followsTextSize()
-        .background(Color(nsColor: .windowBackgroundColor), ignoresSafeAreaEdges: .all)
-        .onExitCommand { model.closeLibraryItem() }
         .onAppear {
             load()
             if let reply { model.announce("Showing \(token.name) token, \(reply.summary.lowercasedFirst)") }
@@ -248,8 +113,7 @@ struct TokenView: View {
         .onChange(of: model.revision) { load() }
         // Values in another mode, or changed in the file.
         .onChange(of: model.tokens) { load() }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("\(token.name) token")
+        .libraryPage(model, name: "\(token.name) token")
     }
 
     private var isOverridden: Bool { model.project?.designSystem.library?.overrides.contains(token.path) == true }
@@ -281,34 +145,10 @@ struct TokenView: View {
                     }
                 } header: { listHeading(modeTitle(collection.name)) }
             }
-            if !reply.tokens.isEmpty {
-                Section {
-                    ForEach(reply.tokens, id: \.self) { path in
-                        LibraryRow(title: tokenName(path)) {
-                            if let info = model.tokens.first(where: { $0.path == path }) { TokenPicture(token: info) }
-                        }
-                        .accessibilityHint("Press Return to open it")
-                        .accessibilityActions { Button("Open") { open(.token(path)) } }
-                        .tag(Item.token(path))
-                    }
-                } header: { listHeading("Tokens that refer to it") }
-            }
-            ForEach(reply.uses) { place in
-                Section {
-                    // By place too: layers in two places can have the same id
-                    // and field, and the list would show one for the other.
-                    ForEach(place.layers.map { Row(place: place.id, use: $0) }, id: \.self) { row in
-                        let use = row.use, item = Item.use(place: place.id, use)
-                        let title = use.name ?? use.id ?? "Screen background"
-                        LibraryRow(title: title, detail: detail(use), spoken: "\(title), in \(place.title)") { EmptyView() }
-                            .accessibilityHint(place.kind == .template ? "" : "Press Return to open it")
-                            .accessibilityActions { if place.kind != .template { Button("Open") { open(item) } } }
-                            .tag(item)
-                    }
-                } header: { listHeading(place.title) }
-            }
+            if !reply.tokens.isEmpty { referring(reply.tokens) }
+            ForEach(reply.uses) { uses(in: $0) }
         }
-        .listStyle(.inset)
+        .libraryList()
         .contextMenu(forSelectionType: Item.self) { items in
             if let item = items.first, let name = destination(item) { Button("Open \(name)") { open(item) } }
         } primaryAction: { items in
@@ -317,9 +157,39 @@ struct TokenView: View {
         .accessibilityLabel("Values and uses of \(token.name)")
     }
 
+    private func referring(_ paths: [String]) -> some View {
+        Section {
+            ForEach(paths, id: \.self) { path in
+                LibraryRow(title: tokenName(path), opens: true) {
+                    if let info = model.tokens.first(where: { $0.path == path }) { TokenPicture(token: info) }
+                }
+                .accessibilityHint(opensHint)
+                .accessibilityActions { Button("Open") { open(.token(path)) } }
+                .tag(Item.token(path))
+            }
+        } header: { listHeading("Tokens that refer to it") }
+    }
+
+    private func uses(in place: TokenReply.Place) -> some View {
+        Section {
+            // By place too: layers in two places can have the same id
+            // and field, and the list would show one for the other.
+            ForEach(place.layers.map { Row(place: place.id, use: $0) }, id: \.self) { use($0.use, in: place) }
+        } header: { listHeading(place.title) }
+    }
+
+    private func use(_ use: TokenReply.Place.Use, in place: TokenReply.Place) -> some View {
+        let item = Item.use(place: place.id, use), opens = place.kind != .template
+        let title = use.name ?? use.id ?? "Screen background"
+        return LibraryRow(title: title, detail: detail(use), spoken: "\(title), in \(place.title)", opens: opens) { EmptyView() }
+            .accessibilityHint(opens ? opensHint : "")
+            .accessibilityActions { if opens { Button("Open") { open(item) } } }
+            .tag(item)
+    }
+
     private func value(_ at: TokenReply.At, title: String) -> some View {
         LibraryRow(title: title, detail: [at.alias.map { "From \(tokenName($0))" }, at.file].compactMap { $0 }.joined(separator: ", in "),
-                   trailing: at.value(in: format)) {
+                   trailing: at.value(in: format), opens: at.alias != nil) {
             TokenPicture(token: at.info)
         }
     }
@@ -358,10 +228,7 @@ struct TokenView: View {
             return
         }
         model.show(layer: use.id, named: use.name ?? use.id ?? place.name, on: place.placeID, at: use.at?.first)
-        // The canvas is hidden until SwiftUI has taken this view away.
-        DispatchQueue.main.async { [canvas] in
-            if let view = canvas.view { view.window?.makeFirstResponder(view) }
-        }
+        canvas.takeOver()
     }
 
     private func load() {
@@ -374,16 +241,6 @@ struct TokenView: View {
             problem = error.localizedDescription
         }
     }
-}
-
-/// "layout.padding.top" as people read it: "Padding top".
-func fieldTitle(_ field: String) -> String {
-    let parts = field.split(separator: ".").filter { !["layout", "style"].contains($0) }
-    let words = parts.joined(separator: " ").reduce(into: "") { out, c in
-        out += c.isUppercase ? " \(c.lowercased())" : String(c)
-    }
-    if words == "src" { return "Image" }
-    return words.prefix(1).uppercased() + words.dropFirst()
 }
 
 /// The inspector for a token picked in the library.

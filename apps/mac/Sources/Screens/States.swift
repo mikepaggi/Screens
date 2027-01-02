@@ -1,12 +1,5 @@
 import SwiftUI
 
-/// How the core labels the look of a component in one variant or state.
-func lookTitle(_ label: String?) -> String {
-    guard let label else { return "Default" }
-    if label.hasPrefix("state:") { return componentStateTitle(String(label.dropFirst(6))) }
-    return label.replacingOccurrences(of: "=", with: ": ")
-}
-
 // MARK: - Choosing a state
 
 /// The state shown, on glass beside the breakpoints.

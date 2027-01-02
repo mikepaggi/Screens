@@ -79,6 +79,13 @@ final class TextSize {
     }
 }
 
+/// Whether a label and its value no longer fit beside each other, for views that
+/// both apps use.
+@MainActor @propertyWrapper
+struct TextStacks: DynamicProperty {
+    var wrappedValue: Bool { TextSize.stacks }
+}
+
 extension Font {
     /// A system text style at the size chosen in Settings. The style itself at
     /// the default size.

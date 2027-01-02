@@ -1,71 +1,12 @@
 import SwiftUI
 
-/// A screen, component or template that uses a component, from
-/// `component_usages`.
-struct ComponentPlace: Decodable, Identifiable, Equatable {
-    enum Kind: String, Decodable { case screen, component, template }
-
-    /// A layer that places it.
-    struct Use: Decodable, Hashable {
-        let id: String
-        let name: String?
-        /// The component the layer is an instance of, when the use is inside
-        /// that one.
-        let through: String?
-        /// The only layouts that use it, and those that don't show it. Nil is
-        /// the base design, or a component's default props.
-        let at: [String?]?
-        let hiddenAt: [String?]?
-        var title: String { name ?? id }
-    }
-
-    let kind: Kind
-    let placeID: String
-    let name: String
-    let layers: [Use]
-    var id: String { "\(kind.rawValue)/\(placeID)" }
-
-    private enum CodingKeys: String, CodingKey { case kind = "in", placeID = "id", name, layers }
-
-    /// "Home", or "Card component": screens are what people expect.
-    var title: String { kind == .screen ? name : "\(name) \(kind.rawValue)" }
-
-    /// "3 screens, 1 component", for what a component is used in.
-    static func summary(_ places: [ComponentPlace]) -> String {
-        let counts = [Kind.screen, .component, .template].compactMap { kind -> String? in
-            let n = places.filter { $0.kind == kind }.count
-            return n == 0 ? nil : "\(n) \(kind.rawValue)\(n == 1 ? "" : "s")"
-        }
-        return counts.isEmpty ? "Not used anywhere" : "Used in \(counts.joined(separator: ", "))"
-    }
-}
-
-private struct ComponentUsagesReply: Decodable { let uses: [ComponentPlace] }
-
-/// A picture of a component, or of one use of it, from `component_preview`.
-private struct ComponentPreview: Decodable {
-    struct Mark: Decodable {
-        let label: String?
-        /// The state it is in, when the picture is of one.
-        let state: String?
-        let rect: DocRect
-        /// "Default", or "variant: small, Focus".
-        var title: String { [lookTitle(label), state.map(componentStateTitle)].compactMap(\.self).joined(separator: ", ") }
-    }
-    let png: String
-    let width: Double
-    let height: Double
-    let layout: String?
-    let marks: [Mark]
-}
-
 /// What the canvas shows while a component is selected in the library: the
 /// places that use it as a list, and a picture of the one picked. Opening a
 /// use goes to its screen with the layer selected.
-struct ComponentView: View {
+struct ComponentView<Holder: CanvasHolder>: View {
     @ObservedObject var model: DocumentModel
     let component: ProjectInfo.ComponentInfo
-    let canvas: CanvasRef
+    let canvas: Holder
 
     /// A row of the list.
     private enum Item: Hashable {
@@ -78,7 +19,7 @@ struct ComponentView: View {
     @State private var places: [ComponentPlace] = []
     @State private var picked: Item? = .component
     @State private var preview: ComponentPreview?
-    @State private var image: NSImage?
+    @State private var image: CGImage?
     /// What `preview` is of; the last one stays up while the next is drawn.
     @State private var shown: Item?
     @State private var problem: String?
@@ -86,6 +27,9 @@ struct ComponentView: View {
     @State private var position = ScrollPosition()
     @State private var offset = CGPoint.zero
     @Environment(\.displayScale) private var displayScale
+    #if !os(macOS)
+    @TextStacks private var stacks
+    #endif
 
     var body: some View {
         VStack(spacing: 0) {
@@ -93,19 +37,16 @@ struct ComponentView: View {
             Divider()
             GeometryReader { geo in
                 // Beside each other when both have room to be useful.
-                let wide = geo.size.width >= TextSize.panel(640)
+                let wide = geo.size.width >= leastWidth
                 let layout = wide ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
                 layout {
                     list
-                        .frame(width: wide ? TextSize.panel(260) : nil, height: wide ? nil : geo.size.height * 0.45)
+                        .frame(width: wide ? listWidth : nil, height: wide ? nil : geo.size.height * 0.45)
                     Divider()
                     previewPane
                 }
             }
         }
-        .followsTextSize()
-        .background(Color(nsColor: .windowBackgroundColor), ignoresSafeAreaEdges: .all)
-        .onExitCommand { model.closeLibraryItem() }
         .onAppear {
             load()
             model.announce("Showing \(component.name) component, \(ComponentPlace.summary(places).lowercasedFirst)")
@@ -113,8 +54,24 @@ struct ComponentView: View {
         .onChange(of: model.revision) { load() }
         // A use has no picture of the look being edited.
         .onChange(of: look) { if look != nil { picked = .component } }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("\(component.name) component")
+        .libraryPage(model, name: "\(component.name) component")
+    }
+
+    /// The narrowest that has room for both beside each other.
+    private var leastWidth: CGFloat {
+        #if os(macOS)
+        TextSize.panel(640)
+        #else
+        stacks ? 1000 : 640
+        #endif
+    }
+
+    private var listWidth: CGFloat {
+        #if os(macOS)
+        TextSize.panel(260)
+        #else
+        stacks ? 520 : 260
+        #endif
     }
 
     private var header: some View {
@@ -142,19 +99,36 @@ struct ComponentView: View {
                             .tag(item)
                     }
                 } header: {
-                    Text(place.title).font(.control(.subheadline).map { $0.weight(.semibold) }).accessibilityAddTraits(.isHeader)
+                    listHeading(place.title)
                 }
             }
         }
-        .listStyle(.inset)
-        .contextMenu(forSelectionType: Item.self) { items in
-            if let (place, _) = items.first.flatMap(find), place.kind != .template {
-                Button("Open \(place.title)") { open(items.first) }
-            }
-        } primaryAction: { items in
-            open(items.first)
+        .libraryList()
+        .contextMenu(forSelectionType: Item.self, menu: menu, primaryAction: primaryAction)
+        #if !os(macOS)
+        .onKeyPress(.return) {
+            guard let picked, find(picked) != nil else { return .ignored }
+            open(picked)
+            return .handled
         }
+        #endif
         .accessibilityLabel("Uses of \(component.name)")
+    }
+
+    @ViewBuilder private func menu(_ items: Set<Item>) -> some View {
+        if let (place, _) = items.first.flatMap(find), place.kind != .template {
+            Button("Open \(place.title)") { open(items.first) }
+        }
+    }
+
+    /// A double-click opens. On iPad this would be a tap, which has to be left to
+    /// the list so that it picks the row: Open is beside the picture that shows.
+    private var primaryAction: ((Set<Item>) -> Void)? {
+        #if os(macOS)
+        { open($0.first) }
+        #else
+        nil
+        #endif
     }
 
     private func row(_ title: String, detail: String, place: ComponentPlace? = nil) -> some View {
@@ -168,8 +142,14 @@ struct ComponentView: View {
         }
         // Each says its screen, as VoiceOver can land here without the heading.
         .spokenRow(place.map { "\(title), in \($0.title)" } ?? "\(component.name) itself", detail)
-        .accessibilityHint(place.map { $0.kind == .template ? "" : "Press Return to open it" } ?? "")
+        .accessibilityHint(place.map { $0.kind == .template ? "" : usesHint } ?? "")
     }
+
+    #if os(macOS)
+    private let usesHint = opensHint
+    #else
+    private let usesHint = "Shows its picture"
+    #endif
 
     /// "Through Card, hidden at md".
     private func detail(_ use: ComponentPlace.Use, in place: ComponentPlace) -> String {
@@ -245,7 +225,15 @@ struct ComponentView: View {
                     }
             }
         }
-        .background(Color(nsColor: .underPageBackgroundColor), ignoresSafeAreaEdges: .all)
+        .background(Self.under, ignoresSafeAreaEdges: .all)
+    }
+
+    private static var under: Color {
+        #if os(macOS)
+        Color(nsColor: .underPageBackgroundColor)
+        #else
+        Color(.secondarySystemBackground)
+        #endif
     }
 
     private var previewTitle: String {
@@ -306,7 +294,7 @@ struct ComponentView: View {
         if let problem {
             SizedUnavailableView("Can’t show this", systemImage: "exclamationmark.triangle", text: problem)
         } else if let preview, let image {
-            Image(nsImage: image)
+            Image(decorative: image, scale: 1)
                 .resizable()
                 .interpolation(.high)
                 .frame(width: preview.width * scale, height: preview.height * scale)
@@ -357,7 +345,7 @@ struct ComponentView: View {
         let item = picked ?? .component
         do {
             let reply = try core.call(request(item, scale: scale), as: ComponentPreview.self)
-            image = Data(base64Encoded: reply.png).flatMap(NSImage.init(data:))
+            image = reply.picture
             preview = reply
             problem = nil
         } catch {
@@ -376,20 +364,17 @@ struct ComponentView: View {
                 draw(scale: 1)
             }
             model.show(layer: use.id, named: use.title, on: place.placeID, at: preview?.layout)
-            // The canvas is hidden until SwiftUI has taken this view away.
-            DispatchQueue.main.async { [canvas] in
-                if let view = canvas.view { view.window?.makeFirstResponder(view) }
-            }
+            canvas.takeOver()
         case .component:
             model.componentID = place.placeID
         case .template:
-            NSSound.beep()
+            Host.beep()
         }
     }
 }
 
 /// White on a row filled with the accent color, where purple would be lost.
-private struct ComponentIcon: View {
+struct ComponentIcon: View {
     @Environment(\.backgroundProminence) private var prominence
 
     var body: some View {
@@ -407,11 +392,15 @@ private struct Marks: View {
     @Environment(\.colorSchemeContrast) private var contrast
 
     /// Fixed, as it sits on the design's colors and not the app's: 5:1 on white.
-    private static let ink = Color(nsColor: NSColor(srgbRed: 0x6A / 255, green: 0x1F / 255, blue: 0xD0 / 255, alpha: 1))
+    private static let ink = Color(.sRGB, red: 0x6A / 255, green: 0x1F / 255, blue: 0xD0 / 255)
 
     /// The core leaves 40 points above each variant. This keeps a line of text
     /// and its padding within that.
+    #if os(macOS)
     @MainActor static var leastScale: CGFloat { min((TextSize.scaled(13, upTo: 1.5) + 12) / 40, 1) }
+    #else
+    static let leastScale: CGFloat = 0.85
+    #endif
 
     var body: some View {
         Canvas { context, size in
@@ -435,6 +424,10 @@ private struct Marks: View {
                 }
             }
         }
+        #if !os(macOS)
+        // The room for a variant's name doesn't grow with the text.
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+        #endif
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }

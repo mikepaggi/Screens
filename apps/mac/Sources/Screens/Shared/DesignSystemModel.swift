@@ -50,6 +50,87 @@ struct DesignSystemInfo: Decodable, Equatable {
     }
 }
 
+/// Everything about one token, from `token`.
+struct TokenReply: Decodable {
+    /// What the token is in the modes in view.
+    struct At: Decodable {
+        /// As the library lists it, for its swatch and color format.
+        let info: TokenInfo
+        let alias: String?
+        let file: String
+        let text: String?
+        let problem: String?
+        let description: String?
+
+        private enum Keys: String, CodingKey { case alias, file, text, problem, description }
+        init(from decoder: Decoder) throws {
+            info = try TokenInfo(from: decoder)
+            let c = try decoder.container(keyedBy: Keys.self)
+            alias = try c.decodeIfPresent(String.self, forKey: .alias)
+            file = try c.decode(String.self, forKey: .file)
+            text = try c.decodeIfPresent(String.self, forKey: .text)
+            problem = try c.decodeIfPresent(String.self, forKey: .problem)
+            description = try c.decodeIfPresent(String.self, forKey: .description)
+        }
+
+        func value(in format: ColorFormat) -> String { info.detail(in: format) ?? text ?? problem ?? "No value" }
+    }
+    struct Collection: Decodable, Identifiable {
+        struct Value: Decodable {
+            let mode: String
+            /// Nil when this mode doesn't have the token.
+            let token: At?
+        }
+        let name: String
+        let values: [Value]
+        var id: String { name }
+    }
+    struct Place: Decodable, Identifiable {
+        /// A field of a layer, or of the screen itself when `id` is nil.
+        struct Use: Decodable, Hashable {
+            let id: String?
+            let name: String?
+            let field: String
+            /// Breakpoints or prop values; nil for the base design.
+            let at: [String]?
+        }
+        let kind: ComponentPlace.Kind
+        let placeID: String
+        let name: String
+        let layers: [Use]
+        var id: String { "\(kind.rawValue)/\(placeID)" }
+        var title: String { kind == .screen ? name : "\(name) \(kind.rawValue)" }
+        private enum CodingKeys: String, CodingKey { case kind = "in", placeID = "id", name, layers }
+    }
+
+    let token: At
+    let collections: [Collection]
+    let uses: [Place]
+    let tokens: [String]
+    let breakpoint: String?
+
+    /// "Used in 3 screens, 1 component, 2 tokens".
+    var summary: String {
+        var parts = [ComponentPlace.Kind.screen, .component, .template].compactMap { kind -> String? in
+            let n = uses.filter { $0.kind == kind }.count
+            return n == 0 ? nil : counted(n, kind.rawValue)
+        }
+        if !tokens.isEmpty { parts.append(counted(tokens.count, "token")) }
+        if !parts.isEmpty { return "Used in \(parts.joined(separator: ", "))" }
+        return breakpoint.map { "Sets the \($0) breakpoint" } ?? "Not used anywhere"
+    }
+}
+
+/// "layout.padding.top" as people read it: "Padding top".
+func fieldTitle(_ field: String) -> String {
+    let parts = field.split(separator: ".").filter { !["layout", "style"].contains($0) }
+    let words = parts.joined(separator: " ").reduce(into: "") { out, c in
+        out += c.isUppercase ? " \(c.lowercased())" : String(c)
+    }
+    if words == "src" { return "Image" }
+    return words.prefix(1).uppercased() + words.dropFirst()
+}
+
 extension DocumentModel {
     /// The token picked in the library, if the modes in view have it.
     var selectedToken: TokenInfo? {

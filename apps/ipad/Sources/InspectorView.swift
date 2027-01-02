@@ -95,6 +95,19 @@ struct InspectorView: View {
     // MARK: Design
 
     @ViewBuilder private var design: some View {
+        if let component = model.selectedComponent {
+            ComponentSection(model: model, component: component)
+        } else if let token = model.selectedToken {
+            TokenSection(token: token)
+        } else if model.libraryItem == .designSystem, let project = model.project {
+            DesignSystemSection(project: project)
+        } else {
+            layer
+        }
+    }
+
+    /// The selected layer, or the screen without one.
+    @ViewBuilder private var layer: some View {
         if let state = model.state {
             StateSection(model: model, state: state).id(state)
             if let refusal = model.inspectorRefusal, refusal.node.isEmpty { Section { RefusalLabel(refusal: refusal) } }

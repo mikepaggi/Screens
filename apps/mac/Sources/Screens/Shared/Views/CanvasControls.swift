@@ -16,6 +16,8 @@ protocol ControlledCanvas: MotionCanvas {
     #if !os(macOS)
     /// Moves by half of what is in view.
     func page(dx: CGFloat, dy: CGFloat)
+    /// Brings the selected layer into view.
+    func revealSelection()
     #endif
 }
 
@@ -26,6 +28,19 @@ protocol CanvasHolder: ObservableObject {
     var view: Canvas? { get }
     var zoom: CGFloat { get }
     var motion: CanvasMotion { get }
+}
+
+extension CanvasHolder {
+    /// Gives the canvas the keyboard after a page from the library was over it.
+    func takeOver() {
+        // It is hidden until SwiftUI has taken that away.
+        DispatchQueue.main.async { [self] in
+            view?.takeKeyboard()
+            #if !os(macOS)
+            view?.revealSelection()
+            #endif
+        }
+    }
 }
 
 /// Pauses and plays the images that move. Only there while the canvas has any.

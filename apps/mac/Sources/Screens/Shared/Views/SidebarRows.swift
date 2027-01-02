@@ -71,7 +71,7 @@ struct RowLabel: View {
                 if let caption { Text(caption).font(.ui(.caption1)).foregroundStyle(.secondary) }
             }
         } icon: {
-            Image(systemName: symbol)
+            if isComponent { ComponentIcon() } else { Image(systemName: symbol) }
         }
     }
     #endif

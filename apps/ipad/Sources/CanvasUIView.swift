@@ -509,8 +509,21 @@ final class CanvasUIView: UIView {
 
     // MARK: Keyboard
 
-    override var canBecomeFirstResponder: Bool { true }
-    override var canBecomeFocused: Bool { true }
+    override var canBecomeFirstResponder: Bool { !isHidden }
+    override var canBecomeFocused: Bool { !isHidden }
+
+    /// A page from the library is in place of the canvas, which then gets no keys.
+    func cover(_ covered: Bool) {
+        guard isHidden != covered else { return }
+        isHidden = covered
+        guard covered else { return }
+        // Giving up the keyboard asks SwiftUI about its views, which never answers while it updates them.
+        DispatchQueue.main.async { [self] in
+            guard isHidden else { return }
+            finishTyping()
+            resignFirstResponder()
+        }
+    }
 
     override func didMoveToWindow() {
         super.didMoveToWindow()

@@ -28,6 +28,7 @@ struct CanvasView: UIViewRepresentable {
             context.coordinator.fitRequest = model.fitRequest
             view.fit()
         }
+        view.cover(model.showsLibraryItem)
         view.documentChanged()
         if let row = canvas.wanted {
             canvas.wanted = nil

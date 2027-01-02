@@ -39,8 +39,8 @@ struct ViewPanel: View {
 
     var body: some View {
         Form {
-            // All Screens shows each screen's base design.
-            if !model.showAllScreens {
+            // All Screens shows each screen's base design, and the library no screen.
+            if !model.showAllScreens, !model.showsLibraryItem {
                 Section {
                     Picker(selection: $model.canvasBreakpoint) {
                         BreakpointOptions(model: model)
@@ -80,7 +80,7 @@ struct ViewPanel: View {
             }
         }
         .contentMargins(.top, 20, for: .scrollContent)
-        .frame(idealWidth: textSize.isAccessibilitySize ? 560 : 400, idealHeight: textSize.isAccessibilitySize ? 700 : model.showAllScreens ? 400 : 660)
+        .frame(idealWidth: textSize.isAccessibilitySize ? 560 : 400, idealHeight: textSize.isAccessibilitySize ? 700 : model.showAllScreens || model.showsLibraryItem ? 400 : 660)
         // Glass would leave the small text hard to read over a dark design.
         .scrollContentBackground(.hidden)
         .presentationBackground(Color(.systemGroupedBackground))
@@ -109,7 +109,8 @@ extension DocumentModel {
     /// "md · Error · Dark · German", or nil for the design as it is.
     var viewSummary: String? {
         let modes = viewModes.sorted { $0.key < $1.key }.map { modeTitle($0.value) }
-        let parts = [showAll ? "All breakpoints" : breakpoint, state.map(stateTitle)].compactMap { $0 } + modes + [viewLocale.map(languageName)].compactMap { $0 }
+        let layout = showsLibraryItem ? [] : [showAll ? "All breakpoints" : breakpoint, state.map(stateTitle)].compactMap { $0 }
+        let parts = layout + modes + [viewLocale.map(languageName)].compactMap { $0 }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 }

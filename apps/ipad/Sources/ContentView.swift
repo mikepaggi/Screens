@@ -68,11 +68,13 @@ struct ContentView: View {
         if model.reply != nil {
             CanvasView(model: model, comments: comments, canvas: canvas)
                 .ignoresSafeArea()
+                .accessibilityHidden(model.showsLibraryItem)
                 // The design is read before the buttons over it.
                 .accessibilitySortPriority(1)
                 // Keeps the title and status bar readable with the design under
                 // them. The system adds this only to views that scroll.
                 .overlay(alignment: .top) { Color.clear.frame(height: 0).background(.bar, ignoresSafeAreaEdges: .top) }
+                .overlay { library }
                 .overlay(alignment: .bottom) { bars }
                 .accessibilityElement(children: .contain)
                 .toolbar {
@@ -98,7 +100,13 @@ struct ContentView: View {
                             InspectorView(model: model, canvas: canvas)
                                 // Upright, the panel covers the canvas, and a tap beside it only closes it.
                                 .safeAreaInset(edge: .bottom, alignment: .trailing) {
-                                    if !usesMoreMenu { HStack(spacing: 12) { LayerMenuButton(model: model); UndoBar(model: model) }.padding(16) }
+                                    if !usesMoreMenu {
+                                        HStack(spacing: 12) {
+                                            if !model.showsLibraryItem { LayerMenuButton(model: model) }
+                                            UndoBar(model: model)
+                                        }
+                                        .padding(16)
+                                    }
                                 }
                         }
                     }
@@ -110,7 +118,7 @@ struct ContentView: View {
                 // One of them at a time beside the canvas: the one asked for last.
                 .onChange(of: model.showingComments) { if model.showingComments { showInspector = false } }
                 .onChange(of: showInspector) { if showInspector { model.showingComments = false } }
-                .navigationTitle(model.showAllScreens ? "All Screens" : model.currentScreen?.name ?? "")
+                .navigationTitle(model.libraryTitle ?? (model.showAllScreens ? "All Screens" : model.currentScreen?.name ?? ""))
                 .navigationSubtitle(model.viewSummary ?? "")
                 .navigationBarTitleDisplayMode(.inline)
                 .onChange(of: model.screenID) { comments.reset() }
@@ -150,40 +158,65 @@ struct ContentView: View {
         }
     }
 
+    /// What is picked in the library, in place of the canvas. A list that touches the
+    /// sidebar or inspector goes on under it, where VoiceOver finds the list in place
+    /// of what is over it, so a point is left between them.
+    @ViewBuilder private var library: some View {
+        if model.showsLibraryItem {
+            libraryPage
+                .padding(.horizontal, 1)
+                .background(Color(.systemBackground), ignoresSafeAreaEdges: .all)
+        }
+    }
+
+    @ViewBuilder private var libraryPage: some View {
+        if let component = model.selectedComponent {
+            ComponentView(model: model, component: component, canvas: canvas).id(component.id)
+        } else if let token = model.selectedToken {
+            TokenView(model: model, token: token, canvas: canvas).id(token.path)
+        } else if model.libraryItem == .designSystem, let system = model.project?.designSystem {
+            DesignSystemView(model: model, system: system)
+        }
+    }
+
     private var bars: some View {
         VStack(alignment: .trailing, spacing: 12) {
             if model.tool != .select { PlaceNote(model: model, canvas: canvas) }
             OutsideNote(outside: outside, model: model)
-            WhileTyping(canvas: canvas) { TypingBar(model: model, canvas: canvas, typing: $0) } otherwise: {
-                // Large text leaves no room beside the zoom buttons.
-                if textSize.isAccessibilitySize {
-                    VStack(alignment: .trailing, spacing: 12) {
-                        MotionControl(canvas: canvas)
-                        ZoomControl(canvas: canvas)
-                        if !model.showAllScreens { ToolBar(model: model, canvas: canvas) }
-                    }
-                } else if model.showAllScreens {
-                    corner
-                } else {
-                    // As on the Mac: the tools in the middle, or under the rest where the canvas is narrow.
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 12) {
-                            Spacer(minLength: 0)
-                            ToolBar(model: model, canvas: canvas)
-                            Spacer(minLength: 0)
-                            corner
-                        }
-                        VStack(alignment: .trailing, spacing: 12) {
-                            corner
-                            ToolBar(model: model, canvas: canvas).frame(maxWidth: .infinity)
-                        }
-                    }
-                }
-            }
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { canvas.barRoom = $0 + 40 }
+            if !model.showsLibraryItem { canvasBars }
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
         .padding(16)
+    }
+
+    private var canvasBars: some View {
+        WhileTyping(canvas: canvas) { TypingBar(model: model, canvas: canvas, typing: $0) } otherwise: {
+            // Large text leaves no room beside the zoom buttons.
+            if textSize.isAccessibilitySize {
+                VStack(alignment: .trailing, spacing: 12) {
+                    MotionControl(canvas: canvas)
+                    ZoomControl(canvas: canvas)
+                    if !model.showAllScreens { ToolBar(model: model, canvas: canvas) }
+                }
+            } else if model.showAllScreens {
+                corner
+            } else {
+                // As on the Mac: the tools in the middle, or under the rest where the canvas is narrow.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) {
+                        Spacer(minLength: 0)
+                        ToolBar(model: model, canvas: canvas)
+                        Spacer(minLength: 0)
+                        corner
+                    }
+                    VStack(alignment: .trailing, spacing: 12) {
+                        corner
+                        ToolBar(model: model, canvas: canvas).frame(maxWidth: .infinity)
+                    }
+                }
+            }
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { canvas.barRoom = $0 + 40 }
     }
 
     private var corner: some View {

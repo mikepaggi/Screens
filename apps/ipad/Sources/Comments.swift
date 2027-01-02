@@ -22,6 +22,7 @@ final class CommentPanel: ObservableObject {
     /// Starts a comment there, or moves the one being written.
     func write(at target: CommentTarget) {
         if case .layer(let id, _) = target { model.selection = id }
+        model.libraryItem = nil
         model.tool = .select
         self.target = target
         page = .new
@@ -44,6 +45,7 @@ final class CommentPanel: ObservableObject {
 
     func open(_ id: String) {
         target = nil
+        model.libraryItem = nil
         if let node = model.comments.first(where: { $0.id == id })?.node { model.selection = node }
         page = .thread(id)
         model.showingComments = true

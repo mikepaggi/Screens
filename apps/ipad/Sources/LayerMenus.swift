@@ -33,9 +33,9 @@ extension LayerAction {
         }
     }
 
-    /// All Screens shows no layers.
+    /// All Screens and the pages of the library show no layers.
     @MainActor func isOffered(_ model: DocumentModel, on id: String?) -> Bool {
-        !model.showAllScreens && isEnabled(model, on: id)
+        !model.showAllScreens && !model.showsLibraryItem && isEnabled(model, on: id)
     }
 
     /// Does it after what is being typed is saved, as that can be about the same layer.
