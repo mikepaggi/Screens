@@ -688,8 +688,6 @@ then extracts the MSI without installing it and compares every file with the
 ZIP. Add `-Interactive` on a Windows desktop to run keyboard, organization,
 text and playback tests against the ZIP. It also tests single and batch capture
 and Changes against the extracted MSI. All use temporary projects.
-Before release, also check installation, Start, upgrade and removal
-in a disposable Windows account.
 
 For a signed build, install the Windows SDK signing tools and pass
 `-CertificateThumbprint` for a code-signing certificate in Current User > Personal
@@ -705,6 +703,67 @@ and `WINDOWS_PFX_PASSWORD` secrets and `WINDOWS_TIMESTAMP_URL` variable.
 The runner imports the certificate for this build and removes its key afterward.
 The workflow keeps the checked packages as an artifact for 14 days. Publishing
 a GitHub release is a separate step.
+
+#### Windows installer lifecycle
+
+Use x64 PowerShell 7 from the repository root with two trusted package folders
+from Git builds. Keep each MSI, ZIP and checksum file together. Checksums
+detect changes to the files but do not authenticate their source.
+
+```powershell
+./apps/windows/package.ps1 -Version 0.17.0
+./apps/windows/package.ps1 -Version 0.17.1
+$pair = @{
+    Older = 'apps/windows/bin/packages/Screens-0.17.0-win-x64-unsigned'
+    Newer = 'apps/windows/bin/packages/Screens-0.17.1-win-x64-unsigned'
+}
+./apps/windows/tests/installer.ps1 @pair
+./apps/windows/tests/installer.ps1 @pair -Rehearse
+```
+
+The default check verifies both releases by administrative extraction. It
+checks version order, product codes, upgrade family, per-user layout, Start
+shortcut metadata, signatures, app commits and matching ZIP and MSI payloads.
+On an interactive desktop, `-Rehearse` also opens the ZIP builds through
+temporary shortcuts. UI Automation saves a unique note on the starter
+project's title, reads it back in the newer app and checks the project files
+for changes. Neither command installs anything. CI uses synthetic inventory
+and simulated MSI operations in `tests/installer-selftest.ps1` plus a single
+unsigned package comparison.
+
+**Only run the following in a fresh disposable Windows account or VM.** Use
+an interactive standard user with a local profile. A separate desktop or
+worktree shares installation state. Copy the checkout and package folders
+into the test environment and set `$pair` there. Type the disposable user's
+exact `whoami` output in place of the example. The script checks the name,
+but only the operator can confirm the account is disposable.
+
+```powershell
+./apps/windows/tests/installer.ps1 @pair -InstallInDisposableAccount -DisposableUser 'TESTVM\ScreensTest'
+```
+
+The check refuses administrators, running copies and existing Screens
+registration, folders or shortcuts. It installs the older MSI, launches the
+actual Start link with a temporary starter copy, saves the note and upgrades
+in place. It checks one matching per-user registration and shortcut, the
+running executable path and hash, and the saved note. The test verifies
+the installation context and user SID with Windows Installer. On Windows
+build 26300 the uninstall entry appeared under HKLM even for a standard
+user, so its registry location alone cannot establish the install scope.
+The older MSI must
+then fail with the downgrade message and the new app must still reopen the
+edit. Cleanup attempts removal by product code only for successful test
+installs with matching per-user registration. It checks for leftovers and
+compares the project again before deleting its temporary workspace. If it
+fails, inspect the disposable profile and discard it before retrying.
+
+Keep the JSON report from `apps/windows/tests/bin/installer-*.json`. It
+records mode, Windows build, account type, package identities, SHA-256
+hashes, results, skips and leftovers. Keep console output and verbose MSI
+logs private. A passing rehearsal or simulation leaves installation unverified.
+For an approved signed run, set `Newer` to the signed package directory and
+pass `-ExpectedPublisher` with the independently verified certificate subject.
+All four signed files must match it and have valid timestamped signatures.
 
 ### Windows keyboard and Narrator
 
