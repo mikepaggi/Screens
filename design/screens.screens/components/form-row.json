@@ -13,9 +13,10 @@
         "stacked",
         "top",
         "tall",
-        "field"
+        "field",
+        "named"
       ],
-      "description": "`text` has words at the other side, which need more room above and below than a control. `stacked` has them below the label, when they are too long for one line. `top` lines the label up with the first line of a control that has two. `tall` has a switch or a color well, which has a little more room on the Mac. `field` has a text field with room of its own"
+      "description": "`text` has words at the other side, which need more room above and below than a control. `stacked` has them below the label, when they are too long for one line. `top` lines the label up with the first line of a control that has two. `tall` has a switch or a color well, which has a little more room on the Mac. `field` has a text field with room of its own. `named` has a text field below its name, which is small, as on iPad"
     },
     "label": {
       "type": "string",
@@ -37,6 +38,31 @@
               "bottom": "{space.sm}",
               "left": "{space.md}",
               "right": "{space.md}"
+            }
+          }
+        }
+      },
+      "named": {
+        "control": {
+          "width": "fill"
+        },
+        "label": {
+          "style": {
+            "typography": "{typography.caption}",
+            "color": "{color.text.secondary}"
+          }
+        },
+        "row": {
+          "layout": {
+            "direction": "column",
+            "wrap": false,
+            "gap": "{space.xs}",
+            "align": "start",
+            "padding": {
+              "top": "{space.control}",
+              "right": "{space.md}",
+              "bottom": "{space.control}",
+              "left": "{space.md}"
             }
           }
         }

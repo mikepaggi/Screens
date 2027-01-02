@@ -86,7 +86,7 @@ final class InspectorTests: AppTest {
         layer("garden/choose").tap()
         app.buttons["Inspector"].tap()
         says("Type", "Instance of Room card")
-        let opens = app.buttons.matching(NSPredicate(format: "label == 'Opens screen'")).firstMatch
+        let opens = app.buttons["Open Booking"]
         waitFor(app.buttons["Design"])
         // The list makes a row once it is near.
         let from = app.buttons["Design"].coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 15))

@@ -49,10 +49,7 @@ struct Inspector: View {
             }
             if let info = model.currentScreen, info.isExploration { ExplorationSection(model: model, screen: info) }
             if let refusal = model.refusal, refusal.node.isEmpty { RefusalSection(refusal: refusal) }
-            Section("Behavior") {
-                TextList(title: "Note", prompt: "How the screen behaves",
-                         items: model.reply?.document["behavior"]?["notes"]?.array?.compactMap(\.string) ?? []) { model.setScreenNotes($0) }
-            }
+            ScreenNotesSection(model: model)
             ViewModesSection(model: model)
             CanvasSection(model: model)
             hint

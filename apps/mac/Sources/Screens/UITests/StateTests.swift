@@ -243,6 +243,12 @@ extension UITests {
         check("a layer can show a state", model.setBehavior("shows", "error", of: "title"))
         check("and open a screen", model.setBehavior("goesTo", "settings", of: "title"))
         check("both are saved", [saved("behavior", "layers", "title", "shows") as? String, saved("behavior", "layers", "title", "goesTo") as? String], is: ["error", "settings"])
+        check("a layer that is gone is left alone", !model.setBehavior("notes", "Late", of: "gone") && saved("behavior", "layers", "gone") == nil)
+        model.selection = nil
+        await wait("the screen’s notes") { window?.first("TextField", "New note") != nil }
+        check("a screen has notes", model.setScreenNotes(["Scrolls"]) && saved("behavior", "notes") as? [String] == ["Scrolls"])
+        await checkSoon("the inspector shows them", window?.first("TextField", "Note 1") != nil)
+        model.selection = "title"
         await wait("the buttons") { window?.first("Button", "Show Error") != nil }
         await screenshot("state-behavior")
         window?.first("Button", "Show Error")?.press()
