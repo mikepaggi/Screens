@@ -30,7 +30,6 @@ extension DocumentModel {
     private var screenProperties: [PropertyGroup] {
         guard let reply else { return [] }
         let document = reply.document, screen = reply.screen
-        let notes = document["behavior"]?["notes"]?.array?.compactMap(\.string) ?? []
         return [
             PropertyGroup(title: screen.name, rows: [
                 document["description"]?.string.map { LayerProperty(title: "About", value: $0) },
@@ -40,7 +39,6 @@ extension DocumentModel {
             // A state has a section of its own, which lists them.
             PropertyGroup(title: "Hidden here", rows: (state == nil ? hiddenHere : []).map { LayerProperty(title: "Layer", value: $0) }),
             modes(document),
-            PropertyGroup(title: "Behavior", rows: notes.map { LayerProperty(title: "Note", value: $0) }),
         ]
     }
 
@@ -119,7 +117,6 @@ extension DocumentModel {
             PropertyGroup(title: "Right to left", rows: [mirrorField(of: node)].compactMap { $0 }),
             setsModes(node.id) ? PropertyGroup(title: "Modes", rows: [], modesOf: node.id) : modes(source),
             PropertyGroup(title: "Auto layout", rows: layout.compactMap { $0 }),
-            PropertyGroup(title: "Behavior", rows: behavior(of: node.id)),
         ]
     }
 
@@ -134,30 +131,5 @@ extension DocumentModel {
         return PropertyGroup(title: "Modes", rows: set.sorted { $0.key < $1.key }.compactMap { name, mode in
             mode.string.map { LayerProperty(title: modeTitle(name), value: modeTitle($0)) }
         })
-    }
-
-    /// What a layer does, then what those inside an instance do.
-    private func behavior(of node: String) -> [LayerProperty] {
-        let all = reply?.document["behavior"]?["layers"]?.object ?? [:]
-        let inside = all.keys.filter { $0.hasPrefix(node + "/") }.sorted()
-        return ([node] + inside).flatMap { id -> [LayerProperty] in
-            guard let does = all[id]?.object else { return [] }
-            let part = id == node ? nil : String(id.dropFirst(node.count + 1))
-            var rows: [LayerProperty] = []
-            func add(_ title: String, _ value: String?, goes: LayerProperty.Destination? = nil) {
-                if let value { rows.append(LayerProperty(title: title, value: value, detail: part.map { "On \($0)" }, goes: goes)) }
-            }
-            add("When used", does["action"]?.string)
-            if let screen = does["goesTo"]?.string {
-                let info = project?.screen(screen)
-                add("Opens screen", info?.name ?? screen, goes: info.map { .screen($0.id) })
-            }
-            if let state = does["shows"]?.string {
-                add("Shows state", state == "default" ? "Normal design" : stateTitle(state), goes: .state(state == "default" ? nil : state))
-            }
-            does["rules"]?.array?.compactMap(\.string).forEach { add("Rule", $0) }
-            add("Notes", does["notes"]?.string)
-            return rows
-        }
     }
 }

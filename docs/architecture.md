@@ -317,6 +317,7 @@ target, so nothing in it has to be `public`. The rules for it:
 | `Shared/Views/FormSheet.swift` | In both apps: a sheet with a few fields and a button that saves, with each app's way of naming the sheet and its fields |
 | `Shared/Views/NewScreenSheet.swift`, `Shared/Views/Sections.swift` | In both apps: the New Screen sheet, and sections and their notes: moving screens in, out and around, the Screen menu, and the sheet that names a section or writes a note |
 | `Shared/Views/StateViews.swift`, `Shared/Views/BreakpointEditItems.swift` | In both apps: the menus that make, change and remove a screen's states and breakpoints, the sheet that names a state, and its inspector section |
+| `Shared/Views/BehaviorViews.swift` | In both apps: the inspector's sections for what a layer does when it is used, and for notes on the whole screen |
 | `MacHost.swift` | The Mac app's answer to `HostApp`, and its panels for choosing files and folders |
 | `NewProject.swift` | The welcome screen, and the New Project sheet: what the core found in a folder, the setup it suggests, and what the person changed |
 | `AddPlatform.swift` | The Add Platform sheet: what another platform would change in the project, and which of it to leave out |
@@ -331,7 +332,7 @@ target, so nothing in it has to be `public`. The rules for it:
 | `NestingCues.swift` | Indent guides in the layers panel, which show how deep the selection is nested |
 | `Slots.swift` | Component slots: a row in the layers panel and an outline on the canvas for each, which slot a layer is in, and what the inspector says about one |
 | `Announcements.swift` | The one place that has VoiceOver say something that isn't on the screen; the UI tests listen there |
-| `States.swift` | The menu of states beside the breakpoints, and what a layer does when it is used. The rest about states is in `Shared/Views/StateViews.swift` |
+| `States.swift` | The menu of states beside the breakpoints. The rest about states is in `Shared/Views/StateViews.swift` |
 | `Platforms.swift` | One view on several platforms: the bar that switches between them, the strip of small ones, and their items in the View menu. `Shared/PlatformsModel.swift` also decides which screens share a sidebar row |
 | `Looks.swift` | How a component looks in each of its states, edited in the inspector on its page |
 | `AllScreens.swift` | Every screen and section note on the canvas: names and outlines, picking and opening one, its keys and VoiceOver elements |
@@ -369,7 +370,7 @@ an agent or the CLI, it goes in Rust and the app calls it.
 and its own `Sources`, and links the Rust library built for iPad. It shows a
 project, handles its comments, changes what its inspector has fields for, adds,
 moves, resizes, copies, groups, orders and deletes layers, and creates and arranges screens, sections, notes,
-states and breakpoints. It has no git. [The decision](decisions/ipad.md) says
+states and breakpoints. It edits what layers do when used. It has no git. [The decision](decisions/ipad.md) says
 why, and what comes next. [What each app supports](platform-support.md) compares it with
 the Mac app.
 
