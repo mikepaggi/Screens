@@ -66,6 +66,7 @@ struct InspectorView: View {
             if let old { model.picker(old.field, open: false) }
             if let new { model.picker(new.field, open: true) }
         }
+        .environment(\.fieldMover, FieldOrder.mover)
         .onChange(of: model.selection) { choice = nil }
         .onChange(of: model.editPlace) { choice = nil }
         .onChange(of: model.inspectorTab) { choice = nil }
@@ -97,7 +98,7 @@ struct InspectorView: View {
     @ViewBuilder private var design: some View {
         if let state = model.state {
             StateSection(model: model, state: state).id(state)
-            if let refusal = model.inspectorRefusal, refusal.node.isEmpty { Section { RefusalLabel(refusal: refusal) } }
+            if let refusal = model.inspectorRefusal, refusal.node.isEmpty, refusal.field != "behavior.notes" { Section { RefusalLabel(refusal: refusal) } }
         } else if model.selectedNode != nil {
             PlaceSection(model: model)
         }
@@ -118,10 +119,6 @@ struct InspectorView: View {
                         if let edit = row.edit, let node = model.selection {
                             EditRow(model: model, property: row, edit: edit, node: node) { choice = $0 }
                                 .accessibilityFocused($focusedField, equals: row.field ?? "")
-                        } else if let goes = row.goes {
-                            Button { go(goes) } label: { PropertyRow(property: row, icon: "chevron.right") }
-                                .tint(.primary)
-                                .accessibilityHint(goes.isScreen ? "Opens the screen" : "Shows the state")
                         } else {
                             PropertyRow(property: row)
                         }
@@ -129,21 +126,17 @@ struct InspectorView: View {
                 }
             }
         }
+        if let node = model.selectedNode {
+            BehaviorSection(model: model, node: node.id)
+        } else if model.selection == nil, model.reply != nil {
+            ScreenNotesSection(model: model)
+        }
         if model.selection == nil { hint }
     }
 
     private var hint: some View {
         Text(model.showAllScreens ? "Open a screen and tap a layer to see what it is made of." : "Tap a layer to see what it is made of.")
             .foregroundStyle(.secondary)
-    }
-
-    private func go(_ to: LayerProperty.Destination) {
-        switch to {
-        case .screen(let id):
-            model.selection = nil
-            model.openScreen(id)
-        case .state(let name): model.showState(name)
-        }
     }
 
     // MARK: Accessibility
@@ -196,10 +189,6 @@ struct InspectorView: View {
             .accessibilityHint(d.node == nil ? "Shows where it is" : "Selects the layer")
         }
     }
-}
-
-private extension LayerProperty.Destination {
-    var isScreen: Bool { if case .screen = self { true } else { false } }
 }
 
 private extension DocumentModel {

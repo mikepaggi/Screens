@@ -2861,6 +2861,74 @@
                   ]
                 },
                 {
+                  "id": "behavior-group",
+                  "type": "frame",
+                  "width": "fill",
+                  "layout": {
+                    "direction": "column",
+                    "gap": "{space.md-tight}"
+                  },
+                  "children": [
+                    {
+                      "id": "behavior-title",
+                      "type": "instance",
+                      "component": "form-header",
+                      "props": {
+                        "label": "Behavior"
+                      }
+                    },
+                    {
+                      "id": "behavior-section",
+                      "type": "instance",
+                      "component": "form-section",
+                      "a11y": {
+                        "label": "Behavior"
+                      },
+                      "children": [
+                        {
+                          "id": "note",
+                          "type": "instance",
+                          "slot": "rows",
+                          "component": "form-row",
+                          "props": {
+                            "label": "New note",
+                            "kind": "named"
+                          },
+                          "children": [
+                            {
+                              "id": "note-field",
+                              "type": "frame",
+                              "slot": "control",
+                              "width": "fill",
+                              "height": 32.0,
+                              "layout": {
+                                "direction": "row",
+                                "align": "center"
+                              },
+                              "a11y": {
+                                "role": "textfield",
+                                "label": "New note"
+                              },
+                              "children": [
+                                {
+                                  "id": "note-placeholder",
+                                  "type": "text",
+                                  "width": "fill",
+                                  "text": "How the screen behaves",
+                                  "style": {
+                                    "typography": "{typography.body}",
+                                    "color": "{color.text.secondary}"
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
                   "id": "hint-box",
                   "type": "frame",
                   "width": "fill",
@@ -3015,6 +3083,9 @@
     "layer-selected": {
       "when": "A layer is tapped, on the canvas or in the list. Its handles resize it, and dragging it moves it. A frame's own handles change its padding and gap, where a finger has room for them.",
       "overrides": {
+        "behavior-group": {
+          "visible": false
+        },
         "hint-box": {
           "visible": false
         },

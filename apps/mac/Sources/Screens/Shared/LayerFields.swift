@@ -12,8 +12,6 @@ struct LayerProperty {
     var detail: String?
     /// Display P3 red, green, blue and alpha.
     var color: [Double]?
-    /// Where a control leads.
-    var goes: Destination?
     /// How it is changed; nil for what can only be read.
     var edit: Edit?
 
@@ -36,12 +34,6 @@ struct LayerProperty {
     var note: String?
     /// Two fields can have the same title, such as props whose names differ only in case.
     var id: String { "\(title) \(field ?? "")" }
-
-    enum Destination: Equatable {
-        case screen(String)
-        /// Nil for the normal design.
-        case state(String?)
-    }
 }
 
 extension DocumentModel {

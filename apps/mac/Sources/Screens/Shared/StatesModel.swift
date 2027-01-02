@@ -109,17 +109,19 @@ extension DocumentModel {
         return apply(request, "states.\(name)", on: "")
     }
 
-    /// Changes a field of what a layer does. Nil removes it.
+    /// Changes a field of what a layer does. Nil removes it. `screen` is as in
+    /// `describeState`.
     @discardableResult
-    func setBehavior(_ field: String, _ value: Any?, of node: String) -> Bool {
-        guard let screenID else { return false }
-        return apply(["cmd": "set_behavior", "screen": screenID, "node": node, field: value ?? NSNull()], "behavior.\(field)", on: node)
+    func setBehavior(_ field: String, _ value: Any?, of node: String, in screen: String? = nil) -> Bool {
+        // The layer can be gone when a field commits late.
+        guard let screen = screen ?? screenID, screen != screenID || sources[node] != nil else { return false }
+        return apply(["cmd": "set_behavior", "screen": screen, "node": node, field: value ?? NSNull()], "behavior.\(field)", on: node)
     }
 
     /// Replaces the notes on how the whole screen behaves.
-    func setScreenNotes(_ notes: [String]) -> Bool {
-        guard let screenID else { return false }
-        return apply(["cmd": "set_behavior", "screen": screenID, "screenNotes": notes], "behavior.notes", on: "")
+    func setScreenNotes(_ notes: [String], in screen: String? = nil) -> Bool {
+        guard let screen = screen ?? screenID else { return false }
+        return apply(["cmd": "set_behavior", "screen": screen, "screenNotes": notes], "behavior.notes", on: "")
     }
 
     /// Removes a state with everything it changes. Undo brings it back.
