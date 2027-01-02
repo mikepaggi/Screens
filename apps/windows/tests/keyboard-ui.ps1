@@ -2,7 +2,7 @@
 using namespace System.Windows.Automation
 param([string]$Cli, [string]$Exe = 'apps/windows/bin/Release/net*/win-x64/Screens.exe', [switch]$Organization, [switch]$PhaseThirteen, [switch]$Platforms,
       [ValidateSet('cpu','d3d')][string]$Renderer, [switch]$TestClipboard, [switch]$PhaseTen, $Evidence,
-      [switch]$ToolContrast)
+      [switch]$ToolContrast, [switch]$Settings)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
 Add-Type -TypeDefinition @'
@@ -52,13 +52,14 @@ if ($Evidence.workflow -eq 'speech') {
     if ($LASTEXITCODE) { throw 'Could not create test diagnostic' }
 }
 $exe = (Get-Item $Exe).FullName
-function Start-TestApp {
+function Start-TestApp([switch]$WithoutFolder) {
     $previous = $env:SCREENS_SHOW_RENDERER
     $stateDirectory = $env:SCREENS_STATE_DIR
     try {
         $env:SCREENS_STATE_DIR = "$folder-state"
         if ($Renderer) { $env:SCREENS_SHOW_RENDERER = '1' }
-        Start-Process -FilePath $exe -ArgumentList ('"{0}"' -f $folder) -PassThru
+        if ($WithoutFolder) { Start-Process -FilePath $exe -PassThru }
+        else { Start-Process -FilePath $exe -ArgumentList ('"{0}"' -f $folder) -PassThru }
     } finally {
         $env:SCREENS_STATE_DIR = $stateDirectory
         $env:SCREENS_SHOW_RENDERER = $previous
@@ -100,6 +101,58 @@ try {
         }
         if ($Evidence) { Add-Observation focus "Press $key" $expected (Get-ControlFacts $focus) fail }
         throw "After $key expected $expected, got $($focus.AutomationId) $($focus.Name)"
+    }
+    if ($Settings) {
+        function Show-Settings {
+            (Find-Entry FileMenu).GetCurrentPattern([ExpandCollapsePattern]::Pattern).Expand()
+            $entry = Find-Entry SettingsButton
+            $entry.SetFocus()
+            [ScreensKeys]::Press([IntPtr]$window.Current.NativeWindowHandle,$app.Id,[int][ConsoleKey]::Enter)
+            $null = Find-Entry ReopenLast
+        }
+        function Save-Settings {
+            (Find-Entry PrimaryButton).GetCurrentPattern([InvokePattern]::Pattern).Invoke()
+            Start-Sleep -Milliseconds 850
+        }
+        function Set-ColorField($id, $value) {
+            (Find-Entry $id).GetCurrentPattern([ValuePattern]::Pattern).SetValue($value)
+        }
+        $null = Find-Entry Canvas.title
+        $manifest = Join-Path $folder screens.json
+        $before = (Get-FileHash $manifest).Hash
+        Show-Settings
+        (Find-Entry ReopenLast).SetFocus()
+        Test-Key Tab AppearanceChoice
+        (Find-Entry FollowAppearance).GetCurrentPattern([TogglePattern]::Pattern).Toggle()
+        (Find-Entry RequireTokens).GetCurrentPattern([TogglePattern]::Pattern).Toggle()
+        Set-ColorField CanvasLight '#285680'
+        Set-ColorField CanvasDark 'bad-color'
+        Save-Settings
+        $null = Find-Entry SettingsError
+        if ((Get-FileHash $manifest).Hash -ne $before) { throw 'Invalid color changed the project' }
+        Set-ColorField CanvasDark '#285680'
+        Save-Settings
+        $saved = Get-Content $manifest -Raw | ConvertFrom-Json
+        if ($saved.canvas.background -ne '#285680' -or $saved.canvas.backgroundDark -ne '#285680' -or
+            $saved.rules.strictTokens -ne $false) { throw 'Missing saved settings' }
+        Close-TestWindow $app $window
+        if (!$app.WaitForExit(5000)) { throw 'Could not close Starter' }
+        $app = Start-TestApp -WithoutFolder
+        $window = Wait-TestWindow $app
+        $null = Find-Entry Canvas.title
+        if ((Find-Entry SystemButton).Current.Name -notmatch 'Preview . (light|dark)') { throw 'Missing automatic preview' }
+        Show-Settings
+        (Find-Entry ReopenLast).GetCurrentPattern([TogglePattern]::Pattern).Toggle()
+        Set-ColorField CanvasDark ''
+        Save-Settings
+        if ((Get-Content $manifest -Raw | ConvertFrom-Json).canvas.backgroundDark) { throw 'Did not reset dark color' }
+        Close-TestWindow $app $window
+        if (!$app.WaitForExit(5000)) { throw 'Could not close reopened project' }
+        $app = Start-TestApp -WithoutFolder
+        $window = Wait-TestWindow $app
+        if ((Find-Entry CanvasNote).Current.Name -ne 'Open a project to begin.') { throw 'Reopened after opt-out' }
+        Write-Output 'Settings validation, project save, automatic preview, reopen, reset and opt-out passed.'
+        return
     }
     if ($Platforms) {
         $resize = $window.GetCurrentPattern([TransformPattern]::Pattern)

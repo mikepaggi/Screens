@@ -1,6 +1,8 @@
 # Design references
 
-Screenshots kept next to the code as visual references for the Mac app.
+Screenshots kept next to the code as visual references for the apps.
+
+- [Windows Settings](windows-settings.png) shows startup and preview preferences above the shared project controls. Render the `settings` state of `main-window-windows` to compare the light and dark designs.
 
 - `screens-liquid-glass-foundation.png`: the Liquid Glass foundation of the Mac app (macOS 26), with the screens and layers sidebar, canvas, and inspector showing checks and the VoiceOver reading order.
 - `screens-visual-diff.png`: a changed screen next to how it looked at the last commit, opened from the Changes popover, with added, removed and changed layers outlined and listed.

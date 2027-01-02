@@ -47,6 +47,9 @@ public partial class MainWindow : Window {
 
     public MainWindow() {
         InitializeComponent();
+        CanvasTheme.SelectionChanged += ChangeCanvasTheme;
+        CanvasTheme.SelectedIndex = windowPreferences.Appearance;
+        CanvasPane.ActualThemeChanged += (_, _) => RefreshAppearance();
         ConfigureMenus();
         ConfigurePanels();
         AppWindow.SetIcon(System.IO.Path.Combine(AppContext.BaseDirectory, "Screens.ico"));
@@ -79,10 +82,8 @@ public partial class MainWindow : Window {
                 root.XamlRoot.Changed += (_, _) => RequestCanvasDraw();
                 // A project given on the command line opens at launch, the way
                 // `build.sh run [dir]` does on the Mac.
-                string[] args = Environment.GetCommandLineArgs();
-                if (args.Length > 1 && Directory.Exists(args[1])) {
-                    await OpenPathAsync(args[1]);
-                }
+                var folder = windowPreferences.LaunchFolder(Environment.GetCommandLineArgs());
+                if (folder != null) await OpenPathAsync(folder);
             };
         }
     }
@@ -167,29 +168,31 @@ public partial class MainWindow : Window {
         EditMenu.IsEnabled = ViewMenu.IsEnabled = ScreenMenu.IsEnabled = LayerActions.IsEnabled = SystemButton.IsEnabled = true;
         ResetSelection();
         LoadPlatformPreferences(path);
-        await ShowProjectAsync();
+        if (await ShowProjectAsync() && windowPreferences.Reopen)
+            SaveWindowPreferences(windowPreferences with { LastProject = Path.GetFullPath(opened.Root) });
         if (opened == core) StartPolling();
     }
 
     /// Lists the project's screens, as the `project` command says, in reading
     /// order, and names the project in the title bar.
-    async Task ShowProjectAsync() {
+    async Task<bool> ShowProjectAsync() {
         var current = core;
-        if (current is null) return;
+        if (current is null) return false;
         JsonNode project;
         try {
             project = await Task.Run(() => current.Call("""{"cmd":"project"}"""));
             await RefreshOutside(current);
         } catch (ObjectDisposedException) {
-            return; // Another project was opened meanwhile.
+            return false; // Another project was opened meanwhile.
         } catch (Exception error) {
             Status.Text = error.Message;
-            return;
+            return false;
         }
-        if (current != core) return;
+        if (current != core) return false;
         ProjectName.Text = project["name"]?.GetValue<string>() ?? "Screens";
         Title = $"{ProjectName.Text} — Screens";
         ShowSections(project);
+        return true;
     }
 
     void CanvasAreaSizeChanged(object sender, SizeChangedEventArgs e) => RequestCanvasDraw();
@@ -320,7 +323,7 @@ public partial class MainWindow : Window {
         var widthName = board?.RenderKey ?? breakpoint;
         if (gpu == GpuState.Ready) {
             try {
-                var frame = current.RenderGpu(screen, widthName, state, width, height, renderView, time, AttachChain, RenderModes, locale);
+                var frame = current.RenderGpu(screen, widthName, state, width, height, renderView, time, AttachChain, RenderModes, locale, CanvasColor);
                 if (frame.drew) {
                     if (canvasBitmap != null) ClearBitmap();
                     return frame;
@@ -333,7 +336,7 @@ public partial class MainWindow : Window {
             AttachChain(IntPtr.Zero);
         }
         EnsureCanvasBitmap(width, height);
-        var result = current.Render(screen, widthName, state, canvasPixels!, width, height, renderView, 0, time, RenderModes, locale);
+        var result = current.Render(screen, widthName, state, canvasPixels!, width, height, renderView, CanvasColor, time, RenderModes, locale);
         if (result.drew) ShowCanvasPixels();
         return result;
     }

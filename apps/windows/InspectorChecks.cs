@@ -55,7 +55,11 @@ public partial class MainWindow {
     }
 
     void ChangeCanvasTheme(object sender, SelectionChangedEventArgs e) {
-        CanvasPane.RequestedTheme = ((ComboBox)sender).SelectedIndex switch {
+        int index = ((ComboBox)sender).SelectedIndex;
+        if (index < 0) return;
+        if (windowPreferences.Appearance != index)
+            SaveWindowPreferences(windowPreferences with { Appearance = index });
+        CanvasPane.RequestedTheme = index switch {
             1 => ElementTheme.Light, 2 => ElementTheme.Dark, _ => ElementTheme.Default,
         };
     }

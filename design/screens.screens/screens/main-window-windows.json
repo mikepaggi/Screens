@@ -2289,6 +2289,513 @@
           ]
         }
       ]
+    },
+    {
+      "id": "settings-overlay",
+      "type": "frame",
+      "x": 0.0,
+      "y": 31.0,
+      "width": 1144.0,
+      "height": "hug",
+      "visible": false,
+      "children": [
+        {
+          "id": "settings-scrim",
+          "type": "frame",
+          "x": 0.0,
+          "y": 0.0,
+          "width": 1144.0,
+          "height": 796.0,
+          "fill": "{color.windows.text.title-bar}",
+          "opacity": 0.32,
+          "a11y": {
+            "hidden": true
+          }
+        },
+        {
+          "id": "settings-dialog",
+          "type": "frame",
+          "x": 371.0,
+          "y": 134.0,
+          "width": 403.0,
+          "height": "hug",
+          "fill": "{color.windows.surface.group}",
+          "stroke": "{color.windows.line.control}",
+          "strokeWidth": "{border.thin}",
+          "radius": "{radius.group}",
+          "layout": {
+            "direction": "column"
+          },
+          "children": [
+            {
+              "id": "settings-body",
+              "type": "frame",
+              "width": "fill",
+              "layout": {
+                "direction": "column",
+                "gap": "{space.bar}",
+                "padding": "{space.groups}",
+                "align": "start"
+              },
+              "children": [
+                {
+                  "id": "settings-title",
+                  "type": "text",
+                  "width": "fill",
+                  "height": "hug",
+                  "text": "Settings",
+                  "style": {
+                    "typography": "{typography.design-title}",
+                    "color": "{color.text.primary}"
+                  }
+                },
+                {
+                  "id": "pc-settings",
+                  "type": "text",
+                  "width": "fill",
+                  "height": "hug",
+                  "text": "On this PC",
+                  "style": {
+                    "typography": "{typography.body}",
+                    "color": "{color.text.primary}"
+                  }
+                },
+                {
+                  "id": "reopen-project",
+                  "type": "frame",
+                  "width": "fill",
+                  "height": "hug",
+                  "layout": {
+                    "direction": "row",
+                    "gap": "{space.row}",
+                    "padding": {
+                      "top": "{space.sm}",
+                      "bottom": "{space.sm}"
+                    },
+                    "align": "center"
+                  },
+                  "a11y": {
+                    "role": "checkbox",
+                    "label": "Reopen the last project at startup"
+                  },
+                  "children": [
+                    {
+                      "id": "reopen-project-box",
+                      "type": "frame",
+                      "width": 20.0,
+                      "height": 20.0,
+                      "fill": "{color.control.accent}",
+                      "radius": "{radius.control}",
+                      "children": [
+                        {
+                          "id": "reopen-project-tick",
+                          "type": "path",
+                          "x": 5.0,
+                          "y": 6.0,
+                          "stroke": "{color.text.onAccent}",
+                          "strokeWidth": "{border.thin}",
+                          "d": "M0 4 L3 7 L10 0",
+                          "a11y": {
+                            "hidden": true
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "id": "reopen-project-label",
+                      "type": "text",
+                      "width": "fill",
+                      "height": "hug",
+                      "text": "Reopen the last project at startup",
+                      "style": {
+                        "typography": "{typography.body}",
+                        "color": "{color.text.primary}"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "id": "appearance-setting",
+                  "type": "frame",
+                  "width": "fill",
+                  "layout": {
+                    "direction": "column",
+                    "gap": "{space.row}",
+                    "align": "center"
+                  },
+                  "children": [
+                    {
+                      "id": "theme-title",
+                      "type": "text",
+                      "width": "fill",
+                      "height": "hug",
+                      "text": "Canvas appearance",
+                      "style": {
+                        "typography": "{typography.body}",
+                        "color": "{color.text.primary}"
+                      }
+                    },
+                    {
+                      "id": "theme-choice",
+                      "type": "instance",
+                      "width": "fill",
+                      "component": "combo-box-windows",
+                      "props": {
+                        "name": "Canvas appearance",
+                        "value": "Windows default"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "id": "follow-appearance",
+                  "type": "frame",
+                  "width": "fill",
+                  "height": "hug",
+                  "layout": {
+                    "direction": "row",
+                    "gap": "{space.row}",
+                    "padding": {
+                      "top": "{space.sm}",
+                      "bottom": "{space.sm}"
+                    },
+                    "align": "center"
+                  },
+                  "a11y": {
+                    "role": "checkbox",
+                    "label": "Preview light and dark modes with the canvas"
+                  },
+                  "children": [
+                    {
+                      "id": "follow-appearance-box",
+                      "type": "frame",
+                      "width": 20.0,
+                      "height": 20.0,
+                      "fill": "{color.windows.surface.group}",
+                      "stroke": "{color.line.segment}",
+                      "strokeWidth": "{border.thin}",
+                      "radius": "{radius.control}"
+                    },
+                    {
+                      "id": "follow-appearance-label",
+                      "type": "text",
+                      "width": "fill",
+                      "height": "hug",
+                      "text": "Preview light and dark modes with the canvas",
+                      "style": {
+                        "typography": "{typography.body}",
+                        "color": "{color.text.primary}"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "id": "shared-settings",
+                  "type": "text",
+                  "width": "fill",
+                  "height": "hug",
+                  "text": "Shared with this project",
+                  "style": {
+                    "typography": "{typography.body}",
+                    "color": "{color.text.primary}"
+                  }
+                },
+                {
+                  "id": "require-tokens",
+                  "type": "frame",
+                  "width": "fill",
+                  "height": "hug",
+                  "layout": {
+                    "direction": "row",
+                    "gap": "{space.row}",
+                    "padding": {
+                      "top": "{space.sm}",
+                      "bottom": "{space.sm}"
+                    },
+                    "align": "center"
+                  },
+                  "a11y": {
+                    "role": "checkbox",
+                    "label": "Require design tokens for colors and sizes"
+                  },
+                  "children": [
+                    {
+                      "id": "require-tokens-box",
+                      "type": "frame",
+                      "width": 20.0,
+                      "height": 20.0,
+                      "fill": "{color.control.accent}",
+                      "radius": "{radius.control}",
+                      "children": [
+                        {
+                          "id": "require-tokens-tick",
+                          "type": "path",
+                          "x": 5.0,
+                          "y": 6.0,
+                          "stroke": "{color.text.onAccent}",
+                          "strokeWidth": "{border.thin}",
+                          "d": "M0 4 L3 7 L10 0",
+                          "a11y": {
+                            "hidden": true
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "id": "require-tokens-label",
+                      "type": "text",
+                      "width": "fill",
+                      "height": "hug",
+                      "text": "Require design tokens for colors and sizes",
+                      "style": {
+                        "typography": "{typography.body}",
+                        "color": "{color.text.primary}"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "id": "background-fields",
+                  "type": "frame",
+                  "width": "fill",
+                  "layout": {
+                    "direction": "row",
+                    "gap": "{space.bar}",
+                    "align": "start"
+                  },
+                  "children": [
+                    {
+                      "id": "background-light-field",
+                      "type": "frame",
+                      "width": "fill",
+                      "layout": {
+                        "direction": "column",
+                        "gap": "{space.row}",
+                        "align": "center"
+                      },
+                      "children": [
+                        {
+                          "id": "background-light-title",
+                          "type": "text",
+                          "width": "fill",
+                          "height": "hug",
+                          "text": "Light background",
+                          "style": {
+                            "typography": "{typography.body}",
+                            "color": "{color.text.primary}"
+                          }
+                        },
+                        {
+                          "id": "background-light",
+                          "type": "frame",
+                          "width": "fill",
+                          "height": "hug",
+                          "fill": "{color.windows.surface.field}",
+                          "stroke": "{color.windows.line.control}",
+                          "strokeWidth": "{border.thin}",
+                          "radius": "{radius.control}",
+                          "layout": {
+                            "direction": "row",
+                            "padding": {
+                              "top": "{space.sm}",
+                              "right": "{space.row}",
+                              "bottom": "{space.sm}",
+                              "left": "{space.bar}"
+                            },
+                            "align": "center"
+                          },
+                          "a11y": {
+                            "role": "textfield",
+                            "label": "Light background"
+                          },
+                          "children": [
+                            {
+                              "id": "background-light-hint",
+                              "type": "text",
+                              "width": "fill",
+                              "height": "hug",
+                              "text": "Default",
+                              "style": {
+                                "typography": "{typography.body}",
+                                "color": "{color.text.secondary}"
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "id": "background-dark-field",
+                      "type": "frame",
+                      "width": "fill",
+                      "layout": {
+                        "direction": "column",
+                        "gap": "{space.row}",
+                        "align": "center"
+                      },
+                      "children": [
+                        {
+                          "id": "background-dark-title",
+                          "type": "text",
+                          "width": "fill",
+                          "height": "hug",
+                          "text": "Dark background",
+                          "style": {
+                            "typography": "{typography.body}",
+                            "color": "{color.text.primary}"
+                          }
+                        },
+                        {
+                          "id": "background-dark",
+                          "type": "frame",
+                          "width": "fill",
+                          "height": "hug",
+                          "fill": "{color.windows.surface.field}",
+                          "stroke": "{color.windows.line.control}",
+                          "strokeWidth": "{border.thin}",
+                          "radius": "{radius.control}",
+                          "layout": {
+                            "direction": "row",
+                            "padding": {
+                              "top": "{space.sm}",
+                              "right": "{space.row}",
+                              "bottom": "{space.sm}",
+                              "left": "{space.bar}"
+                            },
+                            "align": "center"
+                          },
+                          "a11y": {
+                            "role": "textfield",
+                            "label": "Dark background"
+                          },
+                          "children": [
+                            {
+                              "id": "background-dark-hint",
+                              "type": "text",
+                              "width": "fill",
+                              "height": "hug",
+                              "text": "Use light background",
+                              "style": {
+                                "typography": "{typography.body}",
+                                "color": "{color.text.secondary}"
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "id": "settings-help",
+                  "type": "text",
+                  "width": "fill",
+                  "height": "hug",
+                  "text": "Enter CSS colors such as #242424. Clear a field to reset it.",
+                  "style": {
+                    "typography": "{typography.body}",
+                    "color": "{color.text.primary}"
+                  }
+                }
+              ]
+            },
+            {
+              "id": "settings-footer",
+              "type": "frame",
+              "width": "fill",
+              "height": "hug",
+              "fill": "{color.windows.surface.inspector}",
+              "radius": "{radius.group}",
+              "layout": {
+                "direction": "row",
+                "gap": "{space.row}",
+                "padding": "{space.canvas-top}"
+              },
+              "children": [
+                {
+                  "id": "settings-save",
+                  "type": "frame",
+                  "width": "fill",
+                  "height": "hug",
+                  "fill": "{color.windows.surface.button}",
+                  "stroke": "{color.windows.line.control}",
+                  "strokeWidth": "{border.thin}",
+                  "radius": "{radius.control}",
+                  "layout": {
+                    "direction": "row",
+                    "padding": {
+                      "top": "{space.sm}",
+                      "bottom": "{space.sm}"
+                    },
+                    "align": "center",
+                    "justify": "center"
+                  },
+                  "a11y": {
+                    "role": "button",
+                    "label": "Save"
+                  },
+                  "children": [
+                    {
+                      "id": "settings-save-label",
+                      "type": "text",
+                      "text": "Save",
+                      "style": {
+                        "typography": "{typography.body}",
+                        "color": "{color.text.primary}"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "id": "settings-cancel",
+                  "type": "frame",
+                  "width": "fill",
+                  "height": "hug",
+                  "fill": "{color.windows.surface.button}",
+                  "stroke": "{color.windows.line.control}",
+                  "strokeWidth": "{border.thin}",
+                  "radius": "{radius.control}",
+                  "layout": {
+                    "direction": "row",
+                    "padding": {
+                      "top": "{space.sm}",
+                      "bottom": "{space.sm}"
+                    },
+                    "align": "center",
+                    "justify": "center"
+                  },
+                  "a11y": {
+                    "role": "button",
+                    "label": "Cancel"
+                  },
+                  "children": [
+                    {
+                      "id": "settings-cancel-label",
+                      "type": "text",
+                      "text": "Cancel",
+                      "style": {
+                        "typography": "{typography.body}",
+                        "color": "{color.text.primary}"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
     }
-  ]
+  ],
+  "states": {
+    "settings": {
+      "when": "File → Settings is open with a project loaded.",
+      "announce": "Settings",
+      "overrides": {
+        "settings-overlay": {
+          "visible": true
+        }
+      }
+    }
+  }
 }

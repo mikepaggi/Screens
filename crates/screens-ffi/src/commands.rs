@@ -3278,10 +3278,32 @@ impl Session {
                 let (system, diagnostics) = system_breakpoints(&self.project);
                 Ok(json!({ "breakpoints": system, "diagnostics": diagnostics }))
             }
-            // Sets or clears (`color: null`) the project's canvas background
-            // for `appearance` "light" (the default) or "dark". It is a
-            // project setting, written straight to `screens.json`, not a
-            // design edit, so it is not an undo step.
+            // Apply the project fields of the Settings dialog together. An invalid
+            // color or a newly broken token rule must leave all three unchanged.
+            "set_project_settings" => {
+                let color = |key: &str| match req.get(key) {
+                    Some(Json::Null) => Ok(None),
+                    Some(Json::String(css)) if screens_core::Color::parse(css).is_some() => {
+                        Ok(Some(css.clone()))
+                    }
+                    _ => Err(format!("Expected a CSS color or null for {key}")),
+                };
+                let light = color("light")?;
+                let dark = color("dark")?;
+                let strict = req["strictTokens"]
+                    .as_bool()
+                    .ok_or("Expected a boolean for strictTokens")?;
+                let path = self.project.root.join(screens_core::project::MANIFEST_FILE);
+                self.guarded_paths(Reach::Project, vec![path], false, |p| {
+                    p.manifest.canvas.background = light;
+                    p.manifest.canvas.background_dark = dark;
+                    p.manifest.rules.strict_tokens = strict;
+                    p.save_manifest().map_err(|e| e.to_string())?;
+                    Ok(())
+                })?;
+                Ok(json!({}))
+            }
+            // This single-color command does not add an undo step.
             "set_canvas_background" => {
                 let manifest = [self.project.root.join(screens_core::project::MANIFEST_FILE)];
                 self.check_not_waiting_for(&manifest)?;
