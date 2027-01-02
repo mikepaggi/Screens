@@ -11,13 +11,18 @@ namespace Screens;
 public partial class MainWindow {
     JsonArray components = [], collections = [];
     Dictionary<string, string> modes = [];
+    Dictionary<string, string> explicitModes = [];
     string? RenderModes => modes.Count == 0 ? null : JsonSerializer.Serialize(modes);
 
     void UpdateSystem(JsonNode project) {
         components = project["components"]!.AsArray();
         collections = project["collections"]!.AsArray();
-        modes = modes.Where(pair => collections.Any(c => c!["name"]!.ToString() == pair.Key &&
-            c["byWidth"] == null && c["modes"]!.AsArray().Any(m => m!.ToString() == pair.Value))).ToDictionary();
+        explicitModes = explicitModes.Where(pair => collections.Any(c => c!["name"]!.ToString() == pair.Key &&
+            c["byWidth"]?.GetValue<bool>() != true && c["modes"]!.AsArray().Any(m => m!.ToString() == pair.Value))).ToDictionary();
+        modes = new(explicitModes);
+        foreach (var collection in collections.OfType<JsonObject>())
+            if (windowPreferences.AutomaticMode(collection, DarkCanvas) is string mode)
+                modes.TryAdd(collection["name"]!.ToString(), mode);
         var label = modes.Count == 0 ? "Design system…" : $"Preview · {string.Join(", ", modes.Values)}…";
         AutomationProperties.SetName(SystemButton, label);
         ToolTipService.SetToolTip(SystemButton, label);
@@ -189,15 +194,17 @@ public partial class MainWindow {
     async Task ChooseMode(JsonNode collection, string? node, bool preview) {
         string name = collection["name"]!.ToString();
         var rows = collection["modes"]!.AsArray().Select(m => new Choice(m!.ToString(), m.ToString()));
-        var pick = Picker("ModeChoice", name, rows.Prepend(new(null, preview ? "As designed" : "Inherit")),
-            preview ? modes.GetValueOrDefault(name) : OwnMode(node, name));
+        var automatic = windowPreferences.AutomaticMode(collection, DarkCanvas);
+        var defaultLabel = automatic == null ? "As designed" : $"Canvas appearance ({automatic})";
+        var pick = Picker("ModeChoice", name, rows.Prepend(new(null, preview ? defaultLabel : "Inherit")),
+            preview ? explicitModes.GetValueOrDefault(name) : OwnMode(node, name));
         if (!await ConfirmAsync(preview ? "Preview only" : "Save mode", Panel(pick,
             Note(preview ? "Applies to this window without changing files." : $"{Scope.Label} · {node ?? "Screen"}")),
             preview ? "Preview" : "Save")) return;
         var mode = Selected(pick);
         if (preview) {
-            if (mode == null) modes.Remove(name);
-            else modes[name] = mode;
+            if (mode == null) explicitModes.Remove(name);
+            else explicitModes[name] = mode;
             await ShowProjectAsync();
         } else await WriteAsync(new { cmd = "set_mode", screen = Scope.Screen, node, collection = name,
             mode, breakpoint, state, asShown = true });

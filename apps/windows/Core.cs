@@ -116,11 +116,11 @@ sealed class Core : IDisposable {
     // Attach the borrowed swap chain while the handle is still locked.
     public (bool drew, int motion, double next) RenderGpu(
         string screen, string? breakpoint, string? state, int width, int height,
-        ViewTransform view, double time, Action<IntPtr> attach, string? modes = null, string? locale = null) {
+        ViewTransform view, double time, Action<IntPtr> attach, string? modes = null, string? locale = null, uint pasteboard = 0) {
         lock (gate) {
             if (handle == IntPtr.Zero) throw new ObjectDisposedException(nameof(Core));
             var chain = Native.screens_render_d3d(handle, screen, breakpoint, state, modes, locale,
-                width, height, view, 0, time, out int motion, out double next);
+                width, height, view, pasteboard, time, out int motion, out double next);
             if (chain == IntPtr.Zero) return (false, 0, 0);
             attach(chain);
             return (true, motion, next);

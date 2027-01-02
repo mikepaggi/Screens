@@ -318,6 +318,32 @@ the instructions. The app leaves agent configuration to you.
 
 ![The Windows workspace with Home open, the layer hierarchy on the left, view and drawing controls around the canvas and the inspector on the right.](images/windows-workspace.png)
 
+### Windows settings
+
+Open **File > Settings** with or without a project. By default, Screens
+reopens the last project that loaded successfully. A folder supplied on
+the command line takes precedence. If the remembered project is missing,
+use Open to pick another. Turn off reopening to forget the path.
+
+Canvas appearance follows Windows by default. Choose Light or Dark to
+override it. Optionally preview matching light and dark token modes when
+a collection has both. Width-based collections keep following width.
+An explicit mode preview wins until you switch back to Canvas appearance
+or open another project. These preferences live on this PC in
+`%LOCALAPPDATA%\Screens\window.json`. Tests override the directory with
+`SCREENS_STATE_DIR`.
+
+With a project open, you can also require design tokens and enter CSS
+colors for the light and dark canvas backgrounds. Clear Dark to use Light,
+or clear both to restore the default. Save applies the shared settings
+in one undoable edit. If validation fails, correct the entries in the
+dialog and save again.
+
+Run `dotnet run --project apps/windows/tests -- --settings` for startup
+and preference checks. After building the app, run
+`./apps/windows/tests/keyboard-ui.ps1 -Settings` on an interactive desktop
+to check validation, saving, relaunch, reset and opt-out.
+
 ### Windows canvas authoring
 
 Open a disposable project and press Ctrl+N. Enter a name and an unused ID
@@ -492,8 +518,8 @@ Select the screen in Base and Default to add a project breakpoint.
   width and layer. A missing accessible name opens **Accessibility**.
   For a component descendant, inspect the owning instance. Set Role,
   Accessible name, Hint or Decorative and compare the refreshed diagnostics
-  and reading order with the canvas. The inspector text and canvas appearance
-  controls default to Windows settings and last for this window.
+  and reading order with the canvas. Inspector text follows Windows unless
+  changed for this window. [Canvas appearance](#windows-settings) persists.
 
 ![The Intro frame selected on Windows, with blue spacing handles on the canvas and the Gap and Padding controls in extra-large inspector text.](images/windows-inspector.jpg)
 

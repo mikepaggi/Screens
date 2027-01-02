@@ -3005,6 +3005,47 @@ mod tests {
     }
 
     #[test]
+    fn project_settings_are_one_guarded_edit() {
+        use serde_json::json;
+        let dir = starter_copy();
+        let h = open(dir.path());
+        let manifest = || std::fs::read(dir.path().join("screens.json")).unwrap();
+        let original = manifest();
+        let save = |light: &str, strict: bool| {
+            call(
+                h,
+                json!({"cmd":"set_project_settings","light":light,"dark":null,"strictTokens":strict}),
+            )
+        };
+        assert_eq!(save("invalid", false)["ok"], false);
+        assert_eq!(manifest(), original);
+        assert_eq!(save("#336699", false)["ok"], true);
+        let project = || call(h, json!({"cmd":"project"}));
+        assert_eq!(project()["canvas"]["dark"]["hex"], "#336699");
+        assert_eq!(project()["strictTokens"], false);
+        call(h, json!({"cmd":"undo"}));
+        assert_eq!(manifest(), original);
+        call(h, json!({"cmd":"redo"}));
+        assert_eq!(project()["strictTokens"], false);
+        call(
+            h,
+            json!({"cmd":"set_mode","screen":"home","collection":"color-mode","mode":"light"}),
+        );
+        let raw = call(
+            h,
+            json!({"cmd":"set","screen":"home","node":"card-title","field":"style.color","value":"#123456"}),
+        );
+        assert_eq!(raw["ok"], true, "{raw}");
+        let before = manifest();
+        let refused = save("#112233", true);
+        assert_eq!(refused["ok"], false, "{refused}");
+        assert_eq!(manifest(), before);
+        assert_eq!(project()["strictTokens"], false);
+        assert_eq!(project()["canvas"]["light"]["hex"], "#336699");
+        unsafe { screens_close(h) };
+    }
+
+    #[test]
     fn canvas_background_is_a_project_setting() {
         let dir = starter_copy();
         let h = open(dir.path());
