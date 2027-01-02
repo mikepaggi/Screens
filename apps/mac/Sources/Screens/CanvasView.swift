@@ -472,17 +472,15 @@ final class CanvasNSView: NSView {
             let at = spacingDrag.map { ($0.handle.field, $0.handle.index) } ?? spacingHover.map { ($0.field, $0.index) }
             let active = spacingHandles.first { h in at.map { $0 == (h.field, h.index) } ?? false }
             let field = spacingDrag?.field ?? active?.field
-            var text: String?
-            if let field {
-                let step = spacingDrag?.step
-                let token = step != nil ? step?.token : model.spacingToken(field, on: node.id)
-                let value = step?.value ?? spacing.value(field) ?? 0
-                text = [field.title, token.map(tokenName), "\(formatted(value)) pt"].compactMap { $0 }.joined(separator: " · ")
-            }
+            let text = field.map { model.spacingWords($0, spacingDrag?.step, of: spacing, on: node.id) }
             effectiveAppearance.performAsCurrentDrawingAppearance {
+                let contrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
                 spacingLayer.update(spacingHandles, active: active,
                                     fields: field == .padding ? Set(SpacingField.sides) : Set([field].compactMap { $0 }),
-                                    text: text, within: clearRect, scale: window?.backingScaleFactor ?? 2)
+                                    text: text, within: clearRect,
+                                    look: SpacingOverlay.Look(color: (contrast ? NSColor.systemBlue : .controlAccentColor).cgColor, contrast: contrast,
+                                                              font: NSFont.systemFont(ofSize: TextSize.canvas(11), weight: .medium),
+                                                              scale: window?.backingScaleFactor ?? 2))
             }
         } else {
             spacingHover = nil
@@ -490,52 +488,24 @@ final class CanvasNSView: NSView {
         }
     }
 
-    private func spacingHandle(at p: CGPoint) -> SpacingHandle? {
-        // Targets can overlap in a small frame: the closest grip wins.
-        spacingHandles.filter { $0.target.contains(p) }
-            .min { hypot($0.grip.midX - p.x, $0.grip.midY - p.y) < hypot($1.grip.midX - p.x, $1.grip.midY - p.y) }
-    }
-
-    /// Follows a dragged handle to the nearest token. Holding Option changes
-    /// all four sides of the padding.
+    /// Holding Option changes all four sides of the padding.
     private func dragSpacing(to p: CGPoint, allSides: Bool) {
         guard let model, var drag = spacingDrag else { return }
-        let handle = drag.handle
-        let distance = handle.horizontal ? p.x - drag.start.x : p.y - drag.start.y
-        // A few points of slack so a click never changes anything.
-        guard drag.field != nil || abs(distance) > 3, let from = drag.before.value(handle.field) else { return }
-        let field = allSides && handle.field.isPadding ? .padding : handle.field
-        let raw = max(from + distance * handle.sign / zoom, 0)
-        // Back where it began is what it was, even a raw size beside a token.
-        let token = model.spacingToken(field, on: drag.node)
-        let step = field == handle.field && !model.strictTokens && abs(raw - from) < 0.5
-            ? SpacingStep(token: token, reference: token.map { "{\($0)}" }, value: from)
-            : model.dragStep(field, to: raw, reach: 5 / zoom)
-        guard let step else { return }
-        let moved = drag.field != field || drag.step?.value != step.value
-        drag.field = field
-        drag.step = step
+        model.drag(&drag, to: p, zoom: zoom, allSides: allSides)
         spacingDrag = drag
-        if moved {
-            if drag.changes { model.preview(field.path, model.stored(step), on: drag.node) } else { model.endPreview() }
-        }
-        handle.cursor.set()
+        if drag.field != nil { drag.handle.cursor.set() }
         updateOverlay()
     }
 
     private func endSpacingDrag(save: Bool) {
         guard let model, let drag = spacingDrag else { return }
         spacingDrag = nil
-        if save, drag.changes, let field = drag.field, let step = drag.step {
-            model.setSpacing(field, to: step, on: drag.node)
-        } else if drag.field != nil {
-            model.endPreview()
-        }
+        if save { model.finish(drag) } else { model.cancel(drag) }
         updateOverlay()
     }
 
     private func hoverSpacing(at p: CGPoint?) {
-        let handle = p.flatMap(spacingHandle), node = model?.selection
+        let handle = p.flatMap { spacingHandles.at($0) }, node = model?.selection
         guard handle?.field != spacingHover?.field || handle?.index != spacingHover?.index else { return }
         spacingHover = handle.flatMap { h in node.map { ($0, h.field, h.index) } }
         window?.invalidateCursorRects(for: self)
@@ -639,9 +609,9 @@ final class CanvasNSView: NSView {
             openThread(pin.id)
             return
         }
-        if event.clickCount == 1, let model, let node = model.selection, let handle = spacingHandle(at: p),
-           let before = model.selectedSpacing() {
-            spacingDrag = SpacingDrag(node: node, handle: handle, start: p, before: before)
+        if event.clickCount == 1, let model, let handle = spacingHandles.at(p),
+           let drag = model.startSpacing(handle, at: p) {
+            spacingDrag = drag
             return
         }
         // The selected path can be dragged from anywhere in its box, so its

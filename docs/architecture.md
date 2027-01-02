@@ -288,6 +288,7 @@ target, so nothing in it has to be `public`. The rules for it:
 | `Shared/Core.swift` | Wraps the C interface: opens the project, sends commands, decodes replies |
 | `Shared/DocumentModel.swift` | App state: the open screen, selection, breakpoint, state, tools. Opens projects in the background. Polls `reload_if_changed` every half second to show outside edits, and has changed files read in the background |
 | `Shared/LayerDragModel.swift` | Dragging layers, in both apps: where one would land, moving and resizing as one undo step, moving and resizing by steps, and the line that shows where it drops |
+| `Shared/SpacingOverlay.swift`, `Shared/SpacingHandlesModel.swift`, `Shared/Views/SpacingMenu.swift` | Changing the selected auto layout frame's gap and padding on the canvas, in both apps: where the handles are for a pointer or a finger, how they look, drags that snap to tokens (and rest between them when raw values are allowed), and the Layer menu's Spacing items |
 | `Shared/CanvasTypingModel.swift` | Typing in a text on the canvas, in both apps: which words it edits, in which language, where the editor goes, its font, and what VoiceOver says. Each app has its own `CanvasTextEditor.swift`, around the system's text view |
 | `Shared/FlowSlot.swift` | Where a layer dragged over an auto layout frame drops, including between the lines of a wrapping one |
 | `Shared/GitReader.swift` | Compares the project with its history in the background, in a session of its own |
@@ -328,7 +329,7 @@ target, so nothing in it has to be `public`. The rules for it:
 | `ImportScreens.swift` | The Import Screens from App sheet: the app's screens from the core's `app_screens`, and Copy for Agent with its `import_request` |
 | `CapturePages.swift` | The running web app in that sheet: opens it, runs the core's `capture_script` in it, gets the pictures the page may not read, and gives it all to `import_capture` |
 | `CanvasView.swift` | The canvas: a `CAMetalLayer` drawn by `screens_render_metal`, plus pointer, keyboard and VoiceOver handling |
-| `SpacingHandles.swift` | Changing the selected auto layout frame's gap and padding on the canvas: handles that snap to tokens (and rest between them when raw values are allowed), the Layer menu's Spacing items, and sliders for VoiceOver |
+| `SpacingHandles.swift` | The spacing handles' pointers, and their sliders for VoiceOver. The rest is in `Shared/SpacingOverlay.swift` |
 | `PathEditing.swift` | Vector paths in the app: which path and points are being edited, the pen's draft, combining shapes, SVG files, and the Layer menu's Points items |
 | `PathCanvas.swift` | The pen and pencil on the canvas, dragging points and handles, their keys, overlay and VoiceOver elements |
 | `NestingCues.swift` | Indent guides in the layers panel, which show how deep the selection is nested |
@@ -405,6 +406,10 @@ the Mac app.
   there would be nowhere to move the canvas from. A trackpad or mouse has other ways to move
   around, so its pointer drags any layer at once, as on the Mac. Two fingers always move the
   canvas. A second finger, or Escape, cancels a drag, and nothing is saved.
+- A frame's handles for its padding and gaps never take the place of those for its size: each
+  moves along its edge to stay clear of them, or isn't there when it can't. None are in a
+  frame so small that a finger would have nowhere to take it to move it. The Spacing menu, its keys and the sliders
+  for VoiceOver work at any size.
 - Typing in a text starts with a double tap, Return or Edit Text in its menu. Return, Escape,
   Done and a tap elsewhere save it, as on the Mac. The text view is inside the canvas, so the
   canvas gives up its own keys meanwhile, or they would take letters such as T. One finger
@@ -437,7 +442,7 @@ the Mac app.
 | `UndoCommands.swift` | Undo and Redo, over the canvas and in the Edit and More menus |
 | `ProjectFolder.swift` | The folder picked in Files, permission for it, and opening it again at the next launch |
 | `CanvasUIView.swift` | The canvas: drawing with `screens_render_metal`, comment pins and areas, touch, trackpad, keyboard and VoiceOver elements |
-| `CanvasEditing.swift` | Adding, moving and resizing layers on the canvas: what a finger or pointer takes hold of, the handles, and the labels that say what a drag does and where it is saved. What a drag changes is in `Shared/LayerDragModel.swift` |
+| `CanvasEditing.swift` | Adding, moving, resizing and spacing layers on the canvas: what a finger or pointer takes hold of, the handles, and the labels that say what a drag does and where it is saved. What a drag changes is in `Shared/LayerDragModel.swift` |
 | `CanvasTyping.swift`, `CanvasTextEditor.swift` | Typing in a text on the canvas: starting and ending it, keeping it above the keyboard, and the bar with styles, New Line and Done. What it edits is in `Shared/CanvasTypingModel.swift` |
 | `Comments.swift` | The comments panel, writing a comment, and the name put on comments. What it shares with the Mac app is in `Shared/CommentsModel.swift` and `Shared/Views/CommentViews.swift` |
 | `OutsideNote.swift` | The note about outside changes, with Undo, and Redo after it. The outlines on the canvas are from `Shared/OutsideOutlines.swift` |

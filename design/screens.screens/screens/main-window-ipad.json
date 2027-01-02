@@ -977,6 +977,91 @@
                           }
                         },
                         {
+                          "id": "spaces",
+                          "type": "path",
+                          "name": "Tint of the padding and gap",
+                          "x": 17.0,
+                          "y": 159.5,
+                          "width": 252.6,
+                          "height": 80.5,
+                          "fill": "{color.icon.on-design}",
+                          "d": "M0.0 0.0 L252.6 0.0 L252.6 11.4 L0.0 11.4 Z M0.0 69.1 L252.6 69.1 L252.6 80.5 L0.0 80.5 Z M0.0 11.4 L11.4 11.4 L11.4 69.1 L0.0 69.1 Z M241.2 11.4 L252.6 11.4 L252.6 69.1 L241.2 69.1 Z M11.4 28.9 L241.2 28.9 L241.2 34.6 L11.4 34.6 Z",
+                          "opacity": 0.1,
+                          "a11y": {
+                            "hidden": true
+                          }
+                        },
+                        {
+                          "id": "space-top",
+                          "type": "rect",
+                          "name": "Top padding's space",
+                          "x": 17.0,
+                          "y": 159.5,
+                          "width": 252.6,
+                          "height": 11.4,
+                          "stroke": "{color.icon.on-design}",
+                          "strokeWidth": "{border.thin}",
+                          "a11y": {
+                            "hidden": true
+                          }
+                        },
+                        {
+                          "id": "space-bottom",
+                          "type": "rect",
+                          "name": "Bottom padding's space",
+                          "x": 17.0,
+                          "y": 228.6,
+                          "width": 252.6,
+                          "height": 11.4,
+                          "stroke": "{color.icon.on-design}",
+                          "strokeWidth": "{border.thin}",
+                          "a11y": {
+                            "hidden": true
+                          }
+                        },
+                        {
+                          "id": "space-left",
+                          "type": "rect",
+                          "name": "Left padding's space",
+                          "x": 17.0,
+                          "y": 170.9,
+                          "width": 11.4,
+                          "height": 57.7,
+                          "stroke": "{color.icon.on-design}",
+                          "strokeWidth": "{border.thin}",
+                          "a11y": {
+                            "hidden": true
+                          }
+                        },
+                        {
+                          "id": "space-right",
+                          "type": "rect",
+                          "name": "Right padding's space",
+                          "x": 258.2,
+                          "y": 170.9,
+                          "width": 11.4,
+                          "height": 57.7,
+                          "stroke": "{color.icon.on-design}",
+                          "strokeWidth": "{border.thin}",
+                          "a11y": {
+                            "hidden": true
+                          }
+                        },
+                        {
+                          "id": "space-gap",
+                          "type": "rect",
+                          "name": "Gap's space",
+                          "x": 28.4,
+                          "y": 188.4,
+                          "width": 229.8,
+                          "height": 5.7,
+                          "stroke": "{color.icon.on-design}",
+                          "strokeWidth": "{border.thin}",
+                          "a11y": {
+                            "hidden": true
+                          }
+                        },
+                        {
                           "id": "selected-outline",
                           "type": "rect",
                           "x": 15.5,
@@ -1065,6 +1150,166 @@
                               "fill": "{color.control.knob}",
                               "stroke": "{color.icon.on-design}",
                               "strokeWidth": "{border.selected}",
+                              "a11y": {
+                                "hidden": true
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "id": "spacing-top",
+                          "type": "frame",
+                          "name": "Top padding",
+                          "x": 121.3,
+                          "y": 143.5,
+                          "width": 44.0,
+                          "height": 44.0,
+                          "layout": {
+                            "direction": "row",
+                            "align": "center",
+                            "justify": "center"
+                          },
+                          "a11y": {
+                            "role": "slider",
+                            "label": "Top padding, What's new"
+                          },
+                          "children": [
+                            {
+                              "id": "spacing-top-grip",
+                              "type": "rect",
+                              "width": 26.0,
+                              "height": 4.0,
+                              "fill": "{color.icon.on-design}",
+                              "stroke": "{color.icon.on-design-edge}",
+                              "strokeWidth": "{border.hairline}",
+                              "a11y": {
+                                "hidden": true
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "id": "spacing-bottom",
+                          "type": "frame",
+                          "name": "Bottom padding",
+                          "x": 77.3,
+                          "y": 211.0,
+                          "width": 44.0,
+                          "height": 44.0,
+                          "layout": {
+                            "direction": "row",
+                            "align": "center",
+                            "justify": "center"
+                          },
+                          "a11y": {
+                            "role": "slider",
+                            "label": "Bottom padding, What's new"
+                          },
+                          "children": [
+                            {
+                              "id": "spacing-bottom-grip",
+                              "type": "rect",
+                              "width": 26.0,
+                              "height": 4.0,
+                              "fill": "{color.icon.on-design}",
+                              "stroke": "{color.icon.on-design-edge}",
+                              "strokeWidth": "{border.hairline}",
+                              "a11y": {
+                                "hidden": true
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "id": "spacing-left",
+                          "type": "frame",
+                          "name": "Left padding",
+                          "x": 1.0,
+                          "y": 177.8,
+                          "width": 44.0,
+                          "height": 44.0,
+                          "layout": {
+                            "direction": "row",
+                            "align": "center",
+                            "justify": "center"
+                          },
+                          "a11y": {
+                            "role": "slider",
+                            "label": "Left padding, What's new"
+                          },
+                          "children": [
+                            {
+                              "id": "spacing-left-grip",
+                              "type": "rect",
+                              "width": 4.0,
+                              "height": 26.0,
+                              "fill": "{color.icon.on-design}",
+                              "stroke": "{color.icon.on-design-edge}",
+                              "strokeWidth": "{border.hairline}",
+                              "a11y": {
+                                "hidden": true
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "id": "spacing-right",
+                          "type": "frame",
+                          "name": "Right padding",
+                          "x": 241.6,
+                          "y": 173.5,
+                          "width": 44.0,
+                          "height": 44.0,
+                          "layout": {
+                            "direction": "row",
+                            "align": "center",
+                            "justify": "center"
+                          },
+                          "a11y": {
+                            "role": "slider",
+                            "label": "Right padding, What's new"
+                          },
+                          "children": [
+                            {
+                              "id": "spacing-right-grip",
+                              "type": "rect",
+                              "width": 4.0,
+                              "height": 26.0,
+                              "fill": "{color.icon.on-design}",
+                              "stroke": "{color.icon.on-design-edge}",
+                              "strokeWidth": "{border.hairline}",
+                              "a11y": {
+                                "hidden": true
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "id": "spacing-gap",
+                          "type": "frame",
+                          "name": "Gap",
+                          "x": 121.3,
+                          "y": 169.2,
+                          "width": 44.0,
+                          "height": 44.0,
+                          "layout": {
+                            "direction": "row",
+                            "align": "center",
+                            "justify": "center"
+                          },
+                          "a11y": {
+                            "role": "slider",
+                            "label": "Gap, What's new"
+                          },
+                          "children": [
+                            {
+                              "id": "spacing-gap-grip",
+                              "type": "rect",
+                              "width": 26.0,
+                              "height": 4.0,
+                              "fill": "{color.icon.on-design}",
+                              "stroke": "{color.icon.on-design-edge}",
+                              "strokeWidth": "{border.hairline}",
                               "a11y": {
                                 "hidden": true
                               }
@@ -2836,7 +3081,7 @@
   ],
   "states": {
     "layer-selected": {
-      "when": "A layer is tapped, on the canvas or in the list. Its handles resize it, and dragging it moves it.",
+      "when": "A layer is tapped, on the canvas or in the list. Its handles resize it, and dragging it moves it. A frame's own handles change its padding and gap, where a finger has room for them.",
       "overrides": {
         "behavior-group": {
           "visible": false

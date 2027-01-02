@@ -148,10 +148,12 @@ extension DocumentModel {
         storedSpacing(field, on: id)?.string?.trimmingCharacters(in: CharacterSet(charactersIn: "{}"))
     }
 
-    /// Saves a step as one edit and says it.
-    func setSpacing(_ field: SpacingField, to step: SpacingStep, on id: String) {
-        guard set(field.path, stored(step), on: id) else { return }
+    /// Saves a step as one edit and says it. False when it was refused.
+    @discardableResult
+    func setSpacing(_ field: SpacingField, to step: SpacingStep, on id: String) -> Bool {
+        guard set(field.path, stored(step), on: id) else { return false }
         announceSpacing(field, step.token, step.value)
+        return true
     }
 
     private func announceSpacing(_ field: SpacingField, _ token: String?, _ value: Double) {
