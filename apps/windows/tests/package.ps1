@@ -1,13 +1,16 @@
 # Administrative extraction does not register the product or create shortcuts.
-param([Parameter(Mandatory)][string]$PackageDir, [switch]$Interactive)
+param([Parameter(Mandatory)][string]$PackageDir, [switch]$Interactive, [switch]$PassThru,
+      [string]$ExpectedPublisher)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $dir = Get-Item -LiteralPath $PackageDir
 $stem = Join-Path $dir.FullName $dir.Name
 $hashes = Get-Content -LiteralPath "$stem.sha256"
+$verified = @{}
 foreach ($ext in 'msi','zip') {
     $hash = Get-FileHash -LiteralPath "$stem.$ext"
     if ($hashes -notcontains "$($hash.Hash)  $($dir.Name).$ext") { throw "Bad $ext checksum" }
+    $verified[$ext] = $hash.Hash
 }
 
 $installer = New-Object -ComObject WindowsInstaller.Installer
@@ -20,12 +23,33 @@ function Read-InstallerValue($query) {
     $null = $view.Close()
 }
 $version = Read-InstallerValue "SELECT Value FROM Property WHERE Property='ProductVersion'"
-if (!$dir.Name.StartsWith("Screens-$version-win-x64")) { throw 'Wrong installer version' }
+if ($dir.Name -cnotin "Screens-$version-win-x64","Screens-$version-win-x64-unsigned") { throw 'Wrong installer version' }
 if ((Read-InstallerValue "SELECT Value FROM Property WHERE Property='ALLUSERS'")) {
     throw 'Expected a per-user installer'
 }
 if ((Read-InstallerValue 'SELECT Target FROM Shortcut') -ne '[INSTALLFOLDER]Screens.exe') {
     throw 'Missing Start menu shortcut'
+}
+if ($PassThru) {
+    $code = Read-InstallerValue "SELECT Value FROM Property WHERE Property='ProductCode'"
+    $family = '{66BE634F-616D-4169-8255-F6DB746E5243}'
+    if ($version -notmatch '^\d{1,3}\.\d{1,3}\.\d{1,5}$' -or
+        $code -notmatch '^\{[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\}$' -or
+        (Read-InstallerValue "SELECT Value FROM Property WHERE Property='ProductName'") -ne 'Screens' -or
+        (Read-InstallerValue "SELECT Value FROM Property WHERE Property='Manufacturer'") -ne 'Screens' -or
+        (Read-InstallerValue "SELECT Value FROM Property WHERE Property='UpgradeCode'") -ne $family -or
+        (Read-InstallerValue "SELECT UpgradeCode FROM Upgrade WHERE ActionProperty='WIX_UPGRADE_DETECTED'") -ne $family -or
+        (Read-InstallerValue "SELECT UpgradeCode FROM Upgrade WHERE ActionProperty='WIX_DOWNGRADE_DETECTED'") -ne $family -or
+        (Read-InstallerValue 'SELECT Description FROM LaunchCondition') -ne 'A newer version of Screens is already installed.' -or
+        (Read-InstallerValue 'SELECT Name FROM Shortcut') -ne 'Screens' -or
+        (Read-InstallerValue 'SELECT WkDir FROM Shortcut') -ne 'INSTALLFOLDER' -or
+        (Read-InstallerValue 'SELECT Directory_ FROM Shortcut') -ne 'ProgramMenuFolder' -or
+        (Read-InstallerValue "SELECT DefaultDir FROM Directory WHERE Directory='INSTALLFOLDER'") -ne 'Screens' -or
+        (Read-InstallerValue "SELECT DefaultDir FROM Directory WHERE Directory='Programs'") -ne 'Programs' -or
+        (Read-InstallerValue "SELECT Directory_Parent FROM Directory WHERE Directory='INSTALLFOLDER'") -ne 'Programs' -or
+        (Read-InstallerValue "SELECT Directory_Parent FROM Directory WHERE Directory='Programs'") -ne 'LocalAppDataFolder') {
+        throw 'Unexpected Screens installer identity or layout'
+    }
 }
 
 function Get-PayloadHashes($root) {
@@ -63,9 +87,38 @@ try {
             if ($signature.Status -ne 'Valid' -or !$signature.TimeStamperCertificate) {
                 throw "Missing or invalid timestamped signature on $file"
             }
+            if ($PassThru -and (!$ExpectedPublisher -or $signature.SignerCertificate.Subject -ne $ExpectedPublisher)) {
+                throw 'Signed lifecycle checks require the expected publisher subject'
+            }
         }
     }
-    Write-Output "Both packages contain the same $($files.Count) files."
+    if ($PassThru) {
+        $build = (Get-Item -LiteralPath "$zip\Screens.dll").VersionInfo.ProductVersion
+        if ($build -notmatch '^([0-9]+\.[0-9]+\.[0-9]+)\+([a-f0-9]{40})$' -or $Matches[1] -ne $version) {
+            throw 'Missing app commit or version mismatch'
+        }
+        $commit = $Matches[2]
+        $signing = 'timestamped'
+        if ($dir.Name.EndsWith('-unsigned')) {
+            foreach ($file in "$stem.msi","$zip\Screens.exe","$zip\Screens.dll","$zip\screens_ffi.dll") {
+                if ((Get-AuthenticodeSignature -LiteralPath $file).Status -ne 'NotSigned') {
+                    throw 'Expected unsigned binaries'
+                }
+            }
+            $signing = 'unsigned'
+        }
+        [pscustomobject]@{
+            Version = $version
+            Commit = $commit
+            ProductCode = $code
+            Signing = $signing
+            SHA256 = $verified
+            Files = $files.Count
+            ExecutableHash = (Get-FileHash -LiteralPath "$zip\Screens.exe").Hash
+        }
+    } else {
+        Write-Output "Both packages contain the same $($files.Count) files."
+    }
     if ($Interactive) {
         & "$PSScriptRoot\keyboard-ui.ps1" -Exe (Join-Path $zip 'Screens.exe')
         & "$PSScriptRoot\keyboard-ui.ps1" -Platforms -Exe (Join-Path $zip 'Screens.exe')

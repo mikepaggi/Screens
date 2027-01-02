@@ -129,8 +129,10 @@ jobs:
         run: dotnet run --project apps/windows/tests
       - name: Test accessibility evidence with hidden controls and synthetic text
         run: ./apps/windows/tests/accessibility.ps1 -SelfTest
+      - name: Test installer safeguards with synthetic inventory
+        run: ./apps/windows/tests/installer-selftest.ps1
       - name: Verify installer and portable payloads
-        run: ./apps/windows/tests/package.ps1 -PackageDir apps/windows/bin/packages/Screens-0.0.0-win-x64-unsigned
+        run: ./apps/windows/tests/package.ps1 -PackageDir apps/windows/bin/packages/Screens-0.0.0-win-x64-unsigned -PassThru
 
   windows:
     name: Rust (Windows)
