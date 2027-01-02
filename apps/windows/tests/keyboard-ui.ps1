@@ -133,8 +133,11 @@ try {
         Test-Key RightArrow Platform.main-window-ipad
         Test-ActivePlatform ipad
         Wait-PlatformStatus 'Main window, iPad'
+        Test-Key RightArrow Platform.main-window-windows
+        Test-ActivePlatform windows
+        Wait-PlatformStatus 'Main window, Windows'
         Test-Key RightArrow Platform.All
-        Wait-PlatformStatus 'All platforms · Editing Main window, iPad'
+        Wait-PlatformStatus 'All platforms · Editing Main window, Windows'
         (Find-Entry Thumbnail.main-window-mac).GetCurrentPattern([InvokePattern]::Pattern).Invoke()
         Test-ActivePlatform mac
         if (!(Find-Entry Platform.All).GetCurrentPattern([SelectionItemPattern]::Pattern).Current.IsSelected) {
@@ -175,7 +178,7 @@ try {
         }
         Wait-PlatformRows 1
         Invoke-PlatformMenu CombineMenu
-        Wait-PlatformRows 2
+        Wait-PlatformRows 3
         Invoke-PlatformMenu CombineMenu
         Wait-PlatformRows 1
         (Find-Entry Thumbnail.main-window-ipad).SetFocus()
