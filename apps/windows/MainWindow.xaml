@@ -259,8 +259,8 @@
                                             <VisualState x:Name="Unchecked"/>
                                             <VisualState x:Name="Checked">
                                                 <VisualState.Setters>
-                                                    <Setter Target="Plate.Background" Value="{ThemeResource AccentFillColorDefaultBrush}"/>
-                                                    <Setter Target="Icon.Foreground" Value="{ThemeResource TextOnAccentFillColorPrimaryBrush}"/>
+                                                    <Setter Target="Plate.Background" Value="{ThemeResource ToggleButtonBackgroundChecked}"/>
+                                                    <Setter Target="Icon.Foreground" Value="{ThemeResource ToggleButtonForegroundChecked}"/>
                                                 </VisualState.Setters>
                                             </VisualState>
                                         </VisualStateGroup>

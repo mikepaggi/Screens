@@ -849,6 +849,11 @@ settings and bounds. The runner changes no system preferences. Restore any
 settings you changed by hand. Record visual clipping, contrast, pointer use
 and listening separately.
 
+Run `./apps/windows/tests/keyboard-ui.ps1 -ToolContrast` before and after
+switching to a contrast theme. It switches between Select and Pen, returns
+focus to the heading and checks that each button visibly changes in the
+test window. It keeps the images in memory and leaves Windows settings alone.
+
 #### Optional Narrator Speech Recap
 
 Use a clean, dedicated desktop session with English Narrator, no unrelated

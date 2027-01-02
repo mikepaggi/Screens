@@ -1,7 +1,8 @@
 # Run from the repository root after build.ps1 on an interactive Windows desktop.
 using namespace System.Windows.Automation
 param([string]$Cli, [string]$Exe = 'apps/windows/bin/Release/net*/win-x64/Screens.exe', [switch]$Organization, [switch]$PhaseThirteen, [switch]$Platforms,
-      [ValidateSet('cpu','d3d')][string]$Renderer, [switch]$TestClipboard, [switch]$PhaseTen, $Evidence)
+      [ValidateSet('cpu','d3d')][string]$Renderer, [switch]$TestClipboard, [switch]$PhaseTen, $Evidence,
+      [switch]$ToolContrast)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
 Add-Type -TypeDefinition @'
@@ -192,6 +193,57 @@ try {
         return
     }
     $title = Find-Entry 'Canvas.title'
+    if ($ToolContrast) {
+        # UIA can report a checked button even when its fill is invisible. Compare
+        # just the two buttons with focus on the same heading in both frames.
+        Add-Type -AssemblyName System.Drawing
+        Add-Type 'public class ToolImage {
+            [System.Runtime.InteropServices.DllImport("user32.dll")]
+            public static extern bool PrintWindow(System.IntPtr window, System.IntPtr dc, int flags);
+        }'
+        function Read-Tools($selected) {
+            (Find-Entry $selected).GetCurrentPattern([SelectionItemPattern]::Pattern).Select()
+            Start-Sleep -Milliseconds 400
+            (Find-Entry Canvas.title).SetFocus()
+            Start-Sleep -Milliseconds 600
+            $bounds = $window.Current.BoundingRectangle
+            $bitmap = [Drawing.Bitmap]::new([int]$bounds.Width, [int]$bounds.Height)
+            $graphics = [Drawing.Graphics]::FromImage($bitmap)
+            try {
+                $dc = $graphics.GetHdc()
+                try {
+                    if (![ToolImage]::PrintWindow($window.Current.NativeWindowHandle,$dc,2)) { throw 'No test frame' }
+                } finally { $graphics.ReleaseHdc($dc) }
+                $pixels = @{}
+                foreach ($id in 'SelectTool','PenTool') {
+                    $button = Find-Entry $id
+                    if ($button.GetCurrentPattern([SelectionItemPattern]::Pattern).Current.IsSelected -ne ($id -eq $selected)) {
+                        throw "Wrong selection on $id"
+                    }
+                    $box = $button.Current.BoundingRectangle
+                    $pixels[$id] = for ($x=0; $x -lt $box.Width; $x++) {
+                        for ($y=0; $y -lt $box.Height; $y++) {
+                            $bitmap.GetPixel($box.X-$bounds.X+$x,$box.Y-$bounds.Y+$y).ToArgb()
+                        }
+                    }
+                }
+                return $pixels
+            } finally { $graphics.Dispose(); $bitmap.Dispose() }
+        }
+        $before = Read-Tools SelectTool
+        $after = Read-Tools PenTool
+        foreach ($id in $before.Keys) {
+            $count = $before[$id].Count
+            $changed = 0
+            for ($i=0; $i -lt $count; $i++) {
+                if ($before[$id][$i] -ne $after[$id][$i]) { $changed++ }
+            }
+            Write-Output "$id changed $changed of $count pixels"
+            # A selected plate should change a substantial area, beyond edge antialiasing.
+            if (!$count -or $count -ne $after[$id].Count -or $changed -lt $count / 4) { throw "Indistinct $id" }
+        }
+        return
+    }
     if ($Evidence) { Save-DisplayFacts }
     if ($Evidence.workflow -eq 'speech') {
         if ($title.Current.Name -ne $phrase) { throw 'Wrong test heading' }
