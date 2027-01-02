@@ -52,7 +52,7 @@ extension DocumentModel {
         #if os(macOS)
         let options = [("", "Automatic")] + roles.map { ($0, $0.capitalizedFirst) }, decorative = "Decorative (hidden from VoiceOver)", hides: String? = nil
         #else
-        let automatic = node.a11y.role == nil ? read.map { "Automatic (\($0))" } : nil
+        let automatic = node.a11y.role == nil ? read.map { "Automatic (\($0.capitalizedFirst))" } : nil
         let options = [("", automatic ?? "Automatic")] + roles.map { ($0, $0.capitalizedFirst) }, decorative = "Decorative", hides: String? = "Hides it from VoiceOver"
         #endif
         var rows = [LayerProperty(title: "Role", value: "", edit: .choice(node.a11y.role ?? "", options) { [weak self] in

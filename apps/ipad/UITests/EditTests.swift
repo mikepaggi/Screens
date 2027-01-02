@@ -91,15 +91,29 @@ final class EditTests: AppTest {
 
     // MARK: Modes
 
-    /// Picks a mode for the selected layer, whose menu can be below what the inspector shows.
-    private func choose(_ mode: String, for collection: String) {
+    /// The menu for a collection's mode, once it is in sight: it can be below
+    /// what the inspector shows, also after a change adds a row above it.
+    private func menu(for collection: String) -> XCUIElement {
         let menu = button(startingWith: "\(collection), ")
-        for _ in 0..<4 where !(menu.exists && menu.isHittable) { app.staticTexts["Position and size"].firstMatch.swipeUp() }
+        let from = app.buttons["Design"].coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 15))
+        for _ in 0..<4 where !(menu.waitForExistence(timeout: 2) && menu.isHittable) {
+            from.press(forDuration: 0.05, thenDragTo: app.buttons["Design"].coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 8)))
+        }
+        return menu
+    }
+
+    /// Picks a mode for the selected layer.
+    private func choose(_ mode: String, for collection: String) {
+        let menu = menu(for: collection)
         waitFor(menu)
         menu.tap()
         waitFor(app.buttons[mode])
         app.buttons[mode].tap()
-        wait("\(collection) is \(mode)") { button(startingWith: "\(collection), ").label == "\(collection), \(mode)" }
+        says(collection, mode)
+    }
+
+    private func says(_ collection: String, _ mode: String) {
+        wait("\(collection) is \(mode)") { menu(for: collection).label == "\(collection), \(mode)" }
     }
 
     func testAModeIsSavedOnALayer() throws {
@@ -122,13 +136,13 @@ final class EditTests: AppTest {
         try wait("the frame has it") { try saved("top")["modes"] as? [String: String] == ["density": "compact"] }
         app.typeKey("]", modifierFlags: [.command, .control, .shift])
         wait("a state is shown") { canvas.label.hasSuffix("state") }
-        wait("it says where the mode is from") { button(startingWith: "Density, ").label == "Density, Same as Normal Design (Compact)" }
+        says("Density", "Same as Normal Design (Compact)")
         choose("Comfortable", for: "Density")
         try wait("the state has its own") { try inStates("top", "modes") as? [[String: String]] == [["density": "comfortable"]] }
         XCTAssertEqual(try saved("top")["modes"] as? [String: String], ["density": "compact"])
         app.typeKey("[", modifierFlags: [.command, .control, .shift])
         app.collectionViews["Layers"].descendants(matching: .any)["intro, level 3, expanded"].firstMatch.tap()
-        wait("a frame inside says what it inherits") { button(startingWith: "Density, ").label == "Density, Inherited (Compact)" }
+        says("Density", "Inherited (Compact)")
     }
 
     /// A button can't be too small to tap.
