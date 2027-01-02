@@ -30,6 +30,8 @@ struct ContentView: View {
             detail
         }
         .navigationSplitViewStyle(.balanced)
+        // What is typed belongs to the project that is open now.
+        .onChange(of: folder.picking) { if folder.picking { canvas.view?.finishTyping() } }
         .fileImporter(isPresented: $folder.picking, allowedContentTypes: [.folder]) { result in
             switch result {
             case .success(let url): folder.pick(url, in: model)
