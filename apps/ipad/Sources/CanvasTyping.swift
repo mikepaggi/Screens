@@ -49,10 +49,8 @@ extension CanvasUIView {
             if model.save(final, to: target) {
                 // A string is the same in every layout and state.
                 if model.overriding, target.string == nil, target.place == model.editPlace { note = model.placed("Changed") }
-            } else if let refusal = model.refusal {
-                // The inspector says why too, but may be closed.
-                model.errorTitle = refusal.title
-                model.errorMessage = refusal.reasons.joined(separator: " ")
+            } else {
+                model.explainRefusal()
             }
         } else {
             model.endPreview()

@@ -26,6 +26,7 @@ final class CanvasUIView: UIView {
     private let textBoxesLayer = TextBoxOutlines()
     /// Layers just changed outside the app.
     private let outsideLayer = OutsideOutlines()
+    let spacingLayer = SpacingOverlay()
     let editOverlay = EditOverlay()
     /// What a drag is doing to the design.
     var edit: CanvasEdit?
@@ -78,6 +79,7 @@ final class CanvasUIView: UIView {
         metalLayer.presentsWithTransaction = true
         layer.addSublayer(overlay)
         layer.addSublayer(boardNames)
+        layer.addSublayer(spacingLayer)
         layer.addSublayer(selectionLayer)
         layer.addSublayer(editOverlay)
         layer.addSublayer(textBoxesLayer)
@@ -457,7 +459,7 @@ final class CanvasUIView: UIView {
                 // The canvas moves with both from here.
                 cancelEdit(ignoringRest: false)
                 g.setTranslation(.zero, in: self)
-            default: updateEdit(to: g.location(in: self), free: g.modifierFlags.contains(.control))
+            default: updateEdit(to: g.location(in: self), free: g.modifierFlags.contains(.control), allSides: g.modifierFlags.contains(.alternate))
             }
             return
         }
@@ -701,11 +703,21 @@ final class CanvasUIView: UIView {
                 let layerID = layer.layer
                 el.layerActions = { [weak self] in
                     guard let model = self?.model else { return [] }
-                    return LayerNudge.moves.filter { $0.isEnabled(model, on: layerID) }.map { nudge in
+                    let moves = LayerNudge.moves.filter { $0.isEnabled(model, on: layerID) }.map { nudge in
                         UIAccessibilityCustomAction(name: nudge.title) { _ in layerID.map { nudge.perform(model, on: $0) } ?? false }
-                    } + LayerAction.onIPad.joined().filter { $0.isOffered(model, on: layerID) }.map { action in
+                    }
+                    // The sides are sliders once the frame is picked.
+                    let spacing = model.hasLayout(layerID) ? [SpacingField.gap, .padding].flatMap { [($0, true), ($0, false)] } : []
+                    let steps = spacing.map { field, up in
+                        UIAccessibilityCustomAction(name: SpacingMenu.title(field, up: up)) { _ in
+                            model.changeSpacing(field, up: up, on: layerID)
+                            return true
+                        }
+                    }
+                    let others = LayerAction.onIPad.joined().filter { $0.isOffered(model, on: layerID) }.map { action in
                         UIAccessibilityCustomAction(name: action.title(model)) { _ in action.run(model, on: layerID); return true }
                     }
+                    return moves + steps + others
                 }
                 el.accessibilityCustomActions = on.map { c in
                     UIAccessibilityCustomAction(name: "Open comment: \(c.text)") { [weak self] _ in self?.comments?.open(c.id); return true }
@@ -738,7 +750,7 @@ final class CanvasUIView: UIView {
         shown = now
     }
 
-    /// The selected layer's width and height, as sliders. Like the Mac's for spacing, they
+    /// The selected layer's width and height, and a frame's padding and gap, as sliders. They
     /// come after the layers, as they aren't part of the design.
     private func addSliders(_ element: (String, CGRect) -> CanvasElement) {
         guard model.tool == .select, editor == nil, let id = model.selection, let node = model.selectedNode else { return }
@@ -754,6 +766,17 @@ final class CanvasUIView: UIView {
                 guard let self else { return }
                 (isWidth ? up ? LayerNudge.wider : .narrower : up ? .taller : .shorter).perform(model, on: id)
             }
+        }
+        guard let spacing = model.selectedSpacing() else { return }
+        // The gaps change together, so they are one slider.
+        for field in SpacingField.sides + (spacing.gaps.isEmpty ? [] : [.gap]) {
+            let el = element("\(model.screenID ?? "")/\(field.title)", node.rect.cgRect)
+            el.spacing = field
+            el.accessibilityTraits = .adjustable
+            el.accessibilityLabel = "\(field.title), \(node.displayName)"
+            el.accessibilityValue = spacingDescription(model.spacingToken(field, on: id), spacing.value(field) ?? 0)
+            el.accessibilityIdentifier = "spacing/\(field.key)"
+            el.step = { [weak self] up in self?.model.changeSpacing(field, up: up, on: id) }
         }
     }
 
@@ -808,9 +831,10 @@ extension CanvasUIView: ControlledCanvas {
 }
 
 extension CanvasUIView: UIGestureRecognizerDelegate {
-    /// Two fingers can move and pinch at once.
+    /// Two fingers can move and pinch at once. A tap is never a drag too: iPadOS still takes
+    /// it for one after the finger has moved a little, and it would pick what is behind a handle.
     func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
-        g.view === self && other.view === self && !(other is UITapGestureRecognizer)
+        g.view === self && other.view === self && !(g is UITapGestureRecognizer) && !(other is UITapGestureRecognizer)
     }
 
     /// One finger in the text being typed is for its cursor and selection. Two move the canvas.
@@ -872,6 +896,8 @@ final class CanvasElement: UIAccessibilityElement {
     var isName: CGFloat?
     /// The handle this is, for a slider of a layer's size.
     var edge: ResizeEdge?
+    /// The handle this is, for a slider of a frame's padding or gap.
+    var spacing: SpacingField?
     var step: ((_ up: Bool) -> Void)?
     /// A point, which has no size of its own.
     var isPin = false
@@ -879,6 +905,8 @@ final class CanvasElement: UIAccessibilityElement {
     private var place: CGRect {
         guard let r = canvas?.viewRect(rect) else { return .zero }
         if let edge, let canvas, let id = canvas.model.selection { return ResizeHandle(edge, on: r, growsLeft: canvas.model.growsLeft(id)).target }
+        // The whole frame where there is no room for the handle.
+        if let spacing { return canvas?.spacingHandles.first { $0.field == spacing && !$0.grip.isNull }?.touchTarget ?? r }
         if isPin { return r.insetBy(dx: -22, dy: -22) }
         return isName == nil ? r : CGRect(x: r.minX, y: r.minY - 22, width: r.width, height: 22)
     }

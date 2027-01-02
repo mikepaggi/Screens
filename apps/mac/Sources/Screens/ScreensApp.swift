@@ -102,7 +102,7 @@ struct ScreensApp: App {
                 // Cut, Copy and Paste are in the Edit menu.
                 LayerActionItems(model: model, id: model.selection, includeEditMenu: false)
                 Divider()
-                SpacingMenu(model: model)
+                SpacingMenu(model: model, id: model.selection, hasKeys: true, step: model.stepSpacing)
                 PointsMenu(model: model)
                 Divider()
                 Button("Select Next in Reading Order") { model.selectNext() }

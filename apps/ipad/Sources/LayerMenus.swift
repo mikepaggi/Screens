@@ -53,6 +53,15 @@ extension LayerAction {
                 })
             })
         }
+        let spacing = id.map { id in
+            UIMenu(title: SpacingMenu.title, image: UIImage(systemName: SpacingMenu.symbol), children: SpacingMenu.items.map { section in
+                UIMenu(options: .displayInline, children: section.map { item in
+                    UIAction(title: SpacingMenu.title(item.field, up: item.up), attributes: model.hasLayout(id) ? .keepsMenuPresented : .disabled) { _ in
+                        model.changeSpacing(item.field, up: item.up, on: id)
+                    }
+                })
+            })
+        }
         return UIMenu(children: (id == nil ? [[.paste]] : onIPad).map { section in
             UIMenu(options: .displayInline, children: section.map { action in
                 var attributes: UIMenuElement.Attributes = action.isOffered(model, on: id) ? [] : .disabled
@@ -61,7 +70,7 @@ extension LayerAction {
                     action.run(model, on: id)
                 }
             })
-        } + [sizes].compactMap { $0 })
+        } + [sizes, spacing].compactMap { $0 })
     }
 }
 
@@ -103,6 +112,9 @@ struct LayerActionItems: View {
             }
         }
         LayerNudgeItems(model: model, id: id)
+        SpacingMenu(model: model, id: id) { model.changeSpacing($0, up: $1, on: id) }
+            // Stays open, to go on.
+            .menuActionDismissBehavior(.disabled)
     }
 }
 
@@ -157,5 +169,6 @@ struct LayerCommands: View {
             }
         }
         LayerNudgeItems(model: model, id: model.selection)
+        SpacingMenu(model: model, id: model.selection, hasKeys: true) { model.changeSpacing($0, up: $1, on: model.selection) }
     }
 }
