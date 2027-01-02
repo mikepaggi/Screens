@@ -19,7 +19,9 @@ struct ContentView: View {
             Sidebar(model: model, outside: outside, canvas: canvas)
                 .navigationTitle(model.project?.name ?? "Screens")
                 .toolbar {
-                    ToolbarItem(placement: .primaryAction) {
+                    ToolbarItemGroup(placement: .primaryAction) {
+                        Menu("Add", systemImage: "plus") { AddItems(model: model) }
+                            .disabled(model.core == nil)
                         Button("Open Project", systemImage: "folder") { folder.picking = true }
                             .accessibilityHint("Chooses a project’s folder in Files")
                     }
@@ -38,6 +40,9 @@ struct ContentView: View {
             ProjectChoice(folder: folder, model: model)
         }
         .sheet(item: $exporter.file) { ShareSheet(file: $0.url).presentationDetents([.medium, .large]).ignoresSafeArea() }
+        .sheet(isPresented: $model.creatingScreen) { NewScreenSheet(model: model) }
+        .sheet(item: $model.sectionSheet) { SectionSheet(model: model, target: $0) }
+        .sheet(item: $model.stateSheet) { StateSheetView(model: model, sheet: $0) }
         .alert("Couldn’t Open the Project", isPresented: Binding(get: { folder.problem != nil }, set: { if !$0 { folder.problem = nil } })) {
             Button("OK") {}
         } message: {
@@ -114,7 +119,13 @@ struct ContentView: View {
                 Button("Cancel") { model.cancelOpening() }
             }
         } else if model.core != nil {
-            ContentUnavailableView("No Screens", systemImage: "iphone", description: Text("This project has no screens yet. Ones added on a computer show up here."))
+            ContentUnavailableView {
+                Label("No Screens", systemImage: "iphone")
+            } description: {
+                Text("This project has no screens yet.")
+            } actions: {
+                Button("New Screen") { model.creatingScreen = true }.buttonStyle(.borderedProminent)
+            }
         } else if model.welcoming {
             ContentUnavailableView {
                 Label("Open a Project", systemImage: "folder")
@@ -153,6 +164,23 @@ struct ContentView: View {
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
         .padding(16)
+    }
+}
+
+/// What can be added to the project, in the sidebar's Add menu and the File menu.
+struct AddItems: View {
+    @ObservedObject var model: DocumentModel
+    /// The Mac app's keys, which only one of the menus can have.
+    var hasKeys = false
+
+    var body: some View {
+        Group {
+            Button("New Screen…") { model.creatingScreen = true }
+                .keyboardShortcut(hasKeys ? KeyboardShortcut("n") : nil)
+            Button("New Section…") { model.sectionSheet = .new(screen: model.screenOutsideSections) }
+                .keyboardShortcut(hasKeys ? KeyboardShortcut("n", modifiers: [.command, .control]) : nil)
+        }
+        .disabled(model.core == nil)
     }
 }
 

@@ -310,6 +310,9 @@ target, so nothing in it has to be `public`. The rules for it:
 | `Shared/Views/SidebarRows.swift` | In both apps: how the rows of the sidebar look and read: screens, sections, notes and layers, with the mark for what was changed outside the app. Also `spokenRow`, how any list row reads |
 | `Shared/Views/NewNameField.swift`, `Shared/Views/OutsideNoteWords.swift` | In both apps: naming a new token or string, and what the note about outside changes says |
 | `Shared/Views/RawValueEditor.swift`, `Shared/Views/ViewCommands.swift` | In both apps: typing or picking a raw value in the token picker, and what their View menus have in common |
+| `Shared/Views/FormSheet.swift` | In both apps: a sheet with a few fields and a button that saves, with each app's way of naming the sheet and its fields |
+| `Shared/Views/NewScreenSheet.swift`, `Shared/Views/Sections.swift` | In both apps: the New Screen sheet, and sections and their notes: moving screens in, out and around, the Screen menu, and the sheet that names a section or writes a note |
+| `Shared/Views/StateViews.swift`, `Shared/Views/BreakpointEditItems.swift` | In both apps: the menus that make, change and remove a screen's states and breakpoints, the sheet that names a state, and its inspector section |
 | `MacHost.swift` | The Mac app's answer to `HostApp`, and its panels for choosing files and folders |
 | `NewProject.swift` | The welcome screen, and the New Project sheet: what the core found in a folder, the setup it suggests, and what the person changed |
 | `AddPlatform.swift` | The Add Platform sheet: what another platform would change in the project, and which of it to leave out |
@@ -324,7 +327,7 @@ target, so nothing in it has to be `public`. The rules for it:
 | `NestingCues.swift` | How deep the selection is nested: broken outlines around the frames it is in on the canvas, indent guides in the layers panel, and the level and frame VoiceOver reads |
 | `Slots.swift` | Component slots: a row in the layers panel and an outline on the canvas for each, which slot a layer is in, and what the inspector says about one |
 | `Announcements.swift` | The one place that has VoiceOver say something that isn't on the screen; the UI tests listen there |
-| `States.swift` | Screen states: the menu beside the breakpoints and in the menu bar, the sheet that names one, its inspector section, and what a layer does |
+| `States.swift` | The menu of states beside the breakpoints, and what a layer does when it is used. The rest about states is in `Shared/Views/StateViews.swift` |
 | `Platforms.swift` | One view on several platforms: the bar that switches between them, the strip of small ones, and their items in the View menu. `Shared/PlatformsModel.swift` also decides which screens share a sidebar row |
 | `Looks.swift` | How a component looks in each of its states, edited in the inspector on its page |
 | `AllScreens.swift` | Every screen and section note on the canvas: names and outlines, picking and opening one, its keys and VoiceOver elements |
@@ -333,7 +336,6 @@ target, so nothing in it has to be `public`. The rules for it:
 | `ContentView.swift` | Window layout, toolbar, and the glass bars over the canvas: states, breakpoints and tools. Zoom is in `Shared/Views/CanvasControls.swift` |
 | `Sidebar.swift` | Screens, sections, explorations and layers, and the library of components and tokens |
 | `Explorations.swift` | Explore a Copy, which screen is the final one, and the sheet that promotes an exploration to production |
-| `Sections.swift` | Sections and their notes: moving screens in, out and around, the Screen menu, and the sheet that names a section or writes a note |
 | `ComponentView.swift` | What the canvas shows for a component picked in the library: a list of the places that use it, and a picture of the one picked |
 | `DesignSystemView.swift` | What the canvas shows for the design system or a token picked in the library, their inspector sections, and the header it shares with `ComponentView` |
 | `TextSize.swift` | The text size from Settings, as fonts (`Font.ui`), lengths and control sizes, and versions of buttons, pop-up menus, form rows, list sections and empty states that follow it |
@@ -361,8 +363,9 @@ an agent or the CLI, it goes in Rust and the app calls it.
 
 `apps/ipad` is an Xcode project that compiles `apps/mac/Sources/Screens/Shared`
 and its own `Sources`, and links the Rust library built for iPad. It shows a
-project, handles its comments, changes what its inspector has fields for, and copies,
-groups, orders and deletes layers. It has no git. [The decision](decisions/ipad.md) says
+project, handles its comments, changes what its inspector has fields for, copies,
+groups, orders and deletes layers, and creates and arranges screens, sections, notes,
+states and breakpoints. It has no git. [The decision](decisions/ipad.md) says
 why, and what comes next. [What each app supports](platform-support.md) compares it with
 the Mac app.
 
@@ -373,7 +376,9 @@ the Mac app.
 - The View button chooses the breakpoint (or all of them side by side), state,
   modes and language to show, and several can be combined. As on the Mac, these
   are ways of looking: none is saved in the project. The modes and language are
-  kept by the app for each project.
+  kept by the app for each project. The panel's Edit menus do change the screen's
+  breakpoints and states. A sheet waits until the panel is closed, as iPadOS shows
+  only one of them.
 - The inspector shows what a layer has, what VoiceOver gets, and the checks. A row that
   can be changed has a `LayerProperty.Edit`. The rest are to read. A problem leads to its
   layer, at the breakpoint and in the state it is about. The inspector and the comments

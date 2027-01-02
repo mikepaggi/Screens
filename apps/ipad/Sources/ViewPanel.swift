@@ -4,6 +4,8 @@ import SwiftUI
 struct ViewButton: View {
     @ObservedObject var model: DocumentModel
     @State private var open = false
+    /// The sheet to show once the panel is closed, as only one of them can be open.
+    @State private var next: StateSheet?
 
     var body: some View {
         Button { open.toggle() } label: {
@@ -12,15 +14,27 @@ struct ViewButton: View {
         }
         .accessibilityLabel("View")
         .accessibilityValue(model.viewSummary ?? "As designed")
-        .popover(isPresented: $open) { ViewPanel(model: model) }
+        .popover(isPresented: $open) {
+            ViewPanel(model: model) { sheet in
+                next = sheet
+                open = false
+            }
+            .onDisappear {
+                model.stateSheet = next
+                next = nil
+            }
+        }
         .disabled(model.reply == nil)
     }
 }
 
 /// Which breakpoint, state, modes and language the canvas shows. It stays open,
-/// so that several can be combined. None of it is saved in the project.
+/// so that several can be combined. Choosing isn't saved in the project. Its Edit
+/// menus change which breakpoints and states the screen has.
 struct ViewPanel: View {
     @ObservedObject var model: DocumentModel
+    /// Closes the panel for a sheet about a state.
+    let ask: (StateSheet) -> Void
     @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
@@ -36,6 +50,7 @@ struct ViewPanel: View {
                         value(model.showAll ? "All breakpoints" : model.breakpoint.map(model.breakpointChoiceTitle) ?? "Base design",
                               short: model.showAll ? "All" : model.breakpoint ?? "Base")
                     }
+                    Menu { BreakpointEditItems(model: model) } label: { wholeRow("Edit Breakpoints") }
                     Picker(selection: Binding(get: { model.state }, set: { model.showState($0) })) {
                         StateOptions(model: model)
                     } label: {
@@ -43,6 +58,7 @@ struct ViewPanel: View {
                     } currentValueLabel: {
                         value(model.state.map(model.stateChoiceTitle) ?? "Normal design", short: model.state.map(stateTitle) ?? "Normal")
                     }
+                    Menu { StateEditItems(model: model, ask: ask) } label: { wholeRow("Edit States") }
                 } header: {
                     Text("This Screen")
                 } footer: {
@@ -64,10 +80,15 @@ struct ViewPanel: View {
             }
         }
         .contentMargins(.top, 20, for: .scrollContent)
-        .frame(idealWidth: textSize.isAccessibilitySize ? 560 : 400, idealHeight: textSize.isAccessibilitySize ? 700 : model.showAllScreens ? 400 : 570)
+        .frame(idealWidth: textSize.isAccessibilitySize ? 560 : 400, idealHeight: textSize.isAccessibilitySize ? 700 : model.showAllScreens ? 400 : 660)
         // Glass would leave the small text hard to read over a dark design.
         .scrollContentBackground(.hidden)
         .presentationBackground(Color(.systemGroupedBackground))
+    }
+
+    /// A menu in a form opens only from its label, which would be the words alone.
+    private func wholeRow(_ title: String) -> some View {
+        Text(title).frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
     }
 
     /// Pickers cut off a value that is too long for one line, so the largest

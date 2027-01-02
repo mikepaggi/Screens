@@ -109,7 +109,12 @@ struct ScreenList: View {
                     Label("All", systemImage: "square.grid.2x2")
                         .tag(Item.all)
                         .accessibilityHint("Every screen on one canvas")
-                    ForEach(model.project?.screenList(closed: closed) ?? []) { row($0) }
+                    let rows = model.project?.screenList(closed: closed) ?? []
+                    ForEach(rows) { row($0) }
+                        // As on the Mac. The menus do the same without dragging.
+                        .onMove(perform: TestProject.stopsDragging ? nil : { from, to in
+                            if let i = from.first, from.count == 1 { model.dropRow(i, at: to, in: rows) }
+                        })
                 } header: {
                     ListHeading("Screens")
                 }
@@ -132,6 +137,19 @@ struct ScreenList: View {
             }
         }
         .listStyle(.sidebar)
+        // A new note or screen shows even in a section that was closed.
+        .onChange(of: model.sectionRow) { _, row in
+            if case .note(let section, _)? = row { closed.remove(section) }
+        }
+        .onChange(of: model.currentScreen?.section) { _, section in
+            if let section { closed.remove(section) }
+        }
+    }
+
+    @ViewBuilder private func menu(_ row: SectionRow) -> some View {
+        SectionItems(model: model, row: row)
+        Divider()
+        MoveItems(moves: model.moves(of: row))
     }
 
     @ViewBuilder private func row(_ row: ScreenListRow) -> some View {
@@ -147,12 +165,18 @@ struct ScreenList: View {
                 }
                 .accessibilityHint("Shows it on All Screens")
                 .tag(Item.row(row))
+                .contextMenu { menu(.section(id)) }
+                .moveActions(model.moves(of: .section(id)))
+                .accessibilityActions { SectionItems(model: model, row: .section(id), asActions: true) }
             }
         case .note(let section, let id):
             if let note = model.project?.note(id, in: section) {
                 NoteLabel(note: note, section: model.project?.section(section)?.name ?? section)
                     .padding(.leading, Self.sectionIndent)
                     .tag(Item.row(row))
+                    .contextMenu { menu(.note(section: section, id: id)) }
+                    .moveActions(model.moves(of: .note(section: section, id: id)))
+                    .accessibilityActions { SectionItems(model: model, row: .note(section: section, id: id), asActions: true) }
             }
         }
     }
@@ -164,11 +188,21 @@ struct ScreenList: View {
         let of = info.isExploration ? model.explorationTitle(info) : nil
         let changed = outside.state(ofScreen: info.id)
         let section = info.section.flatMap { model.project?.section($0)?.name }.map { ", in \($0)" } ?? ""
+        let moves = model.moves(ofScreen: info.id)
         return HStack {
             RowLabel(title: info.name, symbol: info.isExploration ? "flask" : "iphone", caption: of)
             OutsideBadge(state: changed)
         }
         .spokenRow(info.name, of?.lowercasedFirst, OutsideBadge.spoken(changed))
         .accessibilityHint("\(Int(info.width)) by \(Int(info.height)) points\(section)")
+        .contextMenu {
+            ScreenSectionItems(model: model, screen: info)
+            if !info.isExploration {
+                Divider()
+                MoveItems(moves: moves)
+            }
+        }
+        .moveActions(moves)
+        .sectionActions(model, info)
     }
 }

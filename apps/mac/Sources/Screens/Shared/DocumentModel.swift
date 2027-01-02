@@ -471,7 +471,7 @@ final class DocumentModel: ObservableObject {
     func addBreakpoint(_ name: String) {
         guard let core, let screenID else { return }
         do {
-            try core.call(["cmd": "add_breakpoint", "screen": screenID, "name": name])
+            try core.save(["cmd": "add_breakpoint", "screen": screenID, "name": name])
             refreshProject()
             breakpoint = name
         } catch {
@@ -483,7 +483,7 @@ final class DocumentModel: ObservableObject {
     func removeBreakpoint(_ name: String) {
         guard let core, let screenID else { return }
         do {
-            try core.call(["cmd": "remove_breakpoint", "screen": screenID, "name": name])
+            try core.save(["cmd": "remove_breakpoint", "screen": screenID, "name": name])
             refreshProject()
             if screenBreakpoints.isEmpty { showAll = false }
             if breakpoint == name { breakpoint = nil } else { reload() }
@@ -570,6 +570,13 @@ final class DocumentModel: ObservableObject {
 
     func refreshProject() {
         project = try? core?.call(["cmd": "project"], as: ProjectInfo.self)
+        refreshHistory()
+    }
+
+    /// Also after a change to the project alone, such as a section, which doesn't draw the screen again.
+    private func refreshHistory() {
+        let steps = (try? core?.call(["cmd": "history"], as: HistoryReply.self)) ?? HistoryReply()
+        if steps != history { history = steps }
     }
     var selectedComponent: ProjectInfo.ComponentInfo? {
         componentID.flatMap { id in project?.components.first { $0.id == id } }
@@ -699,8 +706,7 @@ final class DocumentModel: ObservableObject {
             quietly { showAllPlatforms = false }
             return
         }
-        let steps = (try? core?.call(["cmd": "history"], as: HistoryReply.self)) ?? HistoryReply()
-        if steps != history { history = steps }
+        refreshHistory()
         guard let core, let request = command("screen") else { reply = nil; board = []; return }
         do {
             reply = try core.call(request, as: ScreenReply.self)

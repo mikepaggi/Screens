@@ -114,7 +114,7 @@ struct PlaceSection: View {
     @ObservedObject var model: DocumentModel
 
     private var title: String? {
-        model.state.map { "\(stateTitle($0)) State" } ?? model.breakpoint.map { "Breakpoint \($0)" }
+        model.state.map { "\(stateTitle($0)) state" } ?? model.breakpoint.map { "Breakpoint \($0)" }
     }
 
     var body: some View {

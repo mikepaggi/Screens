@@ -39,7 +39,7 @@ final class AccessibilityTests: AppTest {
         try saveComments([["id": "c1", "text": "Too close to the edge", "author": "Sam", "x": 30, "y": 700]])
         open()
         func names(_ of: XCUIElement) -> [String] { of.buttons.allElementsBoundByIndex.map(\.label).filter { !$0.isEmpty } }
-        XCTAssertEqual(names(app.navigationBars["Multi-brand"]), ["Open Project", "Hide Sidebar"])
+        XCTAssertEqual(names(app.navigationBars["Multi-brand"]), ["Add", "Open Project", "Hide Sidebar"])
         XCTAssertEqual(names(app.navigationBars["Rooms"]), ["View", "Add Comment", "Comments", "Export", "Inspector"])
         XCTAssertEqual(names(app.otherElements["Undo and redo"]), ["Undo", "Redo"])
         XCTAssertEqual(names(app.otherElements["Zoom controls"]), ["Move Around", "Zoom Out", "Zoom", "Zoom In"])

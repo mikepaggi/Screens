@@ -75,7 +75,7 @@ extension DocumentModel {
     private func editSections(_ request: [String: Any], _ failure: String, _ done: (ProjectInfo) -> String) -> [String: Any]? {
         guard let core else { return nil }
         do {
-            let reply = try core.call(request)
+            let reply = try core.save(request)
             refreshProject()
             movedPicked += 1
             if let project { announce(done(project), afterSheet: true) }

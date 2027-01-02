@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Screens for iPad, for reviewing a project's designs, commenting on them and
-/// changing what the inspector and the menus of layers can. What it shows and says
+/// Screens for iPad, for reviewing a project's designs, commenting on them,
+/// organizing its screens, and changing what the inspector and the menus of layers can. What it shows and says
 /// comes from the code it shares with the Mac app, in `apps/mac/Sources/Screens/Shared`.
 @main
 struct ScreensApp: App {
@@ -24,17 +24,20 @@ struct ScreensApp: App {
         }
         .commands {
             CommandGroup(replacing: .newItem) {
+                AddItems(model: model, hasKeys: true)
+                Divider()
                 Button("Open Project…") { folder.picking = true }.keyboardShortcut("o")
             }
             // The same keys as in the Mac app.
             CommandGroup(replacing: .undoRedo) { UndoCommands(model: model) }
             CommandGroup(after: .saveItem) { ExportItems(model: model, exporter: exporter) }
+            CommandMenu("Screen") { ScreenMenu(model: model).disabled(model.reply == nil) }
             CommandMenu("Layer") { LayerCommands(model: model) }
             CommandGroup(after: .toolbar) {
                 ZoomCommands(canvas: canvas)
                 Divider()
                 BreakpointCommands(model: model)
-                StateStepCommands(model: model)
+                StateCommands(model: model)
                 TextBoxesCommand(model: model)
                 MotionCommand(canvas: canvas)
                 Divider()

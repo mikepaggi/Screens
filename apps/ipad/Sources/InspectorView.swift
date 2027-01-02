@@ -95,7 +95,12 @@ struct InspectorView: View {
     // MARK: Design
 
     @ViewBuilder private var design: some View {
-        if model.selectedNode != nil { PlaceSection(model: model) }
+        if let state = model.state {
+            StateSection(model: model, state: state).id(state)
+            if let refusal = model.inspectorRefusal, refusal.node.isEmpty { Section { RefusalLabel(refusal: refusal) } }
+        } else if model.selectedNode != nil {
+            PlaceSection(model: model)
+        }
         ForEach(Array(model.propertyGroups.enumerated()), id: \.offset) { _, group in
             if let node = group.modesOf {
                 ModesSection(model: model, node: node) {
