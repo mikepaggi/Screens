@@ -77,8 +77,8 @@ final class InspectorTests: AppTest {
         waitFor(button(startingWith: "Heading level 1, Increment"))
         says("1. Harbor", "Image")
         // One without a role of its own says which it gets.
-        element("Logo, level 3").tap()
-        waitFor(button(startingWith: "Role, Automatic (Image)"))
+        element("“Friday 14 to Sunday 16 M”, level 4").tap()
+        waitFor(button(startingWith: "Role, Automatic (Text)"))
     }
 
     func testBehaviorLeadsToTheScreen() throws {

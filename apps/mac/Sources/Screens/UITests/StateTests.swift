@@ -217,8 +217,12 @@ extension UITests {
         await wait("its field") { field() != nil }
         check("it shows the default", field()?.state, is: "16")
         let before = home
-        field()?.focus()
-        await wait("the field to have the keyboard") { focused?.name == "Icon.Size" }
+        // Asked again, as the inspector can be drawing the new field the first time.
+        await wait("the field to have the keyboard") {
+            if focused?.name == "Icon.Size" { return true }
+            field()?.focus()
+            return false
+        }
         (mainWindow?.firstResponder as? NSTextView)?.selectAll(nil)
         await type("24")
         await press(.enter)
