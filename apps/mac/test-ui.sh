@@ -7,7 +7,7 @@
 #                             VoiceOver (docs/voiceover-testing.md); the script there says which
 #   ./test-ui.sh session      all of those one after another, with their steps, and saves how each went
 #   ./test-ui.sh speech       checks what VoiceOver really says; turn it on first (docs/voiceover-testing.md)
-#   ./test-ui.sh speech pulls    one part of that: sections, platforms, languages, conflicts, pulls, setup, import, capture, history, synced, component, images, slow, sheets or comments
+#   ./test-ui.sh speech pulls    one part of that: sections, platforms, languages, conflicts, pulls, setup, import, capture, history, synced, component, images, slow, sheets, comments or inspector
 # Takes about two minutes. The app comes to the front and needs the keyboard, so
 # leave the Mac alone meanwhile.
 #

@@ -162,7 +162,7 @@ extension UITests {
             ("sections", sectionSpeech), ("platforms", platformSpeech), ("languages", languageSpeech), ("conflicts", conflictSpeech), ("pulls", pullSpeech),
             ("component", componentSpeech), ("history", historySpeech), ("synced", syncedSpeech), ("slow", slowSpeech),
             ("setup", setupSpeech), ("import", importSpeech), ("capture", captureSpeech), ("sheets", sheetSpeech), ("images", imageSpeech),
-            ("comments", commentSpeech),
+            ("comments", commentSpeech), ("inspector", inspectorSpeech),
         ]
         check("there is a part called \(part)", part.isEmpty || parts.contains { $0.0 == part })
         for (name, run) in parts where part.isEmpty || part == name { await run() }
@@ -278,6 +278,21 @@ extension UITests {
         await letHintPass()
         await checkSpoken("the link's row", ["Sign in, Link"]) { window?.first("Button", "Sign in, Link")?.focus() }
         model.undo()
+        model.selection = nil
+    }
+
+    private func inspectorSpeech() async {
+        group("Speech: the inspector")
+        await open(work.appendingPathComponent("languages/mine"))
+        await wait("the screen") { model.reply != nil }
+        model.selection = "title"
+        model.inspectorTab = .accessibility
+        await wait("the role") { window?.first("PopUpButton", "Role")?.state == "Heading" }
+        await pause(2500)
+        await checkSpoken("the role", ["Heading"]) { window?.first("PopUpButton", "Role")?.focus() }
+        await letHintPass()
+        await checkWalk("the heading level, then the reading order", ["Heading level 1", "Heading 1", "Text"])
+        model.inspectorTab = .design
         model.selection = nil
     }
 
