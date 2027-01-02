@@ -13,6 +13,7 @@
 - [ ] Tests cover the change (a bug fix has a test that fails without it)
 - [ ] Docs updated if behaviour changed (README, `docs/`, `spec/`)
 - [ ] Changes to what an app supports, or how it was tested: `docs/platform-support.md` updated
+- [ ] Changes to how an app looks: its screen in `design/screens.screens` updated, or said here that the view isn't drawn yet
 - [ ] Format changes: spec and `spec/schema/` updated, new diagnostic codes listed, `examples/starter.screens` still valid and canonical
 
 ### Accessibility (Mac app changes)

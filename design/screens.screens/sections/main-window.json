@@ -4,20 +4,29 @@
   "name": "Main window",
   "screens": [
     "main-window-ipad",
-    "main-window-mac"
+    "main-window-mac",
+    "main-window-windows"
   ],
-  "columns": 2,
+  "columns": 3,
   "notes": {
     "ipad-differs": {
-      "text": "**iPad, on purpose:** taller rows, fold buttons at the end, and View in place of the top bars.",
+      "text": "**iPad, on purpose:** taller rows, View in place of the top bars, and Layer and Undo beside the zoom.",
       "after": "main-window-ipad"
     },
     "ipad-later": {
-      "text": "**Not on iPad yet:** editing, so there is no tool bar.",
+      "text": "**Not on iPad yet:** editing on the canvas, so there is no tool bar.",
       "after": "main-window-ipad"
     },
     "same": {
       "text": "**The same:** screens, layers, canvas and inspector are in the same places."
+    },
+    "windows-differs": {
+      "text": "**Windows, on purpose:** menus in the window, a Library tab, and a status line.",
+      "after": "main-window-windows"
+    },
+    "windows-title": {
+      "text": "**Dark on Windows:** the title bar stays light. Its color is the system's.",
+      "after": "main-window-windows"
     }
   }
 }

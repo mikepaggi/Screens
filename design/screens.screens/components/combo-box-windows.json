@@ -1,0 +1,97 @@
+{
+  "format": "screens/0",
+  "id": "combo-box-windows",
+  "name": "Combo box, Windows",
+  "description": "Shows one of several choices. `pill` is the rounded one in the bars over the canvas.",
+  "props": {
+    "kind": {
+      "type": "enum",
+      "default": "field",
+      "options": [
+        "field",
+        "pill"
+      ]
+    },
+    "name": {
+      "type": "string",
+      "default": "Appearance",
+      "description": "What Narrator reads"
+    },
+    "value": {
+      "type": "string",
+      "default": "Windows default"
+    }
+  },
+  "variants": {
+    "kind": {
+      "pill": {
+        "box": {
+          "radius": "{radius.capsule}"
+        }
+      }
+    }
+  },
+  "states": {
+    "focus": {
+      "overrides": {
+        "box": {
+          "outline": {
+            "color": "{color.text.primary}"
+          }
+        }
+      }
+    }
+  },
+  "code": {
+    "winui": {
+      "name": "ComboBox"
+    }
+  },
+  "root": {
+    "id": "box",
+    "type": "frame",
+    "width": "fill",
+    "height": 32.0,
+    "fill": "{color.windows.surface.field}",
+    "stroke": "{color.windows.line.control}",
+    "strokeWidth": "{border.thin}",
+    "radius": "{radius.control}",
+    "layout": {
+      "direction": "row",
+      "gap": "{space.row}",
+      "padding": {
+        "right": "{space.bar}",
+        "left": "{space.bar}"
+      },
+      "align": "center"
+    },
+    "a11y": {
+      "role": "button",
+      "label": "{props.name}, {props.value}"
+    },
+    "children": [
+      {
+        "id": "value",
+        "type": "text",
+        "width": "fill",
+        "text": "{props.value}",
+        "style": {
+          "typography": "{typography.body}",
+          "color": "{color.text.primary}"
+        }
+      },
+      {
+        "id": "arrow",
+        "type": "path",
+        "stroke": "{color.text.secondary}",
+        "strokeWidth": 1.25,
+        "d": "M0 0 L4 4 L8 0",
+        "strokeCap": "round",
+        "strokeJoin": "round",
+        "a11y": {
+          "hidden": true
+        }
+      }
+    ]
+  }
+}

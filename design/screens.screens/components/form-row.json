@@ -10,9 +10,10 @@
       "options": [
         "control",
         "text",
-        "stacked"
+        "stacked",
+        "top"
       ],
-      "description": "`text` has words at the other side, which need more room above and below than a control. `stacked` has them below the label, when they are too long for one line"
+      "description": "`text` has words at the other side, which need more room above and below than a control. `stacked` has them below the label, when they are too long for one line. `top` lines the label up with the first line of a control that has two"
     },
     "label": {
       "type": "string",
@@ -50,6 +51,19 @@
               "bottom": "{space.md}",
               "left": "{space.md}",
               "right": "{space.md}"
+            }
+          }
+        }
+      },
+      "top": {
+        "row": {
+          "layout": {
+            "align": "start",
+            "padding": {
+              "top": "{space.control}",
+              "right": "{space.md}",
+              "bottom": "{space.control}",
+              "left": "{space.md}"
             }
           }
         }

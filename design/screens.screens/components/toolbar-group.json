@@ -3,9 +3,29 @@
   "id": "toolbar-group",
   "name": "Toolbar group",
   "description": "Buttons that share one glass capsule in the window's toolbar.",
+  "props": {
+    "over": {
+      "type": "enum",
+      "default": "bar",
+      "options": [
+        "bar",
+        "panel"
+      ],
+      "description": "`panel` is for glass over the inspector, which takes its color from what is behind it"
+    }
+  },
   "slots": {
     "items": {
       "node": "group"
+    }
+  },
+  "variants": {
+    "over": {
+      "panel": {
+        "group": {
+          "fill": "{color.surface.bar-panel}"
+        }
+      }
     }
   },
   "code": {

@@ -1,0 +1,92 @@
+{
+  "format": "screens/0",
+  "id": "tab-windows",
+  "name": "Tab, Windows",
+  "description": "One choice of the tabs at the top of a Windows panel. The one shown has a line under its name. Put them in a segmented-control.",
+  "props": {
+    "label": {
+      "type": "string",
+      "default": "Design"
+    }
+  },
+  "states": {
+    "focus": {
+      "overrides": {
+        "tab": {
+          "outline": {
+            "color": "{color.text.primary}"
+          }
+        }
+      }
+    },
+    "selected": {
+      "overrides": {
+        "label": {
+          "style": {
+            "typography": "{typography.headline}"
+          }
+        },
+        "tab": {
+          "fill": "{color.control.segment}"
+        },
+        "underline": {
+          "visible": true
+        }
+      }
+    }
+  },
+  "code": {
+    "winui": {
+      "name": "RadioButton"
+    }
+  },
+  "root": {
+    "id": "tab",
+    "type": "frame",
+    "width": "fill",
+    "height": 28.0,
+    "radius": "{radius.control}",
+    "layout": {
+      "direction": "column",
+      "align": "center",
+      "justify": "center"
+    },
+    "a11y": {
+      "role": "tab"
+    },
+    "children": [
+      {
+        "id": "name",
+        "type": "frame",
+        "height": "fill",
+        "layout": {
+          "direction": "row",
+          "align": "center"
+        },
+        "children": [
+          {
+            "id": "label",
+            "type": "text",
+            "text": "{props.label}",
+            "style": {
+              "typography": "{typography.segment}",
+              "color": "{color.text.primary}"
+            }
+          }
+        ]
+      },
+      {
+        "id": "underline",
+        "type": "rect",
+        "width": 16.0,
+        "height": 2.0,
+        "fill": "{color.control.accent}",
+        "radius": "{radius.control}",
+        "visible": false,
+        "a11y": {
+          "hidden": true
+        }
+      }
+    ]
+  }
+}

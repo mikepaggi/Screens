@@ -7,11 +7,29 @@
     "label": {
       "type": "string",
       "default": "Tools"
+    },
+    "over": {
+      "type": "enum",
+      "default": "canvas",
+      "options": [
+        "canvas",
+        "panel"
+      ],
+      "description": "`panel` is for glass over the inspector, which takes its color from what is behind it"
     }
   },
   "slots": {
     "items": {
       "node": "bar"
+    }
+  },
+  "variants": {
+    "over": {
+      "panel": {
+        "bar": {
+          "fill": "{color.surface.bar-panel}"
+        }
+      }
     }
   },
   "root": {

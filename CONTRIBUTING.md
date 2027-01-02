@@ -306,6 +306,10 @@ Design references live next to the code they describe, in
 add or update a screenshot there and list it in that folder's README with a
 one-line description.
 
+Update the app's screen in [`design/screens.screens`](design/screens.screens) in
+the same pull request too, so the design and the code stay in step. See
+[Keeping it in step with the apps](docs/design/README.md#keeping-it-in-step-with-the-apps).
+
 ## Security
 
 Please don't report security problems in public issues. Report them

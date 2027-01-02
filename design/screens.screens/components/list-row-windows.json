@@ -1,0 +1,289 @@
+{
+  "format": "screens/0",
+  "id": "list-row-windows",
+  "name": "List row, Windows",
+  "description": "A row of the Windows lists of screens and layers, 28 high with 4 between them. A line at its start marks the selected one. `level` is how far in a layer is.",
+  "props": {
+    "label": {
+      "type": "string",
+      "default": "Home"
+    },
+    "level": {
+      "type": "enum",
+      "default": "0",
+      "options": [
+        "0",
+        "1",
+        "2",
+        "3",
+        "4",
+        "5",
+        "6"
+      ],
+      "description": "0 in the list of screens. In the list of layers, 1 is the screen and what is right in it, and each level more is one layer in"
+    }
+  },
+  "slots": {
+    "icon": {
+      "node": "icon",
+      "max": 1
+    }
+  },
+  "variants": {
+    "level": {
+      "1": {
+        "indent-1": {
+          "visible": true
+        }
+      },
+      "2": {
+        "guide": {
+          "visible": true
+        },
+        "indent-2": {
+          "visible": true
+        }
+      },
+      "3": {
+        "guide": {
+          "visible": true
+        },
+        "indent-2": {
+          "visible": true
+        },
+        "indent-3": {
+          "visible": true
+        }
+      },
+      "4": {
+        "guide": {
+          "visible": true
+        },
+        "indent-2": {
+          "visible": true
+        },
+        "indent-3": {
+          "visible": true
+        },
+        "indent-4": {
+          "visible": true
+        }
+      },
+      "5": {
+        "guide": {
+          "visible": true
+        },
+        "indent-2": {
+          "visible": true
+        },
+        "indent-3": {
+          "visible": true
+        },
+        "indent-4": {
+          "visible": true
+        },
+        "indent-5": {
+          "visible": true
+        }
+      },
+      "6": {
+        "guide": {
+          "visible": true
+        },
+        "indent-2": {
+          "visible": true
+        },
+        "indent-3": {
+          "visible": true
+        },
+        "indent-4": {
+          "visible": true
+        },
+        "indent-5": {
+          "visible": true
+        },
+        "indent-6": {
+          "visible": true
+        }
+      }
+    }
+  },
+  "states": {
+    "selected": {
+      "overrides": {
+        "mark": {
+          "visible": true
+        },
+        "row": {
+          "fill": "{color.surface.selected}"
+        }
+      }
+    }
+  },
+  "code": {
+    "winui": {
+      "name": "ListViewItem"
+    }
+  },
+  "root": {
+    "id": "row",
+    "type": "frame",
+    "width": "fill",
+    "height": 28.0,
+    "radius": "{radius.row}",
+    "layout": {
+      "direction": "row",
+      "align": "center"
+    },
+    "a11y": {
+      "role": "listitem"
+    },
+    "children": [
+      {
+        "id": "edge",
+        "type": "frame",
+        "width": 3.0,
+        "height": 16.0,
+        "layout": {
+          "direction": "row"
+        },
+        "a11y": {
+          "hidden": true
+        },
+        "children": [
+          {
+            "id": "mark",
+            "type": "rect",
+            "width": 3.0,
+            "height": 16.0,
+            "fill": "{color.control.accent}",
+            "radius": "{radius.control}",
+            "visible": false,
+            "a11y": {
+              "hidden": true
+            }
+          }
+        ]
+      },
+      {
+        "id": "indent-1",
+        "type": "frame",
+        "width": 5.0,
+        "height": 1.0,
+        "visible": false,
+        "a11y": {
+          "hidden": true
+        }
+      },
+      {
+        "id": "indent-2",
+        "type": "frame",
+        "width": 14.0,
+        "height": 1.0,
+        "visible": false,
+        "a11y": {
+          "hidden": true
+        }
+      },
+      {
+        "id": "indent-3",
+        "type": "frame",
+        "width": 14.0,
+        "height": 1.0,
+        "visible": false,
+        "a11y": {
+          "hidden": true
+        }
+      },
+      {
+        "id": "indent-4",
+        "type": "frame",
+        "width": 14.0,
+        "height": 1.0,
+        "visible": false,
+        "a11y": {
+          "hidden": true
+        }
+      },
+      {
+        "id": "indent-5",
+        "type": "frame",
+        "width": 14.0,
+        "height": 1.0,
+        "visible": false,
+        "a11y": {
+          "hidden": true
+        }
+      },
+      {
+        "id": "indent-6",
+        "type": "frame",
+        "width": 14.0,
+        "height": 1.0,
+        "visible": false,
+        "a11y": {
+          "hidden": true
+        }
+      },
+      {
+        "id": "guide",
+        "type": "frame",
+        "width": 5.0,
+        "height": 28.0,
+        "visible": false,
+        "layout": {
+          "direction": "row"
+        },
+        "a11y": {
+          "hidden": true
+        },
+        "children": [
+          {
+            "id": "guide-line",
+            "type": "rect",
+            "width": 1.0,
+            "height": 28.0,
+            "fill": "{color.line.separator}",
+            "a11y": {
+              "hidden": true
+            }
+          }
+        ]
+      },
+      {
+        "id": "icon",
+        "type": "frame",
+        "width": 18.0,
+        "height": "fill",
+        "layout": {
+          "direction": "row",
+          "align": "center",
+          "justify": "center"
+        }
+      },
+      {
+        "id": "name",
+        "type": "frame",
+        "width": "fill",
+        "layout": {
+          "direction": "row",
+          "padding": {
+            "left": "{space.xs}"
+          }
+        },
+        "children": [
+          {
+            "id": "label",
+            "type": "text",
+            "width": "fill",
+            "text": "{props.label}",
+            "style": {
+              "typography": "{typography.body}",
+              "color": "{color.text.primary}"
+            }
+          }
+        ]
+      }
+    ]
+  }
+}
