@@ -45,13 +45,15 @@ final class AccessibilityTests: AppTest {
         XCTAssertEqual(names(app.otherElements["Zoom controls"]), ["Move Around", "Zoom Out", "Zoom", "Zoom In"])
         XCTAssertEqual(try namesOnCanvas().last, "Comment, Too close to the edge")
 
-        // The lists, the design, then the buttons over it, then the panel beside it.
+        // The sidebar's tabs and lists, the design, the buttons over it, then the panel beside it.
         app.buttons["Comments"].tap()
         waitFor(app.staticTexts["1 open comment"])
         func labels(_ of: XCUIElementSnapshot) -> [String] { of.children.flatMap { [$0.label] + labels($0) } }
-        let all = labels(try app.snapshot())
-        let places = ["Screens", "Height of Screens list", "Layers", "Canvas, Rooms", "Zoom controls", "1 open comment", "Resolve", "Copy for Agent"].map { all.firstIndex(of: $0) ?? -1 }
-        XCTAssertEqual(places, places.sorted())
-        XCTAssertFalse(places.contains(-1), "\(places)")
+        var rest = labels(try app.snapshot())[...]
+        // "Layers" is a tab, then a list, so each is looked for after the one before it.
+        for name in ["Layers", "Library", "Screens", "Height of Screens list", "Layers", "Canvas, Rooms", "Zoom controls", "1 open comment", "Resolve", "Copy for Agent"] {
+            guard let place = rest.firstIndex(of: name) else { return XCTFail("“\(name)” isn’t where it belongs") }
+            rest = rest[(place + 1)...]
+        }
     }
 }
