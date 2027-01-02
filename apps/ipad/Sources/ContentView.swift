@@ -45,6 +45,7 @@ struct ContentView: View {
         .sheet(isPresented: $model.creatingScreen) { NewScreenSheet(model: model) }
         .sheet(item: $model.sectionSheet) { SectionSheet(model: model, target: $0) }
         .sheet(item: $model.stateSheet) { StateSheetView(model: model, sheet: $0) }
+        .sheet(item: $model.stringSheet) { StringSheet(model: model, target: $0) }
         .alert("Couldn’t Open the Project", isPresented: Binding(get: { folder.problem != nil }, set: { if !$0 { folder.problem = nil } })) {
             Button("OK") {}
         } message: {

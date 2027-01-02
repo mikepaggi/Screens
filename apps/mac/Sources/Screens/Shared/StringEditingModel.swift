@@ -20,7 +20,7 @@ struct StringsReply: Decodable { let strings: [StringInfo] }
 /// What a text field of a layer edits: its own plain text, or a string in one
 /// language. Kept from when the editing starts, so that a change saved late
 /// goes where it was meant, whatever is shown by then.
-struct EditableText {
+struct EditableText: Identifiable {
     let node: String
     let field: String
     let string: StringInfo?
@@ -104,7 +104,7 @@ extension DocumentModel {
 
     /// Moves a layer's plain text into the string file and refers to it, as
     /// one undo step. Returns why it failed, or nil once it is saved.
-    func makeString(_ target: EditableText, id: String) -> String? {
+    func makeString(_ target: EditableText, id: String, fromSheet: Bool = false) -> String? {
         let string = ["node": target.node, "field": target.field, "id": id]
         guard let core, let request = command("extract_strings", ["strings": [string]]) else { return "No screen is open" }
         do {
@@ -112,7 +112,7 @@ extension DocumentModel {
             // The first string adds a language to the project.
             refreshProject()
             reload()
-            announce("Created string \(id)")
+            announce("Created string \(id)", afterSheet: fromSheet)
             return nil
         } catch {
             reload()

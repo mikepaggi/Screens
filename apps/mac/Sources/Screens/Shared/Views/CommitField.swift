@@ -112,13 +112,18 @@ struct CommitField: View {
 }
 
 #if os(iOS)
-/// Moves the keyboard to the next text field, or the one before. iPadOS does
-/// that for a field of one line only. The app says how.
+/// Moves the keyboard to the next text field, or the one before, which iPadOS
+/// does for a field of one line only, or puts it away. The app says how.
 @MainActor
 final class FieldMover {
     let move: (_ forward: Bool) -> Void
+    /// Saves what is being typed, as leaving its field does.
+    let leave: () -> Void
 
-    init(move: @escaping (_ forward: Bool) -> Void) { self.move = move }
+    init(move: @escaping (_ forward: Bool) -> Void, leave: @escaping () -> Void) {
+        self.move = move
+        self.leave = leave
+    }
 }
 
 extension EnvironmentValues {

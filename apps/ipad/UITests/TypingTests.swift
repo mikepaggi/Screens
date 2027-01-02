@@ -174,33 +174,6 @@ final class TypingTests: AppTest {
         XCTAssertEqual(try text(), "Choose a room")
     }
 
-    private func string(_ language: String) throws -> String? {
-        let data = try Data(contentsOf: project.appending(path: "strings/\(language).arb"))
-        return (try JSONSerialization.jsonObject(with: data) as? [String: Any])?["choose"] as? String
-    }
-
-    /// Opens it with the title in two languages, showing German.
-    private func openInGerman() throws {
-        try FileManager.default.createDirectory(at: project.appending(path: "strings"), withIntermediateDirectories: true)
-        for (language, words) in [("en", "Choose a room"), ("de", "Zimmer wählen")] {
-            try JSONSerialization.data(withJSONObject: ["@@locale": language, "choose": words]).write(to: project.appending(path: "strings/\(language).arb"))
-        }
-        let screen = project.appending(path: "screens/rooms.json")
-        try String(contentsOf: screen, encoding: .utf8).replacingOccurrences(of: "\"Choose a room\"", with: "\"{strings.choose}\"")
-            .write(to: screen, atomically: true, encoding: .utf8)
-        open()
-        app.buttons["View"].tap()
-        let language = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Language'")).firstMatch
-        waitFor(language)
-        language.tap()
-        waitFor(app.buttons["German"])
-        app.buttons["German"].tap()
-        wait("the German") { layer("title").label == "Zimmer wählen" }
-        // The first tap outside only closes the panel.
-        canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98)).tap()
-        XCTAssert(language.waitForNonExistence(timeout: 5))
-    }
-
     func testATranslationChangesOnlyItsLanguage() throws {
         try openInGerman()
         let before = try file()
