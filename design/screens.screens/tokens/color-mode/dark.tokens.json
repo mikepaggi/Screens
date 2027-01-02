@@ -201,6 +201,11 @@
           "$value": "#ffffff12"
         }
       }
+    },
+    "icon": {
+      "secondary-soft": {
+        "$value": "#ffffff1d"
+      }
     }
   }
 }

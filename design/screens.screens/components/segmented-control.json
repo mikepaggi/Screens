@@ -9,9 +9,6 @@
       "allow": [
         "segment",
         "segment-line",
-        "tab-windows",
-        "tab-windows",
-        "tab-windows",
         "tab-windows"
       ]
     }

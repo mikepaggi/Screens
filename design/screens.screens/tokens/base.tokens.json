@@ -251,6 +251,10 @@
       "accent-soft": {
         "$value": "{color.ipad.control.accent-soft}",
         "$description": "Inside a phone in the iPad's lists"
+      },
+      "secondary-soft": {
+        "$value": "#00000023",
+        "$description": "Inside a phone in the Mac's lists"
       }
     },
     "windows": {
@@ -370,6 +374,13 @@
       },
       "$description": "Above and below a control in a form row"
     },
+    "control-tall": {
+      "$value": {
+        "value": 8,
+        "unit": "px"
+      },
+      "$description": "Above and below a switch or a color well in a form row"
+    },
     "row": {
       "$value": {
         "value": 8,
@@ -425,6 +436,13 @@
         "unit": "px"
       },
       "$description": "24 points in the design, at 71%"
+    },
+    "design-xl": {
+      "$value": {
+        "value": 22.7,
+        "unit": "px"
+      },
+      "$description": "32 points in the design, at 71%"
     },
     "design-top": {
       "$value": {
